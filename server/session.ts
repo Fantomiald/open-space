@@ -941,6 +941,7 @@ export class Session {
       this.info.suggestedTag = undefined;
       this.info.pending = undefined;
       this.info.dismissedPending = undefined;
+      this.info.result = undefined;
       this.deps.onCleared?.();
       this.record({ k: 'cleared' });
       this.cleared = true;
@@ -1843,6 +1844,11 @@ export class Session {
   addAutoTag(tag: string) {
     this.info.autoTag = tag;
     this.setTags([...(this.info.tags ?? []).filter((each) => foldTag(each) !== foldTag(tag)), tag]);
+  }
+
+  setResult(text: string, turn: number) {
+    this.info.result = { text, turn };
+    this.publish();
   }
 
   suggestTag(tag: string | undefined) {

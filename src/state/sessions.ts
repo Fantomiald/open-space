@@ -1,5 +1,8 @@
 // The browser-side state of Open Space: connection, sessions, the log of the followed session,
 // slash commands and UI selection. Server messages go through `receive`; user actions through the `send` set by net/connection.ts.
+import type { Absence } from '../../shared/absence.ts';
+import { justReturned, resumeFrom, userHere } from '../lib/touch.ts';
+import { recapOf, worthOpening } from './recap.ts';
 import type { AccountColor } from '../../shared/account-colors.ts';
 import { ALL_PROVIDERS } from '../../shared/providers.ts';
 import { placeSession } from '../../shared/list-sections.ts';
@@ -137,6 +140,9 @@ export interface CommandPostState {
   automata: AutomataState;
   /** the automatons' panel is open, on a run (null: the first at work, or the last ended) */
   automataOpen: boolean;
+  recapOpen: boolean;
+  recapBack: Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen'> | null;
+  absence: Absence | null;
   /** the panel opened on a new trigger's page */
   automataFresh: boolean;
   automatonId: string | null;
@@ -416,6 +422,7 @@ export interface CommandPostState {
   /** adds a trigger (no id) or changes one; false when it could not leave */
   saveTrigger: (id: string | null, trigger: TriggerInput) => boolean;
   openTeams: (open: boolean, teamId?: string | null) => void;
+  openRecap: (open: boolean) => void;
   saveTeam: (id: string | null, team: TeamInput) => boolean;
   deleteTeam: (id: string) => void;
   launchTeam: (id: string, task: string, account?: string) => boolean;
@@ -510,6 +517,7 @@ function answerAllowed(): boolean {
   return true;
 }
 
+const writing = (field: Element | null) => (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.value.trim() !== '';
 const isVisible = () => typeof document !== 'undefined' && document.visibilityState === 'visible';
 
 /** The language of the settings, or the browser's: the words are switched before the page renders again. */
@@ -539,6 +547,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   lastNote: null,
   automata: NO_AUTOMATA,
   automataOpen: false,
+  recapOpen: false,
+  recapBack: null,
+  absence: null,
   automataFresh: false,
   automatonId: null,
   automatonAgent: null,
@@ -600,7 +611,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   project: readPreference('project', ''),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: [...ALL_PROVIDERS], ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: [...ALL_PROVIDERS], ...CACHE_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -659,6 +670,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'hello': {
         const sessions = Object.fromEntries(message.sessions.map((session) => [session.id, session]));
         keepDrafts(Object.keys(sessions));
+        if (message.activeAt) resumeFrom(message.activeAt);
         const seenElsewhere = adoptSeen(s.seen, message.sessions);
         if (seenElsewhere !== s.seen) { writePreference('seen', seenElsewhere); set({ seen: seenElsewhere }); }
         // the browser's language becomes the setting until the user picks one: the server speaks it too (a device may not set it)
@@ -670,7 +682,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           ...languageState(message.preferences),
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
-          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, limitQuestions: message.limitQuestions ?? [], claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
+          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
           browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -716,7 +728,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           else get().show(message.session.id);
         }
         // only the window the user is in: another open one that finishes still rings and waits to be seen
-        if (s.selectedId === message.session.id && isVisible()) get().markSeen(message.session.id);
+        if (s.selectedId === message.session.id && isVisible() && !s.recapOpen) get().markSeen(message.session.id);
         const waiting = newlyWaiting(previous, [message.session], get().seen);
         if (s.sound) chime(waiting.filter((item) => concernsUser(item) && notHidden(item.session)));
         if (s.sound && previous[message.session.id] && previous[message.session.id].state !== 'error' && message.session.state === 'error') errorChime();
@@ -724,6 +736,16 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       }
       case 'workerStatus': set({ workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}) }); break;
       case 'limitQuestions': set({ limitQuestions: message.questions }); break;
+      case 'absence': {
+        set({ absence: message.absence });
+        if (outTarget || !isVisible() || !justReturned()) break;
+        const { sessions, teams, seen, triggers, preferences, onboarded, selectedId } = get();
+        const recap = recapOf({ sessions, teamRuns: teams.runs, seen, triggers: triggers.triggers, runs: triggers.runs, dismissed: readPreference<string[]>('automata-dismissed', []), absence: message.absence });
+        const busy = !!document.querySelector('dialog[open]') || writing(document.activeElement);
+        if (!onboarded || !preferences.absenceRecap || busy || !worthOpening(recap)) { if (selectedId) get().markSeen(selectedId); break; }
+        get().openRecap(true);
+        break;
+      }
       case 'preferences': set({ ...languageState(message.preferences), preferences: message.preferences, roots: message.roots, onboarded: message.onboarded, claudeDefaults: message.claudeDefaults }); break;
       case 'rootSuggestions': set({ rootSuggestions: message.suggestions }); break;
       case 'setup': set((s) => ({ setupGit: message.git, setupChecks: s.setupChecks + 1 })); break;
@@ -899,6 +921,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   show: (sessionId) => {
+    if (get().recapOpen) get().setView('focus');
     const s = get();
     if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
         const runId = s.sessions[sessionId]?.team?.runId;
@@ -1173,7 +1196,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   markSeen: (sessionId) => {
     const s = get();
     const session = s.sessions[sessionId];
-    if (!session || (s.seen[sessionId] ?? 0) >= session.lastSeq) return;
+    if (!userHere() || !session || (s.seen[sessionId] ?? 0) >= session.lastSeq) return;
     const seen = { ...s.seen, [sessionId]: session.lastSeq };
     writePreference('seen', seen);
     set({ seen });
@@ -1188,6 +1211,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   setView: (view) => {
     const s = get();
+    if (s.recapOpen) set({ recapOpen: false, recapBack: null });
     if (s.automataOpen) set({ automataOpen: false });
     if (s.teamsOpen) set({ teamsOpen: false });
     writePreference('view', view);
@@ -1233,13 +1257,21 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   openAutomata: (open, runId = null, agent = null, fresh = false) => {
     if (open && get().view !== 'focus') get().setView('focus');
     if (open && get().teamsOpen) set({ teamsOpen: false });
+    if (open && get().recapOpen) set({ recapOpen: false, recapBack: null });
     // a thread is read again each time it is shown: what was kept may have missed events while the page was away
     set((state) => ({ automataOpen: open, automataFresh: open && fresh, automatonId: open ? runId : null, automatonAgent: open && runId ? agent : null, automatonLogs: !open ? {} : runId ? Object.fromEntries(Object.entries(state.automatonLogs).filter(([id]) => id !== runId)) : state.automatonLogs }));
     if (open && runId && can(get().scope, 'automatonLog')) get().send({ t: 'automatonLog', runId });
   },
+  openRecap: (open) => {
+    const { view, automataOpen, teamsOpen, recapOpen, recapBack } = get();
+    if (open === recapOpen) return;
+    if (open) set({ recapOpen: true, recapBack: { view, automataOpen, teamsOpen }, view: 'focus', automataOpen: false, teamsOpen: false });
+    else set({ recapOpen: false, recapBack: null, ...recapBack });
+  },
   openTeams: (open, teamId = null) => {
     if (open && get().view !== 'focus') get().setView('focus');
     if (open && get().automataOpen) set({ automataOpen: false });
+    if (open && get().recapOpen) set({ recapOpen: false, recapBack: null });
     set({ teamsOpen: open, teamId: open ? teamId : null, teamError: null });
   },
   saveTeam: (id, team) => {
@@ -1302,6 +1334,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
    * mode the open ones stay, and the launcher opens beside them.
    */
   openNewSession: (draft) => {
+    if (draft && get().recapOpen) get().setView('focus');
     const s = get();
     if (draft && s.view === 'focus' && s.openIds.length) set({ launcherOpen: true, zoomedId: null });
     else if (draft) s.select(null);

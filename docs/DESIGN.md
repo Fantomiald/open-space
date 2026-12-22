@@ -61,6 +61,7 @@ Chaque règle vient d'un retour de Julien. Entre guillemets: ses mots.
 | `redesign-launcher.css` | le lanceur et les actions du champ |
 | `redesign-pipelines.css` | Pipelines: liste, canvas, nœuds, panneau de droite en carte, éditeur d'agent, salon |
 | `redesign-automata.css` | Automates |
+| `redesign-recap.css` | le Récap d'absence |
 | `redesign-dashboards.css` | Dashboards |
 | `redesign-settings.css` | Réglages (base) |
 | `redesign-mobile.css` | les petites largeurs: en-tête en haut sous 40 rem, une colonne, champs en 16 px, zones sûres. Media queries seules, chargé après tous les autres sauf `fibre.css` |
@@ -270,6 +271,16 @@ Titre 20 px / 600, une seule ligne d'outils dans le champ: +, dossier (sans chev
 - **Ligne d'une session** (voir aussi « Vignette d’état » et « Liste, polish », section 4, qui remplacent la tête et le dernier message d'avant le 19/12): vignette d'état de 36 px, puis deux lignes. Ligne 1 sans jamais déborder: le titre se coupe (sans largeur minimale). La PR n'est qu'une marque (icône d'état + coche, numéro et « +N » dans l'infobulle et l'en-tête), l'heure reste toujours visible, au format court: « < 1m », « 42m », « 8h26 », « 3j » (jamais « à l'instant » ni « 42 min », trop longs). Ligne 2 seulement s'il y a tags, branche ou PR; le dernier message n'est plus affiché (le serveur garde `lastMessage` et `lastWords` pour ce qu'un agent de pipeline passe au suivant).
 - Le nombre de sessions qui attendent sur une section repliée est une pastille de 18 px (rayon 6, 11 px / 600), chiffre centré.
 - **Mods épinglés au rail, 21/12**: sous les pages, après un filet, 6 au plus (`railMods`, `RailMods.tsx`), l'icône du mod, un point quand il a du nouveau, un clic ouvre ou ferme sa fenêtre. On épingle au clic droit dans la fenêtre Mods, ou au « ⋯ » du mod. Absents sous 40 rem.
+
+### Récap (« Pendant ton absence »)
+Fait le 22/12 (maquette `~/Futur/open-space-pro-maquettes/recap-absence/`), à la place du Récap de la PR 119, jugé pas utile: il répétait la liste des sessions. Une seule question: qu'est-ce qui s'est passé pendant que j'étais pas là? Code: `RecapPage.tsx`, `state/recap.ts`, `redesign-recap.css`.
+- **Quand**: s'ouvre seul, une fois, au retour après 2 h d'absence ou plus (`shared/absence.ts`, `server/absence.ts`), s'il y a au moins une chose à régler, un raté ou trois sessions finies. Jamais par-dessus une fenêtre de dialogue ni un texte en cours. Le logo du rail et ⌘K le rouvrent; la croix et Échap rendent l'écran d'avant. Réglage: « Récap à ton retour ».
+- **Ce qui t'attend** (à gauche): questions et permissions, même d'avant l'absence, la plus ancienne d'abord, puis les points « À finir » nés pendant l'absence. On répond sur place. Une permission ne s'autorise ici que si elle tient en entier sur une ligne; sinon « Ouvrir ».
+- **Ratés**: sessions en erreur et dernier run raté de chaque automate, avec Reprendre ou Relancer, et une croix pour retirer.
+- **Sessions finies** (à droite): non lues, avec leur PR et leur résultat en une phrase (`SessionInfo.result`, écrite par Haiku dans la langue de l'interface, `server/turn-result.ts`). Sans phrase, le titre suffit. Une seule ligne en pied pour les automates passés sans problème.
+- **Un bloc vide n'existe pas** (jamais « 0 raté »). Sans rien à décider, les ratés passent en haut et les finies dessous, en pleine largeur. Une session n'apparaît qu'une fois.
+- Refusés: chiffres, périodes, liste des PR, sessions au travail, export Markdown, vieux points à finir.
+- Une session ouverte à l'écran ne compte comme lue que si l'utilisateur est là (`lib/touch.ts`, 15 min sans geste au plus): sinon ce qui finit la nuit serait déjà « lu ».
 
 ### Pipelines
 Lignes de la liste: 2 px entre chaque (jamais collées, sinon le survol et la sélection se touchent), survol `--tint-1`, sélection `--tint-2`, pastilles des agents (`AgentMark`) sans fond derrière.

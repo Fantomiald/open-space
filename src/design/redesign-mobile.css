@@ -67,7 +67,7 @@
     background: var(--float-nav); border: var(--border-width) solid var(--float-nav-edge); border-radius: var(--float-radius);
   }
   .cp-app[data-mode='focus'][data-view] > .cp-header[data-rail] > :is(.cp-header__where, .cp-header__tools) { flex-direction: row; width: auto; min-height: 0; padding: 0; gap: 2px; background: none; border: 0; }
-  .cp-app[data-mode='focus'][data-view] > .cp-header[data-rail] > .cp-header__where > svg.cp-brand { display: none; }
+  .cp-app[data-mode='focus'][data-view] > .cp-header[data-rail] > .cp-header__where > .cp-header__home { display: none; }
   .cp-app[data-mode='focus'][data-view] .cp-header[data-rail] .cp-header__mode { display: none; }
   .cp-app[data-mode='focus'][data-view] .cp-header[data-rail] .cp-header__tabs { flex-direction: row; width: auto; gap: 2px; }
   .cp-app[data-mode='focus'][data-view] .cp-header[data-rail] .cp-header__tabs::before { content: none; }
