@@ -933,10 +933,11 @@ describe('Normalizer on an account counted once its answers are finished (settle
   });
 
   it('takes an answer off the total Claude Code names with its context window (\'[1m]\'), whatever comes before it', () => {
-    const { answer, result, total } = counting();
+    const { answer, result, total, spent } = counting();
     answer('msg_1', usage, `${FLASH}-20261217`);
     result({ [NANO]: { input: 5000 }, [`${FLASH}[1m]`]: { input: 1000, output: 77, cacheRead: 2000 } });
     near(total(), price + costOf(NANO, { ...NO_TOKENS, input: 5000 }));
+    assert.deepEqual(spent.map((each) => each.model), [`${FLASH}-20261217`, NANO]);
   });
 
   it('takes an answer off the model asked for, its dated name or a variant of it, each once', () => {
