@@ -321,6 +321,7 @@ export interface CommandPostState {
   receive: (message: ServerMessage) => void;
   /** opens this session alone (null: none) */
   select: (sessionId: string | null) => void;
+  showAlone: (sessionId: string) => void;
   /** a click on the background: what is docked in the grid closes, conversations and mods; what floats stays */
   clearDesk: () => void;
   /**
@@ -980,6 +981,15 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     set({ zoomedId: null });
     s.arrange(replaceIn(s.columns, replaced, sessionId));
     s.focus(sessionId);
+  },
+
+  showAlone: (sessionId) => {
+    if (get().recapOpen || get().modPage) get().setView('focus');
+    const s = get();
+    if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
+    const runId = s.sessions[sessionId]?.team?.runId;
+    if (runId) set({ teamView: { ...s.teamView, [runId]: 'salon' } });
+    s.select(sessionId);
   },
 
   toggleOpen: (sessionId) => {
