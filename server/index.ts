@@ -22,7 +22,7 @@ import { keepsScripts, parseTeamInput, repoMatches, type TeamRun } from '../shar
 import { keepOpenSessions, NO_SECTIONS, renameTagSections, sectionTags } from '../shared/list-sections.ts';
 import { isSavedTag, renamedSavedTags } from '../shared/tags.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
-import { isFreeApi, KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
+import { countsAtEnd, isFreeApi, KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
@@ -424,7 +424,7 @@ const sessions = new SessionManager({
     ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id),
     moved: movedAccount,
     onKey: (id) => !!accounts.apiOf(id), runsClaude: (id) => runsClaude(accounts.apiOf(id)), overBudget: (id) => accounts.overBudget(id, Date.now()), free: (id) => isFreeApi(accounts.apiOf(id)),
-    settles: (id) => accounts.apiOf(id)?.provider === 'openrouter',
+    settles: (id) => countsAtEnd(accounts.apiOf(id)),
     spend: (id, dollars, uncounted) => { if (accounts.apiOf(id)) void accounts.spend(id, dollars, Date.now(), uncounted).then(broadcastAccounts); },
   },
   accountFallback: () => settings.preferences.accountFallback,
