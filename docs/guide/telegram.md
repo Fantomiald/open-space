@@ -29,6 +29,8 @@ Atrium looks at the sessions every 2 seconds and tells each linked bot about the
 - a session that stops on an error;
 - a session that finishes its turn, with its last words. Not a run that ended with `finish_run` and `quiet`: it has nothing for you.
 
+Nothing is cut. A text too long for one Telegram message comes as several, numbered 1/3, 2/3, 3/3, about one per second. A permission shows all of it, exactly as written: the whole command, or the lines a file write or edit changes. Its buttons are under the last message, which is sent only once the others arrived. If one does not arrive, there is no **Allow**: answer in Atrium. A text that would take more than 8 messages comes as a file, with the buttons in the message under it. When the agent does not give the change it asks for, the bot says so and only offers **Deny**.
+
 A link a session writes as `[label](https://…)` shows as its label, which you tap to open it.
 
 When you answer in Atrium, the buttons in Telegram are taken off.
