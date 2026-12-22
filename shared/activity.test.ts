@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { actDetail, fromSentence, permissionDetail } from './activity.ts';
+import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, WITH_APPROVAL_TOOL } from './triggers.ts';
 
 describe('actDetail', () => {
   it('keeps the useful part of the usual tools and never throws on odd input', () => {
@@ -22,6 +23,21 @@ describe('permissionDetail', () => {
 
   it('clips a long tool input', () => {
     assert.equal(permissionDetail('mcp__x__y', { text: 'x'.repeat(3000) }, '/work').length, 1500);
+  });
+
+  it('cuts nothing and adds no ellipsis with no limit', () => {
+    const long = 'x'.repeat(3000);
+    for (const [tool, input] of [
+      ['mcp__x__y', { text: long }],
+      [SWITCH_BROWSER_TOOL, { browser: 'shared', reason: long }],
+      [KEEP_SIGNED_IN_TOOL, { site: 'example.com', reason: long }],
+      [WITH_APPROVAL_TOOL, { tool: 'mail', name: 'send', arguments: { body: long } }],
+    ] as const) {
+      const detail = permissionDetail(tool, input, '/work', Infinity);
+      assert.ok(detail.includes(long), tool);
+      assert.doesNotMatch(detail, /…/, tool);
+      assert.match(permissionDetail(tool, input, '/work'), /…$/, `${tool} by default`);
+    }
   });
 });
 
