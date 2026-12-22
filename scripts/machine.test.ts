@@ -285,7 +285,8 @@ test('a server that takes the connection and never answers is given up on, in on
   }));
 });
 
-test('Ctrl-C during link puts the address away', async (t) => {
+// Windows has no signal to send another process: kill('SIGINT') ends it at once, before it can answer
+test('Ctrl-C during link puts the address away', { skip: process.platform === 'win32' }, async (t) => {
   const { here, command } = await linking(t);
   command.interrupt();
   const { code, said } = await command.done;

@@ -41,7 +41,7 @@ describe('pairing with a machine', () => {
     const [device] = machine.devices.list();
     assert.equal(device?.kind, 'computer');
     assert.equal(device?.name, 'my laptop');
-    assert.equal(statSync(file).mode & 0o777, 0o600);
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.deepEqual(new Machines(file).list(), [paired]);
     assert.ok(paired.cookie && paired.key?.d);
   });
