@@ -85,9 +85,16 @@ fn said(app: &Atrium, index: usize, dark: bool) -> El {
     let article = |label: String| row().role("article").label(label).w_full();
     match app.state.rows().get(index) {
         Some(Row::User(said)) => {
-            let bubble =
-                col().key(format!("said-{index}")).px(12.0).py(8.0).radius(10.0).fill(t.separator).child(text(said.clone()).font(type_::BODY).color(t.text).selectable(true));
-            article(format!("You: {said}")).justify_end().child(bubble)
+            let bubble = col()
+                .key(format!("said-{index}"))
+                .min_w(0.0)
+                .shrink()
+                .px(12.0)
+                .py(8.0)
+                .radius(10.0)
+                .fill(t.separator)
+                .child(text(said.clone()).font(type_::BODY).color(t.text).selectable(true).wrap().wrap_anywhere());
+            article(format!("You: {said}")).justify_end().pl(64.0).child(bubble)
         }
         Some(Row::Say(said)) => article("Answer".into()).child(markdown(index, said, false, dark)),
         Some(Row::Actions { count, failed, tool, detail, .. }) => {
@@ -109,7 +116,9 @@ fn said(app: &Atrium, index: usize, dark: bool) -> El {
         }
         Some(Row::Error(message)) => {
             let said = format!("Error: {message}");
-            article(said.clone()).child(text(said).font(type_::BODY).color(Color::srgb(DANGER)).selectable(true))
+            article(said.clone()).child(
+                col().key(format!("failed-{index}")).w_full().min_w(0.0).child(text(said).font(type_::BODY).color(Color::srgb(DANGER)).selectable(true).wrap().wrap_anywhere()),
+            )
         }
         None => match app.state.writing() {
             Some(now) => article("Answer being written".into()).child(markdown(index, now, true, dark)),
@@ -133,7 +142,7 @@ fn markdown(index: usize, source: &str, writing: bool, dark: bool) -> El {
     let dialect = Dialect::new().html_as_text(true);
     // parsed once: the view below reads the same cache
     if deeper_than(&parse_cached_with(source, dialect), MAX_NESTING) {
-        let written = text(source.to_owned()).font(type_::BODY).color(tok::theme(dark).text).selectable(true);
+        let written = text(source.to_owned()).font(type_::BODY).color(tok::theme(dark).text).selectable(true).wrap().wrap_anywhere();
         return col().key(format!("md-{index}")).w_full().min_w(0.0).child(written);
     }
     let view = Markdown::new(source)
@@ -401,6 +410,20 @@ mod tests {
     }
 
     #[test]
+    fn long_messages_of_the_user_and_errors_wrap_inside_the_conversation() {
+        let long = "a long thought ".repeat(30);
+        let path = "x".repeat(400);
+        let rt = window(vec![start(&long), start(&path), json!({ "k": "error", "message": long })]);
+        let area = bounds(&rt, "conversation");
+        for key in ["said-0", "said-1", "row-2"] {
+            let said = if key == "row-2" { bounds(&rt, "failed-2") } else { bounds(&rt, key) };
+            assert!(said[3] - said[1] > 50.0, "{key} is on several lines: {said:?}");
+            assert!(said[0] >= area[0] && said[2] <= area[2], "{key}: {said:?} in {area:?}");
+        }
+        assert!(bounds(&rt, "said-0")[0] > area[0] + 50.0, "the user's words are on the right");
+    }
+
+    #[test]
     fn a_long_command_is_cut_and_its_counts_are_not() {
         let act = |id: &str| json!({ "k": "act", "who": "chef", "id": id, "tool": "Bash", "detail": "npm test --reporter=verbose ".repeat(20) });
         let rt = window(vec![act("1"), act("2"), json!({ "k": "act_done", "who": "chef", "id": "2", "ok": false })]);
@@ -458,7 +481,8 @@ mod tests {
         // there are words to read, with room for them
         let width = rt.elements().iter().find(|e| e.text.as_deref().is_some_and(|text| text.contains("deepest words"))).map(|e| e.rect[2]);
         assert!(width.is_some_and(|width| width > 300.0), "{width:?}");
-        assert!(copy(&mut rt, "row-2", "row-2").ends_with("deepest words"));
+        let copied_quotes = copy(&mut rt, "row-2", "row-2");
+        assert!(copied_quotes.ends_with("deepest words"), "{copied_quotes:?} {:?}", bounds(&rt, "row-2"));
         assert!(!copy(&mut rt, "row-0", "row-0").contains('*'), "a nested list is still a list");
     }
 
