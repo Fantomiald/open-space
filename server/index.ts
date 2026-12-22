@@ -265,6 +265,8 @@ const planMode = (sessionId: string) => sessionOf(sessionId)?.permissionMode ===
 const computerFolder = path.join(config.dataDir, 'computer');
 const computerSupported = computerSupport(process.platform, os.release());
 const cardsTold = new Set<string>();
+/** the sessions that have them on, as last told: their processes change only when this does */
+const computerOn = new Set<string>();
 const computers = new Computers({
   folder: computerFolder,
   driver: translatedDriver(macDriver(computerFolder), (message, error) => log(message, error)),
@@ -278,8 +280,13 @@ const computers = new Computers({
   interrupt: (sessionId) => sessions.interrupt(sessionId),
   onState: (sessionId, computer) => {
     broadcast({ t: 'computer', sessionId, computer });
-    // not from within a session's own news, which may be what turned it off
-    if (!stopping) queueMicrotask(() => sessions.computerChanged(sessionId));
+    const on = computer?.on === true;
+    if (on !== computerOn.has(sessionId)) {
+      if (on) computerOn.add(sessionId);
+      else computerOn.delete(sessionId);
+      // not from within a session's own news, which may be what turned it off
+      if (!stopping) queueMicrotask(() => sessions.computerChanged(sessionId));
+    }
     const card = computer?.card;
     if (!card || cardsTold.has(card.id)) return;
     cardsTold.add(card.id);
