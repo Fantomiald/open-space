@@ -78,6 +78,12 @@ No tool switches a session off: do that from the interface. See [Sessions](sessi
 
 A session or a bot cannot set a trigger's rules (`allowedTools`) nor the triggers its runs may start (`mayStart`). Only the external program can.
 
+## A shorter list on OpenCode
+
+A session on OpenCode does not start with all the tools above. It has the ones every session uses, those its trigger or pipeline allows, and `find_tools`, which adds the others by name when the session needs them. `find_tools` runs without asking, as it only changes the list. Each tool it adds is then asked, allowed or denied under its own name. Every other caller gets the whole list.
+
+Why: OpenCode sends the schema of every tool with each request. The first request is about 22,200 tokens with the whole list and 9,800 with the short one (estimated on OpenCode 1.19.6, without the browser tools).
+
 ## Settings reachable over MCP
 
 `language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `tagColors`, `copyOnSelect`, `autoPip`, `railMods` (6 mods at most), `automataPaused` (never from an automaton's run) and `tagRules` (the rules, as a whole: the tools above are simpler).
