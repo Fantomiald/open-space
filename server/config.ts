@@ -4,13 +4,14 @@
 //   OFFICE_MODS_PORT      the port the mods' pages are served on, each under <mod>.localhost (default: PORT + 2)
 //   OFFICE_ROOTS          folders sessions may run in, separated like PATH (default: the ones chosen in the page, settings.json)
 //   OFFICE_DIR            where sessions and their logs are stored (default: ~/.open-space)
-//   OFFICE_MAX_LIVE       maximum number of claude processes alive at once (default: 12)
+//   OFFICE_MAX_LIVE       maximum number of claude processes alive at once (default: the one chosen in the page, else 12)
 //   OFFICE_IDLE_MINUTES   a waiting session releases its process after this long (default: 30)
 //   OFFICE_ENV_PASSTHROUGH  extra environment variable names handed to claude (default: none)
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { parsePassthrough } from './environment.ts';
 import { expandHomePath } from '../shared/paths.ts';
+import { DEFAULT_MAX_LIVE } from '../shared/places.ts';
 
 export interface Config {
   port: number;
@@ -23,7 +24,10 @@ export interface Config {
   /** Open Space's own folders where sessions may run too, never offered among the user's (the mods, server/mods.ts) */
   ownRoots?: string[];
   dataDir: string;
+  /** read each time: index.ts changes it with the settings unless OFFICE_MAX_LIVE locks it */
   maxLive: number;
+  /** set by OFFICE_MAX_LIVE: the page cannot change it */
+  maxLiveLocked?: boolean;
   /** how long an automaton's run or a pipeline's agent waits for a place among the maxLive ones before it fails (server/seats.ts) */
   seatWaitMs: number;
   idleMs: number;
@@ -45,7 +49,8 @@ export function loadConfig(env: NodeJS.ProcessEnv, home: string, exists: (folder
     roots,
     rootsLocked: roots.length > 0,
     dataDir: path.resolve(expandHomePath(env.OFFICE_DIR ?? '~/.open-space', home)),
-    maxLive: positiveInteger(env.OFFICE_MAX_LIVE, 12),
+    maxLive: positiveInteger(env.OFFICE_MAX_LIVE, DEFAULT_MAX_LIVE),
+    maxLiveLocked: positiveInteger(env.OFFICE_MAX_LIVE, 0) > 0,
     seatWaitMs: positiveInteger(env.OFFICE_SEAT_WAIT_MINUTES, 120) * 60_000,
     idleMs: positiveInteger(env.OFFICE_IDLE_MINUTES, 30) * 60_000,
     passthrough: parsePassthrough(env.OFFICE_ENV_PASSTHROUGH),

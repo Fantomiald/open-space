@@ -8,6 +8,14 @@ import { DEFAULT_PREFERENCES, Settings, parsePreferences } from './settings.ts';
 const folder = mkdtempSync(path.join(os.tmpdir(), 'office-settings-'));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
 
+describe('the number of live sessions', () => {
+  it('keeps a whole number from 3 to 40, else leaves it out', () => {
+    for (const maxLive of [3, 12, 40]) assert.deepEqual(parsePreferences({ maxLive }), { maxLive });
+    for (const maxLive of [0, 2, 41, 3.5, -5, '12', '', null, NaN]) assert.deepEqual(parsePreferences({ maxLive }), {}, String(maxLive));
+    assert.equal(DEFAULT_PREFERENCES.maxLive, undefined, 'absent means the default');
+  });
+});
+
 describe('the image settings', () => {
   it('default to automatic with the relay on, keep an agent that draws, drop any other', () => {
     assert.equal(DEFAULT_PREFERENCES.imageAgent, 'off', 'no picture until the user chooses who draws');
