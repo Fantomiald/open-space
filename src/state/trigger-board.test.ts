@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_TRIGGER, type Trigger, type TriggerRun } from '../../shared/triggers.ts';
-import { boardStats, DAY, dayMarks, dayTicks, dayTones, lastFive, matchesFilter, sortTriggers, watchOf, weekBars } from './trigger-board.ts';
+import { boardStats, DAY, dayMarks, dayTicks, dayTones, lastFive, lastTones, matchesFilter, scriptRunOf, sortTriggers, toneOf, watchOf, weekBars } from './trigger-board.ts';
 
 const now = new Date(2026, 11, 18, 1, 0).getTime();
 const trigger = (id: string, input: Partial<Trigger> = {}): Trigger => ({ ...DEFAULT_TRIGGER, name: id, cwd: '/work', prompt: 'go', cron: '0 8 * * *', enabled: true, id, token: 't', createdAt: 0, ...input });
@@ -62,4 +62,21 @@ describe('the Automates board', () => {
     assert.equal(watchOf(null, 'ok'), null);
     assert.equal(watchOf(null, undefined), null);
   });
+
+  it('counts a script run alone that failed as to check, and leaves one that found nothing quiet', () => {
+    const alone = trigger('alone', { script: { command: 'false', minutes: 1, keys: [], cwd: '', only: true } });
+    const failed = run('g', 'alone', 1, { end: 'errored' });
+    assert.equal(boardStats([alone], [failed], {}, now).check, 1);
+    const nothing = run('h', 'alone', 0, { outcome: 'skipped', end: undefined, times: 12 });
+    assert.equal(toneOf('nothing'), 'idle');
+    assert.equal(lastTones([nothing, failed], {}).get('alone'), 'idle');
+  });
+
+  it('finds the run whose script is at work', () => {
+    const working = run('i', 'daily', 0, { outcome: 'script', end: undefined });
+    assert.equal(scriptRunOf([working, ...runs], 'daily'), working);
+    assert.equal(scriptRunOf(runs, 'daily'), undefined);
+    assert.equal(scriptRunOf([working], 'early'), undefined);
+  });
+
 });

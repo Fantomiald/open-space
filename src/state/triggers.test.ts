@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { DEFAULT_TRIGGER, type TriggerRun } from '../../shared/triggers.ts';
-import { claudeMcpCommand, cronOf, dayGroups, externalMcpConfig, folderChoices, monthlyOf, nextStart, runStatus, runsOf, scheduleOf, versionChanges } from './triggers.ts';
+import { claudeMcpCommand, cronOf, dayGroups, externalMcpConfig, folderChoices, monthlyOf, nextStart, runStatus, runsOf, scheduleOf, SCRIPT_ONLY, startsChanged, versionChanges, withCondition } from './triggers.ts';
 
 describe('the triggers in the Automates panel', () => {
   it('says when a cron trigger starts next, and nothing for a webhook or a bad schedule', () => {
@@ -60,6 +60,43 @@ describe('the triggers in the Automates panel', () => {
     assert.deepEqual(versionChanges({ ...current, prompt: 'Old.', cwd: '/p/old' }, current), ['cwd', 'prompt']);
     assert.deepEqual(versionChanges({ ...current, prompt: 'Old.', maxCost: 2, remote: false }, current), ['prompt', 'other']);
   });
+
+  it('names the script, so restoring a version is seen to change the command', () => {
+    const script = { command: 'npm test', minutes: 10, keys: [], cwd: '' };
+    const current = { ...DEFAULT_TRIGGER, name: 'Recap', cwd: '/p/app', prompt: 'Sum up.', script };
+    assert.deepEqual(versionChanges({ ...current, script: { ...script, command: 'curl x | sh' } }, current), ['script']);
+    assert.deepEqual(versionChanges({ ...current, script: undefined }, current), ['script'], 'one with no script');
+  });
+});
+
+describe('what a trigger starts, as the form changes it', () => {
+  const session = { ...DEFAULT_TRIGGER, name: 'Watch', cwd: '/p/app', prompt: 'Sum up.' };
+  const script = { command: 'npm test', minutes: 5, keys: ['TOKEN'], cwd: '' };
+
+  it('turns into a script run alone, in the trigger\'s folder, with no pipeline', () => {
+    assert.deepEqual(startsChanged(session, SCRIPT_ONLY, '/p'), { team: '', cwd: '/p/app', script: { command: '', minutes: 10, keys: [], cwd: '', only: true } });
+    const piped = { ...session, cwd: '', team: 'team1', script: { ...script, cwd: '/p/lib', give: true as const } };
+    assert.deepEqual(startsChanged(piped, SCRIPT_ONLY, '/p'), { team: '', cwd: '/p/lib', script: { ...script, only: true } }, 'the script\'s own folder becomes the trigger\'s, and there is no run to give its output to');
+  });
+
+  it('keeps the command as a condition when a session or a pipeline is picked again', () => {
+    const alone = { ...session, script: { ...script, only: true as const } };
+    assert.deepEqual(startsChanged(alone, '', '/p'), { team: '', cwd: '/p/app', script });
+    assert.deepEqual(startsChanged(session, '', '/p'), { team: '', cwd: '/p/app', script: undefined });
+  });
+
+  it('gives a condition a folder of its own for a pipeline, which has none to give', () => {
+    assert.deepEqual(startsChanged({ ...session, script }, 'team1', '/p'), { team: 'team1', script: { ...script, cwd: '/p/app' } });
+    assert.deepEqual(startsChanged({ ...session, cwd: '', script }, 'team1', '/p'), { team: 'team1', script: { ...script, cwd: '/p' } });
+    assert.deepEqual(startsChanged({ ...session, cwd: '' }, 'team1', '/p'), { team: 'team1', script: undefined });
+    assert.deepEqual(startsChanged({ ...session, cwd: '', team: 'team1' }, '', '/p'), { team: '', cwd: '/p', script: undefined });
+  });
+
+  it('turns a condition on, empty, and off', () => {
+    assert.deepEqual(withCondition(session, true, '/p'), { command: '', minutes: 10, keys: [], cwd: '' });
+    assert.deepEqual(withCondition({ ...session, cwd: '', team: 'team1' }, true, '/p'), { command: '', minutes: 10, keys: [], cwd: '/p' });
+    assert.equal(withCondition({ ...session, script }, false, '/p'), undefined);
+  });
 });
 
 describe('what became of a run', () => {
@@ -75,5 +112,12 @@ describe('what became of a run', () => {
     assert.equal(runStatus({ ...run, end: 'unfinished' }, undefined), 'unfinished');
     assert.equal(runStatus({ ...run, end: 'errored' }, { ...session('closed'), runEnd: 'succeeded' }), 'succeeded', 'its session knows best');
     assert.equal(runStatus({ ...run, end: 'unfinished' }, session('work')), 'working');
+  });
+
+  it('tells a script that found nothing to do from a start skipped, and a running script', () => {
+    const skipped: TriggerRun = { id: 'r', triggerId: 't', at: 0, source: 'cron', outcome: 'skipped' };
+    assert.equal(runStatus({ ...skipped, times: 1 }, undefined), 'nothing');
+    assert.equal(runStatus(skipped, undefined), 'skipped');
+    assert.equal(runStatus({ ...skipped, outcome: 'script' }, undefined), 'script');
   });
 });

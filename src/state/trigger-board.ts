@@ -12,7 +12,7 @@ const TONES: Record<RunStatus, RunTone> = {
   capped: 'capped', limited: 'capped',
   errored: 'bad', failed: 'bad', missed: 'bad', unfinished: 'bad',
   working: 'live', script: 'live', asking: 'ask',
-  queued: 'idle', seat: 'idle', cancelled: 'idle', skipped: 'idle',
+  queued: 'idle', seat: 'idle', cancelled: 'idle', skipped: 'idle', nothing: 'idle',
 };
 
 export const toneOf = (status: RunStatus): RunTone => TONES[status];
@@ -26,6 +26,9 @@ export function lastTones(runs: readonly TriggerRun[], sessions: Sessions): Map<
   for (const run of runs) if (!tones.has(run.triggerId) && run.source !== 'test') tones.set(run.triggerId, toneOf(statusOf(run, sessions)));
   return tones;
 }
+
+/** The run whose script is at work: it has no session to say so. */
+export const scriptRunOf = (runs: readonly TriggerRun[], triggerId: string) => runs.find((run) => run.triggerId === triggerId && run.outcome === 'script');
 
 export const needsCheck = (tone: RunTone | undefined) => tone === 'capped' || tone === 'bad';
 

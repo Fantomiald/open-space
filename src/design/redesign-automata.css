@@ -76,6 +76,7 @@
 .cp-autos__runs:not(:has(.cp-icon-button, .cp-button)) .cp-autos__run > span:last-child:empty { display: none; }
 .cp-autos__run .cp-icon-button { width: 1.75rem; height: 1.75rem; color: var(--color-text-faint); }
 .cp-autos__run .cp-icon-button:hover { color: var(--color-text); }
+.cp-autos__run-output { grid-column: 1 / -1; min-width: 0; padding: 0.25rem 0 0.625rem; }
 
 .cp-autos__external { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 
@@ -97,6 +98,7 @@
 .cp-autos__prompt { margin: 0; padding: 0.75rem 0.875rem; border-radius: var(--radius-md); background: var(--float-field); box-shadow: inset 0 0 0 1px var(--tint-2); font-size: var(--text-sm); line-height: 1.55; color: var(--color-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cp-autos__pipeline { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
 .cp-autos__pipeline b { color: var(--color-text); font-weight: var(--weight-medium); }
+.cp-autos__prompt[data-code] { font-family: var(--font-mono); font-size: var(--text-xs); }
 .cp-autos__facts { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .cp-autos__facts > div { display: flex; justify-content: space-between; gap: 1rem; min-height: 2.25rem; align-items: center; box-shadow: inset 0 -1px 0 var(--tint-1); font-size: var(--text-sm); }
 .cp-autos__facts > div:last-child { box-shadow: none; }
