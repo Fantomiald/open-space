@@ -1,0 +1,31 @@
+{
+  "how": {
+    "atriumApp": "npm run app:build, then npx electron-builder --mac dir --arm64 with the ad hoc signing options of npm run app; the app was not started",
+    "prototypeStripped": "cargo build --release without features, then strip",
+    "node": "the official Node v24.15.0 program for macOS arm64 that ran this script",
+    "serverBundle": "out/server, out/chunks and out/codex-acp.mjs of npm run app:build",
+    "nodePty": "what electron-builder.yml ships of node-pty for darwin-arm64",
+    "reactPage": "out/dist of npm run app:build",
+    "total": "sum of file sizes, links not followed; MB is 1,000,000 bytes. nativeWithServer is a sum of parts, not a package that was built"
+  },
+  "bytes": {
+    "atriumApp": 314327516,
+    "prototypeStripped": 24579192,
+    "node": 119944608,
+    "serverBundle": 4608401,
+    "nodePty": 192310,
+    "reactPage": 8402253,
+    "nativeWithServer": 149324511,
+    "nativeWithServerAndPage": 157726764
+  },
+  "MB": {
+    "atriumApp": 314.3,
+    "prototypeStripped": 24.6,
+    "node": 119.9,
+    "serverBundle": 4.6,
+    "nodePty": 0.2,
+    "reactPage": 8.4,
+    "nativeWithServer": 149.3,
+    "nativeWithServerAndPage": 157.7
+  }
+}

@@ -1,0 +1,803 @@
+{
+  "machine": {
+    "cpu": "Apple M4 Pro",
+    "cores": 14,
+    "system": "darwin 27.2.0"
+  },
+  "sessions": 2300,
+  "minutes": 1,
+  "runs": 3,
+  "display": false,
+  "starts": {
+    "react": {
+      "ms": [
+        777,
+        684,
+        707,
+        661,
+        700
+      ],
+      "medianMs": 700
+    },
+    "gpui": {
+      "ms": [
+        306,
+        326,
+        295,
+        327,
+        325
+      ],
+      "medianMs": 325
+    }
+  },
+  "summary": {
+    "react": {
+      "idleTypingP50": 16.2,
+      "idleTypingP95": 21.4,
+      "busyTypingP50": 15.1,
+      "busyTypingP95": 22.2,
+      "longestPauseMs": 72.9,
+      "pausesOver50": 24,
+      "pausesOver200": 0,
+      "longestLongTaskMs": 65,
+      "quietCpuPercent": 8,
+      "idleCpuPercent": 29.8,
+      "busyCpuPercent": 39.1,
+      "memoryStartMB": 773,
+      "memoryEndMB": 612,
+      "rssEndMB": 862,
+      "load": 5.2,
+      "startMs": 700
+    },
+    "gpui": {
+      "idleTypingP50": 10.8,
+      "idleTypingP95": 19,
+      "busyTypingP50": 10.7,
+      "busyTypingP95": 18.1,
+      "longestPauseMs": 14.3,
+      "pausesOver50": 0,
+      "pausesOver200": 0,
+      "longestLongTaskMs": null,
+      "quietCpuPercent": 2.2,
+      "idleCpuPercent": 6,
+      "busyCpuPercent": 4.8,
+      "memoryStartMB": 166,
+      "memoryEndMB": 159,
+      "rssEndMB": 112,
+      "load": 5.5,
+      "startMs": 325
+    },
+    "gpui-picture": {
+      "idleTypingP50": 25.1,
+      "idleTypingP95": 37,
+      "busyTypingP50": 18.7,
+      "busyTypingP95": 25.7,
+      "longestPauseMs": 39.2,
+      "pausesOver50": 0,
+      "pausesOver200": 0,
+      "longestLongTaskMs": null,
+      "quietCpuPercent": 3,
+      "idleCpuPercent": 18.6,
+      "busyCpuPercent": 11.2,
+      "memoryStartMB": 180,
+      "memoryEndMB": 179,
+      "rssEndMB": 137,
+      "load": 4.9,
+      "startMs": null
+    }
+  },
+  "results": [
+    {
+      "side": "react",
+      "loadBefore": 21.1,
+      "about": {
+        "width": 1728,
+        "height": 1030,
+        "scale": 2,
+        "listWidth": 268,
+        "conversationWidth": 1380,
+        "textWidth": 646,
+        "elements": 10887,
+        "chrome": "Chrome/159.0.8154.113"
+      },
+      "quiet": {
+        "cpuPercent": 8,
+        "pauses": {
+          "beats": 1008,
+          "p50Ms": 4.6,
+          "longestMs": 7.4,
+          "over50": 0,
+          "over200": 0,
+          "draws": 0,
+          "longTasks": {
+            "longestMs": 0,
+            "over50": 0,
+            "over200": 0
+          }
+        }
+      },
+      "idle": {
+        "typingMs": {
+          "samples": 100,
+          "p50": 16.2,
+          "p95": 21.2,
+          "max": 155.4
+        },
+        "cpuPercent": 28,
+        "pauses": {
+          "beats": 1746,
+          "p50Ms": 5,
+          "longestMs": 158.1,
+          "over50": 1,
+          "over200": 0,
+          "draws": 103,
+          "longTasks": {
+            "longestMs": 91,
+            "over50": 2,
+            "over200": 0
+          }
+        }
+      },
+      "busy": {
+        "typingMs": {
+          "samples": 150,
+          "p50": 17,
+          "p95": 22.2,
+          "max": 47.2
+        },
+        "typingCpuPercent": 49.1,
+        "cpuPercent": 46.1,
+        "typingPauses": {
+          "beats": 2460,
+          "p50Ms": 5,
+          "longestMs": 83.1,
+          "over50": 6,
+          "over200": 0,
+          "draws": 258,
+          "longTasks": {
+            "longestMs": 68,
+            "over50": 6,
+            "over200": 0
+          }
+        },
+        "restPauses": {
+          "beats": 8435,
+          "p50Ms": 5,
+          "longestMs": 75.4,
+          "over50": 18,
+          "over200": 0,
+          "draws": 329,
+          "longTasks": {
+            "longestMs": 68,
+            "over50": 16,
+            "over200": 0
+          }
+        },
+        "drawsPerSecond": 10,
+        "writers": 8,
+        "messagesPerSecond": 77,
+        "outputToClientP95Ms": 4
+      },
+      "memory": {
+        "start": {
+          "processes": 10,
+          "rssMB": 1061,
+          "topMB": 781
+        },
+        "end": {
+          "processes": 8,
+          "rssMB": 936,
+          "topMB": 612
+        },
+        "rendererAfterGcMB": 321
+      },
+      "server": {
+        "loopDelayP95Ms": 1.4,
+        "loopDelayMaxMs": 22.2,
+        "cpuPercent": 4.4,
+        "rssMB": 267,
+        "syncCalls": []
+      }
+    },
+    {
+      "side": "gpui",
+      "loadBefore": 8.6,
+      "about": {
+        "opened": "ec18eac8-d758-41eb-a52d-3c10d39adc6d",
+        "rows": 910,
+        "width": 1728,
+        "height": 1030,
+        "scale": 2
+      },
+      "quiet": {
+        "cpuPercent": 2.2,
+        "pauses": {
+          "beats": 907,
+          "p50Ms": 5.7,
+          "longestMs": 6.3,
+          "over50": 0,
+          "over200": 0,
+          "draws": 1,
+          "rows": 910
+        }
+      },
+      "idle": {
+        "typingMs": {
+          "samples": 100,
+          "p50": 10.8,
+          "p95": 19,
+          "max": 20.4,
+          "queuedP95": 0.2
+        },
+        "cpuPercent": 6,
+        "pauses": {
+          "beats": 1598,
+          "p50Ms": 5.8,
+          "longestMs": 10.6,
+          "over50": 0,
+          "over200": 0,
+          "draws": 100,
+          "rows": 910
+        }
+      },
+      "busy": {
+        "typingMs": {
+          "samples": 150,
+          "p50": 10.7,
+          "p95": 18.1,
+          "max": 21.6,
+          "queuedP95": 1
+        },
+        "typingCpuPercent": 7.9,
+        "cpuPercent": 4.3,
+        "typingPauses": {
+          "beats": 2388,
+          "p50Ms": 5.8,
+          "longestMs": 10.1,
+          "over50": 0,
+          "over200": 0,
+          "draws": 235,
+          "rows": 927
+        },
+        "restPauses": {
+          "beats": 8126,
+          "p50Ms": 5.8,
+          "longestMs": 10.8,
+          "over50": 0,
+          "over200": 0,
+          "draws": 316,
+          "rows": 963
+        },
+        "drawsPerSecond": 9,
+        "writers": 8,
+        "messagesPerSecond": 77,
+        "outputToClientP95Ms": 8
+      },
+      "memory": {
+        "start": {
+          "processes": 1,
+          "rssMB": 198,
+          "topMB": 166
+        },
+        "end": {
+          "processes": 1,
+          "rssMB": 122,
+          "topMB": 163
+        }
+      },
+      "server": {
+        "loopDelayP95Ms": 1.4,
+        "loopDelayMaxMs": 20.6,
+        "cpuPercent": 4.6,
+        "rssMB": 260,
+        "syncCalls": []
+      }
+    },
+    {
+      "side": "react",
+      "loadBefore": 5.2,
+      "about": {
+        "width": 1728,
+        "height": 1030,
+        "scale": 2,
+        "listWidth": 268,
+        "conversationWidth": 1380,
+        "textWidth": 646,
+        "elements": 10887,
+        "chrome": "Chrome/159.0.8154.113"
+      },
+      "quiet": {
+        "cpuPercent": 8,
+        "pauses": {
+          "beats": 1010,
+          "p50Ms": 4.6,
+          "longestMs": 5.9,
+          "over50": 0,
+          "over200": 0,
+          "draws": 0,
+          "longTasks": {
+            "longestMs": 0,
+            "over50": 0,
+            "over200": 0
+          }
+        }
+      },
+      "idle": {
+        "typingMs": {
+          "samples": 100,
+          "p50": 17.4,
+          "p95": 22.7,
+          "max": 165.5
+        },
+        "cpuPercent": 31.5,
+        "pauses": {
+          "beats": 1743,
+          "p50Ms": 5.1,
+          "longestMs": 168.6,
+          "over50": 1,
+          "over200": 0,
+          "draws": 103,
+          "longTasks": {
+            "longestMs": 102,
+            "over50": 2,
+            "over200": 0
+          }
+        }
+      },
+      "busy": {
+        "typingMs": {
+          "samples": 150,
+          "p50": 14.6,
+          "p95": 21.4,
+          "max": 67.3
+        },
+        "typingCpuPercent": 45.9,
+        "cpuPercent": 39.1,
+        "typingPauses": {
+          "beats": 2507,
+          "p50Ms": 5.1,
+          "longestMs": 72.9,
+          "over50": 6,
+          "over200": 0,
+          "draws": 257,
+          "longTasks": {
+            "longestMs": 59,
+            "over50": 6,
+            "over200": 0
+          }
+        },
+        "restPauses": {
+          "beats": 8595,
+          "p50Ms": 5,
+          "longestMs": 71.8,
+          "over50": 17,
+          "over200": 0,
+          "draws": 327,
+          "longTasks": {
+            "longestMs": 65,
+            "over50": 13,
+            "over200": 0
+          }
+        },
+        "drawsPerSecond": 10,
+        "writers": 8,
+        "messagesPerSecond": 77,
+        "outputToClientP95Ms": 4
+      },
+      "memory": {
+        "start": {
+          "processes": 10,
+          "rssMB": 1097,
+          "topMB": 632
+        },
+        "end": {
+          "processes": 8,
+          "rssMB": 862,
+          "topMB": 760
+        },
+        "rendererAfterGcMB": 276
+      },
+      "server": {
+        "loopDelayP95Ms": 1.3,
+        "loopDelayMaxMs": 22,
+        "cpuPercent": 4,
+        "rssMB": 229,
+        "syncCalls": []
+      }
+    },
+    {
+      "side": "gpui",
+      "loadBefore": 5,
+      "about": {
+        "opened": "ec18eac8-d758-41eb-a52d-3c10d39adc6d",
+        "rows": 910,
+        "width": 1728,
+        "height": 1030,
+        "scale": 2
+      },
+      "quiet": {
+        "cpuPercent": 2.4,
+        "pauses": {
+          "beats": 909,
+          "p50Ms": 5.6,
+          "longestMs": 6.5,
+          "over50": 0,
+          "over200": 0,
+          "draws": 1,
+          "rows": 910
+        }
+      },
+      "idle": {
+        "typingMs": {
+          "samples": 100,
+          "p50": 12.1,
+          "p95": 20.5,
+          "max": 22.5,
+          "queuedP95": 0.2
+        },
+        "cpuPercent": 7.3,
+        "pauses": {
+          "beats": 1583,
+          "p50Ms": 6,
+          "longestMs": 13.2,
+          "over50": 0,
+          "over200": 0,
+          "draws": 100,
+          "rows": 910
+        }
+      },
+      "busy": {
+        "typingMs": {
+          "samples": 150,
+          "p50": 10.9,
+          "p95": 19.5,
+          "max": 20.9,
+          "queuedP95": 1.6
+        },
+        "typingCpuPercent": 10.5,
+        "cpuPercent": 6.9,
+        "typingPauses": {
+          "beats": 2358,
+          "p50Ms": 6,
+          "longestMs": 12,
+          "over50": 0,
+          "over200": 0,
+          "draws": 239,
+          "rows": 927
+        },
+        "restPauses": {
+          "beats": 8071,
+          "p50Ms": 5.8,
+          "longestMs": 14.3,
+          "over50": 0,
+          "over200": 0,
+          "draws": 322,
+          "rows": 963
+        },
+        "drawsPerSecond": 9,
+        "writers": 8,
+        "messagesPerSecond": 77,
+        "outputToClientP95Ms": 11
+      },
+      "memory": {
+        "start": {
+          "processes": 1,
+          "rssMB": 126,
+          "topMB": 167
+        },
+        "end": {
+          "processes": 1,
+          "rssMB": 71,
+          "topMB": 159
+        }
+      },
+      "server": {
+        "loopDelayP95Ms": 1.5,
+        "loopDelayMaxMs": 24.9,
+        "cpuPercent": 7.2,
+        "rssMB": 222,
+        "syncCalls": []
+      }
+    },
+    {
+      "side": "react",
+      "loadBefore": 3.8,
+      "about": {
+        "width": 1728,
+        "height": 1030,
+        "scale": 2,
+        "listWidth": 268,
+        "conversationWidth": 1380,
+        "textWidth": 646,
+        "elements": 10887,
+        "chrome": "Chrome/159.0.8154.113"
+      },
+      "quiet": {
+        "cpuPercent": 8.4,
+        "pauses": {
+          "beats": 1006,
+          "p50Ms": 4.6,
+          "longestMs": 6.1,
+          "over50": 0,
+          "over200": 0,
+          "draws": 0,
+          "longTasks": {
+            "longestMs": 0,
+            "over50": 0,
+            "over200": 0
+          }
+        }
+      },
+      "idle": {
+        "typingMs": {
+          "samples": 100,
+          "p50": 15.5,
+          "p95": 21.4,
+          "max": 182.4
+        },
+        "cpuPercent": 29.8,
+        "pauses": {
+          "beats": 1767,
+          "p50Ms": 5,
+          "longestMs": 180.8,
+          "over50": 1,
+          "over200": 0,
+          "draws": 103,
+          "longTasks": {
+            "longestMs": 115,
+            "over50": 2,
+            "over200": 0
+          }
+        }
+      },
+      "busy": {
+        "typingMs": {
+          "samples": 150,
+          "p50": 15.1,
+          "p95": 22.2,
+          "max": 64.2
+        },
+        "typingCpuPercent": 43.2,
+        "cpuPercent": 36,
+        "typingPauses": {
+          "beats": 2486,
+          "p50Ms": 5.1,
+          "longestMs": 65.6,
+          "over50": 7,
+          "over200": 0,
+          "draws": 258,
+          "longTasks": {
+            "longestMs": 55,
+            "over50": 4,
+            "over200": 0
+          }
+        },
+        "restPauses": {
+          "beats": 8712,
+          "p50Ms": 5,
+          "longestMs": 67,
+          "over50": 17,
+          "over200": 0,
+          "draws": 326,
+          "longTasks": {
+            "longestMs": 60,
+            "over50": 9,
+            "over200": 0
+          }
+        },
+        "drawsPerSecond": 10,
+        "writers": 8,
+        "messagesPerSecond": 77,
+        "outputToClientP95Ms": 4
+      },
+      "memory": {
+        "start": {
+          "processes": 10,
+          "rssMB": 1071,
+          "topMB": 773
+        },
+        "end": {
+          "processes": 8,
+          "rssMB": 851,
+          "topMB": 610
+        },
+        "rendererAfterGcMB": 306
+      },
+      "server": {
+        "loopDelayP95Ms": 1.4,
+        "loopDelayMaxMs": 16.5,
+        "cpuPercent": 3.7,
+        "rssMB": 232,
+        "syncCalls": []
+      }
+    },
+    {
+      "side": "gpui",
+      "loadBefore": 5.5,
+      "about": {
+        "opened": "ec18eac8-d758-41eb-a52d-3c10d39adc6d",
+        "rows": 910,
+        "width": 1728,
+        "height": 1030,
+        "scale": 2
+      },
+      "quiet": {
+        "cpuPercent": 1.4,
+        "pauses": {
+          "beats": 896,
+          "p50Ms": 5.9,
+          "longestMs": 6.2,
+          "over50": 0,
+          "over200": 0,
+          "draws": 1,
+          "rows": 910
+        }
+      },
+      "idle": {
+        "typingMs": {
+          "samples": 100,
+          "p50": 9.6,
+          "p95": 17.2,
+          "max": 17.8,
+          "queuedP95": 0.2
+        },
+        "cpuPercent": 3.1,
+        "pauses": {
+          "beats": 1602,
+          "p50Ms": 5.9,
+          "longestMs": 8.9,
+          "over50": 0,
+          "over200": 0,
+          "draws": 100,
+          "rows": 910
+        }
+      },
+      "busy": {
+        "typingMs": {
+          "samples": 150,
+          "p50": 9.7,
+          "p95": 17.4,
+          "max": 18.6,
+          "queuedP95": 0.8
+        },
+        "typingCpuPercent": 4.4,
+        "cpuPercent": 4.8,
+        "typingPauses": {
+          "beats": 2410,
+          "p50Ms": 5.9,
+          "longestMs": 10.7,
+          "over50": 0,
+          "over200": 0,
+          "draws": 240,
+          "rows": 927
+        },
+        "restPauses": {
+          "beats": 8030,
+          "p50Ms": 5.9,
+          "longestMs": 15.8,
+          "over50": 0,
+          "over200": 0,
+          "draws": 312,
+          "rows": 963
+        },
+        "drawsPerSecond": 9,
+        "writers": 8,
+        "messagesPerSecond": 77,
+        "outputToClientP95Ms": 10
+      },
+      "memory": {
+        "start": {
+          "processes": 1,
+          "rssMB": 195,
+          "topMB": 163
+        },
+        "end": {
+          "processes": 1,
+          "rssMB": 112,
+          "topMB": 158
+        }
+      },
+      "server": {
+        "loopDelayP95Ms": 1.7,
+        "loopDelayMaxMs": 25.3,
+        "cpuPercent": 5.3,
+        "rssMB": 236,
+        "syncCalls": []
+      }
+    },
+    {
+      "side": "gpui-picture",
+      "loadBefore": 4.9,
+      "about": {
+        "opened": "ec18eac8-d758-41eb-a52d-3c10d39adc6d",
+        "rows": 910,
+        "width": 1728,
+        "height": 1030,
+        "scale": 2
+      },
+      "quiet": {
+        "cpuPercent": 3,
+        "pauses": {
+          "beats": 859,
+          "p50Ms": 6.1,
+          "longestMs": 21.1,
+          "over50": 0,
+          "over200": 0,
+          "draws": 1,
+          "rows": 910
+        }
+      },
+      "idle": {
+        "typingMs": {
+          "samples": 100,
+          "p50": 25.1,
+          "p95": 37,
+          "max": 42.1,
+          "queuedP95": 0.2
+        },
+        "cpuPercent": 18.6,
+        "pauses": {
+          "beats": 1348,
+          "p50Ms": 6.1,
+          "longestMs": 30.3,
+          "over50": 0,
+          "over200": 0,
+          "draws": 100,
+          "rows": 910
+        }
+      },
+      "busy": {
+        "typingMs": {
+          "samples": 150,
+          "p50": 18.7,
+          "p95": 25.7,
+          "max": 29.5,
+          "queuedP95": 7.3
+        },
+        "typingCpuPercent": 17.1,
+        "cpuPercent": 11.2,
+        "typingPauses": {
+          "beats": 2166,
+          "p50Ms": 5.8,
+          "longestMs": 23.2,
+          "over50": 0,
+          "over200": 0,
+          "draws": 231,
+          "rows": 927
+        },
+        "restPauses": {
+          "beats": 7624,
+          "p50Ms": 5.9,
+          "longestMs": 39.2,
+          "over50": 0,
+          "over200": 0,
+          "draws": 311,
+          "rows": 963
+        },
+        "drawsPerSecond": 9,
+        "writers": 8,
+        "messagesPerSecond": 77,
+        "outputToClientP95Ms": 8
+      },
+      "memory": {
+        "start": {
+          "processes": 1,
+          "rssMB": 223,
+          "topMB": 180
+        },
+        "end": {
+          "processes": 1,
+          "rssMB": 137,
+          "topMB": 179
+        }
+      },
+      "server": {
+        "loopDelayP95Ms": 1.5,
+        "loopDelayMaxMs": 48.9,
+        "cpuPercent": 3.9,
+        "rssMB": 233,
+        "syncCalls": []
+      }
+    }
+  ]
+}
