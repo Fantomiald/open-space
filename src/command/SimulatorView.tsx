@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import type { SimulatorApp } from '../../shared/simulator-app.ts';
-import { SIMULATOR_LANE, type SimulatorAction, type SimulatorDevice, type SimulatorInput, type SimulatorState } from '../../shared/simulator.ts';
+import { type ScreenElement, SIMULATOR_LANE, type SimulatorAction, type SimulatorDevice, type SimulatorInput, type SimulatorState } from '../../shared/simulator.ts';
 import { darkEnoughForWhite, tagColor } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
 import { displayName } from '../state/queue.ts';
 import { outKey } from '../state/out.ts';
 import { useSessions } from '../state/sessions.ts';
 import { deviceGroups, keyInput, proposedDevice, screenFraction } from '../state/simulator.ts';
-import { BackIcon, CaptureIcon, CheckIcon, ChevronDownIcon, CopyIcon, CursorIcon, DeskIcon, DownloadIcon, FailedIcon, GlobeIcon, HomeIcon, PhoneIcon, PipIcon, PlayIcon, PopOutIcon, PowerIcon, RefreshIcon, RotateDeviceIcon, SearchIcon, StartingIcon, TabletIcon, TuneIcon } from './Icons.tsx';
+import { BackIcon, CaptureIcon, CheckIcon, ChevronDownIcon, CopyIcon, CursorIcon, DeskIcon, DownloadIcon, ElementsIcon, FailedIcon, FilmIcon, GlobeIcon, HomeIcon, PhoneIcon, PipIcon, PlayIcon, PopOutIcon, PowerIcon, RefreshIcon, RotateDeviceIcon, SearchIcon, StartingIcon, TabletIcon, TuneIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { AppBar, AppDrop, AppLogView, AppTrouble, chosenApp, focusOn, InstalledApps, useApp, useAppAct } from './SimulatorApp.tsx';
+import { ElementList, ElementMarks, elementsButton, filmButton, FilmCard, Filming, FilmPlayer, playButton, useElements } from './SimulatorEyes.tsx';
 import { MoreButtons, NotificationForm, SettingsPanel } from './SimulatorSettings.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 import { useCan } from './useCan.ts';
@@ -30,8 +31,8 @@ export function SimulatorView({ session, onCapture, onAsk }: { session: SessionI
   const elsewhere = useElsewhere(session.id);
   const [picking, setPicking] = useState(false);
   const [panel, setPanel] = useState<'screen' | 'apps' | 'settings'>('screen');
-  const [notifying, setNotifying] = useState(false);
-  const [logOpen, setLogOpen] = useState(false);
+  const [sheet, setSheet] = useState<'log' | 'elements' | 'notify' | null>(null);
+  const [playing, setPlaying] = useState(false);
   const [closed, setClosed] = useState(0);
   const words = t.session.simulator;
   const act = useAct(session.id);
@@ -41,17 +42,21 @@ export function SimulatorView({ session, onCapture, onAsk }: { session: SessionI
   const live = simulator?.phase === 'live';
   const troubled = !!shownApp && (shownApp.phase === 'failed' || shownApp.phase === 'crashed');
   const trouble = { shown: troubled && closed !== shownApp.since, toggle: () => setClosed((since) => (since === shownApp?.since ? 0 : shownApp?.since ?? 0)) };
+  const covered = trouble.shown && sheet !== 'notify' && sheet !== 'elements';
   const showTrouble = () => {
-    if (!notifying || !trouble.shown) trouble.toggle();
-    setNotifying(false);
+    if (covered || !trouble.shown) trouble.toggle();
+    if (sheet !== 'log') setSheet(null);
   };
-  const toggleLog = () => {
-    if (trouble.shown) trouble.toggle();
-    setLogOpen(notifying || trouble.shown || !logOpen);
-    setNotifying(false);
+  const toggleSheet = (next: 'log' | 'elements') => {
+    if (covered) trouble.toggle();
+    setSheet(sheet === next && !covered ? null : next);
   };
-  useEffect(() => { if (troubled) setNotifying(false); }, [troubled]);
-  useEffect(() => { if (!live) { setPanel('screen'); setNotifying(false); } }, [live]);
+  const elements = useElements(session.id, sheet === 'elements' && !!live && panel === 'screen', simulator);
+  const [marked, setMarked] = useState<number | null>(null);
+  const video = simulator?.video?.id;
+  useEffect(() => { if (!video) setPlaying(false); }, [video]);
+  useEffect(() => { if (troubled) setSheet((open) => (open === 'log' ? open : null)); }, [troubled]);
+  useEffect(() => { if (!live) { setPanel('screen'); setSheet((open) => (open === 'log' ? open : null)); } }, [live]);
   useEffect(() => { if (simulator?.phase !== 'failed') setPicking(false); }, [simulator?.udid, simulator?.phase]);
   const pick = (device: SimulatorDevice, kind: 'start' | 'copy') => {
     setPicking(false);
@@ -64,17 +69,21 @@ export function SimulatorView({ session, onCapture, onAsk }: { session: SessionI
         : !simulator ? <NoSimulator session={session} app={shownApp} onStart={(device) => pick(device, 'start')} onChoose={() => setPicking(true)} />
         : (
           <>
-            <SimulatorBar session={session} simulator={simulator} onChoose={() => setPicking(true)} onCapture={onCapture} settings={{ shown: panel === 'settings', toggle: () => setPanel(panel === 'settings' ? 'screen' : 'settings') }} />
+            <SimulatorBar session={session} simulator={simulator} onChoose={() => setPicking(true)} onCapture={onCapture} settings={{ shown: panel === 'settings', toggle: () => setPanel(panel === 'settings' ? 'screen' : 'settings') }} elements={elsewhere ? undefined : { shown: sheet === 'elements' && panel === 'screen', toggle: () => { if (panel === 'screen') toggleSheet('elements'); else { setPanel('screen'); setSheet('elements'); } } }} />
             {panel === 'apps' && live ? <InstalledApps session={session} onBack={() => setPanel('screen')} />
-            : panel === 'settings' && live ? <SettingsPanel session={session} simulator={simulator} onBack={() => { setPanel('screen'); focusOn(settingsButton(session.id)); }} onNotify={() => { setPanel('screen'); setNotifying(true); }} /> : (
+            : panel === 'settings' && live ? <SettingsPanel session={session} simulator={simulator} onBack={() => { setPanel('screen'); focusOn(settingsButton(session.id)); }} onNotify={() => { setPanel('screen'); setSheet('notify'); }} /> : (
               <>
-                {shownApp && <AppBar session={session} app={shownApp} logOpen={logOpen && !trouble.shown && !notifying} onLog={toggleLog} onApps={live ? () => setPanel('apps') : undefined} trouble={{ shown: trouble.shown && !notifying, toggle: showTrouble }} />}
+                {shownApp && <AppBar session={session} app={shownApp} logOpen={sheet === 'log' && !covered} onLog={() => toggleSheet('log')} onApps={live ? () => setPanel('apps') : undefined} trouble={{ shown: covered, toggle: showTrouble }} />}
                 <Screen session={session} simulator={simulator} drops={drives && live && !elsewhere}>
-                  {elsewhere ? <Elsewhere sessionId={session.id} where={elsewhere} /> : <SimulatorStage session={session} onChoose={() => setPicking(true)} />}
+                  {elsewhere ? <Elsewhere sessionId={session.id} where={elsewhere} /> : <SimulatorStage session={session} covered={playing} onChoose={() => setPicking(true)} elements={sheet === 'elements' ? elements : null} marked={marked} />}
+                  {drives && simulator.film && !playing && <Filming session={session} film={simulator.film} />}
+                  {playing && simulator.video && <FilmPlayer session={session} video={simulator.video} onClose={() => { setPlaying(false); focusOn(playButton(session.id)); }} />}
                 </Screen>
-                {notifying && live && <NotificationForm session={session} onClose={() => { setNotifying(false); focusOn(settingsButton(session.id)); }} />}
-                {shownApp && trouble.shown && !notifying && <AppTrouble key={shownApp.since} session={session} app={shownApp} onClose={trouble.toggle} onAsk={onAsk} />}
-                {shownApp && logOpen && !trouble.shown && !notifying && <AppLogView session={session} app={shownApp} onClose={() => setLogOpen(false)} onAsk={onAsk} />}
+                {drives && simulator.video && <FilmCard session={session} video={simulator.video} onPlay={() => setPlaying(true)} onAttach={onCapture} />}
+                {sheet === 'notify' && live && <NotificationForm session={session} onClose={() => { setSheet(null); focusOn(settingsButton(session.id)); }} />}
+                {sheet === 'elements' && live && <ElementList session={session} app={chosenApp(app)?.name ?? ''} elements={elements} marked={marked} onMark={setMarked} onClose={() => { setSheet(null); focusOn(elementsButton(session.id)); }} onAsk={onAsk} />}
+                {shownApp && covered && <AppTrouble key={shownApp.since} session={session} app={shownApp} onClose={trouble.toggle} onAsk={onAsk} />}
+                {shownApp && sheet === 'log' && !covered && <AppLogView session={session} app={shownApp} onClose={() => setSheet(null)} onAsk={onAsk} />}
               </>
             )}
           </>
@@ -85,7 +94,7 @@ export function SimulatorView({ session, onCapture, onAsk }: { session: SessionI
 
 /** The simulator's place in the panel, which takes an app dropped on it while it is live. */
 function Screen({ session, simulator, drops, children }: { session: SessionInfo; simulator: SimulatorState; drops: boolean; children: ReactNode }) {
-  return drops ? <AppDrop session={session} device={simulator.name}>{children}</AppDrop> : children;
+  return drops ? <AppDrop session={session} device={simulator.name}>{children}</AppDrop> : <div className="cp-sim__drop">{children}</div>;
 }
 
 function useAct(sessionId: string) {
@@ -240,7 +249,7 @@ function DevicePicker({ session, onPick, onBack }: { session: SessionInfo; onPic
   );
 }
 
-function SimulatorBar({ session, simulator, onChoose, onCapture, settings }: { session: SessionInfo; simulator: SimulatorState; onChoose: () => void; onCapture?: (picture: File) => void; settings: { shown: boolean; toggle: () => void } }) {
+function SimulatorBar({ session, simulator, onChoose, onCapture, settings, elements }: { session: SessionInfo; simulator: SimulatorState; onChoose: () => void; onCapture?: (picture: File) => void; settings: { shown: boolean; toggle: () => void }; elements?: { shown: boolean; toggle: () => void } }) {
   const words = t.session.simulator;
   const act = useAct(session.id);
   const drives = useCan('simulator');
@@ -272,11 +281,13 @@ function SimulatorBar({ session, simulator, onChoose, onCapture, settings }: { s
             <button type="button" className="cp-icon-button" data-size="small" aria-label={words.home} title={words.home} onClick={() => act({ kind: 'home' })}><HomeIcon /></button>
             <button type="button" className="cp-icon-button" data-size="small" aria-label={words.rotate} title={words.rotate} onClick={() => act({ kind: 'rotate' })}><RotateDeviceIcon /></button>
             {onCapture && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.capture} title={words.capture} disabled={capturing} onClick={() => { void capture(); }}><CaptureIcon /></button>}
+            <button type="button" className="cp-icon-button" data-size="small" id={filmButton(session.id)} data-live={!!simulator.film} disabled={!!simulator.film && simulator.film.phase !== 'on'} aria-label={simulator.film ? words.film.stop : words.film.start} title={simulator.film ? words.film.stop : words.film.start} onClick={() => act({ kind: simulator.film ? 'cut' : 'film' })}><FilmIcon /></button>
+            {elements && <button type="button" className="cp-icon-button" data-size="small" id={elementsButton(session.id)} aria-pressed={elements.shown} aria-label={words.elements.title} title={words.elements.title} onClick={elements.toggle}><ElementsIcon /></button>}
             <button type="button" className="cp-icon-button" data-size="small" id={settingsButton(session.id)} aria-pressed={settings.shown} aria-label={words.settings.open} title={words.settings.open} onClick={settings.toggle}><TuneIcon /></button>
           </>
         )}
-        {live && !elsewhere && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pip} title={words.pip} onClick={() => openPip({ sessionId: session.id, lane: SIMULATOR_LANE })}><PipIcon /></button>}
-        {drives && live && <MoreButtons session={session} off={off} />}
+        {live && !elsewhere && <button type="button" className="cp-icon-button cp-sim__pip" data-size="small" aria-label={words.pip} title={words.pip} onClick={() => openPip({ sessionId: session.id, lane: SIMULATOR_LANE })}><PipIcon /></button>}
+        {drives && live && <MoreButtons session={session} off={off} onPip={elsewhere || !live ? undefined : () => openPip({ sessionId: session.id, lane: SIMULATOR_LANE })} />}
         {drives && simulator.phase === 'failed' && <button type="button" className="cp-icon-button" data-size="small" aria-label={off} title={off} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
       </div>
     </header>
@@ -327,18 +338,18 @@ function Failed({ simulator, onRetry, onChoose }: { simulator: SimulatorState; o
 }
 
 /** The simulator as it is now: its start, its failure, its screen, or that there is none (a window of its own outlives it). */
-export function SimulatorStage({ session, onChoose }: { session: SessionInfo; onChoose?: () => void }) {
+export function SimulatorStage({ session, onChoose, covered, elements, marked }: { session: SessionInfo; onChoose?: () => void; covered?: boolean; elements?: readonly ScreenElement[] | null; marked?: number | null }) {
   const simulator = useSessions((s) => s.simulators[session.id]);
   const act = useAct(session.id);
   const words = t.session.simulator;
   if (!simulator) return <Note><EmptyState icon={<PhoneIcon />} title={words.noneTitle} text={words.noneHere} /></Note>;
   if (simulator.phase === 'starting') return <Starting simulator={simulator} onCancel={() => act({ kind: 'stop' })} />;
   if (simulator.phase === 'failed') return <Failed simulator={simulator} onRetry={() => act({ kind: 'start', udid: simulator.udid })} onChoose={onChoose} />;
-  return <SimulatorScreen session={session} />;
+  return <SimulatorScreen session={session} covered={covered} elements={elements ?? null} marked={marked ?? null} />;
 }
 
 /** The device's screen, live: a press touches it, a drag swipes, the wheel scrolls, and the keys typed while it has the focus go to it. */
-function SimulatorScreen({ session }: { session: SessionInfo }) {
+function SimulatorScreen({ session, covered, elements, marked }: { session: SessionInfo; covered?: boolean; elements: readonly ScreenElement[] | null; marked: number | null }) {
   const simulator = useSessions((s) => s.simulators[session.id]);
   const send = useSessions((s) => s.send);
   const drives = useCan('simulatorInput');
@@ -374,7 +385,7 @@ function SimulatorScreen({ session }: { session: SessionInfo }) {
   };
   return (
     <div
-      className="cp-browser__screen cp-sim__screen" role="application" tabIndex={0} aria-label={drives ? words.view : words.watched} onKeyDown={key}
+      className="cp-browser__screen cp-sim__screen" role="application" inert={covered} tabIndex={0} aria-label={drives ? words.view : words.watched} onKeyDown={key}
       onPaste={(event) => { const text = event.clipboardData.getData('text'); if (text) { event.preventDefault(); input({ kind: 'text', text }); } }}
     >
       <div
@@ -405,6 +416,7 @@ function SimulatorScreen({ session }: { session: SessionInfo }) {
         >
           <img className="cp-sim__picture" src={`/simulator/${session.id}/view?v=${simulator.udid}-${simulator.since}`} alt={simulator.name} draggable={false} />
         </div>
+        {elements && <ElementMarks elements={elements} marked={marked} />}
         {fingers && [fingers, { x: 1 - fingers.x, y: 1 - fingers.y }].map((at, finger) => <span key={finger ? 'other' : 'own'} className="cp-sim__finger" style={{ '--pointer-x': `${at.x * 100}%`, '--pointer-y': `${at.y * 100}%` } as CSSProperties} aria-hidden="true" />)}
         {act && (
           <div className="cp-sim__driver" aria-hidden="true">

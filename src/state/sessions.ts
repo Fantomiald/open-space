@@ -29,7 +29,7 @@ import { browserId, type BrowserState } from '../../shared/browser.ts';
 import type { AppLog, InstalledApp, SimulatorApp } from '../../shared/simulator-app.ts';
 import type { SimulatorSettings } from '../../shared/simulator-settings.ts';
 import { mergeLogs } from './simulator-app.ts';
-import { SIMULATOR_LANE, type SimulatorDevice, type SimulatorState, type SimulatorSupport } from '../../shared/simulator.ts';
+import { type ScreenElement, SIMULATOR_LANE, type SimulatorDevice, type SimulatorState, type SimulatorSupport } from '../../shared/simulator.ts';
 import { isRunning } from './labels.ts';
 import { wentToPage } from './pip.ts';
 import type { ClaudeDefaults } from '../../shared/claude-settings.ts';
@@ -206,6 +206,8 @@ export interface CommandPostState {
   installedApps: Record<string, InstalledApp[]>;
   /** how each session's simulator is set, once asked */
   simulatorSettings: Record<string, SimulatorSettings>;
+  /** what is on each session's simulator, while the page asks; null when iOS does not tell */
+  simulatorElements: Record<string, { udid: string; elements: ScreenElement[] | null }>;
   /** how many times a draft was filled from outside its field, by session: the field reads it again */
   filledDrafts: Record<string, number>;
   /** the sessions' folders that hold an iOS app */
@@ -623,6 +625,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   simulatorLogs: {},
   installedApps: {},
   simulatorSettings: {},
+  simulatorElements: {},
   filledDrafts: {},
   iosFolders: [],
   editors: [],
@@ -760,7 +763,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSettings: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, editors: message.editors ?? [],
+          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSettings: {}, simulatorElements: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, editors: message.editors ?? [],
           awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, sessions),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -924,6 +927,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         break;
       }
       case 'simulatorLog': set({ simulatorLogs: { ...s.simulatorLogs, [message.sessionId]: mergeLogs(message.cleared ? [] : s.simulatorLogs[message.sessionId] ?? [], message.entries) } }); break;
+      case 'simulatorElements': set({ simulatorElements: { ...s.simulatorElements, [message.sessionId]: { udid: message.udid, elements: message.elements } } }); break;
       case 'simulatorSettings': set({ simulatorSettings: { ...s.simulatorSettings, [message.sessionId]: message.settings } }); break;
       case 'installedApps': set({ installedApps: { ...s.installedApps, [message.sessionId]: message.apps } }); break;
       case 'simulatorDevices': set({ simulatorDevices: message.devices }); break;

@@ -703,7 +703,7 @@ function parseSimulatorAction(value: unknown): SimulatorAction | null {
   if (!isJson(value)) return null;
   switch (value.kind) {
     case 'start': case 'copy': return typeof value.udid === 'string' && SIMULATOR_UDID.test(value.udid) ? { kind: value.kind, udid: value.udid } : null;
-    case 'stop': case 'home': case 'rotate': case 'devices': case 'check': return { kind: value.kind };
+    case 'stop': case 'home': case 'rotate': case 'devices': case 'check': case 'elements': case 'film': case 'cut': case 'dropVideo': return { kind: value.kind };
     default: { const button = SIMULATOR_BUTTONS.find((each) => each === value.kind); return button ? { kind: button } : null; }
   }
 }

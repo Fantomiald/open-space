@@ -9,6 +9,7 @@ import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../sh
 import type { SimulatorApp } from '../shared/simulator-app.ts';
 import type { SimulatorSettings, SimulatorSettingsAction } from '../shared/simulator-settings.ts';
 import type { SimulatorState } from '../shared/simulator.ts';
+import { ElementError } from './simulators.ts';
 import { parseTeamInput, type Team, type TeamRun } from '../shared/teams.ts';
 import type { DelegateRequest } from './workers/registry.ts';
 import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger, type TriggerAuthor } from '../shared/triggers.ts';
@@ -40,6 +41,9 @@ function fakeSimulator() {
     button: async (...args) => { asked.push(['button', ...args]); },
     look: async () => ({ data: 'abc', mediaType: 'image/jpeg', width: 460, height: 1000 }),
     agentSize: () => ({ width: 460, height: 1000 }),
+    listElements: async () => '@e2 Button "Add"',
+    touchElement: async (...args) => { asked.push(['touchElement', ...args]); if (args[1] === '@e9') throw new ElementError('gone'); return 'touched'; },
+    settle: async () => 'screen: stable',
   };
   return { use, asked };
 }
@@ -2138,9 +2142,23 @@ describe('the simulator tool', () => {
     await drive(api, { action: 'start' });
     asked.length = 0;
     for (const args of [{ action: 'start' }, { action: 'stop' }, { action: 'touch', x: 1, y: 1 }, { action: 'type', text: 'a' }, { action: 'home' }]) assert.equal((await drive(planning, args)).isError, true, args.action);
-    for (const action of ['devices', 'screenshot']) assert.ok(!(await drive(planning, { action })).isError, action);
+    for (const action of ['devices', 'screenshot', 'elements', 'wait']) assert.ok(!(await drive(planning, { action })).isError, action);
     for (const action of ['launch', 'reload', 'close']) assert.equal((await run(planning, { action })).isError, true, action);
     for (const action of ['log', 'state']) assert.ok(!(await run(planning, { action })).isError, action);
+    assert.deepEqual(asked, []);
+  });
+
+  it('touches an element by its name, long when held, and says when it is gone', async () => {
+    const { api, asked } = withSimulator();
+    await drive(api, { action: 'start' });
+    asked.length = 0;
+    assert.match((await drive(api, { action: 'elements' })).content[0].text!, /@e2 Button/);
+    assert.equal((await drive(api, { action: 'touch', ref: '@e2' })).content[0].text, 'touched');
+    await drive(api, { action: 'touch', ref: '@e2', ms: 800 });
+    assert.deepEqual(asked, [['touchElement', 's1', '@e2', false], ['touchElement', 's1', '@e2', true]]);
+    assert.equal((await drive(api, { action: 'touch', ref: '@e9' })).content[0].text, st.simulator.elementGone);
+    asked.length = 0;
+    for (const ref of ['e2', '@e2; ls', '', 3]) assert.equal((await drive(api, { action: 'touch', ref })).isError, true, String(ref));
     assert.deepEqual(asked, []);
   });
 

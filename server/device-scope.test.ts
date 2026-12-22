@@ -381,6 +381,6 @@ describe('the iOS simulator on a linked device', () => {
     const failed = { t: 'simulator', sessionId: 's1', simulator: { name: 'iPhone', phase: 'failed', failure: { reason: 'boot', detail: '/Users/me/Library' } } } as unknown as ServerMessage;
     assert.ok(!JSON.stringify(forDevice(failed, ALL)).includes('/Users/me'), 'what simctl printed stays on the computer');
     assert.equal(forDevice({ t: 'simulatorDevices', devices: [] }, ALL), null);
-    for (const message of [{ t: 'simulatorApp', sessionId: 's1', app: null }, { t: 'simulatorLog', sessionId: 's1', entries: [], cleared: true }, { t: 'installedApps', sessionId: 's1', apps: [] }, { t: 'simulatorSettings', sessionId: 's1', settings: { appearance: null, contrast: null, textSize: null, place: null, bundleId: null, permissions: null } }] satisfies ServerMessage[]) assert.equal(forDevice(message, ALL), null, message.t);
+    for (const message of [{ t: 'simulatorApp', sessionId: 's1', app: null }, { t: 'simulatorLog', sessionId: 's1', entries: [], cleared: true }, { t: 'installedApps', sessionId: 's1', apps: [] }, { t: 'simulatorElements', sessionId: 's1', udid: 'U', elements: [] }, { t: 'simulatorSettings', sessionId: 's1', settings: { appearance: null, contrast: null, textSize: null, place: null, bundleId: null, permissions: null } }] satisfies ServerMessage[]) assert.equal(forDevice(message, ALL), null, message.t);
   });
 });

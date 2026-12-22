@@ -28,7 +28,7 @@ export interface SimulatorDevice {
 export type SimulatorFailure = 'timeout' | 'boot' | 'picture' | 'off';
 
 /** What the agent does in it, by its tool's action, shown next to its pointer. */
-export type SimulatorAct = 'touch' | 'swipe' | 'type' | 'home' | 'rotate' | 'screenshot';
+export type SimulatorAct = 'touch' | 'swipe' | 'type' | 'home' | 'rotate' | 'screenshot' | 'elements' | 'wait';
 
 export interface SimulatorState {
   udid: string;
@@ -49,11 +49,30 @@ export interface SimulatorState {
   pointer: { x: number; y: number; touches: number } | null;
   /** the agent at work in it, null a few seconds after its last action */
   act: SimulatorAct | null;
+  /** its screen being filmed, since when; simctl takes a moment to start, and to finish the file */
+  film: { phase: 'starting' | 'on' | 'ending'; since: number } | null;
+  /** the last film, kept until it is thrown away or the device goes; `id`: another one for each */
+  video: { id: string; ms: number; size: number } | null;
+}
+
+/** The longest film, stopped there on its own. */
+export const MAX_FILM_MS = 10 * 60_000;
+
+/** Something on the screen, as iOS tells it to VoiceOver: its place in fractions of the screen as shown. */
+export interface ScreenElement {
+  type: string;
+  role: string;
+  label: string;
+  value: string;
+  /** false: a person acts on it, and VoiceOver has nothing to call it */
+  named: boolean;
+  enabled: boolean;
+  x: number; y: number; width: number; height: number;
 }
 
 export type SimulatorAction =
   | { kind: 'start' | 'copy'; udid: string }
-  | { kind: 'stop' | 'home' | 'rotate' | 'devices' | 'check' | SimulatorButton };
+  | { kind: 'stop' | 'home' | 'rotate' | 'devices' | 'check' | 'elements' | 'film' | 'cut' | 'dropVideo' | SimulatorButton };
 
 /** The other buttons of the device, and its list of open apps. */
 export const SIMULATOR_BUTTONS = ['lock', 'appSwitcher', 'volumeUp', 'volumeDown'] as const;

@@ -34,3 +34,6 @@ export function keyInput(event: { key: string; metaKey: boolean; ctrlKey: boolea
   if (key) return { kind: 'key', key };
   return [...event.key].length === 1 ? { kind: 'text', text: event.key } : null;
 }
+
+/** "0:14", "12:05": how long a film runs. */
+export const filmTime = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;

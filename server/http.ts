@@ -107,6 +107,8 @@ export interface WebServerOptions {
   simulators?: {
     watch: (sessionId: string, res: http.ServerResponse) => Promise<void>;
     capture: (sessionId: string) => Promise<Buffer>;
+    /** where the last film of its screen is */
+    film: (sessionId: string) => string | null;
     /** a file of an app dropped on the page (dropped-apps.ts), false when it is refused */
     drop: (upload: string, name: string, bytes: Buffer) => Promise<boolean>;
   };
@@ -358,13 +360,19 @@ export function createWebServer(options: WebServerOptions) {
     res.writeHead(kept ? 204 : 400).end();
   }
 
-  /** /simulator/<session>/view: the live picture of a session's iOS simulator, /shot: its screen now, to a page holding the session cookie. */
+  /** /simulator/<session>/view: the live picture of a session's iOS simulator, /shot: its screen now, to a page holding the session cookie; /film: its last film, to this computer's page or a device with full access. */
   async function serveSimulator(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
-    const matched = /^\/simulator\/([\w-]{1,100})\/(view|shot)$/.exec(url.pathname);
+    const matched = /^\/simulator\/([\w-]{1,100})\/(view|shot|film)$/.exec(url.pathname);
     if (!options.simulators || req.method !== 'GET' || !matched) { res.writeHead(404).end(); return; }
     if (!authorised(req)) { res.writeHead(401).end(); return; }
     const [, sessionId, kind] = matched;
     if (kind === 'view') { await options.simulators.watch(sessionId, res); return; }
+    if (kind === 'film') {
+      const film = options.simulators.film(sessionId);
+      if (!film || (principalOfRequest(req)?.kind !== 'master' && !options.devicePermissions?.().full)) { res.writeHead(404).end(); return; }
+      serveRanges(film, req, res, { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store' });
+      return;
+    }
     const picture = await options.simulators.capture(sessionId).catch(() => null);
     if (!picture) { res.writeHead(404).end(); return; }
     res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).end(picture);

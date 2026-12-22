@@ -4,16 +4,21 @@
 // (server/simulator-host.ts, serve-sim inside), started with the first device and stopped with the last one. A device
 // belongs to one session at a time. Open Space shuts down only the devices it booted: one that was already on is left on.
 import { execFile, fork, spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
-import type { SimulatorAct, SimulatorAction, SimulatorButton, SimulatorDevice, SimulatorFailure, SimulatorInput, SimulatorOrientation, SimulatorState, SimulatorSupport } from '../shared/simulator.ts';
-import { SIMULATOR_UDID, uprightDelta, uprightPoint } from '../shared/simulator.ts';
+import { randomUUID } from 'node:crypto';
+import { type Film, filmScreen, turnFile } from './simulator-film.ts';
+import { screenElements, toldChange, toldElements, toldTarget } from './simulator-elements.ts';
+import type { ScreenElement, SimulatorAct, SimulatorAction, SimulatorButton, SimulatorDevice, SimulatorFailure, SimulatorInput, SimulatorOrientation, SimulatorState, SimulatorSupport } from '../shared/simulator.ts';
+import { MAX_FILM_MS, SIMULATOR_UDID, uprightDelta, uprightPoint } from '../shared/simulator.ts';
 import { appPort, hostEnvironment } from './app-port.ts';
 import { asArray, asJson, asString } from './json.ts';
+
+type Json = Record<string, unknown>;
 import { type KeyEvent, namedEvents, shortcutEvents, textEvents } from './simulator-keys.ts';
 
 const COMMAND_MS = 30_000;
@@ -34,6 +39,16 @@ const LEFT_EDGE = 1;
 /** the longest side of the picture given to the agent */
 const AGENT_PICTURE = 1000;
 const MAX_OUTPUT = 40 * 1024 * 1024;
+
+/** how long the screen may take to be still after a touch, and iOS to tell what is on it once an app opens */
+const SETTLE_MS = 5000;
+const ELEMENTS_MS = 10_000;
+const ELEMENTS_AGAIN_MS = 700;
+/** the longest answer about the screen worth reading */
+const MAX_TOLD = 5_000_000;
+/** a film is given to the next message, whose files weigh 200 MB at most */
+const MAX_FILM_BYTES = 180 * 1024 * 1024;
+const WATCH_FILM_MS = 2000;
 
 const TOUCH = 0x03, BUTTON = 0x04, PINCH = 0x05, KEY = 0x06, ORIENTATION = 0x07, SCROLL = 0x0b;
 const RUNTIME = /SimRuntime\.iOS-(\d+)-(\d+)/;
@@ -132,6 +147,42 @@ interface Live {
   /** text typed and not sent yet, so that a burst of it goes at once */
   typed: string;
   acting?: NodeJS.Timeout;
+  /** the film under way, then the last one: each in a folder of its own */
+  film: Filming | null;
+  video: string | null;
+  /** the screen in the points of the elements last given to the agent */
+  points: { width: number; height: number } | null;
+}
+
+interface Filming {
+  process: Film;
+  folder: string;
+  /** how long the device was turned so far, counted up to `turnedAt` */
+  sideways: number;
+  turnedAt: number;
+  asked: boolean;
+  watch: NodeJS.Timeout;
+  /** once it is kept or thrown away; rejects when it was to be kept and is not whole */
+  over: Promise<void>;
+}
+
+const sizeOf = (file: string) => { try { return statSync(file).size; } catch { return 0; } };
+
+/** An answer of serve-sim. */
+interface Told { ok: boolean; status: number; text: string; json: Json }
+
+const REFUSED: Partial<Record<string, ElementError['why']>> = { offscreen: 'offscreen', stale_ref: 'gone', unknown_ref: 'gone', no_snapshot: 'gone', invalid_ref: 'gone', ax_unavailable: 'none' };
+
+/** Why serve-sim did not do it, for the agent; its own words when it is none of the usual reasons. */
+function refusal({ json }: Told): Error {
+  const why = REFUSED[asString(json.error)];
+  return why ? new ElementError(why) : new Error(asString(json.message).slice(0, 300) || 'serve-sim does not answer');
+}
+
+/** An element the agent names that cannot be touched: gone, out of the screen, or iOS tells none. */
+export class ElementError extends Error {
+  readonly why: 'gone' | 'offscreen' | 'none';
+  constructor(why: 'gone' | 'offscreen' | 'none') { super(why); this.why = why; }
 }
 
 interface Saved { owned: { udid: string; at: number }[]; last: string | null }
@@ -144,6 +195,7 @@ export interface SimulatorDeps {
   host: SimulatorHost;
   run: Run;
   runDetached: (program: string, args: readonly string[]) => void;
+  film?: (udid: string, file: string) => Film;
   onState: (sessionId: string, state: SimulatorState | null) => void;
   onSupport: (support: SimulatorSupport) => void;
   log: (message: string, error?: unknown) => void;
@@ -166,6 +218,8 @@ export class Simulators {
   private saved: Saved;
   private supported: SimulatorSupport;
   private host: Promise<string> | null = null;
+  /** where the films are, emptied at each start */
+  private readonly films: string;
   private watching: NodeJS.Timeout | undefined;
 
   constructor(deps: SimulatorDeps) {
@@ -174,6 +228,7 @@ export class Simulators {
     this.pause = deps.pause ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.supported = deps.platform !== 'darwin' ? 'notMac' : deps.arch !== 'arm64' ? 'intel' : 'noXcode';
     this.saved = this.read();
+    this.films = `${deps.file.replace(/\.json$/, '')}-films`;
   }
 
   get support(): SimulatorSupport { return this.supported; }
@@ -188,6 +243,7 @@ export class Simulators {
     const started = this.now() - os.uptime() * 1000;
     const left = this.saved.owned.filter((each) => each.at > started);
     this.save({ owned: [] });
+    await this.clearFilms();
     await Promise.all(left.map(({ udid }) => this.turnOff(udid)));
   }
 
@@ -221,7 +277,10 @@ export class Simulators {
       case 'home': return this.home(sessionId);
       case 'rotate': return this.rotate(sessionId);
       case 'check': await this.check(); return;
-      case 'devices': return;
+      case 'devices': case 'elements': return;
+      case 'film': return this.startFilm(sessionId);
+      case 'cut': return this.cutFilm(sessionId);
+      case 'dropVideo': this.dropVideo(sessionId); return;
       default: this.sendTo(this.shown(sessionId), BUTTON, BUTTONS[action.kind]);
     }
   }
@@ -248,8 +307,8 @@ export class Simulators {
     if (before) this.release(sessionId, before, again);
 
     const live: Live = {
-      state: { udid, name: device.name, version: device.version, family: device.family, phase: 'starting', step: booted ? 'picture' : 'boot', since: this.now(), owned, orientation: 'portrait', size: null, pointer: null, act: null },
-      socket: null, viewers: new Set(), queue: Promise.resolve(), typed: '',
+      state: { udid, name: device.name, version: device.version, family: device.family, phase: 'starting', step: booted ? 'picture' : 'boot', since: this.now(), owned, orientation: 'portrait', size: null, pointer: null, act: null, film: null, video: null },
+      socket: null, viewers: new Set(), queue: Promise.resolve(), typed: '', film: null, video: null, points: null,
     };
     this.live.set(sessionId, live);
     this.save({ last: udid, ...(owned ? { owned: [...this.saved.owned.filter((each) => each.udid !== udid), { udid, at: this.now() }] } : {}) });
@@ -311,7 +370,7 @@ export class Simulators {
     if (!owned) throw new Error('this device was turned on elsewhere');
     this.nextTurn(sessionId);
     this.close(live);
-    this.change(sessionId, live, { phase: 'starting', step: 'erase', since: this.now(), size: null, pointer: null, act: null });
+    this.change(sessionId, live, { phase: 'starting', step: 'erase', since: this.now(), size: null, pointer: null, act: null, film: null, video: null });
     await this.simctl('shutdown', udid);
     const erased = this.live.get(sessionId) === live ? await this.simctl('erase', udid) : null;
     if (this.live.get(sessionId) !== live || !erased) return;
@@ -406,6 +465,8 @@ export class Simulators {
     const live = this.shown(sessionId);
     const orientation: SimulatorOrientation = live.state.orientation === 'portrait' ? 'landscape_left' : 'portrait';
     this.sendTo(live, ORIENTATION, { orientation });
+    if (live.film) this.countSideways(live, live.film);
+    if (live.points) live.points = { width: live.points.height, height: live.points.width };
     this.change(sessionId, live, { orientation, pointer: null });
   }
 
@@ -451,6 +512,159 @@ export class Simulators {
     const live = this.acting(sessionId, 'screenshot');
     const data = await this.picture(live, ['-Z', String(AGENT_PICTURE), '-s', 'format', 'jpeg', '-s', 'formatOptions', '80'], 'jpg');
     return { data: data.toString('base64'), mediaType: 'image/jpeg', ...this.agentSize(sessionId) };
+  }
+
+  /** What is on the screen, for the page; null while iOS does not tell. */
+  async elements(sessionId: string): Promise<{ udid: string; elements: ScreenElement[] | null }> {
+    const live = this.shown(sessionId), { udid, family } = live.state;
+    const answer = await this.ask(sessionId, live, '/ax');
+    return { udid, elements: answer.ok ? screenElements(answer.text, family) : null };
+  }
+
+  /** The same for the agent, each with the name it is touched by. An app just opened tells nothing for a few seconds: asked again meanwhile. */
+  async listElements(sessionId: string): Promise<string> {
+    const { screen, nodes } = await this.patiently(sessionId, this.acting(sessionId, 'elements'), '/ax/snapshot');
+    const { width, height } = asJson(screen), live = this.shown(sessionId);
+    if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) live.points = { width, height };
+    return toldElements(nodes);
+  }
+
+  /** The agent's touch of an element, by its name: where it is now, or not at all; then what it changed, once the screen is still. */
+  async touchElement(sessionId: string, ref: string, long: boolean): Promise<string> {
+    const live = this.acting(sessionId, 'touch');
+    let target: unknown;
+    // only the touch holds back what else is typed or touched: the screen may take long to be still
+    await this.next(live, async () => {
+      const answer = await this.ask(sessionId, live, '/ax/act', { ref, action: long ? 'longpress' : 'tap' });
+      if (!answer.ok) throw refusal(answer);
+      ({ target } = answer.json);
+      const { x, y } = asJson(asJson(target).center);
+      if (live.points && typeof x === 'number' && typeof y === 'number') this.acting(sessionId, 'touch', { x: x / live.points.width, y: y / live.points.height });
+    });
+    return `touched ${toldTarget(target)}\n${await this.settle(sessionId).catch((error: unknown) => { if (error instanceof ElementError) return 'screen: nothing told yet'; throw error; })}`;
+  }
+
+  /** Waits until the screen stops moving; what changed since the agent last looked. */
+  async settle(sessionId: string): Promise<string> {
+    return toldChange(await this.patiently(sessionId, this.acting(sessionId, 'wait'), `/ax/settle?timeoutMs=${SETTLE_MS}`));
+  }
+
+  private async patiently(sessionId: string, live: Live, path: string): Promise<Json> {
+    const deadline = this.now() + ELEMENTS_MS;
+    for (;;) {
+      const answer = await this.ask(sessionId, live, path);
+      if (answer.ok) return answer.json;
+      const why = refusal(answer);
+      if (!(why instanceof ElementError) || this.now() > deadline) throw why;
+      await this.pause(ELEMENTS_AGAIN_MS);
+    }
+  }
+
+  /** Asks serve-sim about the device while the session still has it, without ever starting it again. */
+  private async ask(sessionId: string, live: Live, path: string, body?: object): Promise<Told> {
+    if (this.live.get(sessionId) !== live || live.state.phase !== 'live' || !this.host) throw new Error('no simulator is live in this session');
+    const answer = await fetch(`${await this.host}/helper/${live.state.udid}${path}`, {
+      signal: AbortSignal.timeout(SETTLE_MS + 20_000), ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    });
+    const text = await answer.text();
+    let json: Json | null = null;
+    try { if (text.length < MAX_TOLD) json = asJson(JSON.parse(text)); } catch { /* not its own words: its process stopped halfway */ }
+    return { ok: answer.ok && json !== null, status: answer.status, text, json: json ?? {} };
+  }
+
+  private async startFilm(sessionId: string) {
+    const live = this.shown(sessionId);
+    if (live.film) return;
+    this.dropVideo(sessionId);
+    mkdirSync(this.films, { recursive: true });
+    const folder = mkdtempSync(path.join(this.films, 'film-')), file = path.join(folder, 'film.mp4');
+    const process = (this.deps.film ?? filmScreen)(live.state.udid, file);
+    const film: Filming = { process, folder, sideways: 0, turnedAt: this.now(), asked: false, watch: setInterval(() => {
+      if (this.now() - (live.state.film?.since ?? this.now()) > MAX_FILM_MS || sizeOf(file) > MAX_FILM_BYTES) this.endFilm(sessionId, live);
+    }, WATCH_FILM_MS), over: Promise.resolve() };
+    film.watch.unref();
+    live.film = film;
+    film.over = process.ended.then((whole) => this.keepFilm(sessionId, live, film, whole));
+    film.over.catch(() => {});
+    this.change(sessionId, live, { film: { phase: 'starting', since: this.now() } });
+    await process.started.catch(async (error: unknown) => { await film.over.catch(() => {}); throw error; });
+    if (live.film !== film) return;
+    film.sideways = 0;
+    film.turnedAt = this.now();
+    this.change(sessionId, live, { film: { phase: 'on', since: this.now() } });
+    film.over.catch((error: unknown) => { if (!film.asked) this.deps.log('the film stopped on its own', error); });
+  }
+
+  /** Asks for the end of the film: it is kept once simctl is done with it. */
+  private endFilm(sessionId: string, live: Live) {
+    const { film } = live;
+    if (!film || live.state.film?.phase !== 'on') return;
+    film.asked = true;
+    film.process.stop();
+    this.change(sessionId, live, { film: { ...live.state.film, phase: 'ending' } });
+  }
+
+  private async cutFilm(sessionId: string) {
+    const live = this.shown(sessionId), { film } = live;
+    this.endFilm(sessionId, live);
+    await film?.over;
+  }
+
+  /** The film is over: kept for the page if it is whole and the session still has the device, thrown away otherwise. */
+  private async keepFilm(sessionId: string, live: Live, film: Filming, whole: boolean) {
+    clearInterval(film.watch);
+    const shown = () => live.film === film && this.live.get(sessionId) === live;
+    const file = path.join(film.folder, 'film.mp4');
+    const ms = this.now() - (live.state.film?.since ?? this.now());
+    this.countSideways(live, film);
+    let video: SimulatorState['video'] = null, failure: unknown;
+    try {
+      if (!whole) throw new Error('simctl recordVideo');
+      if (shown() && film.sideways > ms / 2) await turnFile(file);
+      video = { id: randomUUID(), ms, size: (await stat(file)).size };
+    } catch (error) { failure = error; }
+    if (!shown() || !video) rmSync(film.folder, { recursive: true, force: true });
+    if (!shown()) return;
+    live.film = null;
+    if (video) live.video = film.folder;
+    this.change(sessionId, live, { film: null, video });
+    if (failure) throw failure;
+  }
+
+  /** How long the device was turned while it is filmed: the film is turned as it was for the longest. */
+  private countSideways(live: Live, film: Filming) {
+    const now = this.now();
+    if (live.state.orientation !== 'portrait') film.sideways += now - film.turnedAt;
+    film.turnedAt = now;
+  }
+
+  /** Where the last film is, for the page to play, or null. */
+  film(sessionId: string): string | null {
+    const folder = this.live.get(sessionId)?.video;
+    return folder ? path.join(folder, 'film.mp4') : null;
+  }
+
+  private dropVideo(sessionId: string) {
+    const live = this.live.get(sessionId);
+    if (!live?.video) return;
+    rmSync(live.video, { recursive: true, force: true });
+    live.video = null;
+    this.change(sessionId, live, { video: null });
+  }
+
+  /** The device leaves: its film ends, thrown away once simctl is done with it. */
+  private forgetFilms(live: Live) {
+    if (live.video) rmSync(live.video, { recursive: true, force: true });
+    live.film?.process.stop();
+    live.film = null;
+    live.video = null;
+  }
+
+  /** The films an Open Space that crashed left: one may still be going on, by the only path it can have. */
+  private async clearFilms() {
+    if (!existsSync(this.films)) return;
+    await this.deps.run('/usr/bin/pkill', ['-INT', '-f', this.films.replace(/[^\w/-]/g, '.')]);
+    rmSync(this.films, { recursive: true, force: true });
   }
 
   /** The size of the picture the agent sees: its touches are pixels of it. */
@@ -620,6 +834,7 @@ export class Simulators {
     live.socket = null;
     socket?.close();
     for (const res of live.viewers) res.destroy();
+    this.forgetFilms(live);
   }
 
   private fail(sessionId: string, live: Live, reason: SimulatorFailure, detail: string) {

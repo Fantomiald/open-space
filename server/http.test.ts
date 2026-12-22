@@ -32,6 +32,8 @@ const HOOK_ID = 'abcdef1234';
 const HOOK_TOKEN = 't'.repeat(43);
 const hooked: string[] = [];
 const droppedFiles: string[] = [];
+const filmed = path.join(mkdtempSync(path.join(os.tmpdir(), 'film-')), 'film.mp4');
+writeFileSync(filmed, 'film-bytes');
 let externalKey: string | null = null;
 /** what the MCP server's answer adds to the echo, set by a test */
 let mcpExtra: Partial<McpReply> = {};
@@ -125,7 +127,7 @@ before(async () => {
   hooksPort = await freePort();
   modsPort = await freePort();
   const created = createWebServer({
-    simulators: { watch: async (id, res) => { res.writeHead(200).end(`live ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); }, drop: async (upload, name, bytes) => { droppedFiles.push(`${upload} ${name} ${bytes}`); return name !== 'refused'; } },
+    simulators: { watch: async (id, res) => { res.writeHead(200).end(`live ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); }, film: (id) => (id === 's1' ? filmed : null), drop: async (upload, name, bytes) => { droppedFiles.push(`${upload} ${name} ${bytes}`); return name !== 'refused'; } },
     policy: loopbackPolicy([port], SECRET), distDir, soundsDir: path.join(base, 'sounds'), attachmentsDir: path.join(base, 'attachments'), uploadsDir: path.join(base, 'uploads'), dev: false, devPort: 5174,
     onConnection: () => { connections++; }, log: () => {},
     transcribe: async (bytes, locale) => {
@@ -405,11 +407,13 @@ describe('WebSocket upgrade', () => {
   const origin = () => `http://127.0.0.1:${port}`;
 
   it('shows a session’s simulator to a page with the cookie only', async () => {
-    for (const kind of ['view', 'shot']) assert.equal((await fetch(`${origin()}/simulator/s1/${kind}`)).status, 401, kind);
+    for (const kind of ['view', 'shot', 'film']) assert.equal((await fetch(`${origin()}/simulator/s1/${kind}`)).status, 401, kind);
     const get = (target: string) => fetch(origin() + target, { headers: { Cookie: COOKIE } });
     assert.equal(await (await get('/simulator/s1/view')).text(), 'live s1');
     assert.equal((await get('/simulator/s1/shot')).headers.get('content-type'), 'image/png');
-    for (const target of ['/simulator/s2/shot', '/simulator/s1/exec', '/simulator/s1']) assert.equal((await get(target)).status, 404, target);
+    const film = await fetch(`${origin()}/simulator/s1/film`, { headers: { Cookie: COOKIE, Range: 'bytes=2-4' } });
+    assert.deepEqual([film.status, film.headers.get('content-type'), await film.text()], [206, 'video/mp4', 'lm-']);
+    for (const target of ['/simulator/s2/film', '/simulator/s2/shot', '/simulator/s1/exec', '/simulator/s1']) assert.equal((await get(target)).status, 404, target);
   });
 
   it('takes the files of an app from Open Space’s own page only', async () => {
@@ -511,6 +515,7 @@ describe('a phone linked under the Tailscale name', () => {
       policy, distDir: path.join(phoneBase, 'dist'), soundsDir: phoneBase, attachmentsDir: phoneBase, uploadsDir: phoneBase, dev: false, devPort: 5174, onConnection: () => {}, log: () => {},
       sessionFile: (sessionId, relative, fromDevice) => { explorers.push(fromDevice); return sessionId === 's1' ? resolveInside(path.join(phoneBase, 'dist'), relative) : null; },
       devicePermissions: () => permissions,
+      simulators: { watch: async () => {}, capture: async () => Buffer.from('png'), film: () => filmed, drop: async () => false },
       mcp: { key: (sessionId) => `key-of-${sessionId}`, known: (sessionId) => sessionId === 's1', external: () => 'k'.repeat(43), messenger: () => null, handle: async (caller) => ({ status: 200, json: { caller } }) },
       devices: {
         authenticate: (value, via) => devices.authenticate(value, via)?.id ?? null, challenge: (id) => devices.challenge(id), proofValid: (id, given) => devices.proofValid(id, given),
@@ -582,7 +587,9 @@ describe('a phone linked under the Tailscale name', () => {
     assert.equal((await photo()).status, 200);
     permissions = { ...permissions, files: false };
     assert.equal((await photo()).status, 404, 'switched off again: the next request is refused');
+    assert.equal((await request('GET', '/simulator/s1/film', { Cookie: cookie })).status, 404, 'a film is no picture to watch');
     permissions = { ...permissions, full: true };
+    assert.equal((await request('GET', '/simulator/s1/film', { Cookie: cookie })).status, 200, 'with full access, as the computer');
     assert.equal((await photo()).status, 200, 'full access reads them too');
     assert.deepEqual(explorers, [true, false], 'its explorer is the computer’s with full access only');
     permissions = { ...permissions, full: false };

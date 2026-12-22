@@ -12,7 +12,7 @@ import {
   SlidersHorizontal, Layers, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff,
   SquareArrowOutUpRight, House, RotateCwSquare, Camera, Tablet, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Blocks, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX,
   Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
-  CircleCheck, CircleOff, Cloud, Cpu, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, type LucideIcon,
+  CircleCheck, CircleOff, Cloud, Cpu, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, type LucideIcon,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
@@ -86,6 +86,8 @@ export const TabletIcon = icon(Tablet);
 export const CursorIcon = icon(MousePointer2);
 /** The simulator's settings and its other buttons (SimulatorSettings). */
 export const AppearanceIcon = icon(SunMoon);
+export const ElementsIcon = icon(ScanText);
+export const FilmIcon = icon(Video);
 export const PlaceIcon = icon(MapPin);
 export const ContrastIcon = icon(Contrast);
 export const TextSizeIcon = icon(ALargeSmall);

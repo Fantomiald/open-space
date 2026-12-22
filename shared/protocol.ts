@@ -19,7 +19,7 @@ import type { MessengerInput } from './messengers.ts';
 import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
 import type { AppLog, InstalledApp, SimulatorApp, SimulatorAppAction } from './simulator-app.ts';
 import type { SimulatorSettings, SimulatorSettingsAction } from './simulator-settings.ts';
-import type { SimulatorAction, SimulatorDevice, SimulatorInput, SimulatorState, SimulatorSupport } from './simulator.ts';
+import type { ScreenElement, SimulatorAction, SimulatorDevice, SimulatorInput, SimulatorState, SimulatorSupport } from './simulator.ts';
 import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
@@ -1355,6 +1355,8 @@ export type ServerMessage =
   | { t: 'simulator'; sessionId: string; simulator: SimulatorState | null }
   /** the devices to pick from, to the page that asked */
   | { t: 'simulatorDevices'; devices: SimulatorDevice[] }
+  /** what is on the screen of a session's simulator, to the page that asked; null when iOS does not tell */
+  | { t: 'simulatorElements'; sessionId: string; udid: string; elements: ScreenElement[] | null }
   | { t: 'simulatorSupport'; support: SimulatorSupport }
   /** the app of a session's folder as it builds and runs; null once the session is over */
   | { t: 'simulatorApp'; sessionId: string; app: SimulatorApp | null }

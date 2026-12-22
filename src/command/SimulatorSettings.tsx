@@ -4,7 +4,7 @@ import { SIMULATOR_BUTTONS, type SimulatorButton, type SimulatorState } from '..
 import { ANSWERS, CITIES, type City, isRoute, MAX_MEDIA, openableUrl, PERMISSIONS, placeOf, pushPayload, ROUTES, type SimulatorSettings, type SimulatorSettingsAction, TEXT_SIZES } from '../../shared/simulator-settings.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AppearanceIcon, BackIcon, BellIcon, CheckIcon, ChevronDownIcon, CloseIcon, ContrastIcon, ImageIcon, LinkIcon, LockIcon, MoreIcon, OpenAppsIcon, PermissionIcon, PlaceIcon, PlusIcon, PowerIcon, QuieterIcon, RemoveIcon, SoundIcon, TextSizeIcon } from './Icons.tsx';
+import { AppearanceIcon, BackIcon, BellIcon, CheckIcon, ChevronDownIcon, CloseIcon, ContrastIcon, ImageIcon, LinkIcon, LockIcon, MoreIcon, OpenAppsIcon, PermissionIcon, PipIcon, PlaceIcon, PlusIcon, PowerIcon, QuieterIcon, RemoveIcon, SoundIcon, TextSizeIcon } from './Icons.tsx';
 import { Segmented } from './Segmented.tsx';
 import { chosenApp, focusOn, Tool, useKeptFocus } from './SimulatorApp.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
@@ -286,7 +286,7 @@ export function NotificationForm({ session, onClose }: { session: SessionInfo; o
 const BUTTON_ICONS: Record<SimulatorButton, ReactNode> = { lock: <LockIcon />, appSwitcher: <OpenAppsIcon />, volumeUp: <SoundIcon muted={false} />, volumeDown: <QuieterIcon /> };
 
 /** What the bar has no room for: the device's other buttons, how to pinch, and turning it off. */
-export function MoreButtons({ session, off }: { session: SessionInfo; off: string }) {
+export function MoreButtons({ session, off, onPip }: { session: SessionInfo; off: string; onPip?: () => void }) {
   const words = t.session.simulator.settings;
   const send = useSessions((s) => s.send);
   const [open, setOpen] = useState(false);
@@ -306,6 +306,7 @@ export function MoreButtons({ session, off }: { session: SessionInfo; off: strin
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
           {SIMULATOR_BUTTONS.map((kind) => <button key={kind} type="button" role="menuitem" onClick={() => press(kind, kind === 'volumeUp' || kind === 'volumeDown')}>{BUTTON_ICONS[kind]}{words.buttons[kind]}</button>)}
+          {onPip && <button type="button" role="menuitem" className="cp-sim__pip-item" onClick={() => { close(); onPip(); }}><PipIcon />{t.session.simulator.pip}</button>}
           <button type="button" role="menuitem" onClick={() => press('stop')}><PowerIcon />{off}</button>
           <p className="cp-sim__hint">{words.pinch}</p>
         </div>

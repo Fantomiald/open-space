@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -8,7 +8,7 @@ import { after, describe, it } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { SimulatorState } from '../shared/simulator.ts';
 import { hostEnvironment } from './app-port.ts';
-import { copyName, parseDevices, type Ran, type Run, type SimulatorHost, simulatorHost, Simulators } from './simulators.ts';
+import { copyName, type ElementError, parseDevices, type Ran, type Run, type SimulatorHost, simulatorHost, Simulators } from './simulators.ts';
 
 const PRO = 'AAAAAAAA-0000-0000-0000-000000000001', PLUS = 'AAAAAAAA-0000-0000-0000-000000000002', PAD = 'AAAAAAAA-0000-0000-0000-000000000003', MADE = '11111111-2222-3333-4444-555555555555';
 const base = mkdtempSync(path.join(os.tmpdir(), 'simulators-'));
@@ -56,7 +56,17 @@ async function fakeHost() {
   const sent: { tag: number; body: Record<string, unknown> }[] = [];
   let gone = () => {};
   let starts = 0;
+  /** what iOS tells of the screen: the answers of serve-sim's accessibility, by the end of their address; none is "not ready" */
+  const told: Partial<Record<string, object>> = {};
+  const acted: unknown[] = [];
   const server = http.createServer((req, res) => {
+    const asked = /\/ax(?:\/\w+)?(?=$|\?)/.exec(req.url ?? '')?.[0];
+    if (asked) {
+      if (req.method === 'POST') req.on('data', (chunk: Buffer) => acted.push(JSON.parse(chunk.toString())));
+      const answer = told[asked] as { status?: number } | undefined;
+      res.writeHead(answer ? answer.status ?? 200 : 503).end(JSON.stringify(answer ?? { error: 'ax_unavailable' }));
+      return;
+    }
     if (req.url?.endsWith('/config')) { res.end(JSON.stringify({ width: 1206, height: 2622, orientation: 'portrait' })); return; }
     res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame' }).write('--frame');
   });
@@ -68,16 +78,25 @@ async function fakeHost() {
     start: async (onGone) => { starts++; gone = onGone; return `http://127.0.0.1:${(server.address() as AddressInfo).port}`; },
     stop: () => { starts--; },
   };
-  return { host, sent, crash: () => gone(), running: () => starts };
+  return { host, sent, told, acted, crash: () => gone(), running: () => starts };
 }
 
-async function setup({ on = [] as string[], platform = 'darwin' as NodeJS.Platform, arch = 'arm64', name = '' } = {}) {
+async function setup({ on = [] as string[], platform = 'darwin' as NodeJS.Platform, arch = 'arm64', name = '', holdFilms = false } = {}) {
   const mac = fakeMac(on), shown = await fakeHost();
   const file = path.join(base, `${name || Math.random()}.json`);
   const states: (SimulatorState | null)[] = [];
-  const simulators = new Simulators({ platform, arch, file, host: shown.host, run: mac.run, runDetached: (program, args) => { void mac.run(program, args); }, onState: (_id, state) => states.push(state), onSupport: () => {}, log: () => {}, pause: async () => {} });
+  const films: { file: string; stopped: number; end: (whole: boolean) => void }[] = [];
+  const film = (_udid: string, made: string) => {
+    let end: (whole: boolean) => void = () => {};
+    const ended = new Promise<boolean>((resolve) => { end = resolve; });
+    const each = { file: made, stopped: 0, end: (whole: boolean) => end(whole) };
+    films.push(each);
+    writeFileSync(made, 'film');
+    return { started: Promise.resolve(), ended, stop: () => { each.stopped++; if (!holdFilms) end(true); } };
+  };
+  const simulators = new Simulators({ film, platform, arch, file, host: shown.host, run: mac.run, runDetached: (program, args) => { void mac.run(program, args); }, onState: (_id, state) => states.push(state), onSupport: () => {}, log: () => {}, pause: async () => {} });
   await simulators.init();
-  return { simulators, mac, shown, states, file, saved: () => JSON.parse(readFileSync(file, 'utf8')) as { owned: { udid: string }[]; last: string } };
+  return { simulators, mac, shown, states, films, file, saved: () => JSON.parse(readFileSync(file, 'utf8')) as { owned: { udid: string }[]; last: string } };
 }
 
 const settle = async (until: () => boolean) => { for (let tries = 0; tries < 200 && !until(); tries++) await new Promise((resolve) => setTimeout(resolve, 5)); };
@@ -308,14 +327,15 @@ describe('the process that shows the devices', () => {
 });
 
 describe('what the process of serve-sim serves', { skip: process.platform !== 'darwin' }, () => {
-  it('only the picture, the size and the input of a device, behind its secret address, with none of the user’s keys', async () => {
+  it('only the picture, the size, the input and the elements of a device, behind its secret address, with none of the user’s keys', async () => {
     const host = simulatorHost(path.join(import.meta.dirname, 'simulator-host.ts'));
     const address = await host.start(() => {});
     try {
       const { origin } = new URL(address);
-      const paths = ['', '/api', '/exec', '/ax', '/grid/api', `/helper/${PRO}/ax`, `/helper/${PRO}/screenshot`, `/helper/${PRO}/recording/start`, `/helper/${PRO}/../../exec`, '/helper/booted/config'];
+      const paths = ['', '/api', '/exec', '/ax', '/grid/api', `/helper/${PRO}/ax/act`, `/helper/${PRO}/ax/other`, `/helper/${PRO}/screenshot`, `/helper/${PRO}/recording/start`, `/helper/${PRO}/../../exec`, '/helper/booted/config'];
       for (const each of paths) assert.equal((await fetch(address + each)).status, 404, each);
       assert.equal((await fetch(`${address}/exec`, { method: 'POST', body: '{"command":"id"}' })).status, 404);
+      for (const each of ['/ax', '/config', '/recording/start']) assert.equal((await fetch(`${address}/helper/${PRO}${each}`, { method: 'POST', body: '{}' })).status, 404, `POST ${each}`);
       assert.equal((await fetch(`${origin}/helper/${PRO}/config`)).status, 404, 'without the secret address');
       const socket = new WebSocket(`${address.replace('http', 'ws')}/exec-ws`);
       assert.equal(await new Promise((resolve) => { socket.once('open', () => resolve('open')); socket.once('error', () => resolve('refused')); }), 'refused');
@@ -374,6 +394,81 @@ describe('what is done in it', () => {
     await assert.rejects(simulators.erase('s2'), /elsewhere/);
     assert.ok(!mac.asked.some((each) => each.includes(`erase ${PLUS}`)));
     await simulators.stop('s2');
+  });
+
+  it('gives the agent the elements by name, asking again while an app opens, and touches them where they are', async () => {
+    const { simulators, shown } = await setup();
+    await simulators.start('s1', PRO);
+    const node = { ref: '@e2', type: 'Button', role: 'button', label: 'Add', center: { x: 201, y: 437 } };
+    setTimeout(() => { shown.told['/ax/snapshot'] = { screen: { width: 402, height: 874 }, nodes: [node] }; }, 30);
+    assert.equal(await simulators.listElements('s1'), '@e2 Button "Add"');
+    shown.told['/ax/act'] = { target: node };
+    shown.told['/ax/settle'] = { settle: { settled: true }, diff: { added: [{ ref: '@e9', type: 'StaticText', label: 'Added' }], removed: [], changed: [] } };
+    assert.match(await simulators.touchElement('s1', '@e2', false), /touched button "Add"\nscreen: stable\n\+ @e9 StaticText "Added"/);
+    assert.equal((shown.acted[0] as { ref: string }).ref, '@e2');
+    assert.deepEqual([simulators.states().s1.pointer?.x, simulators.states().s1.pointer?.y], [0.5, 0.5], 'the user sees where');
+    shown.told['/ax/act'] = { status: 409, error: 'stale_ref' };
+    await assert.rejects(simulators.touchElement('s1', '@e2', false), (error: ElementError) => error.why === 'gone');
+    shown.told['/ax/act'] = { status: 409, error: 'offscreen' };
+    await assert.rejects(simulators.touchElement('s1', '@e2', false), (error: ElementError) => error.why === 'offscreen');
+    shown.told['/ax/act'] = { status: 429, error: 'busy', message: 'retry later' };
+    await assert.rejects(simulators.touchElement('s1', '@e2', false), /retry later/, 'not said to be gone');
+    await simulators.stop('s1');
+  });
+
+  it('films the screen, keeps one film, and leaves none on the disk', async () => {
+    const { simulators, films } = await setup();
+    await simulators.start('s1', PRO);
+    assert.equal(simulators.film('s1'), null);
+    await simulators.act('s1', { kind: 'film' });
+    await simulators.act('s1', { kind: 'film' });
+    assert.equal(films.length, 1, 'one at a time');
+    assert.ok(simulators.states().s1.film);
+    await simulators.act('s1', { kind: 'cut' });
+    const first = simulators.film('s1')!;
+    assert.deepEqual([simulators.states().s1.film, simulators.states().s1.video?.size, existsSync(first)], [null, 4, true]);
+    await simulators.act('s1', { kind: 'film' });
+    assert.equal(existsSync(first), false, 'the one before goes');
+    await simulators.stop('s1');
+    await settle(() => !existsSync(films[1].file));
+    assert.equal(films[1].stopped, 1, 'the device left while it was filmed');
+  });
+
+  it('asks for the end of a film once, and forgets it when the device goes meanwhile', async () => {
+    const { simulators, films, states } = await setup({ holdFilms: true });
+    await simulators.start('s1', PRO);
+    await simulators.act('s1', { kind: 'film' });
+    const cuts = [simulators.act('s1', { kind: 'cut' }), simulators.act('s1', { kind: 'cut' })];
+    assert.deepEqual([films[0].stopped, simulators.states().s1.film?.phase], [1, 'ending']);
+    await simulators.stop('s1');
+    films[0].end(true);
+    await Promise.all(cuts);
+    assert.deepEqual([states.at(-1), existsSync(films[0].file)], [null, false], 'no simulator comes back, nothing stays on the disk');
+  });
+
+  it('tells a film that ends on its own', async () => {
+    const { simulators, films } = await setup({ holdFilms: true });
+    await simulators.start('s1', PRO);
+    await simulators.act('s1', { kind: 'film' });
+    films[0].end(false);
+    await settle(() => !simulators.states().s1.film);
+    assert.deepEqual([simulators.states().s1.film, simulators.states().s1.video, existsSync(films[0].file)], [null, null, false]);
+    await simulators.stop('s1');
+  });
+
+  it('asks iOS nothing more once the session has no device, and never starts its process again', async () => {
+    const { simulators, shown } = await setup();
+    await simulators.start('s1', PRO);
+    await simulators.start('s2', PLUS);
+    const listed = simulators.listElements('s1');
+    const held = simulators.write('s1', 'a'.repeat(50)), touched = simulators.touchElement('s1', '@e1', false);
+    const [, read, touch] = await Promise.allSettled([simulators.stop('s1'), listed, touched, held]);
+    for (const each of [read, touch]) assert.match(String((each as PromiseRejectedResult).reason), /no simulator is live/);
+    assert.deepEqual(shown.acted, [], 'another session may have the device by now');
+    const last = simulators.listElements('s2').catch((error: unknown) => String(error));
+    await simulators.stop('s2');
+    assert.match(await last, /no simulator is live/);
+    assert.equal(shown.running(), 0);
   });
 
   it('keeps a device being erased for its own session', async () => {
