@@ -154,6 +154,7 @@ export const common = {
     rooms: 'Vues',
     dashboards: 'Dashboards',
     dashboardsNews: 'Dashboards: du nouveau dans un mod',
+    recap: 'Pendant ton absence',
     automataTab: 'Automates',
     teamsTab: 'Pipelines',
     sessionsTab: 'Sessions',

@@ -28,6 +28,8 @@ import type { AgentTurn } from '../shared/agent-usage.ts';
 import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
+import { awaitsResult, RESULT_TRIES, type ResultWriter } from './turn-result.ts';
+import type { Language } from '../shared/i18n.ts';
 import { acpIdentityPrompt, type CatalogProbe, type LaunchOptions, type ProcessFactory, type ProcessHandle, type ProcessHandlers } from './claude-process.ts';
 import type { Provider } from './handoff.ts';
 import { choiceAccount, type LimitDetails, limitQuestionText, LimitQuestions } from './limit-question.ts';
@@ -120,6 +122,7 @@ export interface SessionManagerDeps {
   askAside?: AsideRunner | null;
   /** names a new session's subject from its first message (Preferences.autoTag); null when Claude Code is not installed */
   tagger?: Tagger | null;
+  resultWriter?: ResultWriter | null;
   autoTag?: () => boolean;
   /** Preferences.autoTagRule */
   tagRule?: () => string;
@@ -227,6 +230,8 @@ export class SessionManager {
   private asides = new Map<string, { aside: Aside; stop: () => void }>();
   /** new conversations started here that have not sent a message with words yet: that message gives their tag */
   private awaitingTag = new Set<string>();
+  private writingResults = false;
+  private resultTries = new WeakMap<Session, { turn: number; count: number }>();
   /** the dollars an agent reported for the turn under way, per session, until the turn ends */
   private agentSpent = new Map<string, number>();
   /** the browsers each session's last process was launched with: what its conversation is told about is what it has */
@@ -1120,6 +1125,9 @@ export class SessionManager {
     return await this.logs.get(id)?.read(after, this.now()) ?? { events: [], truncated: false };
   }
 
+  /** The name other Claude Code sessions reach a session by (SendMessage "to"), when it is not its `name`: its title, or the name its live process was launched under. */
+  address(id: string): string | undefined { return this.sessions.get(id)?.otherAddress; }
+
   lastSaid(id: string): string {
     const said = this.logs.get(id)?.inMemory.findLast(({ ev }) => ev.k === 'say');
     return said?.ev.k === 'say' ? said.ev.text : '';
@@ -1822,6 +1830,34 @@ export class SessionManager {
       this.save();
     });
   }
+
+  async writeResults(since: number, language: Language) {
+    const writer = this.deps.resultWriter;
+    if (!writer || this.writingResults) return;
+    this.writingResults = true;
+    try {
+      for (const session of [...this.sessions.values()]) {
+        const info = session.snapshot();
+        const { id, turns } = info;
+        const tried = this.resultTries.get(session);
+        const count = tried?.turn === turns ? tried.count : 0;
+        if (!awaitsResult(info, since) || count >= RESULT_TRIES) continue;
+        this.resultTries.set(session, { turn: turns, count: count + 1 });
+        const said = this.saidInLastTurn(id);
+        const text = said ? await writer(said, language) : null;
+        if (!text || this.sessions.get(id) !== session || session.snapshot().turns !== turns) continue;
+        session.setResult(text, turns);
+        this.save();
+      }
+    } finally { this.writingResults = false; }
+  }
+
+  private saidInLastTurn(id: string): string {
+    const events = this.logs.get(id)?.inMemory ?? [];
+    const start = events.findLastIndex(({ ev }) => ev.k === 'start');
+    return events.slice(start + 1).flatMap(({ ev }) => (ev.k === 'say' && ev.who === 'chef' ? [ev.text] : [])).join('\n\n');
+  }
+
   answer(id: string, requestId: string, decision: PermissionDecision) { this.session(id).answer(requestId, decision); }
   reply(id: string, requestId: string, answers: Record<string, string>) { this.session(id).reply(requestId, answers); }
   askSecrets(id: string, names: string[], why: string, keys?: KeysCard) { return this.session(id).askSecrets(names, why, keys); }
@@ -1858,7 +1894,7 @@ export class SessionManager {
     return session.close();
   }
 
-  attachClaude(runners: Pick<SessionManagerDeps, 'spawnProcess' | 'probeCatalog' | 'askAside' | 'tagger'>) { Object.assign(this.deps, runners); }
+  attachClaude(runners: Pick<SessionManagerDeps, 'spawnProcess' | 'probeCatalog' | 'askAside' | 'tagger' | 'resultWriter'>) { Object.assign(this.deps, runners); }
 
   /** Set once the registry of workers exists: it needs the sessions, and they stop its workers with them. */
   attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'>) { this.workers = workers; }
@@ -2145,7 +2181,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     restrict: storedRestrict(raw.restrict),
     // fields of older versions (restricted, permissions, lastSeq) are ignored: they are not stored any more, or recomputed
     stateSince: asNumber(raw.stateSince), createdAt: asNumber(raw.createdAt), turns: asNumber(raw.turns),
-    subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), lastWords: asString(raw.lastWords) || undefined, error: asString(raw.error) || undefined, resumable: raw.resumable === true,
+    subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), lastWords: asString(raw.lastWords) || undefined, result: isJson(raw.result) && asString(raw.result.text) ? { text: asString(raw.result.text).slice(0, 400), turn: asNumber(raw.result.turn) } : undefined, error: asString(raw.error) || undefined, resumable: raw.resumable === true,
   };
 }
 

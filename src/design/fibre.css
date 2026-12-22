@@ -1,50 +1,36 @@
-@property --beam-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.cp-fibre { display: none; position: absolute; inset: var(--fibre-inset, 0); z-index: var(--fibre-layer, auto); border-radius: inherit; padding: var(--fibre-width, 1px); overflow: hidden; pointer-events: none; container-type: size; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.cp-fibre__beam { position: absolute; left: 50%; top: 50%; width: 142cqmax; height: 142cqmax; margin: -71cqmax 0 0 -71cqmax; background: conic-gradient(var(--fibre-stops)); }
+.cp-fibre-line { display: none; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; overflow: hidden; pointer-events: none; opacity: 0.85; container-type: inline-size; }
+.cp-fibre-line__beam { position: absolute; inset: 0 auto 0 0; width: 22%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tone-work) 70%, rgb(var(--ink))) 50%, transparent); transform: translateX(-23.4cqw); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduced']) .cp-fibre__beam { animation: cp-fibre-turn var(--fibre-pace, 2.4s) linear infinite; }
+  :root:not([data-motion='reduced']) .cp-fibre-line__beam { animation: cp-fibre-run 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+}
+@keyframes cp-fibre-turn { to { transform: rotate(360deg); } }
+@keyframes cp-fibre-run { from { transform: translateX(-23.4cqw); } to { transform: translateX(101.4cqw); } }
 
 .cp-app .cp-detail > .cp-detail__head { position: relative; }
-.cp-app .cp-detail[data-working] > .cp-detail__head::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tone-work) 70%, rgb(var(--ink))) 50%, transparent) no-repeat;
-  background-size: 22% 100%; background-position: -30% 0; opacity: 0.85;
-}
+.cp-app .cp-detail[data-working] > .cp-detail__head > .cp-fibre-line { display: block; }
 
 .cp-pin[data-tile]:is([data-status='working'], [data-status='compacting']) { isolation: isolate; }
-.cp-pin[data-tile]:is([data-status='working'], [data-status='compacting'])::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; padding: 1px; pointer-events: none;
-  background: conic-gradient(from var(--beam-angle), transparent 0 64%, color-mix(in srgb, var(--pin) 30%, transparent) 76%, color-mix(in srgb, var(--pin) 60%, rgb(var(--ink))) 86%, transparent 94%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+.cp-pin[data-tile]:is([data-status='working'], [data-status='compacting']) > .cp-fibre {
+  display: block; --fibre-layer: -1;
+  --fibre-stops: transparent 0 64%, color-mix(in srgb, var(--pin) 30%, transparent) 76%, color-mix(in srgb, var(--pin) 60%, rgb(var(--ink))) 86%, transparent 94%;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduced']) .cp-app .cp-detail[data-working] > .cp-detail__head::after { animation: cp-fibre-run 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
-  :root:not([data-motion='reduced']) .cp-pin[data-tile]:is([data-status='working'], [data-status='compacting'])::before { animation: cp-fibre-turn 2.4s linear infinite; }
-}
-@keyframes cp-fibre-run { from { background-position: -30% 0; } to { background-position: 130% 0; } }
 .cp-app :is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe { position: relative; }
-.cp-app :is(:is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe[data-busy], .cp-dashboards__tile[data-building='true'])::after {
-  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
-  background: conic-gradient(from var(--beam-angle), transparent 0 72%, rgb(190 205 255 / 0.15) 80%, rgb(235 240 255 / 0.9) 88%, transparent 92%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+.cp-app :is(:is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe[data-busy], .cp-dashboards__tile[data-building='true']) > .cp-fibre {
+  display: block; --fibre-pace: 3.2s;
+  --fibre-stops: transparent 0 72%, rgb(190 205 255 / 0.15) 80%, rgb(235 240 255 / 0.9) 88%, transparent 92%;
 }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduced']) .cp-app :is(:is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe[data-busy], .cp-dashboards__tile[data-building='true'])::after { animation: cp-fibre-turn 3.2s linear infinite; }
-}
-@keyframes cp-fibre-turn { to { --beam-angle: 360deg; } }
-.cp-app .cp-header[data-rail] .cp-header__room-count[data-signal='working']::before {
-  content: ''; position: absolute; inset: -2px; border-radius: calc(var(--radius-sm) + 2px); padding: 1px; pointer-events: none;
-  background: conic-gradient(from var(--beam-angle), transparent 0 60%, color-mix(in srgb, var(--tone-work) 40%, transparent) 74%, color-mix(in srgb, var(--tone-work) 60%, white) 86%, transparent 94%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduced']) .cp-app .cp-header[data-rail] .cp-header__room-count[data-signal='working']::before { animation: cp-fibre-turn 2.4s linear infinite; }
+.cp-app .cp-header[data-rail] .cp-header__room-count[data-signal='working'] > .cp-fibre {
+  display: block; --fibre-inset: -2px; border-radius: calc(var(--radius-sm) + 2px);
+  --fibre-stops: transparent 0 60%, color-mix(in srgb, var(--tone-work) 40%, transparent) 74%, color-mix(in srgb, var(--tone-work) 60%, white) 86%, transparent 94%;
 }
 .cp-app .cp-launcher[data-redesign] .cp-launcher__mark { position: relative; }
-.cp-app .cp-launcher[data-redesign] .cp-launcher__mark::after {
-  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
-  background: conic-gradient(from var(--beam-angle), transparent 0 70%, rgb(190 205 255 / 0.15) 80%, rgb(235 240 255 / 0.85) 88%, transparent 93%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduced']) .cp-app .cp-launcher[data-redesign] .cp-launcher__mark::after { animation: cp-fibre-turn 4s linear infinite; }
+.cp-app .cp-launcher[data-redesign] .cp-launcher__mark > .cp-fibre {
+  display: block; --fibre-pace: 4s;
+  --fibre-stops: transparent 0 70%, rgb(190 205 255 / 0.15) 80%, rgb(235 240 255 / 0.85) 88%, transparent 93%;
 }
 .cp-app .cp-teams__describe > input:read-only { color: var(--color-text-muted); cursor: default; text-overflow: ellipsis; }
 .cp-app .cp-teams__describe > .cp-describe__see { flex: none; height: 1.75rem; min-height: 0; padding-inline: 0.625rem; font-size: var(--text-xs); white-space: nowrap; }
@@ -61,4 +47,4 @@
 :root[data-still='away'] *,
 :root[data-still='away'] *::before,
 :root[data-still='away'] *::after,
-:root[data-still='idle'] .cp-launcher__mark::after { animation-play-state: paused !important; }
+:root[data-still='idle'] .cp-launcher__mark .cp-fibre__beam { animation-play-state: paused !important; }

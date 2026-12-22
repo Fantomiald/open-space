@@ -26,6 +26,9 @@ import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
 import { createTagger } from './auto-tag.ts';
+import { AbsenceWatch } from './absence.ts';
+import { createResultWriter } from './turn-result.ts';
+import { AWAY_MS } from '../shared/absence.ts';
 import { type ClaudeBinary, createCatalogProbe, createProcessFactory, findClaude, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
 import { loadConfig } from './config.ts';
 import { Crew } from './crew.ts';
@@ -412,7 +415,7 @@ let agentsReady = (): WorkerCli[] => [];
 let agentsFound = (): WorkerCli[] => [];
 const claudeRunners = (binary: ClaudeBinary) => {
   const environment = buildClaudeEnvironment(process.env, config.passthrough);
-  return { spawnProcess: createProcessFactory(binary, environment), probeCatalog: createCatalogProbe(binary, environment), askAside: createAsideRunner(binary, environment), tagger: createTagger(binary, environment) };
+  return { spawnProcess: createProcessFactory(binary, environment), probeCatalog: createCatalogProbe(binary, environment), askAside: createAsideRunner(binary, environment), tagger: createTagger(binary, environment), resultWriter: createResultWriter(binary, environment) };
 };
 const agentUsage = new AgentUsage({ file: path.join(config.dataDir, 'agent-usage.json'), log });
 const sessions = new SessionManager({
@@ -1176,6 +1179,7 @@ const mcpApi: OpenSpaceApi = {
   saveListSections: (listSections) => applyPreferences({ listSections }),
   callerFolder: (caller) => ('session' in caller ? sessions.folderOf(caller.session) ?? null : null),
   sessions: () => sessions.list(),
+  address: (sessionId) => sessions.address(sessionId),
   lastWords: (sessionId) => sessions.lastSaid(sessionId),
   relay: (botId, words) => messengers.relay(botId, words),
   send: (sessionId, text, caller) => {
@@ -1265,6 +1269,18 @@ async function checkAccount(after?: { failed?: string }) {
   if (changed) broadcastAccounts();
 }
 // the conversations left alone long enough are compacted, one at a time (Preferences.idleCompact)
+const absences = new AbsenceWatch({ file: path.join(config.dataDir, 'absence.json'), log });
+const writeResults = (since: number) => {
+  if (!settings.preferences.absenceRecap) return;
+  sessions.writeResults(since, settings.preferences.language ?? 'fr').catch((error: unknown) => log('cannot write what the sessions came to', error));
+};
+const userActive = () => {
+  const absence = absences.active();
+  if (!absence) return;
+  broadcast({ t: 'absence', absence });
+  writeResults(absence.from);
+};
+setInterval(() => { if (Date.now() - absences.activeAt >= AWAY_MS) writeResults(absences.activeAt); }, 60_000).unref();
 setInterval(() => sessions.compactIdle(settings.preferences.idleCompact), 60_000).unref();
 setInterval(() => { checkClaudeVersion().catch((error: unknown) => log('cannot read the Claude Code version', error)); }, CLAUDE_CHECK_MS).unref();
 
@@ -1430,7 +1446,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   const keys = device ? vapidOrNull() : null;
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
-    sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, capabilities: [...CAPABILITIES], crew: crew.list(),
+    sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, absence: absences.absence, activeAt: absences.activeAt, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, limitQuestions: sessions.openLimitQuestions(),
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
@@ -1473,6 +1489,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       const inFront = presence.get(socket)?.active === true;
       presence.set(socket, { active: message.active, inputAt });
       if (caller.kind === 'device') pushSender.pageMoved(caller.deviceId, inFront, message.active);
+      if (caller.kind === 'master' ? message.input : message.active) userActive();
       return;
     }
     if (message.t === 'conversations') { findConversations(message.cwd, message.query); return; }
@@ -2105,6 +2122,7 @@ async function shutdown() {
   stopping = true;
   const deadline = setTimeout(() => process.exit(1), 10_000);
   deadline.unref();
+  absences.save();
   terminals.shutdown();
   browsers.shutdown();
   automata.stop();

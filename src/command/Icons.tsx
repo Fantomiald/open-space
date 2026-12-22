@@ -98,7 +98,12 @@ export const PhoneIcon = icon(Smartphone);
 /** Settings > Devices: the state of the access (ready, being set up, off) */
 export const ReadyIcon = icon(CircleCheck);
 export const TodoIcon = icon(Circle);
-export const StartingIcon = icon(LoaderCircle);
+/**
+ * The loading circle. Its span takes the icon's class and turns, the svg inside only fills it:
+ * Chrome does not run an animation set on an svg element on the compositor, so a spinning svg
+ * restyled the page on every frame.
+ */
+export const StartingIcon = () => <span className="cp-icon cp-spinner" aria-hidden="true"><LoaderCircle className="cp-spinner__shape" size={16} strokeWidth={1.75} aria-hidden="true" /></span>;
 export const OffIcon = icon(CircleOff);
 export const TerminalIcon = icon(SquareTerminal);
 export const TypeIcon = icon(Type);

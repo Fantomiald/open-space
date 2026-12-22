@@ -156,6 +156,7 @@ export const common: Dictionary['common'] = {
     rooms: 'Views',
     dashboards: 'Dashboards',
     dashboardsNews: 'Dashboards: something new in a mod',
+    recap: 'While you were away',
     automataTab: 'Automatons',
     teamsTab: 'Pipelines',
     sessionsTab: 'Sessions',

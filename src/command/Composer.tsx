@@ -1,4 +1,4 @@
-import { use, useState } from 'react';
+import { memo, use, useState } from 'react';
 import type { Provider } from '../../shared/providers.ts';
 import { MAIN_ACCOUNT, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -35,7 +35,7 @@ const NO_COMMANDS: readonly SlashCommand[] = [];
  * the field: it leaves when the turn ends, or at once with "Envoyer maintenant", which interrupts the turn. Pictures
  * go with the message (`attachments`, kept by Detail so they can be dropped anywhere on the panel).
  */
-export function Composer({ session, attachments }: { session: SessionInfo; attachments: Attachments }) {
+export const Composer = memo(function Composer({ session, attachments }: { session: SessionInfo; attachments: Attachments }) {
   // kept per session while it is not sent (App keys the composer by session)
   const [text, setTyped] = useState(() => readDraft(session.id));
   const setText = (next: string | ((current: string) => string)) => setTyped((current) => {
@@ -127,7 +127,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   };
   const dictation = useDictation(dictated);
   const tools = (
-    <div className="cp-composer__tools">
+    <div className="cp-composer__tools" data-dictating={dictation.phase !== 'idle' || undefined}>
       <AddMenu attachments={attachments} onCommands={() => openPalette(true, '/')} onMention={mention} />
       <Dictation dictation={dictation} />
       <TuneMenu tuning={session.provider ? { ...session, model: session.providerModels?.[session.provider] ?? '' } : session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={displayName(session)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={{ value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true, ...(session.untrusted ? { blocked: t.composer.tune.providerUntrusted } : {}) }} />
@@ -175,7 +175,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       <DictationNote dictation={dictation} />
       <AttachmentStrip attachments={attachments} />
       {field}
-      <div className="cp-composer__actions">
+      <div className="cp-composer__actions" data-dictating={dictation.phase !== 'idle' || undefined}>
         {tools}
         {/* while it works and nothing is written, the button stops it (Escape too); a message written joins the turn */}
         {interruptible && !ready ? (
@@ -193,7 +193,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       </div>
     </form>
   );
-}
+});
 
 /** A usage limit paused the session: whose, until when, and the ways not to wait: the first agent that can take over, or trying again. */
 function PauseBanner({ session, until }: { session: SessionInfo; until: number }) {

@@ -19,6 +19,7 @@ import { ModSettingsView } from './ModsPanel.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useModPage } from './useModPage.tsx';
 import { INTERACTIVE } from './useWindowDrag.ts';
+import { Fibre } from './Fibre.tsx';
 
 /** under this width the grid becomes one column, tiles one under the other, not moved by hand */
 const NARROW = 640;
@@ -205,6 +206,7 @@ function NewMod({ open, onOpen: setOpen }: { open: boolean; onOpen: (open: boole
         title={building ? words.building(null) : undefined} onClick={() => setOpen(!open)}
       >
         {building ? <StartingIcon /> : <PlusIcon />}<span className="cp-action-text">{words.dashboards.newMod}</span>
+        {building && <Fibre />}
       </button>
       {open && (
         <form className="cp-dashboards__pop" role="dialog" aria-label={words.newHeading} onSubmit={submit}>
@@ -424,6 +426,7 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
       )}
       {question}
       {confirm}
+      {mod.draft && <Fibre />}
     </section>
   );
 }

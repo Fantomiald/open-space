@@ -265,6 +265,7 @@ export const settings: Dictionary['settings'] = {
       tagRules: { title: 'Rules', hint: 'Tags and sections put on their own: repository, text, pull request, session state.' },
       autoTag: { title: 'Automatic tag', hint: 'A new session gets a tag from its first message, one of your tags when one fits (Haiku, less than a cent).' },
       autoTagFallback: { title: 'When none of your tags fits', hint: 'Suggest a dotted tag you keep in one click, or put none.', options: { suggest: 'Suggest', none: 'None' } },
+      absenceRecap: { title: 'Recap when you come back', hint: 'After 2 hours away or more, Atrium opens on what needs you, what failed and what finished. Haiku sums up each finished session in one sentence: one small call per session, on your Claude account.' },
       pipelineNews: { title: 'Detailed pipeline updates', hint: 'The agents of a pipeline post each step in the group chat. Off, they only write to hand over (fewer tokens).' },
       sectionsByTag: { title: 'One section per tag', hint: 'A session goes into the section named after one of its tags, even if filed elsewhere by hand. The automatic tag then picks among your sections.' },
       autoTagRule: { title: 'Rule for the tag', hint: 'What the tag should be when it applies. Otherwise it still names the subject.', placeholder: 'For a ticket, use its key (PROJ-1576).' },

@@ -940,6 +940,24 @@ describe('automatic tags', () => {
     await manager.shutdown();
   });
 
+  it('asks once per turn what a finished session nobody read came to, from what its agent said', async () => {
+    const asked: [string, string][] = [];
+    const resultWriter = (said: string, language: string) => { asked.push([said, language]); return Promise.resolve('Le panier marche.'); };
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { resultWriter });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'corrige le panier' });
+    await manager.writeResults(0, 'fr');
+    assert.equal(asked.length, 0);
+    processes[0].handlers.onMessage({ type: 'assistant', session_id: id, message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Le panier est corrigé.' }] } });
+    turn(processes[0], id);
+    await until(() => find(id).state === 'wait');
+    await manager.writeResults(0, 'fr');
+    await manager.writeResults(0, 'fr');
+    assert.deepEqual(asked, [['Le panier est corrigé.', 'fr']]);
+    assert.deepEqual(find(id).result, { text: 'Le panier marche.', turn: 1 });
+    await manager.shutdown();
+  });
+
   it('gives the tagger the user\'s tags', async () => {
     const given: (readonly SavedTag[] | undefined)[] = [];
     const choices = [{ name: 'Pro', hint: 'le travail' }, { name: 'Perso', hint: '' }];
@@ -1389,6 +1407,30 @@ describe('folders that run code of their own', () => {
 });
 
 describe('mentions', () => {
+  it('gives the name SendMessage reaches a session by when it is not its name: its title, or the name its process kept', async () => {
+    FakeProcess.title = 'Connexion Google';
+    const { manager, processes } = setup();
+    await manager.init();
+    const settled = () => new Promise((resolve) => setImmediate(resolve));
+    const { id } = await manager.create({ cwd: projectA(), text: 'corrige la connexion google' });
+    await settled();
+    assert.equal(manager.address(id), 'Connexion Google', 'titled: other sessions know it by its title');
+    processes[0].feed('simple-turn');
+    await manager.rest(id);
+    assert.equal(manager.address(id), 'Connexion Google', 'resting: it will be launched under its title');
+    manager.send(id, 'reprends');
+    processes[1].refused.add('rename_session');
+    manager.rename(id, 'Paywall');
+    await settled();
+    assert.equal(manager.address(id), 'Connexion Google', 'rename refused: its process keeps the old name');
+    processes[1].refused.clear();
+    manager.rename(id, 'Paywall');
+    await settled();
+    assert.equal(manager.address(id), undefined, 'renamed at once: none while it answers by its name');
+    FakeProcess.title = '';
+    await manager.shutdown();
+  });
+
   it('introduces a session named by "@" to Claude, and wakes it up from the break room to be reached', async () => {
     const { manager, processes } = setup();
     await manager.init();

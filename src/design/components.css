@@ -78,6 +78,8 @@ h1, h2, p { margin: 0; }
 }
 .cp-icon { flex: none; stroke-width: 1.25; }
 .cp-icon :is(path, circle, rect, line, polyline, polygon, ellipse) { vector-effect: non-scaling-stroke; }
+.cp-spinner { display: inline-block; width: 1rem; height: 1rem; }
+.cp-spinner__shape { display: block; width: 100%; height: 100%; stroke-width: inherit; }
 .cp-kbd {
   display: inline-grid; place-items: center; min-width: 1.375rem; height: 1.375rem; padding: 0 0.4em; border: var(--border-width) solid var(--color-border-strong); border-bottom-width: 2px; border-radius: var(--radius-sm);
   font: var(--weight-medium) var(--text-xs) / 1 var(--font-ui); color: var(--color-text-muted); background: var(--color-surface-sunken);
@@ -507,7 +509,9 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-changes-chip .cp-icon { width: 0.75rem; height: 0.75rem; }
 /* ── A session's browser: a chip in its header (lit while its agent drives), a view in place of the thread (BrowserView.tsx) ── */
 /* its agent is at work in its browser */
-.cp-tabs__list [data-live='true'] .cp-icon { color: var(--tone-work); animation: cp-pulse 1.4s ease-in-out infinite; }
+.cp-tabs__list [data-live='true'] .cp-icon { color: var(--tone-work); }
+.cp-tabs__pulse { display: inline-flex; flex: none; }
+.cp-tabs__list [data-live='true'] .cp-tabs__pulse { animation: cp-pulse 1.4s ease-in-out infinite; }
 .cp-browser__bar { gap: var(--space-1); padding-inline: var(--space-2); }
 .cp-browser__nav { display: flex; flex: none; }
 .cp-browser__address { flex: 1 1 auto; min-width: 6rem; display: flex; }
@@ -807,7 +811,7 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-detail__menu.cp-tabs__menu button[aria-current='true'] { background: var(--color-surface); }
 /* icons only, the name on the tab shown; in a narrow window the sub-agents' button keeps only its icon too */
 .cp-tabs__list button { padding-inline: var(--space-2); }
-.cp-tabs__list button:not([aria-selected='true']) > span:not(.cp-tabs__count) { display: none; }
+.cp-tabs__list button:not([aria-selected='true']) > span:not(.cp-tabs__count, .cp-tabs__pulse) { display: none; }
 @container (max-width: 22rem) {
   .cp-tabs__agents > button > span:not(.cp-tabs__count) { display: none; }
 }
@@ -1223,7 +1227,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 /* a code block and its copy button, in its top right corner (the block scrolls under it, the button stays) */
 .cp-prose .cp-code { position: relative; display: block; width: fit-content; min-width: min(100%, 16rem); max-width: 100%; margin: 0 0 var(--space-2); }
 .cp-prose .cp-code pre { display: block; margin: 0; min-height: 2.1rem; padding-right: 2.25rem; box-sizing: border-box; }
-.cp-prose .cp-code:has(.cp-code__run) pre { padding-right: 4rem; }
+.cp-prose .cp-code[data-runs] pre { padding-right: 4rem; }
 /* a shell block's Run button, left of the copy button (copyCode.ts runCodeOnClick) */
 .cp-code__copy, .cp-code__run {
   position: absolute; top: min(50%, 1.05rem); right: 0.3rem; transform: translateY(-50%); display: grid; place-items: center; box-sizing: border-box; width: 1.5rem; height: 1.5rem; padding: 0;
@@ -1811,7 +1815,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-tune[data-effort='max'] .cp-effort input[type='range']::-webkit-slider-thumb { animation: cp-effort-throb 1.4s ease-in-out infinite; }
 .cp-tune[data-effort='max'] .cp-effort input[type='range']::-moz-range-thumb { animation: cp-effort-throb 1.4s ease-in-out infinite; }
 /* max and ultracode: the words themselves shimmer */
-.cp-tune[data-effort='max'] :is(.cp-effort output, .cp-tune__level), .cp-ultracode:has(input:checked) strong {
+.cp-tune[data-effort='max'] :is(.cp-effort output, .cp-tune__level), .cp-ultracode[data-on] strong {
   background: linear-gradient(90deg, var(--rainbow)) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: cp-shimmer 2.4s linear infinite;
 }
@@ -1821,7 +1825,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-tune__switch strong { font-weight: var(--weight-medium); white-space: nowrap; }
 .cp-tune__switch .cp-icon { color: var(--color-text-muted); transition: color var(--duration) var(--easing); }
 /* the lightning of ultracode, lit when it is on: in the panel, and before the model in the button */
-.cp-ultracode:has(input:checked) .cp-icon, .cp-tune__ultracode { color: var(--tone-permission); }
+.cp-ultracode[data-on] .cp-icon, .cp-tune__ultracode { color: var(--tone-permission); }
 .cp-tune__ultracode { display: inline-flex; margin-right: var(--space-1); }
 .cp-tune__ultracode .cp-icon { width: 0.875rem; height: 0.875rem; }
 .cp-tune__switch input {
@@ -1837,26 +1841,18 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-tune__switch input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 /* fast mode: the arrows lit in the work tone, in the panel and before the model in the button; why it does not serve, under it */
 .cp-fast input:checked { background: var(--tone-work); }
-.cp-fast:has(input:checked) .cp-icon, .cp-tune__fast { color: var(--tone-work); }
+.cp-fast[data-on] .cp-icon, .cp-tune__fast { color: var(--tone-work); }
 .cp-tune__fast { display: inline-flex; margin-right: var(--space-1); }
 .cp-tune__fast .cp-icon { width: 0.875rem; height: 0.875rem; }
 .cp-tune__note { margin: calc(-1 * var(--space-2)) 0 0; font-size: var(--text-xs); color: var(--color-text-muted); }
 /* ultracode on: a rainbow edge turning around the panel and the chip */
-@property --ultracode-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 .cp-tune__chip { position: relative; }
-.cp-tune[data-ultracode] :is(.cp-tune__panel, .cp-tune__chip)::after {
-  content: ''; position: absolute; inset: 0; padding: 1.5px; border-radius: inherit; pointer-events: none;
-  background: conic-gradient(from var(--ultracode-angle), var(--rainbow));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-  animation: cp-ultracode-turn 3.6s linear infinite;
-}
+.cp-tune[data-ultracode] :is(.cp-tune__panel, .cp-tune__chip) > .cp-fibre { display: block; --fibre-width: 1.5px; --fibre-pace: 3.6s; --fibre-stops: var(--rainbow); }
 .cp-tune[data-ultracode] .cp-tune__panel { box-shadow: var(--glass-shadow), 0 0 28px color-mix(in srgb, var(--tone-peer) 22%, transparent); }
 @keyframes cp-effort-throb { 50% { box-shadow: 0 1px 3px var(--shade-3), 0 0 22px 7px color-mix(in srgb, var(--heat) 80%, transparent); } }
 @keyframes cp-shimmer { to { background-position: -200% 0; } }
-@keyframes cp-ultracode-turn { to { --ultracode-angle: 360deg; } }
 @media (prefers-reduced-motion: reduce) {
-  .cp-effort output, .cp-tune__level, .cp-ultracode strong, .cp-ultracode input,
-  .cp-tune[data-ultracode] :is(.cp-tune__panel, .cp-tune__chip)::after { animation: none; }
+  .cp-effort output, .cp-tune__level, .cp-ultracode strong, .cp-ultracode input { animation: none; }
   .cp-tune[data-effort='max'] .cp-effort input[type='range']::-webkit-slider-thumb, .cp-tune[data-effort='max'] .cp-effort input[type='range']::-moz-range-thumb { animation: none; }
 }
 .cp-launcher__attach { flex: none; }
@@ -2062,7 +2058,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-prefs__head p { margin: 2px 0 0; font-size: var(--text-sm); color: var(--color-text-muted); }
 .cp-prefs__head-icon { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; flex: none; border-radius: var(--radius-md); background: var(--color-accent-soft); color: var(--color-accent); }
 .cp-prefs__content { flex: 1; min-height: 0; overflow: auto; padding: var(--space-4) var(--space-5) var(--space-5); display: grid; align-content: start; grid-auto-rows: max-content; gap: var(--space-5); }
-.cp-prefs__group { display: grid; gap: var(--space-2); }
+.cp-prefs__group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .cp-prefs__group-title { margin: 0; padding-left: var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--color-text-muted); }
 .cp-prefs__card { margin: 0; border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); overflow: hidden; }
 .cp-prefs__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--space-4); transition: background 600ms var(--easing); }

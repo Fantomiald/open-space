@@ -45,7 +45,7 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 
 /** The settings the MCP server reads and changes: how the office looks and behaves, nothing about access or safety. */
 export const MCP_SETTINGS = [
-  'language', 'notifications', 'autoTag', 'autoTagRule', 'savedTags', 'autoTagFallback', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'model', 'effort',
+  'language', 'notifications', 'autoTag', 'autoTagRule', 'savedTags', 'autoTagFallback', 'sectionsByTag', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'aquarium',
   'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount', 'railMods', 'automataPaused', 'tagRules',
 ] as const satisfies readonly (keyof Preferences)[];
@@ -114,6 +114,8 @@ export interface OpenSpaceApi {
   /** the folder of the calling session, for what is created without one */
   callerFolder: (caller: Caller) => string | null;
   sessions: () => SessionInfo[];
+  /** the name SendMessage reaches the session by, when it is not its `name` */
+  address: (sessionId: string) => string | undefined;
   /** what the session said last, '' when nothing yet */
   lastWords: (sessionId: string) => string;
   /** these throw when the session is unknown */
@@ -162,7 +164,8 @@ export interface OpenSpaceApi {
   sendFile: (botId: string, file: string, caption: string) => Promise<void>;
   /** the model a bot's agent answers with from its next message on, its conversation kept */
   setBotModel: (botId: string, model: string) => void;
-  notify: (botId: string, sessionId: string, text: string) => Promise<void>;
+  /** `sessionId`: the session that writes, whose name leads the text and whose reply comes back to it; null from the external program: plain text, no session to answer */
+  notify: (botId: string, sessionId: string | null, text: string) => Promise<void>;
   follow: (botId: string, sessionId: string, mode: FollowMode) => void;
   /** reads a pull request from its forge and links it to the session, or updates it (server/forges.ts); throws why not */
   linkPullRequest: (sessionId: string, asked: { url: string } | { number: number }, watch: boolean) => Promise<PullRequestLink>;
@@ -339,7 +342,7 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { name: { type: 'string' }, role: { type: 'string', description: 'Their job in a pipeline, e.g. Designer' }, prompt: { type: 'string', description: 'How they work: their rules and habits, written to them' }, model: { type: 'string' }, skills: { type: 'array', items: { type: 'string' }, description: 'Skills or commands they use, e.g. kit:design' } }, required: ['name'] },
     annotations: write,
   },
-  { name: 'list_sessions', for: ['session', 'external', 'messenger'], description: 'Lists the Atrium sessions: state (work, perm = waits for an answer, wait = done with its turn), what they wait for (permissions and questions, with their requestId) and what they said last. Poll it to relay permissions.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_sessions', for: ['session', 'external', 'messenger'], description: 'Lists the Atrium sessions: state (work, perm = waits for an answer, wait = turn done), what they wait for (permissions and questions, with their requestId) and what they said last; `address`, when given, replaces `name` in SendMessage "to". Poll it to relay permissions.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'send_message', for: FOLLOWERS, description: 'Sends a message to a session, as if typed in Atrium (it waits for the end of a turn under way).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, text: { type: 'string' } }, required: ['sessionId', 'text'] }, annotations: write },
   {
     name: 'answer_permission', for: ['external'],
@@ -420,8 +423,8 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   {
-    name: 'notify', for: ['session'],
-    description: 'Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. Their reply to it comes back to you as a message. Not for what Atrium already tells them (your permissions, the end of your turn).',
+    name: 'notify', for: ['session', 'external'],
+    description: 'Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. From a session, their reply to it comes back to you as a message; from the external program it does not, the text is plain. Not for what Atrium already tells them (your permissions, the end of your turn).',
     inputSchema: { type: 'object', properties: { text: { type: 'string' }, bot: { type: 'string', description: 'The bot, by name or @username; optional when there is only one' } }, required: ['text'] },
     annotations: write,
   },
@@ -797,7 +800,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   };
   switch (name) {
     case 'list_sessions': return text(api.sessions().filter((each) => each.state !== 'closed' && (!('session' in caller) || !each.hidden || each.state === 'perm' || each.state === 'error')).map((each) => ({
-      id: each.id, name: each.name, cwd: each.cwd, state: each.state, since: new Date(each.stateSince).toISOString(),
+      id: each.id, name: each.name, address: api.address(each.id), cwd: each.cwd, state: each.state, since: new Date(each.stateSince).toISOString(),
       ...(each.trigger ? { trigger: each.trigger.name } : {}), remote: Boolean(each.remoteSession), account: each.account || 'main',
       waitsFor: each.permissions.map(shownWait), lastWords: api.lastWords(each.id).slice(0, 2000),
     })));
@@ -1058,11 +1061,15 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       return text('sent');
     }
     case 'notify': {
-      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      if (!('session' in caller) && !('external' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       const words = asString(args.text).trim();
       if (!words) return failure(st.triggers.mcp.noText);
       const bot = chosenBot(api, args.bot);
       if ('error' in bot) return failure(bot.error);
+      if (!('session' in caller)) {
+        await api.notify(bot.id, null, words);
+        return text('sent');
+      }
       await api.notify(bot.id, caller.session, words);
       return text('sent: their reply comes back to you as a message');
     }

@@ -18,6 +18,7 @@ import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { markNewsSeen } from './WhatsNewDialog.tsx';
 import { AgentLogo } from './ProviderChip.tsx';
+import { Fibre } from './Fibre.tsx';
 import { agentName } from '../state/agent-name.ts';
 
 const STEPS = ['check', 'folders', 'work', 'notify', 'launch'] as const;
@@ -95,7 +96,7 @@ export function Onboarding() {
     setLeaving(true);
     markNewsSeen();
     const preferences: Preferences = {
-      notifications: true, defaultFolder: home, model, permissionMode: askMode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true,
+      notifications: true, defaultFolder: home, model, permissionMode: askMode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, absenceRecap: true,
       journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '',
       copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, ...(agent !== 'claude' && { [workerModelKey(agent)]: agentModel[agent] ?? '' }), defaultProvider: agent, providerFallback: false, providerFallbackOrder: [...ALL_PROVIDERS],
       ...CACHE_PREFERENCES,
@@ -287,6 +288,7 @@ function AgentTile({ agent, name, text, state, chosen, open, onClick }: { agent:
       <b>{name}</b>
       <small>{state === 'busy' ? t.onboarding.check.checking : state === 'hidden' ? '' : text}</small>
       {chosen && <span className="cp-onb__spot"><CheckIcon /></span>}
+      {state === 'busy' && <Fibre />}
     </button>
   );
 }
@@ -322,7 +324,7 @@ function Step({ index, step, children }: { index: number; step: number; children
 }
 
 function Orb({ lit, children }: { lit?: boolean; children: ReactNode }) {
-  return <span className="cp-onb__orb" data-beam={lit || undefined} aria-hidden="true">{children}</span>;
+  return <span className="cp-onb__orb" data-beam={lit || undefined} aria-hidden="true">{children}{lit && <Fibre />}</span>;
 }
 
 function Command({ text }: { text: string }) {

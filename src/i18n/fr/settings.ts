@@ -267,6 +267,7 @@ export const settings = {
       tagRules: { title: 'Règles', hint: 'Tags et sections posés tout seuls: dépôt, texte, pull request, état de la session.' },
       autoTag: { title: 'Tag automatique', hint: 'Une nouvelle session reçoit un tag tiré de son premier message, pris dans tes tags quand l’un colle (Haiku, moins d’un centime).' },
       autoTagFallback: { title: 'Si aucun de tes tags ne colle', hint: 'Proposer un tag en pointillé, que tu gardes d’un clic, ou ne rien poser.', options: { suggest: 'Proposer', none: 'Rien' } },
+      absenceRecap: { title: 'Récap à ton retour', hint: 'Après 2 h d’absence ou plus, Atrium s’ouvre sur ce qui t’attend, ce qui a raté et ce qui est fini. Haiku résume chaque session finie en une phrase: un petit appel par session, avec ton compte Claude.' },
       pipelineNews: { title: 'Suivi détaillé des pipelines', hint: 'Les agents d’un pipeline annoncent chaque étape dans la conversation de groupe. Désactivé, ils n’écrivent qu’au passage de relais (moins de tokens).' },
       sectionsByTag: { title: 'Une section par tag', hint: 'Une session va dans la section qui porte le nom d’un de ses tags, même rangée ailleurs à la main. Le tag automatique choisit alors parmi tes sections.' },
       autoTagRule: { title: 'Consigne pour le tag', hint: 'Ce que le tag doit être quand ça s’applique. Sinon, il reste tiré du sujet.', placeholder: 'Si on parle d’un ticket, mets sa clé (PROJ-1576).' },

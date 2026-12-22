@@ -236,13 +236,14 @@ describe('the session the user just asked for', () => {
 });
 
 describe('Escape', () => {
-  const focus = { view: 'focus', automataOpen: false, teamsOpen: false, settingsOpen: false } as const;
+  const focus = { view: 'focus', automataOpen: false, teamsOpen: false, recapOpen: false, settingsOpen: false } as const;
 
   it('is the selected session’s only while nothing lies over it', () => {
     assert.equal(escapeReachesSessions(focus), true);
     assert.equal(escapeReachesSessions({ ...focus, view: 'dashboards' }), false);
     assert.equal(escapeReachesSessions({ ...focus, automataOpen: true }), false);
     assert.equal(escapeReachesSessions({ ...focus, teamsOpen: true }), false);
+    assert.equal(escapeReachesSessions({ ...focus, recapOpen: true }), false);
     assert.equal(escapeReachesSessions({ ...focus, settingsOpen: true }), false);
   });
 });
