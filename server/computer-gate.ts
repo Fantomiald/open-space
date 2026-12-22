@@ -26,7 +26,7 @@ export interface Reading {
   front: (ComputerApp & { pid: number }) | null;
   /** the windows on screen, front to back */
   windows: readonly ScreenWindow[];
-  /** each screen without its menu bar and its Dock (NSScreen.visibleFrame, turned to the coordinates of the windows) */
+  /** each screen without its menu bar and its Dock: NSScreen.visibleFrame, with y = main screen's height - origin.y - height */
   usable: readonly Bounds[];
   /** a password field has the focus (IsSecureEventInputEnabled) */
   secure: boolean;
@@ -48,7 +48,10 @@ export interface GateContext {
   atriumInFront: boolean;
   /** a card waits, for this session or another */
   cardWaiting: boolean;
-  /** the app the user just allowed for this one action, on a card with `once` */
+  /**
+   * The app the user just allowed for this one action, on a card with `once`. Their click left Atrium in front: bring the
+   * app back before judging the action again.
+   */
   allowedOnce?: ComputerApp;
 }
 
