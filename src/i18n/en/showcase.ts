@@ -11,16 +11,17 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.6': {
-        title: 'Your mods, full page',
+      '2.7': {
+        title: 'More sessions at once',
         items: {
-          page: { title: 'One click, the whole page', text: 'A mod pinned on the left opens full size. Click again, or press Escape, and your sessions come back as you left them.' },
-          rail: { title: 'Your shortcuts on the left', text: 'Right-click an empty spot of the bar: add a pipeline, an automaton, a command or a session.' },
-          menus: { title: 'Right-click everywhere', text: 'Sessions, mods, automatons, pipelines and their agents, dashboards, files.' },
-          windows: { title: 'Windows that adapt', text: 'Your widths stay when you open another one, and ⌘⌥ + arrows move them.' },
+          live: { title: 'Pick your limit', text: 'From 3 to 40 live sessions at the same time. The setting shows the places taken and warns when it is heavy for your computer.' },
+          kept: { title: 'Always a place for you', text: '2 places are kept for the sessions you open. Automatons and pipelines wait their turn.' },
+          webhooks: { title: 'Webhooks side by side', text: 'Choose how many runs a webhook starts at once, from 1 to 20. Further calls wait.' },
+          wakes: { title: 'Everyone wakes in turn', text: 'A sleeping agent waits for a place to wake up, then reads what it received.' },
         },
+        thanks: 'Thanks to JbPons.',
       },
     },
-    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines', connections: 'Open connections' },
+    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', liveSessions: 'Open the setting', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines', connections: 'Open connections' },
   },
 };
