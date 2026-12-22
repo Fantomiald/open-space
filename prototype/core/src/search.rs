@@ -65,8 +65,11 @@ impl Search {
         self.read(0, rows);
     }
 
-    /// The rows from `from` on changed, were added or are gone. The match in view stays the same one.
+    /// The rows from `from` on changed, were added or are gone. The match in view stays the same one, or the one
+    /// after its place when it is gone.
     pub fn read(&mut self, from: usize, rows: &[Vec<String>]) {
+        let place = |found: &Found| (found.row, found.block, found.range.start);
+        let looked_at = self.current().map(place);
         self.matches.truncate(self.matches.partition_point(|found| found.row < from));
         for (row, blocks) in rows.iter().enumerate().skip(from) {
             for (block, text) in blocks.iter().enumerate() {
@@ -75,7 +78,7 @@ impl Search {
         }
         self.current = match self.matches.len() {
             0 => None,
-            count => Some(self.current.map_or(count - 1, |at| at.min(count - 1))),
+            count => Some(looked_at.map_or(count - 1, |looked_at| self.matches.partition_point(|found| place(found) < looked_at).min(count - 1))),
         };
     }
 
@@ -181,6 +184,19 @@ mod tests {
         search.seek("a", &rows(&[&["a"], &["a"]]));
         search.read(1, &rows(&[&["a"]]));
         assert_eq!((search.position(), at(&search)), (Some((1, 1)), (0, 0, 0)));
+    }
+
+    #[test]
+    fn an_earlier_row_gaining_a_match_leaves_the_same_one_in_view() {
+        let mut search = Search::default();
+        search.seek("a", &rows(&[&["x"], &["a"], &["a"]]));
+        search.step(false);
+        assert_eq!(at(&search), (1, 0, 0));
+        search.read(0, &rows(&[&["x", "a"], &["a"], &["a"]]));
+        assert_eq!((search.position(), at(&search)), (Some((2, 3)), (1, 0, 0)));
+        // and losing it
+        search.read(0, &rows(&[&["x"], &["a"], &["a"]]));
+        assert_eq!((search.position(), at(&search)), (Some((1, 2)), (1, 0, 0)));
     }
 
     #[test]

@@ -10,7 +10,7 @@
 | Failed builds | 1 (a test helper expected the wrong type) |
 | Corrections after it built | 1: a focused text field keeps Escape, so the field itself has to close the bar |
 | Lines, without tests | 80 in the core, 189 added to the conversation, 1 in `lib.rs` (the window's keys) |
-| Tests | 7 in the core, 16 in the conversation |
+| Tests | 8 in the core, 18 in the conversation |
 
 In the window: Cmd+F (Ctrl+F elsewhere, read) or the Search button, every match marked with the one in view marked more strongly, "3 of 17", Enter and Shift+Enter or the arrows, Escape or the cross.
 
@@ -33,7 +33,7 @@ In the window: Cmd+F (Ctrl+F elsewhere, read) or the Search button, every match 
 - A long command is cut to one line: a match in the part cut off is counted and cannot be seen.
 - The text in a drawn diagram is not searched.
 - A match stays inside one block: it does not go from a paragraph to the next, or from a table cell to the next.
-- While the bar is open, new text is counted and the view stays where it is, also for a message of your own. The page goes back to the match in view each time the thread changes.
+- While a match is in view, new text is counted and the view stays where it is, also for a message of your own. The page goes back to the match in view each time the thread changes.
 - Rune copies at most 10,000 rows or 4 MiB of one selection, and cuts the rest without saying so (read, not tried).
 - Not tried: a screen reader, a real window, a trackpad, selecting by touch, a composition in the search field, Linux, Windows, the web.
 

@@ -77,13 +77,15 @@ impl Place for Feed {
             // the search is of the conversation left behind: it closes with it
             Change::Opened => app.feed = Feed::default(),
             Change::Rows(from) => {
+                // asked before reading: the new message may hold the first match
+                let looking = app.feed.find.as_ref().is_some_and(|find| find.search.current().is_some());
                 reread(app, *from);
                 // a message of the user's own brings the view back down, as the page does, unless a match is
                 // being looked at
                 let rows = app.state.rows();
                 let sent = rows.len() > app.feed.rows && matches!(rows.last(), Some(Row::User(_)));
                 app.feed.rows = rows.len();
-                if sent && app.feed.find.as_ref().is_none_or(|find| find.search.current().is_none()) {
+                if sent && !looking {
                     tx.scroll_to_bottom(list(app));
                 }
             }
@@ -854,6 +856,32 @@ mod tests {
         live(&mut rt, 62, start("needle me"));
         assert_eq!(count(&rt), "1 of 4");
         assert_eq!(bounds(&rt, "row-5"), at, "not even a message of the user's own moves the view while searching");
+    }
+
+    #[test]
+    fn a_failed_command_above_leaves_the_same_match_in_view() {
+        let act = json!({ "k": "act", "who": "chef", "id": "1", "tool": "Bash", "detail": "npm test" });
+        let mut rt = window(vec![act, say("this one failed"), say("and this failed too")]);
+        find_in(&mut rt, "failed");
+        tap(&mut rt, "found-previous");
+        assert_eq!(count(&rt), "1 of 2");
+        // the command's line now says "1 failed": a match before the one in view
+        live(&mut rt, 4, json!({ "k": "act_done", "who": "chef", "id": "1", "ok": false }));
+        assert_eq!(count(&rt), "2 of 3");
+    }
+
+    #[test]
+    fn with_no_match_in_view_your_own_message_still_brings_the_view_down() {
+        let mut rt = window(long(60));
+        find_in(&mut rt, "zebra");
+        assert_eq!(count(&rt), "No results");
+        for _ in 0..10 {
+            wheel(&mut rt, 300.0);
+        }
+        assert!(!at_end(&rt));
+        live(&mut rt, 61, start("a zebra"));
+        assert_eq!(count(&rt), "1 of 1");
+        assert!(inside(&rt, "said-60"));
     }
 
     #[test]
