@@ -102,6 +102,8 @@ export const common = {
     budgetHint: 'Une fois atteint, plus aucune session ne démarre sur ce compte jusqu’au mois suivant.',
     apiHint: 'La clé reste dans le trousseau de ton ordinateur. Les dépenses sont estimées au prix public de chaque modèle.',
     spent: (spent: string, budget: string | null) => (budget ? `${spent} ce mois sur ${budget}` : `${spent} ce mois`),
+    someUncounted: 'des coûts non comptés',
+    uncounted: (models: string) => `Non compté: ${models}, prix inconnu. Le montant et le budget n'en tiennent pas compte.`,
     noKey: 'Clé manquante',
     edit: 'Modifier',
     save: 'Enregistrer',

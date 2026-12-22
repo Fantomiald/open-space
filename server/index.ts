@@ -22,7 +22,7 @@ import { keepsScripts, LEAD, parseTeamInput, repoMatches, type TeamRun } from '.
 import { keepOpenSessions, NO_SECTIONS, renameTagSections, sectionTags } from '../shared/list-sections.ts';
 import { isSavedTag, renamedSavedTags } from '../shared/tags.ts';
 import { imageOrder, isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
-import { isFreeApi, KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
+import { countsAtEnd, isFreeApi, KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
@@ -374,7 +374,7 @@ const pinned = (id: string) => {
 const accountsList = (): AccountInfo[] => [
   { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT), color: accounts.colorOf(MAIN_ACCOUNT), ...pinned(MAIN_ACCOUNT) },
   ...accounts.list().map((each) => (each.api
-    ? { loggedIn: !!accountKey(each.id), id: each.id, name: each.name, quota: null, api: each.api, spent: accounts.spentOf(each.id, Date.now()) }
+    ? { loggedIn: !!accountKey(each.id), id: each.id, name: each.name, quota: null, api: each.api, spent: accounts.spentOf(each.id, Date.now()), uncounted: accounts.uncountedOf(each.id, Date.now()) }
     : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id), color: accounts.colorOf(each.id), ...pinned(each.id) })),
 ];
 const broadcastAccounts = () => broadcast({ t: 'accounts', accounts: accountsList() });
@@ -430,7 +430,8 @@ const sessions = new SessionManager({
     ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id),
     moved: movedAccount,
     onKey: (id) => !!accounts.apiOf(id), runsClaude: (id) => runsClaude(accounts.apiOf(id)), overBudget: (id) => accounts.overBudget(id, Date.now()), free: (id) => isFreeApi(accounts.apiOf(id)),
-    spend: (id, dollars) => { if (accounts.apiOf(id)) void accounts.spend(id, dollars, Date.now()).then(broadcastAccounts); },
+    settles: (id) => countsAtEnd(accounts.apiOf(id)),
+    spend: (id, dollars, uncounted) => { if (accounts.apiOf(id)) void accounts.spend(id, dollars, Date.now(), uncounted).then(broadcastAccounts); },
   },
   accountFallback: () => settings.preferences.accountFallback,
   providerFallback: () => settings.preferences.providerFallback,

@@ -134,7 +134,7 @@ export const ACCOUNT_ID = /^[a-z0-9-]{0,24}$/;
  * A Claude account the sessions can run on: the main one (id MAIN_ACCOUNT), or one added in Open Space, signed in in a
  * Claude Code config folder of its own whose other files are the main one's (server/accounts.ts). `quota`: its last usage.
  */
-export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; pinnedEmail?: string; color?: AccountColor }
+export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; /** models this month's `spent` misses, for want of a price */ uncounted?: string[]; pinnedEmail?: string; color?: AccountColor }
 
 export function accountMoved(account: Pick<AccountInfo, 'loggedIn' | 'email' | 'pinnedEmail'>): boolean {
   return account.loggedIn && !!account.email && !!account.pinnedEmail && account.email.toLowerCase() !== account.pinnedEmail.toLowerCase();

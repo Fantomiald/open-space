@@ -14,6 +14,7 @@ import { AccountDialog } from './AccountDialog.tsx';
 import { Meter } from './AccountMeter.tsx';
 import { AgentLimitRow, AgentRows, ImageAgentSection, RelayOrder } from './AgentAccounts.tsx';
 import { AgentBadge } from './AgentBadge.tsx';
+import { amountText, spentText, uncountedMark, uncountedText } from '../state/account-spend.ts';
 import { agentName } from '../state/agent-name.ts';
 import { limitWindowName, limitWindowShort, liveLimits, shortestLimit } from '../state/agent-usage.ts';
 import { isLimited } from '../state/scope.ts';
@@ -58,7 +59,7 @@ function windowsOf(quota: Quota): { five: QuotaWindow | null; longer: QuotaWindo
 interface UsageWindow { label: string; name: string; value: number; reset: string; tag?: string }
 interface UsageRow {
   key: string; name: string; badge: ReactNode; checked: boolean; disabled: boolean; choose: () => void;
-  meta: string; five: UsageWindow | null; longer: UsageWindow | null; windows: UsageWindow[]; note?: string; hint?: string; seen?: string;
+  meta: string; five: UsageWindow | null; longer: UsageWindow | null; windows: UsageWindow[]; note?: string; hint?: string; seen?: string; uncounted?: string;
   spent?: { amount: string; budget: string; value: number };
 }
 
@@ -82,8 +83,10 @@ function accountRow(account: AccountInfo, now: number): Omit<UsageRow, 'checked'
     const spent = account.spent ?? 0;
     const meta = [row.name !== words.providers[provider] && words.providers[provider], spentText(account)].filter(Boolean).join(' · ');
     if (!account.loggedIn) return { ...row, meta, note: words.noKey };
-    if (!budget) return { ...row, meta, note: words.spent(formatDollars(spent), null) };
-    return { ...row, meta, spent: { amount: formatDollars(spent), budget: formatDollars(budget), value: Math.min(100, Math.round((spent / budget) * 100)) } };
+    // the row's columns are too narrow for the warning after the amount: it goes under the name
+    const uncounted = uncountedMark(account);
+    if (!budget) return { ...row, meta, uncounted, note: amountText(account) };
+    return { ...row, meta, uncounted, spent: { amount: formatDollars(spent), budget: formatDollars(budget), value: Math.min(100, Math.round((spent / budget) * 100)) } };
   }
   const meta = [account.plan, account.email].filter(Boolean).join(' · ');
   if (!account.loggedIn) return { ...row, meta, note: words.signedOut, hint: words.signInHint };
@@ -162,13 +165,13 @@ function UsageRows({ accounts, value, agent, onChoose, onChooseAgent }: { accoun
         {rows.map((row) => (
           <button
             key={row.key} type="button" role="menuitemradio" aria-checked={row.checked} aria-disabled={row.disabled || undefined} className="cp-usage-row"
-            aria-label={[row.name, row.spent ? words.spent(row.spent.amount, row.spent.budget) : row.note, words.usage(row.five?.value ?? null, null), row.longer && `${row.longer.label} ${t.common.percent(row.longer.value)}`].filter(Boolean).join(' · ')}
+            aria-label={[row.name, row.spent ? words.spent(row.spent.amount, row.spent.budget) : row.note, row.uncounted, words.usage(row.five?.value ?? null, null), row.longer && `${row.longer.label} ${t.common.percent(row.longer.value)}`].filter(Boolean).join(' · ')}
             onPointerEnter={(event) => { if (event.pointerType === 'mouse') point(row.key, event.currentTarget); }}
             onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) point(row.key, event.currentTarget); }} onBlur={() => setPointed(null)}
             onClick={() => { if (!row.disabled) row.choose(); }}
           >
             {row.badge}
-            <span className="cp-usage-row__name">{row.name}</span>
+            <span className="cp-usage-row__name">{row.name}{row.uncounted && <small>{row.uncounted}</small>}</span>
             {row.note ? <span className="cp-usage-row__note">{row.note}</span>
               : row.spent ? <UsageCell value={row.spent.value} wide>{row.spent.amount} <small>{words.ofBudget(row.spent.budget)}</small></UsageCell>
               : (
@@ -246,11 +249,6 @@ export function keyModels(models: ApiModels): (readonly [string, string])[] {
     seen.add(name);
     return [[alias, name] as const];
   });
-}
-
-export function spentText(account: AccountInfo) {
-  const budget = account.api?.budget;
-  return t.common.accounts.spent(formatDollars(account.spent ?? 0), budget ? formatDollars(budget) : null);
 }
 
 /** The default account while it is still there, else the main one. */
@@ -438,6 +436,7 @@ function AccountRow({ account, isDefault, count, onEdit }: { account: AccountInf
   const near = !!usage && Math.max(usage.fiveHour ?? 0, usage.week ?? 0) >= 90;
   const budget = account.api?.budget;
   const spent = account.spent ?? 0;
+  const uncounted = uncountedText(account);
   const rename = () => {
     if (renaming === null) return;
     const trimmed = renaming.trim();
@@ -470,10 +469,11 @@ function AccountRow({ account, isDefault, count, onEdit }: { account: AccountInf
         )}
         <span className="cp-prefs__row-hint">{hint.filter(Boolean).join(' · ')}</span>
         {account.failed && <span className="cp-accounts__failed" role="status">{account.failed}</span>}
+        {uncounted && <span className="cp-accounts__failed" role="status">{uncounted}</span>}
       </div>
       <div className="cp-accounts__meters">
         {account.api ? (
-          <Meter label={spentText(account)} value={budget ? Math.min(100, Math.round((spent / budget) * 100)) : null} shown={budget ? undefined : ''} />
+          <Meter label={amountText(account)} value={budget ? Math.min(100, Math.round((spent / budget) * 100)) : null} shown={budget ? undefined : ''} />
         ) : usage ? (
           <>
             <Meter label={words.fiveHour} value={usage.fiveHour} />

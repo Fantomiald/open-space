@@ -23,7 +23,7 @@ import { st } from './i18n/index.ts';
 import { asString, type Json } from './json.ts';
 import { parseContextUsage, parseMcpServers, parseUsageReport, quotaFromUsage } from './inspect.ts';
 import type { ShellRunner } from './shell.ts';
-import { Normalizer, describeRequest, elicitationContent, type AskEvent, type ChromeSight, type ElicitationField, type ElicitationRequest, type InitInfo, type LimitHit, type ScheduleChange, type ToolRequest, type TurnResult } from './normalizer.ts';
+import { Normalizer, describeRequest, elicitationContent, newTally, type AskEvent, type ChromeSight, type ElicitationField, type ElicitationRequest, type InitInfo, type LimitHit, type ScheduleChange, type Tally, type ToolRequest, type TurnResult } from './normalizer.ts';
 import { applySchedule, noSchedules, pendingSchedules, scheduledUntil, type Schedules } from './schedules.ts';
 import type { SessionLog } from './session-log.ts';
 import { initialContext, reduce, type MachineContext, type MachineInput } from './session-state.ts';
@@ -39,7 +39,10 @@ export interface SessionDeps {
   onInitCommands: (names: string[]) => void;
   onCommandDetails: (commands: SlashCommand[]) => void;
   onQuota: (quota: Quota) => void;
-  onSpend?: (dollars: number) => void;
+  /** what an answer cost, and its model when it has no price (server/accounts.ts keeps the name) */
+  onSpend?: (dollars: number, uncounted?: string) => void;
+  /** the session's account says nothing of what an answer used until it is finished (see Normalizer) */
+  settles?: () => boolean;
   /** the session runs on a model on this computer (an Ollama or LM Studio account): it costs nothing, whatever price its name matches */
   costless?: () => boolean;
   /** the real path of the working directory if it is still allowed, otherwise null */
@@ -171,6 +174,8 @@ export class Session {
   private deps: SessionDeps;
   private process: ProcessHandle | null = null;
   private normalizer: Normalizer | null = null;
+  /** the conversation's tokens so far, which a process's result goes on from */
+  private tally: Tally | null = null;
   /** the only record of the requests waiting for the user; emptied at the end of each turn and when the process goes */
   private requests = new Map<string, PendingRequest>();
   /** the real path the current process runs in, used to shorten paths in permission texts */
@@ -860,7 +865,10 @@ export class Session {
     if (this.deps.liveCount() >= this.deps.maxLive) throw new Error(st.sessions.tooMany(this.deps.maxLive));
     const cwd = this.deps.allowedDirectory(this.info.cwd);
     if (!cwd) throw new Error(st.sessions.folderGone);
+    this.tally ??= newTally(!!(this.info.resumable || this.info.forkOf));
     const normalizer = new Normalizer({
+      tally: this.tally,
+      settles: () => !!this.deps.settles?.(),
       emit: (ev) => this.onEvent(ev),
       onFile: (file) => this.learnRepo(() => this.deps.codeRepo?.(file)),
       onCommand: (command) => this.learnRepo(() => this.deps.codeRepoOfCommand?.(command)),
@@ -868,7 +876,7 @@ export class Session {
       // an agent's commands are its session's own: Claude Code's are the folder's
       onCommands: (commands) => { if (this.info.provider) { this.info.commands = commands; this.publish(); } else this.deps.onCommandDetails(commands); },
       onQuota: (quota) => { this.deps.onQuota(quota); this.askUsage(); },
-      onSpend: (dollars, model) => this.onSpend(dollars, model),
+      onSpend: (dollars, model, uncounted) => this.onSpend(dollars, model, uncounted),
       onTurnTokens: (tokens) => { this.agentTokens += tokens; },
       // kept whether the cache timer is shown or not: turned on, it has the session's last answers at once
       onAnswer: (request, reset) => { this.info.cache = addRequest(this.info.cache, request, reset); this.publish(); },
@@ -1466,12 +1474,12 @@ export class Session {
   /** what the agent said its running turn used (input plus output), for the usage ledger */
   private agentTokens = 0;
 
-  private onSpend(dollars: number, model: string) {
+  private onSpend(dollars: number, model: string, uncounted?: true) {
     const free = !!this.deps.costless?.();
     if (free) dollars = 0;
     this.spent += dollars;
     if (this.info.provider && dollars > 0) this.info.agentCostUsd = (this.info.agentCostUsd ?? 0) + dollars;
-    this.deps.onSpend?.(dollars);
+    this.deps.onSpend?.(dollars, uncounted && !free ? model : undefined);
     if (free || (model && model !== '<synthetic>' && !isClaudeModel(model))) this.otherProvider = true;
     if (this.caps.cost && this.spent >= this.caps.cost) this.stopCapped(st.sessions.capped.cost(this.caps.cost));
   }

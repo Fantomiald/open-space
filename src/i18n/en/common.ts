@@ -104,6 +104,8 @@ export const common: Dictionary['common'] = {
     budgetHint: 'Once reached, no session starts on this account until next month.',
     apiHint: 'The key stays in your computer\'s keychain. Spending is estimated at each model\'s list price.',
     spent: (spent: string, budget: string | null) => (budget ? `${spent} this month of ${budget}` : `${spent} this month`),
+    someUncounted: 'some costs not counted',
+    uncounted: (models: string) => `Not counted: ${models}, no known price. The amount and the budget leave it out.`,
     noKey: 'Key missing',
     edit: 'Edit',
     save: 'Save',

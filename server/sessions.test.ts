@@ -20,7 +20,9 @@ import { st } from './i18n/index.ts';
 import { SessionManager, type SessionManagerDeps } from './sessions.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { browserMcpConfig } from './browser.ts';
-import { isDeepSeekPeak } from '../shared/usage.ts';
+import { costOf, isDeepSeekPeak, NO_TOKENS } from '../shared/usage.ts';
+import { countsAtEnd, parseAccountApi, type AccountApi } from '../shared/api-accounts.ts';
+import { Accounts } from './accounts.ts';
 
 /** A scripted stand-in for the claude process: the tests feed it captured lines and watch what the session writes back. */
 class FakeProcess implements ProcessHandle {
@@ -3333,6 +3335,94 @@ describe('the Claude accounts', () => {
     assert.equal(find(id).account, undefined);
     assert.equal(processes.length, 1);
     await manager.shutdown();
+  });
+
+  it('counts an OpenRouter account at its answers\' end and at its results, up to its budget', async () => {
+    const dataDir = path.join(base, `data-openrouter-${++counter}`);
+    const kept = new Accounts({ dataDir, env: {}, home: path.join(base, 'openrouter-home'), keyOf: () => 'sk-1' });
+    await kept.load();
+    const { id: account } = await kept.add('OpenRouter', parseAccountApi({ provider: 'openrouter', budget: 0.03 }) as AccountApi);
+    const now = RESET - 3_600_000;
+    const saved: Promise<void>[] = [];
+    const onKey: SessionManagerDeps['accounts'] = {
+      ...accounts()!, has: (id) => id === '' || kept.has(id), onKey: (id) => !!kept.apiOf(id), settles: (id) => kept.apiOf(id)?.provider === 'openrouter',
+      overBudget: (id) => kept.overBudget(id, now), spend: (id, dollars, uncounted) => { saved.push(kept.spend(id, dollars, now, uncounted)); },
+    };
+    const { manager, processes } = setup({}, undefined, () => now, undefined, undefined, { accounts: onKey });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go', account });
+    const say = (message: object) => processes.at(-1)!.handlers.onMessage(asJson(message));
+    const model = 'mistralai/mistral-5-flash';
+    const stream = (event: object) => say({ type: 'stream_event', event });
+    const zeros = { input_tokens: 0, output_tokens: 0 };
+    const result = (modelUsage: object) => say({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5, modelUsage });
+    stream({ type: 'message_start', message: { id: 'msg_1', model, usage: zeros } });
+    say({ type: 'assistant', message: { id: 'msg_1', model, usage: zeros, content: [{ type: 'text', text: 'Hi' }] } });
+    stream({ type: 'message_delta', delta: {}, usage: { input_tokens: 40_000, output_tokens: 1000 } });
+    result({ [model]: { inputTokens: 40_000, outputTokens: 1000 }, 'acme/unknown': { inputTokens: 10 } });
+    await Promise.all(saved);
+    const first = costOf(model, { ...NO_TOKENS, input: 40_000, output: 1000 });
+    assert.ok(Math.abs(kept.spentOf(account, now) - first) < 1e-9);
+    assert.deepEqual(kept.uncountedOf(account, now), ['acme/unknown']);
+
+    // the process goes, the next one resumes the conversation: its totals go on, only its own part is added
+    processes.at(-1)!.exit(0, null, '');
+    manager.send(id, 'again');
+    assert.equal(processes.length, 2);
+    result({ [model]: { inputTokens: 141_362, outputTokens: 1000 }, 'acme/unknown': { inputTokens: 10 } });
+    await Promise.all(saved);
+    assert.ok(Math.abs(kept.spentOf(account, now) - costOf(model, { ...NO_TOKENS, input: 141_362, output: 1000 })) < 1e-9);
+
+    assert.equal(kept.overBudget(account, now), true);
+    const before = processes.length;
+    await manager.create({ cwd: projectA(), text: 'go', account }).catch(() => null);
+    assert.equal(processes.length, before, 'no process starts past the budget');
+    await manager.shutdown();
+  });
+
+  it('counts what a DeepSeek account wrote, sub-agents included, up to its budget', async () => {
+    const dataDir = path.join(base, `data-deepseek-${++counter}`);
+    const kept = new Accounts({ dataDir, env: {}, home: path.join(base, 'deepseek-home'), keyOf: () => 'sk-1' });
+    await kept.load();
+    const { id: account } = await kept.add('DeepSeek', parseAccountApi({ provider: 'deepseek', budget: 0.03 }) as AccountApi);
+    const offPeak = Date.UTC(2026, 11, 19, 7);
+    mock.timers.enable({ apis: ['Date'], now: offPeak });
+    try {
+      const saved: Promise<void>[] = [];
+      const onKey: SessionManagerDeps['accounts'] = {
+        ...accounts()!, has: (id) => id === '' || kept.has(id), onKey: (id) => !!kept.apiOf(id), settles: (id) => countsAtEnd(kept.apiOf(id)),
+        overBudget: (id) => kept.overBudget(id, offPeak), spend: (id, dollars, uncounted) => { saved.push(kept.spend(id, dollars, offPeak, uncounted)); },
+      };
+      const { manager, processes } = setup({}, undefined, () => offPeak, undefined, undefined, { accounts: onKey });
+      await manager.init();
+      await manager.create({ cwd: projectA(), text: 'go', account });
+      const say = (message: object) => processes[0].handlers.onMessage(asJson(message));
+      const model = 'deepseek-flash';
+      // as DeepSeek streams it: the input at the start, the output only in message_delta
+      const start = { input_tokens: 10_000, cache_read_input_tokens: 50_000, output_tokens: 0 };
+      say({ type: 'stream_event', event: { type: 'message_start', message: { id: 'msg_1', model, usage: start } } });
+      say({ type: 'assistant', message: { id: 'msg_1', model, usage: start, content: [{ type: 'text', text: 'Hi' }] } });
+      say({ type: 'stream_event', event: { type: 'message_delta', delta: {}, usage: { ...start, output_tokens: 100_000 } } });
+      await Promise.all(saved);
+      const main = { ...NO_TOKENS, input: 10_000, cacheRead: 50_000, output: 100_000 };
+      assert.ok(Math.abs(kept.spentOf(account, offPeak) - costOf(model, main)) < 1e-9, `the answer: ${kept.spentOf(account, offPeak)}`);
+
+      say({ type: 'assistant', parent_tool_use_id: 'task1', message: { id: 'msg_sub', model, usage: { input_tokens: 4000, output_tokens: 0 }, content: [] } });
+      const modelUsage = { [model]: { inputTokens: 14_000, cacheReadInputTokens: 50_000, outputTokens: 120_000 } };
+      const result = { type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5, modelUsage };
+      say(result);
+      say(result);
+      await Promise.all(saved);
+      const all = costOf(model, { ...main, input: 14_000, output: 120_000 });
+      assert.ok(Math.abs(kept.spentOf(account, offPeak) - all) < 1e-9, `with the sub-agent: ${kept.spentOf(account, offPeak)}`);
+
+      const before = processes.length;
+      await manager.create({ cwd: projectA(), text: 'go', account }).catch(() => null);
+      assert.equal(processes.length, before, 'no process starts past the budget');
+      await manager.shutdown();
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   it('never falls back on an account that runs on a key, keeps a conversation on its models, and counts its spend', async () => {
