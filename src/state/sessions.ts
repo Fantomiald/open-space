@@ -169,6 +169,8 @@ export interface CommandPostState {
   teamView: Record<string, 'salon' | 'agent'>;
   /** the linked devices and the pairing under way (Settings > Devices), told to the browsers of this computer only */
   devices: DevicesState;
+  /** the places of the live sessions and who waits for one, told to the computer's pages and full devices; null before */
+  places: Extract<ServerMessage, { t: 'places' }> | null;
   /** this page is a linked device's (a phone, server/devices.ts): what it may do is limited, Settings > Devices is not for it */
   device: { id: string; name: string } | null;
   /** on a linked device, its notifications as the server holds them (src/lib/push.ts): the key to subscribe with, and whether it holds a subscription */
@@ -325,6 +327,7 @@ export interface CommandPostState {
   receive: (message: ServerMessage) => void;
   /** opens this session alone (null: none) */
   select: (sessionId: string | null) => void;
+  showAlone: (sessionId: string) => void;
   /** a click on the background: what is docked in the grid closes, conversations and mods; what floats stays */
   clearDesk: () => void;
   /**
@@ -587,6 +590,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   teamId: null,
   teamView: {},
   devices: NO_DEVICES,
+  places: null,
   device: null,
   push: null,
   scope: null,
@@ -918,6 +922,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         break;
       }
       case 'devices': set({ devices: message.state }); break;
+      case 'places': set({ places: message }); break;
       case 'deviceScope': set({ scope: message.scope }); break;
       case 'push': if (s.push) set({ push: { ...s.push, on: message.on } }); break;
       case 'keys': set({ keys: message.state }); break;
@@ -993,6 +998,15 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     set({ zoomedId: null });
     s.arrange(replaceIn(s.columns, replaced, sessionId));
     s.focus(sessionId);
+  },
+
+  showAlone: (sessionId) => {
+    if (get().recapOpen || get().modPage) get().setView('focus');
+    const s = get();
+    if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
+    const runId = s.sessions[sessionId]?.team?.runId;
+    if (runId) set({ teamView: { ...s.teamView, [runId]: 'salon' } });
+    s.select(sessionId);
   },
 
   toggleOpen: (sessionId) => {

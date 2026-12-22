@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
+import { typedNumber } from '../state/settings-index.ts';
 
 /** One setting: its icon, title and what it does, and its control on the right (below it for a wide one). `config`: its name in Claude Code's /config. */
 export function Row({ id, icon, title, badge, hint, config, extra, wide, sub, flash, children }: {
@@ -42,6 +43,30 @@ export function EmptyCard({ icon, title, text, children }: { icon: ReactNode; ti
     <div className="cp-prefs__card cp-prefs__empty-card">
       <EmptyState icon={icon} title={title} text={text}>{children}</EmptyState>
     </div>
+  );
+}
+
+/**
+ * A whole number within bounds. What is typed stays in the field until it is left; only a number within bounds is told,
+ * and what was there before comes back otherwise. `fallback`: the value in effect when there is none, shown as hint.
+ */
+export function NumberField({ label, value, min, max, fallback, disabled, onChange }: {
+  label: string; value: number | undefined; min: number; max: number; fallback: number; disabled?: boolean; onChange: (value: number | undefined) => void;
+}) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const before = useRef(value);
+  return (
+    <input
+      type="number" min={min} max={max} step={1} inputMode="numeric" aria-label={label} disabled={disabled}
+      // the default is shown as a value: from an empty field the arrows would start at 0 and end on the minimum
+      value={typed ?? value ?? fallback}
+      onChange={(e) => {
+        if (typed === null) before.current = value;
+        setTyped(e.target.value);
+        onChange(typedNumber(e.target.value, { min, max, fallback, before: before.current, current: value }));
+      }}
+      onBlur={() => setTyped(null)}
+    />
   );
 }
 

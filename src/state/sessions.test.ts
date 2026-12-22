@@ -163,6 +163,24 @@ describe('a pipeline run in its window', () => {
     assert.equal(useSessions.getState().zoomedId, null);
   });
 
+  it('opens a pipeline alone on its group conversation, and brings back a session in its own window', () => {
+    setUp();
+    useSessions.getState().select('other');
+    useSessions.getState().show('dev');
+    useSessions.setState({ teamView: { run: 'agent' } });
+    useSessions.getState().showAlone('lead');
+    assert.deepEqual(useSessions.getState().openIds, ['lead']);
+    assert.equal(useSessions.getState().teamView.run, 'salon');
+
+    const { popOut } = useSessions.getState();
+    const raised: unknown[] = [];
+    useSessions.setState({ outKeys: ['session:other'], popOut: (target) => { raised.push(target); } });
+    useSessions.getState().showAlone('other');
+    useSessions.setState({ outKeys: [], popOut });
+    assert.deepEqual(raised, [{ kind: 'session', sessionId: 'other' }]);
+    assert.deepEqual(useSessions.getState().openIds, ['lead']);
+  });
+
   it('keeps its place beside another window, and its zoom', () => {
     setUp();
     useSessions.getState().select('other');

@@ -2,8 +2,9 @@
 // (cron, checked every 20 s, once per minute that matches), by a webhook (POST /hooks/<id>/<token>, server/http.ts), by
 // the page ("Lancer maintenant") or by an agent through the open-space MCP server. A firing starts an ordinary session
 // through the same path as the page (index.ts startSession: crew name, trust rules, Remote Control), marked with the
-// trigger. A webhook trigger runs up to PARALLEL_HOOK_RUNS sessions at once (one per call); the calls beyond wait in a
-// queue, kept in memory, and start as runs end (starting, at work, or waiting for a permission counts as working). A
+// trigger. A webhook trigger runs up to its `atOnce` sessions at once (DEFAULT_HOOK_RUNS when it says none), one per
+// call; the calls beyond wait in a queue, kept in memory, and start as runs end or the number is raised (starting, at
+// work, or waiting for a permission counts as working); a lower number stops nobody. A
 // cron trigger runs one at a time: a clock or agent firing while a run of it works is skipped, the next minute will
 // come; the user's own (`manual`: "Lancer maintenant", /run on Telegram) always starts, beside the run still at work,
 // which then holds the clock until both are done. A pipeline's run works while somebody in the pipeline run it launched
@@ -20,7 +21,7 @@ import { conditionOf, MAX_SCRIPT_OUTPUT, type ScriptOutcome, type TriggerScript 
 import type { LaunchChoice } from '../shared/teams.ts';
 import {
   changedFields, DEFAULT_TRIGGER, inputOf, KEPT_DELETED, KEPT_VERSIONS, parseAuthor, UNSET_SPAWNED,
-  isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID, tunedTrigger,
+  isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, DEFAULT_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID, tunedTrigger,
   type DeletedTrigger, type RunEnd, type RunTune, type Trigger, type TriggerAuthor, type TriggerError, type TriggerInput, type TriggerRun, type TriggerRunSource, type TriggerVersion,
 } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
@@ -287,10 +288,11 @@ export class Triggers {
       const index = this.triggers.findIndex((candidate) => candidate.id === id);
       if (index < 0) return { error: 'unknown' };
       const before = this.triggers[index];
-      // a field left out goes back to its default: without an agent, the trigger runs on Claude again, and without a script runs none
+      // a field left out goes back to its default: without an agent, the trigger runs on Claude again, without a script runs none, and without a number its webhook runs DEFAULT_HOOK_RUNS at once
       const kept: Trigger = { ...before };
       delete kept.provider;
       delete kept.script;
+      delete kept.atOnce;
       trigger = { ...kept, ...checked.input };
       this.triggers[index] = trigger;
       if (by && changedFields(inputOf(before), inputOf(trigger)).length) this.keepVersion(id, { at: this.now(), by, input: inputOf(before) });
@@ -533,7 +535,7 @@ export class Triggers {
     // one such run at a time, so unanswered questions never pile up runs
     const answering = busy.filter((run) => this.options.waitsOnAnswer?.(run.sessionId!) ?? false).length;
     const working = busy.length - Math.min(answering, ANSWER_WAITS);
-    return (trigger.kind === 'webhook' ? PARALLEL_HOOK_RUNS : 1) - working - (this.firing.get(trigger.id) ?? 0);
+    return (trigger.kind === 'webhook' ? trigger.atOnce ?? DEFAULT_HOOK_RUNS : 1) - working - (this.firing.get(trigger.id) ?? 0);
   }
 
   /**

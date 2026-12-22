@@ -8,6 +8,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import os from 'node:os';
 import path from 'node:path';
 import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, providerCan, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
+import { sharedPlaces } from '../shared/places.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
 import { accountRelay, agentsAtLimit, isProvider, type Relay, relayAccount, relayList, relayOrder, savedRelays, signInCommand } from '../shared/providers.ts';
@@ -44,6 +45,7 @@ import { mayRestWhenDone } from './spawned.ts';
 import { MAX_NAME } from './messages.ts';
 import { isSavedTag, parseTagsByHand, storedTags, type SavedTag, type TagFallback } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
+import { storedChoices, storedOptions } from '../shared/agent-options.ts';
 import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
@@ -668,6 +670,7 @@ export class SessionManager {
     const mcp = this.deps.openSpaceMcp?.(id, !!info?.untrusted);
     const openSpaceMcpUrl = mcp ? asString(asJson(asJson(asJson(JSON.parse(mcp)).mcpServers)['open-space']).url) || undefined : undefined;
     const model = info?.providerModels?.[acp.provider] ?? this.deps.providerModel?.(acp.provider) ?? '';
+    const chosen = info?.providerOptions?.[acp.provider];
     const env = this.deps.secrets?.env(id) ?? {};
     // a role (a run's, a pipeline agent's) is read as text: the agent has no --agent
     const role = launch.agent ? roleText(launch.cwd, launch.agent, this.deps.home) : '';
@@ -680,7 +683,7 @@ export class SessionManager {
       ...(mcpConfig ? { browser: true, shared: hasSharedBrowser(mcpConfig) } : {}),
     };
     return this.deps.spawnAcpProcess({
-      ...launch, ...acp, model, ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
+      ...launch, ...acp, model, ...(chosen ? { options: chosen } : {}), ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
       systemPrompt: acpIdentityPrompt(launch.runOf ?? launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl, launch.ways, extras),
     }, handlers);
   }
@@ -968,7 +971,7 @@ export class SessionManager {
       nameTaken: (name) => this.takenNames(info.id).has(name.toLowerCase()),
       liveCount: () => this.liveCount(),
       makeRoom: () => this.makeRoom(info.id),
-      maxLive: this.deps.config.maxLive,
+      maxLive: () => this.deps.config.maxLive,
       idleMs: this.deps.config.idleMs,
       now: this.deps.now,
       graceMs: this.deps.graceMs,
@@ -1333,11 +1336,10 @@ export class SessionManager {
       info.provider = started.provider;
     }
     if (info.provider) {
-      // what only Claude Code has is not kept for an agent (providerCan); the session's own model wins over the setting's
-      info.effort = undefined;
+      // ultracode is Claude Code's alone; an effort and fast mode go to the agent's options of those kinds, when it has them (acp-session.ts)
       info.ultracode = undefined;
-      info.fastMode = undefined;
       if (options.providerModel) info.providerModels = { [info.provider]: options.providerModel };
+      if (options.providerOptions) info.providerOptions = { [info.provider]: options.providerOptions };
     }
     // the project of its keys (server/vault.ts), read now from the folder the user chose and kept: never read again from
     // files its agent could write (one naming another repository); its worktrees are of the same repository
@@ -1423,8 +1425,23 @@ export class SessionManager {
     return waiting.some((session) => session.release(st.sessions.stopped.forRoom));
   }
 
-  private liveCount() {
+  /** Atrium stops: nothing more leaves its queue, what is sent now is kept there for the next start. */
+  holdQueue(id: string) { this.sessions.get(id)?.hold(); }
+
+  liveCount() {
     return [...this.sessions.values()].filter((session) => session.alive && !session.leaving).length;
+  }
+
+  /**
+   * Its state, null when it is gone. Pipelines and triggers ask it for many sessions every two seconds: list() copies
+   * every session at each call.
+   */
+  stateOf(id: string): SessionInfo['state'] | null { return this.sessions.get(id)?.state ?? null; }
+
+  /** A message sent to it now would start a process: it has none, and nothing else holds its queue (folder being made, usage limit). */
+  sleeps(id: string): boolean {
+    const session = this.sessions.get(id);
+    return !!session && !session.alive && !session.isPreparing && !session.paused;
   }
 
   /**
@@ -1432,7 +1449,22 @@ export class SessionManager {
    * for a message let theirs go first, as makeRoom does for one.
    */
   roomFor(wanted: number): number {
-    const max = this.deps.config.maxLive;
+    return this.roomUnder(this.deps.config.maxLive, wanted);
+  }
+
+  /**
+   * roomFor for the runs and pipeline agents, which stop short of the places kept for the user. When the user's own
+   * sessions hold so many that letting idle ones go would still leave no place, none is let go.
+   */
+  sharedRoomFor(wanted: number): number {
+    const max = sharedPlaces(this.deps.config.maxLive);
+    const excess = this.liveCount() + wanted - max;
+    const idle = [...this.sessions.values()].filter((session) => !session.leaving && session.releasable()).length;
+    // with fewer idle than the excess, a place may still come out of it when several were asked for
+    return excess - idle >= wanted ? max - this.liveCount() : this.roomUnder(max, wanted);
+  }
+
+  private roomUnder(max: number, wanted: number): number {
     let freed = true;
     while (freed && max - this.liveCount() < wanted) freed = this.makeRoom('');
     return max - this.liveCount();
@@ -2229,6 +2261,8 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     providerConversations: storedByCli(raw.providerConversations, isWorkerCli, (value) => (typeof value === 'string' && AGENT_CONVERSATION.test(value) ? value : undefined)),
     providerSeen: storedByCli(raw.providerSeen, (key): key is Provider => key === 'claude' || isWorkerCli(key), (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
     providerModels: storedByCli(raw.providerModels, isWorkerCli, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
+    providerOptions: storedByCli(raw.providerOptions, isWorkerCli, storedChoices),
+    agentOptions: isWorkerCli(raw.provider) && storedOptions(raw.agentOptions).length ? storedOptions(raw.agentOptions) : undefined,
     limitOrigin: parseLimitOrigin(raw),
     agentLimits: storedByCli(raw.agentLimits, isWorkerCli, (value) => (typeof value === 'number' && value > 0 ? value : undefined)),
     pendingHandoff: parseRelay(raw.pendingHandoff),

@@ -440,6 +440,70 @@ describe('the triggers', () => {
     assert.equal(parseClientMessage({ t: 'cancelTriggerRun', id: '../x' }), null);
   });
 
+  const bodies = (started: { prompt: string }[]) => started.map(({ prompt }) => /\n(\w)\n<\/webhook/.exec(prompt)?.[1]);
+
+  /** drain() over and over, as its timer does, until that many runs have started. */
+  const drained = (triggers: Triggers, started: unknown[], count: number) => until(() => { triggers.drain(); return started.length === count; });
+
+  /** A webhook trigger saved with these fields, five calls made on it. */
+  async function called(fields: Partial<TriggerInput>) {
+    const context = setup();
+    const saved = await context.triggers.save(undefined, input({ kind: 'webhook', ...fields }));
+    assert.ok('trigger' in saved);
+    for (const body of ['a', 'b', 'c', 'd', 'e']) await context.triggers.fire(saved.trigger.id, 'webhook', body);
+    return { ...context, id: saved.trigger.id };
+  }
+
+  it('runs as many of a webhook trigger\'s calls at once as it says', async () => {
+    const { started } = await called({ atOnce: 5 });
+    assert.equal(started.length, 5);
+  });
+
+  it('runs three at once when a webhook trigger says nothing, the others starting in order as runs end', async () => {
+    const { triggers, started, states } = await called({});
+    assert.equal(started.length, 3);
+    states.set('session-2', 'wait');
+    await drained(triggers, started, 4);
+    assert.deepEqual(bodies(started), ['a', 'b', 'c', 'd']);
+    states.set('session-1', 'wait');
+    await drained(triggers, started, 5);
+    assert.deepEqual(bodies(started), ['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('starts the waiting calls once the number is raised', async () => {
+    const { triggers, started, id } = await called({});
+    await triggers.save(id, input({ kind: 'webhook', atOnce: 5 }));
+    await drained(triggers, started, 5);
+    assert.deepEqual(bodies(started), ['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('stops no run when the number is lowered, and waits until there is room under it', async () => {
+    const { triggers, started, states, stopped, id } = await called({ atOnce: 5 });
+    await triggers.save(id, input({ kind: 'webhook', atOnce: 2 }));
+    assert.equal((await triggers.fire(id, 'webhook', 'f')).outcome, 'queued');
+    for (const session of ['session-1', 'session-2', 'session-3']) states.set(session, 'wait');
+    triggers.drain();
+    assert.equal(started.length, 5, 'two still work, as many as it now says');
+    assert.deepEqual(stopped, []);
+    states.set('session-4', 'wait');
+    await drained(triggers, started, 6);
+  });
+
+  it('goes back to three for a trigger saved again without a number', async () => {
+    const { triggers, id } = await called({ atOnce: 5 });
+    await triggers.save(id, input({ kind: 'webhook' }));
+    assert.equal(triggers.get(id)?.atOnce, undefined);
+  });
+
+  it('runs a cron trigger one at a time whatever number it holds', async () => {
+    const { triggers, started } = setup();
+    const saved = await triggers.save(undefined, input({ atOnce: 5 }));
+    assert.ok('trigger' in saved);
+    await triggers.fire(saved.trigger.id, 'cron');
+    assert.equal((await triggers.fire(saved.trigger.id, 'cron')).outcome, 'skipped');
+    assert.equal(started.length, 1);
+  });
+
   it('starts a run on the model and effort it is given, the trigger staying as it was, a queued call keeping its own', async () => {
     const { triggers, started, states } = setup();
     const saved = await triggers.save(undefined, input({ kind: 'webhook', model: 'haiku', effort: 'low' }));
@@ -838,7 +902,7 @@ describe('a run when every live place is taken', () => {
     const clock = { now: new Date(2026, 11, 17, 9, 0, 5).getTime() };
     const live = { count: MAX_LIVE };
     const told: string[] = [];
-    const seats = new Seats({ free: () => MAX_LIVE - live.count, places: MAX_LIVE, limitMs: 120 * 60_000, timedOut: (minutes, places) => `no place in ${minutes} min (${places}/${places})`, now: () => clock.now, everyMs: 0 });
+    const seats = new Seats({ free: () => MAX_LIVE - live.count, places: () => MAX_LIVE, limitMs: 120 * 60_000, timedOut: (minutes, places) => `no place in ${minutes} min (${places}/${places})`, now: () => clock.now, everyMs: 0 });
     let count = 0;
     const file = path.join(mkdtempSync(path.join(base, 'office-')), 'triggers.json');
     const triggers = new Triggers({

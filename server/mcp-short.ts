@@ -5,7 +5,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { SessionInfo } from '../shared/protocol.ts';
 import type { Team } from '../shared/teams.ts';
-import { changedFields, type Trigger, type TriggerInput } from '../shared/triggers.ts';
+import { changedFields, DEFAULT_HOOK_RUNS, type Trigger, type TriggerInput } from '../shared/triggers.ts';
 import { asArray, asBoolean, asString, type Json } from './json.ts';
 import { isWithin, resolveDirectory } from './paths.ts';
 
@@ -55,8 +55,8 @@ export function listAnswer<T extends Listed>(items: readonly T[], args: Json, ex
   return { content: notes.length ? [block(rows), block(notes.join(' '))] : [block(rows)] };
 }
 
-export const shortTrigger = ({ id, name, enabled, kind, cron, mayStart }: Trigger, needsApproval: boolean) => ({
-  id, name, enabled, kind, ...(kind === 'cron' ? { cron } : {}), ...(mayStart.length ? { mayStart } : {}), ...(needsApproval ? { needsApproval } : {}),
+export const shortTrigger = ({ id, name, enabled, kind, cron, mayStart, atOnce }: Trigger, needsApproval: boolean) => ({
+  id, name, enabled, kind, ...(kind === 'cron' ? { cron } : { atOnce: atOnce ?? DEFAULT_HOOK_RUNS }), ...(mayStart.length ? { mayStart } : {}), ...(needsApproval ? { needsApproval } : {}),
 });
 
 export const shortPipeline = ({ id, name, note }: Team, needsApproval: boolean) => ({ id, name, ...(note ? { note } : {}), ...(needsApproval ? { needsApproval } : {}) });

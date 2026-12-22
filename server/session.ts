@@ -9,6 +9,7 @@ import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
 import type { AccountsBrowser, AttentionKind, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import { effortOption, speedOption, switchOf } from '../shared/agent-options.ts';
 import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
@@ -16,7 +17,6 @@ import type { KeysCard } from '../shared/secrets.ts';
 import { foldTag, renamedTags, renamedTagsByHand, tagsByHand } from '../shared/tags.ts';
 import type { CodeRepo } from '../shared/tag-rules.ts';
 import { agentLaunch } from './conversations.ts';
-import { providerCan } from '../shared/providers.ts';
 import { handoffText, type Provider } from './handoff.ts';
 import { agentLabel } from './workers/registry.ts';
 import { st } from './i18n/index.ts';
@@ -82,9 +82,9 @@ export interface SessionDeps {
   liveCount: () => number;
   /** the project a folder belongs to when it is not its own (a mod's folder: the mods folder), else null */
   projectHome?: (cwd: string) => string | null;
-  maxLive: number;
+  maxLive: () => number;
   /** at the limit: lets the process of a session waiting the longest go, to start this one */
-  makeRoom?: () => void;
+  makeRoom?: () => boolean;
   idleMs: number;
   /** who the other sessions named in a message by "@" are, for Claude, woken up to be reached ('' : none named) */
   mentioned?: (text: string) => string;
@@ -271,6 +271,7 @@ export class Session {
   /** what the vault needs to know of it, read without a snapshot (server/secrets.ts KeyPlace) */
   get keyPlace() { return { name: this.info.name, cwd: this.info.cwd, project: this.info.project, trigger: !!this.info.trigger, untrusted: !!this.info.untrusted, spawned: !!this.info.spawned }; }
   get alive() { return !!this.process?.alive; }
+  get state() { return this.info.state; }
   /** its process is alive but asked to go, having waited long enough: it no longer counts against the limit */
   get leaving() { return !!this.process?.alive && this.stopRequest?.reason === 'idle'; }
   /** True when a SendMessage address ("uds:/tmp/…" or the path alone) is this session's live process. */
@@ -516,6 +517,7 @@ export class Session {
     this.switchedFrom ??= from;
     this.info.provider = to === 'claude' ? undefined : to;
     this.info.commands = undefined;
+    this.info.agentOptions = undefined;
     if (reason === 'user' || to === this.info.limitOrigin?.agent) this.info.limitOrigin = undefined;
     else this.info.limitOrigin ??= { agent: from, ...(this.info.pausedUntil === undefined ? {} : { backAt: this.info.pausedUntil }) };
     const note = st.sessions.providerTakes(agentLabel(to));
@@ -869,8 +871,10 @@ export class Session {
   }
 
   private startProcess() {
-    if (this.deps.liveCount() >= this.deps.maxLive) this.deps.makeRoom?.();
-    if (this.deps.liveCount() >= this.deps.maxLive) throw new Error(st.sessions.tooMany(this.deps.maxLive));
+    // as many as it takes: the limit may have been lowered under the number of idle ones
+    let freed = true;
+    while (freed && this.deps.liveCount() >= this.deps.maxLive()) freed = this.deps.makeRoom?.() ?? false;
+    if (this.deps.liveCount() >= this.deps.maxLive()) throw new Error(st.sessions.tooMany(this.deps.maxLive()));
     const cwd = this.deps.allowedDirectory(this.info.cwd);
     if (!cwd) throw new Error(st.sessions.folderGone);
     this.tally ??= newTally(!!(this.info.resumable || this.info.forkOf));
@@ -882,6 +886,7 @@ export class Session {
       onCommand: (command) => this.learnRepo(() => this.deps.codeRepoOfCommand?.(command)),
       onInit: (init) => this.onInit(init),
       // an agent's commands are its session's own: Claude Code's are the folder's
+      onOptions: (options) => { if (this.info.provider) { this.info.agentOptions = options.length ? options : undefined; this.publish(); } },
       onCommands: (commands) => { if (this.info.provider) { this.info.commands = commands; this.publish(); } else this.deps.onCommandDetails(commands); },
       onQuota: (quota) => { this.deps.onQuota(quota); this.askUsage(); },
       onSpend: (dollars, model, uncounted) => this.onSpend(dollars, model, uncounted),
@@ -1655,11 +1660,20 @@ export class Session {
     const process = this.process?.alive ? this.process : null;
     const provider = this.info.provider;
     const model = change.model !== undefined && change.model !== (provider ? this.info.providerModels?.[provider] ?? '' : this.info.model) ? change.model : null;
-    if (provider && !providerCan(provider, 'effort') && (change.effort !== undefined || change.ultracode !== undefined || change.fastMode !== undefined)) throw new Error(st.sessions.claudeOnly(agentLabel(provider)));
+    if (provider) change = this.agentChange(provider, change);
     const effort = change.effort !== undefined && change.effort !== (this.info.effort ?? '') ? change.effort : null;
     const ultracode = change.ultracode !== undefined && change.ultracode !== !!this.info.ultracode ? change.ultracode : null;
     const fastMode = change.fastMode !== undefined && change.fastMode !== !!this.info.fastMode ? change.fastMode : null;
     const permissionMode = change.permissionMode !== undefined && change.permissionMode !== this.info.permissionMode ? change.permissionMode : null;
+    if (change.options && !provider) throw new Error(st.sessions.agentOnly);
+    const options = change.options && provider ? change.options : null;
+    if (options && provider) {
+      const kept = { ...this.info.providerOptions?.[provider], ...options };
+      for (const id of Object.keys(kept)) if (!kept[id]) delete kept[id];
+      this.info.providerOptions = { ...this.info.providerOptions, [provider]: Object.keys(kept).length ? kept : undefined };
+      // shown at once: the agent says what it is really on when it answers
+      if (this.info.agentOptions) this.info.agentOptions = this.info.agentOptions.map((option) => (options[option.id] && option.values.some((value) => value.id === options[option.id]) ? { ...option, current: options[option.id] } : option));
+    }
     // on another agent, the model is that agent's (providerModels), and only the model and the mode apply at once
     if (model !== null && provider) {
       this.info.providerModels = { ...this.info.providerModels, [provider]: model || undefined };
@@ -1675,7 +1689,7 @@ export class Session {
     if (fastMode !== null) Object.assign(this.info, { fastMode: fastMode || undefined, fastModeBlocked: undefined });
     if (permissionMode !== null) this.info.permissionMode = permissionMode;
     this.publish();
-    if (provider) { await this.tuneAgent(process, model, permissionMode); return; }
+    if (provider) { await this.tuneAgent(process, model, permissionMode, options); return; }
     if (model !== null) await process?.control({ subtype: 'set_model', model: model || 'default' });
     if (effort !== null) await process?.control({ subtype: 'apply_flag_settings', settings: { effortLevel: effort || null } });
     // Claude Code takes "manual" as its "default" mode
@@ -1686,16 +1700,36 @@ export class Session {
   }
 
   /**
+   * On an agent, an effort and fast mode are its own options of those kinds (shared/agent-options.ts), when it said it
+   * has them and takes that value; ultracode, and what it does not offer, stay Claude Code's.
+   */
+  private agentChange(provider: WorkerCli, change: TuneChange): TuneChange {
+    const { effort, fastMode, ultracode, ...rest } = change;
+    if (effort === undefined && fastMode === undefined && ultracode === undefined) return change;
+    const offered = this.info.agentOptions ?? [];
+    const level = effortOption(offered), speed = speedOption(offered);
+    const fast = speed ? switchOf(speed) : null;
+    const mapped: Record<string, string> = {};
+    if (effort && level?.values.some((value) => value.id === effort)) mapped[level.id] = effort;
+    else if (effort !== undefined) throw new Error(st.sessions.claudeOnly(agentLabel(provider)));
+    if (fastMode !== undefined && speed && fast) mapped[speed.id] = fastMode ? fast.on : fast.off;
+    else if (fastMode !== undefined) throw new Error(st.sessions.claudeOnly(agentLabel(provider)));
+    if (ultracode !== undefined) throw new Error(st.sessions.claudeOnly(agentLabel(provider)));
+    return { ...rest, options: { ...mapped, ...rest.options } };
+  }
+
+  /**
    * A session on another agent takes a model and a mode at once (server/workers/acp-session.ts); a mode it can only take
    * when it starts (its variables change) releases the process, now or at the end of its turn, so the next message starts
    * it in that mode.
    */
-  private async tuneAgent(process: ProcessHandle | null, model: string | null, permissionMode: PermissionMode | null) {
+  private async tuneAgent(process: ProcessHandle | null, model: string | null, permissionMode: PermissionMode | null, options: Record<string, string> | null) {
     if (model !== null && process) {
       const answer = await process.control({ subtype: 'set_model', model: model || 'default' });
       this.info.activeModel = asString(answer.model);
       this.publish();
     }
+    if (options && process) await process.control({ subtype: 'set_options', options });
     if (permissionMode === null || !process) return;
     try {
       await process.control({ subtype: 'set_permission_mode', mode: permissionMode });
@@ -1804,16 +1838,21 @@ export class Session {
     this.publish();
   }
 
+  /** release() would let its process go. */
+  releasable(): boolean {
+    return !!this.process?.alive && !this.stopRequest && this.context.state === 'wait' && !this.keepsProcess() && !scheduledUntil(this.schedules, this.now());
+  }
+
   /**
    * Lets the process go while the session waits, so that its next message starts the Claude Code installed since.
    * false: it is at work, keeps its process for its background work or Remote Control, or is already stopping (what
    * follows that stop, a relaunch or a switch of provider, is kept). `after`: once it is gone.
    */
   release(note = st.sessions.stopped.updated, after?: () => void): boolean {
-    if (!this.process?.alive || this.stopRequest || this.context.state !== 'wait' || this.keepsProcess() || scheduledUntil(this.schedules, this.now())) return false;
+    if (!this.releasable()) return false;
     this.clearIdleTimer();
     this.stopRequest = { reason: 'idle', note, ...(after ? { after } : {}) };
-    void this.process.stop(2000);
+    void this.process!.stop(2000);
     return true;
   }
 

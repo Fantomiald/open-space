@@ -28,11 +28,17 @@ Si la session a lancé du travail en fond (sous-agents, tâches en arrière-plan
 
 ## La limite de sessions actives
 
-`OFFICE_MAX_LIVE` (par défaut `12`) plafonne le nombre de processus `claude` vivants. Chaque processus vivant compte, y compris une session en `wait` qui attend seulement ton prochain message.
+**Réglages > Nouvelles sessions > Sessions en vie** dit combien de sessions peuvent être en vie à la fois : de 3 à 40, `12` par défaut. Chaque processus `claude` vivant compte, y compris une session en `wait` qui attend seulement ton prochain message. Le changement s'applique tout de suite, sans redémarrage. Baisser le nombre n'arrête aucune session : les nouvelles attendent, ou sont refusées, jusqu'à ce qu'assez d'entre elles soient finies.
+
+Quand la variable `OFFICE_MAX_LIVE` est fixée, c'est elle qui décide : la page montre son nombre et ne peut pas le changer.
+
+**2 places sont gardées pour les sessions que tu ouvres.** Les runs d'automate et les agents de pipeline ne démarrent que s'il resterait 2 places libres après eux : à `12`, ils s'en partagent 10. Tes sessions peuvent prendre toutes les places.
+
+Compte environ 500 Mo de mémoire par session en vie avec ses processus annexes, et plusieurs fois plus pendant qu'elle compile. La page prévient quand le nombre choisi prendrait plus de la moitié de la mémoire de l'ordinateur.
 
 Quand une nouvelle session a besoin d'un processus et que la limite est atteinte, Atrium libère la session vivante qui attend depuis le plus longtemps. Il ne libère jamais une session qui travaille, qui te demande quelque chose, ou qui garde son processus (voir plus bas). S'il n'y en a aucune à libérer, la nouvelle session ne démarre pas et un message dit d'en arrêter une.
 
-Un run d'automate ou un agent de pipeline, que personne n'est là pour relancer, attend plutôt son tour : le panneau Automates montre le run « en attente d'une place (12/12) », et le salon du pipeline dit quel agent attend. Il démarre dès qu'une place se libère (une session qui finit son tour et peut être libérée, une session mise au repos, un run qui se termine), les plus anciens d'abord. Au bout de `OFFICE_SEAT_WAIT_MINUTES` (par défaut `120`), il échoue et une notification en donne la raison.
+Un run d'automate ou un agent de pipeline, que personne n'est là pour relancer, attend plutôt son tour : le panneau Automates montre le run « en attente d'une place (10/10) », le salon du pipeline dit quel agent attend, et **Réglages > Nouvelles sessions** nomme tous ceux qui attendent. Un run ou un agent endormi qui reçoit un message de son pipeline, ou des nouvelles d'une pull request, attend de même avant de se réveiller : le message est gardé et envoyé à ce moment-là. Il démarre dès qu'une place se libère (une session qui finit son tour et peut être libérée, une session mise au repos, un run qui se termine), les plus anciens d'abord. Au bout de `OFFICE_SEAT_WAIT_MINUTES` (par défaut `120`), il échoue et une notification en donne la raison.
 
 Une session libérée garde sa place et sa conversation. Son prochain message lance un nouveau processus.
 

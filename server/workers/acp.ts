@@ -9,7 +9,8 @@ import {
 import { toolOutput } from '../actions.ts';
 import { asArray, asJson, asString, type Json } from '../json.ts';
 import { signalTree } from '../process-tree.ts';
-import type { WorkerLimit } from '../../shared/protocol.ts';
+import type { WorkerLimit, WorkerOption } from '../../shared/protocol.ts';
+import { storedOptions } from '../../shared/agent-options.ts';
 import type { PictureCall, PictureRef } from './pictures.ts';
 import { limitsOfQuota } from './quota.ts';
 import type { WorkerEvent } from './types.ts';
@@ -146,6 +147,23 @@ export function modelChoices(options: readonly SessionConfigOption[]): { id: str
 export function currentModel(options: readonly SessionConfigOption[]): string {
   const option = findOption(options, 'model');
   return option ? asString(asJson(option).currentValue) : '';
+}
+
+/** A boolean option's two values, as a select's. */
+const BOOLEAN_VALUES = [{ id: 'off', name: '' }, { id: 'on', name: '' }];
+
+/** What a session can be set to besides its model and its mode: its other options, a boolean one as off and on. */
+export function optionChoices(options: readonly SessionConfigOption[]): WorkerOption[] {
+  const model = findOption(options, 'model'), mode = findOption(options, 'mode');
+  return storedOptions(options.filter((option) => option !== model && option !== mode).map((option) => {
+    const raw = asJson(option);
+    const entries = option.type === 'select' ? asArray(option.options).flatMap((each) => { const entry = asJson(each); return 'group' in entry ? asArray(entry.options).map(asJson) : [entry]; }) : [];
+    return {
+      id: option.id, name: asString(raw.name), category: asString(raw.category),
+      current: option.type === 'boolean' ? (raw.currentValue === true ? 'on' : 'off') : asString(raw.currentValue),
+      values: option.type === 'boolean' ? BOOLEAN_VALUES : entries.map((entry) => ({ id: asString(entry.value), name: asString(entry.name), description: asString(entry.description) })),
+    };
+  }));
 }
 
 /** The mode a session is in now, as the agent said when it was opened or loaded. */
@@ -405,6 +423,16 @@ export class AcpAgent {
     const values = optionValues(option);
     if (values.length && !values.includes(model)) return null;
     const answer = await this.request(() => this.connection.agent.request('session/set_config_option', { sessionId: session.sessionId, configId: option.id, value: model }));
+    return asArray(asJson(answer).configOptions).length ? (asJson(answer).configOptions as SessionConfigOption[]) : (session.configOptions ?? []);
+  }
+
+  /** One of the session's other options (optionChoices), when it has it and offers that value; the options as they are after, null when not. */
+  async setOption(session: NewSessionResponse, id: string, value: string): Promise<SessionConfigOption[] | null> {
+    const option = (session.configOptions ?? []).find((each) => each.id === id);
+    if (!option) return null;
+    if (option.type !== 'boolean' && !optionValues(option).includes(value)) return null;
+    const params = option.type === 'boolean' ? { type: 'boolean' as const, value: value === 'on' } : { value };
+    const answer = await this.request(() => this.connection.agent.request('session/set_config_option', { sessionId: session.sessionId, configId: option.id, ...params }));
     return asArray(asJson(answer).configOptions).length ? (asJson(answer).configOptions as SessionConfigOption[]) : (session.configOptions ?? []);
   }
 
