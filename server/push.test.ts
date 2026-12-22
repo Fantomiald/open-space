@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
-import { deniable, DESK_ACTIVE_MS, encryptPayload, parsePushSubscription, PUSH_DEBOUNCE_MS, pushEndpoint, pushPayload, pushRecipients, PushSender, readOrCreateVapidKeys, sendPush, vapidJwt, type PushSubscription } from './push.ts';
+import { deniable, DESK_ACTIVE_MS, encryptPayload, type PageState, parsePushSubscription, PUSH_DEBOUNCE_MS, PUSH_RETRY_MS, pushEndpoint, pushPayload, pushRecipients, PushSender, readOrCreateVapidKeys, sendPush, vapidJwt, type PushSubscription } from './push.ts';
 
 /** RFC 8291 §5 and Appendix A: the receiver's keys, the sender's private key, the salt, and the message they make. */
 const RFC = {
@@ -187,4 +187,79 @@ describe('sending to the subscribed phones', () => {
     t.mock.timers.tick(PUSH_DEBOUNCE_MS);
     assert.equal(await gone, `d1 ${subscription.endpoint}`);
   });
+});
+
+describe('a notification that did not reach a phone', () => {
+  function phones(statuses: number[], pages: PageState[] = [], answer: string | null = null) {
+    const calls: string[] = [];
+    const dropped: string[] = [];
+    let current = session();
+    const shown = { pages };
+    const push = new PushSender({
+      keys: () => readOrCreateVapidKeys(keysFile),
+      targets: () => [{ deviceId: 'd1', subscription }],
+      pages: () => shown.pages,
+      session: () => current,
+      detail: () => 'name',
+      drop: (deviceId) => dropped.push(deviceId),
+      log: () => {},
+      fetcher: async (_url, init) => { calls.push(String(new Headers(init.headers).get('Urgency'))); return new Response(answer, { status: statuses[calls.length - 1] ?? 201 }); },
+    });
+    return { push, calls, dropped, shown, waitsNoMore: () => { current = session({ state: 'wait', permissions: [] }); } };
+  }
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('drops a subscription its push service refuses for another key (403), never for a wrong clock or no given cause', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const droppedAfter = async (answer: string | null) => {
+      const { push, dropped } = phones([403, 403, 403, 403], [], answer);
+      push.attention('permission', session());
+      t.mock.timers.tick(PUSH_DEBOUNCE_MS);
+      for (let turn = 0; turn < 6; turn += 1) await settled();
+      return dropped;
+    };
+    for (const answer of ['{"reason":"VapidPkHashMismatch"}', 'the VAPID credentials in the authorization header do not correspond to the credentials used to create the subscriptions.']) assert.deepEqual(await droppedAfter(answer), ['d1'], answer);
+    for (const answer of ['{"reason":"BadJwtToken"}', '{"reason":"ExpiredJwtToken"}', null]) assert.deepEqual(await droppedAfter(answer), [], String(answer));
+  });
+
+  it('sends a permission again while it waits, after a failure', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { push, calls, waitsNoMore } = phones([503, 503, 201]);
+    push.attention('permission', session());
+    t.mock.timers.tick(PUSH_DEBOUNCE_MS);
+    await settled();
+    await settled();
+    assert.equal(calls.length, 1);
+    t.mock.timers.tick(PUSH_RETRY_MS[0]!);
+    await settled();
+    await settled();
+    assert.equal(calls.length, 2);
+    waitsNoMore();
+    t.mock.timers.tick(PUSH_RETRY_MS[1]!);
+    await settled();
+    assert.equal(calls.length, 2, 'answered meanwhile: not sent again');
+  });
+
+  it('goes to a phone that had Atrium in front once that page is gone, if it still waits', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { push, calls, shown } = phones([], [{ deviceId: 'd1', active: true, inputAt: 0 }]);
+    push.attention('permission', session());
+    t.mock.timers.tick(PUSH_DEBOUNCE_MS);
+    await settled();
+    assert.equal(calls.length, 0);
+    push.pageMoved('d1', true, true);
+    await settled();
+    assert.equal(calls.length, 0, 'still in front');
+    shown.pages = [{ deviceId: 'd1', active: false, inputAt: 0 }];
+    push.pageMoved('d1', true, false);
+    await settled();
+    await settled();
+    assert.equal(calls.length, 1);
+    shown.pages = [];
+    push.pageMoved('d1', false, false);
+    push.pageGone('d1');
+    await settled();
+    assert.equal(calls.length, 1, 'once');
+  });
+
 });

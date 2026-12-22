@@ -1,17 +1,13 @@
 // A tag for a new session, from its first message (Preferences.autoTag): one or two words, asked of Haiku in a
 // `claude -p` of its own, outside any folder so that no settings, hooks, plugins or MCP servers are loaded. Checked
 // with 2.1.309: about 4 s and less than a cent per tag, through the user's own Claude Code login.
-import { spawn } from 'node:child_process';
-import os from 'node:os';
-import { claudeCommand, type ClaudeBinary } from './claude-process.ts';
-import { signalTree } from './process-tree.ts';
-import { asString, isJson } from './json.ts';
+import type { ClaudeBinary } from './claude-process.ts';
+import { askHaiku, haikuArgs, readHaikuAnswer } from './haiku.ts';
 import { foldTag, MAX_TAG, type SavedTag } from '../shared/tags.ts';
 
 /** The tag for a first message, or null when it has no subject yet or the call failed. */
 export type Tagger = (message: string, rule?: string, choices?: readonly SavedTag[]) => Promise<string | null>;
 
-const TIME_LIMIT_MS = 30_000;
 /** Enough of a long message to tell what it is about. */
 const MAX_MESSAGE = 2000;
 /** Past this many words the model wrote a sentence (« Je n'ai pas assez de contexte… »), not a tag. */
@@ -36,11 +32,7 @@ export function tagPrompt(rule: string, choices: readonly SavedTag[] = []): stri
 }
 
 export function buildTagArgs(message: string, rule = '', choices: readonly SavedTag[] = []): string[] {
-  return [
-    '-p', '--no-session-persistence', '--model', 'haiku', '--output-format', 'json',
-    '--setting-sources', 'project', '--strict-mcp-config', '--disable-slash-commands', '--system-prompt', tagPrompt(rule, choices),
-    '--', `Request:\n${message.slice(0, MAX_MESSAGE)}`,
-  ];
+  return haikuArgs(tagPrompt(rule, choices), `Request:\n${message.slice(0, MAX_MESSAGE)}`);
 }
 
 const plainWords = (text: string) => text.replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter((word) => word && word !== NO_TAG);
@@ -61,20 +53,14 @@ export function cleanTag(answer: string, keepCase = false): string | null {
 
 /** The answer in the output of `claude -p --output-format json`. */
 export function readTagOutput(output: string, keepCase = false, choices: readonly SavedTag[] = []): string | null {
-  let result: unknown;
-  try { result = JSON.parse(output); } catch { return null; }
-  if (!isJson(result) || result.is_error) return null;
-  const answer = asString(result.result);
+  const answer = readHaikuAnswer(output);
+  if (answer === null) return null;
   return chosenTag(answer, choices) ?? cleanTag(answer, keepCase);
 }
 
 export function createTagger(binary: ClaudeBinary, environment: NodeJS.ProcessEnv): Tagger {
-  return (message, rule = '', choices = []) => new Promise((resolve) => {
-    const child = spawn(...claudeCommand(binary.path, buildTagArgs(message, rule, choices)), { cwd: os.tmpdir(), env: environment, stdio: ['ignore', 'pipe', 'ignore'], detached: process.platform !== 'win32', windowsHide: true });
-    let output = '';
-    const limit = setTimeout(() => { signalTree(child.pid, 'SIGTERM'); resolve(null); }, TIME_LIMIT_MS);
-    child.stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
-    child.on('close', () => { clearTimeout(limit); resolve(readTagOutput(output, Boolean(rule), choices)); });
-    child.on('error', () => { clearTimeout(limit); resolve(null); });
-  });
+  return async (message, rule = '', choices = []) => {
+    const output = await askHaiku(binary, environment, buildTagArgs(message, rule, choices));
+    return output === null ? null : readTagOutput(output, Boolean(rule), choices);
+  };
 }

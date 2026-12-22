@@ -96,7 +96,7 @@ export function Onboarding() {
     setLeaving(true);
     markNewsSeen();
     const preferences: Preferences = {
-      notifications: true, defaultFolder: home, model, permissionMode: askMode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true,
+      notifications: true, defaultFolder: home, model, permissionMode: askMode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, absenceRecap: true,
       journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '',
       copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, ...(agent !== 'claude' && { [workerModelKey(agent)]: agentModel[agent] ?? '' }), defaultProvider: agent, providerFallback: false, providerFallbackOrder: [...ALL_PROVIDERS],
       ...CACHE_PREFERENCES,
@@ -434,8 +434,9 @@ function Desk({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active) { setShown(false); return; }
     const first = window.setTimeout(() => setShown(true), 500);
-    const loop = window.setInterval(() => { setShown(false); window.setTimeout(() => setShown(true), 900); }, 4200);
-    return () => { clearTimeout(first); clearInterval(loop); };
+    let again: number | undefined;
+    const loop = window.setInterval(() => { setShown(false); again = window.setTimeout(() => setShown(true), 900); }, 4200);
+    return () => { clearTimeout(first); clearTimeout(again); clearInterval(loop); };
   }, [active]);
   const words = t.onboarding.notify.sample;
   return (

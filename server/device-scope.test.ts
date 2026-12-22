@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { Messenger } from '../shared/messengers.ts';
 import { NO_TRIGGERS, type Trigger } from '../shared/triggers.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
-import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
+import { deviceMay, deviceMaySwitch, deviceScope, deviceSession, forDevice } from './device-scope.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, DEVICE_PERMISSIONS, NO_DEVICES, parseDevicePermissions, type DevicePermission, type DevicePermissions } from '../shared/devices.ts';
 import { parseClientMessage } from './messages.ts';
 
@@ -62,6 +62,9 @@ const refused: ClientMessage[] = [
   { t: 'shell', sessionId: 's1', command: 'ls' },
   { t: 'openTerminal' },
   { t: 'saveTrigger', trigger: {} as never },
+  // what writes a command, or brings an older one back
+  { t: 'saveTeam', team: {} as never },
+  { t: 'restoreTrigger', id: 'abcdef1234', at: 1 },
   { t: 'remoteControl', sessionId: 's1', enabled: true },
 ];
 
@@ -109,6 +112,24 @@ describe('what a linked device may send', () => {
     const onAgent: ClientMessage = { t: 'create', options: { cwd: '/work/app', provider: 'codex', permissionMode: 'manual' } };
     assert.equal(deviceMay(onAgent, ALL), false);
     assert.equal(deviceMay(onAgent, { ...ALL, full: true }), true);
+  });
+
+  it('starts its sessions on Claude whatever the default agent, never on an API-key account', () => {
+    const onKey = (account: string) => account === 'router';
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual' }, onKey, true), { cwd: '/work/app', permissionMode: 'manual', provider: 'claude' });
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'perso' }, onKey, true)?.provider, 'claude');
+    assert.equal(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'router' }, onKey, true), null);
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual', provider: 'claude' }, onKey, false), { cwd: '/work/app', permissionMode: 'manual' }, 'without Claude Code, the agent of the settings');
+    assert.equal(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'router' }, onKey, false), null);
+  });
+
+  it('moves a session onto another agent only while Claude’s limit holds it, and back to Claude at any time', () => {
+    assert.equal(deviceMaySwitch('codex', { provider: undefined }), false);
+    assert.equal(deviceMaySwitch('gemini', { provider: 'codex' }), false);
+    assert.equal(deviceMaySwitch('codex', { provider: undefined, pausedUntil: 1 }), true);
+    assert.equal(deviceMaySwitch('claude', { provider: 'codex' }), true);
+    assert.equal(deviceMaySwitch('codex', { provider: 'codex' }), true, 'a pending switch called off');
+    assert.equal(deviceMaySwitch('claude', undefined), false, 'a session gone');
   });
 
   it('is refused a message type nobody listed for it', () => {
@@ -258,6 +279,25 @@ describe('what a linked device is sent', () => {
     assert.equal(shown?.t === 'triggers' && shown.state.externalMcp, null);
     assert.equal(shown?.t === 'triggers' && shown.state.triggers[0]?.token, '');
     assert.equal(shown?.t === 'triggers' && shown.state.triggers[0]?.name, 'Jira');
+  });
+
+  it('gets the scripts without their commands nor their key names, in pipelines, in the runs\' crews and in triggers', () => {
+    const script = { command: 'deploy --token', minutes: 5, keys: ['DEPLOY_TOKEN'] };
+    const push = { id: 'm1', name: 'Push', job: '', command: '', prompt: '', model: '', effort: '' as const, after: [], script };
+    const lead = { name: 'Nora', prompt: '', model: '', effort: '' as const };
+    const team = { id: 'abcdefgh12', createdAt: 1, name: 'Ship', note: '', cwd: '/work/app', permissionMode: 'auto' as const, lead, members: [push] };
+    const run = { id: 'run00001', teamId: team.id, teamName: 'Ship', at: 1, task: '', members: [], crew: { cwd: '/work/app', permissionMode: 'auto' as const, language: 'en' as const, lead, members: [push], agents: {} } };
+    const trigger = { id: 'abcdef1234', token: 'secret-token', name: 'News', script: { ...script, cwd: '/work/app', only: true as const } } as unknown as Trigger;
+    const messages: ServerMessage[] = [{ t: 'teams', state: { teams: [team], runs: [run] } }, { t: 'triggers', state: { ...NO_TRIGGERS, triggers: [trigger] } }];
+    for (const message of messages) {
+      for (const permissions of [NONE, ALL]) {
+        const shown = JSON.stringify(forDevice(message, permissions));
+        assert.ok(!shown.includes('deploy --token') && !shown.includes('DEPLOY_TOKEN'), shown);
+        assert.match(shown, /"command":"","minutes":5,"keys":\[\]/, 'still a script, with nothing in it');
+      }
+      assert.equal(forDevice(message, FULL), message);
+    }
+    assert.equal(push.script.command, 'deploy --token', 'the computer keeps its own');
   });
 
   it('gets the messengers without their link codes: linking a chat to a bot is the computer’s decision', () => {

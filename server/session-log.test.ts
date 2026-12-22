@@ -23,6 +23,20 @@ describe('SessionLog', () => {
     rmSync(base, { recursive: true, force: true, maxRetries: 10 });
   });
 
+  it('knows the last event that went out of memory, appended or loaded', async () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'office-log-'));
+    const file = path.join(base, 's.jsonl');
+    const log = new SessionLog(file, () => {});
+    assert.equal(log.droppedUpTo, 0);
+    for (let index = 0; index < MEMORY_LIMIT + 3; index++) log.append(index, { k: 'start', text: `m${index + 1}` });
+    assert.equal(log.droppedUpTo, 3);
+    await log.close();
+    const again = new SessionLog(file, () => {});
+    await again.load();
+    assert.equal(again.droppedUpTo, 3);
+    rmSync(base, { recursive: true, force: true, maxRetries: 10 });
+  });
+
   it('loads only the last events of a long file, with the last seq', async () => {
     const base = mkdtempSync(path.join(os.tmpdir(), 'office-log-'));
     const file = path.join(base, 's.jsonl');

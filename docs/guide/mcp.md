@@ -2,7 +2,7 @@
 
 [Français](mcp.fr.md) · [Guide index](README.md)
 
-Open Space serves an MCP server named `open-space` (Streamable HTTP). Through it an agent can manage triggers, start sessions, add someone to the crew, make mods and dashboards, and change a few display settings. It never reaches keys, secrets, the allowed folders, security settings or folder trust.
+Open Space serves an MCP server named `open-space` (Streamable HTTP). Through it an agent can manage triggers, start sessions, add someone to the crew, make mods and dashboards, and change a few display settings. It never reaches keys, secrets, the allowed folders, security settings or folder trust, and never writes a [script](#scripts).
 
 ## Who uses it
 
@@ -72,6 +72,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `rename_session` | All | Renames a session (`sessionId`, else the caller's own) or a pipeline run (`runId`). |
 | `set_pending` | Session | Sets what the calling session leaves pending, one short line per item (8 at most), replacing the previous list: a PR to open, a key to provide. An empty list clears it. The lines show in the Status panel, under « Left pending ». |
 | `finish_run` | Session | For a trigger's run only: says the task is done. The session closes at the end of the turn, and its conversation stays in Resume. Optional `quiet: true`: nothing for the user, the bots are not told this run finished (its files and an error still are). Anywhere else it returns an error. |
+| `with_approval` | Session | Runs `run_trigger`, `launch_pipeline` or `create_trigger` for a trigger or a pipeline that has rights you gave it (permission rules, your Chrome, keys, another agent) or a freer permission mode than the session's. Atrium asks for your yes each time, with its name and the arguments, whatever the mode. In an automaton's run, no answer within the delay of the settings counts as a no. |
 | `switch_browser` | Session | Switches the session to "My Chrome" (your real Chrome, the default) or to the shared browser, only when you asked for it. Claude Code always asks for your yes, whatever the mode: in Open Space, on Telegram, or in the Claude app with Remote Control. Once approved, the session is relaunched with that browser at the end of its turn and goes on by itself. |
 
 No tool switches a session off: do that from the interface. See [Sessions](sessions.md).
@@ -83,6 +84,23 @@ A session or a bot cannot set a trigger's rules (`allowedTools`) nor the trigger
 A session on OpenCode does not start with all the tools above. It has the ones every session uses, those its trigger or pipeline allows, and `find_tools`, which adds the others by name when the session needs them. `find_tools` runs without asking, as it only changes the list. Each tool it adds is then asked, allowed or denied under its own name. Every other caller gets the whole list.
 
 Why: OpenCode sends the schema of every tool with each request. The first request is about 22,200 tokens with the whole list and 9,800 with the short one (estimated on OpenCode 1.19.6, without the browser tools).
+
+## Scripts
+
+A [script](automations.md#scripts) is a command Open Space runs itself, with your user's rights and no permission prompt. No tool writes one: not a session's, not a bot's, not the external program's. Only you do, in Open Space.
+
+`list_triggers` and `list_pipelines` show the scripts there are. A tool may give one back exactly as shown, never another. A trigger's `script` left out is kept. A script step left out of a pipeline's `members` is removed, as long as no step waits for it.
+
+| Tool | What is refused |
+|---|---|
+| `create_trigger` | Any `script`. |
+| `update_trigger` | A new, changed or removed (`null`) script. Another folder for a trigger whose script has no folder of its own, as that would move the command. From a session or a bot, a trigger that has a script also keeps its message, folder, pipeline and permission mode, and a trigger cannot be changed to launch a pipeline that has a script step. |
+| `create_pipeline` | Any script step. |
+| `update_pipeline` | A new or changed script step, or any other field of one: give it back by its name, as shown. Leaving out a script step that another step waits for. Another folder for a pipeline with a script step that has no folder of its own. |
+| `pipeline_send_back` | Sending a script step back: it runs again by itself after a KO, or you run it again. |
+| `start_pipeline_agent` | Starting a script step, unless it waits for the lead. |
+
+Scripts you wrote still run: `run_trigger` and `launch_pipeline` start them like anything else.
 
 ## Settings reachable over MCP
 

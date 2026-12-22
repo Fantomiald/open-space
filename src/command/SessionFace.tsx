@@ -6,7 +6,7 @@ import { AgentMark, type MarkSize } from './AgentMark.tsx';
 import { FailedIcon, PauseIcon, QuestionIcon, ReadyIcon, StartingIcon, PermissionIcon } from './Icons.tsx';
 import { Fibre } from './Fibre.tsx';
 
-export interface TeamFace { name: string; agent?: string; job?: string; command?: string }
+export interface TeamFace { name: string; agent?: string; job?: string; command?: string; script?: unknown }
 const NO_FACES: readonly TeamFace[] = [];
 
 export function useTeamFace(_teamId: string, members: readonly TeamFace[] = NO_FACES) {
@@ -14,7 +14,7 @@ export function useTeamFace(_teamId: string, members: readonly TeamFace[] = NO_F
   return useCallback((name: string, agent?: string, size: MarkSize = 'md') => {
     const member = members.find((each) => each.name === name);
     const role = agents.find((each) => each.id === (agent ?? member?.agent))?.role;
-    return <AgentMark name={name} about={[member?.job, role, member?.command]} size={size} />;
+    return <AgentMark name={name} about={[member?.job, role, member?.command]} size={size} script={member?.script !== undefined} />;
   }, [agents, members]);
 }
 

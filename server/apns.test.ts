@@ -3,10 +3,13 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { connect, createServer, type ServerHttp2Session, type ServerHttp2Stream } from 'node:http2';
+import type { AddressInfo } from 'node:net';
 import { after, describe, it } from 'node:test';
 import type { PushPayload } from '../shared/push.ts';
 import type { PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
-import { APNS_HOSTS, apnsBody, apnsJwt, ApnsTokens, parseApnsRegistration, readApnsConfig, sendApns, type ApnsConfig, type ApnsTransport } from './apns.ts';
+import { APNS_HOSTS, apnsBody, apnsJwt, ApnsTokens, http2Transport, parseApnsRegistration, readApnsConfig, sendApns, type ApnsConfig, type ApnsTransport } from './apns.ts';
+import { st } from './i18n/index.ts';
 import { Devices } from './devices.ts';
 import { parseClientMessage } from './messages.ts';
 import { PUSH_DEBOUNCE_MS, PushSender } from './push.ts';
@@ -163,5 +166,60 @@ describe('the notifier to the native app', () => {
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(calls(), 1);
     assert.deepEqual(dropped(), [`d1 ${token}`]);
+  });
+});
+
+describe('the native app after a change or a failure', () => {
+  it('makes the provider token again at once for another key', () => {
+    const tokens = new ApnsTokens();
+    const first = tokens.token(config, 1_800_000_000_000);
+    const other = { ...config, keyId: 'ZYX987WVUT', key: generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey };
+    const second = tokens.token(other, 1_800_000_060_000);
+    assert.notEqual(second, first);
+    assert.equal(JSON.parse(Buffer.from(second.split('.')[0]!, 'base64url').toString()).kid, 'ZYX987WVUT');
+  });
+
+  it('keeps every token when Apple says they are for another app: the bundle id is wrong, not the phones', async () => {
+    const refused: ApnsTransport = async () => ({ status: 400, reason: 'DeviceTokenNotForTopic' });
+    assert.equal((await sendApns({ token, sandbox: false }, { title: 't', body: 'b', sessionId: 's1', kind: 'permission', labels: { allow: 'a', deny: 'd', denied: 'x' } }, config, 'jwt', 0, refused)).kind, 'failed');
+  });
+
+  it('opens a new connection after a request that got no answer', async () => {
+    const server = createServer();
+    let connections = 0;
+    let streams = 0;
+    const open = new Set<ServerHttp2Session>();
+    server.on('session', (session: ServerHttp2Session) => { connections += 1; open.add(session); });
+    server.on('stream', (stream: ServerHttp2Stream) => {
+      streams += 1;
+      if (streams === 1) return;
+      stream.respond({ ':status': 200 });
+      stream.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const send = http2Transport(() => connect(`http://127.0.0.1:${port}`), 100);
+    try {
+      await assert.rejects(send(APNS_HOSTS.production, { path: `/3/device/${token}`, headers: {}, body: '{}' }), /timeout/);
+      assert.deepEqual(await send(APNS_HOSTS.production, { path: `/3/device/${token}`, headers: {}, body: '{}' }), { status: 200 });
+      assert.equal(connections, 2);
+    } finally {
+      for (const session of open) session.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('tells the phones a pipeline notice at the detail level of the settings', async () => {
+    const bodies: { aps: { alert: { title: string; body: string } } }[] = [];
+    const notices = (detail: 'discreet' | 'name' | 'full') => new PushSender({
+      keys: () => { throw new Error('no web push here'); }, targets: () => [], pages: () => [], session: () => undefined, detail: () => detail, drop: () => {}, log: () => {},
+      apns: {
+        config: () => config, targets: () => [{ deviceId: 'd1', registration: { token, sandbox: false } }], drop: () => {},
+        transport: async (_host, request) => { bodies.push(JSON.parse(request.body)); return { status: 200 }; },
+      },
+    });
+    for (const detail of ['discreet', 'name', 'full'] as const) notices(detail).notice('Release', 'Tester: KO, the logs say why', 's1', 'error', 'Tester: KO');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(bodies.map((body) => [body.aps.alert.title, body.aps.alert.body]), [['Atrium', st.push.discreet], ['Release', 'Tester: KO'], ['Release', 'Tester: KO, the logs say why']]);
   });
 });

@@ -28,6 +28,8 @@ import type { AgentTurn } from '../shared/agent-usage.ts';
 import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
+import { awaitsResult, RESULT_TRIES, type ResultWriter } from './turn-result.ts';
+import type { Language } from '../shared/i18n.ts';
 import { acpIdentityPrompt, type CatalogProbe, type LaunchOptions, type ProcessFactory, type ProcessHandle, type ProcessHandlers } from './claude-process.ts';
 import type { Provider } from './handoff.ts';
 import { choiceAccount, type LimitDetails, limitQuestionText, LimitQuestions } from './limit-question.ts';
@@ -120,6 +122,7 @@ export interface SessionManagerDeps {
   askAside?: AsideRunner | null;
   /** names a new session's subject from its first message (Preferences.autoTag); null when Claude Code is not installed */
   tagger?: Tagger | null;
+  resultWriter?: ResultWriter | null;
   autoTag?: () => boolean;
   /** Preferences.autoTagRule */
   tagRule?: () => string;
@@ -227,6 +230,8 @@ export class SessionManager {
   private asides = new Map<string, { aside: Aside; stop: () => void }>();
   /** new conversations started here that have not sent a message with words yet: that message gives their tag */
   private awaitingTag = new Set<string>();
+  private writingResults = false;
+  private resultTries = new WeakMap<Session, { turn: number; count: number }>();
   /** the dollars an agent reported for the turn under way, per session, until the turn ends */
   private agentSpent = new Map<string, number>();
   /** the browsers each session's last process was launched with: what its conversation is told about is what it has */
@@ -266,6 +271,7 @@ export class SessionManager {
       const log = await this.openLog(info.id);
       const session = this.createSession(info, log);
       session.markInterrupted();
+      session.dropLostAttachments();
       if (session.snapshot().state === 'closed') log.release();
       this.logs.set(info.id, log);
       this.sessions.set(info.id, session);
@@ -322,7 +328,8 @@ export class SessionManager {
 
   /** Who could take a stopped session over now, first one first: never the agent it is on, nor one at its own limit. */
   private relaysFor(info: SessionInfo): Provider[] {
-    const limited = agentsAtLimit(this.list(), this.now());
+    const now = this.now();
+    const limited = agentsAtLimit(this.list(), now);
     const ready = (info.untrusted || !this.deps.spawnAcpProcess ? [] : this.deps.agentsReady?.() ?? []).filter((cli) => cli !== info.provider && !limited.includes(cli));
     const claude = !!info.provider && this.claudeCanResume(info);
     return relayOrder(this.deps.providerFallbackOrder?.() ?? ALL_PROVIDERS, this.deps.defaultProvider?.()).filter((each) => (each === 'claude' ? claude : ready.includes(each)));
@@ -335,8 +342,8 @@ export class SessionManager {
    */
   private offerAgents(id: string) {
     const info = this.session(id).snapshot();
-    if (info.trigger || info.team) return;
     const limited = info.provider;
+    if (info.trigger || info.team) return;
     const relays = this.relaysFor(info);
     if (!relays.length && (limited || !this.keyAccounts().length)) return;
     const account = limited ? `agent:${limited}` : this.accountOf(id);
@@ -352,6 +359,16 @@ export class SessionManager {
     }
     this.askLimit(account, 'away', id, info.pausedUntil ?? null, limited);
     this.limitQuestionsChanged();
+  }
+
+  /**
+   * Whether a session of a limit question is still where the question found it: paused on the provider at its limit
+   * ('away'), or away from the agent whose limit it left ('back'). One that moved or resumed since is left alone.
+   */
+  private stillAsked(question: LimitQuestion, info: SessionInfo): boolean {
+    const origin = question.agent ?? 'claude';
+    if (question.direction === 'back') return info.limitOrigin?.agent === origin && (info.provider ?? 'claude') !== origin;
+    return info.pausedUntil !== undefined && info.provider === question.agent;
   }
 
   /** Whether Claude is at its own limit for this session: it left Claude for it and the limit has not reset yet. */
@@ -384,8 +401,9 @@ export class SessionManager {
     const open = this.limitQuestions.open().find((each) => each.id === questionId);
     if (!open) return false;
     if (choice === 'claude' && !this.claudeFor(open)) return false;
+    if (open.direction === 'away' && isWorkerCli(choice) && agentsAtLimit(this.list(), this.now()).includes(choice)) return false;
     if (open.direction === 'back' && choice !== 'stay' && choice !== (open.agent ?? 'claude')) return false;
-    const going = open.sessions.filter((id) => this.sessions.has(id) && (!chosen || chosen.includes(id)));
+    const going = open.sessions.filter((id) => this.sessions.has(id) && (!chosen || chosen.includes(id)) && this.stillAsked(open, this.session(id).snapshot()));
     if (chosen && !going.length) return false;
     this.limitQuestions.answer(questionId, choice);
     if (going.length < open.sessions.length) this.limitQuestions.forget(open.account, open.direction);
@@ -583,6 +601,7 @@ export class SessionManager {
    */
   private spawnOnAgent(id: string, launch: LaunchOptions, acp: NonNullable<LaunchOptions['acp']>, handlers: ProcessHandlers): ProcessHandle {
     if (!this.deps.spawnAcpProcess) throw new Error(st.sessions.providerMissing(CLI_LABEL[acp.provider]));
+    if (this.deps.agentOff?.(acp.provider)) throw new Error(st.sessions.providerOff(CLI_LABEL[acp.provider]));
     const info = this.sessions.get(id)?.snapshot();
     const mcp = this.deps.openSpaceMcp?.(id, !!info?.untrusted);
     const openSpaceMcpUrl = mcp ? asString(asJson(asJson(asJson(JSON.parse(mcp)).mcpServers)['open-space']).url) || undefined : undefined;
@@ -804,7 +823,7 @@ export class SessionManager {
 
   /**
    * The other sessions a message of `sessionId` names with "@", by name or tag: each woken up (a released process cannot be reached)
-   * and introduced to Claude, with how to write to it ('' : none named).
+   * and introduced to Claude, with how to write to it, or as asleep when it cannot be woken ('' : none named).
    */
   private introduceMentioned(sessionId: string, text: string): string {
     const others = [...this.sessions.values()].map((session) => ({ session, info: session.snapshot() })).filter(({ info }) => info.id !== sessionId);
@@ -821,11 +840,9 @@ export class SessionManager {
       const mention = mentions.find((each) => isNamedBy(each.name, info) && !pipelines.some((named) => named.run.id === info.team?.runId && named.mention === each.name));
       return mention ? [{ session, info, mention: mention.name }] : [];
     });
-    for (const { session } of found) session.wake();
-    for (const { lead } of pipelines) lead.wake();
     return [
-      ...pipelines.map(({ run, lead, mention }) => st.prompt.mentionPipeline(mention, run.name, lead.shownName, lead.addressName)),
-      ...found.map(({ session, info, mention }) => st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title }))),
+      ...pipelines.map(({ run, lead, mention }) => (lead.wake() ? st.prompt.mentionPipeline(mention, run.name, lead.shownName, lead.addressName) : st.prompt.mentionAsleep(mention, lead.shownName))),
+      ...found.map(({ session, info, mention }) => (session.wake() ? st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title })) : st.prompt.mentionAsleep(mention, session.shownName))),
     ].join('\n');
   }
 
@@ -866,6 +883,7 @@ export class SessionManager {
       },
       knownReset: () => this.knownReset(this.accountOf(info.id)),
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
+      agentOff: (provider) => !!this.deps.agentOff?.(provider),
       onCleared: () => this.awaitingTag.add(info.id),
       codeRepo: codeRepoOf,
       codeRepoOfCommand,
@@ -891,10 +909,7 @@ export class SessionManager {
       hidden: this.deps.hidden,
       promptSuggestions: this.deps.promptSuggestions,
       peerName: (address) => this.peerName(address),
-      nameTaken: (name) => [...this.sessions.values()].some((session) => {
-        const other = session.snapshot();
-        return other.id !== info.id && [other.name, session.shownName, session.liveName].some((each) => each?.toLowerCase() === name.toLowerCase());
-      }),
+      nameTaken: (name) => this.takenNames(info.id).has(name.toLowerCase()),
       liveCount: () => this.liveCount(),
       makeRoom: () => this.makeRoom(info.id),
       maxLive: this.deps.config.maxLive,
@@ -906,6 +921,23 @@ export class SessionManager {
       onAutoCompactFailed: () => { this.idleCompactPaused = true; },
       runPermissionMs: this.deps.runPermissionMs,
     });
+  }
+
+  /** What the other sessions go by, in lower case: their names, their titles and the names their processes run under. */
+  private takenNames(except: string): Set<string> {
+    return new Set([...this.sessions.values()].flatMap((session) => {
+      const other = session.snapshot();
+      return other.id === except ? [] : [other.name, session.shownName, session.liveName].flatMap((name) => (name ? [name.toLowerCase()] : []));
+    }));
+  }
+
+  /** `wanted`, or numbered ("Margot 2") when another session than `except` goes by it, in any case. */
+  freeName(wanted: string, except = ''): string {
+    const taken = this.takenNames(except);
+    for (let count = 1; ; count++) {
+      const name = count === 1 ? wanted : `${wanted.slice(0, MAX_NAME - ` ${count}`.length)} ${count}`;
+      if (!taken.has(name.toLowerCase())) return name;
+    }
   }
 
   /**
@@ -959,6 +991,9 @@ export class SessionManager {
   }
 
   list(): SessionInfo[] { return [...this.sessions.values()].map((session) => session.snapshot()); }
+
+  /** What a session spent so far at list prices, 0 for one that is gone. */
+  spent(id: string): number { return this.sessions.get(id)?.spentSoFar ?? 0; }
 
   /** the session has a Claude Code process running */
 
@@ -1214,8 +1249,9 @@ export class SessionManager {
     const borrowedFrom = resumeId && !options.isolate ? await worktreeTranscript(cwd, resumeId, this.deps.home) : null;
     // a resumed conversation keeps the name its session had, unless someone else was asked for or took it since
     const former = resumeId && !borrowedFrom && !options.name?.trim() ? await lastName(cwd, resumeId, this.deps.home) : null;
-    const formerName = former && !taken.has(former) ? former.slice(0, MAX_NAME) : null;
-    const name = options.name?.trim().slice(0, MAX_NAME) || formerName || pickSessionName(taken);
+    const formerName = former && !this.takenNames('').has(former.toLowerCase()) ? former.slice(0, MAX_NAME) : null;
+    const asked = options.name?.trim().slice(0, MAX_NAME);
+    const name = (asked && this.freeName(asked)) || formerName || pickSessionName(taken);
     // a resumed conversation keeps its id: the session goes on with it through --resume
     const info = newSessionInfo({ id: options.resumeId ?? randomUUID(), name, cwd, model: options.model ?? '', permissionMode: options.permissionMode ?? DEFAULT_PERMISSION_MODE }, this.now());
     if (options.name?.trim() || (formerName && !isNumberedName(formerName))) info.named = true;
@@ -1746,8 +1782,10 @@ export class SessionManager {
     const untrusted = source.untrusted || (recheck && !this.folderTrusted(cwd));
     const conversation = source.conversationId ?? source.id;
     const taken = new Set([...this.sessions.values()].map((session) => session.snapshot().name));
-    const info = newSessionInfo({ id: randomUUID(), name: name && !taken.has(name) ? name : pickSessionName(taken), cwd, model: source.model, permissionMode: source.permissionMode }, this.now());
+    const chosen = name?.trim() ? this.freeName(name.trim().slice(0, MAX_NAME)) : null;
+    const info = newSessionInfo({ id: randomUUID(), name: chosen ?? pickSessionName(taken), cwd, model: source.model, permissionMode: source.permissionMode }, this.now());
     Object.assign(info, {
+      ...(chosen ? { named: true as const } : {}),
       forkOf: conversation, introducedAs: source.introducedAs ?? source.name, context: source.context, ...(source.toldSharedBrowser ? { toldSharedBrowser: true as const } : {}), ...(source.toldChrome ? { toldChrome: true as const } : {}), ...(source.toldSecrets ? { toldSecrets: true as const } : {}), ...(source.toldWorkers ? { toldWorkers: true as const } : {}),
       ...(source.effort ? { effort: source.effort } : {}), ...(source.ultracode ? { ultracode: true } : {}), ...(source.fastMode ? { fastMode: true } : {}), ...(untrusted ? { untrusted: true } : {}), ...(source.project ? { project: source.project } : {}), ...(source.spawned ? { spawned: true as const } : {}), ...(source.tags ? { tags: [...source.tags] } : {}), ...(source.role ? { role: source.role } : {}), ...(source.allowedTools ? { allowedTools: [...source.allowedTools] } : {}), ...(source.restrict ? { restrict: source.restrict } : {}),
     });
@@ -1792,6 +1830,34 @@ export class SessionManager {
       this.save();
     });
   }
+
+  async writeResults(since: number, language: Language) {
+    const writer = this.deps.resultWriter;
+    if (!writer || this.writingResults) return;
+    this.writingResults = true;
+    try {
+      for (const session of [...this.sessions.values()]) {
+        const info = session.snapshot();
+        const { id, turns } = info;
+        const tried = this.resultTries.get(session);
+        const count = tried?.turn === turns ? tried.count : 0;
+        if (!awaitsResult(info, since) || count >= RESULT_TRIES) continue;
+        this.resultTries.set(session, { turn: turns, count: count + 1 });
+        const said = this.saidInLastTurn(id);
+        const text = said ? await writer(said, language) : null;
+        if (!text || this.sessions.get(id) !== session || session.snapshot().turns !== turns) continue;
+        session.setResult(text, turns);
+        this.save();
+      }
+    } finally { this.writingResults = false; }
+  }
+
+  private saidInLastTurn(id: string): string {
+    const events = this.logs.get(id)?.inMemory ?? [];
+    const start = events.findLastIndex(({ ev }) => ev.k === 'start');
+    return events.slice(start + 1).flatMap(({ ev }) => (ev.k === 'say' && ev.who === 'chef' ? [ev.text] : [])).join('\n\n');
+  }
+
   answer(id: string, requestId: string, decision: PermissionDecision) { this.session(id).answer(requestId, decision); }
   reply(id: string, requestId: string, answers: Record<string, string>) { this.session(id).reply(requestId, answers); }
   askSecrets(id: string, names: string[], why: string, keys?: KeysCard) { return this.session(id).askSecrets(names, why, keys); }
@@ -1828,7 +1894,7 @@ export class SessionManager {
     return session.close();
   }
 
-  attachClaude(runners: Pick<SessionManagerDeps, 'spawnProcess' | 'probeCatalog' | 'askAside' | 'tagger'>) { Object.assign(this.deps, runners); }
+  attachClaude(runners: Pick<SessionManagerDeps, 'spawnProcess' | 'probeCatalog' | 'askAside' | 'tagger' | 'resultWriter'>) { Object.assign(this.deps, runners); }
 
   /** Set once the registry of workers exists: it needs the sessions, and they stop its workers with them. */
   attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'>) { this.workers = workers; }
@@ -1865,9 +1931,9 @@ export class SessionManager {
   tune(id: string, change: TuneChange) { return this.session(id).tune(change); }
 
   rename(id: string, name: string) {
-    const clean = name.trim();
+    const clean = name.trim().slice(0, MAX_NAME).trimEnd();
     if (!clean) throw new Error(st.sessions.emptyName);
-    this.session(id).rename(clean);
+    this.session(id).rename(this.freeName(clean, id));
   }
 
   setTags(id: string, tags: readonly string[], byHand = false) { this.session(id).setTags(tags, byHand); }
@@ -2099,6 +2165,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     providerSeen: storedByCli(raw.providerSeen, ['claude', ...WORKER_CLIS], (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
     providerModels: storedByCli(raw.providerModels, WORKER_CLIS, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
     limitOrigin: parseLimitOrigin(raw),
+    agentLimits: storedByCli(raw.agentLimits, WORKER_CLIS, (value) => (typeof value === 'number' && value > 0 ? value : undefined)),
     pendingHandoff: parseRelay(raw.pendingHandoff),
     pendingSwitch: isJson(raw.pendingSwitch) && (raw.pendingSwitch.to === 'claude' || isWorkerCli(raw.pendingSwitch.to)) && (raw.pendingSwitch.reason === 'limit' || raw.pendingSwitch.reason === 'user')
       ? { to: raw.pendingSwitch.to, reason: raw.pendingSwitch.reason }
@@ -2114,7 +2181,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     restrict: storedRestrict(raw.restrict),
     // fields of older versions (restricted, permissions, lastSeq) are ignored: they are not stored any more, or recomputed
     stateSince: asNumber(raw.stateSince), createdAt: asNumber(raw.createdAt), turns: asNumber(raw.turns),
-    subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), lastWords: asString(raw.lastWords) || undefined, error: asString(raw.error) || undefined, resumable: raw.resumable === true,
+    subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), lastWords: asString(raw.lastWords) || undefined, result: isJson(raw.result) && asString(raw.result.text) ? { text: asString(raw.result.text).slice(0, 400), turn: asNumber(raw.result.turn) } : undefined, error: asString(raw.error) || undefined, resumable: raw.resumable === true,
   };
 }
 
@@ -2200,13 +2267,17 @@ function parseLimitOrigin(raw: Record<string, unknown>): SessionInfo['limitOrigi
   return { agent, ...(typeof backAt === 'number' && backAt > 0 ? { backAt } : {}) };
 }
 
+/** The queued messages of a saved session, with how many pictures and files each had (their content is lost: see Session.dropLostAttachments). */
 function parseQueue(raw: unknown): SessionInfo['queued'] {
   if (!Array.isArray(raw)) return undefined;
+  const count = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0);
   const queued = raw.flatMap((item): QueuedMessage[] => {
-    if (!isJson(item) || !asString(item.id) || !asString(item.text)) return [];
+    if (!isJson(item) || !asString(item.id)) return [];
+    const [images, files] = [count(item.images), count(item.files)];
+    if (!asString(item.text) && !images && !files) return [];
     const handoff = item.handoff === 'claude' || isWorkerCli(item.handoff) ? item.handoff : undefined;
     const relay = handoff ? parseRelay(item.relay) : undefined;
-    return [{ id: asString(item.id), text: asString(item.text), ...(handoff ? { handoff } : {}), ...(relay ? { relay } : {}) }];
+    return [{ id: asString(item.id), text: asString(item.text), ...(images ? { images } : {}), ...(files ? { files } : {}), ...(handoff ? { handoff } : {}), ...(relay ? { relay } : {}) }];
   });
   return queued.length ? queued : undefined;
 }

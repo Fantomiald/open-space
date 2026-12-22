@@ -417,7 +417,7 @@ function DriverOverlay({ driver, browser }: { driver: Driver; browser: BrowserSt
       {/* the picture's own box (it is contained in the screen): the outline goes round the page, the cursor lands on it */}
       <div className="cp-browser__stage">
         {pointer && (
-          <div className="cp-browser__cursor" style={{ left: `${pointer.x * 100}%`, top: `${pointer.y * 100}%` }}>
+          <div className="cp-browser__cursor" style={{ '--pointer-x': `${pointer.x * 100}%`, '--pointer-y': `${pointer.y * 100}%` } as CSSProperties}>
             {pointer.clicks > 0 && <span key={pointer.clicks} className="cp-browser__ripple" />}
             <CursorIcon />
             <span className="cp-browser__action">{words.actions[browserActionOf(driver.tool)] ?? words.acting}</span>
