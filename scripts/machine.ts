@@ -37,7 +37,7 @@ async function connect() {
     throw new Failure(words.notRunning(config.port, config.dataDir));
   }
   const origin = `http://127.0.0.1:${config.port}`;
-  const socket = new WebSocket(`ws://127.0.0.1:${config.port}/ws`, { headers: { cookie: `${SESSION_COOKIE}=${secret}`, origin }, maxPayload: 256_000_000 });
+  const socket = new WebSocket(`ws://127.0.0.1:${config.port}/ws`, { headers: { cookie: `${SESSION_COOKIE}=${secret}`, origin }, maxPayload: 256_000_000, handshakeTimeout: ANSWER_MS });
   let state: DevicesState | null = null;
   let chosenLanguage: string | undefined;
   /** what the server last said went wrong: the reason, when what was asked never happens */
@@ -55,8 +55,9 @@ async function connect() {
   try {
     await once(socket, 'open');
   } catch (error) {
-    const refused = error instanceof Error && error.message.includes('Unexpected server response');
-    throw new Failure(refused ? words.refused(config.port) : words.notRunning(config.port, config.dataDir));
+    const said = error instanceof Error ? error.message : '';
+    if (said.includes('handshake has timed out')) throw new Failure(words.noAnswer);
+    throw new Failure(said.includes('Unexpected server response') ? words.refused(config.port) : words.notRunning(config.port, config.dataDir));
   }
   // an error once open closes the socket, which every wait below hears
   socket.on('error', () => socket.terminate());
@@ -83,14 +84,16 @@ async function connect() {
     socket.once('close', lost);
     look();
   });
-  await until((current) => current);
+  // an open socket would keep the command alive after this failure
+  await until((current) => current).catch((error: unknown) => { socket.terminate(); throw error; });
 
   return {
     until,
     send: (message: ClientMessage, sent?: () => void) => socket.send(JSON.stringify(message), sent),
     /** the language chosen in Atrium here, if any */
     chosenLanguage: () => chosenLanguage,
-    close: () => socket.close(),
+    // not close(): a server gone silent would hold the command while its closing frame is waited for
+    close: () => socket.terminate(),
   };
 }
 type Desk = Awaited<ReturnType<typeof connect>>;
@@ -134,20 +137,68 @@ async function off(desk: Desk) {
   return 0;
 }
 
-/** The yes or no typed; no when the input ends first, or when `gone` says there is nothing left to answer. */
-async function confirmed(gone: AbortSignal, interrupt: () => void): Promise<boolean> {
-  const prompt = readline.createInterface({ input: process.stdin, output: process.stdout });
-  prompt.on('SIGINT', interrupt);
+/**
+ * The terminal's keyboard. Read from the start of `link`, so that what is typed before the question is dropped: an early
+ * "y" would accept a computer whose name and code were never read.
+ */
+function keyboard(interrupt: () => void) {
+  const input = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: '' });
+  input.on('SIGINT', interrupt);
   const closed = new AbortController();
-  prompt.once('close', () => closed.abort());
-  try {
-    const answer = await prompt.question(words.confirm, { signal: AbortSignal.any([gone, closed.signal]) });
-    return /^(y|yes|o|oui)$/i.test(answer.trim());
-  } catch {
-    return false;
-  } finally {
-    prompt.close();
-  }
+  input.once('close', () => closed.abort());
+  return {
+    /** The yes or no typed to the question; no when the input ended, or when `gone` leaves nothing to answer. */
+    async confirmed(gone: AbortSignal): Promise<boolean> {
+      // a half typed line goes too: to its end, then erased
+      if (input.terminal && !closed.signal.aborted) for (const name of ['e', 'u']) input.write(null, { ctrl: true, name });
+      try {
+        const answer = await input.question(words.confirm, { signal: AbortSignal.any([gone, closed.signal]) });
+        return /^(y|yes|o|oui)$/i.test(answer.trim());
+      } catch {
+        return false;
+      }
+    },
+    close: () => input.close(),
+  };
+}
+type Keyboard = ReturnType<typeof keyboard>;
+
+/** Opens an offer for another computer, prints its address and waits for the one that uses it; null when none does. */
+async function request(desk: Desk, before: DevicesState) {
+  desk.send({ t: 'deviceOffer', via: 'tailscale', kind: 'computer' });
+  // another offer may be shown already (Settings open on this computer): ours is the new one
+  const url = await desk.until((state) => (state.pairing?.kind === 'computer' && state.pairing.url !== before.pairing?.url ? state.pairing.url : undefined));
+  console.log(`${words.paste}\n\n  ${url}\n\n${words.asking}`);
+  const found = await desk.until((state) => {
+    const ours = state.pairing?.url === url ? state.pairing : null;
+    return ours && !ours.request ? undefined : { request: ours?.request ?? null };
+  }, OFFER_TTL_MS + ANSWER_MS);
+  return found.request;
+}
+type Asking = NonNullable<Awaited<ReturnType<typeof request>>>;
+
+/**
+ * Shows who asks, takes the answer, and says what became of it as the server tells it: Settings on this computer can
+ * answer the same request first. `known`: the devices linked before.
+ */
+async function decide(desk: Desk, asking: Asking, keys: Keyboard, known: Set<string>) {
+  console.log(`\n${words.request(asking.name)}\n${words.compare(spacedCode(asking.code))}`);
+  const elsewhere = new AbortController();
+  const leave = () => elsewhere.abort();
+  desk.until((state) => (state.pairing?.request?.id === asking.id && !state.pairing.request.approved ? undefined : true), OFFER_TTL_MS + ANSWER_MS)
+    .then(leave, leave);
+  const allow = await keys.confirmed(elsewhere.signal);
+  // read now: our own answer ends the wait above too
+  const answered = elsewhere.signal.aborted;
+  if (answered) console.log('');
+  else desk.send({ t: 'deviceDecide', requestId: asking.id, allow });
+
+  // over once the request is: an accepted one stays until its computer took its access
+  const { device } = await desk.until((state) => (state.pairing?.request?.id === asking.id ? undefined : { device: computersOf(state).find((each) => !known.has(each.id)) }), OFFER_TTL_MS);
+  const ours = !answered && allow;
+  if (device) { console.log(ours ? words.linked(device.name) : words.linkedElsewhere(device.name)); return 0; }
+  console.log(answered || allow ? words.cancelled : words.notLinked);
+  return 1;
 }
 
 async function link(desk: Desk) {
@@ -158,31 +209,14 @@ async function link(desk: Desk) {
   // Ctrl-C puts the address away rather than leaving it open for its 2 minutes, and says nothing more
   const interrupt = () => desk.send({ t: 'deviceOfferCancel' }, () => process.exit(130));
   process.once('SIGINT', interrupt);
-
-  desk.send({ t: 'deviceOffer', via: 'tailscale', kind: 'computer' });
-  // another offer may be shown already (Settings open on this computer): ours is the new one
-  const url = await desk.until((state) => (state.pairing?.kind === 'computer' && state.pairing.url !== before.pairing?.url ? state.pairing.url : undefined));
-  console.log(`${words.paste}\n\n  ${url}\n\n${words.asking}`);
-  const { request } = await desk.until((state) => (state.pairing?.url === url && !state.pairing.request ? undefined : { request: state.pairing?.url === url ? state.pairing.request : null }), OFFER_TTL_MS + ANSWER_MS);
-  if (!request) { console.log(words.cancelled); return 1; }
-
-  console.log(`\n${words.request(request.name)}\n${words.compare(spacedCode(request.code))}`);
-  const gone = new AbortController();
-  desk.until((state) => (state.pairing?.request?.id === request.id ? undefined : true), OFFER_TTL_MS + ANSWER_MS)
-    .then(() => gone.abort(), () => gone.abort());
-  const allow = await confirmed(gone.signal, interrupt);
-  if (gone.signal.aborted) { console.log(`\n${words.cancelled}`); return 1; }
-  desk.send({ t: 'deviceDecide', requestId: request.id, allow });
-  if (!allow) { console.log(words.notLinked); return 1; }
-
-  // linked once it took its token: a device that was not there, and the pairing over
-  const known = new Set(before.devices.map((device) => device.id));
-  const { device } = await desk.until((state) => {
-    const added = computersOf(state).find((each) => !known.has(each.id));
-    return added || !state.pairing ? { device: added } : undefined;
-  }, OFFER_TTL_MS);
-  console.log(device ? words.linked(device.name) : words.cancelled);
-  return device ? 0 : 1;
+  const keys = keyboard(interrupt);
+  try {
+    const asking = await request(desk, before);
+    if (!asking) { console.log(words.cancelled); return 1; }
+    return await decide(desk, asking, keys, new Set(before.devices.map((device) => device.id)));
+  } finally {
+    keys.close();
+  }
 }
 
 async function revoke(desk: Desk, name: string) {

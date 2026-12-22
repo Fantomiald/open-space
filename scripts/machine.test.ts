@@ -98,6 +98,11 @@ async function atrium(t: TestContext, options: Options = {}) {
     return {
       outcome,
       digits: request?.code ?? '',
+      /** the answer given in Settings on this computer; `told` false: the command has not heard of it yet */
+      answeredInSettings: (allow: boolean, told = true) => {
+        devices.decide(request!.id, allow);
+        if (told) changed();
+      },
       claim: () => {
         const claimed = outcome.kind === 'requested' ? devices.claim(outcome.requestId, code, 'tailscale') : null;
         changed();
@@ -188,6 +193,96 @@ test('link stops asking when a second computer uses the same address', async (t)
   assert.equal(code, 1, said);
   assert.match(said, /cancelled or timed out/);
   assert.deepEqual(here.devices.list(), []);
+});
+
+/** `link`, at its question about a computer that asked. */
+async function asked(t: TestContext) {
+  const { here, command, url } = await linking(t);
+  const laptop = await here.asks(url);
+  await command.says(/y\/N/);
+  return { here, command, laptop };
+}
+
+test('link stops asking once the computer is accepted in Settings, and says it is linked', async (t) => {
+  const { here, command, laptop } = await asked(t);
+  laptop.answeredInSettings(true);
+  assert.equal(laptop.claim()?.kind, 'linked');
+  const { code, said } = await command.done;
+  assert.equal(code, 0, said);
+  assert.match(said, /Linked: Work laptop/);
+  assert.match(said, /Settings/);
+  assert.doesNotMatch(said, /Not linked|cancelled or timed out/);
+  assert.ok(!here.received.some((message) => message.t === 'deviceDecide'), 'it answered anyway');
+});
+
+test('link waits for a computer accepted in Settings to take its access before it says anything', async (t) => {
+  const { command, laptop } = await asked(t);
+  laptop.answeredInSettings(true);
+  // the question is gone: what is typed now answers nothing
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  command.type('n');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(laptop.claim()?.kind, 'linked');
+  const { code, said } = await command.done;
+  assert.equal(code, 0, said);
+  assert.match(said, /Linked: Work laptop/);
+  assert.doesNotMatch(said, /Not linked/);
+});
+
+test('link never says "not linked" of a computer Settings accepted before the no arrived', async (t) => {
+  const { here, command, laptop } = await asked(t);
+  laptop.answeredInSettings(true, false);
+  command.type('n');
+  await until(() => here.received.some((message) => message.t === 'deviceDecide'));
+  assert.equal(laptop.claim()?.kind, 'linked');
+  const { code, said } = await command.done;
+  assert.equal(code, 0, said);
+  assert.match(said, /Linked: Work laptop/);
+  assert.doesNotMatch(said, /Not linked/);
+});
+
+test('link says a request refused in Settings was not linked', async (t) => {
+  const { here, command, laptop } = await asked(t);
+  laptop.answeredInSettings(false);
+  const { code, said } = await command.done;
+  assert.equal(code, 1, said);
+  assert.match(said, /Not linked: the request was refused/);
+  assert.deepEqual(here.devices.list(), []);
+});
+
+test('what was typed before the question answers nothing', async (t) => {
+  const { here, command, url } = await linking(t);
+  command.type('y');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const laptop = await here.asks(url, 'Never seen');
+  await command.says(/y\/N/);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.ok(!here.received.some((message) => message.t === 'deviceDecide'), 'approved before it was asked');
+  command.type('n');
+  const { code, said } = await command.done;
+  assert.equal(code, 1, said);
+  assert.equal(laptop.claim()?.kind, 'refused');
+  assert.deepEqual(here.devices.list(), []);
+});
+
+test('a server that takes the connection and never answers is given up on, in one line', async (t) => {
+  const secret = createSecret();
+  // one never answers the upgrade (a frozen process), the other opens the socket and says nothing
+  const frozen = http.createServer();
+  frozen.on('upgrade', (_req, socket) => t.after(() => socket.destroy()));
+  const mute = http.createServer();
+  const sockets = new WebSocketServer({ server: mute });
+  for (const server of [frozen, mute]) await once(server.listen(0, '127.0.0.1'), 'listening');
+  t.after(() => {
+    for (const client of sockets.clients) client.terminate();
+    for (const server of [frozen, mute]) server.close();
+  });
+  await Promise.all([frozen, mute].map(async (server) => {
+    const command = machine(t, { PORT: String((server.address() as AddressInfo).port), OFFICE_DIR: dataDir(t, secret) }, 'status');
+    const { code, said } = await Promise.race([command.done, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('still waiting after 20 s')), 20_000).unref())]);
+    assert.equal(code, 1, said);
+    assert.equal(said.trim(), 'Atrium did not answer in time.');
+  }));
 });
 
 test('Ctrl-C during link puts the address away', async (t) => {
