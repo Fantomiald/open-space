@@ -24,11 +24,19 @@ function sandbox() {
 }
 type Sandbox = ReturnType<typeof sandbox>;
 
+/** What is left of the captures under a home, as paths inside its snapshots folder. */
+const kept = (home: string) => {
+  const snapshots = path.join(home, '.peekaboo', 'snapshots');
+  return existsSync(snapshots) ? readdirSync(snapshots, { recursive: true }).map(String).sort() : [];
+};
+const ownHome = ({ folder }: Sandbox) => path.join(folder, 'home');
+const accountHome = ({ fake }: Sandbox) => path.join(fake, 'account');
+
 /** The environment of a test: the fake program in place of Peekaboo. */
 const replaced = ({ fake }: Sandbox): NodeJS.ProcessEnv => ({ ...process.env, OFFICE_COMPUTER_DRIVER: FAKE, FAKE_COMPUTER: fake });
 
 async function start(at: Sandbox, options: { timeoutMs?: number } = {}) {
-  const driver = await startDriver(at.folder, { env: replaced(at), ...options });
+  const driver = await startDriver(at.folder, { env: replaced(at), home: accountHome(at), ...options });
   drivers.push(driver);
   return driver;
 }
@@ -125,6 +133,13 @@ describe('installing Peekaboo', () => {
     await assert.rejects(installDriver(at.folder, { env }), failsWith('network', /network/));
   });
 
+  it('says so when its folder cannot be used', async () => {
+    const at = sandbox();
+    mkdirSync(path.dirname(at.folder), { recursive: true });
+    writeFileSync(at.folder, 'a file where the folder goes');
+    await assert.rejects(installDriver(at.folder, { env: withNpm(at, '') }), failsWith('install'));
+  });
+
   it('gives npm’s own words for another failure', async () => {
     const at = sandbox();
     const env = withNpm(at, '', 'npm error code ENOSPC\nnpm error no space left on device');
@@ -150,10 +165,12 @@ describe('the installed program', () => {
     // macOS adds this one by itself, and the fake program sets its folder
     const given = Object.fromEntries(Object.entries(env).filter(([name]) => name !== '__CF_USER_TEXT_ENCODING' && name !== 'FAKE_COMPUTER'));
     assert.deepEqual(given, {
-      HOME: at.fake,
+      // its captures and settings stay in Atrium's folder
+      HOME: ownHome(at),
+      CFFIXED_USER_HOME: ownHome(at),
       TMPDIR: tmpdir(),
       PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-      PEEKABOO_ALLOW_TOOLS: 'see,click,type,press,scroll,move,app,permissions',
+      PEEKABOO_ALLOW_TOOLS: 'see,click,type,press,scroll,move,permissions',
       PEEKABOO_NO_REMOTE: '1',
       PEEKABOO_AI_PROVIDERS: '',
       PEEKABOO_CONFIG_DIR: path.join(at.folder, 'config'),
@@ -182,7 +199,8 @@ describe('talking to the driver', () => {
     assert.match(seen.snapshot, /^ps1_[0-9a-f]{32}$/);
     assert.deepEqual(seen.elements, [{ id: 'B1', role: 'button', axRole: 'AXButton', roleDescription: 'button', label: 'Save', title: null, value: null, bounds: { x: 110, y: 110, width: 80, height: 24 } }]);
     const [{ args }] = actions(at);
-    assert.deepEqual({ ...args, path: path.dirname(args.path) }, { window_id: 41, include_elements: true, path: path.join(at.folder, 'pictures') });
+    // a tree from its cache may be of another screen, and its own limits cut most apps short
+    assert.deepEqual({ ...args, path: path.dirname(args.path) }, { window_id: 41, include_elements: true, fresh: true, max_depth: 40, max_elements: 3000, max_children: 500, path: path.join(at.folder, 'pictures') });
     assert.deepEqual(readdirSync(path.join(at.folder, 'pictures')), []);
   });
 
@@ -190,8 +208,17 @@ describe('talking to the driver', () => {
     const at = sandbox();
     screen(at, { secure: true });
     const seen = await (await start(at)).look(41);
-    assert.ok(seen.elements?.some((each) => each.axRole === 'AXSecureTextField' && each.roleDescription === 'secure text field'));
+    // as a real Mac says it: the role of any text field, told apart by its description
+    assert.ok(seen.elements?.some((each) => each.axRole === 'AXTextField' && each.roleDescription === 'secure text field'));
   });
+
+  for (const cut of ['truncated', 'incomplete']) {
+    it(`gives no element list when the driver says it was ${cut}: a password field may be missing from it`, async () => {
+      const at = sandbox();
+      screen(at, { cut });
+      assert.equal((await (await start(at)).look(41)).elements, null);
+    });
+  }
 
   it('reads an answer whose text holds a line separator', async () => {
     const at = sandbox();
@@ -202,16 +229,18 @@ describe('talking to the driver', () => {
   it('clicks at a pixel of the picture it was given', async () => {
     const at = sandbox();
     const driver = await start(at);
-    const { snapshot } = await driver.look(41);
-    await driver.click({ snapshot, x: 10, y: 20, button: 'left', double: false });
-    await driver.click({ snapshot, x: 10, y: 20, button: 'right', double: false });
-    await driver.click({ snapshot, x: 1.5, y: 2, button: 'left', double: true });
-    const click = { coords: '10,20', coordinate_space: 'image_pixels', coordinate_reference: snapshot, snapshot, foreground: true, accept_dispatched: true };
-    assert.deepEqual(sent(at).slice(1), [
-      { tool: 'click', args: click },
-      { tool: 'click', args: { ...click, right: true } },
-      { tool: 'click', args: { ...click, coords: '1.5,2', double: true } },
-    ]);
+    const expected = [];
+    for (const [spot, more, button, double] of [
+      [{ x: 10, y: 20 }, {}, 'left', false],
+      [{ x: 10, y: 20 }, { right: true }, 'right', false],
+      [{ x: 1.5, y: 2 }, { double: true }, 'left', true],
+    ] as const) {
+      // a click uses its picture up
+      const { snapshot } = await driver.look(41);
+      await driver.click({ snapshot, ...spot, button, double });
+      expected.push({ tool: 'click', args: { coords: `${spot.x},${spot.y}`, coordinate_space: 'image_pixels', coordinate_reference: snapshot, snapshot, foreground: true, accept_dispatched: true, ...more } });
+    }
+    assert.deepEqual(sent(at).filter(({ tool }) => tool === 'click'), expected);
   });
 
   it('types and presses in one window, in front', async () => {
@@ -279,8 +308,84 @@ describe('talking to the driver', () => {
     for (const action of actions(at)) assert.equal(action.env.SECRET_TOKEN, undefined);
   });
 
+  it('says a permission request or a pane failed as any other failure', async () => {
+    const at = sandbox();
+    const env = { OFFICE_COMPUTER_DRIVER: path.join(at.bin, 'absent') };
+    await assert.rejects(askPermission(at.folder, 'screen', { env }), failsWith('refused', /permission/));
+    await assert.rejects(openPane('screen', { env }), failsWith('refused', /settings/));
+  });
+
   it('uses /usr/bin/open for them otherwise', () => {
     assert.deepEqual(openCommand({}, ['-b', 'com.apple.TextEdit']), ['/usr/bin/open', ['-b', 'com.apple.TextEdit']]);
+  });
+});
+
+describe('the captures the driver keeps', () => {
+  const click = (snapshot: string) => ({ snapshot, x: 1, y: 1, button: 'left' as const, double: false });
+
+  it('are in a folder of its own, without their picture, the last one only, and gone once clicked', async () => {
+    const at = sandbox();
+    const driver = await start(at);
+    const first = await driver.look(41);
+    assert.deepEqual(kept(ownHome(at)), [first.snapshot, path.join(first.snapshot, 'snapshot.json')]);
+    const second = await driver.look(41);
+    assert.deepEqual(kept(ownHome(at)), [second.snapshot, path.join(second.snapshot, 'snapshot.json')]);
+    await driver.click(click(second.snapshot));
+    assert.deepEqual(kept(ownHome(at)), []);
+  });
+
+  it('are gone when a click fails too', async () => {
+    const at = sandbox();
+    const driver = await start(at);
+    await driver.look(41);
+    await assert.rejects(driver.click(click('ps1_gone')), failsWith('refused'));
+    const { snapshot } = await driver.look(41);
+    screen(at, { die: true });
+    await assert.rejects(driver.click(click(snapshot)), failsWith('stopped'));
+    assert.deepEqual(kept(ownHome(at)), []);
+  });
+
+  it('are gone when the driver is killed', async () => {
+    const at = sandbox();
+    const driver = await start(at);
+    await driver.look(41);
+    driver.kill();
+    assert.deepEqual(kept(ownHome(at)), []);
+  });
+
+  it('of an earlier run are gone at the next start, pictures too', async () => {
+    const at = sandbox();
+    for (const left of [path.join(ownHome(at), '.peekaboo/snapshots/ps1_old/raw.png'), path.join(at.folder, 'pictures/old.png')]) {
+      mkdirSync(path.dirname(left), { recursive: true });
+      writeFileSync(left, 'left by a crash');
+    }
+    await start(at);
+    assert.deepEqual(kept(ownHome(at)), []);
+    assert.deepEqual(readdirSync(path.join(at.folder, 'pictures')), []);
+  });
+
+  it('are removed from the account’s home too, should the driver not heed its own', async () => {
+    const at = sandbox();
+    screen(at, { ignoresHome: true });
+    const driver = await start(at);
+    const { snapshot } = await driver.look(41);
+    assert.deepEqual(kept(accountHome(at)), [snapshot, path.join(snapshot, 'snapshot.json')]);
+    await driver.click(click(snapshot));
+    assert.deepEqual(kept(accountHome(at)), []);
+    await driver.look(41);
+    driver.kill();
+    assert.deepEqual(kept(accountHome(at)), []);
+  });
+
+  it('leave the user’s own Peekaboo captures alone', async () => {
+    const at = sandbox();
+    screen(at, { ignoresHome: true });
+    const theirs = path.join(accountHome(at), '.peekaboo/snapshots/ps1_theirs');
+    mkdirSync(theirs, { recursive: true });
+    const driver = await start(at);
+    await driver.look(41);
+    driver.kill();
+    assert.deepEqual(kept(accountHome(at)), ['ps1_theirs']);
   });
 });
 

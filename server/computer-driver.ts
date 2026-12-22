@@ -2,12 +2,16 @@
 // installed with npm on the user's Mac, its program checked against the expected one, then run as an MCP server over its
 // stdio. Each call here is written from its docs/MCP.md and its tools' source at tag v4.11.0. Whether an action may be
 // done is not decided here: server/computer-gate.ts.
+// Peekaboo keeps a copy of each capture and of what it read in it, under .peekaboo/snapshots of its home, and never removes
+// them: it is given a home of its own in the driver's folder, the picture is removed as soon as it is taken, the rest once
+// its click is done, at the next look, when it stops and at the next start. One driver per folder.
 // OFFICE_COMPUTER_DRIVER names another program to run in its place, as CLAUDE_BIN does: nothing is installed or checked,
 // and what would go to /usr/bin/open goes to that program too, so that a try never touches the Mac.
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, rmSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
+import { userInfo } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { Bounds, ScreenElement } from './computer-gate.ts';
@@ -51,6 +55,8 @@ export interface DriverOptions {
   /** the tests': what their stand-in for the program hashes to */
   sha256?: string;
   timeoutMs?: number;
+  /** the account's home, where the program would keep its captures if it did not heed its own */
+  home?: string;
 }
 
 export interface DriverElement extends ScreenElement {
@@ -70,9 +76,9 @@ export interface Look {
   size: { width: number; height: number };
   /** what the picture shows, in the screen's points */
   bounds: Bounds;
-  /** what a click on this picture names */
+  /** what a click on this picture names, until the next look */
   snapshot: string;
-  /** null when the driver gave no list: hasSecureField then withholds the picture */
+  /** null when the driver gave no list, or not all of it: hasSecureField then withholds the picture */
   elements: DriverElement[] | null;
 }
 
@@ -98,6 +104,9 @@ export interface Driver {
 const run = promisify(execFile);
 
 const programIn = (folder: string) => path.join(folder, 'node_modules', PACKAGE, 'peekaboo');
+const homeIn = (folder: string) => path.join(folder, 'home');
+const picturesIn = (folder: string) => path.join(folder, 'pictures');
+const capturesIn = (home: string) => path.join(home, '.peekaboo', 'snapshots');
 
 /** The command of the program that stands in for Peekaboo, or null. */
 function replacement(env: NodeJS.ProcessEnv, args: string[]): [string, string[]] | null {
@@ -131,7 +140,7 @@ export async function driverInstalled(folder: string, { env = process.env, sha25
 }
 
 function npmFailure(error: NodeJS.ErrnoException & { stderr?: string }): DriverError {
-  if (error.code === 'ENOENT') return new DriverError('npm', 'npm was not found: install Node.js, then try again.');
+  if (error.syscall === 'spawn npm' && error.code === 'ENOENT') return new DriverError('npm', 'npm was not found: install Node.js, then try again.');
   const said = error.stderr ?? '';
   if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH/.test(said)) {
     return new DriverError('network', 'Peekaboo could not be downloaded: check the network, then try again.');
@@ -142,11 +151,11 @@ function npmFailure(error: NodeJS.ErrnoException & { stderr?: string }): DriverE
 /** Downloads the pinned version into `folder`, with no script of it run, and checks the program. */
 export async function installDriver(folder: string, { env = process.env, sha256 = SHA256 }: DriverOptions = {}): Promise<void> {
   if (env.OFFICE_COMPUTER_DRIVER) return;
-  // npm would leave a changed program as it is
-  await rm(path.join(folder, 'node_modules'), { recursive: true, force: true });
-  await mkdir(folder, { recursive: true, mode: 0o700 });
   const args = ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', folder, `${PACKAGE}@${VERSION}`];
   try {
+    // npm would leave a changed program as it is
+    await rm(path.join(folder, 'node_modules'), { recursive: true, force: true });
+    await mkdir(folder, { recursive: true, mode: 0o700 });
     await run('npm', args, { cwd: folder, env: withoutClaudeOnly(buildClaudeEnvironment(env)), timeout: INSTALL_TIMEOUT_MS });
   } catch (error) {
     throw npmFailure(error as NodeJS.ErrnoException);
@@ -170,7 +179,10 @@ function bareEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 function driverEnvironment(folder: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
     ...bareEnvironment(env),
-    PEEKABOO_ALLOW_TOOLS: 'see,click,type,press,scroll,move,app,permissions',
+    // where Foundation puts the home folder, and so the captures
+    HOME: homeIn(folder),
+    CFFIXED_USER_HOME: homeIn(folder),
+    PEEKABOO_ALLOW_TOOLS: 'see,click,type,press,scroll,move,permissions',
     PEEKABOO_NO_REMOTE: '1',
     PEEKABOO_AI_PROVIDERS: '',
     PEEKABOO_CONFIG_DIR: path.join(folder, 'config'),
@@ -187,25 +199,37 @@ async function programCommand(folder: string, args: string[], { env = process.en
   return [programIn(folder), args];
 }
 
+/** Runs a command to its end; `failure` says what did not happen. */
+async function perform([file, args]: [string, string[]], env: NodeJS.ProcessEnv, failure: string): Promise<void> {
+  try {
+    await run(file, args, { env, timeout: CALL_TIMEOUT_MS });
+  } catch (error) {
+    throw new DriverError('refused', `${failure} ${(error as Error).message.trim()}`);
+  }
+}
+
 /** Makes macOS ask for a permission. Only from a click of the user. */
 export async function askPermission(folder: string, permission: Permission, options: DriverOptions = {}): Promise<void> {
   const [file, args] = await programCommand(folder, ['permissions', 'request', REQUESTS[permission]], options);
-  await run(file, args, { env: driverEnvironment(folder, options.env ?? process.env), timeout: CALL_TIMEOUT_MS });
+  await perform([file, args], driverEnvironment(folder, options.env ?? process.env), 'The permission could not be asked.');
 }
 
 /** Opens macOS's settings at a permission. Only from a click of the user. */
 export async function openPane(permission: Permission, { env = process.env }: DriverOptions = {}): Promise<void> {
-  await run(...openCommand(env, [PANES[permission]]), { env: bareEnvironment(env), timeout: CALL_TIMEOUT_MS });
+  await perform(openCommand(env, [PANES[permission]]), bareEnvironment(env), 'The settings could not be opened.');
 }
 
-interface Answer { text: string; meta: Json; image: { data: string; mimeType: string } | null; isError: boolean }
+/** `cut`: the element list stopped short, which only the text says */
+interface Answer { text: string; meta: Json; image: { data: string; mimeType: string } | null; isError: boolean; cut: boolean }
 
 function answerOf(result: unknown): Answer {
   const { content, _meta, isError } = isJson(result) ? result : {};
   const blocks = asArray(content).filter(isJson);
   const image = blocks.find((block) => block.type === 'image');
+  const said = blocks.map((block) => asString(block.text)).join(' ').trim();
   return {
-    text: blocks.map((block) => asString(block.text)).join(' ').trim().slice(0, 500),
+    text: said.slice(0, 500) || 'The driver said no more.',
+    cut: /^Warning: AX tree (truncated|incomplete)/m.test(said),
     meta: isJson(_meta) ? _meta : {},
     image: image ? { data: asString(image.data), mimeType: asString(image.mimeType) } : null,
     isError: isError === true,
@@ -237,6 +261,10 @@ class Peekaboo implements Driver {
   alive = true;
   private readonly child: ChildProcess;
   private readonly pictures: string;
+  private readonly ownHome: string;
+  private readonly accountHome: string;
+  /** of the last look */
+  private snapshot = '';
   private readonly env: NodeJS.ProcessEnv;
   private readonly timeoutMs: number;
   private readonly pending = new Map<number, Pending>();
@@ -244,10 +272,12 @@ class Peekaboo implements Driver {
   /** the end of what it wrote on its standard error, to say why it stopped */
   private said = '';
 
-  constructor(folder: string, [file, args]: [string, string[]], { env = process.env, timeoutMs = CALL_TIMEOUT_MS }: DriverOptions) {
+  constructor(folder: string, [file, args]: [string, string[]], { env = process.env, timeoutMs = CALL_TIMEOUT_MS, home = userInfo().homedir }: DriverOptions) {
     this.env = env;
     this.timeoutMs = timeoutMs;
-    this.pictures = path.join(folder, 'pictures');
+    this.pictures = picturesIn(folder);
+    this.ownHome = homeIn(folder);
+    this.accountHome = home;
     // in a group of its own: one signal ends it and all it started
     this.child = spawn(file, args, { env: driverEnvironment(folder, env), stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     this.read();
@@ -308,6 +338,15 @@ class Peekaboo implements Driver {
     this.send({ method: 'notifications/initialized' });
   }
 
+  /** Removes a capture, or only `files` of it, by its name: the account's home may hold the user's own. */
+  private forget(snapshot: string, files = ['']): void {
+    // a name, never a path
+    if (!/^\w+$/.test(snapshot)) return;
+    for (const home of [this.ownHome, this.accountHome]) {
+      for (const file of files) rmSync(path.join(capturesIn(home), snapshot, file), { recursive: true, force: true });
+    }
+  }
+
   private stop(reason: DriverReason, message: string): void {
     if (!this.alive) return;
     this.alive = false;
@@ -317,6 +356,8 @@ class Peekaboo implements Driver {
       reject(new DriverError(reason, message));
     }
     this.pending.clear();
+    this.forget(this.snapshot);
+    rmSync(capturesIn(this.ownHome), { recursive: true, force: true });
   }
 
   kill(): void {
@@ -360,11 +401,16 @@ class Peekaboo implements Driver {
     const file = path.join(this.pictures, `${randomUUID()}.png`);
     try {
       // the path, or the program leaves its picture among the temporary files
-      const { meta, image, text } = await this.sure('see', { window_id: windowId, include_elements: true, path: file });
+      // fresh, or the elements may be those of a moment ago; larger limits than its own, which cut most apps short
+      // ponytail: not tried on a real app; a list still cut only withholds the picture
+      const { meta, image, text, cut } = await this.sure('see', { window_id: windowId, include_elements: true, fresh: true, max_depth: 40, max_elements: 3000, max_children: 500, path: file });
       const context = isJson(meta.coordinate_context) ? meta.coordinate_context : {};
       const bounds = boundsOf(context.logical_bounds);
       const size = isJson(context.delivered_image_size) ? context.delivered_image_size : {};
       const snapshot = asString(meta.snapshot_id);
+      this.forget(this.snapshot);
+      this.snapshot = snapshot;
+      this.forget(snapshot, ['raw.png', 'annotated.png']);
       if (!image || !bounds || !snapshot || !Number.isFinite(size.width) || !Number.isFinite(size.height)) {
         throw new DriverError('refused', `The driver gave no usable picture. ${text}`);
       }
@@ -374,7 +420,7 @@ class Peekaboo implements Driver {
         size: { width: size.width as number, height: size.height as number },
         bounds,
         snapshot,
-        elements: Array.isArray(meta.ui_elements) ? meta.ui_elements.filter(isJson).map(elementOf) : null,
+        elements: !cut && Array.isArray(meta.ui_elements) ? meta.ui_elements.filter(isJson).map(elementOf) : null,
       };
     } finally {
       await rm(file, { force: true });
@@ -382,16 +428,20 @@ class Peekaboo implements Driver {
   }
 
   async click({ snapshot, x, y, button, double }: Parameters<Driver['click']>[0]): Promise<Done> {
-    return Peekaboo.done(await this.sure('click', {
-      coords: `${x},${y}`,
-      coordinate_space: 'image_pixels',
-      coordinate_reference: snapshot,
-      snapshot,
-      foreground: true,
-      accept_dispatched: true,
-      ...(button === 'left' ? {} : { [button]: true }),
-      ...(double ? { double: true } : {}),
-    }));
+    try {
+      return Peekaboo.done(await this.sure('click', {
+        coords: `${x},${y}`,
+        coordinate_space: 'image_pixels',
+        coordinate_reference: snapshot,
+        snapshot,
+        foreground: true,
+        accept_dispatched: true,
+        ...(button === 'left' ? {} : { [button]: true }),
+        ...(double ? { double: true } : {}),
+      }));
+    } finally {
+      this.forget(snapshot);
+    }
   }
 
   type({ windowId, text }: Parameters<Driver['type']>[0]): Promise<Done> {
@@ -409,19 +459,16 @@ class Peekaboo implements Driver {
   }
 
   async open(bundleId: string): Promise<void> {
-    try {
-      await run(...openCommand(this.env, ['-b', bundleId]), { env: bareEnvironment(this.env), timeout: CALL_TIMEOUT_MS });
-    } catch (error) {
-      throw new DriverError('refused', `The app could not be opened. ${(error as Error).message}`);
-    }
+    await perform(openCommand(this.env, ['-b', bundleId]), bareEnvironment(this.env), 'The app could not be opened.');
   }
 }
 
 /** Checks the program, starts it and waits until it answers. The caller ends it with kill(). */
 export async function startDriver(folder: string, options: DriverOptions = {}): Promise<Driver> {
   const command = await programCommand(folder, ['mcp', 'serve', '--allow-foreground'], options);
-  // the pictures hold the screen: for the user only
-  await mkdir(path.join(folder, 'pictures'), { recursive: true, mode: 0o700 });
+  // what an earlier run left of the screen; then folders for the user only
+  for (const each of [capturesIn(homeIn(folder)), picturesIn(folder)]) await rm(each, { recursive: true, force: true });
+  for (const each of [homeIn(folder), picturesIn(folder)]) await mkdir(each, { recursive: true, mode: 0o700 });
   const driver = new Peekaboo(folder, command, options);
   try {
     await driver.initialize();

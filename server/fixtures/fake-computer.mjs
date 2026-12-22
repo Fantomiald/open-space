@@ -5,13 +5,16 @@
 //   permissions ...    `peekaboo permissions request`: only recorded
 //   no argument        the watcher: a reading of the screen every 200 ms, the pointer following the last click or move
 // $FAKE_COMPUTER/screen.json changes the screen, read again each time: { front, windows, usable, secure,
-// permissions: { screen, accessibility }, hang: true (no call is answered), die: true (both programs end) }.
+// permissions: { screen, accessibility }, hang: true (no call is answered), die: true (both programs end),
+// cut: 'truncated' or 'incomplete' (the element list stops short, said only in the text), ignoresHome: true }.
+// Like Peekaboo, each look keeps a copy of the capture under <home>/.peekaboo/snapshots, where <home> is
+// CFFIXED_USER_HOME, or $FAKE_COMPUTER/account with ignoresHome, and a click needs that copy.
 // The driver writes its pid, arguments and environment to $FAKE_COMPUTER/driver.json.
 // The answers have the shape of Peekaboo 4.11.0's (docs/MCP.md and its tools' source), and its rules: a click or a key
 // whose effect it cannot know is an error without accept_dispatched, and typing and scrolling are always one.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
@@ -27,6 +30,8 @@ const DEFAULTS = {
   permissions: { screen: true, accessibility: true },
   hang: false,
   die: false,
+  cut: null,
+  ignoresHome: false,
 };
 
 function screen() {
@@ -55,6 +60,11 @@ function picture(width, height) {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 
+const stored = (snapshot) => {
+  const home = !screen().ignoresHome && process.env.CFFIXED_USER_HOME;
+  return path.join(home || inFolder('account'), '.peekaboo', 'snapshots', snapshot);
+};
+
 /** The captures taken, to map the pixels of a click back to the screen. */
 const captures = new Map();
 
@@ -72,10 +82,15 @@ function see(args) {
   if (args.path) writeFileSync(args.path, image);
   const snapshot = `ps1_${randomBytes(16).toString('hex')}`;
   captures.set(snapshot, { bounds: window.bounds, size });
+  mkdirSync(stored(snapshot), { recursive: true });
+  writeFileSync(path.join(stored(snapshot), 'raw.png'), image);
+  writeFileSync(path.join(stored(snapshot), 'snapshot.json'), '{}');
+  // the words of DetectionTruncationInfo.remediationMessage
+  const warning = now.cut ? `\nElements found: 1\n${'Selection: none\n'.repeat(60)}\nWarning: AX tree ${now.cut} at depth 12.` : '';
   const elements = [{ id: 'B1', role: 'button', ax_role: 'AXButton', role_description: 'button', label: 'Save', bounds: { x: window.bounds.x + 10, y: window.bounds.y + 10, width: 80, height: 24 }, is_actionable: true }];
-  if (now.secure) elements.push({ id: 'T1', role: 'textField', ax_role: 'AXSecureTextField', role_description: 'secure text field', bounds: { x: window.bounds.x + 10, y: window.bounds.y + 50, width: 200, height: 24 }, is_actionable: true });
+  if (now.secure) elements.push({ id: 'T1', role: 'textField', ax_role: 'AXTextField', role_description: 'secure text field', bounds: { x: window.bounds.x + 10, y: window.bounds.y + 50, width: 200, height: 24 }, is_actionable: true });
   return {
-    content: [text(`UI State Captured\nSnapshot ID: ${snapshot}\nApplication: ${now.front?.name}`), { type: 'image', data: image.toString('base64'), mimeType: 'image/png' }],
+    content: [text(`UI State Captured\nSnapshot ID: ${snapshot}\nApplication: ${now.front?.name}${warning}`), { type: 'image', data: image.toString('base64'), mimeType: 'image/png' }],
     _meta: {
       snapshot_id: snapshot,
       coordinate_context: { version: 1, reference_id: snapshot, logical_space: 'global_display_points', origin: 'top_left', logical_bounds: window.bounds, delivered_image_size: size },
@@ -92,7 +107,7 @@ const point = (value) => {
 function click(args) {
   if (args.coordinate_space === 'image_pixels' && !args.coordinate_reference) return refused('image_pixels coordinates require coordinate_reference from see.');
   const capture = captures.get(args.coordinate_reference);
-  if (!capture) return refused('The click snapshot is unavailable. Run see again before clicking.');
+  if (!capture || !existsSync(path.join(stored(args.coordinate_reference), 'snapshot.json'))) return refused('The click snapshot is unavailable. Run see again before clicking.');
   const at = point(args.coords);
   const onScreen = { x: capture.bounds.x + (at.x * capture.bounds.width) / capture.size.width, y: capture.bounds.y + (at.y * capture.bounds.height) / capture.size.height };
   record({ tool: 'click', args, at: onScreen });
