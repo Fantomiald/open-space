@@ -275,3 +275,11 @@ describe('server language', () => {
     assert.match(identityPrompt('Iris'), /sois concis/);
   });
 });
+
+describe('the picture tool in a session prompt', () => {
+  it('is told only when the settings have an agent draw', () => {
+    const prompt = (images: readonly ('codex' | 'kimi')[]) => identityPrompt('Nova', '', '', undefined, false, false, false, false, false, ['codex', 'kimi'], undefined, images);
+    assert.match(prompt(['codex']), /generate_image[^.]*Codex/);
+    assert.doesNotMatch(prompt([]), /generate_image/);
+  });
+});

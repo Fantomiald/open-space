@@ -57,6 +57,7 @@ export interface SessionDeps {
   secretNames?: () => string[];
   /** the Codex and Gemini workers it may delegate to with the open-space tools (server/workers); empty without them */
   workers?: () => WorkerCli[];
+  imageWorkers?: () => WorkerCli[];
   /** stops the workers it delegated to: a run closed by its caps or once done leaves none behind (rest keeps them) */
   stopWorkers?: () => void;
   /** of those, the ones handed from the vault (server/vault.ts); absent without a vault */
@@ -777,7 +778,7 @@ export class Session {
     }
     const workers = command ? [] : (this.deps.workers?.() ?? []);
     if (!this.info.toldWorkers && workers.length) {
-      outgoing = workersNote(workers) + outgoing;
+      outgoing = workersNote(workers, this.deps.imageWorkers?.()) + outgoing;
       this.info.toldWorkers = true;
     }
     if (this.shellNotes.length && !command) {

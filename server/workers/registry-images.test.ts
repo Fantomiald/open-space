@@ -76,7 +76,7 @@ describe('an image handed to a worker', () => {
     assert.deepEqual(saved, [PICTURE]);
     assert.deepEqual(recorded.find((event) => event.k === 'files'), {
       k: 'files', who: 'chef', caption: 'Générée par Codex',
-      generated: { by: 'codex', prompt: 'un carré bleu', width: 1254, height: 1254 },
+      generated: { run: 'w1', by: 'codex', prompt: 'un carré bleu', width: 1254, height: 1254 },
       files: [{ title: 'p1.png', stored: 'p1.png', image: true, size: 24 }],
     });
     assert.match(sent[0], /\/data\/attachments\/p1\.png/);
@@ -93,7 +93,33 @@ describe('an image handed to a worker', () => {
     await until(() => sent.length === 1);
     assert.equal(runs.length, 1, 'Kimi draws nothing: no relay to it');
     assert.match(sent[0], /aucune image/);
+    assert.deepEqual(recorded.at(-1), { k: 'leave', who: 'w1', ok: false, tokens: 0, tools: 0, failure: { by: 'codex', cause: 'noImage', reason: 'Je ne peux pas.' }, ms: 0 });
+  });
+
+  it('keeps the words of the agent that refused when another takes over, for the session and for the thread', async () => {
+    const { workers, runs, recorded, sent } = setup({ clis: ['codex', 'gemini'] });
+    workers.delegate('s1', image());
+    await until(() => runs.length === 1);
+    runs[0].push(ended(true, 'Ce personnage est protégé, je ne le dessine pas.'));
+    await until(() => runs.length === 2);
+    runs[1].push({ t: 'end', ok: false, text: '', error: 'HTTP 429', files: [], denied: 0 });
+    await until(() => sent.length === 1);
+    assert.match(sent[0], /Codex[\s\S]*Ce personnage est protégé, je ne le dessine pas\./);
+    assert.match(sent[0], /HTTP 429/);
+    const relay = recorded.find((event) => event.k === 'say');
+    assert.deepEqual(relay?.k === 'say' && relay.relay, { to: 'gemini', failure: { by: 'codex', cause: 'noImage', reason: 'Ce personnage est protégé, je ne le dessine pas.' } });
+    const left = recorded.at(-1);
+    assert.deepEqual(left?.k === 'leave' && left.failure, { by: 'gemini', cause: 'limit', reason: 'HTTP 429' });
+  });
+
+  it('says nothing failed when the user stopped it', async () => {
+    const { workers, runs, recorded, sent } = setup();
+    workers.delegate('s1', image());
+    await until(() => runs.length === 1);
+    workers.stop('s1', 'w1');
+    await until(() => recorded.at(-1)?.k === 'leave');
     assert.deepEqual(recorded.at(-1), { k: 'leave', who: 'w1', ok: false, tokens: 0, tools: 0, ms: 0 });
+    assert.deepEqual(sent, []);
   });
 
   it('hands over to the next agent that draws, in the accounts’ order, and says so', async () => {

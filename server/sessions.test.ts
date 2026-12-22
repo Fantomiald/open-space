@@ -3186,7 +3186,7 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     await manager.init();
     const stopped: string[] = [];
     let all = 0;
-    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => all++, available: () => [] });
+    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => all++, imageWorkers: () => [], available: () => [] });
     const { id } = await manager.create({ cwd: projectA(), text: 'go' });
     const other = await manager.create({ cwd: projectA(), text: 'go' });
     await manager.close(id);
@@ -3217,7 +3217,7 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     const { manager, processes } = setup();
     await manager.init();
     const stopped: string[] = [];
-    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => {}, available: () => [] });
+    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => {}, imageWorkers: () => [], available: () => [] });
     const { id } = await manager.create({ cwd: projectA() }, { trigger: { id: 'abcdef1234', name: 'Nightly' }, caps: { cost: 1, minutes: 0 } });
     manager.send(id, 'go');
     processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 100_000, output_tokens: 60_000 }, content: [{ type: 'text', text: 'Working' }] } });
@@ -3242,7 +3242,7 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
   });
 
   const chefDeps: Partial<SessionManagerDeps> = { openSpaceMcp: () => '{"mcpServers":{}}' };
-  const hiring = { stopSession: () => {}, stopAll: () => {}, available: (): WorkerCli[] => ['codex', 'gemini'] };
+  const hiring = { stopSession: () => {}, stopAll: () => {}, imageWorkers: () => [], available: (): WorkerCli[] => ['codex', 'gemini'] };
   const chefTurn = (process: { handlers: ProcessHandlers }, conversation: string) => {
     process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: conversation });
     process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });

@@ -10,7 +10,9 @@ after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
 
 describe('the image settings', () => {
   it('default to automatic with the relay on, keep an agent that draws, drop any other', () => {
-    assert.equal(DEFAULT_PREFERENCES.imageAgent, 'auto');
+    assert.equal(DEFAULT_PREFERENCES.imageAgent, 'off', 'no picture until the user chooses who draws');
+    assert.deepEqual(parsePreferences({ imageAgent: 'off' }), { imageAgent: 'off' });
+    assert.deepEqual(parsePreferences({ imageAgent: 'auto' }), { imageAgent: 'auto' });
     assert.equal(DEFAULT_PREFERENCES.imageRelay, true);
     assert.deepEqual(parsePreferences({ imageAgent: 'gemini', imageRelay: false }), { imageAgent: 'gemini', imageRelay: false });
     assert.deepEqual(parsePreferences({ imageAgent: 'kimi' }), {}, 'Kimi draws nothing');

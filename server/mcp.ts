@@ -34,7 +34,6 @@ import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messe
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 import { restRefusal, spawnedPolicy } from './spawned.ts';
 import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
-import { imageAgents } from './workers/agents.ts';
 import { CLI_LABEL, isModelName, parseDelegate, type DelegateRequest } from './workers/registry.ts';
 
 /** The protocol versions known; another asked for gets the newest. */
@@ -205,7 +204,6 @@ export interface OpenSpaceApi {
   teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' }>;
 }
 
-/** `for`: who is given it (everyone when absent); `needs`: only while a worker's CLI is there, or one that generates images. */
 interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' | 'images' }
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
@@ -447,7 +445,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: GENERATE_IMAGE, for: ['session'], needs: 'images',
-    description: 'Generates an image from a description, by an external agent that can (you cannot make one yourself): use it whenever the user asks you to create, draw or generate a picture, an illustration, a logo or a mockup as a bitmap, without being asked for an external agent. Nothing is written in your folder: the image shows in the thread, and the report, which comes to you as a message, gives its path (copy it into the project if it belongs there, or send_file it). End your turn rather than wait in a loop. Not for videos, nor for what code draws better (SVG, HTML, a chart).',
+    description: 'Generates an image from a description and shows it in the thread, drawn by an external agent: for when the user asks for a picture (an illustration, a logo, a photo, a bitmap mockup). It returns at once; the report, with the path of the image, comes as a message when it is ready. Nothing is written in the folder. It makes no video, SVG, HTML or chart.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -711,9 +709,9 @@ const ALWAYS_ASKED = new Set([SWITCH_BROWSER, KEEP_SIGNED_IN]);
 /** Whether the caller is a session running on another agent than Claude (SessionInfo.provider). */
 const onAgent = (api: OpenSpaceApi, caller: Caller) => 'session' in caller && !!api.sessions().find((each) => each.id === caller.session)?.provider;
 
-const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = []) => {
+const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = [], images: readonly WorkerCli[] = []) => {
   const audience = audienceOf(caller);
-  const needed = tool.needs === 'images' ? imageAgents(workers) : tool.needs === 'workers' ? workers : [null];
+  const needed = tool.needs === 'images' ? images : tool.needs === 'workers' ? workers : [null];
   return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name)) && needed.length > 0;
 };
 
@@ -725,8 +723,8 @@ const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name =
  * a worker. A session on another agent than Claude (`onAgent`) has no switch_browser nor keep_signed_in: Claude Code always
  * asks the user before they run, by a rule of its settings that an agent does not read.
  */
-export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false) => TOOLS
-  .filter((each) => givenTo(each, caller, workers) && !(onAgent && ALWAYS_ASKED.has(each.name)))
+export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false, images: readonly WorkerCli[] = []) => TOOLS
+  .filter((each) => givenTo(each, caller, workers, images) && !(onAgent && ALWAYS_ASKED.has(each.name)))
   .map(({ for: _for, needs: _needs, ...each }) => ({ ...each, description: describedFor(each, workers) }));
 
 /** A wait as the external program sees it; a request for keys only says so, it is answered from the page. */
@@ -765,7 +763,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
   const relayed = (words: string) => ('messenger' in caller && api.relay ? api.relay(caller.messenger, words) : words);
   const tool = TOOLS.find((each) => each.name === name);
-  if (!tool || !givenTo(tool, caller, api.workers.available())) return failure(st.triggers.mcp.unknownTool(name));
+  if (!tool || !givenTo(tool, caller, api.workers.available(), api.workers.imageWorkers())) return failure(st.triggers.mcp.unknownTool(name));
   const sessionId = asString(args.sessionId);
   const calling = 'session' in caller ? api.sessions().find((each) => each.id === caller.session) : undefined;
   const fromRun = !!calling?.trigger;
@@ -1439,7 +1437,7 @@ async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, versi
       });
     }
     case 'ping': return result(message.id, {});
-    case 'tools/list': return result(message.id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller)) });
+    case 'tools/list': return result(message.id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller), api.workers.imageWorkers()) });
     case 'tools/call': {
       try {
         return result(message.id, await callTool(api, caller, asString(params.name), asJson(params.arguments)));

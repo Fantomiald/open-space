@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { type GeneratedPicture, providerName, TEXT_EXTENSIONS, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
+import { TEXT_EXTENSIONS, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
 import { previewOf } from '../state/files.ts';
 import { t } from '../i18n/index.ts';
 import { permissionTitle } from '../state/labels.ts';
@@ -8,7 +8,7 @@ import { reducedMotion } from '../lib/motion.ts';
 import { copyCodeOnClick } from './copyCode.ts';
 import { copyWithLinks } from './copyLinks.ts';
 import { useNow } from '../lib/useNow.ts';
-import { AgentIcon, AlertIcon, ChevronDownIcon, CompactIcon, DownloadIcon, ExternalLinkIcon, FailedIcon, FileIcon, FileTextIcon, GlobeIcon, ImageIcon, MaximizeIcon, McpIcon, NewFileIcon, PauseIcon, PeerIcon, PencilIcon, PlanIcon, PlayIcon, QuestionIcon, ReadyIcon, RefreshIcon, RevealIcon, SearchIcon, SendIcon, StartingIcon, TerminalIcon, ToolIcon } from './Icons.tsx';
+import { AgentIcon, ChevronDownIcon, CompactIcon, DownloadIcon, ExternalLinkIcon, FailedIcon, FileIcon, FileTextIcon, GlobeIcon, McpIcon, NewFileIcon, PauseIcon, PeerIcon, PencilIcon, PlanIcon, PlayIcon, QuestionIcon, ReadyIcon, RevealIcon, SearchIcon, SendIcon, StartingIcon, TerminalIcon, ToolIcon } from './Icons.tsx';
 import { Viewer, type Viewed } from './Viewer.tsx';
 import { Prose } from './Prose.tsx';
 import { ActionBlock } from './ActionBlock.tsx';
@@ -21,6 +21,7 @@ import { FeedSearch } from './FeedSearch.tsx';
 import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
 import { pageTitle } from './PagesView.tsx';
 import { FeedSkeleton } from './Skeleton.tsx';
+import { PictureGallery, SentPictures } from './Pictures.tsx';
 
 export type Subagent = FeedItem & { kind: 'subagent' };
 
@@ -295,6 +296,8 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
           <Prose className="cp-feed__text" text={item.text} />
         </li>
       );
+    case 'pictures':
+      return <PictureGallery runs={item.runs} sessionId={sessionId} openAgent={openAgent} onView={onView} />;
     case 'subagent':
       return <SubagentLine item={item} openAgent={openAgent} />;
     case 'permission':
@@ -318,7 +321,7 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
     case 'branch':
       return <BranchNewsItem item={item} sessionId={sessionId} />;
     case 'files':
-      if (item.generated) return <GeneratedPictures item={item} generated={item.generated} sessionId={sessionId} onView={onView} />;
+      if (item.generated) return <SentPictures files={item.files} generated={item.generated} sessionId={sessionId} onView={onView} />;
       return (
         <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined}>
           <span className="cp-feed__who">{item.author ?? speaker}</span>
@@ -359,70 +362,12 @@ function SubagentLine({ item, openAgent }: { item: Subagent; openAgent: (agentId
         </button>
         <span className="cp-act__result">{item.status === 'working' ? formatDuration(now - item.at) : t.session.feed.subagentStatus[item.status]}</span>
       </div>
-      {item.image && item.status === 'working' && <PicturePlaceholder agent={item.name} />}
-      {item.image && item.status === 'failed' && <PictureFailed reported={!!item.report} />}
       {item.report && (
         <details className="cp-fold">
           <summary className="cp-fold__summary">{t.session.feed.report}</summary>
           <Prose className="cp-feed__text" text={item.report} />
         </details>
       )}
-    </li>
-  );
-}
-
-function PicturePlaceholder({ agent }: { agent: string }) {
-  const words = t.session.feed.image;
-  return (
-    <figure className="cp-picture" data-state="drawing" role="status">
-      <figcaption className="cp-picture__caption"><ImageIcon />{words.placeholder}</figcaption>
-      <span className="cp-sr-only">{words.drawing(agent)}</span>
-      <span className="cp-picture__frame cp-skeleton" data-shape="picture" aria-hidden="true" />
-    </figure>
-  );
-}
-
-/** `reported`: the agent handed a report back; a run stopped by the user, or by a restart, has none. */
-function PictureFailed({ reported }: { reported: boolean }) {
-  const words = t.session.feed.image;
-  return (
-    <p className="cp-picture__failed" role="status">
-      <AlertIcon />
-      <span className="cp-picture__failed-text"><strong>{words.failed}</strong>{reported ? words.failedHint : words.stoppedHint}</span>
-    </p>
-  );
-}
-
-/** Pictures an agent made for the session (the generate_image tool): large, who made them and their size, then what to do with them. One an agent made in its own session has no prompt, nor a name that agent knows: no other version is asked of it from here. */
-function GeneratedPictures({ item, generated, sessionId, onView }: { item: FeedItem & { kind: 'files' }; generated: GeneratedPicture; sessionId: string; onView: (image: Viewed) => void }) {
-  const words = t.session.feed.image;
-  const customName = useSessions((s) => s.preferences.customName);
-  const by = words.by(providerName(generated.by, { customName }));
-  return (
-    <li className="cp-feed__item" data-kind="files" data-generated="true">
-      {item.files.map((file) => {
-        const src = file.stored ? `/attachments/${file.stored}` : null;
-        const format = file.stored?.split('.').pop()?.toUpperCase();
-        const meta = [generated.width && generated.height ? `${generated.width} × ${generated.height}` : null, format, formatSize(file.size)].filter(Boolean).join(' · ');
-        const view = () => src && onView({ src, alt: generated.prompt || by, caption: by, kind: 'image', link: { href: `${src}?name=${encodeURIComponent(file.title)}`, label: words.download, download: file.title } });
-        return (
-          <figure className="cp-picture" key={`${file.title}:${file.stored ?? ''}`}>
-            <figcaption className="cp-picture__caption"><ImageIcon /><span className="cp-picture__by">{by}</span><span className="cp-picture__meta">{meta}</span></figcaption>
-            {src ? (
-              <button type="button" className="cp-picture__frame" aria-label={words.expand} onClick={view}>
-                <img src={src} alt={generated.prompt || by} loading="lazy" />
-              </button>
-            ) : <SentFileView file={file} caption={by} onView={onView} />}
-            {src && (
-              <span className="cp-picture__actions">
-                <button type="button" className="cp-button" data-size="small" onClick={view}><MaximizeIcon />{words.expand}</button>
-                <a className="cp-button" data-size="small" href={`${src}?name=${encodeURIComponent(file.title)}`} download={file.title}><DownloadIcon />{words.download}</a>
-                {generated.prompt && <button type="button" className="cp-button" data-size="small" onClick={() => useSessions.getState().sendText(sessionId, words.againText(file.title))}><RefreshIcon />{words.again}</button>}
-              </span>
-            )}
-          </figure>
-        );
-      })}
     </li>
   );
 }
@@ -467,7 +412,7 @@ function draftOutgrew(thread: HTMLElement): boolean {
 /** this much of the thread hidden below, and the button to go down shows */
 const BELOW_PX = 120;
 /** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
-const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'notice', 'files', 'artifact', 'branch']);
+const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'pictures', 'notice', 'files', 'artifact', 'branch']);
 
 /** "Brewed for 10 s · done 22:53": how long the turn took and when it ended, like Claude Code's own line. */
 function turnLine(item: FeedItem & { kind: 'turn' }) {

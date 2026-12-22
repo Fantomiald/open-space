@@ -33,6 +33,8 @@ const QUOTA_WORDS = /quota|usage limit|rate.?limit|resource.?exhausted|\b429\b/i
 /** The variables a session's MCP servers get from its environment: where to find node and npx, and os-secret's address for the Playwright filter. */
 const SERVER_ENV = ['PATH', 'HOME', 'OPEN_SPACE_SECRETS'];
 
+export const saysQuota = (text: string): boolean => QUOTA_WORDS.test(text) || /limite d['’](?:utilisation|usage)/i.test(text);
+
 /** Whether a failed turn is the agent at its usage limit, not a crash. */
 export function isQuotaError(error: unknown): boolean {
   if (error instanceof RequestError && error.code === QUOTA_EXCEEDED) return true;

@@ -152,7 +152,9 @@ export const common: Dictionary['common'] = {
       images: {
         title: 'Images',
         who: 'Who draws the images',
-        whoHint: 'Claude does not generate images: when you ask for one, it has one of these agents draw it.',
+        whoHint: 'Claude does not generate images: choose an agent, and it has that agent draw one when you ask.',
+        none: 'None',
+        noneHint: 'Claude does not have the tool that makes images',
         auto: 'Automatic',
         autoOrder: (names: string[]) => `In the order of “Who takes over”: ${names.join(', then ')}`,
         noneReady: 'No agent that draws is ready',
@@ -163,6 +165,7 @@ export const common: Dictionary['common'] = {
         others: (names: string[]) => `${names.join(' and ')} ${names.length > 1 ? 'do' : 'does'} not draw.`,
         relay: 'When the chosen agent makes none',
         relayHint: 'Hand over to the next agent that draws, in the order of “Who takes over”.',
+        relayOff: 'First choose who draws.',
         relayAuto: 'Always so in Automatic: the next agent that draws, in the order of “Who takes over”.',
       },
     },

@@ -5,11 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { ToolCallUpdate, ToolKind } from '@agentclientprotocol/sdk';
-import { WORKER_CLIS, type WorkerCli, type WorkerKind } from '../../shared/protocol.ts';
+import { type ImageFailure, WORKER_CLIS, type WorkerCli, type WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
 import { AcpAgent, AcpSignedOut, type AcpTransport, callPaths, currentMode, insideFolder, offeredModes, pickMode, type SignIn, spawnTransport, WRITES } from './acp.ts';
 import { type AgentLaunch, AGENTS, type AgentSpec, customLaunch, forbiddenMode, type LaunchTools } from './agents.ts';
-import { touchesKeyFile } from './acp-session.ts';
+import { isQuotaError, touchesKeyFile } from './acp-session.ts';
 import { parseCustomCommand } from '../../shared/custom-command.ts';
 
 export { type AgentLaunch, AGENTS, type AgentSpec } from './agents.ts';
@@ -215,12 +215,12 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
   let late = false;
   const pictures: PictureRef[] = [];
   const folders = driver.spec.images?.folders(driver.launch.env) ?? [];
-  const end = (ok: boolean, error?: string) => {
+  const end = (ok: boolean, error?: string, cause?: ImageFailure['cause']) => {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
     const cost = agent?.cost;
-    queue.push({ t: 'end', ok, text: agent?.report ?? '', ...(error ? { error } : {}), files: agent ? [...agent.files] : [], denied: agent?.denied ?? 0, ...(cost ? { cost: { amount: cost.amount, currency: cost.currency } } : {}) });
+    queue.push({ t: 'end', ok, text: agent?.report ?? '', ...(error ? { error } : {}), ...(cause ? { cause } : {}), files: agent ? [...agent.files] : [], denied: agent?.denied ?? 0, ...(cost ? { cost: { amount: cost.amount, currency: cost.currency } } : {}) });
     if (prompting) agent?.cancel();
     agent?.close();
   };
@@ -235,11 +235,11 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
     return shown;
   };
   /** Ends the run on its own outcome, not the user's stop nor a key file reached: an image run that made a picture succeeded, however its turn ended. */
-  const conclude = async (ok: boolean, error?: string) => {
+  const conclude = async (ok: boolean, error?: string, cause?: ImageFailure['cause']) => {
     if (concluding) return;
     concluding = true;
     const drawn = options.kind === 'image' && (await showPictures(ok)) > 0;
-    end(ok || drawn, drawn ? undefined : error);
+    end(ok || drawn, drawn ? undefined : error, drawn ? undefined : cause);
   };
   const timer = setTimeout(() => {
     late = true;
@@ -258,7 +258,11 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
         if (options.kind === 'image') pictures.push(...(event.t === 'act_done' ? event.pictures ?? [] : event.t === 'say' ? textPictures(event.text, folders) : []));
         queue.push(event);
       },
-      onCall: (_id, call) => { if (!finished && reachesKey(call)) end(false, st.workers.keyFile); },
+      onCall: (id, call) => {
+        if (finished) return;
+        if (reachesKey(call)) end(false, st.workers.keyFile);
+        else if (options.kind === 'image') agent?.announce(id);
+      },
       picturesOf: driver.spec.images?.ofCall,
     });
     agent = current;
@@ -289,8 +293,8 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
   drive().catch((error: unknown) => {
     if (error instanceof AcpSignedOut) {
       driver.onSignIn?.('signedOut');
-      end(false, driver.spec.login ? st.workers.signedOut(label, driver.spec.login) : st.workers.signedOutOwn(label));
-    } else void conclude(false, error instanceof Error ? error.message : String(error));
+      end(false, driver.spec.login ? st.workers.signedOut(label, driver.spec.login) : st.workers.signedOutOwn(label), 'signedOut');
+    } else void conclude(false, error instanceof Error ? error.message : String(error), isQuotaError(error) ? 'limit' : undefined);
   });
   return { events: queue, stop: () => end(false, st.workers.stopped) };
 }

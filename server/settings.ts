@@ -74,7 +74,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   ...DEFAULT_WORKER_PREFERENCES,
   providerFallback: false,
   providerFallbackOrder: [...ALL_PROVIDERS],
-  imageAgent: 'auto',
+  imageAgent: 'off',
   imageRelay: true,
   defaultProvider: 'claude',
   customName: '',
@@ -155,7 +155,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
     // an order saved before Claude was in it
     found.providerFallbackOrder = [...new Set([...(order.includes('claude') ? order : ['claude' as const, ...order]), ...WORKER_CLIS])];
   }
-  if (raw.imageAgent === 'auto' || (isWorkerCli(raw.imageAgent) && IMAGE_AGENTS.includes(raw.imageAgent))) found.imageAgent = raw.imageAgent;
+  if (raw.imageAgent === 'auto' || raw.imageAgent === 'off' || (isWorkerCli(raw.imageAgent) && IMAGE_AGENTS.includes(raw.imageAgent))) found.imageAgent = raw.imageAgent;
   if (typeof raw.imageRelay === 'boolean') found.imageRelay = raw.imageRelay;
   if (isLanguage(raw.language)) found.language = raw.language;
   if (typeof raw.journalFolder === 'string' && isFullPath(raw.journalFolder.trim())) {

@@ -1,4 +1,4 @@
-import type { ImageUpload, ToolOutput, WorkerCli, WorkerKind } from '../../shared/protocol.ts';
+import type { ImageFailure, ImageUpload, ToolOutput, WorkerCli, WorkerKind } from '../../shared/protocol.ts';
 import type { PictureRef } from './pictures.ts';
 
 /** What a review looks at: the work not committed yet (untracked files included), a branch against a base, or one commit. */
@@ -13,7 +13,7 @@ export type WorkerEvent =
   | { t: 'picture'; picture: ImageUpload }
   | { t: 'say'; text: string }
   /** the run is over: `text` is its report */
-  | { t: 'end'; ok: boolean; text: string; error?: string; files: string[]; denied: number; cost?: { amount: number; currency: string } };
+  | { t: 'end'; ok: boolean; text: string; error?: string; cause?: ImageFailure['cause']; files: string[]; denied: number; cost?: { amount: number; currency: string } };
 
 export interface WorkerRunOptions { cwd: string; kind: WorkerKind; task: string; model?: string; scope: WorkerScope }
 

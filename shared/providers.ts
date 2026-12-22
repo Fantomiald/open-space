@@ -48,7 +48,7 @@ export function newSessionProvider(preferences: { defaultProvider?: WorkerCli | 
 export const IMAGE_AGENTS: readonly WorkerCli[] = ['codex', 'gemini', 'opencode'];
 
 /** Preferences.imageAgent: one agent that draws first, or 'auto' for the order of who takes over (providerFallbackOrder). */
-export type ImageAgentChoice = WorkerCli | 'auto';
+export type ImageAgentChoice = WorkerCli | 'auto' | 'off';
 
 /**
  * The agents an image run tries, first one first, of those `available`: the chosen one, then, when it may hand over
@@ -56,6 +56,7 @@ export type ImageAgentChoice = WorkerCli | 'auto';
  * that is not available counts as automatic.
  */
 export function imageOrder(preferences: { imageAgent?: ImageAgentChoice; imageRelay?: boolean; providerFallbackOrder?: readonly Provider[] }, available: readonly WorkerCli[]): WorkerCli[] {
+  if (preferences.imageAgent === 'off') return [];
   const order = [...(preferences.providerFallbackOrder ?? []).filter(isWorkerCli), ...IMAGE_AGENTS].filter((cli, index, all) => all.indexOf(cli) === index && IMAGE_AGENTS.includes(cli) && available.includes(cli));
   const chosen = preferences.imageAgent;
   if (!chosen || chosen === 'auto' || !order.includes(chosen)) return order;

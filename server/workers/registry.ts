@@ -1,17 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { type ImageUpload, isWorkerCli, type OfficeEvent, PROVIDER_NAMES, providerName, type WorkerCli, type WorkerInfo, type WorkerKind } from '../../shared/protocol.ts';
+import { type ImageFailure, type ImageUpload, isWorkerCli, type OfficeEvent, PROVIDER_NAMES, providerName, type WorkerCli, type WorkerInfo, type WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
 import { isGitRef } from './git.ts';
 import { imageAgents } from './agents.ts';
 import { changedControlFiles, controlFiles, folderFingerprint, isControlFile } from './guard.ts';
 import { pictureSize } from './pictures.ts';
+import { saysQuota } from './acp-session.ts';
 import type { WorkerDriver, WorkerEvent, WorkerRun, WorkerRunOptions, WorkerScope } from './types.ts';
 
 export const MAX_WORKERS = 3;
 export const REPORT_MAX = 8_000;
 /** how much of an image's description the thread keeps with it (its alt text) */
 const PROMPT_KEPT = 2_000;
+
+const REASON_KEPT = 600;
 
 const FILES_SHOWN = 30;
 let customName = '';
@@ -113,6 +116,13 @@ function startRun(driver: WorkerDriver, options: WorkerRunOptions): WorkerRun {
   }
 }
 
+export function imageFailure(by: WorkerCli, end: Extract<WorkerEvent, { t: 'end' }>): ImageFailure {
+  const said = end.text.trim();
+  const error = end.error?.trim();
+  const reason = (end.ok ? said || st.workers.noImage : error || said || st.workers.failed).slice(0, REASON_KEPT);
+  return { by, cause: end.cause ?? (saysQuota(reason) ? 'limit' : end.ok ? 'noImage' : 'error'), reason };
+}
+
 function freeName(label: string, taken: string[]) {
   let name = label;
   for (let copy = 2; taken.includes(name); copy++) name = `${label} ${copy}`;
@@ -212,14 +222,16 @@ export class Workers {
     let current = { driver, worker: request.worker };
     let end = await this.runOnce(entry, current.driver, cwd, { ...request, worker: current.worker }, images, () => tools++);
     for (let next = this.nextImageAgent(request, images, tried); next && !entry.stopped; next = this.nextImageAgent(request, images, tried)) {
-      const why = end.ok ? st.workers.noImage : end.error || st.workers.failed;
+      const failure = imageFailure(current.worker, end);
+      const said = end.text.trim().slice(0, REASON_KEPT);
+      const why = said && said !== failure.reason ? `${failure.reason} ${said}` : failure.reason;
       relays.push(st.workers.imageRelay(CLI_LABEL[current.worker], why, CLI_LABEL[next.worker]));
       tried.push(next.worker);
       this.deps.onFinished?.(current.worker);
       current = next;
       const taken = [...this.sessionEntries(entry.sessionId).filter((each) => each !== entry).map((each) => each.info.name), ...(this.deps.host(entry.sessionId)?.info()?.names ?? [])];
       entry.info = { ...entry.info, worker: next.worker, name: freeName(CLI_LABEL[next.worker], taken) };
-      this.recordTo(entry.sessionId, { k: 'say', who: entry.info.id, text: relays.at(-1)!, renamed: entry.info.name });
+      this.recordTo(entry.sessionId, { k: 'say', who: entry.info.id, text: relays.at(-1)!, renamed: entry.info.name, relay: { to: next.worker, failure } });
       this.publish(entry.sessionId);
       end = await this.runOnce(entry, current.driver, cwd, { ...request, worker: current.worker, model: undefined }, images, () => tools++);
     }
@@ -230,7 +242,8 @@ export class Workers {
     const ok = end.ok && !pictureMissing && !entry.stopped;
     const text = [...relays, end.text].filter(Boolean).join('\n\n');
     if (!entry.stopped) this.report(entry, workerReport({ name: entry.info.name, cli: entry.info.worker, kind: entry.info.kind, ok: end.ok && !pictureMissing, text, error: pictureMissing ? st.workers.noImage : end.error, files: end.files, denied: end.denied, moved: after !== before, control, images, ...(end.cost ? { cost: end.cost } : {}) }));
-    this.finish(entry, { ok, tokens: 0, tools });
+    const failure = request.kind === 'image' && !ok && !entry.stopped ? imageFailure(current.worker, end) : undefined;
+    this.finish(entry, { ok, tokens: 0, tools, ...(failure ? { failure } : {}) });
   }
 
   /** One run of one agent, written into the thread; each picture it made is kept and shown at once. */
@@ -254,7 +267,7 @@ export class Workers {
           images.push(saved.path);
           this.recordTo(entry.sessionId, {
             k: 'files', who: 'chef', caption: st.workers.imageCaption(CLI_LABEL[request.worker]),
-            generated: { by: request.worker, prompt: request.task.slice(0, PROMPT_KEPT), ...pictureSize(Buffer.from(event.picture.data, 'base64')) },
+            generated: { run: who, by: request.worker, prompt: request.task.slice(0, PROMPT_KEPT), ...pictureSize(Buffer.from(event.picture.data, 'base64')) },
             files: [{ title: path.basename(saved.path), stored: saved.name, image: true, size: saved.size }],
           });
         }
@@ -287,7 +300,7 @@ export class Workers {
       const message = error instanceof Error ? error.message : String(error);
       this.report(entry, workerReport({ name: entry.info.name, cli: entry.info.worker, kind: entry.info.kind, ok: false, text: '', error: message || st.workers.failed, files: [], denied: 0, moved: false }));
     }
-    this.finish(entry);
+    this.finish(entry, { ok: false, tokens: 0, tools: 0, ...(entry.info.kind === 'image' && !entry.stopped ? { failure: imageFailure(entry.info.worker, { t: 'end', ok: false, text: '', error: error instanceof Error ? error.message : String(error), files: [], denied: 0 }) } : {}) });
   }
 
   private report(entry: Entry, text: string) {
@@ -296,7 +309,7 @@ export class Workers {
     this.sendTo(entry.sessionId, text, entry.info.kind === 'image');
   }
 
-  private finish(entry: Entry, result = { ok: false, tokens: 0, tools: 0 }) {
+  private finish(entry: Entry, result: { ok: boolean; tokens: number; tools: number; failure?: ImageFailure } = { ok: false, tokens: 0, tools: 0 }) {
     if (!this.entries.delete(entry.info.id)) return;
     this.deps.onFinished?.(entry.info.worker);
     this.publish(entry.sessionId);

@@ -236,7 +236,7 @@ export class SessionManager {
   /** the sessions switch_browser switches: they go on by themselves once relaunched (see switchBrowserOnRequest) */
   private browserRequests = new Map<string, AccountsBrowser>();
   /** the Codex and Gemini workers the sessions delegated to (attachWorkers): stopped with their session */
-  private workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'> | null = null;
+  private workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available' | 'imageWorkers'> | null = null;
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps;
@@ -846,7 +846,7 @@ export class SessionManager {
         if (browsers.chrome) this.deps.openUserChrome?.();
         const openSpaceMcp = this.deps.openSpaceMcp?.(info.id, !!this.sessions.get(info.id)?.snapshot().untrusted);
         const workers = this.workersOf(info.id);
-        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
+        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,
@@ -883,6 +883,7 @@ export class SessionManager {
       chrome: () => !!this.launchedBrowsers.get(info.id)?.chrome,
       ...(this.deps.secrets ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),
       workers: () => this.workersOf(info.id),
+      imageWorkers: () => this.imageWorkersOf(info.id),
       stopWorkers: () => this.workers?.stopSession(info.id),
       ...(this.deps.secrets?.store.lasting ? { inheritedSecrets: () => this.deps.secrets?.store.inherited(info.id) ?? [] } : {}),
       identity: this.deps.identity,
@@ -1831,12 +1832,16 @@ export class SessionManager {
   attachClaude(runners: Pick<SessionManagerDeps, 'spawnProcess' | 'probeCatalog' | 'askAside' | 'tagger'>) { Object.assign(this.deps, runners); }
 
   /** Set once the registry of workers exists: it needs the sessions, and they stop its workers with them. */
-  attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'>) { this.workers = workers; }
+  attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available' | 'imageWorkers'>) { this.workers = workers; }
 
   /** The workers a session may delegate to: none without the open-space tools (an untrusted folder, no MCP server). */
   private workersOf(sessionId: string): WorkerCli[] {
     if (!this.deps.openSpaceMcp?.(sessionId, !!this.sessions.get(sessionId)?.snapshot().untrusted)) return [];
     return this.workers?.available() ?? [];
+  }
+
+  private imageWorkersOf(sessionId: string): WorkerCli[] {
+    return this.workersOf(sessionId).length ? (this.workers?.imageWorkers() ?? []) : [];
   }
 
   /**

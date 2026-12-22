@@ -46,7 +46,7 @@ export type OfficeEvent =
   | { k: 'think'; who: string }
   /** `provider`: said by an agent, in a session that runs on it (absent: Claude) */
   /** `renamed`: what `who` is called from there on, another external agent having taken its work over (an image run) */
-  | { k: 'say'; who: string; text: string; provider?: WorkerCli; renamed?: string }
+  | { k: 'say'; who: string; text: string; provider?: WorkerCli; renamed?: string; relay?: { to: WorkerCli; failure: ImageFailure } }
   | { k: 'plan'; items: PlanItem[] }
   /** `workflow`: the workflow it works in, by its description (Claude Code's Workflow tool), absent for an Agent call */
   | { k: 'hire'; id: string; type: string; name: string; task: string; prompt: string; workflow?: string; worker?: WorkerCli }
@@ -59,7 +59,7 @@ export type OfficeEvent =
   /** the report a sub-agent hands back to the main agent */
   | { k: 'report'; who: string; text: string; provider?: WorkerCli }
   /** a sub-agent finished its work */
-  | { k: 'leave'; who: string; ok: boolean; tokens: number; tools: number; ms: number }
+  | { k: 'leave'; who: string; ok: boolean; tokens: number; tools: number; ms: number; failure?: ImageFailure }
   /** questions = an AskUserQuestion call, answered with a reply instead of yes/no */
   | { k: 'ask'; who: string; requestId: string; tool: string; detail: string; canAlways: boolean; callId?: string; always?: string[]; questions?: Question[]; secrets?: string[]; keys?: KeysCard; declinable?: boolean; diff?: FileDiff; reason?: string; cause?: string }
   | { k: 'ask_done'; requestId: string; allow: boolean; cancelled?: boolean }
@@ -108,7 +108,9 @@ export type OfficeEvent =
 export const TEXT_EXTENSIONS: ReadonlySet<string> = new Set(['md', 'markdown', 'txt', 'log', 'csv', 'tsv', 'json', 'yaml', 'yml', 'toml']);
 
 /** A picture an agent made with the generate_image tool (server/workers/registry.ts). */
-export interface GeneratedPicture { by: WorkerCli; prompt: string; width?: number; height?: number }
+export interface GeneratedPicture { by: WorkerCli; prompt: string; width?: number; height?: number; run?: string }
+
+export interface ImageFailure { by: WorkerCli; cause: 'limit' | 'signedOut' | 'noImage' | 'error'; reason: string }
 
 export interface SentFile { title: string; stored: string | null; image: boolean; page?: true; video?: true; size: number }
 
@@ -1096,6 +1098,7 @@ export type ClientMessage =
   | { t: 'stopShell'; sessionId: string; shellId: string }
   /** stops one of the session's background tasks (SessionInfo.background), through Claude Code's stop_task */
   | { t: 'stopTask'; sessionId: string; taskId: string }
+  | { t: 'stopWorker'; sessionId: string; workerId: string }
   /** asks a session's Claude Code for one of the panel's views (its process starts if needed) */
   | { t: 'inspect'; sessionId: string; view: InspectView }
   /** reconnects, turns on or off, or signs in to one of a session's MCP servers; the MCP view follows */

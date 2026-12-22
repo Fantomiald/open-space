@@ -10,7 +10,7 @@ import { t } from '../i18n/index.ts';
 import { capitalized, resetLabel } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Meter } from './AccountMeter.tsx';
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, ImageIcon, MoreIcon, RefreshIcon, PauseIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, ImageIcon, MoreIcon, OffIcon, RefreshIcon, PauseIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
 import { AgentLogo, ProviderLogo } from './ProviderChip.tsx';
 import { Modal } from './Modal.tsx';
 import { Choice, Row } from './PrefsRow.tsx';
@@ -263,7 +263,10 @@ export function ImageAgentSection() {
   const words = t.common.accounts.agents.images;
   const usable = IMAGE_AGENTS.filter((cli) => !imageBlock(workerStatus[cli], preferences[workerKey(cli)]));
   const automatic = imageOrder({ ...preferences, imageAgent: 'auto' }, usable).map((cli) => agentName(cli, preferences));
-  const chosen: ImageAgentChoice = preferences.imageAgent !== 'auto' && usable.includes(preferences.imageAgent) ? preferences.imageAgent : 'auto';
+  const wanted = preferences.imageAgent;
+  const chosen: ImageAgentChoice = wanted === 'off' || (wanted !== 'auto' && usable.includes(wanted)) ? wanted : 'auto';
+  const chosenName = chosen === 'off' ? words.none : chosen === 'auto' ? words.auto : agentName(chosen, preferences);
+  const relayHint = { off: words.relayOff, auto: words.relayAuto, agent: words.relayHint }[chosen === 'off' || chosen === 'auto' ? chosen : 'agent'];
   const store = useSessions.getState;
   const pick = (value: ImageAgentChoice) => { store().setPreferences({ imageAgent: value }); setOpen(false); };
   const others = WORKER_CLIS.filter((cli) => !IMAGE_AGENTS.includes(cli) && workerStatus[cli]).map((cli) => agentName(cli, preferences));
@@ -273,14 +276,19 @@ export function ImageAgentSection() {
       <div className="cp-prefs__card">
         <Row id="imageAgent" icon={<ImageIcon />} title={words.who} hint={words.whoHint}>
           <div className="cp-account" data-field ref={box}>
-            <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={`${words.who}: ${chosen === 'auto' ? words.auto : agentName(chosen, preferences)}`} onClick={() => setOpen(!open)}>
-              {chosen === 'auto' ? <span className="cp-account__badge" data-inherit aria-hidden="true"><ImageIcon /></span> : <AgentBadge cli={chosen} missing={false} />}
-              <span className="cp-account__name">{chosen === 'auto' ? words.auto : agentName(chosen, preferences)}</span>
+            <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={`${words.who}: ${chosenName}`} onClick={() => setOpen(!open)}>
+              {chosen === 'auto' || chosen === 'off' ? <span className="cp-account__badge" data-inherit aria-hidden="true">{chosen === 'off' ? <OffIcon /> : <ImageIcon />}</span> : <AgentBadge cli={chosen} missing={false} />}
+              <span className="cp-account__name">{chosenName}</span>
               <ChevronDownIcon />
             </button>
             {open && (
               <div className="cp-account__menu" role="menu" aria-label={words.who} ref={menu} popover="manual">
                 <p className="cp-account__heading">{words.who}</p>
+                <button type="button" role="menuitemradio" aria-checked={chosen === 'off'} className="cp-account__item" onClick={() => pick('off')}>
+                  <span className="cp-account__badge" data-inherit aria-hidden="true"><OffIcon /></span>
+                  <span className="cp-account__text"><span className="cp-account__title">{words.none}</span><span className="cp-account__meta">{words.noneHint}</span></span>
+                  {chosen === 'off' && <CheckIcon />}
+                </button>
                 <button type="button" role="menuitemradio" aria-checked={chosen === 'auto'} className="cp-account__item" onClick={() => pick('auto')}>
                   <span className="cp-account__badge" data-inherit aria-hidden="true"><ImageIcon /></span>
                   <span className="cp-account__text"><span className="cp-account__title">{words.auto}</span><span className="cp-account__meta">{automatic.length ? words.autoOrder(automatic) : words.noneReady}</span></span>
@@ -307,8 +315,8 @@ export function ImageAgentSection() {
             )}
           </div>
         </Row>
-        <Row id="imageRelay" icon={<RefreshIcon />} title={words.relay} hint={chosen === 'auto' ? words.relayAuto : words.relayHint}>
-          {chosen === 'auto' ? <Switch checked label={words.relay} disabled onChange={() => undefined} /> : <Switch checked={preferences.imageRelay} label={words.relay} onChange={(checked) => store().setPreferences({ imageRelay: checked })} />}
+        <Row id="imageRelay" icon={<RefreshIcon />} title={words.relay} hint={relayHint}>
+          {chosen === 'auto' || chosen === 'off' ? <Switch checked={chosen === 'auto'} label={words.relay} disabled onChange={() => undefined} /> : <Switch checked={preferences.imageRelay} label={words.relay} onChange={(checked) => store().setPreferences({ imageRelay: checked })} />}
         </Row>
       </div>
     </section>

@@ -150,7 +150,9 @@ export const common = {
       images: {
         title: 'Images',
         who: 'Qui dessine les images',
-        whoHint: 'Claude ne génère pas d’image: quand tu lui en demandes une, il la fait dessiner par un de ces agents.',
+        whoHint: 'Claude ne génère pas d’image: choisis un agent, et il la lui fait dessiner quand tu en demandes une.',
+        none: 'Aucun',
+        noneHint: 'Claude n’a pas l’outil pour faire des images',
         auto: 'Automatique',
         autoOrder: (names: string[]) => `Dans l’ordre de « Qui prend le relais »: ${names.join(', puis ')}`,
         noneReady: 'Aucun agent qui dessine n’est prêt',
@@ -161,6 +163,7 @@ export const common = {
         others: (names: string[]) => `${names.join(' et ')} ne ${names.length > 1 ? 'dessinent' : 'dessine'} pas.`,
         relay: 'Si l’agent choisi n’en rend aucune',
         relayHint: 'Passer au suivant qui dessine, dans l’ordre de « Qui prend le relais ».',
+        relayOff: 'Choisis d’abord qui dessine.',
         relayAuto: 'Toujours le cas en Automatique: le suivant qui dessine, dans l’ordre de « Qui prend le relais ».',
       },
     },

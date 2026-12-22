@@ -1347,16 +1347,20 @@ describe('the workers a session delegates to over MCP', () => {
 });
 
 describe('generate_image over MCP', () => {
-  const offered = (workers: WorkerCli[], caller: Caller = S1) => toolsFor(caller, workers).some((each) => each.name === 'generate_image');
+  const offered = (images: WorkerCli[], caller: Caller = S1) => toolsFor(caller, ['codex', 'kimi'], false, images).some((each) => each.name === 'generate_image');
 
-  it('is given to a session only, and only when an agent that draws is there', () => {
-    assert.equal(offered([]), false);
-    assert.equal(offered(['kimi', 'custom']), false, 'Kimi and the custom agent draw nothing');
+  it('is given to a session only, and only while the settings have an agent draw', async () => {
+    assert.equal(offered([]), false, 'Images off: Codex is there, the tool is not');
     assert.equal(offered(['codex']), true);
-    assert.equal(offered(['gemini']), true);
-    assert.equal(offered(['opencode']), true);
     assert.equal(offered(['codex'], EXTERNAL), false);
     assert.equal(offered(['codex'], BOT), false);
+    const { api, hire, delegated } = fakeApi();
+    hire(['codex']);
+    api.workers.imageWorkers = () => [];
+    const listed = (await call(api, 'tools/list', {}, S1)).result!.tools as { name: string }[];
+    assert.equal(listed.some((each) => each.name === 'generate_image'), false);
+    assert.equal((await tool(api, 'generate_image', { prompt: 'x' })).isError, true, 'nor can it be called');
+    assert.deepEqual(delegated, []);
   });
 
   it('hands the image to the first agent that draws for the calling session, and refuses an empty prompt or a bad model', async () => {
