@@ -1143,8 +1143,9 @@ function deviceNews(text: string) {
   console.log(`  ·  ${text}`);
   if (settings.notifications) notifyText(st.devices.title, text, log);
 }
-/** Cuts the WebSockets of devices just unlinked: at once, without waiting for them to say goodbye. */
+/** Cuts the WebSockets and the Mac's picture streams of devices just unlinked: at once, without waiting for them to say goodbye. */
 function disconnectDevices(ids: readonly string[]) {
+  computers.cutOff(ids);
   for (const [client, caller] of clients) {
     if (caller.kind !== 'device' || !ids.includes(caller.deviceId)) continue;
     clients.delete(client);
@@ -1507,7 +1508,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
     key: (sessionId) => computerKey(secret, sessionId),
     on: (sessionId) => computers.state(sessionId)?.on === true,
     handle: (sessionId, body) => handleComputer({ act: (request) => computers.act(sessionId, request), planMode: () => planMode(sessionId) }, body, VERSION),
-    watch: (sessionId, res) => computers.watch(sessionId, res),
+    watch: (sessionId, res, deviceId) => computers.watch(sessionId, res, deviceId),
   },
   mods: { kitDir: MOD_KIT, port: config.modsPort, key: (id) => modKey(secret, id), file: (id, relative) => mods.file(id, relative) },
   secrets: {

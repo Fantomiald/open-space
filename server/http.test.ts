@@ -10,7 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import WebSocket from 'ws';
 import { createWebServer } from './http.ts';
 import type { McpReply } from './mcp.ts';
-import { allowPhone, loopbackPolicy } from './security.ts';
+import { allowPhone, deviceCookie, loopbackPolicy } from './security.ts';
 import { Devices } from './devices.ts';
 import { allowable, deniable } from './push.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
@@ -63,14 +63,15 @@ function freePort(): Promise<number> {
 }
 
 /** Sends a raw HTTP request, so the request target reaches the server exactly as written (fetch would normalise it). */
-function rawRequest(target: string, host = `127.0.0.1:${port}`, to = port): Promise<{ status: number; body: string }> {
+function rawRequest(target: string, host = `127.0.0.1:${port}`, to = port, headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
+  const extra = Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join('');
   return new Promise((resolve, reject) => {
     const socket = net.connect(to, '127.0.0.1');
     let data = '';
     socket.on('data', (chunk) => { data += chunk; });
     socket.on('close', () => resolve({ status: Number(data.slice(9, 12)), body: data.split('\r\n\r\n')[1] ?? '' }));
     socket.on('error', reject);
-    socket.write(`GET ${target} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
+    socket.write(`GET ${target} HTTP/1.1\r\nHost: ${host}\r\n${extra}Connection: close\r\n\r\n`);
   });
 }
 
@@ -860,6 +861,7 @@ describe('the computer server’s addresses', () => {
   let computerServer: ReturnType<typeof createWebServer>['server'];
   const calls: [string, string][] = [];
   const watched: string[] = [];
+  const watchers: (string | null)[] = [];
   const key = (sessionId: string) => `computer-${sessionId}`;
 
   before(async () => {
@@ -873,8 +875,9 @@ describe('the computer server’s addresses', () => {
         key,
         on: (sessionId) => sessionId === 's1',
         handle: async (sessionId, body) => { calls.push([sessionId, body]); return body === 'note' ? { status: 202, json: null } : { status: 200, json: { ok: true } }; },
-        watch: (sessionId, res) => { watched.push(sessionId); res.writeHead(200).end(); },
+        watch: (sessionId, res, deviceId) => { watched.push(sessionId); watchers.push(deviceId); res.writeHead(200).end(); },
       },
+      devices: { authenticate: (value: string) => (value === 'phone-cookie' ? 'phone' : null) } as unknown as NonNullable<Parameters<typeof createWebServer>[0]['devices']>,
     }).server;
     await new Promise<void>((resolve) => computerServer.listen(computerPort, '127.0.0.1', resolve));
   });
@@ -906,5 +909,9 @@ describe('the computer server’s addresses', () => {
     assert.deepEqual(watched, []);
     assert.equal((await view({ Cookie: COOKIE })).status, 200);
     assert.deepEqual(watched, ['s1']);
+    // which linked device it is, so that revoking it cuts its stream
+    const phone = await rawRequest('/computer/s1/view', 'box.example.ts.net', computerPort, { Cookie: deviceCookie('phone-cookie').split(';')[0] });
+    assert.equal(phone.status, 200);
+    assert.deepEqual(watchers, [null, 'phone']);
   });
 });

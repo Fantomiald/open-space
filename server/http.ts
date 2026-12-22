@@ -109,7 +109,7 @@ export interface WebServerOptions {
     /** whether the session has them on: its address does not exist otherwise */
     on: (sessionId: string) => boolean;
     handle: (sessionId: string, body: string) => Promise<McpReply>;
-    watch: (sessionId: string, res: http.ServerResponse) => void;
+    watch: (sessionId: string, res: http.ServerResponse, deviceId: string | null) => void;
   };
   browser?: {
     watch: (sessionId: string, lane: number, res: http.ServerResponse) => Promise<void>;
@@ -474,8 +474,9 @@ export function createWebServer(options: WebServerOptions) {
     const computer = options.computer;
     if (!computer || rest.length || !/^[\w-]{1,100}$/.test(sessionId)) { res.writeHead(404).end(); req.resume(); return; }
     if (key === 'view' && req.method === 'GET') {
-      if (!authorised(req)) { res.writeHead(401).end(); return; }
-      computer.watch(sessionId, res);
+      const caller = principalOfRequest(req);
+      if (!caller) { res.writeHead(401).end(); return; }
+      computer.watch(sessionId, res, caller.kind === 'device' ? caller.deviceId : null);
       return;
     }
     const allowed = req.headers.origin === undefined && hostKind(policy, req) === 'local' && secretsMatch(computer.key(sessionId), key) && computer.on(sessionId);
