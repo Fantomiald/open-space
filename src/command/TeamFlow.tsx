@@ -63,6 +63,7 @@ const FIT_PADDING = { top: 32, right: 32, bottom: 64, left: 32 };
 const HANDLE_SETTLE_MS = 200;
 const EDGE_LEAVE_MS = 160;
 const FLOW_GHOST = 'ghost';
+const WITHOUT_PANEL: ReadonlySet<string> = new Set([FLOW_START, FLOW_ADD, FLOW_GHOST]);
 
 const nodeTypes = { agent: AgentNode, lead: LeadNode, start: StartNode, add: AddNode, ghost: GhostNode };
 const edgeTypes = { link: LinkEdge };
@@ -205,7 +206,7 @@ export function TeamFlow(props: Flow) {
       <section className="cp-flow" aria-label={words.label} data-run={run ? true : undefined} data-vertical={upright || undefined}>
         <div className="cp-flow__canvas" ref={canvas} onKeyDown={(event) => {
           const id = event.key === 'Enter' && event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined;
-          if (!id || id === FLOW_START || id === FLOW_GHOST) return;
+          if (!id || WITHOUT_PANEL.has(id)) return;
           // on a run's card itself, not on a button it holds. Kept from the keypress: what opens focuses a button, which it would press
           if (run) { if ((event.target as HTMLElement).classList.contains('react-flow__node')) { event.preventDefault(); props.onOpen?.(id); } }
           else if (manages) setOpen(id);
@@ -219,7 +220,7 @@ export function TeamFlow(props: Flow) {
             onInit={() => setReady(true)} fitView={!!run} fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1 }} minZoom={0.3} maxZoom={1.5} panOnScroll zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
             proOptions={{ hideAttribution: true }} connectionRadius={28} elevateEdgesOnSelect={false}
             onConnectEnd={(event, state) => dropped(canvas.current, event, state)}
-            onNodeClick={(_, node) => { if (node.id === FLOW_START || node.id === FLOW_GHOST) return; if (run) props.onOpen?.(node.id); else if (manages) setOpen(node.id); }}
+            onNodeClick={(_, node) => { if (WITHOUT_PANEL.has(node.id)) return; if (run) props.onOpen?.(node.id); else if (manages) setOpen(node.id); }}
             onPaneClick={() => { setOpen(null); setAdding(null); }}
             onPaneContextMenu={(event) => { if (!manages) return; event.preventDefault(); const spot = toFlow.current({ x: event.clientX, y: event.clientY }); startAdding({ spot: { x: Math.round(spot.x), y: Math.round(spot.y) } }); }}
             onEdgeMouseEnter={(_, edge) => { if (manages) setHovered(edge.id); }}
