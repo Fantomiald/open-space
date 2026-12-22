@@ -1,5 +1,5 @@
-// The native screen: the prototype's release build, started hidden with --bench and driven over its standard input
-// (src/bench.rs). One JSON per line each way.
+// A native screen, GPUI or Rune: the prototype's release build, started with --bench, nothing on screen, and driven
+// over its standard input (its src/bench.rs). One JSON per line each way.
 import { once } from 'node:events';
 import readline from 'node:readline';
 import { sleep, until } from '../../../scripts/bench/chrome.ts';
