@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -72,8 +72,7 @@ function setup(runScript?: RunScript, file = path.join(mkdtempSync(path.join(bas
   return { triggers, file, requests, pending, started, told, pause, add, runOf, end, setNow: (next: number) => { now = next; } };
 }
 
-/** what was written when the trigger's file was last saved: the script's end is stored after the run changes */
-const stored = (file: string) => JSON.parse(readFileSync(file, 'utf8')) as { runs: TriggerRun[] };
+/** a script's end is stored after its run changes */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
 
 describe('a trigger with a condition', () => {
