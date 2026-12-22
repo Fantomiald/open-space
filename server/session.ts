@@ -8,6 +8,7 @@ import { cut, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
+import type { PreReview, ReviewMark } from '../shared/pre-review.ts';
 import type { AccountsBrowser, AttentionKind, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
@@ -622,7 +623,7 @@ export class Session {
   get isPreparing() { return this.preparing; }
 
   /** A note of Open Space in the thread, or the news of its branch. */
-  announce(ev: Extract<OfficeEvent, { k: 'note' } | { k: 'branch' }>) { this.record(ev); }
+  announce(ev: Extract<OfficeEvent, { k: 'note' } | { k: 'branch' } | { k: 'prereview' }>) { this.record(ev); }
 
   /** What a worker it delegated to does (server/workers/registry.ts): in the thread, but neither a sub-agent nor activity of its own. */
   recordWorker(ev: Extract<OfficeEvent, { k: 'hire' | 'act' | 'act_done' | 'say' | 'report' | 'leave' }>) { this.record(ev); }
@@ -1773,6 +1774,19 @@ export class Session {
     const kept = this.info.pending?.filter((item) => item !== line) ?? [];
     this.info.pending = kept.length ? kept : undefined;
     this.info.dismissedPending = [...(this.info.dismissedPending ?? []).filter((text) => text !== line.text), line.text].slice(-MAX_DISMISSED);
+    this.publish();
+  }
+
+  /** Its changes the user has not looked at yet (server/pre-review.ts); none: undefined. */
+  setReview(mark: ReviewMark | undefined) {
+    if (JSON.stringify(mark) === JSON.stringify(this.info.review)) return;
+    this.info.review = mark;
+    this.publish();
+  }
+
+  /** The last pre-review of its changes, running or ended. */
+  setPreReview(review: PreReview) {
+    this.info.preReview = review;
     this.publish();
   }
 

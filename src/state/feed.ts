@@ -1,6 +1,7 @@
 // Turns a session's event log into the thread shown in the detail panel. Pure function.
 import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
 import type { BranchNews, FileDiff, LoggedEvent, PlanItem, SentFile, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
+import type { PreReview } from '../../shared/pre-review.ts';
 import { t } from '../i18n/index.ts';
 
 /** `agent`: the sub-agent that said or did it (its id), null for the session's own agent; `author` is its name. */
@@ -20,6 +21,8 @@ export type FeedItem =
   | { id: number; kind: 'notice'; at: number; text: string }
   /** what became of the session's own branch: its base moved on, merged, thrown away, kept, cleaned */
   | { id: number; kind: 'branch'; at: number; what: BranchNews; branch: string; base: string; behind?: number }
+  /** another agent's reading of the changes (shared/pre-review.ts), or why it could not */
+  | { id: number; kind: 'prereview'; at: number; review: PreReview }
   /** files the session (or a sub-agent: `agent`) sent the user, with what it said of them */
   | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[] }
   | { id: number; kind: 'artifact'; at: number; author: string | null; agent: string | null; title: string; url: string; stored: string | null; bundle: string | null }
@@ -138,6 +141,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'error': items.push({ id: seq, kind: 'notice', at, text: ev.message }); break;
       case 'note': items.push({ id: seq, kind: 'notice', at, text: ev.text }); break;
       case 'branch': items.push({ id: seq, kind: 'branch', at, what: ev.what, branch: ev.branch, base: ev.base, ...(ev.behind ? { behind: ev.behind } : {}) }); break;
+      case 'prereview': items.push({ id: seq, kind: 'prereview', at, review: ev.review }); break;
       case 'state':
         if (ev.reason && (ev.state === 'closed' || ev.state === 'error' || ev.state === 'done')) items.push({ id: seq, kind: 'notice', at, text: ev.reason });
         break;

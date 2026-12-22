@@ -19,6 +19,7 @@ import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
 import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
+import type { PreReview, PreReviewSettings, PullRequestPreReview, ReviewMark } from './pre-review.ts';
 import type { ShortcutAction } from './shortcuts.ts';
 import type { ModInfo, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
@@ -96,7 +97,9 @@ export type OfficeEvent =
    */
   | { k: 'branch'; what: BranchNews; branch: string; base: string; behind?: number }
   /** the session changed state (see SessionState) */
-  | { k: 'state'; state: SessionState; reason?: string };
+  | { k: 'state'; state: SessionState; reason?: string }
+  /** another agent read its changes since the last one and said how risky they look (shared/pre-review.ts), or could not */
+  | { k: 'prereview'; review: PreReview };
 
 /**
  * A file a session sent: `title` its own name; `stored` the copy under /attachments/ (null when it could not be kept: too
@@ -543,6 +546,10 @@ export interface SessionInfo {
   role?: string;
   /** what it does without asking, on top of its mode (its trigger's rules), given with --allowedTools at every launch */
   allowedTools?: string[];
+  /** its changes the user has not looked at yet (shared/pre-review.ts): the sessions list shows it under "To review"; absent: none */
+  review?: ReviewMark;
+  /** the last pre-review of its changes by another agent, running or ended; absent: none yet */
+  preReview?: PreReview;
   /** what it starts without (its trigger's restrictions), merged into --settings at every launch; absent when nothing is */
   restrict?: TriggerRestrict;
 }
@@ -819,6 +826,8 @@ export interface Preferences extends WorkerPreferences {
   cacheCostStyle: CacheCostStyle;
   /** the forges whose CLI Open Space may call (the only way it reaches GitHub or Gitea); absent or false: off */
   forges?: Partial<Record<Forge, boolean>>;
+  /** when another agent reads a session's changes before the user, who, and up to what cost (shared/pre-review.ts); absent: DEFAULT_PRE_REVIEW */
+  preReview?: PreReviewSettings;
 }
 
 /** The source-control forges Open Space follows pull requests on, each through its own CLI: gh for GitHub, gt for Forgejo / Gitea. */
@@ -858,10 +867,14 @@ export interface PullRequestLink {
   head?: string;
   checks: ChecksState;
   review: ReviewState;
+  /** the head commit its checks are of (GitHub) */
+  headSha?: string;
   /** the server polls it and wakes the session when its checks fail or changes are requested (the rest only updates it) */
   watched: boolean;
   /** epoch ms of the last read from the forge */
   checkedAt: number;
+  /** its pre-review, run once it was linked (Preferences.preReview `onPullRequest`), once per head commit; absent: none */
+  preReview?: PullRequestPreReview;
 }
 
 /** The choices of Preferences.cacheTtl. */
@@ -1003,6 +1016,10 @@ export type ClientMessage =
   | { t: 'tags'; sessionId: string; tags: string[] }
   /** the user saw the session up to this event, on this screen: every other one counts it as seen too */
   | { t: 'seen'; sessionId: string; seq: number }
+  /** the user opened the session's diff: its changes are no longer "to review" */
+  | { t: 'reviewed'; sessionId: string }
+  /** the user asks another agent to read the session's changes now (Preferences.preReview); with `url`, the diff of that linked pull request, read before or not */
+  | { t: 'preReview'; sessionId: string; url?: string }
   | { t: 'dismissPending'; sessionId: string; id: string }
   | { t: 'dismissSuggestedTag'; sessionId: string }
   | { t: 'renameTag'; from: string; to: string }

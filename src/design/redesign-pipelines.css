@@ -115,6 +115,10 @@
 
 .cp-pipes__relay > span { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.375rem; }
 .cp-pipes__relay .cp-icon { width: 0.75rem; height: 0.75rem; color: var(--tone-reply); }
+.cp-pipes__relay[data-kind='prereview'] > span { display: block; line-height: 1.6; text-wrap: balance; }
+.cp-pipes__relay[data-kind='prereview'] .cp-icon { margin-right: 0.375rem; color: inherit; vertical-align: -0.125rem; }
+.cp-pipes__relay[data-kind='prereview'] .cp-risk { margin-inline: 0.125rem; vertical-align: middle; }
+.cp-pipes__relay[data-kind='prereview'] time { margin-left: 0; white-space: nowrap; }
 
 .cp-salon__requests[data-kind='go'] { border: 0; background: none; box-shadow: none; padding: 0; }
 .cp-pipes__gocard { display: grid; gap: var(--space-2); margin: 0 var(--space-3) var(--space-2); padding: var(--space-3) var(--space-4); border: var(--border-width) solid color-mix(in srgb, var(--color-accent) 55%, transparent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--color-accent) 7%, var(--panel-raised)); }

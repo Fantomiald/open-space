@@ -154,11 +154,13 @@ export const settings: Dictionary['settings'] = {
     close: 'Close the settings',
     searchKeys: (keys: string) => `Search a setting (${keys})`,
     sections: {
+      review: 'Review and pull requests',
       general: 'General', sessions: 'New sessions', claude: 'Claude Code', accounts: 'Accounts', folders: 'Folders and notes', office: 'Appearance', connections: 'Automatons and connections', devices: 'Devices', keys: 'Keys',
       usage: 'Usage and costs', shortcuts: 'Shortcuts', logs: 'Logs', about: 'About', tags: 'Tags and sections',
     },
     keywords: { devices: 'phone mobile tailscale QR code iPhone Android pair link' },
     intros: {
+      review: 'How Atrium helps you read what the sessions changed, before you do.',
       general: 'Language, how threads look, sounds and notifications.',
       tags: 'What your sessions wear and where they are filed. By hand with the T key, or on their own with the rules.',
       sessions: 'How new sessions start. Each one can then change in its own settings.',
@@ -175,6 +177,7 @@ export const settings: Dictionary['settings'] = {
       about: 'The versions of Atrium and Claude Code.',
     },
     groups: {
+      preReview: 'Pre-review',
       appearance: 'Display', alerts: 'Alerts', text: 'Threads', reasoning: 'Thinking and answers', autonomy: 'Autonomy', workflows: 'Workflows', together: 'Between sessions',
       defaults: 'Defaults', agents: 'Agents', tags: 'Tags', rules: 'Rules', yourTags: 'Your tags', autoTag: 'Automatic tag', byTag: 'File by tag', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'Other agents', custom: 'Custom agent', startOn: 'New sessions', limit: 'When an agent hits its limit',
     },
@@ -202,6 +205,9 @@ export const settings: Dictionary['settings'] = {
       failed: (text: string) => `Failed: ${text}`,
     },
     rows: {
+      preReviewWhen: { title: 'Pre-review', hint: 'An agent reads the diff and notes the risks before you: the pull request’s, once per commit, as soon as a session links it; or the session’s changes. The “Pre-review” button of the changes works in every mode but Never. The session shows under “To review” with its risk level.', options: { never: 'Never', onPullRequest: 'PR linked', turnEnd: 'End of turn', onDemand: 'On demand' } },
+      preReviewer: { title: 'Who reviews', hint: 'Claude reviews on Opus, in a process of its own and read only, even a session that runs on Claude. Another agent never reviews its own code. Automatic: Claude, else Codex, else the next one ready.', auto: 'Automatic', claude: 'Claude (Opus)' },
+      preReviewCap: { title: 'Cap per review', hint: 'Past it, the pre-review stops and says what it saw. Only agents that say what they spend are held: Claude does, Codex does not.' },
       terminalMode: {
         title: 'Terminal',
         hint: 'Where the terminal opens (Ctrl+Alt+T, a session’s menu): a window of your computer, or tabs under the session.',

@@ -175,6 +175,9 @@ export function reviewPrompt(task: string, scope: WorkerScope, diff: string): st
   return st.workers.reviewPrompt(task, scopeLabel(scope), shown);
 }
 
+/** Whether what an agent says it spent passes a cap in dollars (a cost in another currency is not compared). */
+export const overCap = (cost: { amount: number; currency: string } | null | undefined, maxUsd: number | undefined) => maxUsd !== undefined && !!cost && cost.currency.toUpperCase() === 'USD' && cost.amount >= maxUsd;
+
 export interface AcpDriverOptions {
   spec: AgentSpec;
   launch: AgentLaunch;
@@ -202,19 +205,19 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
   let agent: AcpAgent | null = null;
   let finished = false;
   let prompting = false;
-  const end = (ok: boolean, error?: string) => {
+  const end = (ok: boolean, error?: string, capped = false) => {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
     const cost = agent?.cost;
-    queue.push({ t: 'end', ok, text: agent?.report ?? '', ...(error ? { error } : {}), files: agent ? [...agent.files] : [], denied: agent?.denied ?? 0, ...(cost ? { cost: { amount: cost.amount, currency: cost.currency } } : {}) });
+    queue.push({ t: 'end', ok, text: agent?.report ?? '', ...(error ? { error } : {}), files: agent ? [...agent.files] : [], denied: agent?.denied ?? 0, ...(cost ? { cost: { amount: cost.amount, currency: cost.currency } } : {}), ...(capped ? { capped: true as const } : {}) });
     if (prompting) agent?.cancel();
     agent?.close();
   };
   const timer = setTimeout(() => end(false, st.workers.timeout(Math.ceil(timeoutMs / 60_000))), timeoutMs);
   const reachesKey = (call: Parameters<typeof touchesKeyFile>[0]) => touchesKeyFile(call, driver.hidden ?? [], options.cwd);
   const drive = async () => {
-    const prompt = options.kind === 'review' ? reviewPrompt(options.task, options.scope, await scopeDiff(options.cwd, options.scope)) : options.task;
+    const prompt = options.prompt ?? (options.kind === 'review' ? reviewPrompt(options.task, options.scope, await scopeDiff(options.cwd, options.scope)) : options.task);
     if (finished) return;
     const current = new AcpAgent(transportOf(driver, modeEnvOf(driver.spec, options.kind))(options.cwd), {
       cwd: options.cwd,
@@ -222,6 +225,7 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
       allow: (call) => !reachesKey(call) && allows(options.kind, options.cwd)(call),
       onActivity: (event) => { if (!finished) queue.push(event); },
       onCall: (_id, call) => { if (!finished && reachesKey(call)) end(false, st.workers.keyFile); },
+      onUpdate: () => { if (!finished && overCap(current.cost, options.maxCostUsd)) end(false, st.workers.capped(options.maxCostUsd ?? 0), true); },
     });
     agent = current;
     const session = await current.open();

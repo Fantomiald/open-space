@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import type { ForgeStatus, PullRequestLink, SessionInfo } from '../shared/protocol.ts';
 import {
   checksOf, type CliResult, Forges, forgeFor, fromGh, fromGt, ghAccounts, gtAccounts, parsePullRequestLinks, parsePullRequestUrl, parseRemote,
-  pullRequestNews, PullRequests, type Runner,
+  pullRequestNews, PullRequests, type PullRequestsDeps, type Runner,
 } from './forges.ts';
 
 describe('what the addresses say', () => {
@@ -159,7 +159,7 @@ function github() {
   return { world, ...runner };
 }
 
-function harness(run: Runner, enabled: { github?: boolean; gitea?: boolean } = { github: true }) {
+function harness(run: Runner, enabled: { github?: boolean; gitea?: boolean } = { github: true }, extra: Partial<PullRequestsDeps> = {}) {
   const clock = { now: 1_000 };
   const sessions = [{ id: 's1', name: 'Ada', cwd: '/work/app', state: 'wait' } as SessionInfo];
   const woken: string[] = [];
@@ -168,7 +168,7 @@ function harness(run: Runner, enabled: { github?: boolean; gitea?: boolean } = {
   const pullRequests = new PullRequests({
     forges, sessions: () => sessions, now: () => clock.now, log: () => {},
     setLinks: (id, links) => { sessions.find((each) => each.id === id)!.pullRequests = links.length ? [...links] : undefined; },
-    wake: (_id, text) => woken.push(text), notify: (_id, text) => told.push(text),
+    wake: (_id, text) => woken.push(text), notify: (_id, text) => told.push(text), ...extra,
   });
   return { clock, sessions, woken, told, forges, pullRequests, links: () => sessions[0]!.pullRequests ?? [] };
 }
@@ -315,5 +315,78 @@ describe('the pull requests of a saved session', () => {
     assert.deepEqual(parsePullRequestLinks([valid, { ...valid, forge: 'gitlab' }, { ...valid, number: -1 }, { ...valid, url: 'javascript:alert(1)' }, { ...valid, state: 'reopened' }, 'nope']), [valid]);
     assert.equal(parsePullRequestLinks(undefined), undefined);
     assert.equal(parsePullRequestLinks([{ ...valid, repo: '../etc' }]), undefined);
+  });
+});
+
+describe('the diff of a pull request, for its pre-review', () => {
+  const HEAD = 'a'.repeat(40);
+  const link = { forge: 'github' as const, host: 'github.com', repo: 'acme/app', number: 12, base: 'main', headSha: HEAD };
+  const git = (world: { remoteRef: boolean; head?: string; fetchWorks?: boolean; remotes?: string }) => fakeRunner((command, args) => {
+    if (args[0] === '--version') return command === 'gh' ? { stdout: 'gh version 2.105.0\n' } : { code: -1, missing: true };
+    if (command === 'gh' && args[0] === 'auth') return { stdout: JSON.stringify({ hosts: { 'github.com': [{ state: 'success', host: 'github.com', login: 'octo' }] } }) };
+    const line = `${command} ${args.join(' ')}`;
+    if (line === 'git remote -v') return { stdout: world.remotes ?? 'origin\tgit@github.com:acme/app.git (fetch)\n' };
+    if (line === 'git rev-parse HEAD') return { stdout: `${world.head ?? HEAD}\n` };
+    if (line === 'git rev-parse --verify --quiet refs/remotes/origin/main') return world.remoteRef ? { stdout: 'b'.repeat(40) } : { code: 1 };
+    if (line === 'git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main') { if (world.fetchWorks) world.remoteRef = true; return world.fetchWorks ? {} : { code: 128 }; }
+    if (line === 'git merge-base refs/remotes/origin/main HEAD') return { stdout: `${'c'.repeat(40)}\n` };
+    if (line === `git diff --no-color --no-ext-diff ${'c'.repeat(40)}..HEAD`) return { stdout: 'diff --git a/x b/x\n+local\n' };
+    if (line === 'gh pr diff 12 -R acme/app --color never') return { stdout: 'diff --git a/x b/x\n+remote\n' };
+    return undefined;
+  });
+
+  it('is git\'s, from the merge base with origin/<base> to HEAD, without any fetch when the base is there', async () => {
+    const { run, calls } = git({ remoteRef: true });
+    const { forges } = harness(run);
+    await forges.detect();
+    assert.equal(await forges.pullRequestDiff('/work/app', link), 'diff --git a/x b/x\n+local\n');
+    assert.ok(!calls.some((call) => call.startsWith('git fetch') || call.startsWith('gh pr')), calls.join('\n'));
+  });
+
+  it('fetches the base only when it is missing', async () => {
+    const { run, calls } = git({ remoteRef: false, fetchWorks: true });
+    const { forges } = harness(run);
+    await forges.detect();
+    assert.equal(await forges.pullRequestDiff('/work/app', link), 'diff --git a/x b/x\n+local\n');
+    assert.equal(calls.filter((call) => call.startsWith('git fetch')).length, 1);
+  });
+
+  it('asks gh when HEAD is not the pull request\'s head, the base cannot be had, or its name is not a branch\'s', async () => {
+    for (const [world, asked] of [[{ remoteRef: true, head: 'd'.repeat(40) }, link], [{ remoteRef: false, fetchWorks: false }, link], [{ remoteRef: true }, { ...link, base: '--upload-pack=evil' }]] as const) {
+      const { run, calls } = git({ ...world });
+      const { forges } = harness(run);
+      await forges.detect();
+      assert.equal(await forges.pullRequestDiff('/work/app', asked), 'diff --git a/x b/x\n+remote\n');
+      assert.ok(!calls.some((call) => call.includes('--upload-pack')), calls.join('\n'));
+    }
+  });
+
+  it('takes the base of the pull request’s repository, never the one of the fork the folder was cloned from', async () => {
+    const { run } = git({ remoteRef: true, remotes: 'origin\thttps://github.com/octo/app.git (fetch)\n' });
+    const { forges } = harness(run);
+    await forges.detect();
+    assert.equal(await forges.pullRequestDiff('/work/app', link), 'diff --git a/x b/x\n+remote\n', 'no remote is acme/app: gh says it');
+    const listed = fakeRunner(() => ({ stdout: 'origin\thttps://github.com/octo/app.git (fetch)\nupstream\tgit@work:Acme/App.git (fetch)\nupstream\tgit@work:Acme/App.git (push)\n' }));
+    assert.equal(await harness(listed.run).forges.remoteOf('/work/app', link), 'upstream', 'by an alias of the SSH config too');
+    assert.equal(await harness(fakeRunner(() => ({ stdout: 'origin\thttps://git.example.com/acme/app.git (fetch)\n' })).run).forges.remoteOf('/work/app', link), null, 'another host');
+  });
+
+  it('is null when GitHub is off and git cannot compute it', async () => {
+    const { run, calls } = git({ remoteRef: true, head: 'd'.repeat(40) });
+    const { forges } = harness(run, { github: false });
+    assert.equal(await forges.pullRequestDiff('/work/app', link), null);
+    assert.ok(!calls.some((call) => call.startsWith('gh pr')));
+  });
+
+  it('tells the pre-review at each link, and keeps what it came to when the pull request is linked again', async () => {
+    const { run } = github();
+    const linked: number[] = [];
+    const { pullRequests, links } = harness(run, { github: true }, { onLinked: (_id, each) => linked.push(each.number) });
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    pullRequests.setPreReview('s1', PR_URL, { id: 'r1', head: '', status: 'done', risk: 'high', points: 2 });
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    assert.deepEqual(linked, [12, 12]);
+    assert.deepEqual(links()[0]?.preReview, { id: 'r1', head: '', status: 'done', risk: 'high', points: 2 });
+    assert.deepEqual(parsePullRequestLinks(JSON.parse(JSON.stringify(links())))?.[0]?.preReview, { id: 'r1', head: '', status: 'done', risk: 'high', points: 2 });
   });
 });

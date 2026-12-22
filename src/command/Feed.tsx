@@ -19,6 +19,7 @@ import { AudioPlayer } from './AudioPlayer.tsx';
 import { useSessions } from '../state/sessions.ts';
 import { FeedSearch } from './FeedSearch.tsx';
 import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
+import { PreReviewItem } from './PreReview.tsx';
 import { pageTitle } from './PagesView.tsx';
 import { FeedSkeleton } from './Skeleton.tsx';
 
@@ -317,6 +318,8 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
       return <li className="cp-feed__item" data-kind="notice">{item.text}</li>;
     case 'branch':
       return <BranchNewsItem item={item} sessionId={sessionId} />;
+    case 'prereview':
+      return <PreReviewItem item={item} sessionId={sessionId} />;
     case 'files':
       return (
         <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined}>

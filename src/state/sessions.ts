@@ -77,7 +77,7 @@ export function withBoxOf(free: FreeLayout, previous: string, next: string): Fre
 export const maxColumnsHere = () => maxColumns(window.innerWidth, TILING);
 
 /** The parts of the settings dialog, in the order of its menu. */
-export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'tags', 'claude', 'accounts', 'folders', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'review', 'tags', 'claude', 'accounts', 'folders', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export interface RuleDraft { repo?: string; branch?: string; tags: string[] }
 
@@ -180,6 +180,10 @@ export interface CommandPostState {
   directories: string[];
   /** what each session changed in its files, as last asked for */
   changes: Record<string, SessionChanges>;
+  /** the place of the diff a pre-review point leads to (`path` in the session's folder, `line` in the new file): its file opens there */
+  diffFocus: { sessionId: string; path: string; line?: number } | null;
+  /** shows a session's changes at that file and line */
+  focusDiff: (sessionId: string, path: string, line?: number) => void;
   /** the sessions' browsers that are running, by browserId: their own and their testers' (see server/browser.ts) */
   browsers: Record<string, BrowserState>;
   /** a Chrome to launch was found on the computer */
@@ -571,6 +575,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   agentRoles: null,
   directories: [],
   changes: {},
+  diffFocus: null,
   browsers: {},
   browserAvailable: false,
   editors: [],
@@ -1063,6 +1068,12 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     // the sessions with no room left close; the mods float instead
     for (const id of sessionsIn(s.columns).filter((id) => !columns.flat().includes(id))) s.closeOpen(id);
     get().arrange(fitColumns(get().columns, max, tiling));
+  },
+
+  focusDiff: (sessionId, path, line) => {
+    set({ diffFocus: { sessionId, path, ...(line ? { line } : {}) } });
+    if (get().selectedId !== sessionId) get().select(sessionId);
+    get().showPanel('changes');
   },
 
   showPanel: (view) => {

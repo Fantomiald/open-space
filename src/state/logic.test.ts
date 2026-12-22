@@ -755,3 +755,12 @@ describe('sessionsSignal', () => {
     assert.equal(sessionsSignal([], false), null);
   });
 });
+
+describe('a pre-review in the thread', () => {
+  it('is an item of its own, shown in the conversation', () => {
+    const review = { id: 'r1', by: 'codex' as const, at: 5, turn: 2, status: 'done' as const, risk: 'medium' as const, points: [{ text: 'x', path: 'a.ts', line: 3 }], added: 4, removed: 1, files: 1 };
+    const feed = buildFeed([logged(1, { k: 'start', text: 'go' }), logged(2, { k: 'prereview', review })]);
+    assert.deepEqual(feed.items.at(-1), { id: 2, kind: 'prereview', at: 2000, review });
+    assert.equal(threadOf(feed.items, null).at(-1)?.kind, 'prereview');
+  });
+});

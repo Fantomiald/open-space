@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { FileChange, SessionChanges, SessionInfo } from '../../shared/protocol.ts';
 import { gitSummary } from '../state/pending.ts';
 import { usePendingLater } from '../state/pending-later.ts';
@@ -7,7 +7,10 @@ import { EmptyState } from './PrefsRow.tsx';
 import { t } from '../i18n/index.ts';
 import { homeRelative, splitPath } from '../lib/format.ts';
 import { diffRows } from '../state/diff.ts';
+import { useSessions } from '../state/sessions.ts';
+import { useCan } from './useCan.ts';
 import { PanelFrame } from './PanelFrame.tsx';
+import { PreReviewButton } from './PreReview.tsx';
 
 const STATUS_LETTERS = { modified: 'M', added: 'A', deleted: 'D', outside: '?' } as const;
 
@@ -28,14 +31,20 @@ function shownPath(file: string, cwd: string) {
   return splitPath(relative);
 }
 
-function FileDiff({ change, cwd, open }: { change: FileChange; cwd: string; open: boolean }) {
+/** `focus`: a pre-review point leads here, to that line of the new file when it has one (0: the file itself). */
+function FileDiff({ change, cwd, open, focus }: { change: FileChange; cwd: string; open: boolean; focus: number | null }) {
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (focus === null) return;
+    (box.current?.querySelector('[data-focus]') ?? box.current)?.scrollIntoView({ block: 'center' });
+  }, [focus]);
   const rows = useMemo(() => diffRows(change.patch), [change.patch]);
   const { folder, name } = shownPath(change.path, cwd);
   const note = change.status === 'outside' ? t.session.changes.outside
     : change.binary ? t.session.changes.binary
       : change.truncated && !rows.length ? t.session.changes.tooLong : null;
   return (
-    <details className="cp-change" open={open}>
+    <details ref={box} className="cp-change" open={open || focus !== null} data-focus={focus !== null || undefined}>
       <summary title={change.path}>
         <span className="cp-change__status" data-status={change.status} title={t.session.changes.status[change.status]}>{STATUS_LETTERS[change.status]}</span>
         <span className="cp-change__path"><span className="cp-muted">{folder}</span><span>{name}</span></span>
@@ -48,7 +57,7 @@ function FileDiff({ change, cwd, open }: { change: FileChange; cwd: string; open
               {rows.map((row) => row.kind === 'hunk'
                 ? <tr key={`hunk:${row.before}:${row.after}`} data-kind="hunk"><td colSpan={3}>⋯ {row.text}</td></tr>
                 : (
-                  <tr key={`${row.kind}:${row.before}:${row.after}`} data-kind={row.kind}>
+                  <tr key={`${row.kind}:${row.before}:${row.after}`} data-kind={row.kind} data-focus={(focus && row.kind !== 'remove' && row.after === focus) || undefined}>
                     <td className="cp-diff__number">{row.before ?? ''}</td>
                     <td className="cp-diff__number">{row.after ?? ''}</td>
                     <td className="cp-diff__line"><span aria-hidden="true">{row.kind === 'add' ? '+' : row.kind === 'remove' ? '−' : ' '}</span>{row.text}</td>
@@ -104,20 +113,29 @@ function ToFinish({ session }: { session: SessionInfo }) {
 export function ChangesView({ session, changes, onRefresh }: { session: SessionInfo; changes: SessionChanges | undefined; onRefresh: () => void }) {
   const cwd = session.cwd;
   const files = changes?.files ?? [];
+  const focus = useSessions((s) => (s.diffFocus?.sessionId === session.id ? s.diffFocus : null));
+  const tellsSeen = useCan('reviewed');
+  const toReview = !!session.review;
+  useEffect(() => { if (toReview && tellsSeen) useSessions.getState().send({ t: 'reviewed', sessionId: session.id }); }, [toReview, tellsSeen, session.id]);
+  const focusOf = (change: FileChange) => {
+    if (!focus) return null;
+    const file = change.path.replace(/\\/g, '/');
+    return file === `${cwd.replace(/\\/g, '/')}/${focus.path}` || file.endsWith(`/${focus.path}`) ? focus.line ?? 0 : null;
+  };
   const settled = changes ? changes.touched - files.length : 0;
   const summary = !changes ? t.session.changes.computing : files.length === 0 ? null : (
     <>{t.session.files(files.length)} · <LineCounts added={changes.added} removed={changes.removed} /></>
   );
   const refresh = <button type="button" className="cp-button" data-variant="quiet" onClick={onRefresh}><RefreshIcon />{t.session.panel.refresh}</button>;
   return (
-    <PanelFrame label={t.session.changes.label} summary={summary} onRefresh={onRefresh}>
+    <PanelFrame label={t.session.changes.label} summary={summary} onRefresh={onRefresh} actions={files.length > 0 ? <PreReviewButton session={session} /> : null}>
         <PullRequestCard session={session} />
         {changes && files.length === 0 && (
           changes.touched === 0
             ? <EmptyState icon={<DiffIcon />} title={t.common.empty.changes} text={t.session.changes.nothingWritten}>{refresh}</EmptyState>
             : <EmptyState icon={<CheckIcon />} title={t.common.empty.settled} text={t.session.changes.allSettled}>{refresh}</EmptyState>
         )}
-        {files.map((change) => <FileDiff key={change.path} change={change} cwd={cwd} open={files.length <= 3} />)}
+        {files.map((change) => <FileDiff key={change.path} change={change} cwd={cwd} open={files.length <= 3} focus={focusOf(change)} />)}
         {files.length > 0 && settled > 0 && (
           <p className="cp-panel-view__note">{t.session.changes.settled(settled)}</p>
         )}

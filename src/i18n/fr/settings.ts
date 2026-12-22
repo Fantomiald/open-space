@@ -156,12 +156,14 @@ export const settings = {
     close: 'Fermer les réglages',
     searchKeys: (keys: string) => `Chercher un réglage (${keys})`,
     sections: {
+      review: 'Revue et pull requests',
       general: 'Général', sessions: 'Nouvelles sessions', claude: 'Claude Code', accounts: 'Comptes', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', devices: 'Appareils', keys: 'Clés',
       usage: 'Usage et coûts', shortcuts: 'Raccourcis', logs: 'Journaux', about: 'À propos', tags: 'Tags et sections',
     },
     /** more words the search finds a whole section by */
     keywords: { devices: 'téléphone mobile tailscale QR code iPhone Android appairer lier' },
     intros: {
+      review: 'Comment Atrium t’aide à relire le travail des sessions avant toi.',
       general: 'La langue, l’affichage des fils, les sons et les notifications.',
       tags: 'Ce que tes sessions portent et où elles se rangent. À la main avec la touche T, ou tout seul avec les règles.',
       sessions: 'Comment démarrent les nouvelles sessions. Chacune peut ensuite changer dans son réglage.',
@@ -178,6 +180,7 @@ export const settings = {
       about: 'La version d’Atrium et de Claude Code.',
     },
     groups: {
+      preReview: 'Pré-revue',
       appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', tags: 'Tags', rules: 'Règles', yourTags: 'Tes tags', autoTag: 'Tag automatique', byTag: 'Ranger par tag', branches: 'Branches', browser: 'Navigateur', places: 'Dossiers de travail', system: 'Système', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'Autres agents', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand un agent atteint sa limite',
     },
     inherit: (value: string) => `Comme Claude Code (${value})`,
@@ -204,6 +207,9 @@ export const settings = {
       failed: (text: string) => `Échec: ${text}`,
     },
     rows: {
+      preReviewWhen: { title: 'Pré-revue', hint: 'Un agent relit le diff et note les risques avant toi : celui de la pull request, une fois par commit, dès qu’une session la lie ; ou les changements de la session. Le bouton « Pré-revue » des changements marche dans tous les modes sauf Jamais. La session apparaît dans « À relire » avec son niveau de risque.', options: { never: 'Jamais', onPullRequest: 'PR liée', turnEnd: 'Fin de tour', onDemand: 'À la demande' } },
+      preReviewer: { title: 'Qui relit', hint: 'Claude relit sur Opus, dans un processus à part et en lecture seule, même une session qui tourne sur Claude. Un autre agent ne relit jamais son propre code. Automatique : Claude, sinon Codex, sinon le suivant prêt.', auto: 'Automatique', claude: 'Claude (Opus)' },
+      preReviewCap: { title: 'Plafond par relecture', hint: 'Au-delà, la pré-revue s’arrête et dit ce qu’elle a vu. Seuls les agents qui disent ce qu’ils dépensent sont tenus : Claude oui, Codex ne le dit pas.' },
       terminalMode: {
         title: 'Terminal',
         hint: 'Où s’ouvre le terminal (Ctrl+Alt+T, menu d’une session): une fenêtre de ton ordinateur, ou des onglets sous la session.',

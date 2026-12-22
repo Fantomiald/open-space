@@ -7,6 +7,7 @@
 // what the user must know (merged, changes requested, checks failed) is told to the bots that follow the session.
 import { execFile } from 'node:child_process';
 import { FORGES, type ChecksState, type Forge, type ForgeStatus, type PullRequestLink, type PullRequestState, type ReviewState, type SessionInfo } from '../shared/protocol.ts';
+import { parsePullRequestPreReview, type PullRequestPreReview } from '../shared/pre-review.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson, type Json } from './json.ts';
 
@@ -103,12 +104,28 @@ export function forgeFor(host: string, statuses: readonly ForgeStatus[]): ForgeT
   return null;
 }
 
+/** A remote of a folder, by its name and the repository of its address. */
+export interface RemoteRef extends RepoRef { name: string }
+
+/** The remotes `git remote -v` lists, a fetch and a push address each; those that are no repository's address left out. */
+export function parseRemotes(listed: string): RemoteRef[] {
+  return listed.split('\n').flatMap((line) => {
+    const found = /^(\S+)\t(\S+)/.exec(line);
+    const ref = found && parseRemote(found[2]!);
+    return found && ref ? [{ name: found[1]!, ...ref }] : [];
+  });
+}
+
+/** Whether a remote is that repository: the same OWNER/REPO on the same host, or on an alias of ~/.ssh/config (no dot in it). */
+const isRemoteOf = (remote: RepoRef, { host, repo }: RepoRef) => remote.repo.toLowerCase() === repo.toLowerCase()
+  && (remote.host === host.toLowerCase() || remote.host === `ssh.${host.toLowerCase()}` || !remote.host.includes('.'));
+
 // ── what the CLIs answer ──
 
 /** What is read of a pull request each time. */
-export type PullRequestRead = Pick<PullRequestLink, 'number' | 'title' | 'url' | 'state' | 'checks' | 'review' | 'base' | 'head'>;
+export type PullRequestRead = Pick<PullRequestLink, 'number' | 'title' | 'url' | 'state' | 'checks' | 'review' | 'base' | 'head' | 'headSha'>;
 
-export const GH_FIELDS = 'number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName';
+export const GH_FIELDS = 'number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName,headRefOid';
 export const GT_FIELDS = 'number,title,url,state,draft,merged,review_decision,reviews';
 
 const FAILED = new Set(['failure', 'error', 'timed_out', 'cancelled', 'action_required', 'startup_failure']);
@@ -141,6 +158,9 @@ function reviewOf(decision: string, reviews: readonly { author: string; state: s
   return kinds.has('commented') || kinds.has('comment') ? 'commented' : 'none';
 }
 
+/** A branch name git takes as one, never as an option nor a way out of refs/heads. */
+const isBranchName = (name: string) => /^[\w][\w./-]{0,199}$/.test(name) && !name.includes('..') && !name.endsWith('/') && !name.endsWith('.lock');
+
 const branchesOf = (base: string, head: string) => ({ ...(base ? { base: base.slice(0, 200) } : {}), ...(head ? { head: head.slice(0, 200) } : {}) });
 
 const authorOf = (review: Json) => asString(review.author) || asString(asJson(review.author).login);
@@ -152,6 +172,7 @@ export function fromGh(raw: unknown): PullRequestRead | null {
   const url = asString(raw.url);
   if (!Number.isInteger(number) || number < 1 || !url) return null;
   const state = asString(raw.state).toUpperCase();
+  const headSha = asString(raw.headRefOid);
   // a CheckRun is pending until COMPLETED, then its conclusion; a StatusContext has a state
   const checks = asArray(raw.statusCheckRollup).filter(isJson).map((check) => asString(check.state)
     || (asString(check.status).toUpperCase() === 'COMPLETED' ? asString(check.conclusion) : asString(check.status)) || 'pending');
@@ -161,6 +182,7 @@ export function fromGh(raw: unknown): PullRequestRead | null {
     state: state === 'MERGED' ? 'merged' : state === 'CLOSED' ? 'closed' : raw.isDraft === true ? 'draft' : 'open',
     checks: checksOf(checks), review: reviewOf(asString(raw.reviewDecision), reviews),
     ...branchesOf(asString(raw.baseRefName), asString(raw.headRefName)),
+    ...(headSha ? { headSha: headSha.slice(0, 100) } : {}),
   };
 }
 
@@ -296,6 +318,45 @@ export class Forges {
     if (!unknown && !status.accounts.some((account) => account.host.toLowerCase() === host)) throw new Error(st.forges.signedOut(CLI[target.forge], target.host));
   }
 
+  /** The name of the folder's remote that is a repository; null when none is, or git cannot say. */
+  async remoteOf(cwd: string, wanted: RepoRef): Promise<string | null> {
+    const listed = await this.run('git', ['remote', '-v'], cwd);
+    return parseRemotes(listed.code === 0 ? listed.stdout : '').find((remote) => isBranchName(remote.name) && isRemoteOf(remote, wanted))?.name ?? null;
+  }
+
+  /**
+   * The diff of a pull request, as git computes it in the session's folder: from the merge base of `<remote>/<base>`
+   * and HEAD to HEAD, the remote being the one that is the pull request's repository (never the user's fork, whose base
+   * may be late), `<remote>/<base>` fetched first only when it is missing, and only when HEAD is the pull request's head
+   * commit (when the forge gives it). Else what `gh pr diff` says, for GitHub. Null when neither works.
+   */
+  async pullRequestDiff(cwd: string, link: Pick<PullRequestLink, 'forge' | 'host' | 'repo' | 'number' | 'base' | 'headSha'>): Promise<string | null> {
+    const local = await this.localDiff(cwd, link);
+    if (local !== null) return local;
+    if (link.forge !== 'github' || !this.isOn('github')) return null;
+    const remote = await this.run(CLI.github, ['pr', 'diff', String(link.number), '-R', link.host === 'github.com' ? link.repo : `${link.host}/${link.repo}`, '--color', 'never']);
+    return remote.code === 0 ? remote.stdout : null;
+  }
+
+  private async localDiff(cwd: string, { host, repo, base, headSha }: Pick<PullRequestLink, 'host' | 'repo' | 'base' | 'headSha'>): Promise<string | null> {
+    if (!base || !isBranchName(base)) return null;
+    const head = await this.run('git', ['rev-parse', 'HEAD'], cwd);
+    if (head.code !== 0 || (headSha && head.stdout.trim() !== headSha)) return null;
+    const remote = await this.remoteOf(cwd, { host, repo });
+    if (!remote) return null;
+    const ref = `refs/remotes/${remote}/${base}`;
+    const known = async () => (await this.run('git', ['rev-parse', '--verify', '--quiet', ref], cwd)).code === 0;
+    if (!await known()) {
+      await this.run('git', ['fetch', '--no-tags', remote, `refs/heads/${base}:${ref}`], cwd);
+      if (!await known()) return null;
+    }
+    const mergeBase = await this.run('git', ['merge-base', ref, 'HEAD'], cwd);
+    const from = mergeBase.stdout.trim();
+    if (mergeBase.code !== 0 || !/^[0-9a-f]{7,64}$/i.test(from)) return null;
+    const diff = await this.run('git', ['diff', '--no-color', '--no-ext-diff', `${from}..HEAD`], cwd);
+    return diff.code === 0 ? diff.stdout : null;
+  }
+
   /** Reads a pull request from its forge; throws why it could not. */
   async read(target: ForgeTarget, repo: string, number: number): Promise<PullRequestRead> {
     this.usable(target);
@@ -366,6 +427,8 @@ export interface PullRequestsDeps {
   log: (message: string, error?: unknown) => void;
   now?: () => number;
   followsAll?: () => boolean;
+  /** a pull request was just linked, or linked again (the pre-review, server/pre-review.ts) */
+  onLinked?: (sessionId: string, link: PullRequestLink) => void;
 }
 
 /** The pull requests linked to the sessions: linking, watching, and the reads of the watched ones. */
@@ -389,11 +452,22 @@ export class PullRequests {
     const { target, repo, number } = await this.deps.forges.locate('url' in asked ? asked : { number: asked.number, cwd: session.cwd });
     const fresh = await this.deps.forges.read(target, repo, number);
     // OWNER/REPO as the forge writes it, whatever the case it was asked in
-    const link: PullRequestLink = { forge: target.forge, host: target.host, repo: parsePullRequestUrl(fresh.url)?.repo ?? repo, ...fresh, watched: watch && !ended(fresh.state), checkedAt: this.now() };
     const links = this.session(sessionId)?.pullRequests ?? [];
-    const before = links.find((each) => samePullRequest(each, link.url));
+    const before = links.find((each) => samePullRequest(each, fresh.url));
+    const link: PullRequestLink = {
+      forge: target.forge, host: target.host, repo: parsePullRequestUrl(fresh.url)?.repo ?? repo, ...fresh, watched: watch && !ended(fresh.state), checkedAt: this.now(),
+      ...(before?.preReview ? { preReview: before.preReview } : {}),
+    };
     this.deps.setLinks(sessionId, before ? links.map((each) => (each === before ? link : each)) : [...links, link].slice(-MAX_PULL_REQUESTS));
+    this.deps.onLinked?.(sessionId, link);
     return link;
+  }
+
+  /** Writes what a pull request's pre-review came to on its link; nothing when it is no longer linked. */
+  setPreReview(sessionId: string, url: string, preReview: PullRequestPreReview) {
+    const links = this.session(sessionId)?.pullRequests ?? [];
+    const before = links.find((each) => samePullRequest(each, url));
+    if (before) this.deps.setLinks(sessionId, links.map((each) => (each === before ? { ...before, preReview } : each)));
   }
 
   /** Watches a linked pull request or stops (`unlink`: takes it off the session); null when the session has no such one. */
@@ -464,13 +538,16 @@ const REVIEW_STATES: ReadonlySet<string> = new Set<ReviewState>(['approved', 'ch
 export function parsePullRequestLinks(raw: unknown): PullRequestLink[] | undefined {
   const links = asArray(raw).filter(isJson).flatMap((item): PullRequestLink[] => {
     const forge = FORGES.find((each) => each === item.forge);
-    const [host, repo, url, title, state, checks, review, base, head] = [item.host, item.repo, item.url, item.title, item.state, item.checks, item.review, item.base, item.head].map((value) => asString(value));
+    const [host, repo, url, title, state, checks, review, base, head, headSha] = [item.host, item.repo, item.url, item.title, item.state, item.checks, item.review, item.base, item.head, item.headSha].map((value) => asString(value));
     const number = asNumber(item.number);
     if (!forge || !host || host.length > 300 || !isRepo(repo) || !Number.isInteger(number) || number < 1) return [];
     if (!parsePullRequestUrl(url) || url.length > 2000 || !PULL_REQUEST_STATES.has(state) || !CHECKS_STATES.has(checks) || !REVIEW_STATES.has(review)) return [];
+    const preReview = parsePullRequestPreReview(item.preReview);
     return [{
       forge, host, repo, number, url, title: title.slice(0, 300), state: state as PullRequestState, ...branchesOf(base, head), checks: checks as ChecksState, review: review as ReviewState,
+      ...(headSha ? { headSha: headSha.slice(0, 100) } : {}),
       watched: item.watched === true, checkedAt: Math.max(0, asNumber(item.checkedAt)),
+      ...(preReview ? { preReview } : {}),
     }];
   }).slice(-MAX_PULL_REQUESTS);
   return links.length ? links : undefined;

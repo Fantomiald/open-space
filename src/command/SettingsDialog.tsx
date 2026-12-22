@@ -45,6 +45,7 @@ import { agentOn } from '../state/queue.ts';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
+import { DEFAULT_PRE_REVIEW, PRE_REVIEW_CAPS, PRE_REVIEW_WHEN, type PreReviewer, type PreReviewSettings } from '../../shared/pre-review.ts';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 /** The page runs in the Mac app (its window is Electron's), not in a browser. */
@@ -54,14 +55,14 @@ export const IN_APP = /Electron/.test(navigator.userAgent);
 const ACCOUNT_ROWS: ReadonlySet<string> = new Set([...WORKER_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)]), 'customName', 'customCommand', 'defaultProvider', 'providerFallback', 'providerFallbackOrder']);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, review: DiffIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
 const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs']);
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
-  ['sessions', ['sessions', 'tags', 'claude', 'folders']],
+  ['sessions', ['sessions', 'review', 'tags', 'claude', 'folders']],
   ['access', ['accounts', 'keys', 'devices', 'connections']],
   ['follow', ['usage', 'logs', 'about']],
 ];
@@ -71,6 +72,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'absenceRecap', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  review: [['preReview', ['preReviewWhen', 'preReviewer', 'preReviewCap']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule']], ['byTag', ['sectionsByTag']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
@@ -293,6 +295,8 @@ function SettingsEditor() {
     <button type="button" className="cp-prefs__inherit" onClick={() => setClaude(key, undefined)}>{words.inherit(shown)}</button>
   );
   const onOff = (value: boolean | undefined) => (value === false ? words.off : words.on);
+  const preReview = draft.preReview ?? DEFAULT_PRE_REVIEW;
+  const changePreReview = (next: Partial<PreReviewSettings>) => change({ preReview: { ...preReview, ...next } });
 
   const row = (id: SettingRow): ReactNode => {
     if (!rowShown(scope, id)) return null;
@@ -455,6 +459,27 @@ function SettingsEditor() {
         <Row key={id} id={id} flash={flash} sub icon={<CostIcon />} title={rows.cacheCostLimit.title} hint={rows.cacheCostLimit.hint}>
           <select aria-labelledby={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheCostLimit} onChange={(e) => change({ cacheCostLimit: Number(e.target.value) })}>
             {CACHE_COST_LIMITS.map((dollars) => <option key={dollars} value={dollars}>{formatDollars(dollars)}</option>)}
+          </select>
+        </Row>
+      );
+      case 'preReviewWhen': return (
+        <Row key={id} id={id} flash={flash} icon={<DiffIcon />} title={rows.preReviewWhen.title} hint={rows.preReviewWhen.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={preReview.when} onChange={(when) => changePreReview({ when })} options={PRE_REVIEW_WHEN.map((when) => [when, rows.preReviewWhen.options[when]] as const)} />
+        </Row>
+      );
+      case 'preReviewer': return (
+        <Row key={id} id={id} flash={flash} sub icon={<AgentIcon />} title={rows.preReviewer.title} hint={rows.preReviewer.hint}>
+          <select aria-labelledby={`setting-${id}-title`} disabled={preReview.when === 'never'} value={preReview.reviewer} onChange={(e) => changePreReview({ reviewer: e.target.value as PreReviewer })}>
+            <option value="auto">{rows.preReviewer.auto}</option>
+            <option value="claude">{rows.preReviewer.claude}</option>
+            {WORKER_CLIS.map((cli) => <option key={cli} value={cli}>{agentName(cli, draft)}</option>)}
+          </select>
+        </Row>
+      );
+      case 'preReviewCap': return (
+        <Row key={id} id={id} flash={flash} sub icon={<CostIcon />} title={rows.preReviewCap.title} hint={rows.preReviewCap.hint}>
+          <select aria-labelledby={`setting-${id}-title`} disabled={preReview.when === 'never'} value={preReview.capUsd} onChange={(e) => changePreReview({ capUsd: Number(e.target.value) })}>
+            {PRE_REVIEW_CAPS.map((dollars) => <option key={dollars} value={dollars}>{formatDollars(dollars)}</option>)}
           </select>
         </Row>
       );

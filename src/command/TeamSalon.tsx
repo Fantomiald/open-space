@@ -20,6 +20,7 @@ import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
 import { BranchIcon, DiffIcon, GlobeIcon, CheckIcon, TurnLeftIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, SendUpIcon, PersonIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
+import { SystemLine } from './SystemLine.tsx';
 import { Modal } from './Modal.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
@@ -506,9 +507,9 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
               const next = posts[index + 1];
               if (post.kind === 'done' && post.members?.length && next && relayed.has(next.id)) {
                 return (
-                  <li key={post.id} className="cp-chat__event cp-pipes__relay" data-kind="done">
-                    <span>
-                      <CheckIcon />{eventText(post, list)} ·
+                  <li key={post.id}>
+                    <SystemLine kind="done" icon={<CheckIcon />} at={post.at}>
+                      {eventText(post, list)} ·
                       {next.members!.map((id) => {
                         const person = personOf(id);
                         return (
@@ -518,8 +519,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                         );
                       })}
                       {t.teams.pipes.takesOver(next.members!.length)}
-                      <time>{formatClock(post.at)}</time>
-                    </span>
+                    </SystemLine>
                   </li>
                 );
               }
@@ -543,9 +543,9 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
               const takers = koTakenBy(posts, index);
               if (takers.length) {
                 return (
-                  <li key={post.id} className="cp-chat__event cp-pipes__relay" data-kind="koTaken">
-                    <span>
-                      <TurnLeftIcon />{words.koTaken(list([post.from ?? '']))} ·
+                  <li key={post.id}>
+                    <SystemLine kind="koTaken" icon={<TurnLeftIcon />} at={post.at}>
+                      {words.koTaken(list([post.from ?? '']))} ·
                       {takers.map((id) => {
                         const person = personOf(id);
                         return (
@@ -555,8 +555,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                         );
                       })}
                       {t.teams.pipes.takesOver(takers.length)}
-                      <time>{formatClock(post.at)}</time>
-                    </span>
+                    </SystemLine>
                   </li>
                 );
               }

@@ -409,6 +409,22 @@ export const session = {
     keepMine: 'Garder ma version',
     takeDisk: 'Prendre la version sur disque',
   },
+  /** another agent's reading of the changes before the user (shared/pre-review.ts) */
+  preReview: {
+    by: (agent: string) => `Pré-revue par ${agent}`,
+    running: (agent: string) => `${agent} relit les changements…`,
+    risk: { low: 'risque faible', medium: 'risque moyen', high: 'risque élevé' },
+    points: (count: number) => (count === 0 ? 'rien à signaler' : plural(count, 'point', 'points')),
+    capped: 'arrêtée au plafond',
+    cut: 'diff coupé',
+    goToForge: (where: string) => `Voir ${where} dans les fichiers de la PR`,
+    failed: (agent: string, why: string) => `Pré-revue par ${agent} impossible: ${why}`,
+    scope: (added: number, removed: number, files: number) => `+${added} −${removed} · ${plural(files, 'fichier', 'fichiers')} relus`,
+    pullRequestScope: (number: number, added: number, removed: number, files: number) => `PR #${number} · +${added} −${removed} · ${plural(files, 'fichier', 'fichiers')} relus`,
+    goTo: (where: string) => `Voir ${where} dans les changements`,
+    ask: 'Pré-revue',
+    askTitle: 'Demander à un autre agent de relire ces changements',
+  },
   changes: {
     label: 'Changements',
     status: { modified: 'modifié', added: 'nouveau', deleted: 'supprimé', outside: 'hors git' },
@@ -434,6 +450,8 @@ export const session = {
   },
   /** focus mode's list of sessions, beside their windows */
   list: {
+    toReview: 'À relire',
+    reviewFacts: (added: number, removed: number, files: number, turns: number) => `+${added} −${removed} · ${plural(files, 'fichier', 'fichiers')} · ${plural(turns, 'tour', 'tours')}`,
     loading: 'Chargement des sessions…',
     subagents: (count: number) => (count === 1 ? '1 sous-agent au travail' : `${count} sous-agents au travail`),
     agentsMore: (count: number) => (count === 1 ? '+ 1 autre' : `+ ${count} autres`),

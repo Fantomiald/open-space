@@ -9,9 +9,14 @@ export type WorkerEvent =
   | { t: 'act_done'; id: string; ok: boolean; output?: ToolOutput }
   | { t: 'say'; text: string }
   /** the run is over: `text` is its report */
-  | { t: 'end'; ok: boolean; text: string; error?: string; files: string[]; denied: number; cost?: { amount: number; currency: string } };
+  /** `capped`: stopped because it spent `maxCostUsd` */
+  | { t: 'end'; ok: boolean; text: string; error?: string; files: string[]; denied: number; cost?: { amount: number; currency: string }; capped?: true };
 
-export interface WorkerRunOptions { cwd: string; kind: WorkerKind; task: string; model?: string; scope: WorkerScope }
+/**
+ * `prompt`: the whole prompt, its diff included, instead of the one made from `task` and `scope` (a pre-review);
+ * `maxCostUsd`: the run stops once the agent says it spent that many dollars (an agent that says nothing is not held).
+ */
+export interface WorkerRunOptions { cwd: string; kind: WorkerKind; task: string; model?: string; scope: WorkerScope; prompt?: string; maxCostUsd?: number }
 
 export interface WorkerRun { events: AsyncIterable<WorkerEvent>; stop(): void }
 

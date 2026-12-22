@@ -100,6 +100,9 @@ import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, 
 import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/browser.ts';
 import { maskKnown, redact } from '../shared/redact.ts';
 import { ServerLog } from './server-log.ts';
+import { PreReviews } from './pre-review.ts';
+import { createClaudeReviewer } from './claude-review.ts';
+import { DEFAULT_PRE_REVIEW } from '../shared/pre-review.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = (() => { try { return String(JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version); } catch { return '0'; } })();
@@ -402,6 +405,8 @@ const terminals = new TerminalManager({ environment: buildClaudeEnvironment(proc
 await terminals.init();
 
 let teamsLater: Teams | undefined;
+/** another agent reads a session's changes at its turn's end (server/pre-review.ts): made once the agents are found */
+let preReviewsLater: PreReviews | undefined;
 let tagRuleRunner: TagRuleRunner | undefined;
 let pipelineRuns: () => readonly TeamRun[] = () => [];
 /** the agents found and signed in, once they are looked for (below) */
@@ -458,6 +463,7 @@ const sessions = new SessionManager({
     if (message.t === 'session') tagRuleRunner?.consider(message.session);
     if (message.t === 'forgotten') {
       tagRuleRunner?.forget(message.sessionId);
+      preReviewsLater?.stop(message.sessionId);
       terminals.closeSession(message.sessionId);
       dropClosedFromSections().catch((error: unknown) => log('cannot update the list sections', error));
     }
@@ -479,6 +485,7 @@ const sessions = new SessionManager({
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
   onTurnEnd: (sessionId, how) => {
     void teamsLater?.turnEnded(sessionId, how);
+    if (how !== 'exited') preReviewsLater?.turnEnded(sessionId).catch((error: unknown) => log('cannot follow the changes of a session for its review', error));
     refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
   },
   onRestedAlone: (sessionId) => { browsers.stopSession(sessionId).catch((error: unknown) => log('cannot stop the browser of a session at rest', error)); },
@@ -583,6 +590,18 @@ const workers = new Workers({
   onFinished: refreshUsageOf,
 });
 sessions.attachWorkers(workers);
+preReviewsLater = new PreReviews({
+  host: (sessionId) => sessions.preReviewHost(sessionId),
+  settings: () => settings.preferences.preReview ?? DEFAULT_PRE_REVIEW,
+  drivers: () => ({
+    ...(claude ? { claude: createClaudeReviewer({ binary: claude, env: (id) => accountEnv(id ?? MAIN_ACCOUNT), hidden: HIDDEN_FILES }) } : {}),
+    ...Object.fromEntries(workersFound().filter((cli) => workerChosen(cli).on && workerStatus[cli] === 'ready').map((cli) => [cli, workerDrivers[cli]])),
+  }),
+  model: (cli) => workerChosen(cli).model,
+  pullRequestDiff: (cwd, link) => forges.pullRequestDiff(cwd, link),
+  markPullRequest: (sessionId, url, mark) => pullRequests.setPreReview(sessionId, url, mark),
+  log,
+});
 const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
 agentsReady = () => workersFound().filter((cli) => workerStatus[cli] === 'ready' && workerChosen(cli).on !== false);
 agentsFound = () => workersFound();
@@ -677,6 +696,7 @@ const pullRequests = new PullRequests({
   notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
   log,
   followsAll: () => usesPullRequests(settings.preferences.tagRules),
+  onLinked: (sessionId, link) => { preReviewsLater?.pullRequestLinked(sessionId, link).catch((error: unknown) => log('cannot pre-review a pull request', error)); },
 });
 const forgesMessage = (): ServerMessage => ({ t: 'forges', forges: forges.status });
 /** Reads the forges' CLIs again and tells every page. */
@@ -1511,7 +1531,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       }
       break;
     }
-    case 'send': sessions.takeOver(message.sessionId); sessions.send(message.sessionId, message.text, message.images, message.files); break;
+    case 'send': sessions.takeOver(message.sessionId); sessions.send(message.sessionId, message.text, message.images, message.files); preReviewsLater?.seen(message.sessionId); break;
     case 'answer': sessions.answer(message.sessionId, message.requestId, message.decision); break;
     case 'reply': sessions.reply(message.sessionId, message.requestId, message.answers); break;
     case 'secrets': sessions.giveSecrets(message.sessionId, message.requestId, message.entries, { stored: message.stored ?? [], always: message.always === true }); break;
@@ -1551,6 +1571,12 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'rename': sessions.rename(message.sessionId, message.name); break;
     case 'tags': sessions.setTags(message.sessionId, message.tags, true); break;
     case 'seen': sessions.markSeen(message.sessionId, message.seq); break;
+    case 'reviewed': preReviewsLater?.seen(message.sessionId); break;
+    case 'preReview': {
+      const refused = await preReviewsLater?.request(message.sessionId, message.url);
+      if (refused) send({ t: 'toast', kind: 'info', text: refused });
+      break;
+    }
     case 'dismissPending': sessions.dismissPending(message.sessionId, message.id); break;
     case 'dismissSuggestedTag': sessions.dismissSuggestedTag(message.sessionId); break;
     case 'renameTag': await renameTag(message.from, message.to); break;
@@ -2082,6 +2108,7 @@ async function shutdown() {
   browsers.shutdown();
   automata.stop();
   triggers.stop();
+  preReviewsLater?.stopAll();
   await sessions.shutdown();
   process.exit(0);
 }

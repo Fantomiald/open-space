@@ -43,6 +43,8 @@ import { mayRestWhenDone } from './spawned.ts';
 import { MAX_NAME } from './messages.ts';
 import { isSavedTag, parseTagsByHand, storedTags, type SavedTag, type TagFallback } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
+import { parseReviewMark, parseStoredPreReview } from '../shared/pre-review.ts';
+import type { PreReviewHost } from './pre-review.ts';
 import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
@@ -1892,6 +1894,26 @@ export class SessionManager {
       send: (text) => this.send(id, text),
     };
   }
+  /** A session as the pre-review sees it (server/pre-review.ts): a run of a trigger or a hidden one counts as automated. */
+  preReviewHost(id: string): PreReviewHost | undefined {
+    const session = this.sessions.get(id);
+    if (!session) return undefined;
+    return {
+      info: () => {
+        if (!this.sessions.has(id)) return undefined;
+        const info = session.snapshot();
+        return {
+          cwd: info.cwd, turns: info.turns, provider: info.provider, account: info.account, untrusted: info.untrusted || !this.sessionTrusted(info) || undefined,
+          automated: !!(info.trigger || info.hidden) || undefined, review: info.review, preReview: info.preReview,
+        };
+      },
+      changes: () => this.changes(id),
+      pullRequest: (url) => session.snapshot().pullRequests?.find((link) => link.url === url),
+      announce: (review) => session.announce({ k: 'prereview', review }),
+      setPreReview: (review) => session.setPreReview(review),
+      setReview: (mark) => session.setReview(mark),
+    };
+  }
   finishAfterTurn(id: string, quiet = false) { this.session(id).finishAfterTurn(quiet); }
   /** finish_run said the session's last turn had nothing for the user (false for an unknown session) */
   finishesQuietly(id: string) { return this.sessions.get(id)?.finishesQuietly ?? false; }
@@ -2145,6 +2167,8 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     role: ROLE_NAME.test(asString(raw.role)) ? asString(raw.role) : undefined,
     allowedTools: parseAllowRules(raw.allowedTools)?.length ? parseAllowRules(raw.allowedTools)! : undefined,
     restrict: storedRestrict(raw.restrict),
+    review: parseReviewMark(raw.review),
+    preReview: parseStoredPreReview(raw.preReview),
     // fields of older versions (restricted, permissions, lastSeq) are ignored: they are not stored any more, or recomputed
     stateSince: asNumber(raw.stateSince), createdAt: asNumber(raw.createdAt), turns: asNumber(raw.turns),
     subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), lastWords: asString(raw.lastWords) || undefined, result: isJson(raw.result) && asString(raw.result.text) ? { text: asString(raw.result.text).slice(0, 400), turn: asNumber(raw.result.turn) } : undefined, error: asString(raw.error) || undefined, resumable: raw.resumable === true,

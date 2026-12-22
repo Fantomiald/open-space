@@ -13,7 +13,8 @@ import { useNow } from '../lib/useNow.ts';
 import { restingSessions, runStatus, runStatuses, sessionStatus } from '../state/status.ts';
 import { backgroundWork, stateLabel } from '../state/labels.ts';
 import { attentionKind, displayName, isWorking } from '../state/queue.ts';
-import { LIST_SORTS, listGroups, listRank, needOf, type Kept, type ListGroup, type ListSort } from '../state/list-groups.ts';
+import { LIST_SORTS, listGroups, listRank, needOf, reviewMarkOf, type Kept, type KeptReview, type ListGroup, type ListSort } from '../state/list-groups.ts';
+import { RiskPill } from './PreReview.tsx';
 import { useSessions } from '../state/sessions.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { ProviderChip } from './ProviderChip.tsx';
@@ -93,6 +94,8 @@ export function SessionList() {
   // the one opened stays at its rank while it is the one in front
   const [kept, setKept] = useState<Kept | null>(null);
   const keptNow = kept?.id === selectedId ? kept : null;
+  const [keptReview, setKeptReview] = useState<KeptReview | null>(null);
+  const keptReviewNow = keptReview?.id === selectedId ? keptReview : null;
   const sections = useSessions((s) => s.preferences.listSections ?? NO_SECTIONS);
   const edits = useCanSet('listSections');
   const touch = useMedia(TOUCH);
@@ -111,8 +114,8 @@ export function SessionList() {
   const filed = useMemo(() => filedRuns(sections), [sections]);
   const faces = useMemo(() => new Map(runs.map((run) => [run.id, { name: run.teamName, tags: run.tags ?? [] }])), [runs]);
   const groups = useMemo(
-    () => listGroups(outsideEndedRuns(Object.values(sessions), runs, filed), seen, { sections, kept: keptNow, runs: statuses, byTag, sort, faces, savedTags }),
-    [sessions, runs, filed, seen, sections, keptNow, statuses, byTag, sort, faces, savedTags],
+    () => listGroups(outsideEndedRuns(Object.values(sessions), runs, filed), seen, { sections, kept: keptNow, runs: statuses, byTag, sort, faces, savedTags, keptReview: keptReviewNow }),
+    [sessions, runs, filed, seen, sections, keptNow, statuses, byTag, sort, faces, savedTags, keptReviewNow],
   );
   const resting = useMemo(
     () => restingSessions(Object.values(sessions).filter((session) => !(session.team && statuses.get(session.team.runId))), runs, seen, filed).reverse(),
@@ -166,6 +169,7 @@ export function SessionList() {
   const open = (id: string, alone = false) => {
     const session = sessions[id];
     if (session && id !== selectedId) setKept({ id, rank: listRank(session, seen, statuses) });
+    if (session?.review && id !== selectedId) setKeptReview({ id, mark: session.review });
     if (alone) useSessions.getState().select(id);
     else show(id);
   };
@@ -184,7 +188,8 @@ export function SessionList() {
   };
   const draggable = edits && !touch;
 
-  const row = (session: SessionInfo) => {
+  const row = (session: SessionInfo, inReview = false) => {
+    const mark = inReview ? reviewMarkOf(session, keptReviewNow) : undefined;
     const status = sessionStatus(session, seen);
     const kind = attentionKind(session, seen);
     const elapsed = now - (isWorking(session) ? session.busySince ?? session.stateSince : session.stateSince);
@@ -208,9 +213,11 @@ export function SessionList() {
               <SessionTitle session={session} className="cp-list__name" />
               <ProviderChip session={session} />
               {pin}
+              {mark?.risk && <RiskPill risk={mark.risk} />}
               <span className="cp-list__time">{formatAge(elapsed)}</span>
               <CacheDot session={session} />
             </span>
+            {mark && <span className="cp-list__line cp-list__review">{words.reviewFacts(mark.added, mark.removed, mark.files, mark.turns)}</span>}
             {(session.tags?.length || session.suggestedTag || session.worktree || session.pullRequests?.length || (!agentsShown && session.subagents.length > 0)) ? (
               <span className="cp-list__line cp-list__meta">
                 {session.tags?.length ? <FitTags tags={session.tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
@@ -280,8 +287,9 @@ export function SessionList() {
                     )
                 )}
                 {group.kind === 'automata' && <h2 className="cp-list__title"><FoldButton group={group} title={words.automata} closed={closed} controls={id} onFold={() => fold(group.key)} /></h2>}
+                {group.kind === 'review' && <h2 className="cp-list__title"><FoldButton group={group} title={words.toReview} closed={closed} controls={id} onFold={() => fold(group.key)} /></h2>}
                 <ul className="cp-list__items" id={id} hidden={closed}>
-                  {group.sessions.map(row)}
+                  {group.sessions.map((session) => row(session, group.kind === 'review'))}
                   {!group.sessions.length && <li className="cp-list__empty">{words.emptySection}</li>}
                 </ul>
               </section>

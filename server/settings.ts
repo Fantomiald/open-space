@@ -12,6 +12,7 @@ import { MAX_CUSTOM_COMMAND } from '../shared/custom-command.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
+import { parsePreReviewSettings } from '../shared/pre-review.ts';
 import { parseRailMods } from '../shared/mods.ts';
 import { parseSavedTags, TAG_FALLBACKS } from '../shared/tags.ts';
 import { parseTagRules } from '../shared/tag-rules.ts';
@@ -119,6 +120,8 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (dashboards) found.dashboards = dashboards;
   const listSections = parseListSections(raw.listSections);
   if (listSections) found.listSections = listSections;
+  const preReview = parsePreReviewSettings(raw.preReview);
+  if (preReview) found.preReview = preReview;
   const tagRules = parseTagRules(raw.tagRules);
   if (tagRules) found.tagRules = tagRules;
   const railMods = parseRailMods(raw.railMods);
