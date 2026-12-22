@@ -19,7 +19,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
-import { BUILT_IN_CLIS } from '../shared/providers.ts';
+import { BUILT_IN_CLIS, isBuiltIn } from '../shared/providers.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
@@ -37,10 +37,11 @@ import { homeRelativePath, MAX_RULES, NO_RULES, parseRule, RULE_PR_STATES, RULE_
 import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 import { restRefusal, spawnedPolicy } from './spawned.ts';
+import { agentModelPick, claudeModelPick, findSessionAgent, fromAutomation, listedModels, modeNote, readyAgents, type SessionAgent } from './session-agent.ts';
 import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
 import { agentLabel, isModelName, parseDelegate, type DelegateRequest } from './workers/registry.ts';
 import { RUN_TOOLS } from './claude-process.ts';
-import { FIND_TOOLS, specOf } from './workers/agents.ts';
+import { FIND_TOOLS, modeFromSession, specOf } from './workers/agents.ts';
 
 /** The protocol versions known; another asked for gets the newest. */
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -107,9 +108,13 @@ export interface OpenSpaceApi {
   triggerHasKeys: (id: string) => boolean;
   /** starts a session like the page (crew name, trust rules); `remote`: Remote Control on */
   /** `spawnedBy`: the session that asks; `afterwards`: what becomes of the new session once done (server/spawned.ts) */
-  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; effort?: Effort; isolate?: boolean; resumeId?: string; permissionMode?: string; role?: string; remote: boolean; account?: string; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli }) => Promise<SessionInfo>;
+  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; effort?: Effort; isolate?: boolean; resumeId?: string; permissionMode?: string; role?: string; remote: boolean; account?: string; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli; fromRun?: boolean }) => Promise<SessionInfo>;
   /** the Claude accounts the sessions can run on, the main one first, and the default one's id */
   accounts: () => { list: AccountInfo[]; defaultId: string };
+  /** the agents a session may run on besides Claude, each with why it cannot start one now */
+  sessionAgents: () => SessionAgent[];
+  /** the models Claude Code lists, empty until it did */
+  claudeModels: () => string[];
   /** the session goes on on another account (its next message starts on it); throws when the session is unknown */
   setAccount: (sessionId: string, account: string) => boolean;
   agents: () => LibraryAgent[];
@@ -322,10 +327,11 @@ export const TOOLS: Tool[] = [
   { name: 'delete_trigger', description: 'Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton\'s run, only its own trigger (a one-off task done).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
   { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. A run: only one its trigger lists in mayStart. needsApproval: see with_approval. A webhook trigger running 3 queues it; a cron one still at work skips it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
   {
-    name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message. From a session, its permission mode never goes above the caller\'s own (plan, manual, acceptEdits, auto).',
+    name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message. Tell the user the answer\'s `notes`: what differs from what was asked. From a session, its permission mode never goes above the caller\'s own (plan, manual, acceptEdits, auto).',
     inputSchema: { type: 'object', properties: {
       cwd: triggerFields.cwd, prompt: { type: 'string', description: 'First message' }, name: { type: 'string', description: 'Crew member or name (optional)' },
-      model: triggerFields.model, permissionMode: triggerFields.permissionMode, role: triggerFields.role,
+      model: { type: 'string', description: 'Model alias or name (list_accounts); the default when left out or not offered' },
+      permissionMode: triggerFields.permissionMode, role: triggerFields.role,
       remote: { type: 'boolean', description: 'Remote Control on, to follow and answer it from the Claude app (default false)' },
       account: { type: 'string', description: 'The Claude account it runs on: its name, email or id (list_accounts); the default account when left out' },
       section: { type: 'string', description: 'One of the user\'s sections of the session list, by name like move_to_section (never made here); the new session is filed in it' },
@@ -333,11 +339,11 @@ export const TOOLS: Tool[] = [
       effort: triggerFields.effort,
       isolate: { type: 'boolean', description: 'true: on a branch of its own, in a worktree of the folder\'s repository' },
       resumeId: { type: 'string', description: 'A Claude Code conversation of the folder to go on with, instead of a new one' },
-      provider: { type: 'string', description: `Start it on another agent instead of Claude (${OTHER_AGENTS}), when that agent is signed in and turned on (else it starts on Claude). Only the external program sets it, never a session nor a chat` },
+      provider: { type: 'string', description: `The agent it runs on, by id or name: claude (default), ${OTHER_AGENTS}. One not ready (list_accounts) is refused. Not from a run, pipeline or chat` },
     }, required: ['prompt'] },
     annotations: write,
   },
-  { name: 'list_accounts', description: 'Lists the Claude accounts Atrium sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_accounts', description: 'Lists the Claude accounts Atrium sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage. Then the other agents for create_session (kind "agent"): ready or why not, models.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
     name: 'switch_account', description: 'Moves a session to another Claude account: its process restarts on it at its next message, the conversation goes on. A session: itself or one it started.',
     inputSchema: { type: 'object', properties: { sessionId: { type: 'string', description: 'The session; from a session, your own when left out' }, account: { type: 'string', description: 'Its name, email or id (list_accounts)' } }, required: ['account'] },
@@ -739,6 +745,12 @@ function spawnedMode(asked: string, calling: Pick<SessionInfo, 'permissionMode'>
   return MODE_RANK[wanted] > MODE_RANK[calling.permissionMode] ? calling.permissionMode : asked;
 }
 
+/** An agent of list_accounts, whose models are known once a session ran on it. */
+function shownSessionAgent({ cli, name, refusal, models, model }: SessionAgent) {
+  const listed = listedModels(models);
+  return { kind: 'agent', id: cli, name, ready: !refusal, ...(refusal ? { why: refusal } : { defaultModel: model || null, models: listed, ...(models.length > listed.length ? { moreModels: models.length - listed.length } : {}) }) };
+}
+
 function authorOf(api: OpenSpaceApi, caller: Caller, calling: SessionInfo | undefined): TriggerAuthor {
   if ('session' in caller) return { kind: 'session', name: calling?.name ?? caller.session };
   if ('messenger' in caller) return { kind: 'messenger', name: api.bots().find((bot) => bot.id === caller.messenger)?.name ?? caller.messenger };
@@ -937,7 +949,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   switch (name) {
     case 'list_sessions': return text(api.sessions().filter((each) => each.state !== 'closed' && (!('session' in caller) || !each.hidden || each.state === 'perm' || each.state === 'error')).map((each) => ({
       id: each.id, name: each.name, address: api.address(each.id), cwd: each.cwd, state: each.state, since: new Date(each.stateSince).toISOString(),
-      ...(each.trigger ? { trigger: each.trigger.name } : {}), remote: Boolean(each.remoteSession), account: each.account || 'main',
+      ...(each.trigger ? { trigger: each.trigger.name } : {}), remote: Boolean(each.remoteSession), account: each.account || 'main', ...(each.provider ? { provider: each.provider } : {}), ...(each.activeModel ? { model: each.activeModel } : {}),
       waitsFor: each.permissions.map(shownWait), lastWords: api.lastWords(each.id).slice(0, 2000),
     })));
     case 'send_message': {
@@ -1303,11 +1315,12 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     }
     case 'list_accounts': {
       const { list, defaultId } = api.accounts();
-      return text(list.map((each) => ({
+      const agents = 'external' in caller || (calling && !fromAutomation(calling)) ? api.sessionAgents() : [];
+      return text([...list.map((each) => ({
         id: each.id || 'main', name: each.name || 'main', email: each.email ?? null, plan: each.plan ?? null, signedIn: each.loggedIn,
         default: each.id === defaultId, ...usageOf(each.quota ?? null),
         ...(each.api ? { provider: each.api.provider, models: each.api.models, spentThisMonth: each.spent ?? 0, monthlyBudget: each.api.budget || null } : {}),
-      })));
+      })), ...agents.map(shownSessionAgent)]);
     }
     case 'switch_account': {
       const account = findAccount(api.accounts().list, args.account);
@@ -1326,23 +1339,41 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (wantedSection && !filedIn) return failure(st.triggers.mcp.noSuchSection(wantedSection, listed.sections.map((each) => each.name)));
       const effort = args.effort === undefined || args.effort === '' ? undefined : EFFORTS.find((known) => known === args.effort);
       if (args.effort !== undefined && args.effort !== '' && !effort) return failure(st.triggers.mcp.badEffort);
-      const chosen = args.account === undefined || args.account === '' ? null : findAccount(api.accounts().list, args.account);
+      const named = args.provider !== undefined && args.provider !== '';
+      if (named && ('messenger' in caller || fromAutomation(calling))) return failure(st.triggers.mcp.sessionProviderFromPage);
+      const agent = named ? findSessionAgent(api.sessionAgents(), String(args.provider)) : null;
+      if (agent && 'error' in agent) return failure(agent.error);
+      if (agent?.refusal) return failure(st.triggers.mcp.agentNotReady(agent.refusal, readyAgents(api.sessionAgents())));
+      if (agent && asString(args.resumeId)) return failure(st.triggers.mcp.agentNoResume(agent.name));
+      const accounts = api.accounts();
+      const chosen = agent || args.account === undefined || args.account === '' ? null : findAccount(accounts.list, args.account);
       if (chosen && 'error' in chosen) return failure(chosen.error);
-      if (!('external' in caller) && args.provider !== undefined && args.provider !== '') return failure(st.triggers.mcp.sessionProviderFromPage);
-      const provider = isWorkerCli(args.provider) ? args.provider : undefined;
-      const permissionMode = spawnedMode(asString(args.permissionMode), calling, api.settings().permissionMode);
+      const askedModel = asString(args.model).trim();
+      const pick = agent ? agentModelPick(agent, askedModel)
+        : 'session' in caller ? claudeModelPick(askedModel, api.claudeModels(), accounts.list.find((each) => each.id === (chosen?.id ?? accounts.defaultId))) : { model: askedModel };
+      const askedMode = asString(args.permissionMode);
+      const within = spawnedMode(askedMode, calling, api.settings().permissionMode);
+      const mode = within || api.settings().permissionMode;
+      const permissionMode = agent && calling && isPermissionMode(mode) ? modeFromSession(agent.cli, mode) : within;
+      const claudeOnly = agent ? (['account', 'effort', 'remote'] as const).filter((key) => args[key] !== undefined && args[key] !== '' && args[key] !== false) : [];
       const session = await api.startSession({
-        ...(chosen ? { account: chosen.id } : {}), ...(provider ? { provider } : {}),
+        ...(chosen ? { account: chosen.id } : {}), ...(agent ? { provider: agent.cli } : {}), ...(fromAutomation(calling) ? { fromRun: true } : {}),
         cwd: folder(), prompt: relayed(asString(args.prompt)), remote: asBoolean(args.remote) === true,
         ...(calling ? { spawnedBy: calling.id, afterwards: spawnedPolicy(calling, { trigger: (id) => api.triggers().find((each) => each.id === id)?.spawned, run: (id) => api.teamRuns().find((each) => each.id === id)?.spawned }) } : {}),
-        ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(asString(args.model) ? { model: asString(args.model) } : {}),
+        ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(pick.model ? { model: pick.model } : {}),
         ...(permissionMode ? { permissionMode } : {}), ...(asString(args.role) ? { role: asString(args.role) } : {}),
         ...(effort ? { effort } : {}), ...(args.isolate === true ? { isolate: true } : {}), ...(asString(args.resumeId) ? { resumeId: asString(args.resumeId) } : {}),
       });
       const tags = withTags([], asArray(args.tags).filter((each): each is string => typeof each === 'string').map((each) => each.replace(/\s*,\s*/g, ' ')).join(','));
       if (tags.length) api.setTags(session.id, tags);
       if (filedIn) await api.saveListSections(placeSession(listed, session.id, filedIn.id));
-      return text({ id: session.id, name: session.name, cwd: session.cwd, permissionMode: session.permissionMode, account: session.account || 'main', ...(tags.length ? { tags } : {}), ...(filedIn ? { section: filedIn.name } : {}), ...(session.restWhenDone ? { restsWhenDone: true } : {}), ...(session.hidden ? { hidden: true } : {}) });
+      const notes = [
+        pick.note, modeNote(askedMode || (agent && calling ? mode : ''), session.permissionMode),
+        claudeOnly.length && agent ? st.triggers.mcp.agentIgnored(agent.name, claudeOnly) : null,
+        agent && calling && !isBuiltIn(agent.cli) ? st.triggers.mcp.agentMayRefuse(agent.name) : null,
+      ].filter((note) => !!note);
+      const model = session.provider ? session.providerModels?.[session.provider] || agent?.model : session.model;
+      return text({ id: session.id, name: session.name, cwd: session.cwd, provider: session.provider ?? 'claude', model: model || 'default', permissionMode: session.permissionMode, ...(session.provider ? {} : { account: session.account || 'main' }), ...(notes.length ? { notes } : {}), ...(tags.length ? { tags } : {}), ...(filedIn ? { section: filedIn.name } : {}), ...(session.restWhenDone ? { restsWhenDone: true } : {}), ...(session.hidden ? { hidden: true } : {}) });
     }
     case 'list_roles': return text(await api.roles(folder()));
     case 'list_agents': return text(api.agents().map(shownAgent));

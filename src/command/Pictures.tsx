@@ -2,9 +2,8 @@ import { type CSSProperties, type RefObject, useCallback, useLayoutEffect, useRe
 import { signInCommand } from '../../shared/providers.ts';
 import type { GeneratedPicture, ImageFailure, SentFile } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { formatCountdown, formatSize } from '../lib/format.ts';
+import { formatSize } from '../lib/format.ts';
 import { reducedMotion } from '../lib/motion.ts';
-import { useNow } from '../lib/useNow.ts';
 import type { DrawnPicture, PictureRun } from '../state/feed.ts';
 import { agentName } from '../state/agent-name.ts';
 import { askedRatio, pictureRatio } from '../state/picture-ratio.ts';
@@ -96,7 +95,6 @@ function LivePicture({ run, picture, leftHeight, sessionId, openAgent, onView }:
       <div className="cp-picture__frame">
         {picture && <PictureOpen picture={picture} onView={onView} />}
         {!revealed && <PictureField seed={run.id} drawing={run.image.drawing} picture={picture ? sourceOf(picture.file) : null} onRevealed={onRevealed} />}
-        {!picture && <Elapsed since={run.at} />}
       </div>
       {picture
         ? <PictureActions picture={picture} sessionId={sessionId} onView={onView} />
@@ -108,11 +106,6 @@ function LivePicture({ run, picture, leftHeight, sessionId, openAgent, onView }:
         )}
     </figure>
   );
-}
-
-function Elapsed({ since }: { since: number }) {
-  const now = useNow(1000);
-  return <span className="cp-picture__elapsed" aria-hidden="true">{formatCountdown(Math.floor(Math.max(0, now - since) / 1000) * 1000)}</span>;
 }
 
 function StopDrawing({ sessionId, workerId }: { sessionId: string; workerId: string }) {

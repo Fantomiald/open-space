@@ -29,6 +29,7 @@ import type { SessionLog } from './session-log.ts';
 import { initialContext, reduce, type MachineContext, type MachineInput } from './session-state.ts';
 import { checkoutHome } from './worktrees.ts';
 import { draftTitle } from './names.ts';
+import type { Titler } from './auto-title.ts';
 
 export interface SessionDeps {
   spawnProcess: ProcessFactory;
@@ -59,6 +60,8 @@ export interface SessionDeps {
   chrome?: () => boolean;
   /** the names of the keys the user gave it (server/secrets.ts); absent without os-secret */
   secretNames?: () => string[];
+  /** titles a session on another agent from its first message (server/auto-title.ts); null without Claude Code */
+  titler?: () => Titler | null | undefined;
   /** the Codex and Gemini workers it may delegate to with the open-space tools (server/workers); empty without them */
   workers?: () => WorkerCli[];
   imageWorkers?: () => WorkerCli[];
@@ -450,7 +453,8 @@ export class Session {
    * switch asked during one waits for its end (SessionInfo.pendingSwitch). Asking for the provider it is on calls off a
    * switch still waiting. 'refused': untrusted folder, closed, or already on it with nothing waiting.
    */
-  switchProvider(to: Provider, reason: 'limit' | 'user'): 'now' | 'afterTurn' | 'refused' {
+  switchProvider(to: Provider, reason: 'limit' | 'user', byHand = false): 'now' | 'afterTurn' | 'refused' {
+    if (byHand) this.info.strictModes = undefined;
     if (this.info.untrusted || this.context.state === 'closed') return 'refused';
     if (to === (this.info.provider ?? 'claude')) {
       if (!this.info.pendingSwitch) return 'refused';
@@ -1728,14 +1732,21 @@ export class Session {
       .catch(() => {});
   }
 
-  private askTitle(text: string) {
+  private titleOf(text: string): Promise<string | null> | null {
+    if (this.info.provider) return this.deps.titler?.()?.(text) ?? null;
     const process = this.process;
-    if (this.titling || !process?.alive) return;
-    this.titling = true;
+    if (!process?.alive) return null;
     const request = { subtype: 'generate_session_title', description: text.slice(0, 4000) };
-    process.control({ ...request, persist: false })
+    return process.control({ ...request, persist: false }).then((answer) => asString(answer.title));
+  }
+
+  private askTitle(text: string) {
+    const asked = this.titling ? null : this.titleOf(text);
+    if (!asked) return;
+    this.titling = true;
+    asked
       .then((answer) => {
-        const title = asString(answer.title).trim().slice(0, 120);
+        const title = (answer ?? '').trim().slice(0, 120);
         if (!title || this.info.named || (this.info.title && !this.info.titleDraft)) return;
         this.info.title = title;
         this.info.titleDraft = undefined;

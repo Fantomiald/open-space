@@ -3627,6 +3627,27 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: text, duration_ms: 5 });
   };
 
+  it('titles a session on an agent through the titler, keeps its draft without an answer, and learns its repository from a command\'s folder', async () => {
+    const { agents, deps } = withAgents();
+    const asked: string[] = [];
+    const titler = (message: string) => { asked.push(message); return Promise.resolve(message === 'Salut' ? null : 'Rendu Mermaid du fil'); };
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, titler, agentsReady: () => ['codex'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'Lis /tmp/notes.md et ajoute Mermaid', provider: 'codex' });
+    await until(() => find(id).title === 'Rendu Mermaid du fil');
+    assert.deepEqual(asked, ['Lis /tmp/notes.md et ajoute Mermaid']);
+    assert.equal(find(id).titleDraft, undefined);
+    const repo = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'os-agent-repo-')));
+    mkdirSync(path.join(repo, '.git'));
+    writeFileSync(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/dev\n');
+    agents[0].handlers.onMessage({ type: 'system', subtype: 'agent_touched', paths: [repo] });
+    assert.deepEqual([find(id).repo?.root, find(id).repo?.branch], [repo, 'dev']);
+    const silent = await manager.create({ cwd: projectA(), text: 'Salut', provider: 'codex' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual([find(silent.id).title, find(silent.id).titleDraft], ['Salut', true]);
+    await manager.shutdown();
+  });
+
   it('a turn on an agent lands in the usage ledger with the cost it reported; a Claude turn does not', async () => {
     const { agents, deps } = withAgents();
     const turns: AgentTurn[] = [];
@@ -3822,6 +3843,22 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await assert.rejects(manager.create({ cwd: projectA(), text: 'go' }, { trigger, provider: 'gemini' }), /gemini|Gemini/);
     await assert.rejects(manager.create({ cwd: projectA(), text: 'go' }, { trigger, provider: 'kimi' }), /pas installé|not installed/);
     assert.equal(processes.length, 0);
+    await manager.shutdown();
+  });
+
+  it('a session another one starts on an agent is strict about its modes until the user moves it, and keeps where it comes from', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => ['codex', 'gemini'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' }, { provider: 'codex', spawned: true, spawnedBy: 'parent' });
+    await until(() => agents.length === 1);
+    assert.equal((agents[0].launch as AcpLaunch).strictModes, true);
+    manager.switchByHand(id, 'gemini');
+    assert.equal(find(id).strictModes, undefined, 'the user chose the agent');
+    const onClaude = await manager.create({ cwd: projectA() }, { spawned: true, spawnedBy: 'run', fromRun: true });
+    assert.deepEqual([onClaude.strictModes, onClaude.fromRun], [undefined, true]);
+    const byProgram = await manager.create({ cwd: projectA() }, { provider: 'codex', spawned: true });
+    assert.equal(byProgram.strictModes, undefined, 'no caller to stay within');
     await manager.shutdown();
   });
 

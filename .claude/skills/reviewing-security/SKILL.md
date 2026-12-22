@@ -22,7 +22,7 @@ For every new client message (`shared/protocol.ts`), MCP tool (`server/mcp.ts`),
 | A bot (caller `messenger`) | same | |
 | An external program (`mcp-key`) | same | |
 
-A parameter that runs code or decides how it runs belongs to the page and the external program only: agent or `provider`, `permissionMode`, `allowedTools`, a command line, a folder, a browser, `mayStart`. A session and a bot never set it, and a session started by a session never gets a looser mode than the one that started it. Look for the same parameter on the neighbouring tools: a guard on `create_trigger` must also be on `create_session`.
+A parameter that runs code or decides how it runs belongs to the page and the external program only: agent or `provider`, `permissionMode`, `allowedTools`, a command line, a folder, a browser, `mayStart`. A session and a bot never set it, except the agent of a session a session starts (`create_session`, see `docs/ARCHITECTURE.md`; never from a run, a pipeline or a bot), and a session started by a session never gets a looser mode than the one that started it. Look for the same parameter on the neighbouring tools: a guard on `create_trigger` must also be on `create_session`.
 
 ## 2. Modes and permissions
 

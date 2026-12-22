@@ -463,6 +463,10 @@ export interface SessionInfo {
   spawned?: true;
   /** the session that started it with create_session: the only one that may put it to rest (rest_session) */
   spawnedBy?: string;
+  /** started by an automaton's run or a pipeline, or by a session one of them started: it chooses no agent for the sessions it starts */
+  fromRun?: true;
+  /** started by another session on an agent: that agent's own modes are never trusted (AcpLaunch.strictModes), until the user moves it by hand */
+  strictModes?: true;
   /** put to rest once a turn ends done with nothing left for the user (an automaton's or a pipeline's, SpawnedPolicy) */
   restWhenDone?: true;
   /** kept out of the list and the room unless it asks something (SpawnedPolicy `hide`); writing to it shows it again */

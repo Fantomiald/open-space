@@ -61,6 +61,7 @@
     "@xyflow/react": "^13.1.0",
     "lucide-react": "1.50.0",
     "marked": "^18.1.1",
+    "mermaid": "^13.0.0",
     "node-pty": "^1.1.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

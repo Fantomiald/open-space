@@ -9,6 +9,39 @@ import { SAFE_URL } from './links.ts';
 import { isShellLanguage } from './shell-code.ts';
 
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const COLOR = /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i;
+const SECTION = /^ {0,3}<details>\s*<summary>((?:(?!\n\s*\n)[\s\S])*?)<\/summary>/i;
+const SECTION_MARKS = /^[ \t]*(`{3,}|~{3,})(.*)$|`[^`\n]+`|<details>|<\/details>/gim;
+const MAX_SECTION_DEPTH = 8;
+const CLOSED_FENCE = /\n[ \t]*(?:`{3,}|~{3,})\s*$/;
+const CALLOUT = /^\[!(note|tip|important|warning|caution)\]$/i;
+type CalloutKind = 'note' | 'tip' | 'important' | 'warning' | 'caution';
+
+const CALLOUT_SHAPES: Record<CalloutKind, string> = {
+  note: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  tip: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  important: '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M12 15h.01"/><path d="M12 7v4"/>',
+  warning: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  caution: '<path d="M12 16h.01"/><path d="M12 8v4"/><path d="M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z"/>',
+};
+const icon = (shapes: string) => `<svg class="cp-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shapes}</svg>`;
+const CHEVRON = icon('<path d="m9 18 6-6-6-6"/>');
+
+function sectionBody(text: string): { body: string; length: number } {
+  let depth = 1;
+  let fence = '';
+  for (const mark of text.matchAll(SECTION_MARKS)) {
+    const [found, ticks, after = ''] = mark;
+    if (ticks) {
+      if (!fence) fence = ticks[0] === '`' && after.includes('`') ? '' : ticks;
+      else if (ticks.startsWith(fence) && !after.trim()) fence = '';
+    } else if (!fence && found.startsWith('<')) {
+      depth += found.startsWith('</') ? -1 : 1;
+      if (depth === 0) return { body: text.slice(0, mark.index), length: mark.index + found.length };
+    }
+  }
+  return { body: text, length: text.length };
+}
 
 /** A clipboard, then a tick once copied (components.css swaps them). */
 const copyButton = () => `<button type="button" class="cp-code__copy" data-copy aria-label="${escapeHtml(t.common.code.copy)}" title="${escapeHtml(t.common.code.copyTitle)}">`
@@ -23,6 +56,7 @@ const runButton = (icon: string) => `<button type="button" class="cp-code__run" 
 // has no per-call option an extension or a renderer can read)
 let names: readonly string[] = [];
 let runIcon: string | null = null;
+let sectionDepth = 0;
 
 const marked = new Marked({ breaks: true, gfm: true });
 marked.use({
@@ -35,6 +69,20 @@ marked.use({
       if (mention?.start === 0) return { type: 'mention', raw: src.slice(0, mention.end) };
     },
     renderer: ({ raw }) => `<span class="cp-mention"><span class="cp-at">@</span>${escapeHtml(raw.slice(1))}</span>`,
+  }, {
+    name: 'section',
+    level: 'block',
+    start: (src) => { const at = src.search(/\n {0,3}<details>/i); return at < 0 ? undefined : at + 1; },
+    tokenizer(src) {
+      const opening = sectionDepth < MAX_SECTION_DEPTH ? SECTION.exec(src) : null;
+      if (!opening) return;
+      const { body, length } = sectionBody(src.slice(opening[0].length));
+      sectionDepth += 1;
+      try {
+        return { type: 'section', raw: src.slice(0, opening[0].length + length), title: this.lexer.inlineTokens(opening[1]!.trim()), tokens: this.lexer.blockTokens(body.trim()) };
+      } finally { sectionDepth -= 1; }
+    },
+    renderer({ title, tokens }) { return `<details><summary>${CHEVRON}<span>${this.parser.parseInline(title)}</span></summary><div class="cp-section">${this.parser.parse(tokens ?? [])}</div></details>\n`; },
   }],
   renderer: {
     html: ({ text }) => escapeHtml(text ?? ''),
@@ -44,11 +92,23 @@ marked.use({
       return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
     },
     image({ text }) { return escapeHtml(text ?? ''); },
-    code({ text, lang, escaped }) {
+    codespan({ text }) {
+      return COLOR.test(text) && `<code class="cp-color"><svg viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" fill="${text}"/></svg>${text}</code>`;
+    },
+    blockquote({ tokens }) {
+      const first = tokens[0];
+      const [marker, lineBreak, ...rest] = first?.type === 'paragraph' ? first.tokens ?? [] : [];
+      const kind = CALLOUT.exec(marker?.raw.trim() ?? '')?.[1]?.toLowerCase() as CalloutKind | undefined;
+      if (!kind || (lineBreak && lineBreak.type !== 'br')) return false;
+      const lead = rest.length ? `<p>${this.parser.parseInline(rest)}</p>\n` : '';
+      return `<div class="cp-callout" data-kind="${kind}" role="note">${icon(CALLOUT_SHAPES[kind])}<div class="cp-callout__body"><p class="cp-callout__title">${escapeHtml(t.common.callouts[kind])}</p>${lead}${this.parser.parse(tokens.slice(1))}</div></div>\n`;
+    },
+    code({ text, lang, escaped, raw }) {
       const language = /^[\w+-]+$/.test(lang ?? '') ? ` class="language-${lang}"` : '';
       const body = `${text.replace(/\n$/, '')}\n`;
       const run = runIcon !== null && isShellLanguage(lang) ? runButton(runIcon) : '';
-      return `<div class="cp-code"${run ? ' data-runs' : ''}><pre><code${language}>${escaped ? body : escapeHtml(body)}</code></pre>${copyButton()}${run}</div>\n`;
+      const diagram = lang?.toLowerCase() === 'mermaid' && CLOSED_FENCE.test(raw);
+      return `<div class="cp-code"${run ? ' data-runs' : ''}${diagram ? ' data-diagram' : ''}><pre><code${language}>${escaped ? body : escapeHtml(body)}</code></pre>${copyButton()}${run}</div>\n`;
     },
   },
 });

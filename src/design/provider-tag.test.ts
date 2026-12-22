@@ -19,7 +19,7 @@ describe('the agent tag of a session', () => {
     assert.match(css, /\.cp-tag\.cp-provider::before \{[^}]*background: var\(--provider\)/);
   });
 
-  it('never sits in the title of the header with its own rule (one behaviour, in the list and the header)', () => {
+  it('has no rule of its own in the header, where it no longer shows', () => {
     assert.doesNotMatch(css, /\.cp-detail__title > \.cp-tag\.cp-provider/);
   });
 });

@@ -340,6 +340,7 @@ export const common: Dictionary['common'] = {
     run: 'Paste into the terminal',
     runTitle: 'Paste into the terminal (Shift+click to run)',
   },
+  callouts: { note: 'Note', tip: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution' },
   out: {
     popOut: 'Pop out',
     putBack: 'Put back in Atrium',
