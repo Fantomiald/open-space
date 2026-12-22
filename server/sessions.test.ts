@@ -3115,6 +3115,38 @@ describe('process life cycle', () => {
     await manager.shutdown();
   });
 
+  it('says which session a message would have to start: not one whose process is there, one the limit paused, nor one gone', async () => {
+    const { manager, processes } = setup();
+    await manager.init();
+    const session = await manager.create({ cwd: projectA(), text: 'go' });
+    assert.equal(manager.sleeps(session.id), false);
+    processes[0].exit(0, null, '');
+    assert.equal(manager.sleeps(session.id), true);
+    assert.equal(manager.sleeps('nobody'), false);
+    const paused = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[1].exit(0, null, '');
+    manager['session'](paused.id).pause(Date.now() + 60_000);
+    assert.equal(manager.sleeps(paused.id), false, 'its message waits in its own queue');
+    await manager.shutdown();
+  });
+
+  it('keeps what is sent to a held queue for the next start, without a process', async () => {
+    const dataDir = path.join(base, 'data-held');
+    const { manager, processes } = setup({}, dataDir);
+    await manager.init();
+    const session = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].exit(0, null, '');
+    manager.holdQueue(session.id);
+    manager.holdQueue('nobody');
+    manager.send(session.id, 'not yet');
+    assert.equal(processes.length, 1);
+    await manager.shutdown();
+    const again = setup({}, dataDir);
+    await again.manager.init();
+    assert.deepEqual(again.find(session.id).queued?.map((message) => message.text), ['not yet']);
+    await again.manager.shutdown();
+  });
+
   it('puts a session an automaton started to rest once its turn is done, frees its place, and wakes it on a message', async () => {
     mock.timers.enable({ apis: ['setTimeout'] });
     try {

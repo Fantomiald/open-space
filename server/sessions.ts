@@ -1401,8 +1401,17 @@ export class SessionManager {
     return waiting.some((session) => session.release(st.sessions.stopped.forRoom));
   }
 
+  /** Atrium stops: nothing more leaves its queue, what is sent now is kept there for the next start. */
+  holdQueue(id: string) { this.sessions.get(id)?.hold(); }
+
   liveCount() {
     return [...this.sessions.values()].filter((session) => session.alive && !session.leaving).length;
+  }
+
+  /** A message sent to it now would start a process: it has none, and nothing else holds its queue (folder being made, usage limit). */
+  sleeps(id: string): boolean {
+    const session = this.sessions.get(id);
+    return !!session && !session.alive && !session.isPreparing && !session.paused;
   }
 
   /**

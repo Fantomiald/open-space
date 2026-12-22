@@ -92,6 +92,7 @@ import { clockOf, runFirstMessage, runRefusal, Triggers } from './triggers.ts';
 import { Teams } from './teams.ts';
 import { ModelMemory } from './worker-models.ts';
 import { Seats, SeatTimeout } from './seats.ts';
+import { Wakes } from './wakes.ts';
 import { KeyFile } from './key-file.ts';
 import { ACCOUNT_KEY, migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
@@ -716,8 +717,13 @@ const pullRequests = new PullRequests({
   forges,
   sessions: () => sessions.list(),
   setLinks: (sessionId, links) => sessions.setPullRequests(sessionId, links),
-  // the path of a reply from Telegram: queued during a turn, and a resting session wakes up
-  wake: (sessionId, text) => sessions.send(sessionId, text),
+  // the path of a reply from Telegram: queued during a turn, and a resting session wakes up; an automaton's or a
+  // pipeline's waits for a place first
+  wake: (sessionId, text) => {
+    const session = sessionOf(sessionId);
+    if (session?.trigger || session?.team) wakes.send(sessionId, () => sessions.send(sessionId, text));
+    else sessions.send(sessionId, text);
+  },
   notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
   log,
   followsAll: () => usesPullRequests(settings.preferences.tagRules),
@@ -759,6 +765,33 @@ async function seated<T>(title: string, onWait: (places: number) => void, refuse
     release();
   }
 }
+
+const sessionOf = (id: string) => sessions.list().find((session) => session.id === id);
+/** Its name in what waits and what the user is told, a pipeline's agent with its pipeline's. */
+const seatTitle = (id: string) => {
+  const session = sessionOf(id);
+  return session?.team ? `${session.team.name} · ${session.name}` : session?.name ?? '';
+};
+/** What pipelines and the news of pull requests write to a sleeping session waits for a place too (server/wakes.ts). */
+const wakes = new Wakes({
+  seats,
+  sleeps: (id) => sessions.sleeps(id),
+  refused: (id) => {
+    if (!sessionOf(id)) return st.teams.unknown;
+    return teams.runOf(id)?.run.ended ? st.teams.closedWhileWaiting : null;
+  },
+  title: seatTitle,
+  onWait: (id) => teams.waitsForSeat(id, sharedPlaces(config.maxLive)),
+  onLost: (id, error) => {
+    tellUser(seatTitle(id), error instanceof Error ? error.message : String(error), id);
+    void teams.turnEnded(id, 'exited');
+  },
+});
+/** A session's state as pipelines and triggers see it: one whose messages wait for a place is about to work. */
+const stateSeen = (id: string) => {
+  const state = sessionOf(id)?.state;
+  return state && wakes.isWaiting(id) ? 'starting' : state ?? null;
+};
 
 /** Why a run that waited for a place must not start (server/triggers.ts runRefusal), or null. */
 /** A run's model: the trigger's belongs to the trigger's own agent, so a run moved to another one (run_trigger's provider) takes only a model given with it. */
@@ -815,7 +848,7 @@ const triggers = new Triggers({
       throw error;
     }
   },
-  sessionState: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.state ?? null,
+  sessionState: stateSeen,
   waitsOnAnswer: (sessionId) => {
     const session = sessions.list().find((each) => each.id === sessionId);
     return session?.state === 'perm' && session.permissions.length > 0 && session.permissions.every((prompt) => !!prompt.questions?.length && !prompt.declinable);
@@ -824,7 +857,7 @@ const triggers = new Triggers({
   runScript: scripts.run,
   hasTeam: (id) => teams.get(id) !== undefined,
   paused: () => settings.preferences.automataPaused,
-  sessionEnds: () => new Map(sessions.list().flatMap((session) => (session.trigger ? [[session.id, { end: session.runEnd, state: session.state }] as const] : []))),
+  sessionEnds: () => new Map(sessions.list().flatMap((session) => (session.trigger ? [[session.id, { end: session.runEnd, state: stateSeen(session.id)! }] as const] : []))),
   pipelineRun: (leadSessionId) => {
     const found = teams.runOf(leadSessionId);
     if (!found || found.member !== LEAD) return null;
@@ -865,8 +898,8 @@ const teams = new Teams({
       throw error;
     }
   },
-  send: (sessionId, text, attached) => sessions.send(sessionId, text, attached?.images, attached?.files),
-  sessionState: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.state ?? null,
+  send: (sessionId, text, attached) => wakes.send(sessionId, () => sessions.send(sessionId, text, attached?.images, attached?.files)),
+  sessionState: stateSeen,
   lastWords: (sessionId) => sessions.lastSaid(sessionId),
   pending: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pending?.map((item) => item.text) ?? [],
   pullRequests: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pullRequests ?? [],
@@ -875,7 +908,13 @@ const teams = new Teams({
       if (!link.watched && repoMatches(link.repo, repo)) pullRequests.setWatched(sessionId, link.url, true);
     }
   },
-  interrupt: (sessionId) => sessions.interrupt(sessionId),
+  interrupt: (sessionId) => {
+    // one still waiting for a place has no turn to cut: it leaves the line, its messages kept for when the pipeline goes on
+    if (wakes.hold(sessionId)) void teams.turnEnded(sessionId, 'interrupted');
+    else sessions.interrupt(sessionId);
+  },
+  unline: (sessionId) => { wakes.hold(sessionId); },
+  reline: (sessionId) => wakes.resume(sessionId),
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
   runScript: scripts.run,
   user: () => crew.selfName ?? '',
@@ -2248,6 +2287,10 @@ async function shutdown() {
   mods.stop();
   // the scripts and what they started go before Atrium does
   await scripts.stopAll();
+  // what still waits for a place is kept in its session's queue, and its pipeline agent shows as interrupted, to relaunch
+  const waiting = wakes.sessions();
+  for (const id of waiting) { sessions.holdQueue(id); wakes.flush(id); }
+  await teams.cutOff(waiting);
   await sessions.shutdown();
   process.exit(0);
 }
