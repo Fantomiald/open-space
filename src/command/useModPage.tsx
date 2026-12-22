@@ -85,7 +85,7 @@ export function useModPage(mod: ModInfo, paced: boolean) {
       const run = runId ? s.triggers.runs.find((each) => each.id === runId) : s.triggers.runs.find((each) => each.triggerId === id && each.source === 'manual' && each.at >= since - 1000);
       if (!run) return;
       runId = run.id;
-      if (run.outcome === 'queued') return;
+      if (run.outcome === 'queued' || run.outcome === 'script') return;
       if (run.outcome !== 'started' || !run.sessionId) return end();
       const state = s.sessions[run.sessionId]?.state;
       if (state && !RUN_BUSY.includes(state)) end();

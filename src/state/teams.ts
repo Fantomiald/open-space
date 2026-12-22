@@ -1,5 +1,6 @@
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { asksUser, DEFAULT_TEAM, isDownstream, koPending, LEAD, MEMBER_ENDS, membersWithout, newMemberId, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
+import { DEFAULT_SCRIPT_MINUTES, type ScriptOutcome } from '../../shared/scripts.ts';
 import { plainText } from '../lib/format.ts';
 import { attentionKind, isWorking, type SeenSequences } from './queue.ts';
 
@@ -12,6 +13,23 @@ const NEEDS_USER: ReadonlySet<RunReason> = new Set(['permission', 'question', 'g
 export const runNeedsUser = ({ reason }: RunProgress) => NEEDS_USER.has(reason);
 
 export const failedMember = (run: Pick<TeamRun, 'members'>): TeamRunMember | undefined => run.members.find((member) => member.step === 'failed');
+
+/** A script step at work: it has no session to read, its step says it. */
+export const scriptRuns = (member: TeamRunMember): boolean => member.step === 'started' && !!member.script;
+
+/** How the last run of a script step ended; none while it runs, or when it was cut or could not start. */
+export function scriptEnd(member: TeamRunMember | undefined): ScriptOutcome | undefined {
+  const outcome = member && member.step !== 'started' ? member.script : undefined;
+  // a run is recorded from its start with no code and no time: an outcome has one of the two
+  return outcome && (outcome.code !== null || outcome.ms > 0) ? outcome : undefined;
+}
+
+/** How the run a script's post tells of ended: only its last run is kept, so an earlier post is its words alone. */
+export function postOutcome(run: TeamRun, post: TeamPost): ScriptOutcome | undefined {
+  if (run.feed?.findLast((each) => each.kind === 'say' && each.from === post.from) !== post) return undefined;
+  const outcome = scriptEnd(run.members.find((each) => each.memberId === post.from));
+  return outcome && outcome.output.trim() === post.text ? outcome : undefined;
+}
 
 export const liveRunOf = (teamId: string, runs: readonly TeamRun[]): TeamRun | null =>
   runs.find((run) => run.teamId === teamId && !run.ended) ?? null;
@@ -60,7 +78,7 @@ export function runProgress(run: TeamRun, sessions: Readonly<Record<string, Sess
     });
     if (silent.length) return at('answer', silent);
   }
-  if (own.some(isWorking)) return at('working');
+  if (own.some(isWorking) || run.members.some(scriptRuns)) return at('working');
   const failed = run.members.filter((member) => member.step === 'failed');
   if (failed.length) return at('failed', failed);
   if (run.members.some((member) => !MEMBER_ENDS.includes(member.step))) return at('waiting', run.members.filter((member) => member.step === 'ready' || member.step === 'started'));
@@ -69,6 +87,11 @@ export function runProgress(run: TeamRun, sessions: Readonly<Record<string, Sess
 
 export function newMember(team: TeamInput, name: string): TeamMember {
   return { id: newMemberId(team.members.map((member) => member.id)), name, job: '', command: '', prompt: '', model: '', effort: '', after: [], finish: 'verdict' };
+}
+
+export function newScriptStep(team: TeamInput, name: string): TeamMember {
+  const id = newMemberId(team.members.map((member) => member.id));
+  return { id, name, job: '', command: '', prompt: '', model: '', effort: '', after: [], script: { command: '', minutes: DEFAULT_SCRIPT_MINUTES, keys: [] } };
 }
 
 export function freeName(team: Pick<TeamInput, 'lead' | 'members'>, wanted: string): string {
@@ -311,8 +334,11 @@ export function withWait(team: TeamInput, id: string, wait: TeamWait | undefined
 
 export function newWait(team: TeamInput, id: string, kind: TeamWait['kind']): TeamWait {
   if (kind === 'delay') return { kind, minutes: 60 };
-  if (kind === 'pullRequest') return { kind, event: 'merged', from: team.members.find((each) => each.id === id)?.after[0] ?? team.members.find((each) => each.id !== id && isDownstream(team.members, each.id, id))?.id ?? '' };
-  return { kind };
+  if (kind !== 'pullRequest') return { kind };
+  // a script links no pull request
+  const agents = team.members.filter((each) => !each.script);
+  const before = team.members.find((each) => each.id === id)?.after.find((other) => agents.some((each) => each.id === other));
+  return { kind, event: 'merged', from: before ?? agents.find((each) => each.id !== id && isDownstream(team.members, each.id, id))?.id ?? '' };
 }
 
 export function linkKo(team: TeamInput, from: string, to: string): TeamInput | null {
@@ -377,6 +403,10 @@ const STARTS: readonly TeamPost['kind'][] = ['unlock', 'go', 'event', 'sentBack'
 
 export function memberSpan(run: TeamRun, member: TeamRunMember, session?: Pick<SessionInfo, 'state' | 'stateSince'>): { from?: number; to?: number } {
   if (member.step === 'waiting' || member.step === 'ready') return {};
+  if (member.script) {
+    const started = member.startedAt ?? run.at;
+    return member.step === 'started' ? { from: started } : { from: started, to: started + member.script.ms };
+  }
   const posts = run.feed ?? [];
   const from = posts.findLast((post) => STARTS.includes(post.kind) && post.members?.includes(member.memberId))?.at ?? run.at;
   if (member.step === 'started') return { from };

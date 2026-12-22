@@ -265,6 +265,23 @@ export const common = {
     pending: 'Enregistrement…',
     saved: 'Enregistré',
   },
+  /** un script : une commande qu’Atrium lance lui-même (étape d’un pipeline, automate) */
+  script: {
+    command: 'Commande',
+    minutes: 'Durée maximale (minutes)',
+    keys: 'Clés enregistrées, un nom par ligne, données en variables d’environnement',
+    badKey: (name: string) => `« ${name} » n’est pas un nom de clé : lettres, chiffres et _, sans commencer par un chiffre.`,
+    tooManyKeys: (max: number) => `Un script prend au plus ${max} clés.`,
+    note: 'Sur l’entrée standard : pour un automate, le corps du webhook ou le texte de /run ; pour une étape de pipeline, une ligne JSON avec la tâche et ce qu’ont dit les étapes d’avant. Qui peut modifier un fichier que la commande exécute change ce qu’elle fait.',
+    result: 'Résultat',
+    exitCode: (code: number) => `Code de sortie ${code}`,
+    timedOut: 'Temps dépassé',
+    stopped: 'Arrêté',
+    noCode: 'Aucun code de sortie (tué ou pas démarré)',
+    duration: 'Durée',
+    output: 'Sortie',
+    noOutput: 'Aucune sortie',
+  },
   decisions: { allow: 'Oui', deny: 'Non', always: 'Toujours' },
   code: {
     copy: 'Copier le code',

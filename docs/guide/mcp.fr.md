@@ -2,7 +2,7 @@
 
 [English](mcp.md) · [Sommaire du guide](README.fr.md)
 
-Open Space sert un serveur MCP nommé `open-space` (Streamable HTTP). Par lui, un agent gère les déclencheurs, lance des sessions, ajoute quelqu'un à l'équipe, crée des mods et des dashboards, et change quelques réglages d'affichage. Il n'atteint jamais les clés, les secrets, les dossiers autorisés, les réglages de sécurité ni la confiance des dossiers.
+Open Space sert un serveur MCP nommé `open-space` (Streamable HTTP). Par lui, un agent gère les déclencheurs, lance des sessions, ajoute quelqu'un à l'équipe, crée des mods et des dashboards, et change quelques réglages d'affichage. Il n'atteint jamais les clés, les secrets, les dossiers autorisés, les réglages de sécurité ni la confiance des dossiers, et n'écrit jamais de [script](#les-scripts).
 
 ## Qui s'en sert
 
@@ -77,6 +77,23 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 Aucun outil n'éteint une session : ça se fait depuis l'interface. Voir [Sessions](sessions.fr.md).
 
 Une session ou un bot ne peut pas fixer les règles d'un déclencheur (`allowedTools`) ni les déclencheurs que ses runs peuvent lancer (`mayStart`). Seul le programme externe le peut.
+
+## Les scripts
+
+Un [script](automations.fr.md#scripts) est une commande qu'Open Space lance lui-même, avec les droits de ton utilisateur et sans demande de permission. Aucun outil n'en écrit : ni ceux d'une session, ni ceux d'un bot, ni ceux du programme externe. Toi seul le fais, dans Open Space.
+
+`list_triggers` et `list_pipelines` montrent les scripts en place. Un outil peut en redonner un exactement tel qu'il est montré, jamais un autre. Le `script` d'un déclencheur laissé de côté est gardé. Une étape de script absente des `members` d'un pipeline est retirée, tant qu'aucune étape ne l'attend.
+
+| Outil | Ce qui est refusé |
+|---|---|
+| `create_trigger` | Tout `script`. |
+| `update_trigger` | Un script nouveau, modifié ou retiré (`null`). Un autre dossier pour un déclencheur dont le script n'a pas le sien, car cela déplacerait la commande. Depuis une session ou un bot, un déclencheur qui a un script garde aussi son message, son dossier, son pipeline et son mode de permission, et un déclencheur ne peut pas être modifié pour lancer un pipeline qui a une étape de script. |
+| `create_pipeline` | Toute étape de script. |
+| `update_pipeline` | Une étape de script nouvelle ou modifiée, ou tout autre champ d'une étape de script : redonne-la par son nom, telle qu'elle est montrée. Retirer une étape de script qu'une autre étape attend. Un autre dossier pour un pipeline qui a une étape de script sans dossier à elle. |
+| `pipeline_send_back` | Renvoyer une étape de script : elle repart d'elle-même après un KO, ou tu la relances. |
+| `start_pipeline_agent` | Démarrer une étape de script, sauf quand elle attend le lead. |
+
+Les scripts que tu as écrits tournent toujours : `run_trigger` et `launch_pipeline` les démarrent comme le reste.
 
 ## Les réglages accessibles par MCP
 

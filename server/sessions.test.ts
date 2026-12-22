@@ -108,7 +108,8 @@ function setup(overrides: Partial<Config> = {}, dataDir = path.join(base, `data-
   const config: Config = { port: 0, hooksPort: 0, modsPort: 0, roots: [root], rootsLocked: false, dataDir, maxLive: 8, seatWaitMs: 60_000, idleMs: 60_000, passthrough: [], ...overrides };
   const attention: [string, string][] = [];
   const manager = new SessionManager({ config, spawnProcess, broadcast: (message) => messages.push(message), log: () => {}, now, home, probeCatalog, graceMs: 40, runShell: (command, cwd, signal) => new Promise((resolve) => {
-    const result = { code: command.startsWith('false') ? 1 : 0, stdout: `ran ${command} in ${path.basename(cwd)}`, stderr: '', ms: 5, timedOut: false, stopped: false };
+    const stdout = `ran ${command} in ${path.basename(cwd)}`;
+    const result = { code: command.startsWith('false') ? 1 : 0, stdout, stderr: '', output: stdout, ms: 5, timedOut: false, stopped: false };
     // "wait": runs until it is stopped
     if (command === 'wait') signal?.addEventListener('abort', () => resolve({ ...result, code: null, stopped: true }));
     else resolve(result);

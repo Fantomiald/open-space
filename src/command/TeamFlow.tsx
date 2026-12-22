@@ -1,6 +1,7 @@
 import { BaseEdge, type Connection, type Edge, type FinalConnectionState, type EdgeChangeset, type EdgeProps, EdgeLabelRenderer, getBezierPath, Handle, type Node, type NodeChangeset, type NodeProps, Panel, Position, ReactFlow, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
 import { type CSSProperties, createContext, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryAgent } from '../../shared/agents.ts';
+import type { Script } from '../../shared/scripts.ts';
 import { asksUser, DEFAULT_KO, DEFAULT_TEAM, FINISHES, heldByKo, isDownstream, KO_POLICIES, koPolicyOf, koStarts, koTakers, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, type PullRequestEvent, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
 import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
 import { runsClaude } from '../../shared/api-accounts.ts';
@@ -8,12 +9,13 @@ import { EFFORTS, MAIN_ACCOUNT, PERMISSION_MODES, providerCan, type Effort, type
 import { AccountMenu, keyModels } from './Accounts.tsx';
 import { AgentModel, AgentSelect, useOffersAgents } from './AgentFields.tsx';
 import { LinesField } from './AutomataDialog.tsx';
+import { ScriptFields } from './ScriptFields.tsx';
 import { t } from '../i18n/index.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
-import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, PAUSE_PREFIX } from '../state/teams.ts';
+import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, newScriptStep, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, PAUSE_PREFIX } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
-import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TerminalIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
 import { Segmented } from './Segmented.tsx';
 import { Fibre } from './Fibre.tsx';
@@ -61,6 +63,7 @@ const FIT_PADDING = { top: 32, right: 32, bottom: 64, left: 32 };
 const HANDLE_SETTLE_MS = 200;
 const EDGE_LEAVE_MS = 160;
 const FLOW_GHOST = 'ghost';
+const WITHOUT_PANEL: ReadonlySet<string> = new Set([FLOW_START, FLOW_ADD, FLOW_GHOST]);
 
 const nodeTypes = { agent: AgentNode, lead: LeadNode, start: StartNode, add: AddNode, ghost: GhostNode };
 const edgeTypes = { link: LinkEdge };
@@ -203,7 +206,10 @@ export function TeamFlow(props: Flow) {
       <section className="cp-flow" aria-label={words.label} data-run={run ? true : undefined} data-vertical={upright || undefined}>
         <div className="cp-flow__canvas" ref={canvas} onKeyDown={(event) => {
           const id = event.key === 'Enter' && event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined;
-          if (manages && id && id !== FLOW_START && id !== FLOW_GHOST) setOpen(id);
+          if (!id || WITHOUT_PANEL.has(id)) return;
+          // on a run's card itself, not on a button it holds. Kept from the keypress: what opens focuses a button, which it would press
+          if (run) { if ((event.target as HTMLElement).classList.contains('react-flow__node')) { event.preventDefault(); props.onOpen?.(id); } }
+          else if (manages) setOpen(id);
         }}>
           <ReactFlow
             nodes={nodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
@@ -214,7 +220,7 @@ export function TeamFlow(props: Flow) {
             onInit={() => setReady(true)} fitView={!!run} fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1 }} minZoom={0.3} maxZoom={1.5} panOnScroll zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
             proOptions={{ hideAttribution: true }} connectionRadius={28} elevateEdgesOnSelect={false}
             onConnectEnd={(event, state) => dropped(canvas.current, event, state)}
-            onNodeClick={(_, node) => { if (node.id === FLOW_START || node.id === FLOW_GHOST) return; if (run) props.onOpen?.(node.id); else if (manages) setOpen(node.id); }}
+            onNodeClick={(_, node) => { if (WITHOUT_PANEL.has(node.id)) return; if (run) props.onOpen?.(node.id); else if (manages) setOpen(node.id); }}
             onPaneClick={() => { setOpen(null); setAdding(null); }}
             onPaneContextMenu={(event) => { if (!manages) return; event.preventDefault(); const spot = toFlow.current({ x: event.clientX, y: event.clientY }); startAdding({ spot: { x: Math.round(spot.x), y: Math.round(spot.y) } }); }}
             onEdgeMouseEnter={(_, edge) => { if (manages) setHovered(edge.id); }}
@@ -546,13 +552,13 @@ function AddPanel() {
   const target = adding.to ? draft.members.find((each) => each.id === adding.to) : undefined;
   const wanted = query.trim().toLowerCase();
   const shown = agents.filter((agent) => !wanted || agent.name.toLowerCase().includes(wanted) || agent.role?.toLowerCase().includes(wanted));
-  const pick = (agent: Picked) => {
-    const member = memberOf(draft, agent);
+  const add = (member: TeamMember) => {
     if (adding.from && adding.to) change(insertBetween(draft, adding.from, adding.to, member));
     else if (adding.from) change(addAfter(draft, adding.from, member));
     else change({ ...draft, members: [...draft.members, adding.spot ? { ...member, spot: adding.spot } : member] });
     setOpen(member.id);
   };
+  const pick = (agent: Picked) => add(memberOf(draft, agent));
   const create = () => {
     const made = blankAgent(freeAgentName(agents, t.teams.agents.newName));
     if (useSessions.getState().saveAgent(made)) pick(made);
@@ -591,6 +597,7 @@ function AddPanel() {
         {mine.length > 0 && <p className="cp-flow__menu-group">{own.mine}</p>}
         {mine.map((agent) => <AgentPick key={agent.id} agent={agent} first={agent === shown[0]} onPick={() => pick(agent)} />)}
         {!wanted && <button type="button" role="menuitem" className="cp-flow__menu-plain" onClick={() => pick(null)}><PlusIcon /><span><b>{words.noAgent}</b><small>{words.noAgentHint}</small></span></button>}
+        {!wanted && <button type="button" role="menuitem" className="cp-flow__menu-plain" onClick={() => add(newScriptStep(draft, freeName(draft, words.script)))}><TerminalIcon /><span><b>{words.script}</b><small>{words.scriptHint}</small></span></button>}
         <button type="button" className="cp-button cp-pipes__create" onClick={create}><PlusIcon />{own.create}</button>
       </div>
     </aside>
@@ -610,6 +617,106 @@ function GhostNode() {
   );
 }
 
+type StepEdit = (changes: Partial<TeamMember>) => void;
+
+/** What a step waits for before it starts, an agent's or a script's. */
+function StartsWhen({ member, edit }: { member: TeamMember; edit: StepEdit }) {
+  const { draft, change, face, setOpen } = useFlow();
+  const words = t.teams;
+  return (
+    <fieldset className="cp-flow__starts">
+      <legend>{words.flow.startsWhen}</legend>
+      {member.after.length === 0
+        ? <p className="cp-flow__note">{words.flow.atLaunch}</p>
+        : (
+          <ul className="cp-flow__waits">
+            {member.after.map((other) => {
+              const waited = draft.members.find((each) => each.id === other);
+              const name = waited?.name ?? other;
+              return (
+                <li key={other}>
+                  {face(name, waited?.agent, 'sm')}<span>{name}</span>
+                  <button type="button" className="cp-icon-button" aria-label={words.flow.unlink} title={words.flow.unlink} onClick={() => change(unlink(draft, [`${other}>${member.id}`]))}><CloseIcon /></button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      {member.after.length > 1 && (
+        <div className="cp-segmented cp-flow__any" role="group" aria-label={words.flow.startsWhen}>
+          <button type="button" aria-pressed={!member.afterAny} onClick={() => edit({ afterAny: false })}>{words.flow.all}</button>
+          <button type="button" aria-pressed={!!member.afterAny} onClick={() => edit({ afterAny: true })}>{words.flow.any}</button>
+        </div>
+      )}
+      {!!member.afterKo?.length && (
+        <>
+          <p className="cp-flow__note">{words.flow.koIn}</p>
+          <ul className="cp-flow__waits" data-ko="true">
+            {member.afterKo.map((other) => {
+              const waited = draft.members.find((each) => each.id === other);
+              const name = waited?.name ?? other;
+              return (
+                <li key={other}>
+                  {face(name, waited?.agent, 'sm')}<span>{name}</span>
+                  <button type="button" className="cp-icon-button" aria-label={words.flow.unlink} title={words.flow.unlink} onClick={() => change(unlinkKo(draft, other, member.id))}><CloseIcon /></button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      <div className="cp-flow__field">
+        <span>{words.flow.waitField}</span>
+        <select value={member.wait?.kind ?? ''} aria-label={words.flow.waitField} onChange={(e) => {
+          const kind = WAIT_KINDS.find((each) => each === e.target.value);
+          change(withWait(draft, member.id, kind ? newWait(draft, member.id, kind) : undefined));
+        }}>
+          <option value="">{words.flow.waitNone}</option>
+          {WAIT_KINDS.map((kind) => <option key={kind} value={kind}>{words.flow.waitKinds[kind]}</option>)}
+        </select>
+        {member.wait && <button type="button" className="cp-flow__link" onClick={() => setOpen(`${PAUSE_PREFIX}${member.id}`)}>{words.flow.waitsOn(waitName(member.wait))}</button>}
+      </div>
+    </fieldset>
+  );
+}
+
+function OnKo({ member, edit }: { member: TeamMember; edit: StepEdit }) {
+  const { draft } = useFlow();
+  const words = t.teams;
+  return (
+    <fieldset className="cp-flow__starts">
+      <legend>{words.flow.onKo}</legend>
+      {draft.members.some((each) => each.afterKo?.includes(member.id)) ? (
+        <p className="cp-flow__note">{words.flow.koOut(draft.members.filter((each) => each.afterKo?.includes(member.id)).map((each) => each.name).join(', '))}</p>
+      ) : (
+        <>
+          <div className="cp-segmented cp-flow__any cp-flow__ko" role="group" aria-label={words.flow.onKo}>
+            {KO_POLICIES.map((policy) => (
+              <button key={policy} type="button" aria-pressed={koPolicyOf(member.onKo) === policy} onClick={() => edit({ onKo: policy === DEFAULT_KO ? undefined : policy })}>{words.flow.koChoices[policy]}</button>
+            ))}
+          </div>
+          <p className="cp-flow__note">{words.flow.koNotes[koPolicyOf(member.onKo)]}</p>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+/** A script step has no session: its command, its folder and its place in the flow. */
+function ScriptStep({ member, script, edit }: { member: TeamMember; script: Script; edit: StepEdit }) {
+  const { draft } = useFlow();
+  const words = t.teams;
+  return (
+    <div className="cp-flow__edit">
+      <label><span>{words.agentName}</span><input value={member.name} maxLength={40} onChange={(e) => edit({ name: e.target.value })} /></label>
+      <ScriptFields key={member.id} value={script} onChange={(next) => edit({ script: next })} />
+      <label><span>{words.flow.folder}</span><input value={member.cwd ?? ''} placeholder={draft.cwd} spellCheck={false} onChange={(e) => edit({ cwd: e.target.value.trim() || undefined })} /></label>
+      <StartsWhen member={member} edit={edit} />
+      <OnKo member={member} edit={edit} />
+    </div>
+  );
+}
+
 function Inspector() {
   const { draft, change, face, open, setOpen, onAgent } = useFlow();
   const agents = useSessions((s) => s.agents);
@@ -623,6 +730,9 @@ function Inspector() {
   const edit = (changes: Partial<TeamMember>) => change({ ...draft, members: draft.members.map((each) => (each.id === open ? { ...each, ...changes } : each)) });
   const name = member ? member.name : lead.name || words.leadName;
   const chosen = agentOf(agents, member?.agent);
+  let kind: string | null = words.flow.lead;
+  if (member) kind = shownJob(member, agents);
+  if (member?.script && !member.name.startsWith(words.flow.script)) kind = words.flow.script;
   const duplicate = (source: TeamMember) => {
     const { team, id } = duplicated(draft, source);
     change(team);
@@ -633,7 +743,7 @@ function Inspector() {
       <header>
         <button type="button" className="cp-icon-button cp-flow__back" aria-label={t.teams.flow.back} title={t.teams.flow.back} onClick={() => setOpen(null)}><ChevronLeftIcon /></button>
         {member ? face(member.name, member.agent) : face(lead.name)}
-        <span><b>{name}</b>{(member ? shownJob(member, agents) : words.flow.lead) && <small>{member ? shownJob(member, agents) : words.flow.lead}</small>}</span>
+        <span><b>{name}</b>{kind && <small>{kind}</small>}</span>
         {member && (
           <>
             <button type="button" className="cp-button cp-flow__duplicate-member" data-size="small" aria-label={words.flow.duplicate} title={`${words.flow.duplicate} (${shortcut('D')})`} onClick={() => duplicate(member)}><DuplicateIcon /></button>
@@ -641,13 +751,13 @@ function Inspector() {
           </>
         )}
       </header>
-      <Segmented className="cp-pipes__tabs" label={name} value={tab} onChange={setTab} items={(['step', 'run'] as const).map((each) => ({ key: each, label: words.pipes.tabs[each] }))} />
-      {tab === 'run' ? (
+      {member?.script && <ScriptStep member={member} script={member.script} edit={edit} />}
+      {!member?.script && <Segmented className="cp-pipes__tabs" label={name} value={tab} onChange={setTab} items={(['step', 'run'] as const).map((each) => ({ key: each, label: words.pipes.tabs[each] }))} />}
+      {!member?.script && (tab === 'run' ? (
         member
           ? <RunTab model={member.model} effort={member.effort} account={member.account} empty={chosen ? words.flow.modelOf(chosen.name) : undefined} member={member} pipelineMode={draft.permissionMode} edit={edit} teamFolder={draft.cwd} />
           : <RunTab model={lead.model} effort={lead.effort} edit={(changes) => change({ ...draft, lead: { ...lead, ...(changes.model !== undefined ? { model: changes.model } : {}), ...(changes.effort !== undefined ? { effort: changes.effort } : {}) } })} teamFolder={draft.cwd} />
       ) : member ? (
-        <>
         <div className="cp-flow__edit">
           <div className="cp-flow__field">
             <span>{words.flow.agent}</span>
@@ -673,59 +783,7 @@ function Inspector() {
           )}
           <label><span>{words.agentPrompt}</span><textarea rows={5} value={member.prompt} placeholder={words.agentPromptPlaceholder} onChange={(e) => edit({ prompt: e.target.value })} /></label>
           <label><span>{words.agentCommand}</span><input value={member.command} maxLength={100} placeholder={commandHint(member, agents)} spellCheck={false} onChange={(e) => edit({ command: e.target.value.replace(/^\//, '') })} /></label>
-          <fieldset className="cp-flow__starts">
-            <legend>{words.flow.startsWhen}</legend>
-            {member.after.length === 0
-              ? <p className="cp-flow__note">{words.flow.atLaunch}</p>
-              : (
-                <ul className="cp-flow__waits">
-                  {member.after.map((other) => {
-                    const waited = draft.members.find((each) => each.id === other);
-                    const name = waited?.name ?? other;
-                    return (
-                      <li key={other}>
-                        {face(name, waited?.agent, 'sm')}<span>{name}</span>
-                        <button type="button" className="cp-icon-button" aria-label={words.flow.unlink} title={words.flow.unlink} onClick={() => change(unlink(draft, [`${other}>${member.id}`]))}><CloseIcon /></button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            {member.after.length > 1 && (
-              <div className="cp-segmented cp-flow__any" role="group" aria-label={words.flow.startsWhen}>
-                <button type="button" aria-pressed={!member.afterAny} onClick={() => edit({ afterAny: false })}>{words.flow.all}</button>
-                <button type="button" aria-pressed={!!member.afterAny} onClick={() => edit({ afterAny: true })}>{words.flow.any}</button>
-              </div>
-            )}
-            {!!member.afterKo?.length && (
-              <>
-                <p className="cp-flow__note">{words.flow.koIn}</p>
-                <ul className="cp-flow__waits" data-ko="true">
-                  {member.afterKo.map((other) => {
-                    const waited = draft.members.find((each) => each.id === other);
-                    const name = waited?.name ?? other;
-                    return (
-                      <li key={other}>
-                        {face(name, waited?.agent, 'sm')}<span>{name}</span>
-                        <button type="button" className="cp-icon-button" aria-label={words.flow.unlink} title={words.flow.unlink} onClick={() => change(unlinkKo(draft, other, member.id))}><CloseIcon /></button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-            <div className="cp-flow__field">
-              <span>{words.flow.waitField}</span>
-              <select value={member.wait?.kind ?? ''} aria-label={words.flow.waitField} onChange={(e) => {
-                const kind = WAIT_KINDS.find((each) => each === e.target.value);
-                change(withWait(draft, member.id, kind ? newWait(draft, member.id, kind) : undefined));
-              }}>
-                <option value="">{words.flow.waitNone}</option>
-                {WAIT_KINDS.map((kind) => <option key={kind} value={kind}>{words.flow.waitKinds[kind]}</option>)}
-              </select>
-              {member.wait && <button type="button" className="cp-flow__link" onClick={() => setOpen(`${PAUSE_PREFIX}${member.id}`)}>{words.flow.waitsOn(waitName(member.wait))}</button>}
-            </div>
-          </fieldset>
+          <StartsWhen member={member} edit={edit} />
           <fieldset className="cp-flow__starts">
             <legend>{words.flow.finish}</legend>
             <div className="cp-segmented cp-flow__any" role="group" aria-label={words.flow.finish}>
@@ -746,29 +804,14 @@ function Inspector() {
               </label>
             </div>
           </fieldset>
-          <fieldset className="cp-flow__starts">
-            <legend>{words.flow.onKo}</legend>
-            {draft.members.some((each) => each.afterKo?.includes(member.id)) ? (
-              <p className="cp-flow__note">{words.flow.koOut(draft.members.filter((each) => each.afterKo?.includes(member.id)).map((each) => each.name).join(', '))}</p>
-            ) : (
-              <>
-                <div className="cp-segmented cp-flow__any cp-flow__ko" role="group" aria-label={words.flow.onKo}>
-                  {KO_POLICIES.map((policy) => (
-                    <button key={policy} type="button" aria-pressed={koPolicyOf(member.onKo) === policy} onClick={() => edit({ onKo: policy === DEFAULT_KO ? undefined : policy })}>{words.flow.koChoices[policy]}</button>
-                  ))}
-                </div>
-                <p className="cp-flow__note">{words.flow.koNotes[koPolicyOf(member.onKo)]}</p>
-              </>
-            )}
-          </fieldset>
+          <OnKo member={member} edit={edit} />
         </div>
-        </>
       ) : (
         <div className="cp-flow__edit">
           <label><span>{words.leadName}</span><input value={lead.name} maxLength={40} onChange={(e) => change({ ...draft, lead: { ...lead, name: e.target.value } })} /></label>
           <label><span>{words.leadPrompt}</span><textarea rows={5} value={lead.prompt} placeholder={words.leadPromptPlaceholder} onChange={(e) => change({ ...draft, lead: { ...lead, prompt: e.target.value } })} /></label>
         </div>
-      )}
+      ))}
     </aside>
   );
 }
@@ -781,7 +824,7 @@ function WaitInspector({ id }: { id: string }) {
   if (!member || !wait) return null;
   const set = (next: TeamWait) => change(withWait(draft, id, next));
   const Shape = WAIT_ICONS[wait.kind];
-  const others = draft.members.filter((each) => isDownstream(draft.members, each.id, id));
+  const others = draft.members.filter((each) => !each.script && isDownstream(draft.members, each.id, id));
   return (
     <aside className="cp-flow__inspector">
       <header>
@@ -934,6 +977,18 @@ function GoButtons({ member, onGo, onOpen }: { member: TeamRunMember; onGo: (id:
   );
 }
 
+/** The title of what opens from a step of a run: an agent's session, a script's result. */
+export const openTitle = (step: { name: string; script?: unknown }) => (step.script === undefined ? t.teams.flow.openOf(step.name) : t.teams.flow.openScript(step.name));
+
+function CommandLine({ command }: { command: string }) {
+  const first = command.trim().split('\n')[0];
+  return (
+    <span className="cp-flow__role">
+      {first ? <code className="cp-flow__command" title={command}>{first}</code> : <small>{t.teams.flow.noCommand}</small>}
+    </span>
+  );
+}
+
 function AgentNode({ id, selected }: NodeProps) {
   const { draft, face, open, manages, run, vertical, onGo, onOpen } = useFlow();
   const agents = useSessions((s) => s.agents);
@@ -951,7 +1006,7 @@ function AgentNode({ id, selected }: NodeProps) {
   const job = shownJob(member, agents);
   const footed = !!member.command || anyMark || !!sendsBack || policy !== 'halt' || member.ultracode || member.fastMode;
   return (
-    <div className="cp-flow__node" data-ultracode={member.ultracode || undefined} data-outs={forwardKo ? 2 : 1} data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? words.flow.openOf(member.name) : undefined}>
+    <div className="cp-flow__node" data-ultracode={member.ultracode || undefined} data-outs={forwardKo ? 2 : 1} data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? openTitle(member) : undefined}>
       {member.wait && !gateOnLink(draft.members, member) ? <Gate member={member} wait={member.wait} live={live} /> : <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />}
       {run && anyMark && (
         <span className="cp-flow__marks">
@@ -962,7 +1017,9 @@ function AgentNode({ id, selected }: NodeProps) {
         {face(member.name, member.agent, run ? 'md' : 'lg')}
         <span className="cp-flow__text">
           <span className="cp-flow__title"><b title={run ? undefined : member.name}>{member.name}</b></span>
-          {run ? <RunFacts run={run} member={live} job={job} /> : (
+          {run && <RunFacts run={run} member={live} job={job} />}
+          {!run && member.script && <CommandLine command={member.script.command} />}
+          {!run && !member.script && (
             <span className="cp-flow__role">
               {job && <small title={job}>{job}</small>}
               <ModelBadge model={member.model || agentOf(agents, member.agent)?.model || ''} />
@@ -997,7 +1054,8 @@ function AgentNode({ id, selected }: NodeProps) {
 
 function RunStatus({ member, own, held }: { member: TeamRunMember; own: TeamMember; held: string[] }) {
   const words = t.teams;
-  const steps = words.run.steps;
+  // a script step has no turn: it runs
+  const steps = own.script ? { ...words.run.steps, started: words.flow.running } : words.run.steps;
   const state = useSessions((s) => (member.sessionId ? s.sessions[member.sessionId]?.state : undefined));
   const idle = member.step === 'started' && own.finish === 'verdict' && !!state && !['work', 'starting', 'perm'].includes(state);
   const shown = held.length ? { tone: 'held', icon: <LockIcon />, label: words.flow.held, title: words.flow.heldBy(held.join(', ')) }

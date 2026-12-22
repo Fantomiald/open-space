@@ -64,6 +64,8 @@ export const automata: Dictionary['automata'] = {
       role: 'Role', effort: 'Effort', mode: 'Permissions', copyHook: 'Copy the webhook address', hookCopied: 'Address copied',
       okCount: (ok: number, total: number) => `${ok} of ${total}`,
       days: 'Last 14 days', today: 'today', launches: 'Starts', session: (model: string) => `${/^[aeiou]/i.test(model) ? 'An' : 'A'} ${model} session`,
+      script: 'Script', condition: 'Condition', aScript: 'A script', scriptHidden: 'Set on the computer',
+      scriptWorking: 'The script is running', showOutput: 'Show the output', hideOutput: 'Hide the output',
     },
   },
 
@@ -91,7 +93,12 @@ export const automata: Dictionary['automata'] = {
       name: 'Name', namePlaceholder: 'Morning recap',
       folder: 'Project folder', folderHint: 'Inside one of the allowed folders (Settings).',
       prompt: 'First message', promptPlaceholder: 'What the session should do each time it starts.',
-      launches: 'Starts', launchesHint: 'One session, or a whole pipeline run by its lead.', aSession: 'A session',
+      launches: 'Starts', launchesHint: 'One session, or a whole pipeline run by its lead.', aSession: 'A session', aScript: 'A script only',
+      condition: 'Condition', conditionHint: 'A script run before anything starts. Exit code 0: it starts. 118: nothing to do, the start is skipped. Anything else: an error.',
+      script: 'Script', scriptHint: 'Atrium runs it at each start, with no agent. Exit code 0: succeeded. 118: nothing to do. Anything else: an error.',
+      scriptFolder: 'Script folder', scriptFolderHint: 'Empty: the automaton’s folder.',
+      give: 'Give its output to the run', giveHint: 'What the script writes is added to the first message, as data, not as instructions.',
+      keysScriptHint: 'The script gets those it names, as environment variables. Once saved they cannot be read again, only replaced: prefer keys with limited rights.',
       task: 'Pipeline task', taskHint: 'Given to the pipeline at each start.', taskPlaceholder: 'What the pipeline should do at each start.',
       kind: 'Starts', cron: 'At a set time', webhook: 'From a webhook',
       schedule: 'Schedule', scheduleHint: 'A 5-field cron, local time: minute hour day month weekday, for example 0 8 * * 1-5 for 8 am on weekdays.',
@@ -148,6 +155,7 @@ export const automata: Dictionary['automata'] = {
       ownServer: 'This MCP server is one Atrium gives its sessions: its runs need it.',
       mayStart: 'The triggers it may start are not a list of trigger ids (50 at most).',
       team: 'This pipeline no longer exists.',
+      script: 'Invalid script: a command, 1 to 1440 minutes and key names; a script run alone starts no pipeline.',
     },
     save: 'Save',
     saved: 'Saved.',
@@ -171,7 +179,7 @@ export const automata: Dictionary['automata'] = {
       restoreHint: 'Put this version back',
     },
     authors: { session: (name: string) => `the session ${name}`, messenger: (name: string) => `the bot ${name}`, external: 'the external program', page: 'you', restore: 'a restore' },
-    fieldNames: { name: 'name', cwd: 'folder', prompt: 'message', kind: 'start', cron: 'schedule', permissionMode: 'permission mode', team: 'pipeline', model: 'model', effort: 'effort', role: 'role', once: 'only once', other: 'other settings' },
+    fieldNames: { name: 'name', cwd: 'folder', prompt: 'message', kind: 'start', cron: 'schedule', permissionMode: 'permission mode', team: 'pipeline', model: 'model', effort: 'effort', role: 'role', once: 'only once', script: 'script', other: 'other settings' },
     deleted: {
       title: 'Recently deleted',
       by: (who: string, ago: string) => `Deleted by ${who} · ${ago}`,
@@ -183,6 +191,7 @@ export const automata: Dictionary['automata'] = {
     hookAfterCreate: 'The address shows once the automaton is created: another program calls it (POST) to start it.',
     hookSaving: 'The address shows once the change is saved.',
     hookHint: 'A POST to this address starts a run; its body (64 KB at most) is given to the session as data, not as instructions.',
+    hookScriptHint: 'A POST to this address starts a run; its body (64 KB at most) is given to the script on its standard input.',
     hookLocalOnly: 'Reachable from this computer only. For Jira or another online service, ',
     hookGoPublic: 'give the webhooks a public address',
     copy: 'Copy',
@@ -191,14 +200,15 @@ export const automata: Dictionary['automata'] = {
     noRuns: 'Not started yet.',
     openSession: 'Open the session',
     outcome: {
-      working: 'running', asking: 'waiting for you', done: 'done', queued: 'waiting', seat: 'waiting for a place', cancelled: 'cancelled', skipped: 'skipped', failed: 'never started', missed: 'missed',
+      working: 'running', asking: 'waiting for you', done: 'done', queued: 'waiting', seat: 'waiting for a place', script: 'script running', cancelled: 'cancelled', skipped: 'skipped', nothing: 'nothing to do', failed: 'never started', missed: 'missed',
       succeeded: 'succeeded', errored: 'failed', limited: 'cut by the usage limit', capped: 'cut by its cap', unfinished: 'not finished',
     },
     cancelQueued: 'Cancel',
     source: { cron: 'schedule', webhook: 'webhook', manual: 'by hand', agent: 'by an agent', test: 'test', catchUp: 'catch-up' },
-    busyRule: (hook: boolean): string => hook
-      ? 'Each call starts its own session, up to 3 at once. The next ones wait their turn, in order.'
-      : 'One run at a time: while the previous one works (or waits for your go), the next start is skipped.',
+    busyRule: (hook: boolean, script: boolean): string => {
+      if (!hook) return script ? 'One run at a time: while the previous script runs, the next start is skipped.' : 'One run at a time: while the previous one works (or waits for your go), the next start is skipped.';
+      return `Each call ${script ? 'runs the script' : 'starts its own session'}, up to 3 at once. The next ones wait their turn, in order.`;
+    },
   },
 
   connections: {

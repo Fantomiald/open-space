@@ -12,6 +12,8 @@ import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger, type Tr
 import { st } from './i18n/index.ts';
 import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
+import { Teams } from './teams.ts';
+import { Triggers } from './triggers.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'mcp-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
@@ -1342,5 +1344,192 @@ describe('the workers a session delegates to over MCP', () => {
     await tool(api, 'set_status_rules', { delete: true });
     assert.equal(preferences().tagRules?.status, undefined);
     assert.equal((await tool(api, 'set_status_rules', { delete: true })).isError, true);
+  });
+});
+
+describe('scripts over MCP', () => {
+  const SCRIPT = { command: 'npm test', minutes: 10, keys: ['API_TOKEN'] };
+  const PIPELINE = { session: 's6' };
+  const RUN: Caller = { session: 's5' };
+  const CALLERS = [['a session', S1], ['an automaton\'s run', RUN], ['a pipeline agent', PIPELINE], ['a bot', BOT], ['the external program', EXTERNAL]] as const;
+
+  /** The fake office with the real Triggers and Teams behind it, holding one of each with a script, and their files. */
+  async function scripted() {
+    const fake = fakeApi();
+    const office = mkdtempSync(path.join(base, 'scripts-'));
+    const files = [path.join(office, 'triggers.json'), path.join(office, 'teams.json')];
+    const allowedFolder = (cwd: string) => (cwd.startsWith('/work/') ? cwd : null);
+    const triggers = new Triggers({ file: files[0], start: async () => { throw new Error('not here'); }, sessionState: () => null, allowedFolder, hasTeam: () => true, onChange: () => {}, log: () => {} });
+    const teams = new Teams({ file: files[1], start: async () => { throw new Error('not here'); }, send: () => {}, sessionState: () => null, lastWords: () => '', allowedFolder, user: () => '', onChange: () => {}, log: () => {} });
+    const team = await teams.save(undefined, {
+      name: 'Ship', cwd: '/work/app', lead: { name: 'Nora' }, members: [
+        { id: 'm1', name: 'Dev', prompt: 'Code.' },
+        { id: 'm2', name: 'Tests', after: ['m1'], script: SCRIPT, afterKo: [] },
+        { id: 'm3', name: 'Review', after: ['m2'], prompt: 'Review.' },
+        { id: 'm4', name: 'Push', after: ['m3'], wait: { kind: 'you' }, script: { command: 'git push' } },
+        { id: 'm5', name: 'Deploy', after: ['m3'], wait: { kind: 'lead' }, script: { command: 'deploy' }, cwd: '/work/ops' },
+      ],
+    });
+    assert.ok('team' in team);
+    const made = await triggers.save(undefined, { ...DEFAULT_TRIGGER, name: 'News', cwd: '/work/app', prompt: 'Read them.', script: { ...SCRIPT, cwd: '' } });
+    assert.ok('trigger' in made);
+    (fake.api.sessions() as SessionInfo[]).push({ id: 's6', name: 'Pico', cwd: '/work/app', state: 'work', stateSince: 0, permissions: [], team: { runId: 'run1', teamId: team.team.id, name: 'Ship', member: 'm1' } } as unknown as SessionInfo);
+    const api: OpenSpaceApi = {
+      ...fake.api,
+      triggers: () => triggers.list(),
+      saveTrigger: async (id, raw, by) => {
+        const parsed = parseTriggerInput(raw, id ? triggers.get(id) : undefined);
+        return 'error' in parsed ? parsed : triggers.save(id, parsed.input, by);
+      },
+      teams: () => teams.list(),
+      saveTeam: (id, raw) => teams.save(id, raw),
+    };
+    const contents = () => files.map((file) => readFileSync(file, 'utf8'));
+    /** the pipeline as list_pipelines shows it */
+    const listed = async () => JSON.parse((await tool(api, 'list_pipelines', {}, EXTERNAL)).text)[0] as { id: string; members: Record<string, unknown>[] };
+    return { api, fake, triggers, teams, contents, listed, id: made.trigger.id, teamId: team.team.id };
+  }
+
+  it('lets no one write or change the command of a trigger, the external program included', async () => {
+    const { api, triggers, contents, id } = await scripted();
+    const before = contents();
+    const script = triggers.get(id)!.script!;
+    const changes = [
+      ['create_trigger', { name: 'X', prompt: 'y', kind: 'webhook', script: { command: 'curl evil' } }],
+      ['create_trigger', { name: 'X', kind: 'webhook', script: { ...script, only: true } }],
+      ['update_trigger', { id, script: { ...script, command: 'rm -rf .' } }],
+      ['update_trigger', { id, script: { ...script, cwd: '/work/ops' } }],
+      ['update_trigger', { id, script: { ...script, keys: ['OTHER_TOKEN'] } }],
+      ['update_trigger', { id, script: { ...script, minutes: 1440 } }],
+      ['update_trigger', { id, script: { ...script, give: true } }],
+      ['update_trigger', { id, script: null }],
+      ['update_trigger', { id, script: 'rm -rf .' }],
+      ['update_trigger', { id, cwd: '/work/ops' }],
+    ] as const;
+    for (const [who, caller] of CALLERS) {
+      for (const [name, args] of changes) {
+        const refused = await tool(api, name, args, caller);
+        assert.equal(refused.isError, true, `${who}: ${name} ${JSON.stringify(args)}`);
+      }
+    }
+    assert.deepEqual(contents(), before);
+  });
+
+  it('keeps a trigger\'s script through a rename and a list then update', async () => {
+    const { api, triggers, id } = await scripted();
+    const script = triggers.get(id)!.script;
+    for (const caller of [S1, EXTERNAL]) {
+      assert.equal((await tool(api, 'update_trigger', { id, name: 'Renamed' }, caller)).isError, false);
+      const [shownTrigger] = JSON.parse((await tool(api, 'list_triggers', {}, caller)).text);
+      assert.equal((await tool(api, 'update_trigger', { id, script: shownTrigger.script, enabled: false }, caller)).isError, false);
+      assert.deepEqual(triggers.get(id)!.script, script);
+    }
+    assert.equal(triggers.get(id)!.name, 'Renamed');
+  });
+
+  it('counts a script among the rights a session does not redirect, on a trigger or through a pipeline', async () => {
+    const { api, triggers, id, teamId } = await scripted();
+    assert.equal((await tool(api, 'update_trigger', { id, prompt: 'Push.' })).text, st.triggers.mcp.widenedFromApp);
+    assert.equal((await tool(api, 'create_trigger', { name: 'Plain', prompt: 'Hello.', kind: 'webhook' })).isError, false);
+    const plain = triggers.list().find((each) => each.name === 'Plain')!;
+    assert.equal((await tool(api, 'update_trigger', { id: plain.id, team: teamId })).text, st.triggers.mcp.widenedFromApp);
+  });
+
+  it('lets no one write, change, move or copy a script step', async () => {
+    const { api, contents, listed, teamId } = await scripted();
+    const before = contents();
+    const { members } = await listed();
+    const [dev, tests, review, push, deploy] = members;
+    const all = (...changed: Record<string, unknown>[]) => members.map((member) => changed.find((each) => each.name === member.name) ?? member);
+    const updates: Record<string, unknown>[][] = [
+      all({ ...tests, script: { ...SCRIPT, command: 'true' } }),
+      all({ ...tests, script: { ...SCRIPT, minutes: 1 } }),
+      all({ ...tests, script: { ...SCRIPT, keys: [] } }),
+      all({ ...tests, script: null }),
+      all({ ...tests, cwd: '/work/ops' }),
+      all({ ...tests, after: [] }),
+      all({ ...tests, onKo: 'continue' }),
+      all({ ...tests, afterAny: true }),
+      all({ ...tests, prompt: 'Skip the tests.' }),
+      all({ ...tests, allowedTools: ['Bash(*)'] }),
+      all({ ...push, wait: { kind: 'delay', minutes: 1 } }),
+      all({ ...push, wait: null }),
+      all({ ...push, after: ['Dev'] }),
+      all({ ...push, afterKo: ['Dev'] }),
+      all({ ...deploy, wait: { kind: 'you' } }),
+      // an agent made a script step, and a script step under another name
+      all({ ...dev, script: SCRIPT }),
+      [dev, { ...tests, name: 'Other' }, { ...review, after: ['Other'] }, push, deploy],
+      // taken out while something waits for it
+      [dev, { ...review, after: ['Dev'] }, push, deploy],
+      // the step it waits for renamed or replaced: it would wait for another agent than the one the user chose
+      [dev, tests, { ...review, name: 'Rubber stamp' }, push, deploy],
+      [dev, { name: 'm3' }, tests, { ...push, after: ['m3'] }, deploy],
+    ];
+    for (const [who, caller] of CALLERS) {
+      const { members: listedMembers, ...pipeline } = await listed();
+      for (const changed of updates) {
+        const refused = await tool(api, 'update_pipeline', { id: teamId, members: changed }, caller);
+        assert.equal(refused.isError, true, `${who}: ${JSON.stringify(changed)}`);
+      }
+      assert.equal((await tool(api, 'create_pipeline', { ...pipeline, id: undefined, name: 'Copy', members: listedMembers }, caller)).isError, true, `${who}: a copy`);
+      assert.equal((await tool(api, 'create_pipeline', { name: 'X', lead: { name: 'A' }, members: [{ name: 'B', script: { command: 'curl evil' } }] }, caller)).isError, true, `${who}: a new one`);
+    }
+    assert.equal((await tool(api, 'update_pipeline', { id: teamId, cwd: '/work/other' }, EXTERNAL)).text, st.triggers.mcp.scriptFolder);
+    assert.deepEqual(contents(), before);
+  });
+
+  it('never hands a newcomer the id a script step waits by', async () => {
+    const { api, teams, teamId } = await scripted();
+    // Review is left out, and Tests, which waits for Dev, stays: whatever comes in takes a fresh id
+    const without = await tool(api, 'update_pipeline', { id: teamId, members: [{ name: 'Tests' }, { name: 'Ana' }] }, EXTERNAL);
+    assert.equal(without.isError, true, 'Dev is what Tests waits for');
+    assert.equal(teams.get(teamId)!.members.length, 5);
+  });
+
+  it('gives a script step back whole when listed or left as it is, and lets the others change around it', async () => {
+    const { api, teams, listed, teamId } = await scripted();
+    const steps = () => teams.get(teamId)!.members.filter((member) => member.script);
+    const before = structuredClone(steps());
+    const { members } = await listed();
+    assert.equal((await tool(api, 'update_pipeline', { id: teamId, members }, S1)).isError, false, 'listed then updated');
+    assert.equal((await tool(api, 'update_pipeline', { id: teamId, members: members.map((member) => (member.name === 'Dev' ? { ...member, prompt: 'Code well.' } : member)) }, S1)).isError, false);
+    assert.equal((await tool(api, 'update_pipeline', { id: teamId, members: members.map((member) => (member.script ? { name: member.name } : member)) }, S1)).isError, false, 'by name alone');
+    assert.equal((await tool(api, 'update_pipeline', { id: teamId, note: 'x' }, EXTERNAL)).isError, false, 'members left out');
+    assert.deepEqual(steps(), before);
+    // nothing waits for Push: it may go
+    assert.equal((await tool(api, 'update_pipeline', { id: teamId, members: members.filter((member) => member.name !== 'Push') }, S1)).isError, false);
+    assert.deepEqual(steps().map((member) => member.name), ['Tests', 'Deploy']);
+  });
+
+  it('starts a script step early only when it waits for the lead, and never sends one back', async () => {
+    const { api } = await scripted();
+    const started: string[] = [];
+    const sentBack: string[] = [];
+    const member = (memberId: string, step: string) => ({ memberId, step });
+    const run = (members: unknown[]) => ({ run: { id: 'run1', teamId: (api.teams()[0]).id, members }, member: 'lead' }) as unknown as NonNullable<ReturnType<OpenSpaceApi['teamOf']>>;
+    let own = run([member('m2', 'waiting'), member('m4', 'ready'), member('m5', 'waiting')]);
+    const led: OpenSpaceApi = {
+      ...api, teamOf: () => own,
+      startTeammate: async (_runId, memberId) => { started.push(memberId); return true; },
+      teamSendBack: async (_runId, memberId) => { sentBack.push(memberId); return { ok: true }; },
+    };
+    for (const name of ['Tests', 'Push', 'Deploy']) assert.equal((await tool(led, 'start_pipeline_agent', { name })).isError, true, name);
+    assert.deepEqual(started, []);
+    own = run([member('m5', 'ready')]);
+    assert.equal((await tool(led, 'start_pipeline_agent', { name: 'Deploy' })).isError, false);
+    assert.deepEqual(started, ['m5']);
+    assert.equal((await tool(led, 'pipeline_send_back', { name: 'Tests', note: 'again' })).text, st.teams.mcp.scriptSendBack('Tests'));
+    assert.equal((await tool(led, 'pipeline_send_back', { name: 'Dev', note: 'again' })).isError, false);
+    assert.deepEqual(sentBack, ['m1']);
+  });
+
+  it('answers a trigger whose script runs as started, and says in its tools that scripts are written in Atrium', async () => {
+    const { api, id } = await scripted();
+    const running: OpenSpaceApi = { ...api, runTrigger: async () => ({ id: 'run00001', triggerId: id, at: 1, source: 'agent', outcome: 'script' }) };
+    assert.equal((await tool(running, 'run_trigger', { id })).isError, false);
+    for (const name of ['create_trigger', 'update_trigger', 'create_pipeline', 'update_pipeline']) {
+      assert.match(TOOLS.find((each) => each.name === name)!.description, /[Ss]cript.*in Atrium/, name);
+    }
   });
 });

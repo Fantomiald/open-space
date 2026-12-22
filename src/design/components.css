@@ -4451,3 +4451,16 @@ button.cp-flow__gate-dot:hover { transform: scale(1.08); }
 @media (prefers-reduced-motion: reduce) { .cp-title-reveal > span { animation: none; } }
 :root[data-motion='reduced'] .cp-title-reveal > span { animation: none; }
 .cp-mods__field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; box-shadow: none; outline: none; }
+
+/* a script: what is typed (ScriptFields) and how a run of it ended (ScriptResult) */
+.cp-script { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; text-align: left; }
+.cp-script :is(label, .cp-script__field) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+.cp-script :is(label > span, .cp-script__field > span, dt) { display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--color-text-muted); }
+.cp-script > span { margin-bottom: calc(var(--space-1) - var(--space-3)); font-size: var(--text-xs); color: var(--color-text-muted); }
+.cp-script :is(textarea, pre) { font-family: var(--font-mono); font-size: var(--text-xs); }
+.cp-script input[type='number'] { width: 8rem; }
+.cp-script p { margin: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--color-text-muted); }
+.cp-script p.cp-script__error { color: var(--tone-error); }
+.cp-script dl { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0; }
+.cp-script dd { margin: 0; font-size: var(--text-sm); }
+.cp-script pre { max-height: 16rem; margin: 0; overflow: auto; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-sunken); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
