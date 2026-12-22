@@ -38,6 +38,8 @@ describe('parseClientMessage', () => {
     assert.equal(parseClientMessage({ t: 'stopTask', sessionId: 's1' }), null);
     assert.equal(parseClientMessage({ t: 'stopTask', sessionId: 's1', taskId: 7 }), null);
     assert.equal(parseClientMessage({ t: 'stopTask', taskId: 'bgj07aynt' }), null);
+    assert.deepEqual(parseClientMessage({ t: 'stopWorker', sessionId: 's1', workerId: 'w1' }), { t: 'stopWorker', sessionId: 's1', workerId: 'w1' });
+    assert.equal(parseClientMessage({ t: 'stopWorker', sessionId: 's1' }), null);
   });
 
   it('reads a change of model or effort, and refuses an unknown effort', () => {

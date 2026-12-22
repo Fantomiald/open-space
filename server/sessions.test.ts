@@ -1180,6 +1180,30 @@ describe('what the user has seen of a session, on every screen', () => {
 });
 
 describe('tags', () => {
+  it('keeps an external agent\'s quiet report quiet in the queue, across a restart', async () => {
+    const dataDir = path.join(base, `data-quiet-${++counter}`);
+    const first = setup({}, dataDir);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    first.manager.workerHost(id)?.send('Rapport de Codex (image): fait', true);
+    assert.equal(first.find(id).queued?.[0]?.quiet, true, 'queued while the turn runs');
+    await first.manager.shutdown();
+    const second = setup({}, dataDir);
+    await second.manager.init();
+    assert.equal(second.find(id).queued?.[0]?.quiet, true);
+    await second.manager.shutdown();
+  });
+
+  it('never names a session after an external agent\'s quiet report', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: '/logo' });
+    processes[0].feed('simple-turn');
+    manager.workerHost(id)?.send('Rapport de Codex (image): un phare rouge', true);
+    assert.equal(find(id).title, undefined);
+    await manager.shutdown();
+  });
+
   it('puts several tags on a session, keeps them across a restart, and removes them all with none', async () => {
     const dataDir = path.join(base, `data-tag-${++counter}`);
     const first = setup({}, dataDir);
@@ -3363,12 +3387,24 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     await manager.shutdown();
   });
 
+  it('a picture an agent generated goes into the conversation\'s thread', async () => {
+    const { manager, processes, messages } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('simple-turn');
+    manager.workerHost(id)?.record({ k: 'files', who: 'chef', caption: 'Générée par Codex', generated: { by: 'codex', prompt: 'un phare', width: 1254, height: 1254 }, files: [{ title: 'p.png', stored: 'p.png', image: true, size: 9 }] });
+    const shown = messages.find((message) => message.t === 'ev' && message.sessionId === id && message.ev.k === 'files');
+    assert.ok(shown, 'the files event reaches the page');
+    assert.deepEqual(shown?.t === 'ev' && shown.ev.k === 'files' && shown.ev.generated, { by: 'codex', prompt: 'un phare', width: 1254, height: 1254 });
+    await manager.shutdown();
+  });
+
   it('close and forget stop the session workers, shutdown stops them all', async () => {
     const { manager } = setup();
     await manager.init();
     const stopped: string[] = [];
     let all = 0;
-    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => all++, available: () => [] });
+    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => all++, imageWorkers: () => [], available: () => [] });
     const { id } = await manager.create({ cwd: projectA(), text: 'go' });
     const other = await manager.create({ cwd: projectA(), text: 'go' });
     await manager.close(id);
@@ -3399,7 +3435,7 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     const { manager, processes } = setup();
     await manager.init();
     const stopped: string[] = [];
-    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => {}, available: () => [] });
+    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => {}, imageWorkers: () => [], available: () => [] });
     const { id } = await manager.create({ cwd: projectA() }, { trigger: { id: 'abcdef1234', name: 'Nightly' }, caps: { cost: 1, minutes: 0 } });
     manager.send(id, 'go');
     processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 100_000, output_tokens: 60_000 }, content: [{ type: 'text', text: 'Working' }] } });
@@ -3424,7 +3460,7 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
   });
 
   const chefDeps: Partial<SessionManagerDeps> = { openSpaceMcp: () => '{"mcpServers":{}}' };
-  const hiring = { stopSession: () => {}, stopAll: () => {}, available: (): WorkerCli[] => ['codex', 'gemini'] };
+  const hiring = { stopSession: () => {}, stopAll: () => {}, imageWorkers: () => [], available: (): WorkerCli[] => ['codex', 'gemini'] };
   const chefTurn = (process: { handlers: ProcessHandlers }, conversation: string) => {
     process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: conversation });
     process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });

@@ -39,7 +39,7 @@ export function handoffText(events: readonly LoggedEvent[], options: HandoffOpti
   const within = events.filter((logged) => options.until === undefined || logged.seq <= options.until);
   const after = Math.max(options.since ?? 0, within.findLast((logged) => logged.ev.k === 'cleared')?.seq ?? 0);
   const shown = within.filter((logged) => logged.seq > after);
-  const lastAsk = shown.findLast((logged) => logged.ev.k === 'start' && !logged.ev.handoff);
+  const lastAsk = shown.findLast((logged) => logged.ev.k === 'start' && !logged.ev.handoff && !logged.ev.quiet);
   const lines = shown.flatMap((logged) => lineOf(logged, logged === lastAsk));
   if (!lines.length) return '';
   const head = options.since === null ? st.handoff.fresh(PROVIDER_LABEL[firstProvider(shown) ?? options.from]) : st.handoff.since(PROVIDER_LABEL[options.from]);
@@ -60,7 +60,7 @@ function firstProvider(events: readonly LoggedEvent[]): Provider | undefined {
 
 function lineOf({ ev }: LoggedEvent, whole: boolean): string[] {
   if (!relayed(ev)) return [];
-  if (ev.k === 'start') return ev.handoff ? [] : [`${st.handoff.user} : ${quoted(whole ? ev.text.trim() : clip(ev.text))}`];
+  if (ev.k === 'start') return ev.handoff ? [] : [`${ev.quiet ? st.handoff.external : st.handoff.user} : ${quoted(whole ? ev.text.trim() : clip(ev.text))}`];
   if (ev.k === 'say' || ev.k === 'report') return [`${PROVIDER_LABEL[ev.provider ?? 'claude']} : ${quoted(clip(ev.text))}`];
   if (ev.k === 'peer') return [`${oneLine(ev.from)} : ${quoted(clip(ev.text))}`];
   if (ev.k !== 'act') return [];

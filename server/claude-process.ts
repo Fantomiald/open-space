@@ -170,6 +170,7 @@ export interface LaunchOptions {
   worktree?: Pick<WorktreeInfo, 'branch' | 'base' | 'root' | 'mainRoot'>;
   /** the Codex and Gemini workers it may delegate to with the open-space tools: its conversation is told so when it starts */
   workers?: readonly WorkerCli[];
+  imageWorkers?: readonly WorkerCli[];
 }
 
 /**
@@ -204,7 +205,7 @@ export const SESSION_TOOLS = [...['set_pending', 'tag_session', 'move_to_section
 /** What a trigger's run does to its own session without asking: name itself, say it is done, and the above. */
 export const RUN_TOOLS = [...['rename_session', 'finish_run'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), ...SESSION_TOOLS];
 
-export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'runOf' | 'promptSuggestions' | 'restrict' | 'home' | 'workers' | 'ways'>): string[] {
+export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'runOf' | 'promptSuggestions' | 'restrict' | 'home' | 'workers' | 'imageWorkers' | 'ways'>): string[] {
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--forward-subagent-text',
     '--permission-prompt-tool', 'stdio', '--permission-mode', options.permissionMode,
@@ -237,7 +238,7 @@ export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resu
   if (options.promptSuggestions) args.push('--prompt-suggestions');
   // the user's own settings only: none of the folder's hooks nor MCP servers (server/trust.ts)
   if (options.untrusted) args.push('--setting-sources', 'user');
-  if (!options.resume && !options.forkOf) args.push('--append-system-prompt', identityPrompt(options.runOf ?? options.name, options.user, options.note, options.worktree, !!options.mcpConfig, hasSharedBrowser(options.mcpConfig), !!options.chrome, !!options.run, !!options.openSpaceMcp, options.openSpaceMcp ? options.workers : [], options.ways));
+  if (!options.resume && !options.forkOf) args.push('--append-system-prompt', identityPrompt(options.runOf ?? options.name, options.user, options.note, options.worktree, !!options.mcpConfig, hasSharedBrowser(options.mcpConfig), !!options.chrome, !!options.run, !!options.openSpaceMcp, options.openSpaceMcp ? options.workers : [], options.ways, options.openSpaceMcp ? options.imageWorkers : []));
   return args;
 }
 
@@ -288,9 +289,9 @@ export function hiddenRules(files: readonly string[]): string[] {
  * messages short: the user follows several sessions at once, in a narrow panel and in speech bubbles. `user`: their
  * first name; `note`: what they want every agent to know (their own words, added at the end).
  */
-export function identityPrompt(name: string, user = '', note = '', worktree?: LaunchOptions['worktree'], browser = false, shared = false, chrome = false, run = false, pending = false, workers: readonly WorkerCli[] = [], ways?: LaunchOptions['ways']): string {
+export function identityPrompt(name: string, user = '', note = '', worktree?: LaunchOptions['worktree'], browser = false, shared = false, chrome = false, run = false, pending = false, workers: readonly WorkerCli[] = [], ways?: LaunchOptions['ways'], imageWorkers: readonly WorkerCli[] = []): string {
   const identity = st.prompt.identity(name, user.trim(), note.trim(), browser, shared, chrome);
-  return [identity, ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []), ...(workers.length ? [workersPrompt(workers)] : []), ...(worktree ? [st.prompt.worktree(worktree)] : []), ...(run ? [st.prompt.run] : []), ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), ways.skills)] : [])].join('\n\n');
+  return [identity, ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []), ...(workers.length ? [workersPrompt(workers, imageWorkers)] : []), ...(worktree ? [st.prompt.worktree(worktree)] : []), ...(run ? [st.prompt.run] : []), ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), ways.skills)] : [])].join('\n\n');
 }
 
 /** What a session on another agent is told besides its name: its role's text, its worktree, a run's rules. */
@@ -312,12 +313,12 @@ export function acpIdentityPrompt(name: string, provider: WorkerCli, user = '', 
 }
 
 /** What a session is told of the workers it may delegate to (see identityPrompt). */
-const workersPrompt = (workers: readonly WorkerCli[]) => st.prompt.workers(workerNames(workers), workers.includes('gemini'));
+const workersPrompt = (workers: readonly WorkerCli[], imageWorkers: readonly WorkerCli[]) => st.prompt.workers(workerNames(workers), workers.includes('gemini'), workerNames(imageWorkers));
 
 const workerNames = (workers: readonly WorkerCli[]) => workers.map((cli) => CLI_LABEL[cli]).join(', ');
 
 /** Told once to a conversation started before it had workers to delegate to (see identityPrompt). */
-export const workersNote = (workers: readonly WorkerCli[]) => st.prompt.workersNote(workerNames(workers), workers.includes('gemini'));
+export const workersNote = (workers: readonly WorkerCli[], imageWorkers: readonly WorkerCli[] = []) => st.prompt.workersNote(workerNames(workers), workers.includes('gemini'), workerNames(imageWorkers));
 
 /**
  * Told in the next message when a session moved since its conversation started: into its worktree (a kept branch

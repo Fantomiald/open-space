@@ -37,7 +37,7 @@ import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messe
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 import { restRefusal, spawnedPolicy } from './spawned.ts';
 import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
-import { CLI_LABEL, parseDelegate, type DelegateRequest } from './workers/registry.ts';
+import { CLI_LABEL, isModelName, parseDelegate, type DelegateRequest } from './workers/registry.ts';
 import { RUN_TOOLS } from './claude-process.ts';
 import { AGENTS, FIND_TOOLS } from './workers/agents.ts';
 
@@ -179,6 +179,8 @@ export interface OpenSpaceApi {
   /** the Codex and Gemini workers a session delegates to (server/workers/registry.ts) */
   workers: {
     available(): WorkerCli[];
+    /** the available agents that draw, first one first */
+    imageWorkers(): WorkerCli[];
     delegate(sessionId: string, request: DelegateRequest): { id: string; name: string } | { error: string };
     list(sessionId: string): WorkerInfo[];
     /** false when the session has no such worker */
@@ -207,11 +209,11 @@ export interface OpenSpaceApi {
   teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' | 'done' }>;
 }
 
-/** `for`: who is given it (everyone when absent); `needs: 'workers'`: only while a worker's CLI is there. */
-interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' }
+interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' | 'images' }
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
 const DELEGATE = 'delegate';
+const GENERATE_IMAGE = 'generate_image';
 const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session', 'list_pipelines', 'launch_pipeline']);
 
 const restrictField: Json = {
@@ -449,6 +451,19 @@ export const TOOLS: Tool[] = [
         },
       },
       required: ['worker', 'kind', 'task'],
+    },
+    annotations: write,
+  },
+  {
+    name: GENERATE_IMAGE, for: ['session'], needs: 'images',
+    description: 'Generates an image from a description and shows it in the thread, drawn by an external agent: for when the user asks for a picture (an illustration, a logo, a photo, a bitmap mockup). It returns at once; the report, with the path of the image, comes as a message when it is ready. Nothing is written in the folder. It makes no video, SVG, HTML or chart.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'The image in full (subject, style, framing, size or ratio, text in it): the external agent knows nothing of your conversation' },
+        model: { type: 'string', description: 'The external agent\'s model (optional; default: the one of the settings, else its own)' },
+      },
+      required: ['prompt'],
     },
     annotations: write,
   },
@@ -781,9 +796,10 @@ const callingSession = (api: OpenSpaceApi, caller: Caller) => ('session' in call
 /** Whether the caller is a session running on another agent than Claude (SessionInfo.provider). */
 const onAgent = (api: OpenSpaceApi, caller: Caller) => !!callingSession(api, caller)?.provider;
 
-const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = []) => {
+const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = [], images: readonly WorkerCli[] = []) => {
   const audience = audienceOf(caller);
-  return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name)) && (tool.needs !== 'workers' || workers.length > 0);
+  const needed = tool.needs === 'images' ? images : tool.needs === 'workers' ? workers : [null];
+  return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name)) && needed.length > 0;
 };
 
 /** delegate names the workers there are, and only those. */
@@ -794,8 +810,8 @@ const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name =
  * a worker. A session on another agent than Claude (`onAgent`) has no switch_browser nor keep_signed_in: Claude Code always
  * asks the user before they run, by a rule of its settings that an agent does not read.
  */
-export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false) => TOOLS
-  .filter((each) => givenTo(each, caller, workers) && !(onAgent && ALWAYS_ASKED.has(each.name)))
+export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false, images: readonly WorkerCli[] = []) => TOOLS
+  .filter((each) => givenTo(each, caller, workers, images) && !(onAgent && ALWAYS_ASKED.has(each.name)))
   .map(({ for: _for, needs: _needs, ...each }) => ({ ...each, description: describedFor(each, workers) }));
 
 /** How long find_tools waits for the agent to read its list again before it answers all the same. */
@@ -819,7 +835,7 @@ function shortListOf(api: OpenSpaceApi, caller: Caller) {
   shortLists.set(api, lists);
   const list = lists.get(session.id) ?? { added: new Set<string>(), waiting: [] };
   lists.set(session.id, list);
-  const given = toolsFor(caller, api.workers.available(), true);
+  const given = toolsFor(caller, api.workers.available(), true, api.workers.imageWorkers());
   // listed from the start: what every session uses, and what its trigger or pipeline allows
   const rules = new Set([...RUN_TOOLS, ...(session.allowedTools ?? [])]);
   const has = (name: string) => rules.has(`mcp__${MCP_SERVER}__${name}`) || list.added.has(name);
@@ -906,7 +922,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
   const relayed = (words: string) => ('messenger' in caller && api.relay ? api.relay(caller.messenger, words) : words);
   const tool = TOOLS.find((each) => each.name === name);
-  if (!tool || !givenTo(tool, caller, api.workers.available())) return failure(st.triggers.mcp.unknownTool(name));
+  if (!tool || !givenTo(tool, caller, api.workers.available(), api.workers.imageWorkers())) return failure(st.triggers.mcp.unknownTool(name));
   const sessionId = asString(args.sessionId);
   const calling = callingSession(api, caller);
   const fromRun = !!calling?.trigger;
@@ -958,6 +974,17 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (enabled === null) return failure(st.triggers.mcp.noEnabled);
       api.remote(session().id, enabled);
       return text(enabled ? 'on' : 'off');
+    }
+    case GENERATE_IMAGE: {
+      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const [worker] = api.workers.imageWorkers();
+      if (!worker) return failure(st.workers.refuse.noImageAgent);
+      const prompt = asString(args.prompt).trim();
+      if (!prompt) return failure(st.workers.refuse.prompt);
+      const model = asString(args.model).trim();
+      if (model && !isModelName(model)) return failure(st.workers.refuse.model);
+      const given = api.workers.delegate(caller.session, { worker, kind: 'image', task: prompt, ...(model ? { model } : {}), scope: { uncommitted: true } });
+      return 'error' in given ? failure(given.error) : text(given);
     }
     case DELEGATE: case 'list_workers': case 'stop_worker': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
@@ -1609,7 +1636,7 @@ type Answer = Omit<McpReply, 'status'>;
 
 function listTools(api: OpenSpaceApi, caller: Caller, id: unknown): Answer {
   const short = shortListOf(api, caller);
-  if (!short) return { json: result(id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller)) }) };
+  if (!short) return { json: result(id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller), api.workers.imageWorkers()) }) };
   // only those already waiting: an answer made before a tool was added does not show it
   const waiting = short.list.waiting.splice(0);
   return { json: result(id, { tools: shortTools(short) }), ...(waiting.length ? { sent: () => { for (const done of waiting) done(); } } : {}) };

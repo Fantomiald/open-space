@@ -44,6 +44,25 @@ export function newSessionProvider(preferences: { defaultProvider?: WorkerCli | 
   return claudeFound ? 'claude' : [...(preferences.providerFallbackOrder ?? []).filter(isWorkerCli), ...WORKER_CLIS].find((cli) => ready.includes(cli)) ?? 'claude';
 }
 
+/** The agents that draw pictures (server/workers/agents.ts AgentSpec.images says how): the generate_image tool hands them its work. */
+export const IMAGE_AGENTS: readonly WorkerCli[] = ['codex', 'gemini', 'opencode'];
+
+/** Preferences.imageAgent: one agent that draws first, or 'auto' for the order of who takes over (providerFallbackOrder). */
+export type ImageAgentChoice = WorkerCli | 'auto' | 'off';
+
+/**
+ * The agents an image run tries, first one first, of those `available`: the chosen one, then, when it may hand over
+ * (`imageRelay`, always so in automatic), the others that draw in the order of who takes over, then the rest. A chosen agent
+ * that is not available counts as automatic.
+ */
+export function imageOrder(preferences: { imageAgent?: ImageAgentChoice; imageRelay?: boolean; providerFallbackOrder?: readonly Provider[] }, available: readonly WorkerCli[]): WorkerCli[] {
+  if (preferences.imageAgent === 'off') return [];
+  const order = [...(preferences.providerFallbackOrder ?? []).filter(isWorkerCli), ...IMAGE_AGENTS].filter((cli, index, all) => all.indexOf(cli) === index && IMAGE_AGENTS.includes(cli) && available.includes(cli));
+  const chosen = preferences.imageAgent;
+  if (!chosen || chosen === 'auto' || !order.includes(chosen)) return order;
+  return preferences.imageRelay === false ? [chosen] : [chosen, ...order.filter((cli) => cli !== chosen)];
+}
+
 /** Who takes over at a usage limit, first one first: the default agent, then the settings' order. */
 export function relayOrder(order: readonly Provider[], preferred: Provider = 'claude'): Provider[] {
   return [preferred, ...order.filter((each) => each !== preferred)];

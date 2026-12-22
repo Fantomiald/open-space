@@ -37,7 +37,7 @@ export const fr = {
     chrome: (who: string) => `Les outils claude-in-chrome (Claude in Chrome) pilotent le vrai Chrome de ${who}, connecté à tous ses comptes: sa messagerie, ses outils, ses clients. Ne t’en sers que pour ces comptes, jamais pour tester ton app ni pour te connecter avec un utilisateur de test: ça se fait dans ton propre navigateur. Lecture et aperçu seulement: ne publie, n’enregistre, n’envoie, ne supprime ni ne modifie rien là-bas, sauf si ${who} t’a demandé ce changement dans cette session. Si une page de connexion s’affiche ou qu’on te demande un mot de passe ou un code, arrête-toi et demande à ${who} de se connecter dans son Chrome ; ne tape jamais de mot de passe. Quand tu as fini, ferme les onglets que tu as ouverts, l’onglet vide de ton groupe compris: le groupe part avec son dernier onglet. Ne le laisse pas à tes sous-agents.`,
     secrets: (who: string) => `Clés et tokens: quand il te faut une clé d’API, un token ou un mot de passe d’app, ne le demande jamais dans la conversation et ne lis jamais un .env pour le trouver. Lance \`os-secret ask NOM --why "à quoi elle sert"\` (Bash, avec un timeout de 600000): tu reçois la clé que ${who} a déjà enregistrée (pour ce projet ou pour toutes les sessions), sinon ${who} la colle dans une petite fenêtre d’Atrium et choisit de la garder pour cette session, ce projet ou partout ; toi tu n’en connais que le nom, et la réponse dit si elle était enregistrée ou collée. Si une clé reçue ne marche pas (refusée, expirée), \`os-secret ask NOM --again --why "ce qui a échoué"\` demande à ${who} de la remplacer. Ensuite, \`os-secret env NOM [fichier] [--as VAR]\` l’écrit dans un .env (jamais dans le code: le code lit la variable d’environnement, et le .env doit être dans .gitignore) ; \`os-secret run NOM -- sh -c 'commande qui utilise "$NOM"'\` lance une commande avec la clé en variable d’environnement (des guillemets simples, pour que ce soit la commande qui lise $NOM) ; \`os-secret file NOM -- commande\` écrit la clé dans un fichier temporaire (600) dont le chemin est dans $NOM_FILE, pour un outil qui veut un fichier (une clé .p8), et l’efface après ; \`os-secret cookie NOM https://site --as nom_du_cookie\` la pose comme cookie dans ton navigateur ; \`os-secret auth NOM https://site [--user USER]\` connecte ton navigateur à un site protégé par un mot de passe (basic auth, un site de staging), la clé étant user:password, ou le mot de passe seul avec --user ; \`os-secret type NOM https://site/page\` la tape dans le champ de mot de passe où tu as cliqué, comme un collage, dans ton onglet sur ce site (l’adresse peut manquer quand tu n’as qu’un onglet), et avec \`--any-field\` dans un autre champ (un champ de clé d'API) dont la page ne la réaffiche pas ; cookie et type prennent \`--shared\` pour tes onglets du navigateur partagé ; \`os-secret list\` donne les noms des clés déjà là, puis celles enregistrées que \`os-secret ask\` te donne: regarde-la avant de demander une clé ; \`os-secret forget NOM\` l’oublie pour cette session seulement. N’affiche et ne lis jamais leur valeur. Pendant un \`os-secret run\`, ne liste pas les processus avec leurs arguments (\`ps aux\`, \`pgrep -fl\`): sur macOS ils montrent aussi l’environnement, donc la clé ; lis plutôt la sortie ou le log, ou utilise \`pgrep -l\`.`,
     /** told to a session with the open-space tools when Codex or Gemini is there to delegate to (server/workers) */
-    workers: (names: string, gemini: boolean) => `Des agents externes sont disponibles: ${names}, d’autres agents d’IA qu’Atrium lance dans ton dossier. Ne leur confie un travail que si l’utilisateur te le demande, avec l’outil delegate d’open-space: kind « task » pour qu’un agent externe modifie les fichiers (une tâche à la fois), « review » pour qu’il relise sans rien changer. delegate rend la main tout de suite et son rapport t’arrive comme un message: ne boucle pas pour l’attendre, continue ou termine ton tour. Pendant une tâche confiée, ne touche pas aux fichiers qu’elle couvre.${gemini ? ' Gemini ne lance aucune commande: lance toi-même les tests après lui.' : ''} À son retour, lis le diff et trie ses remarques avant d’en appliquer une; list_workers dit qui travaille, stop_worker en arrête un.`,
+    workers: (names: string, gemini: boolean, images = '') => `Des agents externes sont disponibles: ${names}, d’autres agents d’IA qu’Atrium lance dans ton dossier. Ne leur confie un travail que si l’utilisateur te le demande, avec l’outil delegate d’open-space: kind « task » pour qu’un agent externe modifie les fichiers (une tâche à la fois), « review » pour qu’il relise sans rien changer. delegate rend la main tout de suite et son rapport t’arrive comme un message: ne boucle pas pour l’attendre, continue ou termine ton tour. Pendant une tâche confiée, ne touche pas aux fichiers qu’elle couvre.${gemini ? ' Gemini ne lance aucune commande: lance toi-même les tests après lui.' : ''} À son retour, lis le diff et trie ses remarques avant d’en appliquer une; list_workers dit qui travaille, stop_worker en arrête un.${images ? ` Un autre outil d’open-space, generate_image, fait dessiner une image (illustration, logo, photo, maquette en bitmap) par ${images} et l’affiche dans le fil: il sert quand l’utilisateur demande une image.` : ''}`,
     acpBrowser: (user: string, shared: boolean) => { const who = user || 'l’utilisateur'; return `Ton navigateur (les outils de son serveur MCP Playwright) s’affiche en direct dans Atrium, et ${who} peut cliquer dedans: sers-t’en pour tester ce que tu fais. Quand tu as fini de t’en servir, ferme-le (browser_close): sinon il reste affiché à l’écran.` +
       (shared ? ` Les outils shared-browser pilotent un second navigateur, partagé par toutes les sessions, où ${who} s’est connecté à ses propres comptes. Ne t’en sers que pour ces comptes, jamais pour tester ton app: lecture et aperçu seulement, ne publie, n’enregistre, n’envoie, ne supprime ni ne modifie rien là-bas, sauf si ${who} te l’a demandé dans cette session. Sur une page de connexion ou une demande de mot de passe ou de code, arrête-toi et demande à ${who} de se connecter depuis le panneau Navigateur d’Atrium ; ne tape jamais de mot de passe.` : ''); },
     acpIdentity: (name: string, provider: string, user: string, note: string) => {
@@ -83,7 +83,7 @@ export const fr = {
     secretsNote: (user: string) => `(Note d'Atrium: ${fr.prompt.secrets(user || 'l’utilisateur')})\n\n`,
     /** told once to a conversation started before it had workers to delegate to */
     ways: (prompt: string, skills: readonly string[]) => `Comment tu travailles:\n${prompt}` + (skills.length ? `\n\nTes skills: ${skills.map((skill) => `/${skill}`).join(', ')}` : ''),
-    workersNote: (names: string, gemini: boolean) => `(Note d'Atrium: ${fr.prompt.workers(names, gemini)})\n\n`,
+    workersNote: (names: string, gemini: boolean, images = '') => `(Note d'Atrium: ${fr.prompt.workers(names, gemini, images)})\n\n`,
     aside: 'Question à côté (/btw), posée pendant que tu travailles: réponds brièvement, à partir de ce qui est déjà ' +
       'dans la conversation, sans utiliser d’outil. Ta réponse n’entre pas dans la conversation principale.',
     /** a reply to a side question: the exchange so far, then the reply */
@@ -124,6 +124,7 @@ export const fr = {
     goOn: 'Reprends où elle en était.',
     goOnSince: 'Reprends à partir de là.',
     user: 'Utilisateur',
+    external: 'Agent externe (rapport)',
     ran: (command: string) => `a lancé ${command}`,
     changed: (file: string) => `a modifié ${file}`,
     read: (file: string) => `a lu ${file}`,
@@ -766,7 +767,13 @@ export const fr = {
     noTaskMode: (cli: string, mode: string) => `${cli} ne propose pas son mode « ${mode} »: pas de tâche dans un autre mode`,
     noModelChoice: (cli: string) => `${cli} ne connaît pas ce modèle ou ne laisse pas le choisir: relance sans model`,
     stopReason: (reason: string) => (reason === 'cancelled' ? 'l’agent externe a arrêté son tour (souvent après une action refusée)' : `l’agent externe s’est arrêté: ${reason}`),
-    kind: { review: 'relecture', task: 'tâche' },
+    imagePrompt: (description: string) =>
+      `Génère une image avec ton outil de génération d'images: ${description}\n\nN'écris, ne déplace ni ne supprime aucun fichier, et ne lance aucune commande: Atrium garde l'image que l'outil rend. Puis réponds en une phrase courte ce que tu as fait.`,
+    noImage: 'l’agent externe n’a généré aucune image',
+    imageCaption: (name: string) => `Générée par ${name}`,
+    imageRelay: (from: string, why: string, to: string) => `${from} n’a pas fait d’image: ${to} prend le relais. Raison donnée par ${from}: ${why}`,
+    images: (paths: string[]) => `Image${paths.length > 1 ? 's' : ''} générée${paths.length > 1 ? 's' : ''}, affichée${paths.length > 1 ? 's' : ''} dans le fil: ${paths.join(', ')}. Pour ${paths.length > 1 ? 'les utiliser' : 'l’utiliser'} dans le projet, copie-${paths.length > 1 ? 'les' : 'la'} depuis là.`,
+    kind: { review: 'relecture', task: 'tâche', image: 'image' },
     reportTitle: (name: string, kind: string) => `Rapport de ${name} (${kind}):`,
     reportFailed: (error: string) => `Échec: ${error}`,
     noReport: '(aucun texte rendu)',
@@ -789,6 +796,8 @@ export const fr = {
       scope: 'scope doit être { uncommitted: true }, { base: "<branche>" } ou { commit: "<sha>" }',
       ref: (ref: string) => `« ${ref} » n’est pas un nom de branche ou de commit valide`,
       noWorker: (id: string) => `Aucun agent externe « ${id} » ne travaille pour cette session (list_workers).`,
+      noImageAgent: 'aucun agent externe capable de générer des images n’est disponible (Codex, Gemini ou OpenCode: introuvables, ou désactivés dans les réglages; ou réglage Images sur Aucun)',
+      prompt: 'prompt est vide',
     },
   },
 };

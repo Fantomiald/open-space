@@ -31,7 +31,7 @@ import { NoticeCards } from './command/NoticeCards.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
-import { runningShells } from './state/feed.ts';
+import { runningDrawings, runningShells } from './state/feed.ts';
 import { runSessions } from './state/teams.ts';
 import { can, isLimited } from './state/scope.ts';
 import { isRunning } from './state/labels.ts';
@@ -202,6 +202,12 @@ export function App() {
         if (session && state.asides[session.id]) { e.preventDefault(); state.send({ t: 'asideClose', sessionId: session.id }); return; }
         // in the files, Escape belongs to the editor (its search) and the tree's fields
         if (session && state.panelView !== 'thread' && !(e.target instanceof Element && e.target.closest('.cp-files'))) { e.preventDefault(); state.showPanel('thread'); return; }
+        const drawings = runningDrawings(session);
+        if (session && drawings.length) {
+          e.preventDefault();
+          for (const workerId of drawings) state.send({ t: 'stopWorker', sessionId: session.id, workerId });
+          return;
+        }
         const group = session?.team && (state.teamView[session.team.runId] ?? 'salon') === 'salon' ? state.teams.runs.find((run) => run.id === session.team!.runId) : undefined;
         if (group && !group.ended && !group.halted && runSessions(group, state.sessions).some((each) => isRunning(each) && each.state !== 'starting')) {
           e.preventDefault();

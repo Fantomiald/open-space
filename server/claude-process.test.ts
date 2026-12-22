@@ -276,6 +276,14 @@ describe('server language', () => {
   });
 });
 
+describe('the picture tool in a session prompt', () => {
+  it('is told only when the settings have an agent draw', () => {
+    const prompt = (images: readonly ('codex' | 'kimi')[]) => identityPrompt('Nova', '', '', undefined, false, false, false, false, false, ['codex', 'kimi'], undefined, images);
+    assert.match(prompt(['codex']), /generate_image[^.]*Codex/);
+    assert.doesNotMatch(prompt([]), /generate_image/);
+  });
+});
+
 describe('control requests', () => {
   it('gives up on one Claude Code never answers, after a minute', { skip: process.platform === 'win32' }, async () => {
     const folder = mkdtempSync(path.join(os.tmpdir(), 'claude-silent-'));

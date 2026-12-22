@@ -21,7 +21,7 @@ import { sameScript } from '../shared/scripts.ts';
 import { keepsScripts, LEAD, parseTeamInput, repoMatches, type TeamRun } from '../shared/teams.ts';
 import { keepOpenSessions, NO_SECTIONS, renameTagSections, sectionTags } from '../shared/list-sections.ts';
 import { isSavedTag, renamedSavedTags } from '../shared/tags.ts';
-import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
+import { imageOrder, isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import { isFreeApi, KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
@@ -68,7 +68,7 @@ import { homeRelativePath } from '../shared/tag-rules.ts';
 import { UsageLedger } from './usage.ts';
 import { AgentUsage } from './agent-usage.ts';
 import { prepareSounds, soundsFolder } from './sounds.ts';
-import { attachmentsFolder } from './attachments.ts';
+import { attachmentsFolder, saveAttachment } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
 import { createTranscriber } from './voice.ts';
@@ -589,6 +589,11 @@ const workers = new Workers({
   drivers: () => Object.fromEntries(workersFound().filter((cli) => workerChosen(cli).on).map((cli) => [cli, workerDrivers[cli]])),
   model: (cli) => workerChosen(cli).model,
   onFinished: refreshUsageOf,
+  imageOrder: (available) => imageOrder(settings.preferences, available),
+  saveImage: (image) => {
+    const name = saveAttachment(attachmentsFolder(config.dataDir), image);
+    return { name, path: path.join(attachmentsFolder(config.dataDir), name), size: Buffer.byteLength(image.data, 'base64') };
+  },
 });
 sessions.attachWorkers(workers);
 const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, keyFiles: KEY_FILES, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
@@ -1810,6 +1815,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'shell': await sessions.shell(message.sessionId, message.command); break;
     case 'stopShell': sessions.stopShell(message.sessionId, message.shellId); break;
     case 'stopTask': await sessions.stopTask(message.sessionId, message.taskId); break;
+    case 'stopWorker': workers.stop(message.sessionId, message.workerId); break;
     case 'inspect': send({ t: 'inspection', sessionId: message.sessionId, inspection: await sessions.inspect(message.sessionId, message.view) }); break;
     case 'mcpAction':
       try {

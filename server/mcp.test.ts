@@ -124,6 +124,7 @@ function fakeApi() {
     watchPullRequest: (id, url, watched) => { done.push(`watch ${id} ${url} ${watched}`); return url.endsWith('/pull/12') ? { url, watched } as PullRequestLink : null; },
     workers: {
       available: () => available,
+      imageWorkers: () => (['opencode', 'gemini', 'codex'] as WorkerCli[]).filter((cli) => available.includes(cli)),
       delegate: (sessionId, request) => {
         delegated.push({ sessionId, request });
         return request.task === 'refused' ? { error: 'Too many workers.' } : { id: 'w1', name: 'Bob' };
@@ -167,7 +168,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 21, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team and its workers included');
+    assert.equal(external.length, TOOLS.length - 22, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers and generate_image included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -1351,6 +1352,37 @@ describe('the workers a session delegates to over MCP', () => {
     await tool(api, 'set_status_rules', { delete: true });
     assert.equal(preferences().tagRules?.status, undefined);
     assert.equal((await tool(api, 'set_status_rules', { delete: true })).isError, true);
+  });
+});
+
+describe('generate_image over MCP', () => {
+  const offered = (images: WorkerCli[], caller: Caller = S1) => toolsFor(caller, ['codex', 'kimi'], false, images).some((each) => each.name === 'generate_image');
+
+  it('is given to a session only, and only while the settings have an agent draw', async () => {
+    assert.equal(offered([]), false, 'Images off: Codex is there, the tool is not');
+    assert.equal(offered(['codex']), true);
+    assert.equal(offered(['codex'], EXTERNAL), false);
+    assert.equal(offered(['codex'], BOT), false);
+    const { api, hire, delegated } = fakeApi();
+    hire(['codex']);
+    api.workers.imageWorkers = () => [];
+    const listed = (await call(api, 'tools/list', {}, S1)).result!.tools as { name: string }[];
+    assert.equal(listed.some((each) => each.name === 'generate_image'), false);
+    assert.equal((await tool(api, 'generate_image', { prompt: 'x' })).isError, true, 'nor can it be called');
+    assert.deepEqual(delegated, []);
+  });
+
+  it('hands the image to the first agent that draws for the calling session, and refuses an empty prompt or a bad model', async () => {
+    const { api, hire, delegated } = fakeApi();
+    hire(['kimi']);
+    assert.equal((await tool(api, 'generate_image', { prompt: 'un carré bleu' })).isError, true, 'no agent that draws, no tool');
+    hire(['kimi', 'codex', 'gemini']);
+    assert.equal((await tool(api, 'generate_image', { prompt: '  ' })).isError, true);
+    assert.equal((await tool(api, 'generate_image', { prompt: 'x', model: '--yolo' })).isError, true);
+    const given = await tool(api, 'generate_image', { prompt: ' un carré bleu ', model: 'gpt-5.5' });
+    assert.equal(given.isError, false);
+    assert.deepEqual(delegated, [{ sessionId: 's1', request: { worker: 'gemini', kind: 'image', task: 'un carré bleu', model: 'gpt-5.5', scope: { uncommitted: true } } }], 'the first of the order that is there');
+    assert.equal((await tool(api, 'generate_image', { prompt: 'x' }, EXTERNAL)).isError, true);
   });
 });
 

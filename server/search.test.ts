@@ -14,6 +14,11 @@ describe('search over every session', () => {
     assert.deepEqual(searchSessions(logs, ' é '), [], 'too short');
   });
 
+  it('does not read an external agent\'s quiet report as a message of the user', () => {
+    const logs: [string, LoggedEvent[]][] = [['a', [{ seq: 1, at: 1, ev: { k: 'start', text: 'Rapport de Codex (image): zebra', quiet: true } }]]];
+    assert.deepEqual(searchSessions(logs, 'zebra'), []);
+  });
+
   it('reads starts, reports, peers and ends, without repeating a say as the end of its turn', () => {
     const events: LoggedEvent[] = [
       { seq: 1, at: 1, ev: { k: 'start', text: 'fais le zebra' } },

@@ -12,7 +12,7 @@ import { useSessions } from '../state/sessions.ts';
 import { AccountActionItems, LogoutWarning } from './AccountAction.tsx';
 import { AccountDialog } from './AccountDialog.tsx';
 import { Meter } from './AccountMeter.tsx';
-import { AgentBadge, AgentLimitRow, AgentRows, RelayOrder } from './AgentAccounts.tsx';
+import { AgentBadge, AgentLimitRow, AgentRows, ImageAgentSection, RelayOrder } from './AgentAccounts.tsx';
 import { agentName } from '../state/agent-name.ts';
 import { limitWindowName, limitWindowShort, liveLimits, shortestLimit } from '../state/agent-usage.ts';
 import { agentOn } from '../state/queue.ts';
@@ -415,6 +415,7 @@ export function AccountsPanel() {
         </section>
       )}
       <RelayOrder />
+      <ImageAgentSection />
     </>
   );
 }

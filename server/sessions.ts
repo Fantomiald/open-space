@@ -241,7 +241,7 @@ export class SessionManager {
   /** the sessions switch_browser switches: they go on by themselves once relaunched (see switchBrowserOnRequest) */
   private browserRequests = new Map<string, AccountsBrowser>();
   /** the Codex and Gemini workers the sessions delegated to (attachWorkers): stopped with their session */
-  private workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'> | null = null;
+  private workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available' | 'imageWorkers'> | null = null;
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps;
@@ -863,7 +863,7 @@ export class SessionManager {
         if (browsers.chrome) this.deps.openUserChrome?.();
         const openSpaceMcp = this.deps.openSpaceMcp?.(info.id, !!this.sessions.get(info.id)?.snapshot().untrusted);
         const workers = this.workersOf(info.id);
-        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
+        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,
@@ -901,6 +901,7 @@ export class SessionManager {
       chrome: () => !!this.launchedBrowsers.get(info.id)?.chrome,
       ...(this.deps.secrets ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),
       workers: () => this.workersOf(info.id),
+      imageWorkers: () => this.imageWorkersOf(info.id),
       stopWorkers: () => this.workers?.stopSession(info.id),
       ...(this.deps.secrets?.store.lasting ? { inheritedSecrets: () => this.deps.secrets?.store.inherited(info.id) ?? [] } : {}),
       identity: this.deps.identity,
@@ -1800,13 +1801,13 @@ export class SessionManager {
     return session.snapshot();
   }
 
-  send(id: string, text: string, images?: readonly ImageUpload[], files?: readonly string[]) {
+  send(id: string, text: string, images?: readonly ImageUpload[], files?: readonly string[], quiet = false) {
     const session = this.session(id);
     // writing to the session again moves on from a failed merge: its card would stay over the new work
     const worktree = session.snapshot().worktree;
     if (worktree?.merge?.step === 'failed') session.setWorktree({ ...worktree, merge: undefined });
-    session.send(text, images, files);
-    this.tagFromFirstMessage(session, text);
+    session.send(text, images, files, quiet);
+    if (!quiet) this.tagFromFirstMessage(session, text);
   }
 
   /** A new conversation without tags gets one from its first message, a little later, unless the user put some meanwhile. */
@@ -1897,12 +1898,16 @@ export class SessionManager {
   attachClaude(runners: Pick<SessionManagerDeps, 'spawnProcess' | 'probeCatalog' | 'askAside' | 'tagger' | 'resultWriter'>) { Object.assign(this.deps, runners); }
 
   /** Set once the registry of workers exists: it needs the sessions, and they stop its workers with them. */
-  attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'>) { this.workers = workers; }
+  attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available' | 'imageWorkers'>) { this.workers = workers; }
 
   /** The workers a session may delegate to: none without the open-space tools (an untrusted folder, no MCP server). */
   private workersOf(sessionId: string): WorkerCli[] {
     if (!this.deps.openSpaceMcp?.(sessionId, !!this.sessions.get(sessionId)?.snapshot().untrusted)) return [];
     return this.workers?.available() ?? [];
+  }
+
+  private imageWorkersOf(sessionId: string): WorkerCli[] {
+    return this.workersOf(sessionId).length ? (this.workers?.imageWorkers() ?? []) : [];
   }
 
   /**
@@ -1919,10 +1924,10 @@ export class SessionManager {
         return { cwd: info.cwd, untrusted: info.untrusted || !this.sessionTrusted(info) || undefined, workers: info.workers, names: info.subagents.map((subagent) => subagent.name) };
       },
       record: (ev) => {
-        if (ev.k === 'hire' || ev.k === 'act' || ev.k === 'act_done' || ev.k === 'say' || ev.k === 'report' || ev.k === 'leave') session.recordWorker(ev);
+        if (ev.k === 'hire' || ev.k === 'act' || ev.k === 'act_done' || ev.k === 'say' || ev.k === 'report' || ev.k === 'leave' || ev.k === 'files') session.recordWorker(ev);
       },
       setWorkers: (list: WorkerInfo[]) => session.setWorkers(list),
-      send: (text) => this.send(id, text),
+      send: (text, quiet) => this.send(id, text, undefined, undefined, quiet),
     };
   }
   finishAfterTurn(id: string, quiet = false) { this.session(id).finishAfterTurn(quiet); }
@@ -2277,7 +2282,7 @@ function parseQueue(raw: unknown): SessionInfo['queued'] {
     if (!asString(item.text) && !images && !files) return [];
     const handoff = item.handoff === 'claude' || isWorkerCli(item.handoff) ? item.handoff : undefined;
     const relay = handoff ? parseRelay(item.relay) : undefined;
-    return [{ id: asString(item.id), text: asString(item.text), ...(images ? { images } : {}), ...(files ? { files } : {}), ...(handoff ? { handoff } : {}), ...(relay ? { relay } : {}) }];
+    return [{ id: asString(item.id), text: asString(item.text), ...(images ? { images } : {}), ...(files ? { files } : {}), ...(handoff ? { handoff } : {}), ...(relay ? { relay } : {}), ...(item.quiet === true ? { quiet: true as const } : {}) }];
   });
   return queued.length ? queued : undefined;
 }

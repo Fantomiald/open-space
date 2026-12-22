@@ -21,6 +21,16 @@ const conversation = log([
 ]);
 
 describe('the handoff text', () => {
+  it('an external agent\'s quiet report is signed by it, never by the user, and is not the last instruction', () => {
+    const text = handoffText(log([
+      { k: 'start', text: 'Draw a fox' },
+      { k: 'start', text: `Report from Codex (image):\n${'x'.repeat(9000)}`, quiet: true },
+    ]), { since: null, from: 'claude', to: 'codex' });
+    assert.ok(text.includes(`${st.handoff.external} : Report from Codex`));
+    assert.ok(!text.includes(`${st.handoff.user} : Report from Codex`));
+    assert.ok(!text.includes('x'.repeat(9000)), 'clipped like any line, not kept whole as the last ask');
+  });
+
   it('since null gives the whole conversation', () => {
     const text = handoffText(conversation, { since: null, from: 'claude', to: 'codex' });
     assert.ok(text.startsWith(st.handoff.fresh('Claude')));

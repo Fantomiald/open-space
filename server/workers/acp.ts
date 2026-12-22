@@ -10,6 +10,7 @@ import { toolOutput } from '../actions.ts';
 import { asArray, asJson, asString, type Json } from '../json.ts';
 import { signalTree } from '../process-tree.ts';
 import type { WorkerLimit } from '../../shared/protocol.ts';
+import type { PictureCall, PictureRef } from './pictures.ts';
 import { limitsOfQuota } from './quota.ts';
 import type { WorkerEvent } from './types.ts';
 
@@ -47,6 +48,8 @@ export interface AcpAgentOptions {
   onElicitation?: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
   /** A session's agent: its usage windows (ACP's `quota/status_update`, or the answer of `quota/status`), when it has any */
   onQuota?: (limits: WorkerLimit[]) => void;
+  /** The pictures a finished call made (AgentSpec.images.ofCall), for an agent that draws. */
+  picturesOf?: (call: PictureCall, output: string) => PictureRef[];
 }
 
 export interface AcpOpenOptions {
@@ -543,8 +546,10 @@ export class AcpAgent {
     if (ok && call.kind && WRITES.includes(call.kind)) {
       for (const file of callPaths(call)) if (insideFolder(this.options.cwd, file)) this.files.add(path.relative(this.options.cwd, path.resolve(this.options.cwd, file)));
     }
-    const output = toolOutput('Bash', outputOf(call), {});
-    this.options.onActivity({ t: 'act_done', id, ok, ...(output ? { output } : {}) });
+    const text = outputOf(call);
+    const output = toolOutput('Bash', text, {});
+    const pictures = ok ? this.options.picturesOf?.(call, text) ?? [] : [];
+    this.options.onActivity({ t: 'act_done', id, ok, ...(output ? { output } : {}), ...(pictures.length ? { pictures } : {}) });
     this.calls.delete(id);
     this.ended.add(id);
     if (this.ended.size > ENDED_KEPT) this.ended.delete(this.ended.values().next().value as string);

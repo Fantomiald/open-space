@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -17,10 +18,14 @@ import { AcpAgent, type AcpActivity, type AcpCall, type AcpTransport, callPaths,
 import { acpMcpServers, askedTool, changesOf, choose, commandsOf, editResult, inputOf, planInput } from './acp-lines.ts';
 import { allowedByRules } from './acp-rules.ts';
 import { type AgentLaunch, AGENTS, FIND_TOOLS, forbiddenMode } from './agents.ts';
+import { PICTURE_WAIT_MS, type PictureRef, pictureSize, resolvePictures, textPictures } from './pictures.ts';
 
 export { acpMcpServers } from './acp-lines.ts';
 
 export const OPEN_SPACE_MCP = 'open-space';
+
+/** How long the picture folder of a session on an agent outlives its process: the thread copies its pictures right away. */
+const PICTURE_DIR_GRACE_MS = 60_000;
 
 /** ACP's "quota exceeded" error (codex-acp's QuotaExceededError), its data maybe with the meter's `resetsAt` */
 const QUOTA_EXCEEDED = -32003;
@@ -28,6 +33,8 @@ const QUOTA_EXCEEDED = -32003;
 const QUOTA_WORDS = /quota|usage limit|rate.?limit|resource.?exhausted|\b429\b/i;
 /** The variables a session's MCP servers get from its environment: where to find node and npx, and os-secret's address for the Playwright filter. */
 const SERVER_ENV = ['PATH', 'HOME', 'OPEN_SPACE_SECRETS'];
+
+export const saysQuota = (text: string): boolean => QUOTA_WORDS.test(text) || /limite d['’](?:utilisation|usage)/i.test(text);
 
 /**
  * Whether a failed turn is the agent at its usage limit, not a crash: only an error the agent answered to the prompt
@@ -123,6 +130,12 @@ class AcpProcess implements ProcessHandle {
   private costSeen: number | null = null;
   private metered = false;
   private modelsTold = '';
+  /** where a picture its agent names may be read from (AgentSpec.images); none for an agent that draws nothing */
+  private readonly pictureFolders: string[];
+  /** a private folder of its own (mkdtemp, 0700) the pictures it shows are written to before the thread copies them */
+  private pictureDir: Promise<string> | null = null;
+  /** the pictures already shown, by their hash: one named twice (its data, then its file) shows once */
+  private readonly shownPictures = new Set<string>();
   /** the running turn reached a key file: nothing more of it reaches the thread, and the agent's conversation is dropped */
   private sealed = false;
   private readonly keyCalls = new Set<string>();
@@ -139,6 +152,7 @@ class AcpProcess implements ProcessHandle {
     const modeEnv = AGENTS[launch.provider].modeEnv?.(launch.permissionMode) ?? {};
     this.modeEnv = JSON.stringify(modeEnv);
     const env = { ...agentLaunch.env, ...modeEnv, ...launch.env };
+    this.pictureFolders = AGENTS[launch.provider].images?.folders(env) ?? [];
     // what an agent's MCP servers need of its environment: it may start them with only what it is given
     this.serverEnv = Object.fromEntries(SERVER_ENV.flatMap((name) => (env[name] ? [[name, env[name] as string]] : [])));
     const transport = deps.transport ? deps.transport(launch.cwd, agentLaunch) : spawnTransport(agentLaunch.file, agentLaunch.args, launch.cwd, env, agentLaunch.masked);
@@ -153,6 +167,7 @@ class AcpProcess implements ProcessHandle {
       onUpdate: (update) => this.update(update),
       onElicitation: (request) => this.elicit(request),
       onQuota: (limits) => this.deps.onLimits?.(this.launch.provider, limits),
+      picturesOf: AGENTS[launch.provider].images?.ofCall,
     });
     void transport.exited.then((why) => this.gone(why));
   }
@@ -494,6 +509,39 @@ class AcpProcess implements ProcessHandle {
     } else {
       this.done(event);
     }
+    const pictures = this.sealed ? [] : event.t === 'act_done' ? event.pictures ?? [] : event.t === 'say' ? textPictures(event.text, this.pictureFolders) : [];
+    if (pictures.length && this.pictureFolders.length) void this.showPictures(pictures);
+  }
+
+  /**
+   * The pictures its agent made with its own tool (Codex's image_gen, Antigravity's image-generator, OpenCode's
+   * generate_image): read as an image run reads them, then sent to the thread as a SendUserFile call would be.
+   */
+  private async showPictures(refs: readonly PictureRef[]) {
+    const pictures = await resolvePictures(refs, this.pictureFolders, { timeoutMs: PICTURE_WAIT_MS, stopped: () => this.exitedOnce || this.sealed });
+    for (const picture of pictures) {
+      if (this.sealed || this.exitedOnce) return;
+      const bytes = Buffer.from(picture.data, 'base64');
+      const hash = createHash('sha256').update(bytes).digest('hex');
+      if (this.shownPictures.has(hash)) continue;
+      this.shownPictures.add(hash);
+      let file: string;
+      try {
+        this.pictureDir ??= mkdtemp(path.join(os.tmpdir(), 'open-space-pictures-'));
+        file = path.join(await this.pictureDir, `${hash}.${picture.mediaType.split('/')[1]}`);
+        await writeFile(file, bytes, { mode: 0o600, flag: 'wx' }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
+      } catch {
+        continue;
+      }
+      if (this.sealed) return;
+      const id = `picture-${randomUUID()}`;
+      const generated = { by: this.launch.provider, prompt: '', ...pictureSize(bytes) };
+      this.assistant([{ type: 'tool_use', id, name: 'SendUserFile', input: { display: 'render' } }]);
+      this.handlers.onMessage({
+        type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: '' }] },
+        tool_use_result: { caption: st.workers.imageCaption(CLI_LABEL[this.launch.provider]), attachments: [{ path: file, size: bytes.length, isImage: true }], generated },
+      });
+    }
   }
 
   /**
@@ -587,6 +635,15 @@ class AcpProcess implements ProcessHandle {
     }
     this.exitedOnce = true;
     this.handlers.onExit({ code: this.stopping ? 0 : 1, signal: null, stderr: this.stopping ? '' : why });
+    this.dropPictureDir();
+  }
+
+  /** Its private picture folder goes, once the thread has had time to copy what it showed. */
+  private dropPictureDir() {
+    const dir = this.pictureDir;
+    if (!dir) return;
+    this.pictureDir = null;
+    setTimeout(() => { void dir.then((folder) => rm(folder, { recursive: true, force: true })).catch(() => undefined); }, PICTURE_DIR_GRACE_MS).unref();
   }
 }
 
