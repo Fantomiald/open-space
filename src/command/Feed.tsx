@@ -483,7 +483,14 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   const [awayFrom, setAwayFrom] = useState<number | null>(null);
   const count = useRef(entries.length);
   count.current = entries.length;
-  useEffect(() => { setAwayFrom(null); stuck.current = true; }, [agent]);
+  // effects run again when a hidden conversation is shown again (Activity): only another thread goes back to the bottom
+  const shownAgentId = useRef(agent);
+  useEffect(() => {
+    if (shownAgentId.current === agent) return;
+    shownAgentId.current = agent;
+    setAwayFrom(null);
+    stuck.current = true;
+  }, [agent]);
   // the thread has more below what is shown: a button brings the user down, with what came since when there is any
   const [below, setBelow] = useState(false);
   const measureBelow = useCallback((el: HTMLDivElement) => setBelow(el.scrollHeight - el.scrollTop - el.clientHeight > BELOW_PX), []);

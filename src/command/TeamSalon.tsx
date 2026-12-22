@@ -532,7 +532,8 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
     if (element && stuck.current) element.scrollTop = element.scrollHeight;
   }, [posts.length, typingKey]);
   useEffect(() => {
-    const frame = requestAnimationFrame(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; });
+    // runs again when the room is shown again (Activity): one scrolled up stays there
+    const frame = requestAnimationFrame(() => { if (box.current && stuck.current) box.current.scrollTop = box.current.scrollHeight; });
     return () => cancelAnimationFrame(frame);
   }, []);
   const personOf = (id: string | undefined) => people.find((person) => person.id === id);
