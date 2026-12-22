@@ -1172,6 +1172,7 @@
 .cp-usage-row[aria-disabled] .cp-account__badge { opacity: 0.45; }
 .cp-usage-row__name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--weight-medium); }
 .cp-usage-row[aria-disabled] .cp-usage-row__name { font-weight: var(--weight-regular); color: var(--color-text-muted); }
+.cp-usage-row__name small { display: block; overflow: hidden; font-size: var(--text-2xs); line-height: 0.875rem; font-weight: var(--weight-regular); text-overflow: ellipsis; color: var(--tone-permission); }
 .cp-usage-row__cell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; --meter-colour: var(--tone-work); }
 .cp-usage-row__cell[data-level='rising'] { --meter-colour: var(--tone-permission); }
 .cp-usage-row__cell[data-level='high'] { --meter-colour: var(--tone-error); }

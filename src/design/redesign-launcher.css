@@ -32,7 +32,7 @@
 .cp-tune__account-row[aria-checked='true'] .cp-tune__account-name { font-weight: var(--weight-medium); }
 .cp-tune__account-row:disabled { opacity: 0.45; cursor: not-allowed; }
 .cp-tune__account-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cp-tune__account-name small { display: block; font-size: var(--text-xs); color: var(--tone-permission); }
+.cp-tune__account-name small { display: block; white-space: normal; font-size: var(--text-xs); color: var(--tone-permission); }
 .cp-tune__account-usage { flex: none; font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .cp-tune__account-row .cp-tune__account-usage { min-width: 2.6rem; text-align: end; }
 .cp-tune__account > .cp-icon { color: var(--color-text-muted); width: 0.875rem; height: 0.875rem; }
