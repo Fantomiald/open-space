@@ -3,10 +3,14 @@
 use atrium_core::state::{Change, Row};
 use rune::tok::{self, type_};
 use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Tx, col, row, text};
+use rune_kit::markdown::{Block, Dialect, parse_cached_with};
 use rune_kit::{Kit, Markdown, MarkdownStyle, scroll_bar};
 
 use crate::{Atrium, Place};
 
+/// Quotes and lists nested deeper than this are shown as written: each level takes room from the next, and a few
+/// dozen leave none for the words.
+const MAX_NESTING: usize = 40;
 /// What a row not built yet counts for in the scroll bar, until it is.
 const GUESS: f32 = 120.0;
 /// Rune's theme has no colour of its own for what failed.
@@ -114,12 +118,27 @@ fn said(app: &Atrium, index: usize, dark: bool) -> El {
     }
 }
 
-/// Raw HTML is shown as the text it is, as the page does. Rune bounds how deep it nests by itself.
+/// Whether quotes and lists go on more than `levels` under these blocks. Never calls itself more than that.
+fn deeper_than(blocks: &[Block], levels: usize) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Quote(inside) => levels == 0 || deeper_than(inside, levels - 1),
+        Block::List { items, .. } => levels == 0 || items.iter().any(|item| deeper_than(item, levels - 1)),
+        _ => false,
+    })
+}
+
+/// Raw HTML is shown as the text it is, as the page does.
 /// The key is the row's: the message being written keeps it when it is said, so nothing blinks and a selection stays.
 fn markdown(index: usize, source: &str, writing: bool, dark: bool) -> El {
+    let dialect = Dialect::new().html_as_text(true);
+    // parsed once: the view below reads the same cache
+    if deeper_than(&parse_cached_with(source, dialect), MAX_NESTING) {
+        let written = text(source.to_owned()).font(type_::BODY).color(tok::theme(dark).text).selectable(true);
+        return col().key(format!("md-{index}")).w_full().min_w(0.0).child(written);
+    }
     let view = Markdown::new(source)
         .key(format!("md-{index}"))
-        .html_as_text(true)
+        .dialect(dialect)
         .selectable(true)
         .streaming(writing)
         .streaming_motion(false)
@@ -428,6 +447,19 @@ mod tests {
             assert!(drawn(&rt, &format!("row-{}", seq - 1)));
         }
         assert!(tree(&mut rt).contains("deepest words"));
+    }
+
+    #[test]
+    fn what_is_nested_too_deep_to_read_as_blocks_is_shown_as_written() {
+        let quotes = format!("{}deepest words", "> ".repeat(60));
+        let lists: String = (0..80).map(|i| format!("{}- {i}\n", "  ".repeat(i))).collect();
+        let nested: String = (0..8).map(|i| format!("{}- level **{i}**\n", "  ".repeat(i))).collect();
+        let mut rt = window(vec![say(&nested), say(&lists), say(&quotes)]);
+        // there are words to read, with room for them
+        let width = rt.elements().iter().find(|e| e.text.as_deref().is_some_and(|text| text.contains("deepest words"))).map(|e| e.rect[2]);
+        assert!(width.is_some_and(|width| width > 300.0), "{width:?}");
+        assert!(copy(&mut rt, "row-2", "row-2").ends_with("deepest words"));
+        assert!(!copy(&mut rt, "row-0", "row-0").contains('*'), "a nested list is still a list");
     }
 
     #[test]
