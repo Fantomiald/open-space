@@ -125,7 +125,7 @@ describe('the script of a trigger', () => {
     file,
     start: async () => { throw new Error('not here'); },
     sessionState: () => null,
-    allowedFolder: (cwd) => (cwd === '/work' || cwd.startsWith('/work/') ? path.resolve(cwd) : null),
+    allowedFolder: (cwd) => (cwd === '/work' || cwd.startsWith('/work/') ? path.posix.resolve(cwd) : null),
     hasTeam: (id) => id === 'pipeline1',
     onChange: () => {},
     log: () => {},
