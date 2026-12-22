@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, u
 import { folderOfPath, pathMention, type PathEntry } from '../../shared/file-mentions.ts';
 import { findMentions, mentionAt, mentionNames } from '../../shared/mentions.ts';
 import { providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
-import { foldQuery } from '../../shared/search.ts';
+import { fold, foldQuery } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
 import { usePhone } from '../lib/phone.ts';
@@ -54,7 +54,7 @@ const MIRRORED = ['font-family', 'font-size', 'font-weight', 'font-style', 'lett
 const agentCommandMark = (name: string, agent: string): string => (name.startsWith('$') ? t.composer.composer.agentSkill(agent) : t.composer.composer.agentCommand(agent));
 
 function mentionSuggestions(people: readonly Mentionable[], typed: string): Suggestion[] {
-  const word = foldQuery(typed);
+  const word = fold(typed).folded;
   const line = (person: Mentionable, test: (folded: string) => boolean): Suggestion | null => {
     const { name, session: { title, tags = [] } } = person;
     const written = (title && test(foldQuery(title)) ? title : null) ?? (test(foldQuery(name)) ? name : null) ?? tags.find((tag) => test(foldQuery(tag))) ?? null;
@@ -137,13 +137,14 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
     const base = own ? withOwnCommands(claudeCommands, true, searchKeys, provider) : providerCan(provider, 'slashCommands') ? claudeCommands : NO_COMMANDS;
     return sessionCommands(base, agentCommands);
   }, [claudeCommands, agentCommands, own, searchKeys, provider]);
-  const mentioning = shellMode || (!people?.length && !paths) ? null : mentionAt(value, Math.min(caret, value.length));
+  const names = useMemo(() => mentionNames((people ?? []).map((person) => person.session)), [people]);
+  const mentioning = shellMode || (!people?.length && !paths) ? null : mentionAt(value, Math.min(caret, value.length), names);
   const typing: { start: number; typed: string; end?: number } | null = mentioning ? { start: mentioning.start, end: mentioning.end, typed: `@${mentioning.typed}` }
     : shellMode ? null : commandAt(value, Math.min(caret, value.length));
   const typed = typing?.typed;
   const offering = !dismissed && focused && typed !== undefined;
   // what follows the "@", a quoted path without its quote
-  const found = usePathMentions(paths, offering && typed.startsWith('@') ? typed.slice(1).replace(/^"/, '') : null);
+  const found = usePathMentions(paths, offering && (typed.startsWith('@"') || /^@\S*$/.test(typed)) ? typed.slice(1).replace(/^"/, '') : null);
   const root = folderName(cwd ?? (paths && 'cwd' in paths ? paths.cwd : ''));
   const suggestions = useMemo((): Suggestion[] => {
     if (!offering) return [];
@@ -159,7 +160,7 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
     });
   }, [commands, people, typed, offering, found, root, agentLabel, agentCommands]);
   const current = suggestions[Math.min(active, suggestions.length - 1)];
-  const marks = useMemo(() => (shellMode || !people?.length ? [] : findMentions(value, mentionNames(people.map((person) => person.session)))), [value, people, shellMode]);
+  const marks = useMemo(() => (shellMode || !people?.length ? [] : findMentions(value, names)), [value, people, names, shellMode]);
   const overlay = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (overlay.current && area.current) overlay.current.scrollTop = area.current.scrollTop; });
   const marked = marks.length > 0;

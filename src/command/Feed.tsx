@@ -21,6 +21,7 @@ import { FeedSearch } from './FeedSearch.tsx';
 import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
 import { pageTitle } from './PagesView.tsx';
 import { FeedSkeleton } from './Skeleton.tsx';
+import { PictureGallery, SentPictures } from './Pictures.tsx';
 
 export type Subagent = FeedItem & { kind: 'subagent' };
 
@@ -295,6 +296,8 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
           <Prose className="cp-feed__text" text={item.text} />
         </li>
       );
+    case 'pictures':
+      return <PictureGallery runs={item.runs} sessionId={sessionId} openAgent={openAgent} onView={onView} />;
     case 'subagent':
       return <SubagentLine item={item} openAgent={openAgent} />;
     case 'permission':
@@ -318,6 +321,7 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
     case 'branch':
       return <BranchNewsItem item={item} sessionId={sessionId} />;
     case 'files':
+      if (item.generated) return <SentPictures files={item.files} generated={item.generated} sessionId={sessionId} onView={onView} />;
       return (
         <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined}>
           <span className="cp-feed__who">{item.author ?? speaker}</span>
@@ -408,7 +412,7 @@ function draftOutgrew(thread: HTMLElement): boolean {
 /** this much of the thread hidden below, and the button to go down shows */
 const BELOW_PX = 120;
 /** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
-const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'notice', 'files', 'artifact', 'branch']);
+const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'pictures', 'notice', 'files', 'artifact', 'branch']);
 
 /** "Brewed for 10 s · done 22:53": how long the turn took and when it ended, like Claude Code's own line. */
 function turnLine(item: FeedItem & { kind: 'turn' }) {

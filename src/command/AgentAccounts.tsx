@@ -3,14 +3,14 @@
 import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { parseCustomCommand } from '../../shared/custom-command.ts';
-import { agentChange, agentClis, agentModel, agentOn, isWorkerCli, workerKey, type WorkerCli } from '../../shared/protocol.ts';
+import { agentChange, agentClis, agentModel, agentOn, IMAGE_AGENTS, type ImageAgentChoice, imageOrder, isWorkerCli, workerKey, type WorkerCli } from '../../shared/protocol.ts';
 import { type AddedAgent, addedAgent, isBuiltIn, type Provider, providerOrder } from '../../shared/providers.ts';
 import { agentDefault, movedAgent, workerLimit } from '../state/agent-accounts.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, resetLabel } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Meter } from './AccountMeter.tsx';
-import { ChevronDownIcon, ChevronUpIcon, MoreIcon, PauseIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, ImageIcon, MoreIcon, OffIcon, RefreshIcon, PauseIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
 import { AgentBadge, ProviderLogo } from './AgentBadge.tsx';
 import { commandError } from './AgentCatalog.tsx';
 import { withoutAgent } from '../state/agent-catalog.ts';
@@ -181,6 +181,87 @@ export function AgentLimitRow() {
     <Row id="providerFallback" icon={<PauseIcon />} title={words.atLimit} hint={words.atLimitHint}>
       <Choice labelledBy="setting-providerFallback-title" value={go ? 'go' : 'ask'} options={[['ask', words.ask], ['go', words.go]]} onChange={(value) => useSessions.getState().setPreferences({ providerFallback: value === 'go' })} />
     </Row>
+  );
+}
+
+/** Why an agent that draws cannot be picked for images, or null when it can. */
+function imageBlock(status: string | undefined, on: boolean): string | null {
+  const words = t.common.accounts.agents.images;
+  if (!status) return words.notFound;
+  if (!on) return words.off;
+  return null;
+}
+
+/** Settings > Accounts > Images: which agent draws the pictures Claude is asked for, and whether another takes over. */
+export function ImageAgentSection() {
+  const preferences = useSessions((s) => s.preferences);
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, box, close);
+  useMenuBelow(open, box, menu);
+  const words = t.common.accounts.agents.images;
+  const usable = IMAGE_AGENTS.filter((cli) => !imageBlock(workerStatus[cli], preferences[workerKey(cli)]));
+  const automatic = imageOrder({ ...preferences, imageAgent: 'auto' }, usable).map((cli) => agentName(cli, preferences));
+  const wanted = preferences.imageAgent;
+  const chosen: ImageAgentChoice = wanted === 'off' || (wanted !== 'auto' && usable.includes(wanted)) ? wanted : 'auto';
+  const chosenName = chosen === 'off' ? words.none : chosen === 'auto' ? words.auto : agentName(chosen, preferences);
+  const relayHint = { off: words.relayOff, auto: words.relayAuto, agent: words.relayHint }[chosen === 'off' || chosen === 'auto' ? chosen : 'agent'];
+  const store = useSessions.getState;
+  const pick = (value: ImageAgentChoice) => { store().setPreferences({ imageAgent: value }); setOpen(false); };
+  const others = agentClis(preferences).filter((cli) => !IMAGE_AGENTS.some((each) => each === cli) && workerStatus[cli]).map((cli) => agentName(cli, preferences));
+  return (
+    <section className="cp-prefs__group" aria-label={words.title}>
+      <h4 className="cp-prefs__group-title">{words.title}</h4>
+      <div className="cp-prefs__card">
+        <Row id="imageAgent" icon={<ImageIcon />} title={words.who} hint={words.whoHint}>
+          <div className="cp-account" data-field ref={box}>
+            <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={`${words.who}: ${chosenName}`} onClick={() => setOpen(!open)}>
+              {chosen === 'auto' || chosen === 'off' ? <span className="cp-account__badge" data-inherit aria-hidden="true">{chosen === 'off' ? <OffIcon /> : <ImageIcon />}</span> : <AgentBadge cli={chosen} missing={false} />}
+              <span className="cp-account__name">{chosenName}</span>
+              <ChevronDownIcon />
+            </button>
+            {open && (
+              <div className="cp-account__menu" role="menu" aria-label={words.who} ref={menu} popover="manual">
+                <p className="cp-account__heading">{words.who}</p>
+                <button type="button" role="menuitemradio" aria-checked={chosen === 'off'} className="cp-account__item" onClick={() => pick('off')}>
+                  <span className="cp-account__badge" data-inherit aria-hidden="true"><OffIcon /></span>
+                  <span className="cp-account__text"><span className="cp-account__title">{words.none}</span><span className="cp-account__meta">{words.noneHint}</span></span>
+                  {chosen === 'off' && <CheckIcon />}
+                </button>
+                <button type="button" role="menuitemradio" aria-checked={chosen === 'auto'} className="cp-account__item" onClick={() => pick('auto')}>
+                  <span className="cp-account__badge" data-inherit aria-hidden="true"><ImageIcon /></span>
+                  <span className="cp-account__text"><span className="cp-account__title">{words.auto}</span><span className="cp-account__meta">{automatic.length ? words.autoOrder(automatic) : words.noneReady}</span></span>
+                  {chosen === 'auto' && <CheckIcon />}
+                </button>
+                <div className="cp-account__separator" />
+                {IMAGE_AGENTS.map((cli) => {
+                  const blocked = imageBlock(workerStatus[cli], preferences[workerKey(cli)]);
+                  return (
+                    <button key={cli} type="button" role="menuitemradio" aria-checked={chosen === cli} className="cp-account__item" disabled={!!blocked} onClick={() => pick(cli)}>
+                      <AgentBadge cli={cli} missing={!workerStatus[cli]} />
+                      <span className="cp-account__text"><span className="cp-account__title">{agentName(cli, preferences)}</span><span className="cp-account__meta">{blocked ?? (workerStatus[cli] === 'signedOut' ? words.signedOut : words.tool[cli as 'codex' | 'gemini' | 'opencode'])}</span></span>
+                      {chosen === cli && <CheckIcon />}
+                    </button>
+                  );
+                })}
+                {others.length > 0 && (
+                  <>
+                    <div className="cp-account__separator" />
+                    <p className="cp-account__heading">{words.others(others)}</p>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </Row>
+        <Row id="imageRelay" icon={<RefreshIcon />} title={words.relay} hint={relayHint}>
+          {chosen === 'auto' || chosen === 'off' ? <Switch checked={chosen === 'auto'} label={words.relay} disabled onChange={() => undefined} /> : <Switch checked={preferences.imageRelay} label={words.relay} onChange={(checked) => store().setPreferences({ imageRelay: checked })} />}
+        </Row>
+      </div>
+    </section>
   );
 }
 

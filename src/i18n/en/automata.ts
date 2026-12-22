@@ -243,6 +243,7 @@ export const automata: Dictionary['automata'] = {
       token: 'Telegram refuses this token. Copy it again from @BotFather (/mybots, then API Token).',
       elsewhere: 'Another program already uses this bot. Stop it, or make a bot just for Atrium.',
       network: 'Telegram does not answer. Check your connection: it reconnects automatically.',
+      chat: 'Telegram refuses its messages in the linked chat: the bot is blocked there, or the chat deleted. Unblock it, or link another phone.',
     },
     markRelayed: 'Mark what it rewords', markRelayedHint: 'What its agent passes on without copying your words reaches the session marked as relayed.',
     allSessions: 'Every session', allSessionsHint: 'Otherwise, only the triggers that pick it and the sessions started from Telegram.',

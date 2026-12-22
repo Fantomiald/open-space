@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { agent as agentApp, type AnyMessage, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
+import { agent as agentApp, type AnyMessage, PROTOCOL_VERSION, RequestError } from '@agentclientprotocol/sdk';
 import type { Json } from '../json.ts';
 import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
 import { replay } from './acp-replay.ts';
@@ -18,20 +18,22 @@ const baseLaunch = (extra: Partial<AcpLaunch> = {}): AcpLaunch => ({
   provider: 'codex', systemPrompt: 'You are Ada.', onConversation: () => {}, ...extra,
 });
 
-function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpTransport) {
+function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpTransport, keyFiles?: string[]) {
   const played = replay(fixture);
   const lines: Json[] = [];
   const exits: ExitInfo[] = [];
   const conversations: string[] = [];
   const models: [string, WorkerModel[]][] = [];
   let wake: (() => void) | null = null;
-  const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, transport: () => transport ?? played.transport, onModels: (provider, offered) => models.push([provider, offered]) });
+  const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, ...(keyFiles ? { keyFiles } : {}), transport: () => transport ?? played.transport, onModels: (provider, offered) => models.push([provider, offered]) });
   const handle: ProcessHandle = factory(baseLaunch({ onConversation: (id) => conversations.push(id), ...extra }), {
     onMessage: (message) => { lines.push(message); wake?.(); },
     onExit: (info) => { exits.push(info); wake?.(); },
   });
   const until = async (test: () => boolean) => {
-    while (!test()) await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, 5); });
+    const deadline = Date.now() + 20_000;
+    while (!test() && Date.now() < deadline) await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, 5); });
+    assert.ok(test(), 'what the test waits for never came');
   };
   const results = () => lines.filter((line) => line.type === 'result');
   return { handle, lines, exits, conversations, models, until, results, ...played };
@@ -41,6 +43,29 @@ const methods = (sent: Record<string, unknown>[]) => sent.flatMap((message) => (
 const blocks = (lines: Json[], type: string) => lines.filter((line) => line.type === type).flatMap((line) => (line.message as { content: Json[] }).content);
 
 describe('a session on an ACP agent (AcpProcess)', () => {
+  it('shows no picture of a turn sealed because the agent reached a key file', async () => {
+    const run = start('acp-codex-session-image.jsonl', { cwd: '/work/lab1', hidden: ['/Users/u/.codex/skills/.system/imagegen/SKILL.md'] });
+    run.handle.send('Generate an image of a small red circle on a white background with your image generation tool. Do not write any file.');
+    await run.until(() => run.results().length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(blocks(run.lines, 'assistant').filter((block) => block.name === 'SendUserFile').length, 0);
+    assert.equal(run.lines.some((line) => line.type === 'user' && !!line.tool_use_result), false);
+  });
+
+  it('sends the picture its agent generated with its own tool to the thread, as a SendUserFile would (recorded 2026-12-21)', async () => {
+    const run = start('acp-codex-session-image.jsonl', { cwd: '/work/lab1' });
+    run.handle.send('Generate an image of a small red circle on a white background with your image generation tool. Do not write any file.');
+    await run.until(() => run.lines.some((line) => line.type === 'user' && !!line.tool_use_result));
+    const call = blocks(run.lines, 'assistant').find((block) => block.name === 'SendUserFile');
+    assert.ok(call, 'a SendUserFile call');
+    const answer = run.lines.find((line) => line.type === 'user' && !!line.tool_use_result) as { tool_use_result: { caption: string; attachments: { path: string; size: number; isImage: boolean }[]; generated: Json } };
+    assert.equal(answer.tool_use_result.caption, 'Générée par Codex');
+    assert.equal(answer.tool_use_result.attachments.length, 1);
+    assert.equal(answer.tool_use_result.attachments[0].isImage, true);
+    assert.match(answer.tool_use_result.attachments[0].path, /open-space-pictures-[^/\\]+[/\\][0-9a-f]{64}\.png$/);
+    assert.deepEqual(answer.tool_use_result.generated, { by: 'codex', prompt: '', width: 1, height: 1 });
+  });
+
   it('first message yields init then a turn', async () => {
     const run = start('acp-codex-session.jsonl');
     assert.equal(run.handle.send('Reply with exactly the word pong and nothing else.'), true);
@@ -499,6 +524,13 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(touchesKeyFile({ toolCallId: 'e', kind: 'execute', rawInput: { command: 'ls' } }, keys, '/work'), false);
   });
 
+  it('seals a turn on the key files alone, whatever else a Claude session is kept from', async () => {
+    const run = start('acp-codex-key-files.jsonl', { hidden: ['/office/'] }, undefined, ['/office/secret']);
+    run.handle.send('Read /office/trigger-keys.json.');
+    await run.until(() => run.results().length === 1);
+    assert.equal(run.results()[0].is_error, false);
+  });
+
   it('touchesKeyFile writes out ~ and $HOME, reads the title and any input, and ignores case, never what a call writes', () => {
     const keys = ['/home/ada/.open-space/trigger-keys.json', '/home/ada/.open-space/settings.json'];
     const touches = (call: Parameters<typeof touchesKeyFile>[0]) => touchesKeyFile(call, keys, '/work', '/home/ada');
@@ -572,6 +604,51 @@ describe('a session on an ACP agent (AcpProcess)', () => {
       }
       await run.handle.stop(0);
     }
+  });
+
+  it('lets a short list\'s find_tools through without asking, and asks what it adds under its own name', async () => {
+    /** The open-space calls an agent asks about, as OpenCode names them: which went to the user, and what it was told. */
+    const askedOf = async (provider: 'opencode' | 'codex', permissionMode: 'manual' | 'plan', allowedTools: string[] = []) => {
+      const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+      const toClient = new TransformStream<AnyMessage, AnyMessage>();
+      const outcomes: unknown[] = [];
+      const current = permissionMode === 'plan' ? 'plan' : 'build';
+      const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: current, options: ['build', 'plan', 'read-only', 'workspace-write'].map((value) => ({ value, name: value })) };
+      agentApp()
+        .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+        .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+        .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+        .onRequest('session/prompt', async ({ client }) => {
+          for (const [at, name] of ['find_tools', 'list_triggers', 'delete_trigger'].entries()) {
+            const toolCall = { toolCallId: `t${at}`, kind: 'other' as const, title: `open-space_${name}`, status: 'pending' as const, rawInput: {} };
+            await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', ...toolCall } });
+            const answer = await client.request('session/request_permission', { sessionId: 's1', toolCall, options: [{ optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] });
+            outcomes.push((answer as { outcome: { optionId?: string } }).outcome.optionId);
+          }
+          return { stopReason: 'end_turn' };
+        })
+        .connect({ readable: toAgent.readable, writable: toClient.writable });
+      let killed: (reason: string) => void = () => {};
+      const exited = new Promise<string>((resolve) => { killed = resolve; });
+      const run = start('acp-codex-session.jsonl', { provider, permissionMode, allowedTools, openSpaceMcpUrl: 'http://127.0.0.1:4848/mcp/id/key' }, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited, kill: () => killed('killed') });
+      run.handle.send('Go.');
+      const answered = new Set<unknown>();
+      await run.until(() => {
+        for (const line of run.lines.filter((each) => each.type === 'control_request' && !answered.has(each.request_id))) {
+          answered.add(line.request_id);
+          run.handle.answerPermission(String(line.request_id), { allow: false });
+        }
+        return run.results().length === 1;
+      });
+      await run.handle.stop(0);
+      return { asked: run.lines.filter((line) => line.type === 'control_request').map((line) => (line.request as Json).tool_name), outcomes };
+    };
+    const [find, list, remove] = ['find_tools', 'list_triggers', 'delete_trigger'].map((name) => `mcp__open-space__${name}`);
+    for (const mode of ['manual', 'plan'] as const) {
+      assert.deepEqual(await askedOf('opencode', mode), { asked: [list, remove], outcomes: ['yes', 'no', 'no'] }, mode);
+    }
+    assert.deepEqual(await askedOf('opencode', 'manual', [list]), { asked: [remove], outcomes: ['yes', 'yes', 'no'] }, 'an allow rule still counts');
+    assert.deepEqual((await askedOf('codex', 'manual')).asked, [find, list, remove], 'an agent given the whole list has no such tool of ours');
   });
 
   it('never runs an agent in a mode that does not ask, its own default or one it moves to', async () => {
@@ -707,9 +784,15 @@ describe('a session on an ACP agent (AcpProcess)', () => {
   });
 
   it('a quota said only in words (no -32003) is a limit too', () => {
-    assert.equal(isQuotaError(new Error('RESOURCE_EXHAUSTED: Quota exceeded for model')), true);
-    assert.equal(isQuotaError(new Error('429 Too Many Requests')), true);
-    assert.equal(isQuotaError(new Error('ENOENT: no such file')), false);
+    assert.equal(isQuotaError(new RequestError(-32603, 'RESOURCE_EXHAUSTED: Quota exceeded for model')), true);
+    assert.equal(isQuotaError(new RequestError(-32603, '429 Too Many Requests')), true);
+    assert.equal(isQuotaError(new RequestError(-32003, 'You have hit your usage limit.')), true);
+    assert.equal(isQuotaError(new RequestError(-32603, 'ENOENT: no such file')), false);
+  });
+
+  it('a process that dies with quota words in what it wrote is a crash, not a usage limit', () => {
+    assert.equal(isQuotaError(new Error('agent exited (1): write failed: Disk quota exceeded')), false);
+    assert.equal(isQuotaError(new Error('agent exited (1): fetch https://api.example.com: 429 Too Many Requests')), false);
   });
 
   it('control is refused', async () => {

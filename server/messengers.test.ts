@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { spawn, type SpawnOptions } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -8,7 +9,7 @@ import type { LimitQuestion, LoggedEvent, PermissionPrompt, SessionInfo } from '
 import type { SecretEntry } from '../shared/secrets.ts';
 import type { Trigger, TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
-import { buildAgentArgs } from './messenger-agent.ts';
+import { buildAgentArgs, createMessengerAgent } from './messenger-agent.ts';
 import { matchByName, Messengers, type MessengersDeps, waitMessage } from './messengers.ts';
 import * as telegram from './telegram.ts';
 import { VoiceUnavailable } from './voice.ts';
@@ -589,6 +590,40 @@ describe('keys given by replying to the bot', () => {
       return { fake, done, logged, events, session, messengers, link, log };
     };
 
+    it('links a chat by a long code only while it is fresh, and replaces it after a few wrong ones', async () => {
+      let now = 1_000_000;
+      const { fake, messengers } = setup('messengers-link-code.json', { now: () => now });
+      const stranger = { chat: { id: 7 } };
+      try {
+        messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions: false, model: '' });
+        const first = messengers.list()[0]!.linkCode!;
+        assert.match(first, /^[\w-]{32,64}$/, 'long, and fit for a t.me start link');
+        for (let tries = 0; tries < 5; tries++) fake.message('/start 123456', stranger);
+        await until(() => messengers.list()[0]!.linkCode !== first);
+        const second = messengers.list()[0]!.linkCode!;
+        fake.message(`/start ${first}`, stranger);
+        now += 16 * 60 * 1000;
+        fake.message(`/start ${second}`, stranger);
+        await until(() => messengers.list()[0]!.linkCode !== second);
+        fake.message(`/start ${messengers.list()[0]!.linkCode}`);
+        await until(() => messengers.list()[0]!.linked);
+        assert.deepEqual(fake.sent('sendMessage').map((each) => each.body.chat_id), [42], 'only the chat with the fresh code was linked');
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('replaces a link code from a file of before, which says nothing of its age', async () => {
+      writeFileSync(path.join(base, 'messengers-old-code.json'), JSON.stringify([{ id: 'abcdef0123456789', kind: 'telegram', name: 'Phone', token: TOKEN, chatId: null, username: null, linkCode: '123456', allSessions: false, model: '', conversation: null }]));
+      const { messengers } = setup('messengers-old-code.json');
+      try {
+        await messengers.tick();
+        assert.notEqual(messengers.list()[0]!.linkCode, '123456');
+      } finally {
+        messengers.stop();
+      }
+    });
+
     it('gives each button a random id, checked against the request it was sent for', async () => {
       const { fake, done, session, messengers, link } = setup('messengers-buttons.json');
       try {
@@ -1113,5 +1148,126 @@ describe('a pipeline that names the user', () => {
     } finally {
       messengers.stop();
     }
+  });
+});
+
+describe('the bots when something goes wrong', () => {
+  const deps = (file: string, api: typeof telegram, sessions: () => SessionInfo[] = () => [], extra: Partial<MessengersDeps> = {}): MessengersDeps => ({
+    file: path.join(base, file), api,
+    sessions, events: () => [], lastWords: () => '', triggers: () => [],
+    answer: () => {}, reply: () => {}, send: () => {}, interrupt: () => {}, remote: () => {}, fire: async () => { throw new Error('unused'); },
+    startSession: async () => { throw new Error('unused'); }, folders: () => [], saveUpload: (name) => name, attachment: () => null,
+    agent: async () => ({ text: 'ok', conversation: null }), giveSecrets: () => [], onChange: () => {}, log: () => {}, ...extra,
+  });
+
+  it('links the chat and takes the new model of a bot changed without a new token', async () => {
+    const fake = fakeTelegram();
+    const asked: string[] = [];
+    const messengers = new Messengers(deps('messengers-renamed.json', fake.api, () => [], { agent: async (bot) => { asked.push(bot.model); return { text: 'ok', conversation: null }; } }));
+    try {
+      messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions: false, model: '' });
+      const { id, linkCode } = messengers.list()[0]!;
+      assert.equal(messengers.save(id, { name: 'Pocket', allSessions: false, model: 'opus' }), true);
+      fake.message(`/start ${linkCode}`);
+      await until(() => messengers.list()[0]!.linked);
+      fake.message('il en est où JD ?');
+      await until(() => asked.length === 1);
+      assert.deepEqual(asked, ['opus']);
+      assert.equal(messengers.list()[0]!.name, 'Pocket');
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('keeps telling the other bots when one chat refuses its messages, and says so in Settings', async () => {
+    const blocked = fakeTelegram();
+    const open = fakeTelegram();
+    const OTHER = `654321:${'b'.repeat(35)}`;
+    let refusing = false;
+    const api: typeof telegram = {
+      ...telegram,
+      call: (async (token: string, method: string, body?: Record<string, unknown>, signal?: AbortSignal) => {
+        if (token === TOKEN && refusing && method === 'sendMessage') throw new telegram.TelegramError(403, 'Forbidden: bot was blocked by the user');
+        return (token === TOKEN ? blocked : open).api.call(token, method, body, signal);
+      }) as typeof telegram.call,
+    };
+    const session = { id: 's1', name: 'JD', cwd: '/work/pilou', state: 'perm', stateSince: 0, permissions: [{ requestId: 'r1', who: 'JD', tool: 'Bash', detail: 'git push', canAlways: false }] } as unknown as SessionInfo;
+    const messengers = new Messengers(deps('messengers-blocked.json', api, () => [session]));
+    try {
+      messengers.save(undefined, { name: 'A', token: TOKEN, allSessions: true, model: '' });
+      messengers.save(undefined, { name: 'B', token: OTHER, allSessions: true, model: '' });
+      const [first, second] = messengers.list();
+      blocked.message(`/start ${first!.linkCode}`);
+      open.message(`/start ${second!.linkCode}`);
+      await until(() => messengers.list().every((bot) => bot.linked));
+      refusing = true;
+      await messengers.tick();
+      assert.ok(open.sent('sendMessage').some((each) => String(each.body.text).includes('git push')), 'the second bot is told');
+      assert.equal(messengers.list()[0]!.problem, 'chat');
+      assert.equal(messengers.list()[1]!.problem, null);
+      messengers.relink(first!.id);
+      assert.equal(messengers.list()[0]!.problem, null, 'another phone can be linked: the new code is shown');
+      assert.ok(messengers.list()[0]!.linkCode);
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('answers a button while a voice message is still being heard', async () => {
+    const fake = fakeTelegram();
+    const answered: string[] = [];
+    let heard: (text: string) => void = () => {};
+    const session = { id: 's1', name: 'JD', cwd: '/work/pilou', state: 'perm', stateSince: 0, permissions: [{ requestId: 'r1', who: 'JD', tool: 'Bash', detail: 'git push', canAlways: false }] } as unknown as SessionInfo;
+    const messengers = new Messengers(deps('messengers-busy-voice.json', fake.api, () => [session], {
+      answer: (id, requestId, decision) => answered.push(`${id} ${requestId} ${decision}`),
+      transcribe: () => new Promise<string>((resolve) => { heard = resolve; }),
+    }));
+    try {
+      messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions: true, model: '' });
+      fake.message(`/start ${messengers.list()[0]!.linkCode}`);
+      await until(() => messengers.list()[0]!.linked);
+      await messengers.tick();
+      const wait = fake.sent('sendMessage').find((each) => String(each.body.text).includes('git push'))!;
+      const allow = (wait.body.reply_markup as { inline_keyboard: telegram.Button[][] }).inline_keyboard[0]![0]!;
+      fake.message('', { text: undefined, voice: { file_id: 'v1' } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      fake.push({ callback_query: { id: 'cb1', data: allow.callback_data, message: { message_id: wait.id!, chat: { id: 42 } } } });
+      await until(() => answered.length === 1);
+      assert.deepEqual(answered, ['s1 r1 allow']);
+      heard('bonjour');
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('moves an unreadable messengers.json aside rather than writing over it', () => {
+    const file = path.join(base, 'messengers-corrupt.json');
+    writeFileSync(file, '[{"id": "abcdef0123456789", "token": "12');
+    const logged: string[] = [];
+    const messengers = new Messengers(deps('messengers-corrupt.json', fakeTelegram().api, () => [], { log: (message) => logged.push(message) }));
+    try {
+      assert.deepEqual(messengers.list(), []);
+      const aside = readdirSync(base).filter((name) => name.startsWith('messengers-corrupt.json.corrupt-'));
+      assert.equal(aside.length, 1);
+      assert.equal(readFileSync(path.join(base, aside[0]!), 'utf8'), '[{"id": "abcdef0123456789", "token": "12');
+      assert.ok(logged.some((message) => message.includes(aside[0]!)));
+      messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions: false, model: '' });
+      assert.equal((JSON.parse(readFileSync(file, 'utf8')) as unknown[]).length, 1);
+      assert.deepEqual(readdirSync(base).filter((name) => name.startsWith('messengers-corrupt.json') && name.endsWith('.tmp')), [], 'written through a temporary file, renamed');
+    } finally {
+      messengers.stop();
+    }
+  });
+});
+
+describe('the agent of the bots when Atrium stops', () => {
+  it('stops the claude -p still answering', { skip: process.platform === 'win32' }, async () => {
+    const idle = ((_file: string, _args: readonly string[], options: SpawnOptions) => spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], options)) as typeof spawn;
+    const agent = createMessengerAgent({ path: path.join(base, 'no-claude'), version: '0' }, process.env, { folder: path.join(base, 'agent'), mcpUrl: () => 'http://127.0.0.1:1/mcp', hidden: [], failed: 'failed', spawn: idle });
+    const answer = agent({ id: 'b1', model: '' }, 'hello', null);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    agent.stop();
+    const outcome = await Promise.race([answer, new Promise((resolve) => setTimeout(() => resolve('still running'), 3000))]);
+    assert.deepEqual(outcome, { text: 'failed', conversation: null });
   });
 });

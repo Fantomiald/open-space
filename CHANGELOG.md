@@ -1,5 +1,22 @@
 # Versions
 
+## 2.4.0
+
+- Scripts dans les pipelines et les automates: une étape peut être une commande qu'Atrium lance lui-même, sans agent ni tokens (tes tests, un push). Si elle échoue, sa sortie part à l'agent relié, et elle repasse quand il a corrigé.
+- Un automate peut lancer un script d'abord et ne démarrer que s'il a quelque chose à faire, ou ne lancer que le script. Si le script plante, tu es prévenu une fois. Toi seul écris ces commandes, jamais une session ni un bot.
+- Récap « Pendant ton absence »: après 2 h sans toi, Atrium s'ouvre sur ce qui t'attend, ce qui a raté et ce qui est fini. Se coupe dans les Réglages.
+- Commentaires de ligne sur le diff: clique sur une ligne modifiée, écris ta remarque, et envoie-les toutes à la session en un seul message.
+- Images: Claude peut faire dessiner Codex, Gemini ou OpenCode, et l'image s'affiche dans la conversation. Éteint par défaut, à allumer dans Réglages > Comptes.
+- Cartes des pipelines refaites: plus d'espace vide, un nom trop long glisse au survol, et chaque carte montre l'agent qui reprend si l'étape échoue.
+- Dans un nouveau pipeline, « Ajouter un agent » ouvre de nouveau la liste des agents.
+- Les longs textes d'aide des réglages tiennent maintenant en une ou deux phrases.
+- 63 correctifs après une revue complète: messages en attente gardés au redémarrage, un seul run à la fois pour les automates qui lancent un pipeline, changements d'heure, notifications des téléphones, réglages qui ne s'annulent plus entre eux.
+- Sécurité: une session ne peut plus lancer, sans ton accord, un automate ou un pipeline qui a plus de droits qu'elle, et les fichiers de clés d'Atrium sont fermés aux sessions.
+- Une session sur OpenCode démarre avec une liste d'outils plus courte: environ 12 000 tokens de moins à chaque requête (estimation).
+- L'app est bien plus légère pendant que Claude écrit: elle ne recalcule plus toute la page à chaque mot.
+- Le prix d'Opus 5.6 est compté dans le suivi des coûts.
+- Merci à gcazin, JbPons et mouhradBendjillali.
+
 ## 2.3.1
 
 - Atrium ne suppose plus que tu as Claude. L'onboarding montre les agents trouvés sur l'ordinateur, donne la commande pour installer ou connecter ceux qui manquent, et demande lequel utiliser par défaut.

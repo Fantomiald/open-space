@@ -470,5 +470,8 @@ export const SWITCH_BROWSER_TOOL = `mcp__${MCP_SERVER_NAME}__${SWITCH_BROWSER}`;
 /** The open-space tool a session adds a site to the shared browser's kept ones with (Preferences.keptSites): asked like switch_browser. */
 export const KEEP_SIGNED_IN = 'keep_signed_in';
 export const KEEP_SIGNED_IN_TOOL = `mcp__${MCP_SERVER_NAME}__${KEEP_SIGNED_IN}`;
+export const WITH_APPROVAL = 'with_approval';
+export const WITH_APPROVAL_TOOL = `mcp__${MCP_SERVER_NAME}__${WITH_APPROVAL}`;
+export const APPROVED_TOOLS = ['run_trigger', 'launch_pipeline', 'create_trigger'] as const;
 /** The open-space tools Claude Code always asks the user about, whatever the mode or the rules that allow them. */
-export const ALWAYS_ASKED_TOOLS: readonly string[] = [SWITCH_BROWSER_TOOL, KEEP_SIGNED_IN_TOOL];
+export const ALWAYS_ASKED_TOOLS: readonly string[] = [SWITCH_BROWSER_TOOL, KEEP_SIGNED_IN_TOOL, WITH_APPROVAL_TOOL];

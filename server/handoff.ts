@@ -16,12 +16,12 @@ const FOLLOWING = '    | ';
 
 export type { Provider };
 
-/** `until`: the last event it covers (absent: all of them). */
-export interface HandoffOptions { since: number | null; from: Provider; to: Provider; max?: number; until?: number }
+/** `until`: the last event it covers (absent: all of them); `lost`: the last event no longer in memory (SessionLog.droppedUpTo). */
+export interface HandoffOptions { since: number | null; from: Provider; to: Provider; max?: number; until?: number; lost?: number }
 
 /** Whether a handoff reads this event: what is kept in memory for it once a session's log is released. */
 export function relayed(ev: OfficeEvent): boolean {
-  if (ev.k === 'start') return true;
+  if (ev.k === 'start' || ev.k === 'cleared') return true;
   if (ev.k === 'peer') return !ev.subagent;
   if (ev.k === 'say' || ev.k === 'report') return ev.who === 'chef';
   return ev.k === 'act' && ev.who === 'chef' && (ev.tool === 'Bash' || EDITS.has(ev.tool) || READS.has(ev.tool));
@@ -30,20 +30,24 @@ export function relayed(ev: OfficeEvent): boolean {
 /**
  * What a provider taking a session over is told: the thread (or only what happened since it last saw it) as lines of
  * text, its main agent's words and actions but none of its sub-agents', framed so it goes on from there. Each message
- * is signed by the provider that said it; a whole thread names the one it started with.
+ * is signed by the provider that said it; a whole thread names the one it started with. Nothing before the last /clear
+ * is told, and a line says when older events it should tell are no longer in memory.
  */
 export function handoffText(events: readonly LoggedEvent[], options: HandoffOptions): string {
-  const shown = events.filter((logged) => (options.since === null || logged.seq > options.since) && (options.until === undefined || logged.seq <= options.until));
-  const lastAsk = shown.findLast((logged) => logged.ev.k === 'start' && !logged.ev.handoff);
+  const within = events.filter((logged) => options.until === undefined || logged.seq <= options.until);
+  const after = Math.max(options.since ?? 0, within.findLast((logged) => logged.ev.k === 'cleared')?.seq ?? 0);
+  const shown = within.filter((logged) => logged.seq > after);
+  const lastAsk = shown.findLast((logged) => logged.ev.k === 'start' && !logged.ev.handoff && !logged.ev.quiet);
   const lines = shown.flatMap((logged) => lineOf(logged, logged === lastAsk));
   if (!lines.length) return '';
   const head = options.since === null ? st.handoff.fresh(agentLabel(firstProvider(shown) ?? options.from)) : st.handoff.since(agentLabel(options.from));
   const foot = options.since === null ? st.handoff.goOn : st.handoff.goOnSince;
-  const room = (options.max ?? HANDOFF_MAX) - head.length - foot.length - st.handoff.cut(lines.length).length - 6;
+  const room = (options.max ?? HANDOFF_MAX) - head.length - foot.length - Math.max(st.handoff.cut(lines.length).length, st.handoff.lost.length) - 6;
   let first = lines.length;
   let used = 0;
   while (first > 0 && used + lines[first - 1].length + 1 <= room) used += lines[--first].length + 1;
-  const kept = first > 0 ? [st.handoff.cut(first), ...lines.slice(first)] : lines;
+  const lost = (options.lost ?? 0) > after;
+  const kept = first > 0 ? [st.handoff.cut(first), ...lines.slice(first)] : lost ? [st.handoff.lost, ...lines] : lines;
   return `${head}\n\n${kept.join('\n')}\n\n${foot}`;
 }
 
@@ -54,7 +58,7 @@ function firstProvider(events: readonly LoggedEvent[]): Provider | undefined {
 
 function lineOf({ ev }: LoggedEvent, whole: boolean): string[] {
   if (!relayed(ev)) return [];
-  if (ev.k === 'start') return ev.handoff ? [] : [`${st.handoff.user} : ${quoted(whole ? ev.text.trim() : clip(ev.text))}`];
+  if (ev.k === 'start') return ev.handoff ? [] : [`${ev.quiet ? st.handoff.external : st.handoff.user} : ${quoted(whole ? ev.text.trim() : clip(ev.text))}`];
   if (ev.k === 'say' || ev.k === 'report') return [`${agentLabel(ev.provider ?? 'claude')} : ${quoted(clip(ev.text))}`];
   if (ev.k === 'peer') return [`${oneLine(ev.from)} : ${quoted(clip(ev.text))}`];
   if (ev.k !== 'act') return [];

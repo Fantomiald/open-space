@@ -132,6 +132,6 @@ function receive(message: ServerMessage) {
   // its notifications (lib/push.ts): the subscription its browser holds and the server's kept in step, a tap on one followed
   if (message.t === 'hello' && message.device?.push) {
     if (!followingClicks) { followingClicks = true; followNotificationClicks(); }
-    void syncPush(message.device.push.on, send).catch(() => {});
+    void syncPush(message.device.push.on, message.device.push.key, send).catch(() => {});
   }
 }

@@ -1,6 +1,6 @@
 // Words and tones for session states. One place, so the design can restyle the tones without touching logic.
 import type { BackgroundTask, PermissionMode, SessionInfo } from '../../shared/protocol.ts';
-import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL } from '../../shared/triggers.ts';
+import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, WITH_APPROVAL_TOOL } from '../../shared/triggers.ts';
 import { t } from '../i18n/index.ts';
 import { clockTime, resetLabel } from '../lib/format.ts';
 import { displayName, type AttentionKind, isPaused, isWorking } from './queue.ts';
@@ -89,7 +89,7 @@ export function contextLevel(context: SessionInfo['context']): 'calm' | 'rising'
 export const isRunning = (session: SessionInfo) => session.state === 'starting' || session.state === 'work' || session.state === 'perm';
 
 /** A permission's title: the tool's name, in words for Open Space's own (switch_browser, keep_signed_in). */
-export const permissionTitle = (tool: string) => (tool === SWITCH_BROWSER_TOOL ? t.composer.permission.switchBrowser : tool === KEEP_SIGNED_IN_TOOL ? t.composer.permission.keepSignedIn : tool);
+export const permissionTitle = (tool: string) => (tool === SWITCH_BROWSER_TOOL ? t.composer.permission.switchBrowser : tool === KEEP_SIGNED_IN_TOOL ? t.composer.permission.keepSignedIn : tool === WITH_APPROVAL_TOOL ? t.composer.permission.withApproval : tool);
 
 /** What the user has to do for a session, as a to-do line ("Répondre à Lina", "Autoriser Bash pour Iris"). */
 export function todoLabel(session: SessionInfo, kind: AttentionKind): string {

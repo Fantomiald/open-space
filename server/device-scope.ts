@@ -11,7 +11,7 @@
 // Unless the desktop gave it full access (`full`): it then sends and gets everything a browser of this computer does,
 // but the permissions, changed at the computer only.
 import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope, MASTER_ONLY_PREFERENCES } from '../shared/devices.ts';
-import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage } from '../shared/protocol.ts';
+import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import type { Script } from '../shared/scripts.ts';
 import type { TeamLead, TeamMember } from '../shared/teams.ts';
 
@@ -22,7 +22,7 @@ const ALWAYS: readonly MessageType[] = [
   // the sessions and their threads (log: what a reconnecting page missed), and the search over them
   'log', 'search', 'presence',
   // answering and writing to a session
-  'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'dismissPending',
+  'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'stopWorker', 'dismissPending',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
   'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
@@ -83,6 +83,27 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
     case 'limitAnswer': return !message.choice.startsWith('account:');
     default: return true;
   }
+}
+
+/**
+ * A new session as a device without full access starts it (deviceMay let `create` through): on Claude whatever agent
+ * the settings start new sessions on, and never on an account paid per use (`onKey`, an API key), as limitAnswer
+ * refuses. Null when it names such an account. Without Claude Code on the computer (`claudeFound` false), the agent is
+ * left to the settings: there is no other.
+ */
+export function deviceSession({ provider: _provider, ...options }: SessionOptions, onKey: (account: string) => boolean, claudeFound: boolean): SessionOptions | null {
+  if (options.account !== undefined && onKey(options.account)) return null;
+  return claudeFound ? { ...options, provider: 'claude' } : options;
+}
+
+/**
+ * Whether a device without full access may move `session` to `to` (switchProvider): back to Claude, kept where it is
+ * (a pending switch called off), or onto another agent while Claude's usage limit holds it, as limitAnswer offers.
+ * Any other move of agent is the desktop's decision, as starting a session there is.
+ */
+export function deviceMaySwitch(to: NonNullable<SessionInfo['provider']> | 'claude', session: Pick<SessionInfo, 'provider' | 'pausedUntil'> | undefined): boolean {
+  if (!session) return false;
+  return to === 'claude' || to === session.provider || session.pausedUntil !== undefined;
 }
 
 /**

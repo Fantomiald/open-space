@@ -4,8 +4,9 @@ import type { AcpTransport } from './acp.ts';
 
 type Message = Record<string, unknown>;
 
-export function replay(fixture: string) {
-  const lines = readFileSync(new URL(`../fixtures/${fixture}`, import.meta.url), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { dir: 'in' | 'out'; msg: Message });
+/** `rewrite`: changes each recorded line before it is played (a path the test puts somewhere else). */
+export function replay(fixture: string, rewrite: (line: string) => string = (line) => line) {
+  const lines = readFileSync(new URL(`../fixtures/${fixture}`, import.meta.url), 'utf8').trim().split('\n').map((line) => JSON.parse(rewrite(line)) as { dir: 'in' | 'out'; msg: Message });
   const sent: Message[] = [];
   const answers: Message[] = [];
   const inbox: Message[] = [];

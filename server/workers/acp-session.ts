@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -6,32 +7,42 @@ import {
   type RequestPermissionResponse, RequestError, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, type UsageUpdate,
 } from '@agentclientprotocol/sdk';
 import { type ImageUpload, isPermissionMode, type PermissionMode, type WorkerCli, type WorkerLimit, type WorkerModel } from '../../shared/protocol.ts';
-import { ALWAYS_ASKED_TOOLS } from '../../shared/triggers.ts';
+import { ALWAYS_ASKED_TOOLS, MCP_SERVER_NAME } from '../../shared/triggers.ts';
 import { type ElicitationAnswer, type LaunchOptions, type PermissionAnswer, type ProcessHandle, type ProcessHandlers, RUN_TOOLS, SESSION_TOOLS } from '../claude-process.ts';
 import { DIFF_TOOLS } from '../diffs.ts';
+import { isHiddenPath } from '../hidden-files.ts';
 import { st } from '../i18n/index.ts';
 import { asJson, asNumber, asString, type Json } from '../json.ts';
 import { agentLabel } from './registry.ts';
 import { AcpAgent, type AcpActivity, type AcpCall, type AcpTransport, callPaths, currentMode, currentModel, isMcpCall, modelChoices, offeredModes, pickMode, spawnTransport, WRITES } from './acp.ts';
 import { acpMcpServers, askedTool, changesOf, choose, commandsOf, editResult, inputOf, planInput } from './acp-lines.ts';
 import { allowedByRules } from './acp-rules.ts';
-import { type AgentLaunch, specOf, forbiddenMode } from './agents.ts';
+import { type AgentLaunch, FIND_TOOLS, forbiddenMode, specOf } from './agents.ts';
+import { PICTURE_WAIT_MS, type PictureRef, pictureSize, resolvePictures, textPictures } from './pictures.ts';
 
 export { acpMcpServers } from './acp-lines.ts';
 
 export const OPEN_SPACE_MCP = 'open-space';
 
+/** How long the picture folder of a session on an agent outlives its process: the thread copies its pictures right away. */
+const PICTURE_DIR_GRACE_MS = 60_000;
+
 /** ACP's "quota exceeded" error (codex-acp's QuotaExceededError), its data maybe with the meter's `resetsAt` */
 const QUOTA_EXCEEDED = -32003;
-/** how an agent that does not send it words its quota (agy: Google's RESOURCE_EXHAUSTED, a 429) */
+/** how an agent that does not send it words its quota in the error it answers (agy: Google's RESOURCE_EXHAUSTED, a 429) */
 const QUOTA_WORDS = /quota|usage limit|rate.?limit|resource.?exhausted|\b429\b/i;
 /** The variables a session's MCP servers get from its environment: where to find node and npx, and os-secret's address for the Playwright filter. */
 const SERVER_ENV = ['PATH', 'HOME', 'OPEN_SPACE_SECRETS'];
 
-/** Whether a failed turn is the agent at its usage limit, not a crash. */
+export const saysQuota = (text: string): boolean => QUOTA_WORDS.test(text) || /limite d['’](?:utilisation|usage)/i.test(text);
+
+/**
+ * Whether a failed turn is the agent at its usage limit, not a crash: only an error the agent answered to the prompt
+ * says so, never a process that died with such words in what it wrote (a disk quota, a tool's 429).
+ */
 export function isQuotaError(error: unknown): boolean {
-  if (error instanceof RequestError && error.code === QUOTA_EXCEEDED) return true;
-  return error instanceof Error && QUOTA_WORDS.test(error.message);
+  if (!(error instanceof RequestError)) return false;
+  return error.code === QUOTA_EXCEEDED || QUOTA_WORDS.test(error.message);
 }
 
 /** When the agent's quota resets, in epoch seconds as Claude Code says it, when its error tells. */
@@ -56,6 +67,7 @@ export interface AcpLaunch extends LaunchOptions {
 export interface AcpProcessDeps {
   launches: Partial<Record<WorkerCli, AgentLaunch>>;
   client: { name: string; version: string };
+  keyFiles?: readonly string[];
   transport?: (cwd: string, launch: AgentLaunch) => AcpTransport;
   /** the models an agent offers its sessions (its `model` option), each time a session opens or the list changes */
   onModels?: (provider: WorkerCli, models: WorkerModel[]) => void;
@@ -69,7 +81,7 @@ const READ_ONLY_KINDS: readonly (ToolKind | undefined)[] = ['read', 'search', 'f
 const TOOL_INPUT: Record<string, string> = { Bash: 'command', Read: 'file_path', Edit: 'file_path', Grep: 'pattern', WebFetch: 'url' };
 
 export function createAcpProcessFactory(deps: AcpProcessDeps): AcpProcessFactory {
-  return (launch, handlers) => new AcpProcess(deps, launch, handlers);
+  return (launch, handlers) => new AcpProcess(deps, deps.keyFiles ? { ...launch, hidden: deps.keyFiles } : launch, handlers);
 }
 
 interface Asked { resolve: (response: RequestPermissionResponse) => void; options: RequestPermissionRequest['options'] }
@@ -118,6 +130,12 @@ class AcpProcess implements ProcessHandle {
   private costSeen: number | null = null;
   private metered = false;
   private modelsTold = '';
+  /** where a picture its agent names may be read from (AgentSpec.images); none for an agent that draws nothing */
+  private readonly pictureFolders: string[];
+  /** a private folder of its own (mkdtemp, 0700) the pictures it shows are written to before the thread copies them */
+  private pictureDir: Promise<string> | null = null;
+  /** the pictures already shown, by their hash: one named twice (its data, then its file) shows once */
+  private readonly shownPictures = new Set<string>();
   /** the running turn reached a key file: nothing more of it reaches the thread, and the agent's conversation is dropped */
   private sealed = false;
   private readonly keyCalls = new Set<string>();
@@ -134,6 +152,7 @@ class AcpProcess implements ProcessHandle {
     const modeEnv = specOf(launch.provider).modeEnv?.(launch.permissionMode) ?? {};
     this.modeEnv = JSON.stringify(modeEnv);
     const env = { ...agentLaunch.env, ...modeEnv, ...launch.env };
+    this.pictureFolders = specOf(launch.provider).images?.folders(env) ?? [];
     // what an agent's MCP servers need of its environment: it may start them with only what it is given
     this.serverEnv = Object.fromEntries(SERVER_ENV.flatMap((name) => (env[name] ? [[name, env[name] as string]] : [])));
     const transport = deps.transport ? deps.transport(launch.cwd, agentLaunch) : spawnTransport(agentLaunch.file, agentLaunch.args, launch.cwd, env, agentLaunch.masked);
@@ -148,6 +167,7 @@ class AcpProcess implements ProcessHandle {
       onUpdate: (update) => this.update(update),
       onElicitation: (request) => this.elicit(request),
       onQuota: (limits) => this.deps.onLimits?.(this.launch.provider, limits),
+      picturesOf: specOf(launch.provider).images?.ofCall,
     });
     void transport.exited.then((why) => this.gone(why));
   }
@@ -489,6 +509,39 @@ class AcpProcess implements ProcessHandle {
     } else {
       this.done(event);
     }
+    const pictures = this.sealed ? [] : event.t === 'act_done' ? event.pictures ?? [] : event.t === 'say' ? textPictures(event.text, this.pictureFolders) : [];
+    if (pictures.length && this.pictureFolders.length) void this.showPictures(pictures);
+  }
+
+  /**
+   * The pictures its agent made with its own tool (Codex's image_gen, Antigravity's image-generator, OpenCode's
+   * generate_image): read as an image run reads them, then sent to the thread as a SendUserFile call would be.
+   */
+  private async showPictures(refs: readonly PictureRef[]) {
+    const pictures = await resolvePictures(refs, this.pictureFolders, { timeoutMs: PICTURE_WAIT_MS, stopped: () => this.exitedOnce || this.sealed });
+    for (const picture of pictures) {
+      if (this.sealed || this.exitedOnce) return;
+      const bytes = Buffer.from(picture.data, 'base64');
+      const hash = createHash('sha256').update(bytes).digest('hex');
+      if (this.shownPictures.has(hash)) continue;
+      this.shownPictures.add(hash);
+      let file: string;
+      try {
+        this.pictureDir ??= mkdtemp(path.join(os.tmpdir(), 'open-space-pictures-'));
+        file = path.join(await this.pictureDir, `${hash}.${picture.mediaType.split('/')[1]}`);
+        await writeFile(file, bytes, { mode: 0o600, flag: 'wx' }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
+      } catch {
+        continue;
+      }
+      if (this.sealed) return;
+      const id = `picture-${randomUUID()}`;
+      const generated = { by: this.launch.provider, prompt: '', ...pictureSize(bytes) };
+      this.assistant([{ type: 'tool_use', id, name: 'SendUserFile', input: { display: 'render' } }]);
+      this.handlers.onMessage({
+        type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: '' }] },
+        tool_use_result: { caption: st.workers.imageCaption(agentLabel(this.launch.provider)), attachments: [{ path: file, size: bytes.length, isImage: true }], generated },
+      });
+    }
   }
 
   /**
@@ -544,11 +597,13 @@ class AcpProcess implements ProcessHandle {
   /**
    * What the session does without asking, as Claude Code with --allowedTools: its own rules (a trigger's, a pipeline
    * agent's) and the open-space tools of every session or run. switch_browser and keep_signed_in are always asked, and in
-   * plan mode nothing that writes or runs a command goes through.
+   * plan mode nothing that writes or runs a command goes through. A short list's find_tools only changes what is listed:
+   * what it adds is asked under its own name.
    */
   private allowedByRules(tool: string, call: ToolCallUpdate, input: Record<string, unknown>): boolean {
     if (ALWAYS_ASKED_TOOLS.includes(tool)) return false;
     if (this.launch.permissionMode === 'plan' && (tool === 'Bash' || (!!call.kind && WRITES.includes(call.kind)))) return false;
+    if (specOf(this.launch.provider).shortToolList && tool === `mcp__${MCP_SERVER_NAME}__${FIND_TOOLS}`) return true;
     const rules = [...(this.launch.allowedTools ?? []), ...(this.launch.run ? RUN_TOOLS : this.launch.openSpaceMcpUrl ? SESSION_TOOLS : [])];
     return allowedByRules(rules, { tool, kind: call.kind, ...(tool === 'Bash' ? { command: String(input.command ?? '') } : {}) });
   }
@@ -580,6 +635,15 @@ class AcpProcess implements ProcessHandle {
     }
     this.exitedOnce = true;
     this.handlers.onExit({ code: this.stopping ? 0 : 1, signal: null, stderr: this.stopping ? '' : why });
+    this.dropPictureDir();
+  }
+
+  /** Its private picture folder goes, once the thread has had time to copy what it showed. */
+  private dropPictureDir() {
+    const dir = this.pictureDir;
+    if (!dir) return;
+    this.pictureDir = null;
+    setTimeout(() => { void dir.then((folder) => rm(folder, { recursive: true, force: true })).catch(() => undefined); }, PICTURE_DIR_GRACE_MS).unref();
   }
 }
 
@@ -606,14 +670,13 @@ function homeExpanded(text: string, home: string): string {
 export type KeyFileCall = Partial<Pick<ToolCallUpdate, 'toolCallId' | 'kind' | 'title' | 'rawInput' | 'locations' | 'content'>> & { name?: string | null };
 
 /**
- * Whether a call names one of Open Space's key files (LaunchOptions.hidden): by its paths, or by a word of its title or its
+ * Whether a call names one of Open Space's key files (LaunchOptions.hidden, a folder's path standing for all it holds): by its paths, or by a word of its title or its
  * input that resolves to one from the folder, `~` and `$HOME` written out, case aside. A heuristic: a file reached
  * without being named (a glob, a variable, a script) is not seen, see docs/ARCHITECTURE.md.
  */
 export function touchesKeyFile(call: KeyFileCall, keyFiles: readonly string[], cwd: string, home = os.homedir()): boolean {
   if (!keyFiles.length) return false;
-  const keys = new Set(keyFiles.map((file) => path.resolve(file).toLowerCase()));
   const words = [call.title ?? '', call.name ?? '', ...inputTexts(call.rawInput)].flatMap((text) => homeExpanded(text, home).split(NOT_A_PATH)).filter(Boolean);
   const paths = callPaths(call).map((file) => homeExpanded(file, home));
-  return [...paths, ...words].some((word) => keys.has(path.resolve(cwd, word).toLowerCase()));
+  return [...paths, ...words].some((word) => isHiddenPath(path.resolve(cwd, word), keyFiles));
 }

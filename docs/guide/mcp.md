@@ -72,11 +72,18 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `rename_session` | All | Renames a session (`sessionId`, else the caller's own) or a pipeline run (`runId`). |
 | `set_pending` | Session | Sets what the calling session leaves pending, one short line per item (8 at most), replacing the previous list: a PR to open, a key to provide. An empty list clears it. The lines show in the Status panel, under « Left pending ». |
 | `finish_run` | Session | For a trigger's run only: says the task is done. The session closes at the end of the turn, and its conversation stays in Resume. Optional `quiet: true`: nothing for the user, the bots are not told this run finished (its files and an error still are). Anywhere else it returns an error. |
+| `with_approval` | Session | Runs `run_trigger`, `launch_pipeline` or `create_trigger` for a trigger or a pipeline that has rights you gave it (permission rules, your Chrome, keys, another agent) or a freer permission mode than the session's. Atrium asks for your yes each time, with its name and the arguments, whatever the mode. In an automaton's run, no answer within the delay of the settings counts as a no. |
 | `switch_browser` | Session | Switches the session to "My Chrome" (your real Chrome, the default) or to the shared browser, only when you asked for it. Claude Code always asks for your yes, whatever the mode: in Open Space, on Telegram, or in the Claude app with Remote Control. Once approved, the session is relaunched with that browser at the end of its turn and goes on by itself. |
 
 No tool switches a session off: do that from the interface. See [Sessions](sessions.md).
 
 A session or a bot cannot set a trigger's rules (`allowedTools`) nor the triggers its runs may start (`mayStart`). Only the external program can.
+
+## A shorter list on OpenCode
+
+A session on OpenCode does not start with all the tools above. It has the ones every session uses, those its trigger or pipeline allows, and `find_tools`, which adds the others by name when the session needs them. `find_tools` runs without asking, as it only changes the list. Each tool it adds is then asked, allowed or denied under its own name. Every other caller gets the whole list.
+
+Why: OpenCode sends the schema of every tool with each request. The first request is about 22,200 tokens with the whole list and 9,800 with the short one (estimated on OpenCode 1.19.6, without the browser tools).
 
 ## Scripts
 

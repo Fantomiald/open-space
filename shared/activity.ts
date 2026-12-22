@@ -1,6 +1,6 @@
 // What the session thread shows of a tool call or a permission request (a path, a command, a query),
 // plus the first names given to sub-agents and small text helpers.
-import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL } from './triggers.ts';
+import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, WITH_APPROVAL_TOOL } from './triggers.ts';
 
 const FORMER_SUBAGENT_NAME = /^(Bob|Lulu|Gaston|Nina|Momo|Kiki|Fifi|Riri|Loulou|Zazie|Titi|Coco|Renfort \d+|Helper \d+)$/;
 
@@ -59,6 +59,7 @@ export function readableCommand(cmd: unknown, folder: string): string {
 }
 
 const DETAIL_MAX = 1500;
+const shortened = (detail: string) => (detail.length > DETAIL_MAX ? `${detail.slice(0, DETAIL_MAX - 1)}…` : detail);
 
 /** What a permission request is about, in full: the command, the path, the URL, or the tool input. */
 export function permissionDetail(tool: string, input: Record<string, unknown> | undefined, folder: string): string {
@@ -68,8 +69,12 @@ export function permissionDetail(tool: string, input: Record<string, unknown> | 
   if (tool === 'WebFetch') return String(i.url ?? '');
   if (tool === SWITCH_BROWSER_TOOL) return `→ ${i.browser === 'shared' ? 'Shared Browser' : 'Chrome'}${typeof i.reason === 'string' && i.reason.trim() ? ` · ${cut(i.reason.trim(), DETAIL_MAX)}` : ''}`;
   if (tool === KEEP_SIGNED_IN_TOOL) return `${String(i.site ?? '')}${typeof i.reason === 'string' && i.reason.trim() ? ` · ${cut(i.reason.trim(), DETAIL_MAX)}` : ''}`;
+  if (tool === WITH_APPROVAL_TOOL) {
+    const { id: _id, ...given } = i.arguments && typeof i.arguments === 'object' ? i.arguments as Record<string, unknown> : {};
+    return shortened([`${String(i.tool ?? '')} → ${String(i.name ?? '')}`, ...(Object.keys(given).length ? [relToFolder(JSON.stringify(given, null, 2), folder)] : [])].join('\n'));
+  }
   const detail = relToFolder(JSON.stringify(i, null, 2), folder);
-  return detail.length > DETAIL_MAX ? `${detail.slice(0, DETAIL_MAX - 1)}…` : detail;
+  return shortened(detail);
 }
 
 /**

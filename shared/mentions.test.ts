@@ -21,6 +21,21 @@ describe('mentions', () => {
     assert.equal(mentionAt('@Li puis', 8), null);
   });
 
+  it('goes on after a space while a session’s name does, accents and case aside', () => {
+    const long = ['Pull requests en attente', 'Ana', 'Ana Lou', 'Équipe été'];
+    const typed = (text: string) => mentionAt(text, text.length, long)?.typed ?? null;
+    assert.equal(typed('après @pull '), 'pull ');
+    assert.equal(typed('après @pull req'), 'pull req');
+    assert.equal(typed('@requests en att'), 'requests en att');
+    assert.equal(typed('@equipe é'), 'equipe é');
+    assert.equal(typed('@ana l'), 'ana l');
+    assert.equal(typed('@Ana '), null, 'a whole name is done: Enter sends');
+    assert.equal(typed('@Pull requests en attente '), null);
+    assert.equal(typed('@pull puis autre chose'), null);
+    assert.equal(typed('@pull\nreq'), null);
+    assert.equal(typed('@src/app.ts puis'), null);
+  });
+
   it('reads a quoted path being typed, spaces included, up to its closing quote after the caret', () => {
     assert.deepEqual(mentionAt('lis @"my no', 11), { start: 4, end: 11, typed: '"my no' });
     assert.deepEqual(mentionAt('lis @"my docs/" vite', 14), { start: 4, end: 15, typed: '"my docs/' });

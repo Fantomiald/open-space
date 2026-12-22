@@ -11,15 +11,16 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.3': {
-        title: 'Claude, Codex, Gemini: you choose',
+      '2.4': {
+        title: 'Your pipelines run scripts',
         items: {
-          agents: { title: 'Each session on the agent you want', text: 'Codex, Gemini, Kimi, OpenCode or your own ACP agent: they sit in the same list as your Claude accounts, in each session’s menu.' },
-          handoff: { title: 'Switch agents, keep the thread', text: 'The agent taking over gets what was said before it. Claude finds its own conversation when it comes back.' },
-          limit: { title: 'Claude’s limit no longer stops everything', text: 'A stopped session can go on with another agent, then come back to Claude.' },
-          local: { title: 'Models on your computer', text: 'Claude Code also runs on a local model, with Ollama or LM Studio.' },
+          scripts: { title: 'Scripts in pipelines and automatons', text: 'A step can be a plain command, like your tests: Atrium runs it itself, with no agent and no tokens. An automaton can also start only when a script found something to do.' },
+          recap: { title: 'While you were away', text: 'After 2 hours without you, Atrium opens on what needs you, what failed and what finished.' },
+          comments: { title: 'Comment on the diff', text: 'Click a changed line, write your remark, and send them all to the session at once.' },
+          images: { title: 'Claude gets pictures drawn', text: 'Codex, Gemini or OpenCode makes the image you ask Claude for. Turn it on in Settings > Accounts.' },
+          cards: { title: 'Clearer pipelines', text: 'Each card says who takes over when a step fails, with no wasted space.' },
         },
-        thanks: 'Thanks to gcazin and JbPons for this release.',
+        thanks: 'Thanks to gcazin, JbPons and mouhradBendjillali for this release.',
       },
     },
     actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines', connections: 'Open connections' },

@@ -21,6 +21,16 @@ const conversation = log([
 ]);
 
 describe('the handoff text', () => {
+  it('an external agent\'s quiet report is signed by it, never by the user, and is not the last instruction', () => {
+    const text = handoffText(log([
+      { k: 'start', text: 'Draw a fox' },
+      { k: 'start', text: `Report from Codex (image):\n${'x'.repeat(9000)}`, quiet: true },
+    ]), { since: null, from: 'claude', to: 'codex' });
+    assert.ok(text.includes(`${st.handoff.external} : Report from Codex`));
+    assert.ok(!text.includes(`${st.handoff.user} : Report from Codex`));
+    assert.ok(!text.includes('x'.repeat(9000)), 'clipped like any line, not kept whole as the last ask');
+  });
+
   it('since null gives the whole conversation', () => {
     const text = handoffText(conversation, { since: null, from: 'claude', to: 'codex' });
     assert.ok(text.startsWith(st.handoff.fresh('Claude')));
@@ -112,6 +122,29 @@ describe('the handoff text', () => {
     for (const line of text.split('\n').filter((each) => each.startsWith('Claude : answer'))) assert.ok(line.endsWith('y'), 'no line cut in the middle');
     assert.equal(text.includes('�'), false);
     assert.equal(HANDOFF_MAX, 60_000);
+  });
+
+  it('tells nothing from before the last /clear, which a released log keeps in memory', () => {
+    const cleared = log([
+      { k: 'start', text: 'Topic A' },
+      { k: 'say', who: 'chef', text: 'about A' },
+      { k: 'start', text: '/clear' },
+      { k: 'cleared' },
+      { k: 'start', text: 'Topic B' },
+      { k: 'say', who: 'chef', text: 'about B' },
+    ]);
+    const text = handoffText(cleared, { since: null, from: 'claude', to: 'codex' });
+    assert.match(text, /Utilisateur : Topic B[\s\S]*Claude : about B/);
+    assert.doesNotMatch(text, /Topic A|about A|\/clear/);
+    assert.doesNotMatch(handoffText(cleared, { since: 1, from: 'claude', to: 'codex' }), /about A/);
+    assert.equal(relayed({ k: 'cleared' }), true);
+  });
+
+  it('says when older events it should tell are no longer in memory, and only then', () => {
+    const recent = log([{ k: 'start', text: 'late question' }, { k: 'say', who: 'chef', text: 'late answer' }], 5001);
+    assert.ok(handoffText(recent, { since: null, from: 'codex', to: 'claude', lost: 5000 }).includes(`${st.handoff.lost}\nUtilisateur : late question`));
+    assert.ok(handoffText(recent, { since: 4000, from: 'codex', to: 'claude', lost: 5000 }).includes(st.handoff.lost));
+    assert.equal(handoffText(recent, { since: 5000, from: 'codex', to: 'claude', lost: 5000 }).includes(st.handoff.lost), false, 'it had seen all of them');
   });
 });
 

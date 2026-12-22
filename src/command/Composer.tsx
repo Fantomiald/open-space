@@ -55,7 +55,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const stopped = session.state === 'closed' || session.state === 'done' || session.state === 'error';
   const busy = session.state === 'starting' || session.state === 'work' || session.state === 'perm';
   const interruptible = isRunning(session);
-  const queued = session.queued ?? [];
+  const queued = (session.queued ?? []).filter((message) => !message.quiet);
   const paused = isPaused(session);
   const own = attachments.items.length ? null : ownCommand(text, session.provider);
   // during a turn a message waits for its end in the queue, unless it is one of Open Space's own commands (Session.send)
@@ -139,7 +139,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
       {queued.length > 0 && (
         <section className="cp-queue" aria-label={words.queueLabel}>
           <div className="cp-queue__head">
-            <span>{words.queued(queued.length)}{paused ? words.leaveAtResume(queued.length) : busy ? words.leaveAtTurnEnd : ''}</span>
+            <span>{words.queued(queued.length)}{paused ? words.leaveAtResume(queued.length) : busy ? words.leaveAtTurnEnd(queued.length) : ''}</span>
             {!paused && (
               <button
                 type="button" className="cp-button" data-variant="primary" onClick={() => send({ t: 'sendNow', sessionId: session.id })}

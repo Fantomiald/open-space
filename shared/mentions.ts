@@ -1,6 +1,8 @@
 // "@Name" in a message: another session named, by its name or its tag, which the page shows as such and the server
 // introduces to Claude.
 
+import { fold } from './search.ts';
+
 export interface Mention { start: number; end: number; name: string }
 
 const NAME_CHAR = /[\p{L}\p{N}_-]/u;
@@ -41,15 +43,23 @@ export function isNamedBy(mention: string, session: { name: string; title?: stri
 /**
  * The "@" being typed where the caret is ("va voir @Li"): where it starts, what follows it up to the caret, and where it
  * ends, else null. A quoted path (`@"my no`) takes its spaces, and ends after its closing quote when one follows the
- * caret in the same word (`@"my docs/|"`).
+ * caret in the same word (`@"my docs/|"`). A session's name takes its spaces too, as long as one of `names` goes on that way.
  */
-export function mentionAt(text: string, caret: number): { start: number; end: number; typed: string } | null {
+export function mentionAt(text: string, caret: number, names: readonly string[] = []): { start: number; end: number; typed: string } | null {
   const before = text.slice(0, caret);
   const quoted = /(?:^|[\s(])@("[^"\n]*)$/.exec(before);
   if (quoted) {
     const closing = /^[^"\s]*"/.exec(text.slice(caret));
     return { start: caret - quoted[1].length - 1, end: caret + (closing?.[0].length ?? 0), typed: quoted[1] };
   }
-  const match = /(?:^|[\s(])@([^\s@]*)$/.exec(before);
-  return match ? { start: caret - match[1].length - 1, end: caret, typed: match[1] } : null;
+  const match = /(?:^|[\s(])@([^\s@]*)$/.exec(before) ?? /(?:^|[\s(])@([^\s@"][^\n@]*)$/.exec(before);
+  if (!match || (/\s/.test(match[1]) && !namesGoOn(names, match[1]))) return null;
+  return { start: caret - match[1].length - 1, end: caret, typed: match[1] };
+}
+
+/** Whether what is typed after an "@", spaces included ("Pull req"), is still part of a session's name, and not a whole one followed by a space. */
+function namesGoOn(names: readonly string[], typed: string): boolean {
+  const wanted = fold(typed).folded;
+  const folded = names.map((name) => fold(name).folded);
+  return folded.some((name) => name.includes(wanted)) && !folded.includes(wanted.trimEnd());
 }

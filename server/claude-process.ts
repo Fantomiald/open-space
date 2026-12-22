@@ -170,6 +170,7 @@ export interface LaunchOptions {
   worktree?: Pick<WorktreeInfo, 'branch' | 'base' | 'root' | 'mainRoot'>;
   /** the Codex and Gemini workers it may delegate to with the open-space tools: its conversation is told so when it starts */
   workers?: readonly WorkerCli[];
+  imageWorkers?: readonly WorkerCli[];
 }
 
 /**
@@ -204,7 +205,7 @@ export const SESSION_TOOLS = [...['set_pending', 'tag_session', 'move_to_section
 /** What a trigger's run does to its own session without asking: name itself, say it is done, and the above. */
 export const RUN_TOOLS = [...['rename_session', 'finish_run'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), ...SESSION_TOOLS];
 
-export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'runOf' | 'promptSuggestions' | 'restrict' | 'home' | 'workers' | 'ways'>): string[] {
+export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'runOf' | 'promptSuggestions' | 'restrict' | 'home' | 'workers' | 'imageWorkers' | 'ways'>): string[] {
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--forward-subagent-text',
     '--permission-prompt-tool', 'stdio', '--permission-mode', options.permissionMode,
@@ -237,7 +238,7 @@ export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resu
   if (options.promptSuggestions) args.push('--prompt-suggestions');
   // the user's own settings only: none of the folder's hooks nor MCP servers (server/trust.ts)
   if (options.untrusted) args.push('--setting-sources', 'user');
-  if (!options.resume && !options.forkOf) args.push('--append-system-prompt', identityPrompt(options.runOf ?? options.name, options.user, options.note, options.worktree, !!options.mcpConfig, hasSharedBrowser(options.mcpConfig), !!options.chrome, !!options.run, !!options.openSpaceMcp, options.openSpaceMcp ? options.workers : [], options.ways));
+  if (!options.resume && !options.forkOf) args.push('--append-system-prompt', identityPrompt(options.runOf ?? options.name, options.user, options.note, options.worktree, !!options.mcpConfig, hasSharedBrowser(options.mcpConfig), !!options.chrome, !!options.run, !!options.openSpaceMcp, options.openSpaceMcp ? options.workers : [], options.ways, options.openSpaceMcp ? options.imageWorkers : []));
   return args;
 }
 
@@ -273,11 +274,12 @@ function configServers(configs: readonly (string | undefined)[]): Set<string> {
 /**
  * The rules keeping a session's file tools off some files (Read covers Grep and Glob too). A shell command can still
  * reach them: this keeps an agent from stumbling on them, it does not stop one set on them. `//` starts an absolute
- * path in Claude Code's rules.
+ * path in Claude Code's rules, a Windows drive being its letter alone (`//c/Users`). A path ending with a separator is a
+ * folder (hidden-files.ts): everything in it.
  */
 export function hiddenRules(files: readonly string[]): string[] {
   return files.flatMap((file) => {
-    const absolute = `//${file.replace(/\\/g, '/').replace(/^\/+/, '')}`;
+    const absolute = `//${file.replace(/\\/g, '/').replace(/^([a-z]):(?=\/)/i, (_, drive: string) => drive.toLowerCase()).replace(/^\/+/, '').replace(/\/$/, '/**')}`;
     return [`Read(${absolute})`, `Edit(${absolute})`];
   });
 }
@@ -287,9 +289,9 @@ export function hiddenRules(files: readonly string[]): string[] {
  * messages short: the user follows several sessions at once, in a narrow panel and in speech bubbles. `user`: their
  * first name; `note`: what they want every agent to know (their own words, added at the end).
  */
-export function identityPrompt(name: string, user = '', note = '', worktree?: LaunchOptions['worktree'], browser = false, shared = false, chrome = false, run = false, pending = false, workers: readonly WorkerCli[] = [], ways?: LaunchOptions['ways']): string {
+export function identityPrompt(name: string, user = '', note = '', worktree?: LaunchOptions['worktree'], browser = false, shared = false, chrome = false, run = false, pending = false, workers: readonly WorkerCli[] = [], ways?: LaunchOptions['ways'], imageWorkers: readonly WorkerCli[] = []): string {
   const identity = st.prompt.identity(name, user.trim(), note.trim(), browser, shared, chrome);
-  return [identity, ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []), ...(workers.length ? [workersPrompt(workers)] : []), ...(worktree ? [st.prompt.worktree(worktree)] : []), ...(run ? [st.prompt.run] : []), ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), ways.skills)] : [])].join('\n\n');
+  return [identity, ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []), ...(workers.length ? [workersPrompt(workers, imageWorkers)] : []), ...(worktree ? [st.prompt.worktree(worktree)] : []), ...(run ? [st.prompt.run] : []), ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), ways.skills)] : [])].join('\n\n');
 }
 
 /** What a session on another agent is told besides its name: its role's text, its worktree, a run's rules. */
@@ -311,12 +313,12 @@ export function acpIdentityPrompt(name: string, provider: WorkerCli, user = '', 
 }
 
 /** What a session is told of the workers it may delegate to (see identityPrompt). */
-const workersPrompt = (workers: readonly WorkerCli[]) => st.prompt.workers(workerNames(workers), workers.includes('gemini'));
+const workersPrompt = (workers: readonly WorkerCli[], imageWorkers: readonly WorkerCli[]) => st.prompt.workers(workerNames(workers), workers.includes('gemini'), workerNames(imageWorkers));
 
 const workerNames = (workers: readonly WorkerCli[]) => workers.map((cli) => agentLabel(cli)).join(', ');
 
 /** Told once to a conversation started before it had workers to delegate to (see identityPrompt). */
-export const workersNote = (workers: readonly WorkerCli[]) => st.prompt.workersNote(workerNames(workers), workers.includes('gemini'));
+export const workersNote = (workers: readonly WorkerCli[], imageWorkers: readonly WorkerCli[] = []) => st.prompt.workersNote(workerNames(workers), workers.includes('gemini'), workerNames(imageWorkers));
 
 /**
  * Told in the next message when a session moved since its conversation started: into its worktree (a kept branch
@@ -423,6 +425,8 @@ export interface ProcessHandle {
 export type ProcessFactory = (launch: LaunchOptions, handlers: ProcessHandlers) => ProcessHandle;
 
 const KILL_AFTER_TERM_MS = 3000;
+/** How long one of our control requests waits for its control_response before it fails. */
+const CONTROL_TIMEOUT_MS = 60_000;
 
 export function createProcessFactory(binary: ClaudeBinary, environment: NodeJS.ProcessEnv): ProcessFactory {
   return (launch, handlers) => new ClaudeProcess(binary, environment, launch, handlers);
@@ -511,12 +515,17 @@ class ClaudeProcess implements ProcessHandle {
     this.write({ type: 'control_request', request_id: `interrupt-${Date.now()}`, request: { subtype: 'interrupt' } });
   }
 
+  /** Asks Claude Code something; fails when it is gone, refuses, or does not answer within CONTROL_TIMEOUT_MS. */
   control(request: Json): Promise<Json> {
     const requestId = `${asString(request.subtype)}-${++this.requests}`;
-    return new Promise((resolve, reject) => {
-      this.replies.set(requestId, { resolve, reject });
+    return new Promise<Json>((resolve, reject) => {
+      const timer = setTimeout(() => { if (this.replies.delete(requestId)) reject(new Error(st.process.timedOut)); }, CONTROL_TIMEOUT_MS);
+      timer.unref();
+      const settle = <T>(done: (value: T) => void) => (value: T) => { clearTimeout(timer); done(value); };
+      this.replies.set(requestId, { resolve: settle(resolve), reject: settle(reject) });
       if (!this.write({ type: 'control_request', request_id: requestId, request })) {
         this.replies.delete(requestId);
+        clearTimeout(timer);
         reject(new Error(st.process.stopped));
       }
     });

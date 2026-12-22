@@ -10,15 +10,16 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.3': {
-        title: 'Claude, Codex, Gemini: tu choisis',
+      '2.4': {
+        title: 'Tes pipelines lancent des scripts',
         items: {
-          agents: { title: 'Chaque session sur l’agent de ton choix', text: 'Codex, Gemini, Kimi, OpenCode ou ton propre agent ACP: ils sont dans la même liste que tes comptes Claude, dans le menu de chaque session.' },
-          handoff: { title: 'Change d’agent, garde le fil', text: 'L’agent qui reprend reçoit ce qui s’est dit avant lui. Claude retrouve sa conversation à son retour.' },
-          limit: { title: 'La limite de Claude n’arrête plus tout', text: 'Une session arrêtée peut continuer sur un autre agent, puis revenir sur Claude.' },
-          local: { title: 'Des modèles sur ton ordinateur', text: 'Claude Code tourne aussi sur un modèle local, avec Ollama ou LM Studio.' },
+          scripts: { title: 'Des scripts dans les pipelines et les automates', text: 'Une étape peut être une simple commande, comme tes tests: Atrium la lance lui-même, sans agent ni tokens. Un automate peut aussi ne démarrer que si un script a trouvé quelque chose à faire.' },
+          recap: { title: 'Pendant ton absence', text: 'Après 2 h sans toi, Atrium s’ouvre sur ce qui t’attend, ce qui a raté et ce qui est fini.' },
+          comments: { title: 'Commente le diff', text: 'Clique sur une ligne modifiée, écris ta remarque, et envoie-les toutes à la session en une fois.' },
+          images: { title: 'Claude fait dessiner', text: 'Codex, Gemini ou OpenCode génère l’image demandée à Claude. À allumer dans Réglages > Comptes.' },
+          cards: { title: 'Des pipelines plus clairs', text: 'Chaque carte dit qui reprend quand une étape échoue, sans espace perdu.' },
         },
-        thanks: 'Merci à gcazin et JbPons pour cette version.',
+        thanks: 'Merci à gcazin, JbPons et mouhradBendjillali pour cette version.',
       },
     },
     actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions' },

@@ -63,17 +63,37 @@ export function newSessionProvider(preferences: WithAgents & { defaultProvider?:
   return claudeFound ? 'claude' : providerOrder(preferences).filter(isWorkerCli).find((cli) => ready.includes(cli)) ?? 'claude';
 }
 
+/** The agents that draw pictures (server/workers/agents.ts AgentSpec.images says how): the generate_image tool hands them its work. */
+export const IMAGE_AGENTS: readonly BuiltInCli[] = ['codex', 'gemini', 'opencode'];
+
+/** Preferences.imageAgent: one agent that draws first, or 'auto' for the order of who takes over (providerFallbackOrder). */
+export type ImageAgentChoice = BuiltInCli | 'auto' | 'off';
+
+/**
+ * The agents an image run tries, first one first, of those `available`: the chosen one, then, when it may hand over
+ * (`imageRelay`, always so in automatic), the others that draw in the order of who takes over, then the rest. A chosen agent
+ * that is not available counts as automatic.
+ */
+export function imageOrder(preferences: { imageAgent?: ImageAgentChoice; imageRelay?: boolean; providerFallbackOrder?: readonly Provider[] }, available: readonly WorkerCli[]): WorkerCli[] {
+  if (preferences.imageAgent === 'off') return [];
+  const order = [...(preferences.providerFallbackOrder ?? []).filter(isBuiltIn), ...IMAGE_AGENTS].filter((cli, index, all) => all.indexOf(cli) === index && IMAGE_AGENTS.includes(cli) && available.includes(cli));
+  const chosen = preferences.imageAgent;
+  if (!chosen || chosen === 'auto' || !order.includes(chosen)) return order;
+  return preferences.imageRelay === false ? [chosen] : [chosen, ...order.filter((cli) => cli !== chosen)];
+}
+
 /** Who takes over at a usage limit, first one first: the default agent, then the settings' order. */
 export function relayOrder(order: readonly Provider[], preferred: Provider = 'claude'): Provider[] {
   return [preferred, ...order.filter((each) => each !== preferred)];
 }
 
-interface LimitedSession { provider?: WorkerCli; pausedUntil?: number; limitOrigin?: { agent: Provider; backAt?: number } }
+interface LimitedSession { provider?: WorkerCli; pausedUntil?: number; limitOrigin?: { agent: Provider; backAt?: number }; agentLimits?: Partial<Record<WorkerCli, number>> }
 /** The agents a usage limit holds now, as the sessions it stopped or drove away tell it. Claude is not one: its accounts have their own usage. */
 export function agentsAtLimit(sessions: readonly LimitedSession[], now: number): WorkerCli[] {
-  const held = sessions.flatMap(({ provider, pausedUntil, limitOrigin }) => [
+  const held = sessions.flatMap(({ provider, pausedUntil, limitOrigin, agentLimits }) => [
     provider && pausedUntil !== undefined && pausedUntil > now ? provider : [],
     limitOrigin && limitOrigin.agent !== 'claude' && (limitOrigin.backAt ?? 0) > now ? limitOrigin.agent : [],
+    Object.keys(agentLimits ?? {}).filter(isWorkerCli).filter((cli) => (agentLimits?.[cli] ?? 0) > now),
   ].flat());
   return [...new Set(held)];
 }

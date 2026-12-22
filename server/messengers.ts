@@ -11,15 +11,15 @@
 // the log). Any other reply to one of these messages goes to its session, files included;
 // commands start, stop and list sessions and triggers; plain words go to a small agent driving Open Space through its
 // MCP server (server/messenger-agent.ts), which never answers a permission.
-import { randomBytes, randomInt } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { type FollowMode, MAX_MESSENGERS, MESSENGER_ID, type Messenger, type MessengerInput, type MessengerProblem } from '../shared/messengers.ts';
 import type { LimitChoice, LimitQuestion, LoggedEvent, PermissionDecision, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
 import { displayName } from '../shared/session-names.ts';
-import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
+import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, WITH_APPROVAL_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
+import { readStoredJson, writeWhole } from './stored-file.ts';
 import * as telegram from './telegram.ts';
 import { createTranscriber, type Transcriber, VoiceUnavailable } from './voice.ts';
 import type { Button, TelegramCallback, TelegramMessage, TelegramUpdate } from './telegram.ts';
@@ -31,6 +31,10 @@ const KEPT_REPLIES = 500;
 const TYPING_MS = 4000;
 const MAX_PARTS = 4;
 const IDLE_RESET_MS = 2 * 60 * 60 * 1000;
+/** How long a link code holds: past it, a new one is shown in the page. */
+const LINK_CODE_MS = 15 * 60 * 1000;
+/** Wrong codes sent to a bot not linked yet before its code is replaced. */
+const MAX_LINK_TRIES = 5;
 const MAX_CONTEXT_FOLDERS = 80;
 const MAX_QUOTE = 1500;
 const MAX_NOTIFY = 20_000;
@@ -44,6 +48,8 @@ interface Stored {
   chatId: number | null;
   username: string | null;
   linkCode: string | null;
+  /** when the link code was made (ms); absent in a file from before: the code is stale, and replaced */
+  linkCodeAt?: number;
   allSessions: boolean;
   markRelayed?: boolean;
   model: string;
@@ -110,7 +116,8 @@ interface GoAsk { botId: string; runId: string; memberId: string; chatId: number
 type KeysOutcome = { settle: string } | { say: string };
 type Question = NonNullable<PermissionPrompt['questions']>[number];
 
-const linkCode = () => String(randomInt(100_000, 1_000_000));
+/** A code linking a chat: 192 random bits, in the characters a t.me/<bot>?start= link carries. */
+const linkCode = () => randomBytes(24).toString('base64url');
 const choiceId = () => randomBytes(9).toString('base64url');
 const busy = (session: SessionInfo) => session.state === 'work' || session.state === 'starting';
 /** A run whose session, if one comes, is not there yet: its script runs, or it waits for a place. */
@@ -159,7 +166,7 @@ export function waitMessage(session: SessionInfo, wait: PermissionPrompt, choice
   }
   const buttons: Button[] = [{ text: words.allow, callback_data: `p:${choice}:allow` }, { text: words.deny, callback_data: `p:${choice}:deny` }];
   if (wait.canAlways) buttons.push({ text: words.always, callback_data: `p:${choice}:always` });
-  return { text: telegram.fit(words.permission(who, wait.tool === SWITCH_BROWSER_TOOL ? words.switchBrowser : wait.tool === KEEP_SIGNED_IN_TOOL ? words.keepSignedIn : wait.tool ?? '', [wait.detail, wait.cause].filter(Boolean).join('\n\n'))), buttons: [buttons] };
+  return { text: telegram.fit(words.permission(who, wait.tool === SWITCH_BROWSER_TOOL ? words.switchBrowser : wait.tool === KEEP_SIGNED_IN_TOOL ? words.keepSignedIn : wait.tool === WITH_APPROVAL_TOOL ? words.withApproval : wait.tool ?? '', [wait.detail, wait.cause].filter(Boolean).join('\n\n'))), buttons: [buttons] };
 }
 
 export class Messengers {
@@ -199,17 +206,19 @@ export class Messengers {
   private ticking = false;
   /** the plain words of each bot, answered one after the other (they resume the same conversation) */
   private readonly asking = new Map<string, Promise<unknown>>();
+  /** the messages of each bot, handled one after the other while its buttons are answered at once */
+  private readonly inbox = new Map<string, Promise<unknown>>();
   /** the user's last plain words to each bot: what its agent passes on unchanged reaches a session as theirs */
   private readonly heard = new Map<string, string>();
+  /** the wrong link codes each bot not linked yet was sent since its code was made */
+  private readonly linkTries = new Map<string, number>();
 
   constructor(deps: MessengersDeps) {
     this.deps = deps;
     this.api = deps.api ?? telegram;
     this.transcribe = deps.transcribe ?? createTranscriber();
-    try {
-      const raw: unknown = JSON.parse(readFileSync(deps.file, 'utf8'));
-      if (Array.isArray(raw)) this.bots = raw.filter((bot): bot is Stored => !!bot && typeof bot === 'object' && MESSENGER_ID.test(bot.id) && typeof bot.token === 'string').slice(0, MAX_MESSENGERS);
-    } catch { /* none yet */ }
+    const raw = readStoredJson(deps.file, Array.isArray, (message) => deps.log(`messengers: ${message}`));
+    if (Array.isArray(raw)) this.bots = raw.filter((bot): bot is Stored => !!bot && typeof bot === 'object' && MESSENGER_ID.test(bot.id) && typeof bot.token === 'string').slice(0, MAX_MESSENGERS);
   }
 
   /** The bots as the page sees them. */
@@ -248,15 +257,23 @@ export class Messengers {
       id: before?.id ?? randomBytes(8).toString('hex'), kind: 'telegram', name: input.name, token: input.token ?? before!.token,
       // a new token is another bot: its chat is linked again
       chatId: tokenChanged ? null : before?.chatId ?? null, username: tokenChanged ? null : before?.username ?? null,
-      linkCode: tokenChanged || !before ? linkCode() : before.linkCode, allSessions: input.allSessions, markRelayed: input.markRelayed === true, model: input.model,
+      linkCode: before?.linkCode ?? null, ...(before?.linkCodeAt !== undefined ? { linkCodeAt: before.linkCodeAt } : {}), allSessions: input.allSessions, markRelayed: input.markRelayed === true, model: input.model,
       conversation: tokenChanged ? null : before?.conversation ?? null,
       ...(!tokenChanged && before?.keyRequests ? { keyRequests: before.keyRequests } : {}),
     };
-    this.bots = before ? this.bots.map((each) => (each.id === bot.id ? bot : each)) : [...this.bots, bot];
+    if (tokenChanged || !before) this.newLinkCode(bot);
+    const kept = before ? this.update(before, bot) : bot;
+    if (!before) this.bots = [...this.bots, bot];
     this.write();
-    if (tokenChanged || !before) { this.problems.delete(bot.id); this.listen(bot); }
+    if (tokenChanged || !before) { this.problems.delete(kept.id); this.listen(kept); }
     this.deps.onChange();
     return true;
+  }
+
+  /** A bot changed in place: its poll loop and a turn under way hold this very object, and keep writing to it. */
+  private update(bot: Stored, changed: Stored): Stored {
+    if (!changed.keyRequests) delete bot.keyRequests;
+    return Object.assign(bot, changed);
   }
 
   remove(id: string) {
@@ -283,8 +300,55 @@ export class Messengers {
     const bot = this.bots.find((each) => each.id === id);
     if (!bot) return;
     bot.chatId = null;
-    bot.linkCode = linkCode();
+    this.newLinkCode(bot);
     bot.conversation = null;
+    if (this.problems.get(id) === 'chat') this.problems.delete(id);
+    this.write();
+    this.deps.onChange();
+  }
+
+  private now() { return this.deps.now?.() ?? Date.now(); }
+
+  /** A new link code for a bot not linked yet, its wrong tries forgotten. */
+  private newLinkCode(bot: Stored) {
+    bot.linkCode = linkCode();
+    bot.linkCodeAt = this.now();
+    this.linkTries.delete(bot.id);
+  }
+
+  private linkCodeFresh(bot: Stored): boolean {
+    return bot.linkCode !== null && bot.linkCodeAt !== undefined && this.now() - bot.linkCodeAt < LINK_CODE_MS;
+  }
+
+  /** The codes past LINK_CODE_MS (or from a file of before) replaced, so that the page shows one that links. */
+  private renewLinkCodes() {
+    const stale = this.bots.filter((bot) => bot.chatId === null && !this.linkCodeFresh(bot));
+    if (!stale.length) return;
+    for (const bot of stale) this.newLinkCode(bot);
+    this.write();
+    this.deps.onChange();
+  }
+
+  /**
+   * `/start <code>` from a chat while the bot is not linked: the code shown in the page, still fresh, links that chat.
+   * Anything else counts as a wrong try, and the code is replaced after MAX_LINK_TRIES of them or once stale; the chat is
+   * told nothing either way.
+   */
+  private async tryLink(bot: Stored, code: string, chatId: number) {
+    if (this.linkCodeFresh(bot) && code === bot.linkCode) {
+      bot.chatId = chatId;
+      bot.linkCode = null;
+      delete bot.linkCodeAt;
+      this.linkTries.delete(bot.id);
+      this.write();
+      this.deps.onChange();
+      await this.say(bot, st.messengers.linked(bot.name));
+      return;
+    }
+    const tries = (this.linkTries.get(bot.id) ?? 0) + 1;
+    this.linkTries.set(bot.id, tries);
+    if (tries < MAX_LINK_TRIES && this.linkCodeFresh(bot)) return;
+    this.newLinkCode(bot);
     this.write();
     this.deps.onChange();
   }
@@ -371,9 +435,7 @@ export class Messengers {
   }
 
   private write() {
-    mkdirSync(path.dirname(this.deps.file), { recursive: true, mode: 0o700 });
-    writeFileSync(this.deps.file, `${JSON.stringify(this.bots, null, 2)}\n`, { mode: 0o600 });
-    chmodSync(this.deps.file, 0o600);
+    writeWhole(this.deps.file, `${JSON.stringify(this.bots, null, 2)}\n`);
   }
 
   private setProblem(bot: Stored, problem: MessengerProblem | null) {
@@ -398,10 +460,11 @@ export class Messengers {
       while (!controller.signal.aborted) {
         try {
           const updates = await this.api.call<TelegramUpdate[]>(bot.token, 'getUpdates', { offset, timeout: telegram.POLL_SECONDS, allowed_updates: ['message', 'callback_query'] }, controller.signal);
-          this.setProblem(bot, null);
+          if (this.problems.get(bot.id) !== 'chat') this.setProblem(bot, null);
           for (const update of updates) {
             offset = update.update_id + 1;
-            await this.handle(bot, update).catch((error: unknown) => this.deps.log('messengers: cannot handle a message', error));
+            if (update.callback_query) await this.handle(bot, update).catch((error: unknown) => this.deps.log('messengers: cannot handle a message', error));
+            else this.enqueue(bot, update);
           }
         } catch (error) {
           if (controller.signal.aborted) return;
@@ -413,6 +476,15 @@ export class Messengers {
     })();
   }
 
+  /**
+   * A message handled after the bot's earlier ones, without holding up the poll loop: a voice message being transcribed
+   * or a file being downloaded never keeps a button from being answered.
+   */
+  private enqueue(bot: Stored, update: TelegramUpdate) {
+    const previous = this.inbox.get(bot.id) ?? Promise.resolve();
+    this.inbox.set(bot.id, previous.then(() => this.handle(bot, update)).catch((error: unknown) => this.deps.log('messengers: cannot handle a message', error)));
+  }
+
   private async handle(bot: Stored, update: TelegramUpdate) {
     if (update.callback_query) return this.onButton(bot, update.callback_query);
     const message = update.message;
@@ -420,13 +492,7 @@ export class Messengers {
     const command = telegram.parseCommand(message.text ?? '');
     // a chat is linked by the code shown in Open Space; any other chat is ignored
     if (bot.chatId === null) {
-      if (command?.[0] === 'start' && command[1] === bot.linkCode) {
-        bot.chatId = message.chat.id;
-        bot.linkCode = null;
-        this.write();
-        this.deps.onChange();
-        await this.say(bot, st.messengers.linked(bot.name));
-      }
+      if (command?.[0] === 'start') await this.tryLink(bot, command[1], message.chat.id);
       return;
     }
     if (message.chat.id !== bot.chatId) return;
@@ -776,6 +842,7 @@ export class Messengers {
 
   /** Tells each linked bot what changed in the sessions it follows. */
   async tick() {
+    this.renewLinkCodes();
     if (this.ticking || !this.bots.some((bot) => bot.chatId !== null)) return;
     this.ticking = true;
     try {
@@ -810,27 +877,38 @@ export class Messengers {
     for (const kept of [this.started, this.replied]) for (const key of [...kept]) if (gone(key)) kept.delete(key);
     for (const bot of this.bots) {
       if (bot.chatId === null) continue;
-      const pending = new Set<string>();
-      for (const session of sessions) {
-        const follow = this.follows(bot, session, triggers);
-        if (!follow) continue;
-        for (const wait of session.permissions) {
-          const key = `${bot.id}|${session.id}|${wait.requestId}`;
-          pending.add(key);
-          if (!this.sent.has(key)) await this.sendWait(bot, session, wait, key);
-        }
-        await this.news(bot, session, follow.done, !follow.muted);
-      }
-      for (const question of this.deps.limitQuestions?.() ?? []) {
-        const key = `${bot.id}|limit|${question.id}`;
-        pending.add(key);
-        if (!this.sent.has(key)) await this.sendLimit(bot, question, key);
-      }
-      for (const key of [...this.sent.keys()]) {
-        if (key.startsWith(`${bot.id}|`) && !pending.has(key)) await this.settle(bot, key, st.messengers.answeredElsewhere);
+      try {
+        await this.tellBot(bot, sessions, triggers);
+        if (this.problems.get(bot.id) === 'chat') this.setProblem(bot, null);
+      } catch (error) {
+        if (error instanceof telegram.TelegramError && error.code === 403) this.setProblem(bot, 'chat');
+        else this.deps.log('messengers: cannot tell a bot', error);
       }
     }
     await this.tellMentions(sessions, triggers);
+  }
+
+  /** What one linked bot is told on a tick: a failure stops this bot only, the others are still told. */
+  private async tellBot(bot: Stored, sessions: readonly SessionInfo[], triggers: readonly Trigger[]) {
+    const pending = new Set<string>();
+    for (const session of sessions) {
+      const follow = this.follows(bot, session, triggers);
+      if (!follow) continue;
+      for (const wait of session.permissions) {
+        const key = `${bot.id}|${session.id}|${wait.requestId}`;
+        pending.add(key);
+        if (!this.sent.has(key)) await this.sendWait(bot, session, wait, key);
+      }
+      await this.news(bot, session, follow.done, !follow.muted);
+    }
+    for (const question of this.deps.limitQuestions?.() ?? []) {
+      const key = `${bot.id}|limit|${question.id}`;
+      pending.add(key);
+      if (!this.sent.has(key)) await this.sendLimit(bot, question, key);
+    }
+    for (const key of [...this.sent.keys()]) {
+      if (key.startsWith(`${bot.id}|`) && !pending.has(key)) await this.settle(bot, key, st.messengers.answeredElsewhere);
+    }
   }
 
   /**
