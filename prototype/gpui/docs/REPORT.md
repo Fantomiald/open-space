@@ -11,7 +11,7 @@ Fixed before the measures: go only if, with 8 sessions writing and on the median
 | Condition | Result | Met |
 | --- | --- | --- |
 | Typing p95 at least a third lower | 18.1 ms against 22.2 ms: 18 % lower (the limit was 14.8 ms). The three runs: 18.1, 19.5 and 17.4 against 22.2, 21.4 and 22.2 | **no** |
-| Longest pause at most half | 14.3 ms against 72.9 ms: a fifth | yes |
+| Longest pause at most half | 14.3 ms against 72.9 ms: a fifth. In the run with rendered frames (section 2) it is 39.2 ms, just over half | yes |
 | Mods | Shown, themed, fed with the sessions, a click and a key made by script work. Menus and dialogs are drawn under them. Not tried with a real mouse and keyboard | with limits |
 | Selection with copy | Works in a message, in a code block and across messages that are on screen. It is lost when one end scrolls out of view | with limits |
 | Accents | é typed, a dead key and longer compositions work through the system's input calls, in tests. Not tried on a real keyboard | in tests only |
@@ -46,9 +46,9 @@ The 10 minute run says the same: typing p95 with 8 writing 17.5 ms against 21.0 
 
 The server is not counted on either side. The page process of React alone, after a cleanup of its memory, held 306 MB at the end of the one minute runs and 300 MB at the end of the 10 minute one.
 
-**What tilts these figures.** The hidden window does no work on the graphics card, which favours GPUI. Its text column was 1128 px wide against 646 px in the page, which favours React. Chrome is counted with all its processes, and it is not the Electron app. The timer costs Chrome about 3 points of processor. The machine was shared: its load was 4 to 9 at the start of each run, except 21 before the first React run, whose figures agree with the other two.
+**What tilts these figures.** The hidden window does no work on the graphics card, which favours GPUI. Its text column was 1128 px wide against 646 px in the page, which favours React. Chrome is counted with all its processes, and it is not the Electron app. The timer costs Chrome about 3 points of processor. The machine was shared: its load was 3.8 to 8.6 at the start of each run, except 21 before the first React run, whose figures agree with the other two. The native window's memory at start moves a lot from one session to the next (a later full run read higher), its memory at the end much less.
 
-**Not measured:** anything on a lit screen (`compare.ts --display` does it, and needs about 15 minutes of an unused computer), a 120 Hz screen, the Electron app itself, scrolling, battery, other Macs, Windows, Linux.
+**Not measured:** the two screens on a lit screen (`compare.ts --display` puts only the native window on screen, React stays a headless Chrome at 60 Hz, so it does not compare them), a 120 Hz screen, the Electron app itself, scrolling, battery, other Macs, Windows, Linux.
 
 ## 3. What was hard or missing in GPUI
 
@@ -123,7 +123,7 @@ S: built from components that exist. M: components exist, real work or unknowns.
 | Notices | 210 | Notifications | S | none known |
 | Shared helpers | 451 | Lucide icons, skeletons | S | none known |
 
-The 24,070 lines above are not all. The screen also rests on `src/state` (6,376 lines of logic to write again in Rust), `src/i18n` (6,289, two languages), `src/design` (815, themes and tokens) and `src/lib`, `src/link`, `src/net` (2,072).
+The 24,070 lines above are not all. The screen also rests on `src/state` (6,376 lines of logic to write again in Rust), `src/i18n` (6,289, two languages), `src/design` (9,872: 9,057 lines of CSS to redo as native styles, 815 of themes, tokens and components), `src/lib`, `src/link`, `src/net` (2,072) and `App.tsx` with `main.tsx` (336).
 
 ## 8. Both screens side by side during the move
 
@@ -139,7 +139,7 @@ The 24,070 lines above are not all. The screen also rests on `src/state` (6,376 
 
 Look again if one of these changes:
 
-- the typing difference turns out to be felt: run `compare.ts --display` on a 120 Hz screen or a slower Mac, where a tick no longer hides the drawing time;
+- the typing difference turns out to be felt: try both by hand on a 120 Hz screen or a slower Mac. The bench cannot settle it as it is: `--display` changes only the native side. Both screens would have to be visible, on the same screen, and timed to the presented frame;
 - pauses, processor or memory become what users complain about, for example on battery or with many conversations open: GPUI is well ahead there, and the pause condition is already met;
 - the web page stops being needed for phones, so that there is one screen to maintain;
 - GPUI and GPUI Kit settle (a GPUI 1.0), and a web view can go under menus without a fork.

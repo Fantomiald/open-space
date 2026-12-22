@@ -62,7 +62,7 @@ About 15 minutes, with no window shown. Nothing of yours is read or written, and
 
 The `gpui-picture` column is a run where each frame is also rendered and read back: it adds the work of the graphics card, and of reading the picture, that a hidden window leaves out.
 
-`--display` puts the window in front for the whole run, so the screen must be unlocked (it refuses otherwise) and you should not use the computer meanwhile:
+`--display` puts the window in front for the whole run, so the screen must be unlocked (it refuses otherwise) and you should not use the computer meanwhile. It changes the native window only: the React screen stays a headless Chrome at 60 Hz, so the two cannot be compared with it. It is for reading the native figures on a real screen:
 
 ```sh
 node prototype/gpui/bench/compare.ts --display --only gpui --runs 1
