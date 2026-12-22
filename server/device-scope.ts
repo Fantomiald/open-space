@@ -131,7 +131,7 @@ const DEVICE_SEES = {
   teams: 'redact', triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact', preferences: 'redact',
   notes: 'notes', note: 'notes', noteMatches: 'notes',
   folder: 'files', file: 'files', inspection: 'files',
-  devices: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny',
+  devices: 'deny', places: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny',
   // the answer to `simulator`, which a device does not send: it only watches
   simulatorDevices: 'deny',
   // the build and the log of an app: the computer's paths, and whatever the app prints

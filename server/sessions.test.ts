@@ -18,6 +18,8 @@ import { saveUpload } from './uploads.ts';
 import { SecretStore } from './secrets.ts';
 import { st } from './i18n/index.ts';
 import { SessionManager, type SessionManagerDeps } from './sessions.ts';
+import { Seats } from './seats.ts';
+import { sharedPlaces } from '../shared/places.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { browserMcpConfig } from './browser.ts';
 import { costOf, isDeepSeekPeak, NO_TOKENS } from '../shared/usage.ts';
@@ -123,7 +125,7 @@ function setup(overrides: Partial<Config> = {}, dataDir = path.join(base, `data-
     assert.ok(session, `session ${id} not found`);
     return session;
   };
-  return { manager, processes, messages, states, find, dataDir, attention };
+  return { manager, config, processes, messages, states, find, dataDir, attention };
 }
 
 const projectA = () => path.join(root, 'project-a');
@@ -3038,6 +3040,120 @@ describe('process life cycle', () => {
     assert.deepEqual(processes.map((process) => process.alive), [false, false, true], 'the one at work stays');
     assert.equal(manager.roomFor(3), 2);
     await manager.shutdown();
+  });
+
+  /** A manager and the queue of the runs and pipeline agents, wired as server/index.ts does. */
+  async function sharing(maxLive: number) {
+    let clock = 1_000;
+    const made = setup({ maxLive }, undefined, () => clock);
+    await made.manager.init();
+    const live = made.manager;
+    const seats = new Seats({ free: (wanted) => live.sharedRoomFor(wanted), places: () => sharedPlaces(made.config.maxLive), limitMs: 60_000, timedOut: () => 'no place', everyMs: 0 });
+    let started = 0;
+    const run = async () => {
+      const release = await seats.take();
+      await live.create({ cwd: projectA(), text: 'run' });
+      started++;
+      release();
+    };
+    const done = (process: FakeProcess) => {
+      clock += 1_000;
+      process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: `c${made.processes.indexOf(process)}` });
+      process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: '', duration_ms: 5 });
+    };
+    const byHand = () => live.create({ cwd: projectA(), text: 'by hand' });
+    const running = () => made.processes.filter((process) => process.alive).length;
+    return { ...made, seats, run, done, byHand, running, started: () => started };
+  }
+
+  it('frees enough idle sessions at once for one opened by hand after the limit was lowered', async () => {
+    const { manager, config, processes, byHand, done, running } = await sharing(12);
+    for (let each = 0; each < 6; each++) { await byHand(); done(processes.at(-1)!); }
+    config.maxLive = 3;
+    await byHand();
+    assert.equal(running(), 3);
+    await manager.shutdown();
+  });
+
+  it('keeps two places for the sessions opened by hand: a run waits, they still start', async () => {
+    const { manager, seats, run, byHand, running, started } = await sharing(5);
+    for (let each = 0; each < 3; each++) await run();
+    run();
+    assert.equal(seats.waiting, 1);
+    await byHand();
+    await byHand();
+    assert.equal(running(), 5);
+    assert.equal(started(), 3, 'the run still waits');
+    seats.stop();
+    await manager.shutdown();
+  });
+
+  it('hands the place over once the limit is raised, and stops nobody once it is lowered', async () => {
+    const { manager, config, seats, run, running, started } = await sharing(5);
+    for (let each = 0; each < 3; each++) await run();
+    const waiting = run();
+    seats.check();
+    assert.equal(started(), 3);
+    config.maxLive = 6;
+    seats.check();
+    await waiting;
+    assert.equal(started(), 4);
+    for (let each = 0; each < 2; each++) { config.maxLive = 8; await run(); }
+    config.maxLive = 3;
+    run();
+    seats.check();
+    assert.equal(running(), 6, 'none at work is stopped');
+    assert.equal(seats.waiting, 1);
+    seats.stop();
+    await manager.shutdown();
+  });
+
+  it('lets no idle session go for a run when that would not free it a place', async () => {
+    const { manager, processes, seats, run, byHand, done } = await sharing(5);
+    for (let each = 0; each < 3; each++) await run();
+    await byHand();
+    await byHand();
+    done(processes[3]);
+    done(processes[4]);
+    assert.equal(manager.sharedRoomFor(1), -2);
+    assert.deepEqual(processes.map((process) => process.alive), [true, true, true, true, true]);
+    done(processes[0]);
+    assert.equal(manager.sharedRoomFor(1), 1, 'three idle ones gone: one place under the shared three');
+    assert.equal(processes.filter((process) => process.alive).length, 2);
+    seats.stop();
+    await manager.shutdown();
+  });
+
+  it('says which session a message would have to start: not one whose process is there, one the limit paused, nor one gone', async () => {
+    const { manager, processes } = setup();
+    await manager.init();
+    const session = await manager.create({ cwd: projectA(), text: 'go' });
+    assert.equal(manager.sleeps(session.id), false);
+    processes[0].exit(0, null, '');
+    assert.equal(manager.sleeps(session.id), true);
+    assert.equal(manager.sleeps('nobody'), false);
+    const paused = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[1].exit(0, null, '');
+    manager['session'](paused.id).pause(Date.now() + 60_000);
+    assert.equal(manager.sleeps(paused.id), false, 'its message waits in its own queue');
+    await manager.shutdown();
+  });
+
+  it('keeps what is sent to a held queue for the next start, without a process', async () => {
+    const dataDir = path.join(base, 'data-held');
+    const { manager, processes } = setup({}, dataDir);
+    await manager.init();
+    const session = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].exit(0, null, '');
+    manager.holdQueue(session.id);
+    manager.holdQueue('nobody');
+    manager.send(session.id, 'not yet');
+    assert.equal(processes.length, 1);
+    await manager.shutdown();
+    const again = setup({}, dataDir);
+    await again.manager.init();
+    assert.deepEqual(again.find(session.id).queued?.map((message) => message.text), ['not yet']);
+    await again.manager.shutdown();
   });
 
   it('puts a session an automaton started to rest once its turn is done, frees its place, and wakes it on a message', async () => {

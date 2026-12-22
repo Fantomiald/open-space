@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { st } from './i18n/index.ts';
 import { Seats, SeatTimeout } from './seats.ts';
 
 const MINUTE = 60_000;
@@ -9,7 +10,7 @@ function setup(places = 12, limitMinutes = 120) {
   const live = { count: places };
   const seats = new Seats({
     free: () => places - live.count,
-    places,
+    places: () => places,
     limitMs: limitMinutes * MINUTE,
     timedOut: (minutes, max) => `no place in ${minutes} min (${max}/${max})`,
     now: () => clock.now,
@@ -85,7 +86,7 @@ describe('the places of the live processes', () => {
 
   it('asks for as many places as it hands out, so that idle processes can be let go for each', async () => {
     const asked: number[] = [];
-    const seats = new Seats({ free: (wanted) => { asked.push(wanted); return 0; }, places: 2, limitMs: MINUTE, timedOut: () => '', everyMs: 0 });
+    const seats = new Seats({ free: (wanted) => { asked.push(wanted); return 0; }, places: () => 2, limitMs: MINUTE, timedOut: () => '', everyMs: 0 });
     void seats.take();
     seats.check();
     assert.ok(asked.every((wanted) => wanted === 1));
@@ -121,5 +122,43 @@ describe('the places of the live processes', () => {
     assert.equal(error.places, 12);
     assert.equal(error.message, 'no place in 120 min (12/12)');
     assert.equal(seats.waiting, 0);
+  });
+
+  it('names who waits and since when, oldest first', async () => {
+    const { seats, clock, live } = setup();
+    void seats.take(undefined, undefined, 'nightly review');
+    clock.now = MINUTE;
+    void seats.take(undefined, undefined, 'team · Ada');
+    assert.deepEqual(seats.waitingList(), [{ title: 'nightly review', since: 0 }, { title: 'team · Ada', since: MINUTE }]);
+    live.count = 11;
+    seats.check();
+    await settled();
+    assert.deepEqual(seats.waitingList(), [{ title: 'team · Ada', since: MINUTE }]);
+  });
+
+  it('says the number of places in effect when a wait times out, not the one it started with', async () => {
+    let places = 10;
+    let now = 0;
+    const seats = new Seats({ free: () => 0, places: () => places, limitMs: MINUTE, timedOut: (_minutes, max) => `${max} taken`, now: () => now, everyMs: 0 });
+    const failed = seats.take().then(() => null, (error: unknown) => error);
+    places = 18;
+    now = MINUTE;
+    seats.check();
+    const error = await failed;
+    assert.ok(error instanceof SeatTimeout);
+    assert.deepEqual([error.places, error.message], [18, '18 taken']);
+  });
+});
+
+describe('what a run that got no place is told', () => {
+  it('counts in the singular and says how many places are really kept', () => {
+    const one = st.triggers.noSeat(120, 1, 2, false);
+    assert.doesNotMatch(one, /1 places|1 pipelines/);
+    assert.match(one, /2 more are kept|2 autres restent/);
+    assert.doesNotMatch(st.triggers.noSeat(120, 1, 0, false), /kept|restent?\b/);
+    assert.match(st.triggers.noSeat(120, 1, 1, false), /1 more is kept|1 autre reste/);
+    const locked = st.triggers.noSeat(120, 10, 2, true);
+    assert.match(locked, /OFFICE_MAX_LIVE/);
+    assert.doesNotMatch(locked, /Settings|Réglages/);
   });
 });

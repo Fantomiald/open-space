@@ -11,11 +11,21 @@ import { can, canSet, isDevice, isLimited } from './scope.ts';
 
 export type SettingRow = keyof typeof t.settings.prefs.rows;
 
+/**
+ * What a number field keeps of what is typed: a whole number within bounds, else the value `before` the typing (the 4
+ * of 41 is taken back). With none before, nothing is kept unless something was meanwhile, then the `fallback`.
+ */
+export function typedNumber(text: string, { min, max, fallback, before, current }: { min: number; max: number; fallback: number; before?: number; current?: number }): number | undefined {
+  const value = /^\d+$/.test(text) ? Number(text) : Number.NaN;
+  if (value >= min && value <= max) return value;
+  return before ?? (current === undefined ? undefined : fallback);
+}
+
 /** Where each row lives. A section without rows (keys, usage, shortcuts, logs) is found by its own name. */
 export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   language: 'general', timeFormat: 'general', reduceMotion: 'office', windowStyle: 'office', threadFont: 'office', terminalThread: 'office', aquarium: 'office', sound: 'general', notifications: 'general', pushPhone: 'general', terminalMode: 'general', terminal: 'general',
   timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
-  model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', tagRules: 'tags', savedTags: 'tags', autoTag: 'tags', autoTagFallback: 'tags', autoTagRule: 'tags', sectionsByTag: 'tags', pipelineNews: 'sessions', absenceRecap: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
+  maxLive: 'sessions', model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', tagRules: 'tags', savedTags: 'tags', autoTag: 'tags', autoTagFallback: 'tags', autoTagRule: 'tags', sectionsByTag: 'tags', pipelineNews: 'sessions', absenceRecap: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
   cacheTimer: 'sessions', cacheTtl: 'sessions', cacheLead: 'sessions', cacheCostLimit: 'sessions', cacheCostStyle: 'sessions',
   ...(Object.fromEntries(BUILT_IN_CLIS.flatMap((cli) => [[workerKey(cli), 'accounts'], [workerModelKey(cli), 'accounts']])) as Record<`${BuiltInCli}${'Worker' | 'Model'}`, SettingsSection>),
   providerFallback: 'accounts', providerFallbackOrder: 'accounts', agents: 'accounts', defaultProvider: 'accounts', imageAgent: 'accounts', imageRelay: 'accounts',
@@ -47,7 +57,7 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, windowStyle: { set: 'windowStyle' }, threadFont: { set: 'threadFont' }, terminalThread: { set: 'terminalThread' },
   aquarium: { set: 'aquarium' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
   turnDuration: { set: 'turnDuration' }, detailedActions: { set: 'detailedActions' }, copyOnSelect: { set: 'copyOnSelect' },
-  model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, tagRules: { set: 'tagRules' }, savedTags: { set: 'savedTags' }, autoTag: { set: 'autoTag' }, autoTagFallback: { set: 'autoTagFallback' }, autoTagRule: { set: 'autoTagRule' }, sectionsByTag: { set: 'sectionsByTag' }, pipelineNews: { set: 'pipelineNews' }, absenceRecap: { set: 'absenceRecap' },
+  maxLive: { set: 'maxLive' }, model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, tagRules: { set: 'tagRules' }, savedTags: { set: 'savedTags' }, autoTag: { set: 'autoTag' }, autoTagFallback: { set: 'autoTagFallback' }, autoTagRule: { set: 'autoTagRule' }, sectionsByTag: { set: 'sectionsByTag' }, pipelineNews: { set: 'pipelineNews' }, absenceRecap: { set: 'absenceRecap' },
   remoteByDefault: { set: 'remoteByDefault' }, isolate: { set: 'isolate' }, accountsBrowser: { set: 'accountsBrowser' }, keptSites: { set: 'keptSites' }, autoPip: { set: 'autoPip' }, agentCursor: { set: 'agentCursor' },
   thinking: CLAUDE, outputStyle: CLAUDE, responseLanguage: CLAUDE, promptSuggestions: { set: 'promptSuggestions' }, autoCompact: CLAUDE, idleCompact: { set: 'idleCompact' },
   autoContinue: CLAUDE, autoModeInPlan: CLAUDE, workflows: CLAUDE, ultracodeKeyword: CLAUDE, workflowSize: CLAUDE, inbound: CLAUDE, artifacts: CLAUDE,

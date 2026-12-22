@@ -34,7 +34,7 @@ import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-gr
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, sectionName, shiftSection, type ListSections } from '../shared/list-sections.ts';
 import { parseScript, parseTriggerScript, sameScript, type Script } from '../shared/scripts.ts';
-import { APPROVED_TOOLS, DEFAULT_TRIGGER, KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, WITH_APPROVAL, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
+import { APPROVED_TOOLS, DEFAULT_HOOK_RUNS, DEFAULT_TRIGGER, KEEP_SIGNED_IN, MAX_HOOK_RUNS, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, WITH_APPROVAL, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { asksUser, DEFAULT_TEAM, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, waitOf, type LaunchChoice, type Team, type TeamError, type TeamMember, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
@@ -43,6 +43,7 @@ import { changedPipeline, changedTrigger, listAnswer, shortPipeline, shortSessio
 import { isSavedTag, MAX_SAVED_TAGS, MAX_TAG, MAX_TAGS, withoutTag, withTags } from '../shared/tags.ts';
 import { homeRelativePath, MAX_RULES, NO_RULES, parseRule, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, seenRepos, STATUS_TAGS, statusRows, type RuleAction, type TagRules } from '../shared/tag-rules.ts';
 import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
+import { KEPT_PLACES, MAX_MAX_LIVE, MIN_MAX_LIVE } from '../shared/places.ts';
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 import { restRefusal, spawnedPolicy } from './spawned.ts';
 import { agentModelPick, claudeModelPick, findSessionAgent, fromAutomation, listedModels, modeNote, readyAgents, type SessionAgent } from './session-agent.ts';
@@ -62,7 +63,7 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 export const MCP_SETTINGS = [
   'language', 'notifications', 'autoTag', 'autoTagRule', 'savedTags', 'autoTagFallback', 'sectionsByTag', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'aquarium',
-  'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount', 'railMods', 'automataPaused', 'tagRules',
+  'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount', 'railMods', 'automataPaused', 'tagRules', 'maxLive',
 ] as const satisfies readonly (keyof Preferences)[];
 
 /** A session's key to the MCP server, from Open Space's secret. */
@@ -129,6 +130,10 @@ export interface OpenSpaceApi {
   createAgent: (fields: Omit<Agent, 'id' | 'look'>) => Promise<LibraryAgent | null>;
   roles: (cwd: string) => Promise<AgentRole[]>;
   settings: () => Preferences;
+  /** how many sessions may be alive at once, how many of them runs and pipeline agents may take, how many are, and who sets the number */
+  places: () => { max: number; forRuns: number; live: number; setBy: 'settings' | 'OFFICE_MAX_LIVE' };
+  /** whether a run may start one more session now (it may let an idle one go to make it room) */
+  placeForRun: () => boolean;
   changeSettings: (changes: Json) => Promise<void>;
   /** the folder of the calling session, for what is created without one */
   callerFolder: (caller: Caller) => string | null;
@@ -167,11 +172,11 @@ export interface OpenSpaceApi {
   bots: () => { id: string; name: string; username: string | null }[];
   mods: () => ModInfo[];
   /** a new mod's folder, and the session that writes it as the Mods panel makes them unless `bySession` is false (the caller writes it) */
-  createMod: (request: string, bySession: boolean) => Promise<{ mod: ModInfo; sessionId: string | null }>;
+  createMod: (request: string, bySession: boolean, fromRun: boolean) => Promise<{ mod: ModInfo; sessionId: string | null }>;
   /** the rules for writing a mod (the mods folder's CLAUDE.md) */
   modGuide: () => string;
   /** the change asked of a mod, to its open session or a new one in its folder; null when there is no such mod */
-  editMod: (id: string, request: string) => Promise<{ sessionId: string } | null>;
+  editMod: (id: string, request: string, fromRun: boolean) => Promise<{ sessionId: string } | null>;
   /** keeps these dashboards of mods (Preferences.dashboards), every page shown them at once */
   saveDashboards: (dashboards: Dashboard[]) => Promise<void>;
   saveListSections: (sections: ListSections) => Promise<void>;
@@ -326,6 +331,7 @@ const triggerFields: Json = {
   spawned: spawnedField,
   restrict: restrictField,
   provider: providerField,
+  atOnce: { type: 'integer', minimum: 1, maximum: MAX_HOOK_RUNS, description: `Webhook triggers only: how many of its runs work at once, 1 to ${MAX_HOOK_RUNS} (default ${DEFAULT_HOOK_RUNS}); the next calls wait in order, and runs never take the places kept for the sessions the user opens. Lowering it stops no run. Never from an automaton's run or a pipeline.` },
 };
 
 const read = { readOnlyHint: true, openWorldHint: false };
@@ -347,7 +353,7 @@ export const TOOLS: Tool[] = [
   { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file). From a session, its runs never get a freer permission mode than the session\'s own, and the user is told. A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it whole. Answers the id, the name and what differs from the default, long values by their length (the external program: the whole).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
   { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger\'s history, restorable from the Automatons panel. Before changing a prompt, restrict or another value made of parts, read the whole trigger first (list_triggers with ids). From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider, a script) stay theirs. Never from an automaton\'s run. A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it whole. Answers the id, the name and what changed, long values by their length (the external program: the whole).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
   { name: 'delete_trigger', description: 'Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton\'s run, only its own trigger (a one-off task done).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
-  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. A run: only one its trigger lists in mayStart. needsApproval: see with_approval. A webhook trigger running 3 queues it; a cron one still at work skips it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
+  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. A run: only one its trigger lists in mayStart. needsApproval: see with_approval. A webhook trigger with atOnce runs at work queues it; a cron one still at work skips it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
   {
     name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message. Tell the user the answer\'s `notes`: what differs from what was asked. From a session, its permission mode never goes above the caller\'s own (plan, manual, acceptEdits, auto).',
     inputSchema: { type: 'object', properties: {
@@ -646,8 +652,8 @@ export const TOOLS: Tool[] = [
     } },
     annotations: write,
   },
-  { name: 'get_settings', description: `Reads Atrium settings that are safe to change: ${MCP_SETTINGS.join(', ')}.`, inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'update_settings', description: `Changes some of these Atrium settings: ${MCP_SETTINGS.join(', ')}. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; automataPaused: pauses or resumes every automaton, never from an automaton's run.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
+  { name: 'get_settings', description: `Reads Atrium settings that are safe to change: ${MCP_SETTINGS.join(', ')}. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to ${MAX_MAX_LIVE}), how many of them runs of triggers and pipeline agents may take (forRuns: ${KEPT_PLACES} are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy).`, inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'update_settings', description: `Changes some of these Atrium settings: ${MCP_SETTINGS.join(', ')}. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, ${MIN_MAX_LIVE} to ${MAX_MAX_LIVE}, ${KEPT_PLACES} of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
 ];
 
 /**
@@ -767,7 +773,7 @@ const BUILD_IT_YOURSELF = 'Write the mod yourself in `folder`, following `guide`
 const shown = (api: OpenSpaceApi, { token: _token, ...trigger }: Trigger, runs: TriggerRun[]) => {
   const bots = api.bots();
   const messengers = trigger.messengers.map((id) => bots.find((bot) => bot.id === id)?.name ?? id);
-  return { ...trigger, messengers, lastRuns: runs.filter((run) => run.triggerId === trigger.id).slice(0, 3) };
+  return { ...trigger, ...(trigger.kind === 'webhook' ? { atOnce: trigger.atOnce ?? DEFAULT_HOOK_RUNS } : {}), messengers, lastRuns: runs.filter((run) => run.triggerId === trigger.id).slice(0, 3) };
 };
 
 /** What a trigger's runs do, from the most cautious mode to the freest: a session never moves a trigger up this scale. */
@@ -1244,6 +1250,31 @@ function cappedMode(asked: unknown, calling: SessionInfo | undefined, fallback: 
 const foldName = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const findSection = (current: ListSections, wanted: string) => (wanted ? current.sections.find((each) => foldName(each.name) === foldName(wanted)) : undefined);
 
+/**
+ * The number of live sessions and of a webhook's runs at once are the user's: a session they talk to and the external
+ * program change them, never what runs without them, nor what that started.
+ */
+function placesRefusal(calling: SessionInfo | undefined): string | null {
+  const fromRun = !!calling?.trigger || !!calling?.fromRun;
+  if (fromRun) return st.triggers.mcp.placesFromUser;
+  const fromTeam = !!calling?.team;
+  return fromTeam ? st.triggers.mcp.placesFromUser : null;
+}
+
+const within = (value: unknown, min: number, max: number) => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+
+/** Why maxLive is refused: never rounded nor left aside without a word. */
+function maxLiveRefusal(api: OpenSpaceApi, value: unknown): string | null {
+  if (api.places().setBy === 'OFFICE_MAX_LIVE') return st.triggers.mcp.maxLiveLocked;
+  return within(value, MIN_MAX_LIVE, MAX_MAX_LIVE) ? null : st.triggers.mcp.maxLiveBounds(MIN_MAX_LIVE, MAX_MAX_LIVE);
+}
+
+function atOnceRefusal(before: Trigger | undefined, fields: Record<string, unknown>): string | null {
+  if (fields.atOnce === undefined) return null;
+  if ((fields.kind ?? before?.kind ?? DEFAULT_TRIGGER.kind) !== 'webhook') return st.triggers.mcp.atOnceWebhookOnly;
+  return within(fields.atOnce, 1, MAX_HOOK_RUNS) ? null : st.triggers.mcp.atOnceBounds(MAX_HOOK_RUNS);
+}
+
 /** Runs a tool. Errors a tool meets are answered as a tool result with isError, as MCP wants. */
 export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, args: Json, approved = false): Promise<Json> {
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
@@ -1564,6 +1595,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     }
     case 'list_triggers': return listAnswer(api.triggers(), args, 'external' in caller, triggerList(api, calling));
     case 'create_trigger': case 'update_trigger': {
+      const refusedPlaces = args.atOnce === undefined ? null : placesRefusal(calling);
+      if (refusedPlaces) return failure(refusedPlaces);
       if (fromRun) return failure(st.triggers.mcp.notFromRun);
       if (fromTeam && args.team) return failure(st.teams.mcp.notFromTeam);
       const id = name === 'update_trigger' ? asString(args.id) : undefined;
@@ -1575,6 +1608,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (scripted) return failure(scripted);
       // as it is, then: left out, it is kept
       delete fields.script;
+      const wrongAtOnce = atOnceRefusal(before, fields);
+      if (wrongAtOnce) return failure(wrongAtOnce);
       if (!('external' in caller) && before) {
         const refusal = rewriteRefusal(api, before, fields);
         if (refusal) return failure(refusal);
@@ -1672,6 +1707,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const mode = within || api.settings().permissionMode;
       const permissionMode = agent && calling && isPermissionMode(mode) ? modeFromSession(agent.cli, mode) : within;
       const claudeOnly = agent ? (['account', 'effort', 'remote'] as const).filter((key) => args[key] !== undefined && args[key] !== '' && args[key] !== false) : [];
+      // the last places are the user's: what a run starts stops short of them, as the runs do
+      if (fromAutomation(calling) && !api.placeForRun()) return failure(st.triggers.mcp.noPlaceForRun(KEPT_PLACES));
       const session = await api.startSession({
         ...(chosen ? { account: chosen.id } : {}), ...(agent ? { provider: agent.cli } : {}), ...(fromAutomation(calling) ? { fromRun: true } : {}),
         cwd: folder(), prompt: relayed(asString(args.prompt)), remote: asBoolean(args.remote) === true,
@@ -1833,7 +1870,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const request = asString(args.request).trim().slice(0, MAX_MOD_REQUEST);
       if (!request) return failure(st.mods.mcp.noRequest);
       const self = 'session' in caller && args.build !== 'session';
-      const { mod, sessionId } = await api.createMod(request, !self);
+      if (!self && fromAutomation(calling) && !api.placeForRun()) return failure(st.triggers.mcp.noPlaceForRun(KEPT_PLACES));
+      const { mod, sessionId } = await api.createMod(request, !self, fromAutomation(calling));
       if (!self) return text({ id: mod.id, folder: mod.folder, sessionId });
       return text({ id: mod.id, folder: mod.folder, next: BUILD_IT_YOURSELF, guide: api.modGuide() });
     }
@@ -1856,7 +1894,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'update_mod': {
       const request = asString(args.request).trim().slice(0, MAX_MOD_REQUEST);
       if (!request) return failure(st.mods.mcp.noRequest);
-      const edited = await api.editMod(asString(args.id), request);
+      if (fromAutomation(calling) && !api.placeForRun()) return failure(st.triggers.mcp.noPlaceForRun(KEPT_PLACES));
+      const edited = await api.editMod(asString(args.id), request, fromAutomation(calling));
       return edited ? text(edited) : failure(st.mods.mcp.unknown(api.mods().map((mod) => mod.id)));
     }
     case 'delete_mod': return (await api.deleteMod(asString(args.id))) ? text('deleted') : failure(st.mods.mcp.unknown(api.mods().map((mod) => mod.id)));
@@ -1945,13 +1984,17 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     }
     case 'get_settings': {
       const settings = api.settings();
-      return text(Object.fromEntries(MCP_SETTINGS.map((key) => [key, settings[key]])));
+      return text({ ...Object.fromEntries(MCP_SETTINGS.map((key) => [key, settings[key]])), places: api.places() });
     }
     case 'update_settings': {
       const asked = asJson(args.settings);
       const refused = Object.keys(asked).filter((key) => !(MCP_SETTINGS as readonly string[]).includes(key));
       if (refused.length) return failure(refused.map((key) => st.triggers.mcp.settingRefused(key)).join('\n'));
       if (fromRun && asked.automataPaused !== undefined) return failure(st.triggers.mcp.pausedFromRun);
+      if (asked.maxLive !== undefined) {
+        const refusal = placesRefusal(calling) ?? maxLiveRefusal(api, asked.maxLive);
+        if (refusal) return failure(refusal);
+      }
       if (asked.railMods !== undefined) {
         const known = api.mods().map((mod) => mod.id);
         const ids = asArray(asked.railMods).filter((each): each is string => typeof each === 'string');
@@ -1960,7 +2003,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       }
       await api.changeSettings(asked);
       const settings = api.settings();
-      return text(Object.fromEntries(Object.keys(asked).map((key) => [key, settings[key as keyof Preferences]])));
+      return text({ ...Object.fromEntries(Object.keys(asked).map((key) => [key, settings[key as keyof Preferences]])), ...(asked.maxLive === undefined ? {} : { places: api.places() }) });
     }
     default: return failure(st.triggers.mcp.unknownTool(name));
   }

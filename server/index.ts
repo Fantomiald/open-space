@@ -39,6 +39,7 @@ import { changedSettings } from '../shared/claude-settings.ts';
 import { readClaudeDefaults } from './claude-settings.ts';
 import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
 import { accountRelay, agentClis, BUILT_IN_CLIS, newSessionProvider, savedRelays } from '../shared/providers.ts';
+import { DEFAULT_MAX_LIVE, sharedPlaces } from '../shared/places.ts';
 import { agentLabel, setAddedAgents, Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
 import { composeWorkerDetails } from './workers/worker-details.ts';
@@ -66,6 +67,7 @@ import { changeFiles, fileAt, listFolder, readSessionFile, revealFile, writeSess
 import { pathFinder } from './file-mentions.ts';
 import { windowsKnownFolders } from './system-folders.ts';
 import { SessionManager, TrustNeeded } from './sessions.ts';
+import { fromAutomation } from './session-agent.ts';
 import { TagRuleRunner, usesPullRequests } from './tag-rule-runner.ts';
 import { homeRelativePath } from '../shared/tag-rules.ts';
 import { UsageLedger } from './usage.ts';
@@ -91,6 +93,7 @@ import { clockOf, runFirstMessage, runRefusal, Triggers } from './triggers.ts';
 import { Teams } from './teams.ts';
 import { ModelMemory } from './worker-models.ts';
 import { Seats, SeatTimeout } from './seats.ts';
+import { Wakes } from './wakes.ts';
 import { KeyFile } from './key-file.ts';
 import { ACCOUNT_KEY, migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
@@ -209,6 +212,9 @@ setServerLanguage(settings.preferences.language ?? 'fr');
 // the folders sessions may run in: OFFICE_ROOTS when set, else the user's choice (the session manager reads config.roots)
 const applyRoots = () => { if (!config.rootsLocked) config.roots = settings.preferences.roots.filter((root) => existsSync(root)); };
 applyRoots();
+// how many sessions may be alive at once: OFFICE_MAX_LIVE when set, else the user's choice (read live, like the roots)
+const applyMaxLive = () => { if (!config.maxLiveLocked) config.maxLive = settings.preferences.maxLive ?? DEFAULT_MAX_LIVE; };
+applyMaxLive();
 // the mods' folder, where sessions run too (server/mods.ts), by its real path: what a session running there has as its own
 mkdirSync(modsFolder(config.dataDir), { recursive: true, mode: 0o700 });
 config.ownRoots = [realpathSync(modsFolder(config.dataDir))];
@@ -790,8 +796,13 @@ const pullRequests = new PullRequests({
   forges,
   sessions: () => sessions.list(),
   setLinks: (sessionId, links) => sessions.setPullRequests(sessionId, links),
-  // the path of a reply from Telegram: queued during a turn, and a resting session wakes up
-  wake: (sessionId, text) => sessions.send(sessionId, text),
+  // the path of a reply from Telegram: queued during a turn, and a resting session wakes up; an automaton's or a
+  // pipeline's waits for a place first
+  wake: (sessionId, text) => {
+    const session = sessionOf(sessionId);
+    if (session?.trigger || session?.team) wakes.send(sessionId, () => sessions.send(sessionId, text), true);
+    else sessions.send(sessionId, text);
+  },
   notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
   log,
   followsAll: () => usesPullRequests(settings.preferences.tagRules),
@@ -810,7 +821,7 @@ const triggerKeys = await keyShelf('trigger', 'trigger-keys.json');
 keyStores.triggerKeys = triggerKeys;
 
 /** The places among the live processes for the automatons' runs and the pipelines' agents: they wait for one rather than fail (server/seats.ts). */
-const seats = new Seats({ free: (wanted) => sessions.roomFor(wanted), places: config.maxLive, limitMs: config.seatWaitMs, timedOut: (minutes, places) => st.triggers.noSeat(minutes, places) });
+const seats = new Seats({ free: (wanted) => sessions.sharedRoomFor(wanted), places: () => sharedPlaces(config.maxLive), limitMs: config.seatWaitMs, timedOut: (minutes, places) => st.triggers.noSeat(minutes, places, config.maxLive - places, !!config.maxLiveLocked) });
 
 /**
  * Starts what nobody is there to retry once a place is free; the user hears it when none came in time. `refused`: asked
@@ -820,7 +831,7 @@ const seats = new Seats({ free: (wanted) => sessions.roomFor(wanted), places: co
 async function seated<T>(title: string, onWait: (places: number) => void, refused: () => string | null, start: () => Promise<T>): Promise<T> {
   let release: () => void;
   try {
-    release = await seats.take(() => onWait(config.maxLive), refused);
+    release = await seats.take(() => onWait(sharedPlaces(config.maxLive)), refused, title);
   } catch (error) {
     if (error instanceof SeatTimeout) tellUser(title, error.message);
     throw error;
@@ -833,6 +844,31 @@ async function seated<T>(title: string, onWait: (places: number) => void, refuse
     release();
   }
 }
+
+const sessionOf = (id: string) => sessions.list().find((session) => session.id === id);
+/** Its name in what waits and what the user is told, a pipeline's agent with its pipeline's. */
+const seatTitle = (id: string) => {
+  const session = sessionOf(id);
+  return session?.team ? `${session.team.name} · ${session.name}` : session?.name ?? '';
+};
+/** What pipelines and the news of pull requests write to a sleeping session waits for a place too (server/wakes.ts). */
+const wakes = new Wakes({
+  seats,
+  sleeps: (id) => sessions.sleeps(id),
+  refused: (id) => (sessionOf(id) ? null : st.teams.unknown),
+  over: (id) => !!teams.runOf(id)?.run.ended,
+  title: seatTitle,
+  onWait: (id) => teams.waitsForSeat(id, sharedPlaces(config.maxLive)),
+  onLost: (id, error) => {
+    tellUser(seatTitle(id), error instanceof Error ? error.message : String(error), id);
+    void teams.turnEnded(id, 'exited');
+  },
+});
+/** A session's state as pipelines and triggers see it: one whose messages wait for a place is about to work. */
+const stateSeen = (id: string) => {
+  const state = sessionOf(id)?.state;
+  return state && wakes.isWaiting(id) ? 'starting' : state ?? null;
+};
 
 /** Why a run that waited for a place must not start (server/triggers.ts runRefusal), or null. */
 /** A run's model: the trigger's belongs to the trigger's own agent, so a run moved to another one (run_trigger's provider) takes only a model given with it. */
@@ -889,7 +925,7 @@ const triggers = new Triggers({
       throw error;
     }
   },
-  sessionState: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.state ?? null,
+  sessionState: stateSeen,
   waitsOnAnswer: (sessionId) => {
     const session = sessions.list().find((each) => each.id === sessionId);
     return session?.state === 'perm' && session.permissions.length > 0 && session.permissions.every((prompt) => !!prompt.questions?.length && !prompt.declinable);
@@ -898,7 +934,7 @@ const triggers = new Triggers({
   runScript: scripts.run,
   hasTeam: (id) => teams.get(id) !== undefined,
   paused: () => settings.preferences.automataPaused,
-  sessionEnds: () => new Map(sessions.list().flatMap((session) => (session.trigger ? [[session.id, { end: session.runEnd, state: session.state }] as const] : []))),
+  sessionEnds: () => new Map(sessions.list().flatMap((session) => (session.trigger ? [[session.id, { end: session.runEnd, state: stateSeen(session.id)! }] as const] : []))),
   pipelineRun: (leadSessionId) => {
     const found = teams.runOf(leadSessionId);
     if (!found || found.member !== LEAD) return null;
@@ -939,8 +975,8 @@ const teams = new Teams({
       throw error;
     }
   },
-  send: (sessionId, text, attached) => sessions.send(sessionId, text, attached?.images, attached?.files),
-  sessionState: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.state ?? null,
+  send: (sessionId, text, attached) => wakes.send(sessionId, () => sessions.send(sessionId, text, attached?.images, attached?.files)),
+  sessionState: stateSeen,
   lastWords: (sessionId) => sessions.lastSaid(sessionId),
   pending: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pending?.map((item) => item.text) ?? [],
   pullRequests: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pullRequests ?? [],
@@ -949,7 +985,13 @@ const teams = new Teams({
       if (!link.watched && repoMatches(link.repo, repo)) pullRequests.setWatched(sessionId, link.url, true);
     }
   },
-  interrupt: (sessionId) => sessions.interrupt(sessionId),
+  interrupt: (sessionId) => {
+    // one still waiting for a place has no turn to cut: it leaves the line, its messages kept for when the pipeline goes on
+    if (wakes.hold(sessionId)) void teams.turnEnded(sessionId, 'interrupted');
+    else sessions.interrupt(sessionId);
+  },
+  unline: (sessionId) => { wakes.hold(sessionId); },
+  reline: (sessionId) => wakes.resume(sessionId),
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
   runScript: scripts.run,
   user: () => crew.selfName ?? '',
@@ -1153,6 +1195,20 @@ const devicesMessage = (): ServerMessage => {
     },
   };
 };
+const placesMessage = (): ServerMessage => ({
+  t: 'places', live: sessions.liveCount(), max: config.maxLive, shared: sharedPlaces(config.maxLive),
+  locked: !!config.maxLiveLocked, memory: os.totalmem(), waiting: seats.waitingList(),
+});
+let placesSent = '';
+/** Tells the pages when the places changed since the last time. */
+function broadcastPlaces() {
+  const message = placesMessage();
+  const sent = JSON.stringify(message);
+  if (sent === placesSent) return;
+  placesSent = sent;
+  broadcast(message);
+}
+setInterval(broadcastPlaces, 2_000).unref();
 let pairingTimer: ReturnType<typeof setTimeout> | undefined;
 /** Tells the desktop's pages where the pairing is, and again once it expires. */
 function pairingChanged() {
@@ -1215,6 +1271,7 @@ async function renameTag(from: string, to: string) {
 /** Changes settings the page or the MCP server sent (already checked), and tells every page. */
 async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   const { roots, ...rest } = changes;
+  if (config.maxLiveLocked) delete rest.maxLive;
   const before = settings.preferences.claude;
   const permissionsBefore = JSON.stringify(devicePermissions());
   const fullBefore = devicePermissions().full;
@@ -1232,9 +1289,13 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   if (defaultAccount() !== defaultBefore) { const quota = sessions.getQuota(); if (quota) broadcast({ t: 'quota', quota }); }
   setServerLanguage(settings.preferences.language ?? 'fr');
   applyRoots();
+  applyMaxLive();
   broadcast(preferencesMessage());
   broadcast(agentsMessage());
   broadcast(devicesMessage(), 'master');
+  // a place gained is handed over now rather than at the next look
+  seats.check();
+  broadcastPlaces();
   if (devicePermissions().full !== fullBefore) reconnectDevices();
   else if (JSON.stringify(devicePermissions()) !== permissionsBefore) sendDeviceScopes();
   await sessions.applySettings(changedSettings(before, settings.preferences.claude));
@@ -1247,26 +1308,27 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
 
 /** What the open-space MCP server reaches (server/mcp.ts). */
 /** A new mod's folder, and the session that writes it in there. */
-async function makeMod(request: string, background = false) {
+async function makeMod(request: string, background = false, fromRun = false) {
   const mod = mods.create(request);
-  const session = await sessions.create({ cwd: mod.folder, text: st.mods.request(request) }, background ? { afterwards: 'hide' } : {});
+  const session = await sessions.create({ cwd: mod.folder, text: st.mods.request(request) }, { ...(background ? { afterwards: 'hide' as const } : {}), fromRun });
   return { mod, sessionId: session.id };
 }
 
 const mcpApi: OpenSpaceApi = {
   triggers: () => triggers.list(),
   mods: () => mods.list(),
-  createMod: async (request, bySession) => (bySession ? makeMod(request) : { mod: mods.create(request), sessionId: null }),
+  createMod: async (request, bySession, fromRun) => (bySession ? makeMod(request, false, fromRun) : { mod: mods.create(request), sessionId: null }),
   modGuide: () => mods.guide(),
-  editMod: async (id, request) => {
+  editMod: async (id, request, fromRun) => {
     const mod = mods.list().find((each) => each.id === id);
     if (!mod) return null;
-    const open = sessions.list().find((session) => session.cwd === mod.folder && session.state !== 'closed');
+    // what a run asks never goes into a session of the user's: it would act there as the user
+    const open = sessions.list().find((session) => session.cwd === mod.folder && session.state !== 'closed' && (!fromRun || fromAutomation(session)));
     if (open) {
       sessions.send(open.id, st.mods.change(request));
       return { sessionId: open.id };
     }
-    const session = await sessions.create({ cwd: mod.folder, text: st.mods.change(request) });
+    const session = await sessions.create({ cwd: mod.folder, text: st.mods.change(request) }, { fromRun });
     return { sessionId: session.id };
   },
   deleteMod: async (id) => {
@@ -1326,6 +1388,8 @@ const mcpApi: OpenSpaceApi = {
     return folder ? rolesFor(folder) : [];
   },
   settings: () => settings.preferences,
+  places: () => ({ max: config.maxLive, forRuns: sharedPlaces(config.maxLive), live: sessions.liveCount(), setBy: config.maxLiveLocked ? 'OFFICE_MAX_LIVE' : 'settings' }),
+  placeForRun: () => sessions.sharedRoomFor(1) >= 1,
   changeSettings: async (changes) => {
     const allowed = Object.fromEntries(Object.entries(changes).filter(([key]) => (MCP_SETTINGS as readonly string[]).includes(key)));
     await applyPreferences(parsePreferences(allowed));
@@ -1619,7 +1683,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     browsers: browsers.states(), browserAvailable: browsers.available, simulators: simulators.states(), simulatorApps: simulatorApps.states(), simulatorSupport: iosSimulators.support, androidSupport: emulators.support, iosFolders, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
-  if (caller.kind === 'master' || devicePermissions().full) send(devicesMessage());
+  if (caller.kind === 'master' || devicePermissions().full) { send(devicesMessage()); send(placesMessage()); }
   versionOnConnection().catch((error: unknown) => log('cannot read the Claude Code version', error));
   if (workersFound().length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
   if (account) send({ t: 'claudeAccount', account });
@@ -1758,6 +1822,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       await settings.update({ ...chosen, ...(!config.rootsLocked ? { roots } : {}) }, true);
       setServerLanguage(settings.preferences.language ?? 'fr');
       applyRoots();
+      applyMaxLive();
       broadcast({ t: 'crew', crew: crew.list() });
       broadcast(agentsMessage());
       broadcast(preferencesMessage());
@@ -2369,6 +2434,10 @@ async function shutdown() {
   mods.stop();
   // the scripts and what they started go before Atrium does
   await scripts.stopAll();
+  // what still waits for a place is kept in its session's queue, and its pipeline agent shows as interrupted, to relaunch
+  const waiting = wakes.sessions();
+  for (const id of waiting) { sessions.holdQueue(id); wakes.flush(id); }
+  await teams.cutOff(waiting);
   await sessions.shutdown();
   process.exit(0);
 }

@@ -11,12 +11,16 @@ Atrium lit ces variables une fois, au démarrage du serveur (`server/config.ts`)
 | `OFFICE_MODS_PORT` | `PORT` + 2 | Le port où sont servies les pages des mods, chacune sous `<mod>.localhost`. Voir [Mods](mods.fr.md). |
 | `OFFICE_ROOTS` | les dossiers choisis dans la page | Les dossiers où les sessions peuvent travailler, séparés par `:` sous macOS et Linux, `;` sous Windows. `~` est développé, et un dossier qui n'existe pas est écarté. Une fois fixés, la page ne peut plus les changer. |
 | `OFFICE_DIR` | `~/.open-space` | Où Atrium garde ses données : les sessions et leurs journaux, et les fichiers que les autres pages placent sous `OFFICE_DIR`. |
-| `OFFICE_MAX_LIVE` | `12` | Le nombre maximal de processus `claude` en vie en même temps. Voir [Sessions](sessions.fr.md). |
+| `OFFICE_MAX_LIVE` | `12` | Le nombre maximal de processus `claude` en vie en même temps. Fixée, elle passe avant **Réglages > Nouvelles sessions > Sessions en vie**. Voir [Sessions](sessions.fr.md). |
 | `OFFICE_SEAT_WAIT_MINUTES` | `120` | Combien de minutes un run d'automate ou un agent de pipeline attend une place quand elles sont toutes prises, avant d'échouer. |
 | `OFFICE_IDLE_MINUTES` | `30` | Après ce nombre de minutes, une session en attente libère son processus. |
 | `OFFICE_ENV_PASSTHROUGH` | aucune | Des noms de variables d'environnement en plus, passés à `claude`, séparés par des virgules (par exemple `GH_TOKEN,AWS_PROFILE`). Un nom qui n'est pas un nom de variable valable, ou qui commence par `ANTHROPIC_`, est ignoré. |
 
-Les variables numériques (`PORT`, `OFFICE_HOOKS_PORT`, `OFFICE_MODS_PORT`, `OFFICE_MAX_LIVE`, `OFFICE_SEAT_WAIT_MINUTES`, `OFFICE_IDLE_MINUTES`) doivent être des nombres entiers positifs. Toute autre valeur fait prendre la valeur par défaut.
+Les variables numériques (`PORT`, `OFFICE_HOOKS_PORT`, `OFFICE_MODS_PORT`, `OFFICE_MAX_LIVE`, `OFFICE_SEAT_WAIT_MINUTES`, `OFFICE_IDLE_MINUTES`) doivent être des nombres entiers positifs. Toute autre valeur fait prendre la valeur par défaut, ou pour `OFFICE_MAX_LIVE` le nombre de la page Réglages.
+
+## Les sessions en vie
+
+Sans `OFFICE_MAX_LIVE`, la limite se choisit dans **Réglages > Nouvelles sessions > Sessions en vie** : de 3 à 40, `12` par défaut, appliquée sans redémarrage. La baisser n'arrête aucune session. La variable, quand elle est fixée, passe avant et n'a pas de maximum. 2 places sont gardées pour les sessions que tu ouvres. Une session en vie prend environ 500 Mo de mémoire (une estimation). Voir [La limite de sessions actives](sessions.fr.md#la-limite-de-sessions-actives).
 
 ## Le coffre de clés
 

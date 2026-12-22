@@ -82,9 +82,9 @@ export interface SessionDeps {
   liveCount: () => number;
   /** the project a folder belongs to when it is not its own (a mod's folder: the mods folder), else null */
   projectHome?: (cwd: string) => string | null;
-  maxLive: number;
+  maxLive: () => number;
   /** at the limit: lets the process of a session waiting the longest go, to start this one */
-  makeRoom?: () => void;
+  makeRoom?: () => boolean;
   idleMs: number;
   /** who the other sessions named in a message by "@" are, for Claude, woken up to be reached ('' : none named) */
   mentioned?: (text: string) => string;
@@ -869,8 +869,10 @@ export class Session {
   }
 
   private startProcess() {
-    if (this.deps.liveCount() >= this.deps.maxLive) this.deps.makeRoom?.();
-    if (this.deps.liveCount() >= this.deps.maxLive) throw new Error(st.sessions.tooMany(this.deps.maxLive));
+    // as many as it takes: the limit may have been lowered under the number of idle ones
+    let freed = true;
+    while (freed && this.deps.liveCount() >= this.deps.maxLive()) freed = this.deps.makeRoom?.() ?? false;
+    if (this.deps.liveCount() >= this.deps.maxLive()) throw new Error(st.sessions.tooMany(this.deps.maxLive()));
     const cwd = this.deps.allowedDirectory(this.info.cwd);
     if (!cwd) throw new Error(st.sessions.folderGone);
     this.tally ??= newTally(!!(this.info.resumable || this.info.forkOf));
@@ -1804,16 +1806,21 @@ export class Session {
     this.publish();
   }
 
+  /** release() would let its process go. */
+  releasable(): boolean {
+    return !!this.process?.alive && !this.stopRequest && this.context.state === 'wait' && !this.keepsProcess() && !scheduledUntil(this.schedules, this.now());
+  }
+
   /**
    * Lets the process go while the session waits, so that its next message starts the Claude Code installed since.
    * false: it is at work, keeps its process for its background work or Remote Control, or is already stopping (what
    * follows that stop, a relaunch or a switch of provider, is kept). `after`: once it is gone.
    */
   release(note = st.sessions.stopped.updated, after?: () => void): boolean {
-    if (!this.process?.alive || this.stopRequest || this.context.state !== 'wait' || this.keepsProcess() || scheduledUntil(this.schedules, this.now())) return false;
+    if (!this.releasable()) return false;
     this.clearIdleTimer();
     this.stopRequest = { reason: 'idle', note, ...(after ? { after } : {}) };
-    void this.process.stop(2000);
+    void this.process!.stop(2000);
     return true;
   }
 

@@ -1,5 +1,17 @@
 # Versions
 
+## 2.7.0
+
+- Choisis combien de sessions peuvent être en vie à la fois: de 3 à 40, dans Réglages > Nouvelles sessions. Ça s'applique tout de suite, et baisser le nombre n'arrête aucune session.
+- Le réglage montre les places prises, ce qui attend une place, et prévient si le nombre est lourd pour la mémoire de ton ordinateur.
+- 2 places restent gardées pour les sessions que tu ouvres: les automates et les agents de pipeline attendent au lieu de les prendre.
+- Un automate lancé par webhook a son propre nombre de runs à la fois, de 1 à 20. Les appels suivants attendent dans l'ordre.
+- Un agent de pipeline ou un automate en veille qui reçoit un message attend une place pour se réveiller, puis le lit.
+- Ces deux nombres se lisent et se changent aussi par MCP. Un run ou un agent de pipeline peut seulement les lire.
+- Maj clic sur une session l'ouvre toujours seule.
+- Questions d'un agent: le fond d'une ligne va jusque sous ses réponses.
+- Merci à JbPons.
+
 ## 2.6.2
 
 - Telegram: un long message n'est plus coupé. Il arrive en plusieurs, numérotés (1/3, 2/3, 3/3), ou en fichier au-delà de 8.

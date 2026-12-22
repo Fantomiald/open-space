@@ -385,7 +385,7 @@ export const en: ServerDictionary = {
     goOn: '[Pipeline] The pipeline goes on after a stop. Pick up your part where you left it.',
     continued: (user: string) => `[Pipeline] ${user || 'The user'} started the pipeline again after stopping it. The agents that were cut go on by themselves; check pipeline_status if needed, write only if something needs deciding.`,
     memberBlocked: (name: string, lines: string[], user: string) => `[Pipeline] ${name} is blocked, their part is not done and those waiting for them do not start:\n${lines.map((line) => `- ${line}`).join('\n')}\nIf you can unblock them, do; otherwise ${user || 'the user'} answers them in their session.`,
-    tooBig: (needed: number, most: number) => `This pipeline starts ${needed} sessions at once (the lead and the agents who wait for no one), more than the ${most} Atrium runs at once. Remove agents or raise OFFICE_MAX_LIVE.`,
+    tooBig: (needed: number, most: number) => `This pipeline starts ${needed} sessions at once (the lead and the agents who wait for no one), more than the ${most} Atrium runs at once. Remove agents or raise the number in Settings > New sessions.`,
     cannotReopen: 'This run is not closed or no longer exists.',
     waitsForUser: (name: string, user: string) => `[Pipeline] ${name} waits for ${user || 'the user'}'s go (button in Atrium, or start_pipeline_agent if ${user || 'the user'} tells you).`,
     allDone: (user: string) => `[Pipeline] All the agents are done, and the conversation already shows it. Write nothing if ${user || 'the user'} already knows everything from their messages. Only if a decision is left or a problem nobody mentioned, write it in one sentence with pipeline_say, without repeating what the agents said.`,
@@ -443,7 +443,12 @@ export const en: ServerDictionary = {
     queueFull: 'Skipped: too many calls already waiting.',
     lostInQueue: 'Lost: Atrium stopped before its turn.',
     changedWhileWaiting: 'Not started: the trigger changed (folder, rights, account, browser or script) before the run could start. The next run takes its new settings.',
-    noSeat: (minutes: number, places: number) => `Not started: no place freed up in ${minutes} min, the ${places} live sessions were all taken (${places}/${places}). Put some to sleep or raise OFFICE_MAX_LIVE.`,
+    noSeat: (minutes: number, places: number, kept: number, locked: boolean) => {
+      const taken = places === 1 ? 'the only place runs and pipelines may use was taken' : `the ${places} places runs and pipelines may use were all taken`;
+      const more = kept === 1 ? ' 1 more is kept for the sessions you open.' : ` ${kept} more are kept for the sessions you open.`;
+      const raise = locked ? 'raise OFFICE_MAX_LIVE' : 'raise the number in Settings > New sessions';
+      return `Not started: no place freed up in ${minutes} min, ${taken} (${places}/${places}).${kept ? more : ''} Put some to sleep or ${raise}.`;
+    },
     paused: 'Not started: the automatons are paused.',
     disabled: 'This trigger is turned off: only Atrium can start it.',
     missed: (at: string) => `Missed at ${at}: the Mac was asleep or Atrium was closed.`,
@@ -476,6 +481,12 @@ export const en: ServerDictionary = {
     },
     mcp: {
       settingRefused: (key: string) => `The setting "${key}" cannot be changed from here.`,
+      noPlaceForRun: (kept: number) => `Not started: every place runs and pipelines may use is taken, ${kept} places are kept for the sessions the user opens. Try again later.`,
+      placesFromUser: 'Only the user, or a session they talk to, can change this number.',
+      maxLiveBounds: (min: number, max: number) => `maxLive takes a whole number from ${min} to ${max}.`,
+      maxLiveLocked: 'The OFFICE_MAX_LIVE variable decides the number of live sessions on this computer: it cannot be changed from here.',
+      atOnceBounds: (max: number) => `atOnce takes a whole number from 1 to ${max}.`,
+      atOnceWebhookOnly: 'atOnce is for webhook triggers only: a cron trigger runs one at a time.',
       noMember: 'Give a name or a role.',
       unknownTool: (name: string) => `Unknown tool: ${name}`,
       noToolName: 'Give the names of the tools to add, in names.',

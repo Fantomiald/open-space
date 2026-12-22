@@ -731,6 +731,8 @@ export interface Preferences extends WorkerPreferences {
   notifications: boolean;
   /** the folders sessions may run in (OFFICE_ROOTS, when set, wins over them) */
   roots: string[];
+  /** how many sessions may be alive at once (shared/places.ts; OFFICE_MAX_LIVE, when set, wins): absent means the default */
+  maxLive?: number;
   /** where a session starts when no folder is given ('' : the first root) */
   defaultFolder: string;
   /** the model and permission mode a new session starts with ('' : Claude Code's default model) */
@@ -1371,7 +1373,12 @@ export type ServerMessage =
   /** the sessions' folders that hold an iOS app: the Simulator tab shows there */
   | { t: 'iosFolders'; folders: string[] }
   /** the linked devices and the pairing under way (Settings > Devices): to the browsers of this computer only */
-  | { t: 'devices'; state: DevicesState };
+  | { t: 'devices'; state: DevicesState }
+  /**
+   * The places of the live sessions: `live` taken out of `max`, `shared` of which runs and pipeline agents may take,
+   * `locked` by OFFICE_MAX_LIVE, the computer's `memory` in bytes, and who waits for a place, oldest first
+   */
+  | { t: 'places'; live: number; max: number; shared: number; locked: boolean; memory: number; waiting: { title: string; since: number }[] };
 
 /** A side question (/btw) and its answer. */
 export interface AsideExchange { question: string; answer: string }
