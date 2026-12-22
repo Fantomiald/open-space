@@ -21,6 +21,7 @@ Mets **http://127.0.0.1:4848** en favori. Cette adresse ne change jamais et ne c
 | `devices.ts` | les appareils liés (`OFFICE_DIR/devices.json`, 0600) : l'offre du QR code, la demande du téléphone, le jeton remis une fois, la preuve signée avant chaque WebSocket, l'expiration après 30 jours sans connexion ; `RateLimit` |
 | `device-scope.ts` | ce qu'un appareil lié peut envoyer (liste blanche, refus par défaut) et ce qu'on lui envoie (sans les appareils, ni les clés MCP, ni les jetons des webhooks), sauf accès complet : tout |
 | `once.ts` | les messages d'un ordinateur lié appliqués une seule fois (`mid`), même renvoyés |
+| `machine-relays.ts` | ce qui passe entre les pages et les machines pilotées : un lien permanent par machine (état, dernières sessions connues) et un par page ouverte ; un message qui nomme une machine (champ `machine`, ou identifiant préfixé) y part ou est refusé, jamais traité ici |
 | `computer-scope.ts` | ce qu'un autre ordinateur lié peut envoyer et recevoir (liste blanche à lui, dans les deux sens), demandé avant les permissions des appareils, accès complet compris |
 | `paths.ts` | `resolveInside`, `resolveAllowedDirectory` (realpath), liste des dossiers proposés (projets reconnus à leurs marqueurs, `.sln` compris, dont une solution garde ses sous-projets ; dossiers de build cachés sauf s'ils sont eux-mêmes un projet) |
 | `scripts.ts` | lance les scripts des déclencheurs et des pipelines : dossier et clés revérifiés à chaque run, sortie masquée (voir « Scripts ») |

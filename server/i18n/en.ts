@@ -697,6 +697,9 @@ export const en: ServerDictionary = {
     noRoom: 'That machine has no room for another device: unlink one there.',
     unreachable: (address: string) => `Cannot reach ${address}: check that Tailscale is on here and there.`,
     notArrived: (name: string) => `What you just sent to ${name} may not have arrived.`,
+    offline: (name: string) => `${name} is not connected: nothing was sent.`,
+    notThere: (name: string) => `That cannot be done on ${name}.`,
+    gone: 'That machine is no longer linked.',
   },
   tagRules: {
     invalid: 'A rule needs at least one valid condition and one valid action (when, then). Conditions: { kind: "repo", repos: [paths] }, { kind: "text", text, fields: ["title", "branch", "message"] }, { kind: "pr", state, target }, { kind: "run", state }. Actions: { kind: "add" | "remove" | "section", value }.',

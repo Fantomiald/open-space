@@ -38,6 +38,8 @@ export async function standInMachine() {
   /** every message it got, as it arrived */
   const arrived: { t: string; mid?: string }[] = [];
   const sockets = new Set<WebSocket>();
+  /** by terminal id: the connections that show the tab */
+  const attached = new Map<string, Set<WebSocket>>();
   let once = new Once();
   let boot: string = randomUUID();
   const overrides: { version: string; capabilities: readonly string[] } = { version: '2.6.2', capabilities: CAPABILITIES };
@@ -55,7 +57,7 @@ export async function standInMachine() {
       if (shown) socket.send(JSON.stringify(shown));
     };
     sockets.add(socket);
-    socket.on('close', () => sockets.delete(socket));
+    socket.on('close', () => { sockets.delete(socket); for (const shown of attached.values()) shown.delete(socket); });
     socket.on('message', (data) => {
       const raw = JSON.parse(String(data)) as { t: string; mid?: string };
       arrived.push(raw);
@@ -63,6 +65,8 @@ export async function standInMachine() {
       void once.apply(deviceId, raw, () => {
         if (!message || !computerMay(message)) return;
         if (message.t === 'send') applied.push(message.text);
+        if (message.t === 'terminalAttach') attached.set(message.terminalId, (attached.get(message.terminalId) ?? new Set()).add(socket));
+        if (message.t === 'unlinkMe') { devices.revoke(deviceId); socket.terminate(); }
         if (message.t === 'log') {
           const found = sessions.get(message.sessionId);
           if (found) send({ t: 'log', sessionId: message.sessionId, events: found.events.filter((event) => event.seq > message.after), truncated: false });
@@ -141,6 +145,8 @@ export async function standInMachine() {
       found.events.push(event);
       for (const socket of sockets) socket.send(JSON.stringify({ t: 'ev', sessionId, ...event }));
     },
+    /** output of a terminal, to who shows it */
+    print(terminalId: string, data: string) { for (const socket of attached.get(terminalId) ?? []) socket.send(JSON.stringify({ t: 'terminalOutput', terminalId, data })); },
     /** whatever is given, as is: what a machine that is not to be trusted sends */
     raw(payload: string) { for (const socket of sockets) socket.send(payload); },
     cut() { for (const socket of relayed) socket.destroy(); },

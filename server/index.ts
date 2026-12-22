@@ -53,6 +53,8 @@ import { mobileUpdatesFolder } from './mobile-updates.ts';
 import { closedToExplorer, hiddenPaths, isHiddenPath, keyPaths } from './hidden-files.ts';
 import { parseClientMessage } from './messages.ts';
 import { Once } from './once.ts';
+import { MachineRelays } from './machine-relays.ts';
+import { Machines } from './machines.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
 import { Devices, offerUrl } from './devices.ts';
 import { deviceMay, deviceMaySwitch, deviceScope, deviceSession } from './device-scope.ts';
@@ -62,7 +64,7 @@ import { glanceOf } from './glance.ts';
 import { GlanceSender } from './glance-sender.ts';
 import { allowable, deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
 import { isJson } from './json.ts';
-import { MAX_DEVICES, type DeviceInfo, type DeviceVia } from '../shared/devices.ts';
+import { deviceName, MAX_DEVICES, type DeviceInfo, type DeviceVia } from '../shared/devices.ts';
 import { bridgeServed, findTailscale, readTailscale, serveBridge, serveMods, stopServing } from './tailscale.ts';
 import { listProjectDirectories, resolveAllowedDirectory, resolveInside, suggestRoots } from './paths.ts';
 import { changeFiles, fileAt, listFolder, readSessionFile, revealFile, writeSessionFile } from './files.ts';
@@ -233,6 +235,13 @@ function outgoing(message: ServerMessage): ServerMessage {
     return { ...message, text: redact(message.text) };
   }
 }
+
+/** the machines this computer drives, and what passes between its pages and them (server/machine-relays.ts) */
+const machineRelays = new MachineRelays({
+  machines: new Machines(path.join(config.dataDir, 'machines.json')), version: VERSION,
+  as: deviceName(os.hostname().replace(/\.local$/i, '')) ?? 'Atrium',
+  onChange: () => broadcast(machineRelays.message()),
+});
 
 /** What the desktop lets the linked devices do now (Settings > Devices): read at each message, so a change applies at once. */
 const devicePermissions = () => settings.preferences.devicePermissions;
@@ -1540,6 +1549,9 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
     if (caller.kind === 'device') pushSender.pageMoved(caller.deviceId, inFront, false);
   });
   socket.on('error', (error) => record('websocket error', error, false));
+  // its own link to each machine, closed with it; a linked computer reaches none
+  const machinePage = computer ? null : machineRelays.page(terminalListener);
+  socket.on('close', () => machinePage?.close());
   if (device && devices.touch(device.id, address)) deviceNews(st.devices.firstConnection(device.name));
   // the desktop's Settings > Devices shows when each was last seen
   if (device) broadcast(devicesMessage(), 'master');
@@ -1549,8 +1561,11 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, absence: absences.absence, activeAt: absences.activeAt, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, catalogFound, limitQuestions: sessions.openLimitQuestions(),
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
+    ...(computer ? {} : { machines: machineRelays.list() }),
     ...(device ? deviceHello(device) : {}),
   });
+  // a link being made, or why the last one was not
+  if (caller.kind === 'master') send(machineRelays.message());
   if (caller.kind === 'master' || (!computer && devicePermissions().full)) send(devicesMessage());
   versionOnConnection().catch((error: unknown) => log('cannot read the Claude Code version', error));
   if (workersFound().length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
@@ -1625,6 +1640,8 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
       // a device in use is not idle: its 30 days start again (written once a minute at most)
       devices.touch(caller.deviceId, address);
     }
+    // about a machine or a session of one: passed on to it, never handled here
+    if (machinePage?.route(message, caller.kind === 'device' && !devicePermissions().full)) return;
     if (ofThisSocket(message)) return;
     if (computer) computerMessages.add(message);
     await handle(message, send, terminalListener, caller.kind === 'device' && (computer || !devicePermissions().full)).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
@@ -2103,6 +2120,12 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'deviceRename': if (devices.rename(message.id, message.name)) broadcast(devicesMessage()); break;
     case 'deviceRevoke': unlinkDevice(message.id); break;
+    // not awaited: the machine's user takes their time, and the page follows with `machines`
+    case 'machineLink': machineRelays.link(message.address).catch((error: unknown) => log('cannot link a machine', error)); break;
+    case 'machineLinkCancel': machineRelays.cancel(); break;
+    case 'machineRename': machineRelays.rename(message.id, message.name); break;
+    case 'machineRemove': machineRelays.remove(message.id); break;
+    case 'machineRetry': machineRelays.retry(message.id); break;
     case 'deviceRevokeAll': {
       const gone = devices.revokeAll();
       disconnectDevices(gone.map((each) => each.id));

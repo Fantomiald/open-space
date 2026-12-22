@@ -730,6 +730,9 @@ export const fr = {
     noRoom: 'Cette machine n’a plus de place pour un appareil: retires-en un là-bas.',
     unreachable: (address: string) => `Impossible de joindre ${address}: vérifie que Tailscale est allumé ici et là-bas.`,
     notArrived: (name: string) => `Ce que tu viens d’envoyer à ${name} n’est peut-être pas arrivé.`,
+    offline: (name: string) => `${name} n’est pas connectée : rien n’a été envoyé.`,
+    notThere: (name: string) => `Impossible sur ${name}.`,
+    gone: 'Cette machine n’est plus liée.',
   },
   tagRules: {
     invalid: 'Une règle a besoin d’au moins une condition et une action valides (when, then). Conditions: { kind: "repo", repos: [chemins] }, { kind: "text", text, fields: ["title", "branch", "message"] }, { kind: "pr", state, target }, { kind: "run", state }. Actions: { kind: "add" | "remove" | "section", value }.',

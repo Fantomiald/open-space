@@ -91,6 +91,15 @@ export class MachineLink {
     void this.connect();
   }
 
+  /** Has the machine forget this computer, if it is there to hear it, and closes for good. */
+  unlink() {
+    this.send({ t: 'unlinkMe' });
+    // closed after what was just sent, where terminating could drop it
+    this.socket?.close();
+    this.socket = null;
+    this.close();
+  }
+
   close() {
     this.closing.abort();
     clearTimeout(this.retrying);
