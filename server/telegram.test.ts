@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { call, formatted, GAP_MS, MAX_TEXT, PIECE, pieces, split, TelegramError } from './telegram.ts';
+import { call, formatted, GAP_MS, MAX_TEXT, PIECE, pieces, sendText, split, TelegramError } from './telegram.ts';
 
 describe('a message for Telegram', () => {
   it('turns a Markdown link into a tappable label and leaves the rest as it is', () => {
@@ -28,10 +28,11 @@ describe('a message for Telegram', () => {
     assert.deepEqual(entities, [{ type: 'text_link', offset: 9, length: 3, url: 'https://x.net/É-1' }]);
   });
 
-  it('cuts a long text to the limit and drops the links that no longer fit whole', () => {
-    const { text, entities } = formatted(`${'a'.repeat(20)} [tail](https://x.net/t)`, 23);
-    assert.equal(text.length, 23);
-    assert.equal(entities, undefined);
+  it('never cuts a text: a longer one is for the caller to send in pieces', () => {
+    const { text, entities } = formatted(`${'a'.repeat(5000)} [tail](https://x.net/t)`);
+    assert.equal(text, `${'a'.repeat(5000)} tail`);
+    assert.deepEqual(entities?.map((each) => each.type), ['text_link']);
+    assert.equal(formatted('b'.repeat(5000)).text.length, 5000);
   });
 });
 
@@ -166,5 +167,12 @@ describe('a call to Telegram', () => {
     globalThis.fetch = (async () => { calls++; return reply({ ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 3600 } }); }) as typeof fetch;
     await assert.rejects(call('token', 'sendMessage'));
     assert.equal(calls, 1);
+  });
+
+  it('sends a file with its caption as it is', async () => {
+    let form: FormData | undefined;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => { form = init?.body as FormData; return reply({ ok: true, result: { message_id: 7 } }); }) as typeof fetch;
+    await sendText('token', 1, 'request.txt', 'whole', 'c'.repeat(2000));
+    assert.equal(String(form?.get('caption')).length, 2000, 'Telegram refuses a caption too long rather than the bot cutting it');
   });
 });
