@@ -77,7 +77,11 @@ export function createShellRunner(environment: NodeJS.ProcessEnv): ShellRunner {
       stderr = keepEnd(stderr + text);
       output = keepEnd(output + text);
     });
-    const timer = setTimeout(() => { timedOut = true; stop(); }, options?.timeoutMs ?? TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      if (stopped) return;
+      timedOut = true;
+      stop();
+    }, options?.timeoutMs ?? TIMEOUT_MS);
     signal?.addEventListener('abort', stop, { once: true });
     const finish = async (code: number | null) => {
       clearTimeout(timer);

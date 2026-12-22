@@ -43,6 +43,15 @@ describe('shell runner', () => {
 
 const windows = process.platform === 'win32';
 
+/** False once the process is gone. One that just ended stays a moment until it is reaped: it has a little time. */
+async function stillAlive(pid: number) {
+  for (let tries = 0; tries < 100; tries += 1) {
+    try { process.kill(pid, 0); } catch { return false; }
+    await delay(20);
+  }
+  return true;
+}
+
 describe('shell runner for a script', () => {
   const run = createShellRunner({ ...process.env, SHELL: '/bin/sh' });
   const folder = mkdtempSync(path.join(tmpdir(), 'shell-test-'));
@@ -53,9 +62,6 @@ describe('shell runner for a script', () => {
     const file = path.join(folder, `${name}.cjs`);
     writeFileSync(file, code);
     return `"${process.execPath}" "${file}"`;
-  };
-  const alive = (pid: number) => {
-    try { process.kill(pid, 0); return true; } catch { return false; }
   };
 
   it('writes the input on stdin as it is', async () => {
@@ -71,7 +77,7 @@ describe('shell runner for a script', () => {
   });
 
   it('adds the variables given to the environment', async () => {
-    const result = await run(node('env', 'process.stdout.write(`${process.env.GIVEN} ${!!process.env.PATH}`)'), folder, undefined, { env: { GIVEN: 'value' } });
+    const result = await run(node('env', 'process.stdout.write(process.env.GIVEN + " " + !!process.env.PATH)'), folder, undefined, { env: { GIVEN: 'value' } });
     assert.equal(result.stdout, 'value true');
   });
 
@@ -91,7 +97,7 @@ describe('shell runner for a script', () => {
     const result = await run('sleep 30 & echo $!; wait', folder, undefined, { timeoutMs: 300 });
     assert.deepEqual([result.timedOut, result.stopped], [true, true]);
     assert.ok(result.ms < 5000);
-    assert.equal(alive(Number(result.stdout)), false);
+    assert.equal(await stillAlive(Number(result.stdout)), false);
   });
 
   it('kills what it started and that ignores being asked to stop, its output elsewhere', { skip: windows }, async () => {
@@ -100,15 +106,23 @@ describe('shell runner for a script', () => {
     await delay(300);
     stop.abort();
     const result = await running;
-    await delay(100);
-    assert.equal(alive(Number(result.stdout)), false);
+    assert.equal(await stillAlive(Number(result.stdout)), false);
+  });
+
+  it('says stopped, not out of time, when the time runs out after it was told to stop', { skip: windows }, async () => {
+    const stop = new AbortController();
+    const running = run("trap '' TERM; sleep 30", folder, stop.signal, { timeoutMs: 600 });
+    await delay(200);
+    stop.abort();
+    const result = await running;
+    assert.deepEqual([result.stopped, result.timedOut], [true, false]);
   });
 
   it('ends even when a process that left its group still holds the output', { skip: windows }, async () => {
-    const escape = "const child = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: 'inherit' }); child.unref(); process.stdout.write(String(child.pid));";
-    const result = await run(node('escape', escape), folder, undefined, { timeoutMs: 500 });
+    const leaver = "const child = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: 'inherit' }); child.unref(); process.stdout.write(String(child.pid));";
+    const result = await run(node('leaver', leaver), folder, undefined, { timeoutMs: 500 });
     const pid = Number(result.stdout);
-    if (pid && alive(pid)) process.kill(pid, 'SIGKILL');
+    try { if (pid) process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
     assert.equal(result.timedOut, true);
     assert.ok(result.ms < 8000, `took ${result.ms} ms`);
   });
