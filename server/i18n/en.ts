@@ -601,7 +601,7 @@ export const en: ServerDictionary = {
     limitStay: 'Stay',
     expired: 'Request expired.',
     go: {
-      ask: (team: string, name: string, last: { from: string; text: string } | null) => `${team}: ${name} waits for your go to start.${last ? `\n\n${last.from}: ${last.text.slice(0, 600)}` : ''}`,
+      ask: (team: string, name: string, last: { from: string; text: string } | null) => [`${team}: ${name} waits for your go to start.`, last && `${last.from}: ${last.text}`].filter(Boolean).join('\n\n'),
       orReply: 'Reply to this message to add your words, they are kept with your answer.',
       yes: 'Go', no: 'No',
       noted: 'Noted, they go with your Go or No.',

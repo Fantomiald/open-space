@@ -630,7 +630,7 @@ export const fr = {
     limitStay: 'Rester',
     expired: 'Demande expirée.',
     go: {
-      ask: (team: string, name: string, last: { from: string; text: string } | null) => `${team}: ${name} attend ton go pour démarrer.${last ? `\n\n${last.from}: ${last.text.slice(0, 600)}` : ''}`,
+      ask: (team: string, name: string, last: { from: string; text: string } | null) => [`${team}: ${name} attend ton go pour démarrer.`, last && `${last.from}: ${last.text}`].filter(Boolean).join('\n\n'),
       orReply: 'Réponds à ce message pour ajouter tes mots, ils sont gardés avec ta réponse.',
       yes: 'Go', no: 'Non',
       noted: 'Noté, ils partent avec ton Go ou ton Non.',
