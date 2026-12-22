@@ -130,6 +130,9 @@ export function ownerAt(reading: Reading, point: Point): ScreenWindow | null {
   return reading.windows.find((each) => holds(each.bounds, point) && !(each.bundleId === DOCK && each.layer === DOCK_OVERLAY_LAYER)) ?? null;
 }
 
+/** Atrium's own app, installed or run from its code. */
+export const isAtrium = (bundleId: string) => groupOf(bundleId) === 'atrium';
+
 const refuse = (why: Refusal): Verdict => ({ do: 'refuse', why });
 
 /** What stops an action whatever app it is for. */

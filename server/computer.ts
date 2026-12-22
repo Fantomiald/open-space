@@ -14,7 +14,7 @@ import { promisify } from 'node:util';
 import type { ComputerAnswer, ComputerApp, ComputerCard, ComputerMissing, ComputerPhase, ComputerState, ComputerSupport } from '../shared/computer.ts';
 import { PICTURE_HEAD } from './browser.ts';
 import { askPermission, type Done, type Driver, DriverError, driverInstalled, installDriver, type Look, openPane, type Permission, startDriver } from './computer-driver.ts';
-import { type Bounds, type ComputerAction, hasSecureField, judge, type Point, type Reading, type Refusal, type ScreenWindow, takenBack, type Verdict } from './computer-gate.ts';
+import { type Bounds, type ComputerAction, hasSecureField, isAtrium, judge, type Point, type Reading, type Refusal, type ScreenWindow, takenBack, type Verdict } from './computer-gate.ts';
 import type { ComputerWatch } from './computer-watch.ts';
 
 const MINUTE_MS = 60_000;
@@ -174,7 +174,8 @@ interface Session {
   hidden: 'password' | null;
   view: View | null;
   picture: Picture | null;
-  viewers: Set<http.ServerResponse>;
+  /** the pages watching, each with the linked device it is on; null for this computer's */
+  viewers: Map<http.ServerResponse, string | null>;
   /** ends every call under way */
   cancel: AbortController;
   calls: number;
@@ -202,7 +203,7 @@ class NoReading extends Error {}
 
 const newSession = (): Session => ({
   on: false, agreed: new Set(), card: null, answered: null, app: null, hidden: null, view: null, picture: null,
-  viewers: new Set(), cancel: new AbortController(), calls: 0, lane: Promise.resolve(), told: '',
+  viewers: new Map(), cancel: new AbortController(), calls: 0, lane: Promise.resolve(), told: '',
 });
 
 /** The promise, given up as soon as the signal says so, whatever the promise does then. */
@@ -323,7 +324,7 @@ export class Computers {
     const session = this.sessions.get(sessionId);
     if (!session) return;
     this.cancel(sessionId, outcome);
-    for (const viewer of session.viewers) viewer.end();
+    for (const viewer of session.viewers.keys()) viewer.end();
     session.viewers.clear();
     Object.assign(session, { on: false, app: null, hidden: null, view: null, picture: null });
     session.agreed.clear();
@@ -360,7 +361,7 @@ export class Computers {
   }
 
   /** The picture of the session as a stream (multipart/x-mixed-replace, which an <img> plays). */
-  watch(sessionId: string, res: http.ServerResponse): void {
+  watch(sessionId: string, res: http.ServerResponse, deviceId: string | null = null): void {
     const session = this.sessions.get(sessionId);
     if (!session?.on) {
       res.writeHead(404).end();
@@ -368,9 +369,20 @@ export class Computers {
     }
     res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     res.write(head(session.picture?.type ?? 'image/png'));
-    session.viewers.add(res);
+    session.viewers.set(res, deviceId);
     res.on('close', () => session.viewers.delete(res));
     if (session.picture) send(res, session.picture);
+  }
+
+  /** Devices just unlinked: their picture streams are cut at once, whatever they have read. */
+  cutOff(deviceIds: readonly string[]): void {
+    for (const { viewers } of this.sessions.values()) {
+      for (const [viewer, deviceId] of viewers) {
+        if (!deviceId || !deviceIds.includes(deviceId)) continue;
+        viewers.delete(viewer);
+        viewer.destroy();
+      }
+    }
   }
 
   state(sessionId: string): ComputerState | null {
@@ -723,6 +735,7 @@ export class Computers {
 
   /** One thing done on the screen, once the rules allow it on a new reading: null when done, else why not. */
   private async step(call: Call, step: Step): Promise<ComputerOutcome | null> {
+    let broughtBack = false;
     for (;;) {
       const waiting = await this.ready(call);
       if (waiting) return waiting;
@@ -731,6 +744,12 @@ export class Computers {
       const reading = await this.screenForDriver(call.signal);
       // paused by this very reading: wait for the user, then read again
       if (this.pausedOn) continue;
+      const left = broughtBack ? null : this.leftForAtrium(call, step, reading);
+      if (left) {
+        broughtBack = true;
+        await this.bringBack(call, left);
+        continue;
+      }
       const action = this.actionOf(call, step, reading);
       if (typeof action === 'string') return { done: 'blocked', why: action };
       const verdict = this.verdict(call.id, reading, action, this.allowedOnce(call));
@@ -827,8 +846,24 @@ export class Computers {
     answered.raise = false;
     const { bundleId } = answered.app;
     if (!bundleId || call.request.kind === 'open') return;
+    await this.bringBack(call, bundleId);
+  }
+
+  private async bringBack(call: Call, bundleId: string): Promise<void> {
     await this.drive(call.id, call.signal, (driver) => driver.open(bundleId));
     await this.front(call.signal, bundleId, FRONT_MS);
+  }
+
+  /**
+   * The app this session was in, when only Atrium is in front of it: the user sends a message or lets the agent go on
+   * from there, which is not another app to ask about. Not when the session is in Atrium itself.
+   */
+  private leftForAtrium(call: Call, step: Step, reading: Reading): string | null {
+    const bundleId = call.session.app?.bundleId;
+    const front = reading.front?.bundleId ?? '';
+    if (step.kind === 'open' || !bundleId || isAtrium(bundleId) || front === bundleId) return null;
+    if (this.deps.planMode(call.id) && step.kind !== 'look') return null;
+    return this.deps.atriumInFront() || isAtrium(front) ? bundleId : null;
   }
 
   /** Opens a card and waits for the answer: null when the user allowed it. */
@@ -877,7 +912,7 @@ export class Computers {
     else if (prior) session.view = { ...view, stale: prior.stale || !sameShot(prior, look, window.id) };
     session.hidden = null;
     session.picture = { data: look.picture, type: look.type, size: look.size };
-    for (const viewer of session.viewers) send(viewer, session.picture);
+    for (const viewer of session.viewers.keys()) send(viewer, session.picture);
     this.publish();
     return session.picture;
   }

@@ -110,7 +110,8 @@ function viewer() {
   const sent: Buffer[] = [];
   const events: Record<string, () => void> = {};
   const res = {
-    writableLength: 0, status: 0, ended: false,
+    writableLength: 0, status: 0, ended: false, destroyed: false,
+    destroy() { res.destroyed = true; return res; },
     writeHead(status: number) { res.status = status; return res; },
     write(data: Buffer | string) { sent.push(Buffer.from(data)); return true; },
     end() { res.ended = true; },
@@ -305,6 +306,86 @@ describe('the switch and the agreements', () => {
     const half = await at.mac.act('a', { kind: 'type', text: 'one\ntwo' });
     assert.deepEqual(half, { done: 'waiting', for: 'card', holder: 'a', app: EDIT, typed: 3 });
     assert.equal(at.done().at(-1)!.args.text, 'one');
+  });
+});
+
+const ATRIUM = { bundleId: 'io.github.fantomiald.open-space', name: 'Atrium' };
+
+/** As a Mac: `open` brings the app in front, and Atrium's page has the focus only while Atrium is there. */
+async function mac() {
+  let show = (_app: typeof EDIT) => {};
+  let front = EDIT;
+  const at = await computer({ atriumInFront: () => front.bundleId === ATRIUM.bundleId }, (driver) => ({
+    ...driver,
+    start: async () => {
+      const real = await driver.start();
+      return Object.assign(Object.create(real), {
+        open: async (bundleId: string) => {
+          await real.open(bundleId);
+          show([EDIT, TERMINAL, ATRIUM].find((app) => app.bundleId === bundleId)!);
+        },
+      }) as typeof real;
+    },
+  }));
+  show = (app) => { front = app; at.screen(app === EDIT ? {} : inFront(app)); };
+  return Object.assign(at, { show });
+}
+const opens = (at: Awaited<ReturnType<typeof mac>>, from: number) => at.done().slice(from).map(({ tool, args }) => (tool === 'open' ? `open ${(args as unknown as string[]).at(-1)}` : tool));
+
+describe('the user in Atrium: a click or a message is not another app', () => {
+  it('goes on in its app on the next turn, with no card for Atrium', async () => {
+    const at = await mac();
+    await at.opened();
+    at.mac.turnEnded('a');
+    for (const request of [{ kind: 'type', text: 'two' }, { kind: 'look' }] as const) {
+      at.show(ATRIUM);
+      const from = at.done().length;
+      assert.deepEqual(ok(await at.mac.act('a', request)).app, EDIT);
+      assert.equal(at.state().card, null);
+      assert.deepEqual(opens(at, from).slice(0, 1), [`open ${EDIT.bundleId}`]);
+    }
+  });
+
+  it('goes on in its app after “Let it go on”', async () => {
+    const at = await mac();
+    await at.opened();
+    await pause(300);
+    at.move(900, 700);
+    await until(() => at.state().phase === 'paused');
+    const waiting = at.mac.act('a', { kind: 'type', text: 'second' });
+    at.show(ATRIUM);
+    const from = at.done().length;
+    at.mac.resume();
+    ok(await waiting);
+    assert.deepEqual(opens(at, from), [`open ${EDIT.bundleId}`, 'type']);
+  });
+
+  it('asks about an app it asks each time by that app’s name', async () => {
+    const at = await mac();
+    const opening = at.mac.act('a', { kind: 'open', app: 'Terminal' });
+    await at.answer('allow');
+    ok(await opening);
+    at.show(ATRIUM);
+    const typing = at.mac.act('a', { kind: 'type', text: 'ls' });
+    assert.deepEqual((await at.card()).app, TERMINAL);
+    await at.answer('refuse');
+    assert.equal((await typing).done, 'refused');
+  });
+});
+
+describe('a linked device that is revoked', () => {
+  it('has its picture stream cut, not the computer’s page', async () => {
+    const at = await computer();
+    const phone = viewer();
+    const desk = viewer();
+    at.mac.watch('a', phone.res, 'phone');
+    at.mac.watch('a', desk.res);
+    at.mac.cutOff(['phone']);
+    assert.equal(phone.state.destroyed, true);
+    assert.equal(desk.state.destroyed, false);
+    await at.opened();
+    assert.equal(phone.pictures(), 0);
+    assert.ok(desk.pictures() > 0);
   });
 });
 
