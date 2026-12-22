@@ -130,8 +130,8 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   /** where the caret is in the value, as the user moves it */
   const [caret, setCaret] = useState(value.length);
   const claudeCommands = useSessions((s) => commandsIn(s, cwd));
-  const customName = useSessions((s) => s.preferences.customName);
-  const agentLabel = provider && provider !== 'claude' ? agentName(provider, { customName }) : null;
+  const agents = useSessions((s) => s.preferences.agents);
+  const agentLabel = provider && provider !== 'claude' ? agentName(provider, { agents }) : null;
   const searchKeys = useShortcutText('search');
   const commands = useMemo(() => {
     const base = own ? withOwnCommands(claudeCommands, true, searchKeys, provider) : providerCan(provider, 'slashCommands') ? claudeCommands : NO_COMMANDS;

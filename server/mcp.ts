@@ -18,7 +18,8 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, WORKER_CLIS, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
+import { BUILT_IN_CLIS } from '../shared/providers.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
@@ -36,7 +37,7 @@ import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messe
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 import { restRefusal, spawnedPolicy } from './spawned.ts';
 import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
-import { CLI_LABEL, parseDelegate, type DelegateRequest } from './workers/registry.ts';
+import { agentLabel, parseDelegate, type DelegateRequest } from './workers/registry.ts';
 
 /** The protocol versions known; another asked for gets the newest. */
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -228,11 +229,11 @@ const spawnedField: Json = {
   description: 'What becomes of the sessions its runs or agents start with create_session: "close" (default) puts them to rest once a turn ends with nothing left for the user, freeing their place (a message wakes them); "hide" does the same and keeps them out of the list unless they ask something; "keep" leaves them as any session. Only the external program sets it, never a session',
 };
 
-/** The agent a run or a pipeline's agent works on, among the registry's. */
-const PROVIDER_CHOICES = ['', 'claude', ...WORKER_CLIS];
+const OTHER_AGENTS = `${BUILT_IN_CLIS.join(', ')}, or acp-<name> for one the user added in Settings > Accounts`;
+/** The agent a run or a pipeline's agent works on. */
 const providerField: Json = {
-  type: 'string', enum: PROVIDER_CHOICES,
-  description: 'The agent it works on: "" or "claude" for Claude Code (default), else another agent, installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user\'s Chrome do not apply. Only the external program sets it, never a session; left out, it is kept',
+  type: 'string',
+  description: `The agent it works on: "" or "claude" for Claude Code (default), else another agent (${OTHER_AGENTS}), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept`,
 };
 
 const teamMemberFields: Json = {
@@ -314,7 +315,7 @@ export const TOOLS: Tool[] = [
   { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file). A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it.', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
   { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger\'s history, restorable from the Automatons panel. From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider, a script) stay theirs. Never from an automaton\'s run. A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
   { name: 'delete_trigger', description: 'Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton\'s run, only its own trigger (a one-off task done).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
-  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model, effort and provider change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', enum: PROVIDER_CHOICES, description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
+  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model, effort and provider change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', description: 'Agent for this run only, named as in create_trigger ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
   {
     name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message. From a session, its permission mode never goes above the caller\'s own (plan, manual, acceptEdits, auto).',
     inputSchema: { type: 'object', properties: {
@@ -327,7 +328,7 @@ export const TOOLS: Tool[] = [
       effort: triggerFields.effort,
       isolate: { type: 'boolean', description: 'true: on a branch of its own, in a worktree of the folder\'s repository' },
       resumeId: { type: 'string', description: 'A Claude Code conversation of the folder to go on with, instead of a new one' },
-      provider: { type: 'string', enum: [...WORKER_CLIS], description: 'Start it on another agent instead of Claude, when that agent is signed in and turned on (else it starts on Claude). Only the external program sets it, never a session nor a chat' },
+      provider: { type: 'string', description: `Start it on another agent instead of Claude (${OTHER_AGENTS}), when that agent is signed in and turned on (else it starts on Claude). Only the external program sets it, never a session nor a chat` },
     }, required: ['prompt'] },
     annotations: write,
   },
@@ -430,7 +431,7 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        worker: { type: 'string', enum: [...WORKER_CLIS] },
+        worker: { type: 'string', description: 'The id of one of the external agents available, given above' },
         kind: { type: 'string', enum: ['review', 'task'] },
         task: { type: 'string', description: 'What to do or what to look at, in full: the external agent knows nothing of your conversation' },
         model: { type: 'string', description: 'The external agent\'s model (optional; default: the one of the settings, else its own)' },
@@ -774,7 +775,7 @@ const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = [])
 };
 
 /** delegate names the workers there are, and only those. */
-const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name === DELEGATE ? `${tool.description} External agents available: ${workers.map((cli) => `${CLI_LABEL[cli]} (${cli})`).join(', ')}.` : tool.description);
+const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name === DELEGATE ? `${tool.description} External agents available: ${workers.map((cli) => `${agentLabel(cli)} (${cli})`).join(', ')}.` : tool.description);
 
 /**
  * The tools a caller is given: a session never gets those that follow or answer the sessions, nor the worker tools without

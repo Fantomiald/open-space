@@ -155,8 +155,8 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
 /** A trigger or a member whose script, when it has one, says nothing of what it runs. */
 const blankScript = <T extends { script?: Script }>(owner: T): T => (owner.script ? { ...owner, script: { ...owner.script, command: '', keys: [] } } : owner);
 
-/** The settings as a device sees them: without the custom agent's command, whose NAME=value words may be API keys. */
-const withoutCommand = ({ customCommand: _command, ...preferences }: Preferences): Preferences => preferences;
+/** The settings as a device sees them: without the added agents' commands, whose NAME=value words may be API keys. */
+const withoutCommand = (preferences: Preferences): Preferences => (preferences.agents ? { ...preferences, agents: preferences.agents.map(({ command: _command, ...agent }) => agent) } : preferences);
 
 /** Claude Code as a device sees it: found or not and its version, never its path on the computer. */
 const withoutPath = ({ found, version }: ClaudeInfo): ClaudeInfo => (version === undefined ? { found } : { found, version });

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { LoggedEvent, OfficeEvent } from '../shared/protocol.ts';
 import { HANDOFF_MAX, handoffText, relayed } from './handoff.ts';
 import { st } from './i18n/index.ts';
-import { setCustomName } from './workers/registry.ts';
+import { setAddedAgents } from './workers/registry.ts';
 
 const log = (events: OfficeEvent[], from = 1): LoggedEvent[] => events.map((ev, index) => ({ seq: from + index, at: 1000 + index, ev }));
 
@@ -117,11 +117,11 @@ describe('the handoff text', () => {
 
 describe('the handoff of the custom agent', () => {
   it('names it as its owner did, not Custom', () => {
-    setCustomName('Fake agent');
+    setAddedAgents([{ id: 'custom', name: 'Fake agent', on: true, model: '' }]);
     try {
       const text = handoffText(log([{ k: 'start', text: 'Fix the login form' }, { k: 'say', who: 'chef', text: 'I will look at the form.', provider: 'custom' }]), { since: null, from: 'custom', to: 'claude' });
       assert.ok(text.startsWith(st.handoff.fresh('Fake agent')));
       assert.match(text, /Fake agent : I will look at the form\./);
-    } finally { setCustomName(''); }
+    } finally { setAddedAgents([]); }
   });
 });

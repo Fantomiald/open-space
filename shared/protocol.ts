@@ -11,7 +11,7 @@ import type { CodeRepo, TagRules } from './tag-rules.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
 import type { RunEnd, TriggerInput, TriggerRestrict, TriggersState, TriggerTag } from './triggers.ts';
 import type { Agent, LibraryAgent } from './agents.ts';
-import { type WorkerCli, WORKER_CLIS as WORKER_CLI_LIST } from './providers.ts';
+import { type AddedAgent, addedAgent, type BuiltInCli, BUILT_IN_CLIS, isBuiltIn, type WorkerCli } from './providers.ts';
 import type { TeamInput, TeamsState, TeamTag } from './teams.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
 import type { MessengerInput } from './messengers.ts';
@@ -202,16 +202,26 @@ export const isPermissionMode = (value: unknown): value is PermissionMode => PER
 
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
 export interface SubagentInfo { id: string; name: string; type: string; task?: string }
-export { isWorkerCli, PROVIDER_NAMES, providerCan, providerName, WORKER_CLIS, type ProviderCapability, type WorkerCli } from './providers.ts';
+export { type AddedAgent, agentClis, isWorkerCli, providerCan, providerName, type ProviderCapability, type WorkerCli } from './providers.ts';
 /**
- * Each agent of shared/providers.ts in the settings: `<cli>Worker`, whether sessions may hand it work or run on it, when its
+ * Each built-in agent of shared/providers.ts in the settings: `<cli>Worker`, whether sessions may hand it work or run on it, when its
  * CLI is found; `<cli>Model`, the model it runs on when the session names none ('' for the CLI's own).
  */
-export type WorkerPreferences = { [Cli in WorkerCli as `${Cli}Worker`]: boolean } & { [Cli in WorkerCli as `${Cli}Model`]: string };
-export const workerKey = (cli: WorkerCli) => `${cli}Worker` as const;
-export const workerModelKey = (cli: WorkerCli) => `${cli}Model` as const;
+export type WorkerPreferences = { [Cli in BuiltInCli as `${Cli}Worker`]: boolean } & { [Cli in BuiltInCli as `${Cli}Model`]: string };
+export const workerKey = (cli: BuiltInCli) => `${cli}Worker` as const;
+export const workerModelKey = (cli: BuiltInCli) => `${cli}Model` as const;
 /** Every agent on, on its own model. */
-export const DEFAULT_WORKER_PREFERENCES = Object.fromEntries(WORKER_CLI_LIST.flatMap((cli) => [[workerKey(cli), true], [workerModelKey(cli), '']])) as WorkerPreferences;
+export const DEFAULT_WORKER_PREFERENCES = Object.fromEntries(BUILT_IN_CLIS.flatMap((cli) => [[workerKey(cli), true], [workerModelKey(cli), '']])) as WorkerPreferences;
+type AgentPreferences = Partial<WorkerPreferences> & { agents?: AddedAgent[] };
+/** Whether sessions may use an agent; an added one no longer in the settings is off. */
+export const agentOn = (cli: WorkerCli, preferences: AgentPreferences): boolean => (isBuiltIn(cli) ? preferences[workerKey(cli)] !== false : addedAgent(preferences, cli)?.on ?? false);
+/** The model an agent runs on when nothing else names one ('' for its own). */
+export const agentModel = (cli: WorkerCli, preferences: AgentPreferences): string => (isBuiltIn(cli) ? preferences[workerModelKey(cli)] : addedAgent(preferences, cli)?.model) ?? '';
+/** The settings to change for an agent to be on or off, or on another model. */
+export function agentChange(cli: WorkerCli, preferences: AgentPreferences, change: { on?: boolean; model?: string }): Partial<Preferences> {
+  if (!isBuiltIn(cli)) return { agents: (preferences.agents ?? []).map((agent) => (agent.id === cli ? { ...agent, ...change } : agent)) };
+  return { ...(change.on !== undefined ? { [workerKey(cli)]: change.on } : {}), ...(change.model !== undefined ? { [workerModelKey(cli)]: change.model } : {}) };
+}
 /** A review reads and answers; a task may change files. */
 export type WorkerKind = 'review' | 'task';
 export type WorkerSignIn = 'ready' | 'signedOut';
@@ -801,10 +811,8 @@ export interface Preferences extends WorkerPreferences {
   providerFallbackOrder: ('claude' | WorkerCli)[];
   /** the agent a new session starts on when the page does not say ('claude' when absent); never a run's, a pipeline's nor create_session's */
   defaultProvider?: WorkerCli | 'claude';
-  /** what the custom agent is called wherever a provider shows a name; never changed from a linked device nor by the MCP server */
-  customName?: string;
-  /** the custom agent's launch line (server/custom-command.ts): a command, so never changed from a linked device nor by the MCP server */
-  customCommand?: string;
+  /** the agents the user added: each carries a launch line, so never changed from a linked device nor by the MCP server */
+  agents?: AddedAgent[];
   /** the keyboard shortcuts the user changed, by action (shared/shortcuts.ts); absent or left out: the defaults */
   shortcuts?: Partial<Record<ShortcutAction, string>>;
   /** each session shows when the prompt cache of its conversation expires and what its next message costs (shared/cache.ts); off by default */
@@ -1205,8 +1213,8 @@ export type ClientMessage =
   | { t: 'terminalClose'; terminalId: string };
 
 export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
-  | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>> }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[] }
   /** the questions Claude's usage limit asks now (server/limit-question.ts), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
   | { t: 'absence'; absence: Absence }

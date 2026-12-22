@@ -1,7 +1,7 @@
 // The Claude accounts: the header's switch of the account new sessions start on, and Settings > Accounts, where they
 // are added (signed in in the browser), made the default, signed in again or removed (server/accounts.ts).
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { WORKER_CLIS, type WorkerCli } from '../../shared/protocol.ts';
+import { agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
 import { ACCOUNT_COLORS } from '../../shared/account-colors.ts';
 import { isFreeApi, MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
 import { accountMoved, MAIN_ACCOUNT, type AccountInfo, type Quota, type QuotaWindow, type WorkerDetails, type WorkerLimit } from '../../shared/protocol.ts';
@@ -12,10 +12,10 @@ import { useSessions } from '../state/sessions.ts';
 import { AccountActionItems, LogoutWarning } from './AccountAction.tsx';
 import { AccountDialog } from './AccountDialog.tsx';
 import { Meter } from './AccountMeter.tsx';
-import { AgentBadge, AgentLimitRow, AgentRows, RelayOrder } from './AgentAccounts.tsx';
+import { AgentLimitRow, AgentRows, RelayOrder } from './AgentAccounts.tsx';
+import { AgentBadge } from './AgentBadge.tsx';
 import { agentName } from '../state/agent-name.ts';
 import { limitWindowName, limitWindowShort, liveLimits, shortestLimit } from '../state/agent-usage.ts';
-import { agentOn } from '../state/queue.ts';
 import { isLimited } from '../state/scope.ts';
 import { agentDefault } from '../state/agent-accounts.ts';
 import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ClaudeIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon, SettingsIcon, StarIcon, LoginIcon } from './Icons.tsx';
@@ -132,7 +132,7 @@ function UsageRows({ accounts, value, agent, onChoose, onChooseAgent }: { accoun
   const [edges, setEdges] = useState({ above: false, below: false });
   const list = useRef<HTMLDivElement>(null);
   const words = t.common.accounts;
-  const agents = limited ? NO_AGENTS : WORKER_CLIS.filter((cli) => status[cli] && agentOn(cli, preferences));
+  const agents = limited ? NO_AGENTS : agentClis(preferences).filter((cli) => status[cli] && agentOn(cli, preferences));
   const rank = (row: UsageRow) => (row.checked ? 0 : row.disabled ? 2 : 1);
   const rows: UsageRow[] = [
     ...accounts.map((account) => ({ ...accountRow(account, now), badge: <AccountBadge account={account} />, checked: !agent && account.id === value, choose: () => onChoose(account.id) })),
@@ -274,7 +274,7 @@ function useReadyAgents(): readonly WorkerCli[] {
   const status = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
   const limited = useSessions((s) => isLimited(s.scope));
-  return limited ? NO_AGENTS : WORKER_CLIS.filter((cli) => status[cli] === 'ready' && agentOn(cli, preferences));
+  return limited ? NO_AGENTS : agentClis(preferences).filter((cli) => status[cli] === 'ready' && agentOn(cli, preferences));
 }
 
 /** Whether new sessions have more than one account or agent to start on: the switcher then carries the usage. */
@@ -379,7 +379,7 @@ export function AccountsPanel() {
   const fallback = useSessions((s) => s.preferences.accountFallback);
   const automata = useSessions((s) => s.preferences.automataAccount);
   const agentChosen = useSessions((s) => agentDefault(s.preferences, s.workerStatus));
-  const agentsReady = useSessions((s) => WORKER_CLIS.some((cli) => s.workerStatus[cli] === 'ready'));
+  const agentsReady = useSessions((s) => agentClis(s.preferences).some((cli) => s.workerStatus[cli] === 'ready'));
   const [editing, setEditing] = useState<AccountInfo | null>(null);
   const words = t.common.accounts;
   const store = useSessions.getState;

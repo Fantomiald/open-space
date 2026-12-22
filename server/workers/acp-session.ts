@@ -11,11 +11,11 @@ import { type ElicitationAnswer, type LaunchOptions, type PermissionAnswer, type
 import { DIFF_TOOLS } from '../diffs.ts';
 import { st } from '../i18n/index.ts';
 import { asJson, asNumber, asString, type Json } from '../json.ts';
-import { CLI_LABEL } from './registry.ts';
+import { agentLabel } from './registry.ts';
 import { AcpAgent, type AcpActivity, type AcpCall, type AcpTransport, callPaths, currentMode, currentModel, isMcpCall, modelChoices, offeredModes, pickMode, spawnTransport, WRITES } from './acp.ts';
 import { acpMcpServers, askedTool, changesOf, choose, commandsOf, editResult, inputOf, planInput } from './acp-lines.ts';
 import { allowedByRules } from './acp-rules.ts';
-import { type AgentLaunch, AGENTS, forbiddenMode } from './agents.ts';
+import { type AgentLaunch, specOf, forbiddenMode } from './agents.ts';
 
 export { acpMcpServers } from './acp-lines.ts';
 
@@ -128,10 +128,10 @@ class AcpProcess implements ProcessHandle {
     this.deps = deps;
     this.launch = launch;
     this.handlers = handlers;
-    if (launch.untrusted) throw new Error(st.sessions.agentUntrusted(CLI_LABEL[launch.provider]));
+    if (launch.untrusted) throw new Error(st.sessions.agentUntrusted(agentLabel(launch.provider)));
     const agentLaunch = deps.launches[launch.provider];
-    if (!agentLaunch) throw new Error(st.sessions.providerMissing(CLI_LABEL[launch.provider]));
-    const modeEnv = AGENTS[launch.provider].modeEnv?.(launch.permissionMode) ?? {};
+    if (!agentLaunch) throw new Error(st.sessions.providerMissing(agentLabel(launch.provider)));
+    const modeEnv = specOf(launch.provider).modeEnv?.(launch.permissionMode) ?? {};
     this.modeEnv = JSON.stringify(modeEnv);
     const env = { ...agentLaunch.env, ...modeEnv, ...launch.env };
     // what an agent's MCP servers need of its environment: it may start them with only what it is given
@@ -249,7 +249,7 @@ class AcpProcess implements ProcessHandle {
   private async applyMode(mode: PermissionMode, always: boolean) {
     const session = this.session;
     if (!session) return;
-    const spec = AGENTS[this.launch.provider];
+    const spec = specOf(this.launch.provider);
     const asks = (id: string) => !this.forbidden(id);
     const wanted = spec.sessionModes[mode].filter(asks);
     const offered = pickMode(session, wanted);
@@ -269,7 +269,7 @@ class AcpProcess implements ProcessHandle {
   /** Whether this agent's mode never asks before acting, by its spec or by what it says of itself. */
   private forbidden(id: string): boolean {
     const described = this.session ? offeredModes(this.session).find((each) => each.id === id) : undefined;
-    return forbiddenMode(AGENTS[this.launch.provider], described ?? { id });
+    return forbiddenMode(specOf(this.launch.provider), described ?? { id });
   }
 
   /** The agent moved itself into a mode that never asks: its turn ends there, and the process with it. */
@@ -306,7 +306,7 @@ class AcpProcess implements ProcessHandle {
    */
   private async setPermissionMode(mode: PermissionMode): Promise<Json> {
     this.launch = { ...this.launch, permissionMode: mode };
-    if (JSON.stringify(AGENTS[this.launch.provider].modeEnv?.(mode) ?? {}) !== this.modeEnv) {
+    if (JSON.stringify(specOf(this.launch.provider).modeEnv?.(mode) ?? {}) !== this.modeEnv) {
       if (this.turn) this.deniedInTurn = true;
       this.interrupt();
       throw new Error(st.sessions.agentModeAtStart);
@@ -347,7 +347,7 @@ class AcpProcess implements ProcessHandle {
     this.refused.clear();
     this.messageId = randomUUID();
     if (!this.agent.takesImages && content.some((block) => block.type === 'image')) {
-      this.endTurn(st.sessions.agentNoImages(CLI_LABEL[this.launch.provider]));
+      this.endTurn(st.sessions.agentNoImages(agentLabel(this.launch.provider)));
       void this.next();
       return;
     }
@@ -559,7 +559,7 @@ class AcpProcess implements ProcessHandle {
     const requestId = randomUUID();
     return new Promise((resolve) => {
       this.elicited.set(requestId, resolve);
-      this.handlers.onMessage({ type: 'control_request', request_id: requestId, request: { subtype: 'elicitation', mcp_server_name: CLI_LABEL[this.launch.provider], message: request.message, requested_schema: request.requestedSchema, title: asString(asJson(request.requestedSchema).title) } });
+      this.handlers.onMessage({ type: 'control_request', request_id: requestId, request: { subtype: 'elicitation', mcp_server_name: agentLabel(this.launch.provider), message: request.message, requested_schema: request.requestedSchema, title: asString(asJson(request.requestedSchema).title) } });
     });
   }
 

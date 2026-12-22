@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { WINDOW_STYLES } from '../../shared/protocol.ts';
 import { contrast, PROVIDER_HUES, RATIOS, surfacesOf, THEMES, themeColors, themeOf, themeVariables } from './themes.ts';
-import { WORKER_CLIS } from '../../shared/providers.ts';
+import { BUILT_IN_CLIS } from '../../shared/providers.ts';
 
 const worst = (color: string, grounds: string[]) => Math.min(...grounds.map((ground) => contrast(color, ground)));
 
@@ -38,7 +38,7 @@ describe('every window style stays readable', () => {
 
 describe('the agents’ colours', () => {
   it('cover every agent of the registry, apart from the state tones', () => {
-    assert.deepEqual([...PROVIDER_HUES].sort(), [...WORKER_CLIS].sort());
+    assert.deepEqual([...PROVIDER_HUES].sort(), [...BUILT_IN_CLIS, 'custom'].sort());
     const colors = themeColors(THEMES.classic);
     const tones = Object.values(colors.tones).map(({ tone }) => tone);
     for (const color of Object.values(colors.providers)) assert.ok(!tones.includes(color), color);

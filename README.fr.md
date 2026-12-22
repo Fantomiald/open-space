@@ -53,15 +53,9 @@ Claude Code passe en premier: c'est lui qui fait tourner toute session, sauf si 
 | Gemini | `agy acp` | `agy acp --login` |
 | Kimi | `kimi acp` | `kimi`, puis `/login` |
 | OpenCode | `opencode acp` | `opencode auth login` (ses modèles gratuits n'en demandent pas) |
-| Perso | la commande écrite dans Réglages > Comptes | ce que cette commande demande |
+| Ceux que tu ajoutes | leur commande ACP | depuis leur propre programme |
 
-**Un autre agent**: écris sa commande ACP dans l'emplacement Perso et donne-lui un nom (c'est ce nom qui s'affiche partout). Quelques agents qui parlent ACP:
-
-- `goose acp`
-- `copilot --acp --stdio`
-- `qwen --acp`
-- `cline --acp`
-- `gemini --acp`
+**Un autre agent**: Réglages > Comptes > Ajouter liste une quarantaine d'agents du [catalogue ACP](https://agentclientprotocol.com) (Cursor, GitHub Copilot, Goose, Grok Build, Qwen Code, Cline, Droid, Kiro, Mistral Vibe…). Un agent déjà sur ton ordinateur s'ajoute en un clic ; pour les autres, Atrium montre la commande qui l'installe et ne télécharge jamais rien lui-même. Un agent absent de la liste s'ajoute par sa commande ACP, sous le nom que tu lui donnes. Tu peux en ajouter autant que tu veux.
 
 Des mots `NOM=valeur` au début sont des variables d'environnement pour cette commande. Rien n'est développé et aucun shell ne tourne: un tube ou un `;` est refusé. Un agent a besoin de sa propre clé (`OPENAI_API_KEY`, `GEMINI_API_KEY`…), et Atrium ne passe pas par défaut les variables de ton shell: liste leurs noms dans `OFFICE_ENV_PASSTHROUGH` (voir [Bon à savoir](#bon-à-savoir)). Réglages > Comptes règle aussi l'agent par défaut, et Atrium démarre sans Claude Code dès qu'un agent est prêt.
 

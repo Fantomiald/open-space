@@ -17,7 +17,8 @@ import { foldTag, renamedTags, renamedTagsByHand, tagsByHand } from '../shared/t
 import type { CodeRepo } from '../shared/tag-rules.ts';
 import { agentLaunch } from './conversations.ts';
 import { providerCan } from '../shared/providers.ts';
-import { handoffText, PROVIDER_LABEL, type Provider } from './handoff.ts';
+import { handoffText, type Provider } from './handoff.ts';
+import { agentLabel } from './workers/registry.ts';
 import { st } from './i18n/index.ts';
 import { asString, type Json } from './json.ts';
 import { parseContextUsage, parseMcpServers, parseUsageReport, quotaFromUsage } from './inspect.ts';
@@ -469,7 +470,7 @@ export class Session {
     this.info.commands = undefined;
     if (reason === 'user' || to === this.info.limitOrigin?.agent) this.info.limitOrigin = undefined;
     else this.info.limitOrigin ??= { agent: from, ...(this.info.pausedUntil === undefined ? {} : { backAt: this.info.pausedUntil }) };
-    const note = st.sessions.providerTakes(PROVIDER_LABEL[to]);
+    const note = st.sessions.providerTakes(agentLabel(to));
     const before = this.info.pendingHandoff?.from;
     if (reason === 'user') this.info.pendingHandoff = text ? { from: before && before !== to ? before : from, since } : undefined;
     else {
@@ -538,7 +539,7 @@ export class Session {
   private retrySoon(provider: WorkerCli) {
     if (!this.requeueLastAsk()) return;
     const delay = AGENT_RETRY_MS * this.agentRetries;
-    this.record({ k: 'note', text: st.sessions.agentBusy(PROVIDER_LABEL[provider], Math.round(delay / 1000)) });
+    this.record({ k: 'note', text: st.sessions.agentBusy(agentLabel(provider), Math.round(delay / 1000)) });
     this.clearRetry();
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
@@ -612,7 +613,7 @@ export class Session {
     this.info.untrusted = true;
     const agent = this.info.provider;
     if (agent) {
-      this.record({ k: 'note', text: st.sessions.agentUntrustedMoved(PROVIDER_LABEL[agent]) });
+      this.record({ k: 'note', text: st.sessions.agentUntrustedMoved(agentLabel(agent)) });
       this.info.pendingSwitch = { to: 'claude', reason: 'user' };
       if (this.retrySwitch()) return;
     }
@@ -706,7 +707,7 @@ export class Session {
     const handoff = batch[0].handoff;
     const relay = handoff ? batch[0].relay ?? { from: 'claude' as const, since: this.info.providerSeen?.[handoff] ?? null } : undefined;
     // the queue only shrinks once the message has left: a refusal (too many live sessions) keeps it
-    this.deliver(batch.map((message) => message.text).filter(Boolean).join('\n\n'), batch.flatMap((message) => this.queuedImages.get(message.id) ?? []), batch.flatMap((message) => this.queuedFiles.get(message.id) ?? []), handoff ? st.handoff.shown(PROVIDER_LABEL[handoff]) : undefined, relay);
+    this.deliver(batch.map((message) => message.text).filter(Boolean).join('\n\n'), batch.flatMap((message) => this.queuedImages.get(message.id) ?? []), batch.flatMap((message) => this.queuedFiles.get(message.id) ?? []), handoff ? st.handoff.shown(agentLabel(handoff)) : undefined, relay);
     for (const message of batch) { this.queuedImages.delete(message.id); this.queuedFiles.delete(message.id); }
     this.info.queued = queued.length > count ? queued.slice(count) : undefined;
     this.publish();
@@ -795,7 +796,7 @@ export class Session {
     }
     this.lastAsk = shown && !handoff ? null : { text: clean, images, files, ...(handoff ? { handoff: provider, relay: handoff } : {}) };
     if (this.switchedFrom !== null) {
-      if (this.switchedFrom !== provider) this.record({ k: 'note', text: st.sessions.providerTakes(PROVIDER_LABEL[provider]) });
+      if (this.switchedFrom !== provider) this.record({ k: 'note', text: st.sessions.providerTakes(agentLabel(provider)) });
       this.switchedFrom = null;
     }
     const names = images.map((image) => this.deps.saveImage(image));
@@ -1569,7 +1570,7 @@ export class Session {
     const process = this.process?.alive ? this.process : null;
     const provider = this.info.provider;
     const model = change.model !== undefined && change.model !== (provider ? this.info.providerModels?.[provider] ?? '' : this.info.model) ? change.model : null;
-    if (provider && !providerCan(provider, 'effort') && (change.effort !== undefined || change.ultracode !== undefined || change.fastMode !== undefined)) throw new Error(st.sessions.claudeOnly(PROVIDER_LABEL[provider]));
+    if (provider && !providerCan(provider, 'effort') && (change.effort !== undefined || change.ultracode !== undefined || change.fastMode !== undefined)) throw new Error(st.sessions.claudeOnly(agentLabel(provider)));
     const effort = change.effort !== undefined && change.effort !== (this.info.effort ?? '') ? change.effort : null;
     const ultracode = change.ultracode !== undefined && change.ultracode !== !!this.info.ultracode ? change.ultracode : null;
     const fastMode = change.fastMode !== undefined && change.fastMode !== !!this.info.fastMode ? change.fastMode : null;

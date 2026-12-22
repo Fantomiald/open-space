@@ -7,7 +7,7 @@ import { displayName, type LimitQuestionLine } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { CostIcon, PauseIcon, RefreshIcon } from './Icons.tsx';
 import { NoticeCard } from './NoticeCard.tsx';
-import { ProviderLogo } from './ProviderChip.tsx';
+import { ProviderLogo } from './AgentBadge.tsx';
 import { useRelays } from './useRelays.ts';
 
 const MANY = 5;

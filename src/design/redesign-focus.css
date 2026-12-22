@@ -746,7 +746,11 @@
     border: var(--border-width) solid var(--float-line); border-radius: var(--radius-lg); background: var(--float-work); box-shadow: 0 24px 64px var(--shade-3), 0 2px 8px var(--shade-2);
   }
   :root[data-mode='focus'] dialog.cp-modal::backdrop { background: var(--shade-3); backdrop-filter: blur(2px); }
-  :root[data-mode='focus'] dialog.cp-modal:not([data-look]) .cp-modal__body { gap: 1rem; padding: 0 1.25rem 1.25rem; }
+  :root[data-mode='focus'] dialog.cp-modal:not([data-look]) { max-height: min(36rem, 80dvh); overflow: hidden; }
+  :root[data-mode='focus'] dialog.cp-modal:not([data-look])[open] { display: flex; flex-direction: column; }
+  :root[data-mode='focus'] dialog.cp-modal:not([data-look]) .cp-modal__body { flex: 1; min-height: 0; overflow-y: auto; align-content: start; gap: 1rem; padding: 0 1.25rem 1.25rem; }
+  :root[data-mode='focus'] dialog.cp-modal:not([data-look]) .cp-modal__title { position: sticky; top: 0; z-index: 1; }
+  :root[data-mode='focus'] dialog.cp-modal:not([data-look]) > .cp-modal__close { z-index: 2; }
   :root[data-mode='focus'] dialog.cp-modal:not([data-look]) .cp-modal__title { margin: 0 -1.25rem; padding: 1rem 1.25rem; border-bottom: var(--border-width) solid var(--tint-2); background: var(--float-head); border-radius: 0.75rem 0.75rem 0 0; }
   :root[data-mode='focus'] dialog.cp-modal:not([data-look]) .cp-modal__body > .cp-form__actions:last-child { margin: 0.25rem -1.25rem -1.25rem; padding: 0.75rem 1.25rem; border-top: var(--border-width) solid var(--tint-2); }
   :root[data-mode='focus'] dialog.cp-modal .cp-choices { margin: -0.5rem -0.5rem 0; }

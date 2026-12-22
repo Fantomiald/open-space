@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { PermissionMode } from '../../shared/protocol.ts';
-import { AGENTS, openCodeModeEnv } from './agents.ts';
-import { findCustomAgent, unshimmed } from './run.ts';
+import { AGENTS, openCodeModeEnv, specOf } from './agents.ts';
+import { findAddedAgent, findCatalog, unshimmed } from './run.ts';
 
 const bin = mkdtempSync(path.join(os.tmpdir(), 'open-space-custom-'));
 const program = path.join(bin, process.platform === 'win32' ? 'my-agent.cmd' : 'my-agent');
@@ -13,23 +13,39 @@ writeFileSync(program, process.platform === 'win32' ? '@echo off\n' : '#!/bin/sh
 chmodSync(program, 0o755);
 const env = { PATH: bin, HOME: bin };
 
-describe('the custom agent’s launch', () => {
+describe('an added agent’s launch', () => {
   it('finds its program on the cleaned PATH and passes the arguments and the line’s own environment', async () => {
-    const launch = await findCustomAgent('MODEL_PROVIDER=ollama my-agent --acp "two words"', env);
+    const launch = await findAddedAgent('MODEL_PROVIDER=ollama my-agent --acp "two words"', env);
     assert.deepEqual(launch, { file: program, args: ['--acp', 'two words'], env: { ...env, MODEL_PROVIDER: 'ollama' }, masked: ['ollama'] });
   });
 
+  it('runs a Node script on the recent Node found, not on the PATH’s', { skip: process.platform === 'win32' }, async () => {
+    const script = path.join(bin, 'node-agent');
+    writeFileSync(script, '#!/usr/bin/env node\nconsole.log(1);\n');
+    chmodSync(script, 0o755);
+    const launch = await findAddedAgent('node-agent acp', env, '/opt/node22/bin/node');
+    assert.deepEqual([launch?.file, launch?.args], ['/opt/node22/bin/node', [script, 'acp']]);
+    assert.equal((await findAddedAgent('my-agent acp', env, '/opt/node22/bin/node'))?.file, program, 'another program starts as it is');
+  });
+
+  it('finds the catalog’s agents by their program, without running any', { skip: process.platform === 'win32' }, async () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'open-space-catalog-'));
+    writeFileSync(path.join(folder, 'goose'), '#!/bin/sh\ntouch "$0.ran"\n', { mode: 0o755 });
+    assert.ok((await findCatalog({ PATH: folder, HOME: folder })).includes('goose'));
+    assert.equal(existsSync(path.join(folder, 'goose.ran')), false);
+  });
+
   it('takes an absolute path as it is', async () => {
-    assert.equal((await findCustomAgent(`${JSON.stringify(program)} acp`, env))?.file, program);
+    assert.equal((await findAddedAgent(`${JSON.stringify(program)} acp`, env))?.file, program);
   });
 
   it('is not launched when the line is refused or the program is not there', async () => {
-    assert.equal(await findCustomAgent('', env), null);
-    assert.equal(await findCustomAgent('my-agent | tee log', env), null);
-    assert.equal(await findCustomAgent('my-agent "oops', env), null);
-    assert.equal(await findCustomAgent('absent-agent acp', env), null);
-    assert.equal(await findCustomAgent('./my-agent acp', env), null, 'no program is looked for relative to a folder');
-    assert.equal(await findCustomAgent(`${path.join(bin, 'absent')} acp`, env), null);
+    assert.equal(await findAddedAgent('', env), null);
+    assert.equal(await findAddedAgent('my-agent | tee log', env), null);
+    assert.equal(await findAddedAgent('my-agent "oops', env), null);
+    assert.equal(await findAddedAgent('absent-agent acp', env), null);
+    assert.equal(await findAddedAgent('./my-agent acp', env), null, 'no program is looked for relative to a folder');
+    assert.equal(await findAddedAgent(`${path.join(bin, 'absent')} acp`, env), null);
   });
 
   it('runs what a Windows .cmd shim points to, never the shim itself', () => {
@@ -49,8 +65,8 @@ describe('the custom agent’s launch', () => {
   });
 
   it('is never found by name like the registry’s agents', () => {
-    assert.equal(AGENTS.custom.launch('x', { node: null, codexScript: null }, {}), null);
-    assert.equal(AGENTS.custom.lenientModes, true);
+    assert.equal(specOf('acp-goose').launch('x', { node: null, codexScript: null }, {}), null);
+    assert.equal(specOf('acp-goose').lenientModes, true);
     assert.equal(AGENTS.opencode.lenientModes, undefined);
   });
 });

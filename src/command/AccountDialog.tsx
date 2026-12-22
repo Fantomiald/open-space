@@ -1,42 +1,53 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { API_PROVIDERS, isFreeApi, isLocalApi, MODEL_ALIASES, PRESETS, parseAccountApi, runsClaude, type ApiModels, type ApiProvider } from '../../shared/api-accounts.ts';
-import type { AccountInfo } from '../../shared/protocol.ts';
+import type { AccountInfo, WorkerCli } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AgentLogoIcon, ChevronDownIcon, ClaudeIcon, KeyIcon, PROVIDER_ICONS } from './Icons.tsx';
+import { ChevronDownIcon, ClaudeIcon, KeyIcon, PROVIDER_ICONS } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
-import { AddAgent } from './AgentAccounts.tsx';
+import { AgentGrid, AgentOfferPage, AgentSearch, OwnAgentForm } from './AgentCatalog.tsx';
 
 function ProviderMark({ provider }: { provider: ApiProvider }) {
   const Mark = PROVIDER_ICONS[provider];
   return <span className="cp-accounts__monogram" data-provider={provider} aria-hidden="true"><Mark /></span>;
 }
 
-type Step = { kind: null } | { kind: 'subscription' } | { kind: 'agent' } | { kind: 'api'; provider: ApiProvider | null };
+type Step = { kind: null } | { kind: 'subscription' } | { kind: 'agent'; cli: WorkerCli } | { kind: 'own' } | { kind: 'api'; provider: ApiProvider | null };
 
 export function AccountDialog({ account, onClose }: { account?: AccountInfo; onClose: () => void }) {
   const words = t.common.accounts;
   const [step, setStep] = useState<Step>(account?.api ? { kind: 'api', provider: account.api.provider } : { kind: null });
+  const [query, setQuery] = useState('');
   const title = account ? words.editTitle(account.name || words.main) : words.addTitle;
   const back = account ? undefined : () => setStep(step.kind === 'api' && step.provider ? { kind: 'api', provider: null } : { kind: null });
   return createPortal(
     <Modal title={title} onClose={onClose}>
       {step.kind === null && (
-        <div className="cp-choices">
-          <button type="button" className="cp-choice" data-autofocus onClick={() => setStep({ kind: 'subscription' })}>
-            <span className="cp-accounts__claude"><ClaudeIcon /></span><strong>{words.kinds.subscription}</strong><span>{words.kindsText.subscription}</span>
-          </button>
-          <button type="button" className="cp-choice" onClick={() => setStep({ kind: 'api', provider: null })}>
-            <KeyIcon /><strong>{words.kinds.api}</strong><span>{words.kindsText.api}</span>
-          </button>
-          <button type="button" className="cp-choice" onClick={() => setStep({ kind: 'agent' })}>
-            <AgentLogoIcon /><strong>{words.kinds.agent}</strong><span>{words.kindsText.agent}</span>
-          </button>
+        <div className="cp-adder">
+          <AgentSearch query={query} onChange={setQuery} />
+          {!query.trim() && (
+            <section className="cp-adder__group" aria-label={words.claude}>
+              <h3>{words.claude}</h3>
+              <div className="cp-choices">
+                <button type="button" className="cp-choice" onClick={() => setStep({ kind: 'subscription' })}>
+                  <span className="cp-accounts__claude"><ClaudeIcon /></span><strong>{words.kinds.subscription}</strong><span>{words.kindsText.subscription}</span>
+                </button>
+                <button type="button" className="cp-choice" onClick={() => setStep({ kind: 'api', provider: null })}>
+                  <KeyIcon /><strong>{words.kinds.api}</strong><span>{words.kindsText.api}</span>
+                </button>
+              </div>
+            </section>
+          )}
+          <section className="cp-adder__group" aria-label={words.agents.others}>
+            <h3>{words.agents.others}</h3>
+            <AgentGrid query={query} onPick={(cli) => setStep({ kind: 'agent', cli })} onOwn={() => setStep({ kind: 'own' })} />
+          </section>
         </div>
       )}
       {step.kind === 'subscription' && <SubscriptionForm onBack={back} onDone={onClose} />}
-      {step.kind === 'agent' && <AddAgent onBack={() => setStep({ kind: null })} onDone={onClose} />}
+      {step.kind === 'agent' && <AgentOfferPage cli={step.cli} onBack={() => setStep({ kind: null })} onDone={onClose} />}
+      {step.kind === 'own' && <OwnAgentForm onBack={() => setStep({ kind: null })} onDone={onClose} />}
       {step.kind === 'api' && !step.provider && (
         <div className="cp-choices cp-accounts__providers">
           {API_PROVIDERS.map((provider) => (

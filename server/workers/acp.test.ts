@@ -10,7 +10,8 @@ import type { AcpTransport } from './acp.ts';
 import { insideFolder, mcpArguments, mcpToolName, spawnTransport, unwrapShell } from './acp.ts';
 import { replay } from './acp-replay.ts';
 import { openCodeModeEnv } from './agents.ts';
-import { AGENTS, type AgentLaunch, allows, createAcpDriver, signInState } from './run.ts';
+import { AGENTS, specOf } from './agents.ts';
+import { type AgentLaunch, allows, createAcpDriver, signInState } from './run.ts';
 import type { WorkerEvent, WorkerRunOptions } from './types.ts';
 
 const repo = mkdtempSync(path.join(os.tmpdir(), 'open-space-acp-'));
@@ -170,7 +171,7 @@ describe('a custom agent, which Open Space knows nothing about', () => {
   const agent = fileURLToPath(new URL('../fixtures/modes-acp-agent.mjs', import.meta.url));
   const run = async (modes: string, kind: 'review' | 'task') => {
     const launch: AgentLaunch = { file: process.execPath, args: [agent], env: { ...process.env, MODES: modes } };
-    const driver = createAcpDriver({ spec: AGENTS.custom, launch, client: CLIENT });
+    const driver = createAcpDriver({ spec: specOf('acp-goose'), launch, client: CLIENT });
     return endOf(await collect(driver.run({ cwd: repo, kind, task: 'look', scope: { uncommitted: true } }).events));
   };
 

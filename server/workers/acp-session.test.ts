@@ -4,7 +4,8 @@ import { agent as agentApp, type AnyMessage, PROTOCOL_VERSION } from '@agentclie
 import type { Json } from '../json.ts';
 import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
 import { replay } from './acp-replay.ts';
-import { WORKER_CLIS, type WorkerModel } from '../../shared/protocol.ts';
+import type { WorkerModel } from '../../shared/protocol.ts';
+import { BUILT_IN_CLIS } from '../../shared/providers.ts';
 import { type AcpLaunch, acpMcpServers, createAcpProcessFactory, isQuotaError, touchesKeyFile } from './acp-session.ts';
 import { type AcpTransport, pickMode } from './acp.ts';
 import { AGENTS } from './agents.ts';
@@ -729,7 +730,7 @@ describe('a session on an ACP agent (AcpProcess)', () => {
   });
 
   it('every agent of the registry has its launch and modes', () => {
-    for (const cli of WORKER_CLIS) {
+    for (const cli of BUILT_IN_CLIS) {
       assert.equal(AGENTS[cli].cli, cli);
       for (const modes of [...Object.values(AGENTS[cli].sessionModes), ...Object.values(AGENTS[cli].modes)]) assert.ok(modes.length > 0);
     }

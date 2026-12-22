@@ -25,7 +25,7 @@ import type { Attachments } from './useAttachments.ts';
 import { WindowCompactContext } from './useWindowDrag.ts';
 import { usePhone } from '../lib/phone.ts';
 import { agentName } from '../state/agent-name.ts';
-import { ProviderLogo } from './ProviderChip.tsx';
+import { ProviderLogo } from './AgentBadge.tsx';
 import { useRelays } from './useRelays.ts';
 
 const NO_COMMANDS: readonly SlashCommand[] = [];
@@ -221,12 +221,12 @@ function PauseBanner({ session, until }: { session: SessionInfo; until: number }
 /** A switch of agent asked during a turn waits for its end: says so, and lets the user keep the current agent instead. */
 function PendingSwitchBanner({ session, to }: { session: SessionInfo; to: WorkerCli | 'claude' }) {
   const send = useSessions((s) => s.send);
-  const customName = useSessions((s) => s.preferences.customName);
+  const agents = useSessions((s) => s.preferences.agents);
   const words = t.composer.composer;
   return (
     <div className="cp-compact-hint" data-level="provider" role="status">
       <ProviderLogo provider={to} />
-      <span>{words.pendingSwitch(agentName(to, { customName }))}</span>
+      <span>{words.pendingSwitch(agentName(to, { agents }))}</span>
       <button type="button" className="cp-button" data-size="small" title={words.cancelSwitchTitle} onClick={() => send({ t: 'switchProvider', sessionId: session.id, to: session.provider ?? 'claude' })}>
         {words.cancelSwitch}
       </button>

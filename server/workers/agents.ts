@@ -1,6 +1,6 @@
 import type { PermissionMode, WorkerCli, WorkerKind } from '../../shared/protocol.ts';
 import type { CustomCommand } from '../../shared/custom-command.ts';
-import { PROVIDERS } from '../../shared/providers.ts';
+import { type BuiltInCli, isBuiltIn, PROVIDERS } from '../../shared/providers.ts';
 
 /** How an agent is started; `masked`: values of its environment never shown (a custom command's NAME=value words). */
 export interface AgentLaunch { file: string; args: string[]; env: NodeJS.ProcessEnv; masked?: string[] }
@@ -69,7 +69,7 @@ const plainAcp = (file: string, _tools: LaunchTools, env: NodeJS.ProcessEnv): Ag
  * operations included; yolo: routine operations approved). Kimi has no folder sandbox: its default, whose requests Open
  * Space puts to the user, serves every mode but plan.
  */
-export const AGENTS: Record<WorkerCli, AgentSpec> = {
+export const AGENTS: Record<BuiltInCli, AgentSpec> = {
   codex: {
     cli: 'codex',
     login: PROVIDERS.codex.signIn,
@@ -107,23 +107,25 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     never: [],
     modeEnv: openCodeModeEnv,
   },
-  // launched from Preferences.customCommand (customLaunch), never found by name
-  custom: {
-    cli: 'custom',
-    login: PROVIDERS.custom.signIn,
-    binary: { name: '', windows: [], homeFolders: [] },
-    launch: () => null,
-    modes: { review: ['plan', 'read-only'], task: ['accept-edits', 'acceptEdits', 'auto-edit', 'workspace-write'] },
-    sessionModes: {
-      auto: ['auto', 'workspace-write', 'default'],
-      acceptEdits: ['accept-edits', 'acceptEdits', 'auto-edit', 'workspace-write'],
-      manual: ['default', 'ask', 'read-only'],
-      plan: ['plan', 'read-only'],
-    },
-    never: ['yolo', 'bypass', 'bypassPermissions', 'full-access', 'agent-full-access'],
-    lenientModes: true,
-  },
 };
+
+/** An agent the user added: launched from its command line (customLaunch), never found by name. */
+const ADDED: Omit<AgentSpec, 'cli'> = {
+  login: '',
+  binary: { name: '', windows: [], homeFolders: [] },
+  launch: () => null,
+  modes: { review: ['plan', 'read-only'], task: ['accept-edits', 'acceptEdits', 'auto-edit', 'workspace-write'] },
+  sessionModes: {
+    auto: ['auto', 'workspace-write', 'default'],
+    acceptEdits: ['accept-edits', 'acceptEdits', 'auto-edit', 'workspace-write'],
+    manual: ['default', 'ask', 'read-only'],
+    plan: ['plan', 'read-only'],
+  },
+  never: ['yolo', 'bypass', 'bypassPermissions', 'full-access', 'agent-full-access'],
+  lenientModes: true,
+};
+
+export const specOf = (cli: WorkerCli): AgentSpec => (isBuiltIn(cli) ? AGENTS[cli] : { cli, ...ADDED });
 
 /** the shortest value of a custom command's variables that is masked in its errors: shorter ones (DEBUG=1) are no keys */
 const MASKED_MIN = 4;

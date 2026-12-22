@@ -1,5 +1,5 @@
 /**
- * The launch line of the custom agent (Preferences.customCommand), split the way a shell would but without running one:
+ * The launch line of an added agent (Preferences.agents), split the way a shell would but without running one:
  * leading NAME=value words are environment, then the program and its arguments. Quotes group words, nothing is expanded
  * ($VAR, ~ and * stay as typed) and an unquoted shell operator refuses the line.
  */

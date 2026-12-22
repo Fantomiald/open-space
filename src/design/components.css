@@ -1546,7 +1546,8 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 [data-provider='gemini'] { --provider: var(--provider-gemini); }
 [data-provider='kimi'] { --provider: var(--provider-kimi); }
 [data-provider='opencode'] { --provider: var(--provider-opencode); }
-[data-provider='custom'] { --provider: var(--provider-custom); }
+:is([data-provider='custom'], [data-provider^='acp-']) { --provider: var(--provider-custom); }
+.cp-agent-logo { display: inline-block; width: 1rem; height: 1rem; background: currentcolor; mask: var(--mark) center / contain no-repeat; }
 /* the agent a session runs on instead of Claude: a tag (hairline --tint-2, secondary text) whose dot is its agent's colour;
    it gives way before the session's title (which shrinks at 100), its name cut with an ellipsis down to its dot and two letters */
 :root .cp-app .cp-tag.cp-tag.cp-provider { display: inline-flex; align-items: center; flex: 0 100000 auto; min-width: 2.25rem; max-width: 9rem; overflow: hidden; border-color: var(--tint-2); background: transparent; color: var(--color-text-secondary); }

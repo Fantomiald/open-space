@@ -13,8 +13,8 @@ describe('the agents of the onboarding', () => {
   });
 
   it('needs an account for Claude Code, and leaves out an agent turned off in the settings', () => {
-    const agents = setupAgents({ claude, account: { loggedIn: false }, status: { custom: 'ready' }, preferences: { kimiWorker: false } });
-    assert.deepEqual(agents.map((agent) => `${agent.cli} ${agent.state}`), ['claude signedOut', 'codex missing', 'gemini missing', 'opencode missing', 'custom ready']);
+    const agents = setupAgents({ claude, account: { loggedIn: false }, status: { 'acp-goose': 'ready' }, preferences: { kimiWorker: false, agents: [{ id: 'acp-goose', name: 'Goose', on: true, model: '' }] } });
+    assert.deepEqual(agents.map((agent) => `${agent.cli} ${agent.state}`), ['claude signedOut', 'codex missing', 'gemini missing', 'opencode missing', 'acp-goose ready']);
   });
 
   it('takes the only ready agent, keeps a pick while it is ready, and none when none is', () => {
@@ -31,7 +31,8 @@ describe('the agents of the onboarding', () => {
   it('gives the command of the computer it runs on', () => {
     assert.match(installCommand('gemini', false), /install\.sh/);
     assert.match(installCommand('gemini', true), /install\.ps1/);
-    assert.equal(installCommand('custom', false), '');
+    assert.match(installCommand('acp-goose', false), /goose/);
+    assert.equal(installCommand('acp-own-1', false), '');
   });
 
   it('keeps the closest mode an agent has', () => {

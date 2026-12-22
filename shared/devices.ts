@@ -73,8 +73,8 @@ export function parseDevicePermissions(raw: unknown): DevicePermissions | null {
  * The page hides the rest; the server refuses it whatever the page shows. `full`: the desktop gave it full access, the
  * page then shows everything as a browser of this computer does.
  */
-/** Settings no device changes, a full one included: its own permissions and the lines that launch a program (the custom agent's). */
-export const MASTER_ONLY_PREFERENCES = ['devicePermissions', 'customCommand', 'customName'] as const satisfies readonly (keyof Preferences)[];
+/** Settings no device changes, a full one included: its own permissions and the lines that launch a program (the added agents'). */
+export const MASTER_ONLY_PREFERENCES = ['devicePermissions', 'agents'] as const satisfies readonly (keyof Preferences)[];
 export interface DeviceScope { messages: ClientMessage['t'][]; preferences: (keyof Preferences)[]; full?: true }
 
 /** The device's name as typed: control characters out, spaces folded, bounded; null when nothing is left. */

@@ -1,8 +1,8 @@
 // The "your turn" queue: which sessions wait for the user, in which order, and why. Pure functions.
 // A finished turn (or an error) only waits for the user until they have seen it: `seen` holds, per session,
 // the last event sequence number shown to the user.
-import { relayOrder, type Provider } from '../../shared/providers.ts';
-import { workerKey, type AttentionKind, type LimitQuestion, type Preferences, type Quota, type SessionInfo, type WorkerCli, type WorkerPreferences, type WorkerSignIn } from '../../shared/protocol.ts';
+import { providerOrder, relayOrder, type Provider } from '../../shared/providers.ts';
+import { agentOn, type AttentionKind, type LimitQuestion, type Preferences, type Quota, type SessionInfo, type WorkerCli, type WorkerSignIn } from '../../shared/protocol.ts';
 
 export { displayName } from '../../shared/session-names.ts';
 
@@ -10,13 +10,10 @@ export type { AttentionKind };
 
 export interface LimitQuestionLine { question: LimitQuestion; sessions: SessionInfo[] }
 
-/** Whether an agent is on: its switch in Settings > Accounts cuts it off entirely (sessions, the limit, tasks). */
-export const agentOn = (cli: WorkerCli, preferences: Partial<WorkerPreferences>): boolean => preferences[workerKey(cli)] !== false;
-
-interface Relays { preferences: Pick<Preferences, 'providerFallbackOrder' | 'defaultProvider'> & Partial<WorkerPreferences>; status: Partial<Record<WorkerCli, WorkerSignIn>>; limited: readonly WorkerCli[]; claude: boolean; from: Provider }
+interface Relays { preferences: Pick<Preferences, 'providerFallbackOrder' | 'defaultProvider'> & Partial<Preferences>; status: Partial<Record<WorkerCli, WorkerSignIn>>; limited: readonly WorkerCli[]; claude: boolean; from: Provider }
 /** Who can take over from an agent at its limit, first one first: on, signed in, and not at a limit of its own. */
 export function relaysAtLimit({ preferences, status, limited, claude, from }: Relays): Provider[] {
-  return relayOrder(preferences.providerFallbackOrder, preferences.defaultProvider)
+  return relayOrder(providerOrder(preferences), preferences.defaultProvider)
     .filter((each) => each !== from && (each === 'claude' ? claude : status[each] === 'ready' && agentOn(each, preferences) && !limited.includes(each)));
 }
 

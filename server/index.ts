@@ -37,14 +37,14 @@ import { Agents } from './agents.ts';
 import { changedSettings } from '../shared/claude-settings.ts';
 import { readClaudeDefaults } from './claude-settings.ts';
 import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
-import { newSessionProvider } from '../shared/providers.ts';
-import { CLI_LABEL, setCustomName, Workers } from './workers/registry.ts';
+import { BUILT_IN_CLIS, newSessionProvider, providerOrder } from '../shared/providers.ts';
+import { agentLabel, setAddedAgents, Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
 import { composeWorkerDetails } from './workers/worker-details.ts';
 import { createUsageRefresher } from './workers/reread.ts';
-import { type AgentLaunch, AGENTS, codexAcpScript, createAcpDriver, findAgents, findCustomAgent, findNode, signInState } from './workers/run.ts';
+import { type AgentLaunch, codexAcpScript, createAcpDriver, findAddedAgent, findAgents, findCatalog, findNode, signInState, specOf } from './workers/run.ts';
 import { createAcpProcessFactory } from './workers/acp-session.ts';
-import { WORKER_CLIS, type WorkerCli, type WorkerDetails, type WorkerLimit, type WorkerModel, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
+import { agentModel, agentOn, type WorkerCli, type WorkerDetails, type WorkerLimit, type WorkerModel, type WorkerSignIn, workerModelKey } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { mobileUpdatesFolder } from './mobile-updates.ts';
@@ -428,11 +428,11 @@ const sessions = new SessionManager({
   },
   accountFallback: () => settings.preferences.accountFallback,
   providerFallback: () => settings.preferences.providerFallback,
-  providerFallbackOrder: () => settings.preferences.providerFallbackOrder,
+  providerFallbackOrder: () => providerOrder(settings.preferences),
   defaultProvider: () => settings.preferences.defaultProvider ?? 'claude',
   agentsReady: () => agentsReady(),
   agentsFound: () => agentsFound(),
-  agentOff: (cli) => settings.preferences[workerKey(cli)] === false,
+  agentOff: (cli) => !agentOn(cli, settings.preferences),
   onLimitQuestion: (question, words) => pushLimitQuestion(question, words),
   defaultAccount,
   onAccountQuota: () => broadcastAccounts(),
@@ -505,9 +505,11 @@ const WORKER_DETAILS_EVERY_MS = 60_000;
 const workerEnv = withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough));
 const workerClient = { name: 'Atrium', version: VERSION };
 const agentTools = async () => ({ node: process.versions.electron ? await findNode(workerEnv) : process.execPath, codexScript: codexAcpScript(ROOT) });
-const workerLaunches = await findAgents(await agentTools(), workerEnv);
+const workerLaunches: Partial<Record<WorkerCli, AgentLaunch>> = await findAgents(await agentTools(), workerEnv);
 const workerStatus: Partial<Record<WorkerCli, WorkerSignIn>> = Object.fromEntries(Object.keys(workerLaunches).map((cli) => [cli, 'ready']));
 let workerDetails: Partial<Record<WorkerCli, WorkerDetails>> = {};
+/** the catalog's agents whose program is on this computer (shared/agent-catalog-data.ts) */
+let catalogFound = await findCatalog(workerEnv);
 const setWorkerStatus = (cli: WorkerCli, state: WorkerSignIn) => {
   if (workerStatus[cli] === state) return;
   workerStatus[cli] = state;
@@ -534,30 +536,45 @@ await readWorkerDetails().catch(() => {});
 /** a turn on Codex (or a worker run of it) just ended: its usage windows moved, not worth waiting for the timer */
 const refreshUsageOf = createUsageRefresher({ codex: readWorkerDetails });
 setInterval(() => { readWorkerDetails().catch(() => {}); }, WORKER_DETAILS_EVERY_MS).unref();
-const makeWorkerDriver = (cli: WorkerCli, launch: AgentLaunch) => createAcpDriver({ spec: AGENTS[cli], launch, client: workerClient, hidden: HIDDEN_FILES, onSignIn: (state) => setWorkerStatus(cli, state) });
-const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = Object.fromEntries(Object.entries(workerLaunches).map(([cli, launch]) => [cli, makeWorkerDriver(cli as WorkerCli, launch)]));
+const makeWorkerDriver = (cli: WorkerCli, launch: AgentLaunch) => createAcpDriver({ spec: specOf(cli), launch, client: workerClient, hidden: HIDDEN_FILES, onSignIn: (state) => setWorkerStatus(cli, state) });
+const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = Object.fromEntries(Object.entries(workerLaunches).map(([cli, launch]) => [cli, makeWorkerDriver(cli as WorkerCli, launch as AgentLaunch)]));
 const workersFound = () => Object.keys(workerDrivers) as WorkerCli[];
-/** The custom agent is its command line (Preferences.customCommand): found again when the line changes, so sessions started afterwards take the new launch. */
-const refreshCustomAgent = async () => {
-  const launch = await findCustomAgent(settings.preferences.customCommand ?? '', workerEnv);
-  if (launch) {
-    workerLaunches.custom = launch;
-    workerDrivers.custom = makeWorkerDriver('custom', launch);
-    workerStatus.custom = 'ready';
-  } else {
-    delete workerLaunches.custom;
-    delete workerDrivers.custom;
-    delete workerStatus.custom;
-    delete agentModels.custom;
-    modelMemory.forget('custom');
-    tellWorkerDetails();
-  }
-  broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails });
-  if (launch) checkWorkersSignIn().catch((error: unknown) => log('cannot read the external agents sign-in', error));
+/** The command each added agent was last looked for with. */
+const addedCommands = new Map<WorkerCli, string>();
+const tellWorkers = () => broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails, catalogFound });
+const forgetAgent = (cli: WorkerCli) => {
+  delete workerLaunches[cli];
+  delete workerDrivers[cli];
+  delete workerStatus[cli];
+  delete agentModels[cli];
+  modelMemory.forget(cli);
 };
-const checkWorkersSignIn = async () => {
+/** The agents the user added (Preferences.agents) are their command lines: found again when one changes, so sessions started afterwards take the new launch. */
+const refreshAddedAgents = async (again = false) => {
+  const added = settings.preferences.agents ?? [];
+  setAddedAgents(added);
+  const gone = [...addedCommands.keys()].filter((cli) => !added.some((agent) => agent.id === cli));
+  const changed = added.filter((agent) => addedCommands.get(agent.id) !== agent.command || (again && !workerLaunches[agent.id]));
+  if (!gone.length && !changed.length) return;
+  for (const cli of gone) { addedCommands.delete(cli); forgetAgent(cli); }
+  for (const { id, command = '' } of changed) addedCommands.set(id, command);
+  const { node } = await agentTools();
+  const found = await Promise.all(changed.map(async ({ id, command = '' }) => ({ id, command, launch: await findAddedAgent(command, workerEnv, node) })));
+  for (const { id, command, launch } of found) {
+    if (addedCommands.get(id) !== command) continue;
+    if (!launch) { forgetAgent(id); continue; }
+    workerLaunches[id] = launch;
+    workerDrivers[id] = makeWorkerDriver(id, launch);
+    workerStatus[id] = 'ready';
+  }
+  tellWorkerDetails();
+  tellWorkers();
+  checkWorkersSignIn(found.filter(({ launch }) => launch).map(({ id }) => id)).catch((error: unknown) => log('cannot read the external agents sign-in', error));
+};
+const checkWorkersSignIn = async (only?: readonly WorkerCli[]) => {
   await Promise.all(Object.entries(workerLaunches).map(async ([cli, launch]) => {
-    const state = await signInState({ launch, client: workerClient });
+    if (only && !only.includes(cli as WorkerCli)) return;
+    const state = await signInState({ launch: launch as AgentLaunch, client: workerClient });
     if (state) setWorkerStatus(cli as WorkerCli, state);
   }));
 };
@@ -569,15 +586,17 @@ const refreshAgents = async () => {
     workerDrivers[cli] = makeWorkerDriver(cli, launch);
     workerStatus[cli] = 'ready';
   }
+  catalogFound = await findCatalog(workerEnv);
+  tellWorkers();
+  await refreshAddedAgents(true);
   await checkWorkersSignIn();
   await readWorkerDetails();
-  broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails });
+  tellWorkers();
 };
-setCustomName(settings.preferences.customName ?? '');
-await refreshCustomAgent();
+await refreshAddedAgents();
 Object.assign(agentModels, await modelMemory.load(workersFound()));
 tellWorkerDetails();
-const workerChosen = (cli: WorkerCli) => ({ on: settings.preferences[workerKey(cli)], model: settings.preferences[workerModelKey(cli)] });
+const workerChosen = (cli: WorkerCli) => ({ on: agentOn(cli, settings.preferences), model: agentModel(cli, settings.preferences) });
 const workers = new Workers({
   host: (sessionId) => sessions.workerHost(sessionId),
   drivers: () => Object.fromEntries(workersFound().filter((cli) => workerChosen(cli).on).map((cli) => [cli, workerDrivers[cli]])),
@@ -1068,10 +1087,8 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   if (rest.defaultAccount !== undefined && !accounts.has(rest.defaultAccount)) delete rest.defaultAccount;
   // Tailscale is slow to answer: until it did, an access just turned on shows as starting, never as before
   if (changes.phoneAccess !== undefined && changes.phoneAccess !== settings.preferences.phoneAccess) tailscale.checked = false;
-  const customBefore = settings.preferences.customCommand ?? '';
   await settings.update({ ...rest, ...forgesChange, ...(roots && !config.rootsLocked ? { roots } : {}) });
-  setCustomName(settings.preferences.customName ?? '');
-  if ((settings.preferences.customCommand ?? '') !== customBefore) await refreshCustomAgent();
+  if (rest.agents) refreshAddedAgents().catch((error: unknown) => log('cannot start the added agents', error));
   if (defaultAccount() !== defaultBefore) { const quota = sessions.getQuota(); if (quota) broadcast({ t: 'quota', quota }); }
   setServerLanguage(settings.preferences.language ?? 'fr');
   applyRoots();
@@ -1445,7 +1462,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, absence: absences.absence, activeAt: absences.activeAt, capabilities: [...CAPABILITIES], crew: crew.list(),
-    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, limitQuestions: sessions.openLimitQuestions(),
+    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, catalogFound, limitQuestions: sessions.openLimitQuestions(),
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
@@ -1568,7 +1585,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'onboard': {
       const { roots, ...rest } = message.preferences;
-      const chosen = settings.returning ? { defaultFolder: rest.defaultFolder, model: rest.model, permissionMode: rest.permissionMode, isolate: rest.isolate, language: rest.language, defaultProvider: rest.defaultProvider, ...Object.fromEntries(WORKER_CLIS.map((cli) => [workerModelKey(cli), rest[workerModelKey(cli)]])) } : rest;
+      const chosen = settings.returning ? { defaultFolder: rest.defaultFolder, model: rest.model, permissionMode: rest.permissionMode, isolate: rest.isolate, language: rest.language, defaultProvider: rest.defaultProvider, ...Object.fromEntries(BUILT_IN_CLIS.map((cli) => [workerModelKey(cli), rest[workerModelKey(cli)]])), ...(rest.agents ? { agents: rest.agents } : {}) } : rest;
       await settings.update({ ...chosen, ...(!config.rootsLocked ? { roots } : {}) }, true);
       setServerLanguage(settings.preferences.language ?? 'fr');
       applyRoots();
@@ -2077,7 +2094,7 @@ server.listen(config.port, HOST, () => {
   console.log(st.console.pair(pairLink));
   console.log(st.console.folders(config.roots.join(path.delimiter)));
   console.log(st.console.data(config.dataDir));
-  console.log(claude ? `  Claude Code ${installedClaude} (${claude.path})` : agentsReady().length ? st.console.claudeMissingAgents(agentsReady().map((cli) => CLI_LABEL[cli]).join(', ')) : st.console.claudeMissing);
+  console.log(claude ? `  Claude Code ${installedClaude} (${claude.path})` : agentsReady().length ? st.console.claudeMissingAgents(agentsReady().map((cli) => agentLabel(cli)).join(', ')) : st.console.claudeMissing);
   console.log(st.console.stopHint);
   console.log('');
   appPort?.postMessage({ t: 'ready', link: pairLink });

@@ -146,8 +146,8 @@ describe('the settings a linked device may change', () => {
     }
   });
 
-  it('never changes the custom agent’s command nor its name, with any permission on, full access included', () => {
-    for (const preferences of [{ customCommand: 'agent --acp' }, { customName: 'Mine' }, { customCommand: '', customName: '', threadFont: 'mono' }]) {
+  it('never adds, changes nor removes an agent of the user’s, with any permission on, full access included', () => {
+    for (const preferences of [{ agents: [{ id: 'acp-goose', name: 'Goose', command: 'goose acp', on: true, model: '' }] }, { agents: [], threadFont: 'mono' }]) {
       assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
       assert.equal(deviceMay(preferencesMessage(preferences), FULL), false, JSON.stringify(preferences));
     }
@@ -237,8 +237,9 @@ describe('what a linked device is sent', () => {
     }
   });
 
-  it('never gets the custom agent’s command, whose NAME=value words may be keys, unless it has full access', () => {
-    const preferences = { customCommand: 'OPENAI_API_KEY=sk-live-1 goose acp', customName: 'Goose', timeFormat: '24h' } as const;
+  it('never gets the added agents’ commands, whose NAME=value words may be keys, unless it has full access', () => {
+    const agent = { id: 'acp-goose', name: 'Goose', on: true, model: '' } as const;
+    const preferences = { agents: [{ ...agent, command: 'OPENAI_API_KEY=sk-live-1 goose acp' }], timeFormat: '24h' } as const;
     const messages: ServerMessage[] = [
       { t: 'preferences', preferences, roots: [], onboarded: true, claudeDefaults: {} } as unknown as ServerMessage,
       { t: 'hello', claude: { found: false }, sessions: [], preferences } as unknown as ServerMessage,
@@ -248,7 +249,7 @@ describe('what a linked device is sent', () => {
         const shown = forDevice(message, permissions);
         assert.ok(shown && 'preferences' in shown, message.t);
         assert.ok(!JSON.stringify(shown).includes('sk-live-1'), message.t);
-        assert.equal(shown.preferences.customName, 'Goose', 'its name is no secret');
+        assert.deepEqual(shown.preferences.agents, [agent], 'its name is no secret');
         assert.equal(shown.preferences.timeFormat, '24h');
       }
       assert.equal(forDevice(message, FULL), message, 'full access gets it as the computer does');

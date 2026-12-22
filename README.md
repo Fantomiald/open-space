@@ -27,7 +27,7 @@ Atrium is an agentic development environment. Agents run side by side, and the l
 - **Every change in view**: `+X −Y` in the header, a diff per file, the context gauge, sub-agents and their reports.
 - **A branch per session.** When another session already works in the folder, the new one starts in its own git worktree. When done, Merge or Open a PR.
 - **A browser per session**, driven by Playwright and shown live. One click inside it unblocks an agent stuck on a login.
-- Several Claude accounts or API keys, with a switch when one hits its limit. Codex, Gemini, Kimi, OpenCode or your own ACP agent can take a task or a review, or run a whole session. Cmd+K searches everything.
+- Several Claude accounts or API keys, with a switch when one hits its limit. Codex, Gemini, Kimi, OpenCode or any agent that speaks ACP can take a task or a review, or run a whole session. Cmd+K searches everything.
 
 ![A permission card in the thread: the command, the agent's reason for it, and Allow, Deny, Always this session](docs/images/thread.png)
 
@@ -53,15 +53,9 @@ Claude Code comes first, and it is what every session runs on unless you pick an
 | Gemini | `agy acp` | `agy acp --login` |
 | Kimi | `kimi acp` | `kimi`, then `/login` |
 | OpenCode | `opencode acp` | `opencode auth login` (its free models need none) |
-| Custom | the command you type in Settings > Accounts | whatever that command needs |
+| Any you add | its ACP command | from its own program |
 
-**Another agent**: type its ACP command in the Custom slot and give it a name (the name is what shows everywhere). A few that speak ACP:
-
-- `goose acp`
-- `copilot --acp --stdio`
-- `qwen --acp`
-- `cline --acp`
-- `gemini --acp`
+**Another agent**: Settings > Accounts > Add lists some forty agents from the [ACP registry](https://agentclientprotocol.com) (Cursor, GitHub Copilot, Goose, Grok Build, Qwen Code, Cline, Droid, Kiro, Mistral Vibe...). One already on your computer is added in a click; for the others Atrium shows the command that installs it, and never downloads anything itself. An agent that is not listed is added by its ACP command, under the name you give it. You can add as many as you want.
 
 Words at the start like `NAME=value` are environment variables for that command. Nothing is expanded and no shell runs: a pipe or a `;` is refused. An agent needs its own key (`OPENAI_API_KEY`, `GEMINI_API_KEY`...), and Atrium does not hand your shell's variables over by default: list their names in `OFFICE_ENV_PASSTHROUGH` (see [Good to know](#good-to-know)). Settings > Accounts also sets the default agent, and Atrium starts without Claude Code when at least one agent is ready.
 

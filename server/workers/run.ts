@@ -1,20 +1,22 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { ToolCallUpdate, ToolKind } from '@agentclientprotocol/sdk';
-import { WORKER_CLIS, type WorkerCli, type WorkerKind } from '../../shared/protocol.ts';
+import type { WorkerCli, WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
 import { AcpAgent, AcpSignedOut, type AcpTransport, callPaths, currentMode, insideFolder, offeredModes, pickMode, type SignIn, spawnTransport, WRITES } from './acp.ts';
 import { type AgentLaunch, AGENTS, type AgentSpec, customLaunch, forbiddenMode, type LaunchTools } from './agents.ts';
 import { touchesKeyFile } from './acp-session.ts';
 import { parseCustomCommand } from '../../shared/custom-command.ts';
+import { AGENT_CATALOG } from '../../shared/agent-catalog-data.ts';
+import { BUILT_IN_CLIS } from '../../shared/providers.ts';
 
-export { type AgentLaunch, AGENTS, type AgentSpec } from './agents.ts';
+export { type AgentLaunch, type AgentSpec, specOf } from './agents.ts';
 import { isGitRef, PLAIN_DIFF, workerGit as git } from './git.ts';
-import { CLI_LABEL } from './registry.ts';
+import { agentLabel } from './registry.ts';
 import type { WorkerDriver, WorkerEvent, WorkerRun, WorkerRunOptions, WorkerScope } from './types.ts';
 
 export const WORKER_TIMEOUT_MS = 30 * 60_000;
@@ -129,7 +131,7 @@ export function unshimmed(launch: AgentLaunch, platform: NodeJS.Platform = proce
 
 /** Where each agent found on this computer is launched from, by the registry (agents.ts). */
 export async function findAgents(tools: LaunchTools, env: NodeJS.ProcessEnv): Promise<Partial<Record<WorkerCli, AgentLaunch>>> {
-  const found = await Promise.all(WORKER_CLIS.filter((cli) => cli !== 'custom').map(async (cli) => {
+  const found = await Promise.all(BUILT_IN_CLIS.map(async (cli) => {
     const file = await findCli(AGENTS[cli].binary, env);
     const launch = file ? AGENTS[cli].launch(file, tools, env) : null;
     return launch ? [[cli, unshimmed(launch)] as const] : [];
@@ -138,16 +140,44 @@ export async function findAgents(tools: LaunchTools, env: NodeJS.ProcessEnv): Pr
 }
 
 /**
- * The custom agent's launch from its command line: the program on the cleaned PATH (or an absolute path), found without
+ * An added agent's launch from its command line: the program on the cleaned PATH (or an absolute path), found without
  * running it, under Windows its `.exe` then its `.cmd` (unshimmed) before the bare name. Null when the line is refused
  * (parseCustomCommand) or the program is not there.
  */
-export async function findCustomAgent(line: string, env: NodeJS.ProcessEnv): Promise<AgentLaunch | null> {
+export async function findAddedAgent(line: string, env: NodeJS.ProcessEnv, node: string | null = null): Promise<AgentLaunch | null> {
   const parsed = parseCustomCommand(line);
   if (!parsed.ok) return null;
-  const { program } = parsed.command;
-  const file = path.isAbsolute(program) ? (existsSync(program) ? program : null) : /[\\/]/.test(program) ? null : await findCli({ name: program, windows: [`${program}.exe`, `${program}.cmd`, program], homeFolders: [] }, env, false);
-  return file ? unshimmed(customLaunch(file, parsed.command, env)) : null;
+  const file = await findProgram(parsed.command.program, env);
+  return file ? onNode(unshimmed(customLaunch(file, parsed.command, env)), node) : null;
+}
+
+/** Where the installers of the catalog's agents put their program when the PATH does not hold it. */
+const INSTALL_FOLDERS = ['.local/bin', '.bun/bin', '.cargo/bin', '.npm-global/bin'];
+
+async function findProgram(program: string, env: NodeJS.ProcessEnv): Promise<string | null> {
+  if (path.isAbsolute(program)) return existsSync(program) ? program : null;
+  if (/[\\/]/.test(program)) return null;
+  return findCli({ name: program, windows: [`${program}.exe`, `${program}.cmd`, program], homeFolders: INSTALL_FOLDERS }, env, false);
+}
+
+/** An agent written for Node runs on the recent one found for the others, not on whatever version the PATH holds. */
+function onNode(launch: AgentLaunch, node: string | null): AgentLaunch {
+  if (!node || process.platform === 'win32') return launch;
+  const start = Buffer.alloc(64);
+  try {
+    const opened = openSync(launch.file, 'r');
+    try { readSync(opened, start); } finally { closeSync(opened); }
+  } catch { return launch; }
+  return /^#!\S*(?:\/env )?\s*(?:\S*\/)?node\s*\n/.test(start.toString('latin1')) ? { ...launch, file: node, args: [launch.file, ...launch.args] } : launch;
+}
+
+/** The catalog's agents whose program is on this computer, by id: looked for, never run. */
+export async function findCatalog(env: NodeJS.ProcessEnv): Promise<string[]> {
+  const found = await Promise.all(AGENT_CATALOG.map(async ({ id, command }) => {
+    const parsed = parseCustomCommand(command);
+    return parsed.ok && (await findProgram(parsed.command.program, env)) ? [id] : [];
+  }));
+  return found.flat();
 }
 
 export function codexAcpScript(root: string): string | null {
@@ -197,7 +227,7 @@ export function createAcpDriver(options: AcpDriverOptions): WorkerDriver {
 
 function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): WorkerRun {
   const queue = createEventQueue();
-  const label = CLI_LABEL[driver.spec.cli];
+  const label = agentLabel(driver.spec.cli);
   const timeoutMs = driver.timeoutMs ?? WORKER_TIMEOUT_MS;
   let agent: AcpAgent | null = null;
   let finished = false;

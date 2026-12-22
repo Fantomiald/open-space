@@ -1,7 +1,7 @@
 import type { Provider } from '../shared/providers.ts';
 import type { LoggedEvent, OfficeEvent } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
-import { CLI_LABEL } from './workers/registry.ts';
+import { agentLabel } from './workers/registry.ts';
 
 /** The most a handoff message carries, in characters: the oldest exchanges go first. */
 export const HANDOFF_MAX = 60_000;
@@ -15,8 +15,6 @@ const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
 const FOLLOWING = '    | ';
 
 export type { Provider };
-
-export const PROVIDER_LABEL: Record<Provider, string> = CLI_LABEL;
 
 /** `until`: the last event it covers (absent: all of them). */
 export interface HandoffOptions { since: number | null; from: Provider; to: Provider; max?: number; until?: number }
@@ -39,7 +37,7 @@ export function handoffText(events: readonly LoggedEvent[], options: HandoffOpti
   const lastAsk = shown.findLast((logged) => logged.ev.k === 'start' && !logged.ev.handoff);
   const lines = shown.flatMap((logged) => lineOf(logged, logged === lastAsk));
   if (!lines.length) return '';
-  const head = options.since === null ? st.handoff.fresh(PROVIDER_LABEL[firstProvider(shown) ?? options.from]) : st.handoff.since(PROVIDER_LABEL[options.from]);
+  const head = options.since === null ? st.handoff.fresh(agentLabel(firstProvider(shown) ?? options.from)) : st.handoff.since(agentLabel(options.from));
   const foot = options.since === null ? st.handoff.goOn : st.handoff.goOnSince;
   const room = (options.max ?? HANDOFF_MAX) - head.length - foot.length - st.handoff.cut(lines.length).length - 6;
   let first = lines.length;
@@ -57,7 +55,7 @@ function firstProvider(events: readonly LoggedEvent[]): Provider | undefined {
 function lineOf({ ev }: LoggedEvent, whole: boolean): string[] {
   if (!relayed(ev)) return [];
   if (ev.k === 'start') return ev.handoff ? [] : [`${st.handoff.user} : ${quoted(whole ? ev.text.trim() : clip(ev.text))}`];
-  if (ev.k === 'say' || ev.k === 'report') return [`${PROVIDER_LABEL[ev.provider ?? 'claude']} : ${quoted(clip(ev.text))}`];
+  if (ev.k === 'say' || ev.k === 'report') return [`${agentLabel(ev.provider ?? 'claude')} : ${quoted(clip(ev.text))}`];
   if (ev.k === 'peer') return [`${oneLine(ev.from)} : ${quoted(clip(ev.text))}`];
   if (ev.k !== 'act') return [];
   if (ev.tool === 'Bash') return [`  (${st.handoff.ran(quoted(clip(ev.detail)))})`];

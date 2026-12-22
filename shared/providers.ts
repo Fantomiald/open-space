@@ -1,6 +1,7 @@
 /**
  * The command-line agents a session can hand work to, or run on instead of Claude, over ACP. Adding one: its entry here,
  * its launch and modes in server/workers/agents.ts, its colour (--provider-<cli>) in src/design/tokens.css, its settings rows in the i18n.
+ * Any other ACP agent is added by the user, from the catalog (shared/agent-catalog.ts) or by its command (Preferences.agents).
  */
 export interface ProviderInfo {
   /** its name, shown as is in every language */
@@ -15,33 +16,51 @@ export const PROVIDERS = {
   gemini: { name: 'Gemini', signIn: 'agy acp --login', install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', windows: 'irm https://antigravity.google/cli/install.ps1 | iex' } },
   kimi: { name: 'Kimi', signIn: 'kimi, /login', install: { unix: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash', windows: 'irm https://code.kimi.com/kimi-code/install.ps1 | iex' } },
   opencode: { name: 'OpenCode', signIn: 'opencode auth login', install: { unix: 'curl -fsSL https://opencode.ai/install | bash', windows: 'npm install -g opencode-ai' } },
-  // the one slot for any other ACP agent: its name is the user's (Preferences.customName), its sign-in the command's own
-  custom: { name: 'Custom', signIn: '' },
 } as const satisfies Record<string, ProviderInfo>;
 
-export type WorkerCli = keyof typeof PROVIDERS;
-export const WORKER_CLIS = Object.keys(PROVIDERS) as WorkerCli[];
+export type BuiltInCli = keyof typeof PROVIDERS;
+export const BUILT_IN_CLIS = Object.keys(PROVIDERS) as BuiltInCli[];
+/** An agent the user added (Preferences.agents): `acp-<id of the catalog>`, `acp-own-…` for a command of theirs, `custom` for the one from before there could be several. */
+export type AddedCli = 'custom' | `acp-${string}`;
+export type WorkerCli = BuiltInCli | AddedCli;
 export type Provider = WorkerCli | 'claude';
-/** Everything a session may run on: the order they take over in at a usage limit, before the user changes it. */
-export const ALL_PROVIDERS: Provider[] = ['claude', ...WORKER_CLIS];
-export const isWorkerCli = (value: unknown): value is WorkerCli => WORKER_CLIS.some((cli) => cli === value);
-/** The name of each provider a session may run on, Claude included. */
-export const PROVIDER_NAMES: Record<WorkerCli | 'claude', string> = { claude: 'Claude', ...Object.fromEntries(WORKER_CLIS.map((cli) => [cli, PROVIDERS[cli].name])) } as Record<WorkerCli | 'claude', string>;
+export const isBuiltIn = (value: unknown): value is BuiltInCli => BUILT_IN_CLIS.some((cli) => cli === value);
+export const isAddedCli = (value: unknown): value is AddedCli => value === 'custom' || (typeof value === 'string' && /^acp-[a-z0-9][a-z0-9-]{0,59}$/.test(value));
+export const isWorkerCli = (value: unknown): value is WorkerCli => isBuiltIn(value) || isAddedCli(value);
 
-/**
- * What a provider is called in a person's words: the custom agent by the name its owner gave it, else `unnamed`, the
- * words of the reader's language for it (the page passes its own; "Custom" is only a last resort).
- */
-export const providerName = (cli: WorkerCli | 'claude', preferences?: { customName?: string }, unnamed: string = PROVIDERS.custom.name): string => (cli === 'custom' ? preferences?.customName?.trim() || unnamed : PROVIDER_NAMES[cli]);
+export interface AddedAgent {
+  id: AddedCli;
+  name: string;
+  /** its launch line (shared/custom-command.ts); absent on a linked device, which never sees it */
+  command?: string;
+  on: boolean;
+  /** what it runs on when the session names none ('' for its own) */
+  model: string;
+}
+type WithAgents = { agents?: readonly AddedAgent[] };
+/** Every agent a session may run on besides Claude: the built-in ones, then those the user added. */
+export const agentClis = (preferences: WithAgents): WorkerCli[] => [...BUILT_IN_CLIS, ...(preferences.agents ?? []).map((agent) => agent.id)];
+export const addedAgent = (preferences: WithAgents | undefined, cli: Provider): AddedAgent | undefined => preferences?.agents?.find((agent) => agent.id === cli);
+/** Everything a session may run on, once, in the order they take over at a usage limit: the saved order first, the others after it. */
+export function providerOrder(preferences: WithAgents & { providerFallbackOrder?: readonly Provider[] }): Provider[] {
+  const known: Provider[] = ['claude', ...agentClis(preferences)];
+  return [...new Set([...(preferences.providerFallbackOrder ?? []).filter((each) => known.includes(each)), ...known])];
+}
+/** Where a built-in agent signs in; an added one says it itself. */
+export const signInCommand = (cli: WorkerCli): string => (isBuiltIn(cli) ? PROVIDERS[cli].signIn : '');
+
+/** What a provider is called: an added agent by the name it was given, else `unnamed`, the reader's words for one without a name. */
+export const providerName = (cli: Provider, preferences: WithAgents | undefined, unnamed: string): string =>
+  (cli === 'claude' ? 'Claude' : isBuiltIn(cli) ? PROVIDERS[cli].name : addedAgent(preferences, cli)?.name || unnamed);
 
 /**
  * What a session the page starts without naming an agent runs on: the default agent when it is ready; without Claude Code,
  * the first ready agent of the fallback order (nothing else could start); else Claude.
  */
-export function newSessionProvider(preferences: { defaultProvider?: WorkerCli | 'claude'; providerFallbackOrder?: readonly Provider[] }, ready: readonly WorkerCli[], claudeFound: boolean): WorkerCli | 'claude' {
+export function newSessionProvider(preferences: WithAgents & { defaultProvider?: WorkerCli | 'claude'; providerFallbackOrder?: readonly Provider[] }, ready: readonly WorkerCli[], claudeFound: boolean): WorkerCli | 'claude' {
   const wanted = preferences.defaultProvider ?? 'claude';
   if (wanted !== 'claude' && ready.includes(wanted)) return wanted;
-  return claudeFound ? 'claude' : [...(preferences.providerFallbackOrder ?? []).filter(isWorkerCli), ...WORKER_CLIS].find((cli) => ready.includes(cli)) ?? 'claude';
+  return claudeFound ? 'claude' : providerOrder(preferences).filter(isWorkerCli).find((cli) => ready.includes(cli)) ?? 'claude';
 }
 
 /** Who takes over at a usage limit, first one first: the default agent, then the settings' order. */
@@ -62,14 +81,15 @@ export function agentsAtLimit(sessions: readonly LimitedSession[], now: number):
 export const CLAUDE_INSTALL = 'npm install -g @anthropic-ai/claude-code';
 
 export type AskMode = 'manual' | 'acceptEdits' | 'auto';
-export const ASK_MODES: Record<WorkerCli | 'claude', readonly AskMode[]> = {
+const ALL_MODES: readonly AskMode[] = ['manual', 'acceptEdits', 'auto'];
+export const ASK_MODES: Record<BuiltInCli | 'claude', readonly AskMode[]> = {
   claude: ['manual', 'acceptEdits', 'auto'],
   codex: ['manual', 'auto'],
   gemini: ['manual', 'acceptEdits', 'auto'],
   kimi: ['manual'],
   opencode: ['manual', 'acceptEdits'],
-  custom: ['manual', 'acceptEdits', 'auto'],
 };
+export const askModes = (cli: Provider): readonly AskMode[] => (cli === 'claude' || isBuiltIn(cli) ? ASK_MODES[cli] : ALL_MODES);
 
 /** What only Claude Code does: the page hides these controls for any other provider and the server refuses them. */
 export type ProviderCapability = 'effort' | 'fastMode' | 'ultracode' | 'account' | 'remote' | 'duplicate' | 'aside' | 'views' | 'suggestions' | 'cacheTimer' | 'compact' | 'chrome' | 'testers' | 'resumeList' | 'roles' | 'restrict' | 'slashCommands';

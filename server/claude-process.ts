@@ -15,7 +15,7 @@ import { st } from './i18n/index.ts';
 import { asArray, asJson, asString, isJson, type Json } from './json.ts';
 import { signalTree } from './process-tree.ts';
 import { hasSharedBrowser } from './browser.ts';
-import { CLI_LABEL } from './workers/registry.ts';
+import { agentLabel } from './workers/registry.ts';
 
 /** Runs what npm's Claude shim points to, keeping JSON arguments out of cmd.exe: the native claude.exe, or cli.js through Node for older versions. */
 export function claudeCommand(file: string, args: string[]): [string, string[]] {
@@ -303,7 +303,7 @@ export interface AcpIdentityExtras { role?: string; worktree?: LaunchOptions['wo
 export function acpIdentityPrompt(name: string, provider: WorkerCli, user = '', note = '', pending = false, ways?: LaunchOptions['ways'], extras: AcpIdentityExtras = {}): string {
   return [
     ...(extras.role?.trim() ? [extras.role.trim()] : []),
-    st.prompt.acpIdentity(name, CLI_LABEL[provider], user.trim(), note.trim()), ...(extras.browser ? [st.prompt.acpBrowser(user.trim(), !!extras.shared)] : []),
+    st.prompt.acpIdentity(name, agentLabel(provider), user.trim(), note.trim()), ...(extras.browser ? [st.prompt.acpBrowser(user.trim(), !!extras.shared)] : []),
     ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []),
     ...(extras.worktree ? [st.prompt.worktree(extras.worktree)] : []), ...(extras.run && pending ? [st.prompt.run] : []),
     ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), [])] : []),
@@ -313,7 +313,7 @@ export function acpIdentityPrompt(name: string, provider: WorkerCli, user = '', 
 /** What a session is told of the workers it may delegate to (see identityPrompt). */
 const workersPrompt = (workers: readonly WorkerCli[]) => st.prompt.workers(workerNames(workers), workers.includes('gemini'));
 
-const workerNames = (workers: readonly WorkerCli[]) => workers.map((cli) => CLI_LABEL[cli]).join(', ');
+const workerNames = (workers: readonly WorkerCli[]) => workers.map((cli) => agentLabel(cli)).join(', ');
 
 /** Told once to a conversation started before it had workers to delegate to (see identityPrompt). */
 export const workersNote = (workers: readonly WorkerCli[]) => st.prompt.workersNote(workerNames(workers), workers.includes('gemini'));
