@@ -139,7 +139,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
       {queued.length > 0 && (
         <section className="cp-queue" aria-label={words.queueLabel}>
           <div className="cp-queue__head">
-            <span>{words.queued(queued.length)}{paused ? words.leaveAtResume(queued.length) : busy ? words.leaveAtTurnEnd : ''}</span>
+            <span>{words.queued(queued.length)}{paused ? words.leaveAtResume(queued.length) : busy ? words.leaveAtTurnEnd(queued.length) : ''}</span>
             {!paused && (
               <button
                 type="button" className="cp-button" data-variant="primary" onClick={() => send({ t: 'sendNow', sessionId: session.id })}

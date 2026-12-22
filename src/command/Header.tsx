@@ -23,6 +23,8 @@ export function Header() {
   const openAutomata = useSessions((s) => s.openAutomata);
   const teamsOpen = useSessions((s) => s.teamsOpen);
   const openTeams = useSessions((s) => s.openTeams);
+  const recapOpen = useSessions((s) => s.recapOpen);
+  const openRecap = useSessions((s) => s.openRecap);
   const setView = useSessions((s) => s.setView);
   const phone = usePhone();
   const connection = useSessions((s) => s.connection);
@@ -45,14 +47,16 @@ export function Header() {
   }, [sessions, seen, automata, runs]);
 
   const words = t.common.header;
-  const sessionsShown = view === 'focus' && !automataOpen && !teamsOpen;
+  const sessionsShown = view === 'focus' && !automataOpen && !teamsOpen && !recapOpen;
   return (
     <header className="cp-header" data-rail data-tooltip-side="right">
       <div className="cp-header__where">
         {/* only when something is wrong: a live connection is the normal state */}
         {connection !== 'live' && <span className="cp-header__signal" data-connection={connection} title={words.disconnected} />}
         <h1 className="cp-sr-only">Atrium</h1>
-        <BrandMark />
+        <Tooltip text={words.recap}>
+          <button type="button" className="cp-header__home" aria-label={words.recap} aria-pressed={recapOpen} onClick={() => openRecap(!recapOpen)}><BrandMark /></button>
+        </Tooltip>
         <nav className="cp-header__tabs" aria-label={words.rooms}>
           <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
           <Tab label={words.teamsTab} pressed={teamsOpen} onClick={() => openTeams(true)}><PipelineIcon /></Tab>

@@ -70,7 +70,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 /** The rows of each section, by group, in the order shown. */
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
-  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'absenceRecap', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule']], ['byTag', ['sectionsByTag']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
@@ -180,7 +180,10 @@ function withSetting<K extends keyof ClaudeSettings>(settings: ClaudeSettings, k
   return value === undefined || value === inherited ? rest : { ...rest, [key]: value };
 }
 
-/** The settings, in sections: changes are saved as they are made. */
+/** The draft as the server takes it: the kept sites as a list of sites rather than the lines typed. */
+const sendable = (draft: Preferences): Preferences => ({ ...draft, keptSites: keptSitesOf(draft.keptSites ?? []) });
+
+/** The settings, in sections: changes are saved as they are made, and only the settings changed here are sent. */
 function SettingsEditor() {
   const preferences = useSessions((s) => s.preferences);
   const rootsLocked = useSessions((s) => s.rootsLocked);
@@ -221,6 +224,7 @@ function SettingsEditor() {
   const [draft, setDraft] = useState<Preferences>(() => ({
     ...preferences, roots: rootsLocked ? roots : preferences.roots, journalFolder: homeRelative(preferences.journalFolder), automataFolder: homeRelative(preferences.automataFolder),
   }));
+  const sent = useRef(draft);
   const terminal = draft.terminal ?? 'cmd';
   const change = (changes: Partial<Preferences>) => setDraft((current) => ({ ...current, ...changes }));
 
@@ -271,10 +275,11 @@ function SettingsEditor() {
     // the kept sites as typed, one per line (none from a server older than this page): a wrong one is shown, never dropped without a word
     const wrongSite = (next.keptSites ?? []).find((site) => site.trim() && !keptSiteOf(site));
     if (wrongSite !== undefined) return t.settings.dialog.keptSiteInvalid(wrongSite.trim());
-    // a phone sends only what it changed of the settings it may change: the server refuses a message with any other
-    const changes = changedSettings(scope, preferences, { ...next, keptSites: keptSitesOf(next.keptSites ?? []), listSections: preferences.listSections });
+    const changes = changedSettings(scope, sendable(sent.current), sendable(next));
     if (!Object.keys(changes).length) return null;
-    return store().setPreferences(changes) ? null : t.settings.noServer;
+    if (!store().setPreferences(changes)) return t.settings.noServer;
+    sent.current = next;
+    return null;
   });
 
   // a row picked in the search palette comes into view, lit for a moment
@@ -512,6 +517,11 @@ function SettingsEditor() {
       case 'remoteByDefault': return (
         <Row key={id} id={id} flash={flash} icon={<PhoneIcon />} title={rows.remoteByDefault.title} hint={rows.remoteByDefault.hint}>
           <Switch checked={draft.remoteByDefault} onChange={(remoteByDefault) => change({ remoteByDefault })} label={rows.remoteByDefault.title} />
+        </Row>
+      );
+      case 'absenceRecap': return (
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.absenceRecap.title} hint={rows.absenceRecap.hint}>
+          <Switch checked={draft.absenceRecap} onChange={(absenceRecap) => change({ absenceRecap })} label={rows.absenceRecap.title} />
         </Row>
       );
       case 'pipelineNews': return (

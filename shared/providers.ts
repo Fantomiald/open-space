@@ -68,12 +68,13 @@ export function relayOrder(order: readonly Provider[], preferred: Provider = 'cl
   return [preferred, ...order.filter((each) => each !== preferred)];
 }
 
-interface LimitedSession { provider?: WorkerCli; pausedUntil?: number; limitOrigin?: { agent: Provider; backAt?: number } }
+interface LimitedSession { provider?: WorkerCli; pausedUntil?: number; limitOrigin?: { agent: Provider; backAt?: number }; agentLimits?: Partial<Record<WorkerCli, number>> }
 /** The agents a usage limit holds now, as the sessions it stopped or drove away tell it. Claude is not one: its accounts have their own usage. */
 export function agentsAtLimit(sessions: readonly LimitedSession[], now: number): WorkerCli[] {
-  const held = sessions.flatMap(({ provider, pausedUntil, limitOrigin }) => [
+  const held = sessions.flatMap(({ provider, pausedUntil, limitOrigin, agentLimits }) => [
     provider && pausedUntil !== undefined && pausedUntil > now ? provider : [],
     limitOrigin && limitOrigin.agent !== 'claude' && (limitOrigin.backAt ?? 0) > now ? limitOrigin.agent : [],
+    WORKER_CLIS.filter((cli) => (agentLimits?.[cli] ?? 0) > now),
   ].flat());
   return [...new Set(held)];
 }

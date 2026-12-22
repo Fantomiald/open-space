@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -61,6 +61,19 @@ describe('settings', () => {
     assert.deepEqual(parsePreferences({ claude: { enableWorkflows: false, crossSessionInbound: 'hold', outputStyle: 'Concis', workflowSizeGuideline: 'huge', ultracode: true, env: { A: '1' } } }).claude, {
       enableWorkflows: false, crossSessionInbound: 'hold', outputStyle: 'Concis',
     }, 'only the keys Atrium offers, with known values');
+  });
+
+  it('moves an unreadable settings file aside rather than writing over it', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const file = path.join(folder, 'corrupt.json');
+    writeFileSync(file, '{"onboarded": true, "model": "op');
+    const settings = new Settings(file);
+    await settings.load();
+    assert.equal(settings.onboarded, false);
+    await settings.update({ model: 'sonnet' });
+    const aside = readdirSync(folder).filter((name) => name.startsWith('corrupt.json.corrupt-'));
+    assert.equal(aside.length, 1);
+    assert.equal(readFileSync(path.join(folder, aside[0]!), 'utf8'), '{"onboarded": true, "model": "op');
   });
 
   it('a settings file from before worktrees offers to isolate when the folder is taken', async () => {

@@ -271,6 +271,8 @@ function outputOf(call: Call): string {
 
 /** how much of a terminal's output is kept for its result (the thread shows its first lines) */
 const TERMINAL_KEPT = 100_000;
+/** how many ended calls are remembered by id, so that a late update of one is not told as a new call */
+const ENDED_KEPT = 1000;
 
 /** The piece of its terminal's output an update carries (codex-acp's `_meta.terminal_output_delta.data`). */
 const terminalDelta = (update: ToolCallUpdate) => asString(asJson(asJson(update._meta).terminal_output_delta).data);
@@ -283,7 +285,9 @@ export class AcpAgent {
   private readonly transport: AcpTransport;
   private readonly options: AcpAgentOptions;
   private readonly connection: ClientConnection;
+  /** the calls not ended yet: an ended one is let go, its input, diffs and output with it */
   private readonly calls = new Map<string, Call>();
+  private readonly ended = new Set<string>();
   private sessionId: string | null = null;
   private message: { id: string | null; text: string } = { id: null, text: '' };
   private signIn: SignIn | 'unknown' = 'unknown';
@@ -510,6 +514,10 @@ export class AcpAgent {
 
   private toolCall(update: ToolCallUpdate) {
     const id = update.toolCallId;
+    if (this.ended.has(id)) {
+      this.options.onCall?.(id, { kind: update.kind, title: update.title, rawInput: update.rawInput, locations: update.locations, content: update.content, done: true });
+      return;
+    }
     let call = this.calls.get(id);
     if (!call) {
       call = { kind: update.kind, title: update.title, name: update.name, rawInput: update.rawInput, rawOutput: update.rawOutput, locations: update.locations, content: update.content, done: false };
@@ -542,6 +550,9 @@ export class AcpAgent {
     const output = toolOutput('Bash', text, {});
     const pictures = ok ? this.options.picturesOf?.(call, text) ?? [] : [];
     this.options.onActivity({ t: 'act_done', id, ok, ...(output ? { output } : {}), ...(pictures.length ? { pictures } : {}) });
+    this.calls.delete(id);
+    this.ended.add(id);
+    if (this.ended.size > ENDED_KEPT) this.ended.delete(this.ended.values().next().value as string);
   }
 
   /**

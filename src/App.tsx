@@ -3,6 +3,9 @@ import { BoardDialog } from './command/BoardDialog.tsx';
 import { BranchesDialog } from './command/BranchesDialog.tsx';
 import { AutomataPage } from './command/AutomataBoard.tsx';
 import { TeamsPage } from './command/TeamsDialog.tsx';
+import { RecapPage } from './command/RecapPage.tsx';
+import { onTouch, touch } from './lib/touch.ts';
+import { ABSENCE_MS, AWAY_MS } from '../shared/absence.ts';
 import { ModsDialog } from './command/ModsPanel.tsx';
 import { ModWindows } from './command/ModWindows.tsx';
 import { Dashboards } from './command/Dashboards.tsx';
@@ -32,7 +35,7 @@ import { runningDrawings, runningShells } from './state/feed.ts';
 import { runSessions } from './state/teams.ts';
 import { can, isLimited } from './state/scope.ts';
 import { isRunning } from './state/labels.ts';
-import { selectAttentionCount, useSessions } from './state/sessions.ts';
+import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
 import { tabTitle } from './state/queue.ts';
 import { usePhone } from './lib/phone.ts';
@@ -41,8 +44,8 @@ import { actionOf, comboOf, resolveShortcuts, type ShortcutAction } from '../sha
 import { TAG_PICKER_EVENT } from './command/TagEditor.tsx';
 
 /** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
-const TOUCHES = ['pointerdown', 'keydown', 'wheel'] as const;
 const TOUCH_REPORT_MS = 30_000;
+const RECAP_WAIT_MS = 1500;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
@@ -70,7 +73,9 @@ export function App() {
   const onDevice = useSessions((s) => s.device !== null);
   const automataPage = useSessions((s) => s.automataOpen && s.view === 'focus');
   const teamsPage = useSessions((s) => s.teamsOpen && s.view === 'focus');
-  const covered = view === 'dashboards' || automataPage || teamsPage;
+  const recapPage = useSessions((s) => s.recapOpen && s.view === 'focus');
+  const page = automataPage || teamsPage || recapPage;
+  const covered = useSessions(selectSessionsCovered);
   usePageStyle();
   useCacheAlerts();
 
@@ -80,11 +85,17 @@ export function App() {
   useEffect(() => {
     const onVisible = () => {
       const state = useSessions.getState();
-      if (document.visibilityState === 'visible' && state.selectedId) state.markSeen(state.selectedId);
+      if (document.visibilityState === 'visible' && state.selectedId && !state.recapOpen) state.markSeen(state.selectedId);
     };
+    const stop = onTouch((gap) => { if (gap >= AWAY_MS) setTimeout(onVisible, gap < ABSENCE_MS ? 0 : RECAP_WAIT_MS); });
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    return () => { stop(); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
+
+  useEffect(() => {
+    if (!recapPage) return;
+    return () => { const { selectedId, markSeen } = useSessions.getState(); if (selectedId) markSeen(selectedId); };
+  }, [recapPage]);
 
   // whether this tab is in front: the server sends no macOS notification while one is (the page rings instead). On this
   // computer, also when its user touches it (on coming back, then every 30 s at most): no notification goes to the
@@ -97,18 +108,18 @@ export function App() {
       if (input) touchedAt = Date.now();
       useSessions.getState().send({ t: 'presence', active: inFront(), ...(input ? { input: true as const } : {}) });
     };
-    const changed = () => report(!onDevice && inFront());
+    const changed = () => { if (inFront()) touch(); report(!onDevice && inFront()); };
     const touched = () => { if (!onDevice && inFront() && Date.now() - touchedAt >= TOUCH_REPORT_MS) report(true); };
     changed();
     document.addEventListener('visibilitychange', changed);
     window.addEventListener('focus', changed);
     window.addEventListener('blur', changed);
-    for (const type of TOUCHES) window.addEventListener(type, touched, { passive: true, capture: true });
+    const stop = onTouch(touched);
     return () => {
       document.removeEventListener('visibilitychange', changed);
       window.removeEventListener('focus', changed);
       window.removeEventListener('blur', changed);
-      for (const type of TOUCHES) window.removeEventListener(type, touched, { capture: true });
+      stop();
     };
   }, [live, onDevice]);
 
@@ -132,7 +143,7 @@ export function App() {
     out: (key) => useSessions.getState().noteOut(key, true),
     gone: (key) => useSessions.getState().noteOut(key, false),
     back: (key) => { const target = parseOut(key); if (target) useSessions.getState().putBack(target); },
-    seen: (sessionId) => useSessions.getState().markSeen(sessionId),
+    seen: (sessionId) => { touch(); useSessions.getState().markSeen(sessionId); },
   }), []);
 
   useEffect(() => {
@@ -183,7 +194,7 @@ export function App() {
       // Escape, as in Claude Code: interrupts the open session while it works and stops its "!" commands (even from the
       // message field); otherwise, outside a field, it hides the panel. A dialog, or the command suggestions of a field,
       // take it first.
-      if (e.key === 'Escape' && !e.isComposing && !document.querySelector('dialog[open]')) {
+      if (e.key === 'Escape' && !e.isComposing && !document.querySelector('dialog[open]') && escapeReachesSessions(state)) {
         // the launcher open beside the sessions (focus mode) closes first
         if (state.launcherOpen) { e.preventDefault(); state.closeLauncher(); return; }
         const session = state.selectedId ? state.sessions[state.selectedId] : undefined;
@@ -253,9 +264,9 @@ export function App() {
       <Header />
       <Notices />
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
-      <main className="cp-main" data-detail={view !== 'dashboards' && !automataPage && !teamsPage && selectedId !== null} data-view={view} data-page={automataPage || teamsPage ? 'automata' : undefined}>
+      <main className="cp-main" data-detail={view !== 'dashboards' && !page && selectedId !== null} data-view={view} data-page={page ? 'automata' : undefined}>
         <div className="cp-main__content">
-          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : null}
+          {recapPage ? <RecapPage /> : teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : null}
           <Activity mode={covered ? 'hidden' : 'visible'}><SessionList /></Activity>
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, describe, it } from 'node:test';
+import { after, describe, it, mock } from 'node:test';
 import { NO_RESTRICT } from '../shared/triggers.ts';
-import { acpIdentityPrompt, buildClaudeArgs, claudeCommand, identityPrompt, parseAccount, parseCatalog, placeNote, renameNote, restrictionSettings } from './claude-process.ts';
-import { setServerLanguage } from './i18n/index.ts';
+import { acpIdentityPrompt, buildClaudeArgs, claudeCommand, createProcessFactory, identityPrompt, parseAccount, parseCatalog, placeNote, renameNote, restrictionSettings } from './claude-process.ts';
+import { setServerLanguage, st } from './i18n/index.ts';
 
 it('passes npm Claude arguments directly to Node without shell interpretation on Windows', () => {
   const args = ['--settings', JSON.stringify({ text: 'spaces & %PATH% "quotes"' })];
@@ -80,7 +80,7 @@ describe('buildClaudeArgs', () => {
     const alone = buildClaudeArgs({ ...base, openSpaceMcp: openSpace });
     assert.equal(alone[alone.indexOf('--append-system-prompt') + 1], identityPrompt('Iris', '', '', undefined, false, false, false, false, true));
     // switch_browser always waits for the user's yes, even in auto mode or allowed by the trigger
-    assert.deepEqual(JSON.parse(alone[alone.indexOf('--settings') + 1]).permissions, { ask: ['mcp__open-space__switch_browser', 'mcp__open-space__keep_signed_in'] });
+    assert.deepEqual(JSON.parse(alone[alone.indexOf('--settings') + 1]).permissions, { ask: ['mcp__open-space__switch_browser', 'mcp__open-space__keep_signed_in', 'mcp__open-space__with_approval'] });
     assert.ok(!buildClaudeArgs(base).includes('--settings'), 'no open-space server, no rule');
   });
 
@@ -225,7 +225,7 @@ describe('a trigger\'s restrictions', () => {
       claudeMdExcludes: ['/tmp/work/CLAUDE.md', '/tmp/notes/**'],
       skillOverrides: { deploy: 'off', 'anthropic-skills:pdf': 'off' },
       autoMemoryEnabled: false,
-      permissions: { ask: ['mcp__open-space__switch_browser', 'mcp__open-space__keep_signed_in'] },
+      permissions: { ask: ['mcp__open-space__switch_browser', 'mcp__open-space__keep_signed_in', 'mcp__open-space__with_approval'] },
       fastMode: true,
     });
     assert.equal(args.filter((arg) => arg === '--settings').length, 1);
@@ -281,5 +281,31 @@ describe('the picture tool in a session prompt', () => {
     const prompt = (images: readonly ('codex' | 'kimi')[]) => identityPrompt('Nova', '', '', undefined, false, false, false, false, false, ['codex', 'kimi'], undefined, images);
     assert.match(prompt(['codex']), /generate_image[^.]*Codex/);
     assert.doesNotMatch(prompt([]), /generate_image/);
+  });
+});
+
+describe('control requests', () => {
+  it('gives up on one Claude Code never answers, after a minute', { skip: process.platform === 'win32' }, async () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'claude-silent-'));
+    const binary = path.join(folder, 'claude');
+    writeFileSync(binary, '#!/bin/sh\nexec cat > /dev/null\n');
+    chmodSync(binary, 0o755);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let exit: (value: unknown) => void = () => {};
+      const exited = new Promise((resolve) => { exit = resolve; });
+      const handle = createProcessFactory({ path: binary, version: '0' }, { PATH: process.env.PATH })({ cwd: folder, sessionId: '11111111-2222-3333-4444-555555555555', resume: false, model: '', permissionMode: 'auto', name: 'Iris' }, { onMessage: () => {}, onExit: exit });
+      const outcome = handle.control({ subtype: 'generate_session_title', description: 'hi' }).then(() => 'answered', (error: Error) => error.message);
+      const settled = () => Promise.race([outcome, new Promise((resolve) => setImmediate(() => resolve('waiting')))]);
+      mock.timers.tick(59_999);
+      assert.equal(await settled(), 'waiting');
+      mock.timers.tick(1);
+      assert.equal(await settled(), st.process.timedOut);
+      void handle.stop(0);
+      await exited;
+    } finally {
+      mock.timers.reset();
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
