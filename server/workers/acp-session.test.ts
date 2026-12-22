@@ -213,6 +213,33 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.deepEqual(blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use').map((block) => [block.id, block.name]), [['e1', 'Edit'], ['e1:1', 'Edit']]);
   });
 
+  it('asks for an edit of two files with the change of each, the first one as Claude\'s', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] };
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        const content = [{ type: 'diff' as const, path: '/work/lab1/old.txt', oldText: 'a\n', newText: 'b\n' }, { type: 'diff' as const, path: '/work/lab1/new.txt', oldText: null, newText: 'hi\n' }, { type: 'diff' as const, path: '/work/lab1/other.txt', oldText: 'c\n', newText: 'd\n' }];
+        const toolCall = { toolCallId: 'e1', title: 'Editing files', kind: 'edit' as const, status: 'pending' as const, content };
+        await client.request('session/request_permission', { sessionId: 's1', toolCall, options: [{ optionId: 'no', name: 'No', kind: 'reject_once' }] });
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', { permissionMode: 'manual' }, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Edit the files.');
+    await run.until(() => run.lines.some((line) => line.type === 'control_request'));
+    const request = run.lines.find((line) => line.type === 'control_request') as Json;
+    assert.deepEqual((request.request as Json).input, {
+      file_path: '/work/lab1/old.txt', old_string: 'a\n', new_string: 'b\n',
+      others: [{ file_path: '/work/lab1/new.txt', content: 'hi\n' }, { file_path: '/work/lab1/other.txt', old_string: 'c\n', new_string: 'd\n' }],
+    });
+    run.handle.answerPermission(String(request.request_id), { allow: false });
+    await run.until(() => run.results().length === 1);
+  });
+
   it('a command\'s output reaches its tool_result, however the agent sends it', async () => {
     const toAgent = new TransformStream<AnyMessage, AnyMessage>();
     const toClient = new TransformStream<AnyMessage, AnyMessage>();
