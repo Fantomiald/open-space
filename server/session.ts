@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import path from 'node:path';
-import { cut, tail } from '../shared/activity.ts';
+import { cut, permissionDetail, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
@@ -20,6 +20,7 @@ import { providerCan } from '../shared/providers.ts';
 import { handoffText, type Provider } from './handoff.ts';
 import { agentLabel } from './workers/registry.ts';
 import { st } from './i18n/index.ts';
+import { wholeChange, type WholeRequest } from './diffs.ts';
 import { asString, type Json } from './json.ts';
 import { parseContextUsage, parseMcpServers, parseUsageReport, quotaFromUsage } from './inspect.ts';
 import type { ShellRunner } from './shell.ts';
@@ -139,6 +140,9 @@ type StopRequest = { reason: 'closed' | 'idle'; note: string; after?: () => void
 /** `given`: an `os-secret ask` (no tool call of Claude Code's), told the names given, or null when refused or cancelled */
 /** `fields`: an MCP server's elicitation, answered with an action and these values, not with a tool permission */
 interface PendingRequest { input: Record<string, unknown>; suggestions: Json[]; prompt: PermissionPrompt; given?: (names: string[] | null) => void; fields?: ElicitationField[] }
+
+/** The tools whose request is a change of files: its whole text is the change (server/diffs.ts). */
+const FILE_TOOLS: ReadonlySet<string> = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
 /** Session fields that are computed, not stored. */
 export type StoredInfo = Omit<SessionInfo, 'permissions' | 'lastSeq' | 'remote' | 'secrets' | 'inheritedSecrets' | 'checkout' | 'suggestion'>;
@@ -902,7 +906,7 @@ export class Session {
       onFiles: (who, caption, files, display, generated) => this.afterCopies(async () => {
         const stored = await Promise.all(files.map((file) => this.deps.copyFile?.(file.path) ?? null));
         this.onEvent({
-          k: 'files', who, ...(caption.trim() ? { caption: caption.slice(0, 2000) } : {}), ...(generated ? { generated } : {}),
+          k: 'files', who, ...(caption.trim() ? { caption } : {}), ...(generated ? { generated } : {}),
           files: files.map((file, index) => {
             const extension = stored[index]?.split('.').pop();
             // a page is previewed unless Claude sent it as a mere attachment ('attach'); an SVG is a picture
@@ -1577,6 +1581,17 @@ export class Session {
       if (carried) this.info.pendingHandoff = undefined;
     } else if (carried && !again) this.info.pendingHandoff ??= carried;
     if (!this.info.pendingHandoff && !again) this.info.providerSeen = { ...this.info.providerSeen, [this.info.provider ?? 'claude']: this.deps.log.lastSeq };
+  }
+
+  /**
+   * All that a permission still waiting asks for, where the prompt cuts it or names only a file. Null for a question, keys
+   * or an elicitation: their prompt is never cut.
+   */
+  wholeRequest(requestId: string): WholeRequest | null {
+    const request = this.requests.get(requestId);
+    if (!request || request.prompt.questions || request.given || request.fields) return null;
+    const { input, prompt: { tool } } = request;
+    return FILE_TOOLS.has(tool) ? wholeChange(tool, input, this.folder) : { text: permissionDetail(tool, input, this.folder, true), whole: true };
   }
 
   private pending(requestId: string): PendingRequest {

@@ -358,6 +358,11 @@ describe('the open-space MCP server', () => {
     await tool(api, 'send_file', { path: '/work/app/a.png', bot: '@work_team_bot' }, S1);
     assert.match((await tool(api, 'send_file', { path: '/work/app/a.png', bot: 'Perso' }, S1)).text, /Work/, 'an unknown bot names the known ones');
     assert.deepEqual(done, ['remote s5 true', 'file bot00001 /work/app/shot.png', 'file bot00001 /work/app/report.pdf', 'file bot00001 /work/app/a.png'], 'a session sends to the only bot, or the one named');
+
+    const captions: string[] = [];
+    api.sendFile = async (_bot, _file, caption) => { captions.push(caption); };
+    await tool(api, 'send_file', { path: '/work/app/a.png', caption: 'x'.repeat(1500) }, S1);
+    assert.deepEqual(captions, ['x'.repeat(1500)], 'a long caption is not cut');
   });
 
   it('reads set_remote\'s enabled as a boolean, "true" and "false" included, and refuses anything else', async () => {

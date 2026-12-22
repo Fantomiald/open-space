@@ -19,6 +19,7 @@ import type { LimitChoice, LimitQuestion, LoggedEvent, PermissionDecision, Permi
 import type { SecretEntry } from '../shared/secrets.ts';
 import { displayName } from '../shared/session-names.ts';
 import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, WITH_APPROVAL_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
+import type { WholeRequest } from './diffs.ts';
 import { st } from './i18n/index.ts';
 import { readStoredJson, writeWhole } from './stored-file.ts';
 import * as telegram from './telegram.ts';
@@ -30,7 +31,13 @@ const TICK_MS = 2000;
 /** The messages kept to route a reply to its session. */
 const KEPT_REPLIES = 500;
 const TYPING_MS = 4000;
-const MAX_PARTS = 4;
+/** Past this many messages, a text goes as a file. */
+const MAX_PARTS = 8;
+/** A text this long is a file wherever it is cut. Cutting all of a huge one to count its pieces blocks the server for seconds. */
+const surelyInFile = (text: string) => text.length > MAX_PARTS * telegram.PIECE;
+/** What a button's label is cut to; a question with a longer option lists them all in its text. */
+const MAX_LABEL = 60;
+const TICK = '✓ ';
 const IDLE_RESET_MS = 2 * 60 * 60 * 1000;
 /** How long a link code holds: past it, a new one is shown in the page. */
 const LINK_CODE_MS = 15 * 60 * 1000;
@@ -38,7 +45,8 @@ const LINK_CODE_MS = 15 * 60 * 1000;
 const MAX_LINK_TRIES = 5;
 const MAX_CONTEXT_FOLDERS = 80;
 const MAX_QUOTE = 1500;
-const MAX_NOTIFY = 20_000;
+/** A series whose chat is no longer to be written to: it stops there. */
+const SERIES_ENDED = new Error('series ended');
 
 
 interface Stored {
@@ -71,6 +79,8 @@ export interface MessengersDeps {
   triggers: () => Trigger[];
   /** the user's name, as the agents of a pipeline mention them (@Name): such a message goes to the linked chats */
   user?: () => string;
+  /** a permission still waiting, with all of its input (sessions.wholeRequest); null or absent: its detail is all there is */
+  wholeRequest?: (sessionId: string, requestId: string) => WholeRequest | null;
   answer: (sessionId: string, requestId: string, decision: PermissionDecision) => void;
   reply: (sessionId: string, requestId: string, answers: Record<string, string>) => void;
   send: (sessionId: string, text: string, files: string[]) => void;
@@ -105,17 +115,26 @@ export interface MessengersDeps {
   timeZone?: () => string;
 }
 
-/** A wait sent to a chat, and its message. */
-interface Sent { chatId: number; messageId: number; text: string }
-/** What a button stands for. */
-interface Choice { botId: string; sessionId: string; requestId: string; questions?: PermissionPrompt['questions']; answers: Record<string, string>; picked: string[] }
+/** What a wait or a go says and the buttons under it; `raw`: sent as written, as a Markdown link would hide its address. */
+interface Draft { text: string; buttons: Button[][]; raw?: boolean }
+/**
+ * A request shown in a chat: all its messages (`ids`, each told to `received`), and the last one, with the buttons
+ * (`messageId`, 0 until all are there) and its text.
+ */
+interface Shown { chatId: number; messageId: number; text: string; ids: number[]; raw?: boolean; received?: (messageId: number) => void }
+/** A wait sent to a chat. `arriving` settles once all its messages are there, or never will be. */
+interface Sent extends Shown { arriving?: Promise<unknown> }
+/** What a button stands for. `offered`: the data of a permission's buttons, the only presses it takes. */
+interface Choice { botId: string; sessionId: string; requestId: string; questions?: PermissionPrompt['questions']; answers: Record<string, string>; picked: string[]; offered?: string[] }
 /** The keys a wait asks for (`os-secret ask`), in the order their values are replied. */
 interface KeyWait { sessionId: string; requestId: string; names: string[] }
-/** A pipeline member's go asked in a chat (askGo): the words replied to its message go with the answer. */
-interface GoAsk { botId: string; runId: string; memberId: string; chatId: number; messageId: number; text: string; words: string }
+/** A pipeline member's go asked in a chat (askGo): the words replied to one of its messages go with the answer. */
+interface GoAsk extends Shown { botId: string; runId: string; memberId: string; words: string }
 /** What a reply to a request for keys ends with: its wait settled with this outcome, or this said in the chat. */
 type KeysOutcome = { settle: string } | { say: string };
 type Question = NonNullable<PermissionPrompt['questions']>[number];
+/** Sends one message to the chat of the series under way, after the pause Telegram asks for. */
+type Send = <T>(message: (chatId: number) => Promise<T>) => Promise<T>;
 
 /** A code linking a chat: 192 random bits, in the characters a t.me/<bot>?start= link carries. */
 const linkCode = () => randomBytes(24).toString('base64url');
@@ -146,28 +165,54 @@ export function matchByName<T>(items: readonly T[], name: (item: T) => string, t
   return starting.length === 1 ? { item: starting[0]!, rest: others.join(' ') } : null;
 }
 
-/** A question's buttons: one per option, ticked when picked if several can be, then a button to send them. */
-export function questionKeyboard(choice: string, question: Question, picked: readonly string[] = []): Button[][] {
-  const rows = question.options.map((option, index) => [{
-    text: `${question.multiSelect && picked.includes(option.label) ? '✓ ' : ''}${option.label}`.slice(0, 60), callback_data: `${question.multiSelect ? 'm' : 'q'}:${choice}:${index}`,
-  }]);
-  return question.multiSelect ? [...rows, [{ text: st.messengers.send, callback_data: `v:${choice}` }]] : rows;
+/** A text as Telegram takes it; `raw`: as written. */
+const body = (text: string, raw?: boolean) => (raw ? { text } : telegram.formatted(text));
+
+/** A button cannot hold one of the labels, its tick included: the options are listed in the text, numbered like the buttons. */
+const listed = (question: Question) => question.options.some((option) => (question.multiSelect ? TICK + option.label : option.label).length > MAX_LABEL);
+
+/** A question's buttons: one per option, ticked when picked if several can be, then a button to send them. `at`: which question of the wait it is. */
+export function questionKeyboard(choice: string, question: Question, picked: readonly string[] = [], at = 0): Button[][] {
+  const numbered = listed(question);
+  const rows = question.options.map((option, index) => {
+    const tick = question.multiSelect && picked.includes(option.label) ? TICK : '';
+    const number = numbered ? `${index + 1}. ` : '';
+    return [{ text: `${tick}${number}${option.label}`.slice(0, MAX_LABEL), callback_data: `${question.multiSelect ? 'm' : 'q'}:${choice}:${index}:${at}` }];
+  });
+  return question.multiSelect ? [...rows, [{ text: st.messengers.send, callback_data: `v:${choice}::${at}` }]] : rows;
 }
 
-/** What a session waits for, as a message and its buttons (`choice`: the random id the buttons carry). */
-export function waitMessage(session: SessionInfo, wait: PermissionPrompt, choice: string): { text: string; buttons: Button[][] } {
+/** A question as its message says it: `head`, the options whole when their buttons cannot, and that words answer it too. */
+function questionText(head: string, question: Question): string {
+  const options = listed(question) ? [question.options.map((option, index) => `${index + 1}. ${option.label}`).join('\n')] : [];
+  return [head, ...options, st.messengers.orReply].join('\n\n');
+}
+
+/** What a permission asks about, in words where the tool's name says little. */
+function toolWords(tool = ''): string {
+  const words = st.messengers;
+  return new Map([[SWITCH_BROWSER_TOOL, words.switchBrowser], [KEEP_SIGNED_IN_TOOL, words.keepSignedIn], [WITH_APPROVAL_TOOL, words.withApproval]]).get(tool) ?? tool;
+}
+
+/**
+ * What a session waits for, as a message and its buttons (`choice`: the random id the buttons carry). `whole`: a
+ * permission with all of its input (sessions.wholeRequest); `at`: which of its questions it is at.
+ */
+export function waitMessage(session: SessionInfo, wait: PermissionPrompt, choice: string, whole?: WholeRequest | null, at = 0): Draft {
   const words = st.messengers;
   const who = session.trigger ? `${displayName(session)} (${session.trigger.name})` : displayName(session);
   // no buttons: the values come as a reply to this message (Messengers.takeKeys); keys of the vault are handed over in the page only
-  if (wait.secrets?.length) return { text: telegram.fit(words.keys(who, wait.secrets, wait.detail ?? '')), buttons: [] };
-  if (wait.secrets) return { text: telegram.fit(words.keysInPage(who, (wait.keys?.stored ?? []).map((each) => each.name))), buttons: [] };
-  const question = wait.questions?.[0];
-  if (question) {
-    return { text: telegram.fit(`${words.question(who, question.question)}\n\n${words.orReply}`), buttons: questionKeyboard(choice, question) };
-  }
-  const buttons: Button[] = [{ text: words.allow, callback_data: `p:${choice}:allow` }, { text: words.deny, callback_data: `p:${choice}:deny` }];
-  if (wait.canAlways) buttons.push({ text: words.always, callback_data: `p:${choice}:always` });
-  return { text: telegram.fit(words.permission(who, wait.tool === SWITCH_BROWSER_TOOL ? words.switchBrowser : wait.tool === KEEP_SIGNED_IN_TOOL ? words.keepSignedIn : wait.tool === WITH_APPROVAL_TOOL ? words.withApproval : wait.tool ?? '', [wait.detail, wait.cause].filter(Boolean).join('\n\n'))), buttons: [buttons] };
+  if (wait.secrets?.length) return { text: words.keys(who, wait.secrets, wait.detail ?? ''), buttons: [] };
+  if (wait.secrets) return { text: words.keysInPage(who, (wait.keys?.stored ?? []).map((each) => each.name)), buttons: [] };
+  const question = wait.questions?.[at];
+  if (question) return { text: questionText(words.question(who, question.question), question), buttons: questionKeyboard(choice, question, [], at) };
+  const asked = whole ?? { text: wait.detail ?? '', whole: true };
+  const button = (decision: PermissionDecision, text: string): Button => ({ text, callback_data: `p:${choice}:${decision}` });
+  const deny = button('deny', words.deny);
+  // no button approves what is not shown
+  const buttons = asked.whole ? [button('allow', words.allow), deny, ...(wait.canAlways ? [button('always', words.always)] : [])] : [deny];
+  const detail = [asked.text, wait.cause, asked.whole ? '' : words.changeNotGiven].filter(Boolean).join('\n\n');
+  return { text: words.permission(who, toolWords(wait.tool), detail), buttons: [buttons], raw: true };
 }
 
 export class Messengers {
@@ -204,6 +249,11 @@ export class Messengers {
   private readonly forced = new Map<string, FollowMode>();
   private readonly awaited = new Map<string, { after: number; started: boolean }>();
   private timer: NodeJS.Timeout | null = null;
+  private stopped = false;
+  /** the series of each bot, sent one after the other so that their messages never mix */
+  private readonly outbox = new Map<string, Promise<unknown>>();
+  /** when the last message went to each chat, by `bot|chat` */
+  private readonly lastSent = new Map<string, number>();
   private ticking = false;
   /** the plain words of each bot, answered one after the other (they resume the same conversation) */
   private readonly asking = new Map<string, Promise<unknown>>();
@@ -236,12 +286,14 @@ export class Messengers {
   tokens(): string[] { return this.bots.map((bot) => bot.token); }
 
   start() {
+    this.stopped = false;
     for (const bot of this.bots) this.listen(bot);
     this.timer ??= setInterval(() => { this.tick().catch((error: unknown) => this.deps.log('messengers: cannot tell the bots', error)); }, TICK_MS);
     this.timer.unref?.();
   }
 
   stop() {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     for (const controller of this.polling.values()) controller.abort();
@@ -375,8 +427,7 @@ export class Messengers {
     const session = sessionId === null ? null : this.deps.sessions().find((each) => each.id === sessionId);
     if (!bot?.chatId) throw new Error(st.messengers.notLinked);
     if (sessionId !== null && !session) throw new Error(st.messengers.sessionGone);
-    const words = text.slice(0, MAX_NOTIFY);
-    const sent = await this.say(bot, session ? `${displayName(session)} : ${words}` : words);
+    const sent = await this.say(bot, session ? `${displayName(session)} : ${text}` : text);
     if (!sent.length) throw new Error(st.messengers.notSent);
     if (session) for (const message of sent) this.remember(bot, message.message_id, session.id);
   }
@@ -391,27 +442,31 @@ export class Messengers {
     }
   }
 
-  /** Asks every linked chat for a pipeline member's go: Go and No buttons, and the words replied to the message go with the answer. */
+  /** Asks every linked chat for a pipeline member's go: Go and No buttons, and the words replied to the ask go with the answer. */
   async askGo(runId: string, memberId: string, text: string) {
     if (!this.deps.teamGo) return;
     const words = st.messengers.go;
     for (const bot of this.bots) {
       if (bot.chatId === null) continue;
       const id = choiceId();
-      const body = telegram.fit(`${text}\n\n${words.orReply}`);
+      const buttons = [[{ text: words.yes, callback_data: `g:${id}:go` }, { text: words.no, callback_data: `g:${id}:no` }]];
+      // kept before sending: words replied to its first messages are taken while the others are on their way
+      const ask: GoAsk = { botId: bot.id, runId, memberId, chatId: bot.chatId, messageId: 0, text: '', ids: [], words: '' };
+      this.goes.set(id, ask);
+      if (this.goes.size > KEPT_REPLIES) this.goes.delete(this.goes.keys().next().value!);
+      const forget = () => { this.goes.delete(id); };
       try {
-        const message = await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: bot.chatId, ...telegram.formatted(body), reply_markup: { inline_keyboard: [[{ text: words.yes, callback_data: `g:${id}:go` }, { text: words.no, callback_data: `g:${id}:no` }]] } });
-        this.goes.set(id, { botId: bot.id, runId, memberId, chatId: bot.chatId, messageId: message.message_id, text: body, words: '' });
-        if (this.goes.size > KEPT_REPLIES) this.goes.delete(this.goes.keys().next().value!);
+        if (!await this.sendRequest(bot, { text: `${text}\n\n${words.orReply}`, buttons }, ask, forget)) forget();
       } catch (error) {
+        forget();
         this.deps.log('messengers: cannot ask for a go', error);
       }
     }
   }
 
-  /** A go asked in a chat, by its message. */
+  /** A go asked in a chat, by one of its messages. */
   private goAt(bot: Stored, messageId: number): GoAsk | undefined {
-    for (const ask of this.goes.values()) if (ask.botId === bot.id && ask.messageId === messageId) return ask;
+    for (const ask of this.goes.values()) if (ask.botId === bot.id && ask.ids.includes(messageId)) return ask;
     return undefined;
   }
 
@@ -423,8 +478,7 @@ export class Messengers {
     const taken = await this.deps.teamGo!(ask.runId, ask.memberId, go, ask.words).catch((error: unknown) => { this.deps.log('messengers: cannot give the go', error); return false; });
     const words = st.messengers.go;
     const outcome = !taken ? st.messengers.expired : go ? words.given(ask.words) : words.refused(ask.words);
-    await this.api.call(bot.token, 'editMessageText', { chat_id: ask.chatId, message_id: ask.messageId, ...telegram.formatted(`${ask.text}\n\n${outcome}`) })
-      .catch((error: unknown) => this.deps.log('messengers: cannot update a go', error));
+    await this.close(bot, ask, outcome);
     return taken ? undefined : st.messengers.expired;
   }
 
@@ -432,7 +486,7 @@ export class Messengers {
   async sendFile(botId: string, file: string, caption: string) {
     const bot = this.bots.find((each) => each.id === botId);
     if (!bot?.chatId) throw new Error(st.messengers.notLinked);
-    await this.api.sendFile(bot.token, bot.chatId, file, caption);
+    await this.inTurn(bot, (send) => this.captioned(bot, send, file, caption, []));
   }
 
   private write() {
@@ -508,13 +562,18 @@ export class Messengers {
     const text = heard ?? (message.text ?? message.caption ?? '').trim();
     const go = message.reply_to_message && !command && text ? this.goAt(bot, message.reply_to_message.message_id) : undefined;
     if (go) {
-      go.words = text.slice(0, 2000);
+      go.words = text;
       return void await this.say(bot, st.messengers.go.noted, message.message_id);
     }
     const question = message.reply_to_message && !command && text ? this.questionAt(bot, message.reply_to_message.message_id) : null;
     if (question) {
-      await this.answerQuestion(bot, question.number, question.choice, text);
-      return;
+      // what becomes of its message depends on all of it being there
+      await question.sent.arriving;
+      // gone when Telegram did not take the whole question: the words go to its session
+      if (this.choices.get(question.number) === question.choice) {
+        await this.answerQuestion(bot, question.number, question.choice, text);
+        return;
+      }
     }
     if (replyTo && !command) {
       const session = this.deps.sessions().find((each) => each.id === replyTo);
@@ -634,9 +693,10 @@ export class Messengers {
   }
 
   /** The question a message of the bot asks, while it waits. */
-  private questionAt(bot: Stored, messageId: number): { number: string; choice: Choice } | null {
+  private questionAt(bot: Stored, messageId: number): { number: string; choice: Choice; sent: Sent } | null {
     for (const [number, choice] of this.choices) {
-      if (choice.botId === bot.id && choice.questions && this.sent.get(`${bot.id}|${choice.sessionId}|${choice.requestId}`)?.messageId === messageId) return { number, choice };
+      const sent = this.sent.get(`${bot.id}|${choice.sessionId}|${choice.requestId}`);
+      if (choice.botId === bot.id && choice.questions && sent?.ids.includes(messageId)) return { number, choice, sent };
     }
     return null;
   }
@@ -728,19 +788,24 @@ export class Messengers {
   }
 
   private async onButton(bot: Stored, button: TelegramCallback) {
-    const [kind, number = '', value] = (button.data ?? '').split(':');
+    const [kind, number = '', value, at] = (button.data ?? '').split(':');
     const choice = this.choices.get(number);
     const done = (text?: string) => this.api.call(bot.token, 'answerCallbackQuery', { callback_query_id: button.id, ...(text ? { text } : {}) })
       .catch((error: unknown) => this.deps.log('messengers: cannot answer a button', error));
     if (kind === 'g') return done(await this.answerGo(bot, button, number, value === 'go'));
     if (kind === 'l') return done(await this.answerLimit(bot, button, number, value ?? ''));
     if (!choice || choice.botId !== bot.id || button.message?.chat.id !== bot.chatId) return done(st.messengers.expired);
+    // Telegram does not check a press against the message's buttons: without an Allow shown, none is taken
+    if (choice.offered && !choice.offered.includes(button.data!)) return done(st.messengers.expired);
     const key = `${bot.id}|${choice.sessionId}|${choice.requestId}`;
     const sent = this.sent.get(key);
     const waiting = this.deps.sessions().some((session) => session.id === choice.sessionId && session.permissions.some((each) => each.requestId === choice.requestId));
     if (!waiting || sent?.messageId !== button.message?.message_id) {
-      this.choices.delete(number);
-      if (!waiting) await this.settle(bot, key, st.messengers.expired);
+      // under an older message of a wait still there, the buttons of its last one stay good
+      if (!waiting) {
+        this.choices.delete(number);
+        await this.settle(bot, key, st.messengers.expired);
+      }
       return done(st.messengers.expired);
     }
     try {
@@ -748,13 +813,15 @@ export class Messengers {
         this.deps.answer(choice.sessionId, choice.requestId, value);
         await this.settle(bot, key, st.messengers.decided[value]);
       } else if (choice.questions && (kind === 'q' || kind === 'm' || kind === 'v')) {
-        const question = choice.questions[Object.keys(choice.answers).length];
-        if (!question) return done(st.messengers.expired);
+        const current = Object.keys(choice.answers).length;
+        const question = choice.questions[current];
+        // a button of a question already answered says nothing of the one asked now
+        if (!question || Number(at) !== current) return done(st.messengers.expired);
         const label = question.options[Number(value)]?.label;
         if (kind === 'm' && label) {
           // several can be picked: ticked or unticked, sent with the last button
           choice.picked = choice.picked.includes(label) ? choice.picked.filter((each) => each !== label) : [...choice.picked, label];
-          if (sent) await this.api.call(bot.token, 'editMessageReplyMarkup', { chat_id: bot.chatId, message_id: sent.messageId, reply_markup: { inline_keyboard: questionKeyboard(number, question, choice.picked) } });
+          if (sent) await this.api.call(bot.token, 'editMessageReplyMarkup', { chat_id: bot.chatId, message_id: sent.messageId, reply_markup: { inline_keyboard: questionKeyboard(number, question, choice.picked, current) } });
           return done();
         }
         const answer = kind === 'v' ? choice.picked.join(', ') : label;
@@ -770,29 +837,55 @@ export class Messengers {
   }
 
   /**
-   * Answers the question a wait is at (a button, the ticked ones, or words replied to its message); the next one takes
-   * the same message. True once every question is answered and the session told.
+   * Answers the question a wait is at (a button, the ticked ones, or words replied to it). The next one takes the same
+   * message when that was the only one and the new text fits, else it comes as a request of its own. True once every
+   * question is answered and the session told.
    */
   private async answerQuestion(bot: Stored, number: string, choice: Choice, answer: string): Promise<boolean> {
     const questions = choice.questions ?? [];
-    const question = questions[Object.keys(choice.answers).length];
+    const asked = Object.keys(choice.answers).length;
+    const question = questions[asked];
     if (!question) return false;
     choice.answers[question.question] = answer;
     choice.picked = [];
     const key = `${bot.id}|${choice.sessionId}|${choice.requestId}`;
-    const next = questions[Object.keys(choice.answers).length];
+    const next = questions[asked + 1];
+    if (!next) {
+      this.deps.reply(choice.sessionId, choice.requestId, choice.answers);
+      this.replied.add(`${bot.id}|${choice.sessionId}`);
+      this.choices.delete(number);
+      await this.settle(bot, key, st.messengers.answered(Object.values(choice.answers).join(' · ')));
+      return true;
+    }
     const sent = this.sent.get(key);
-    if (next && sent) {
-      const text = telegram.fit(`${st.messengers.answered(answer)}\n\n${next.question}\n\n${st.messengers.orReply}`);
-      await this.api.call(bot.token, 'editMessageText', { chat_id: bot.chatId, message_id: sent.messageId, ...telegram.formatted(text), reply_markup: { inline_keyboard: questionKeyboard(number, next) } });
-      this.sent.set(key, { ...sent, text });
+    if (!sent) return false;
+    const text = questionText(`${st.messengers.answered(answer)}\n\n${next.question}`, next);
+    if (sent.ids.length > 1 || text.length > telegram.MAX_TEXT) {
+      await this.askNext(bot, number, choice, sent, answer);
       return false;
     }
-    this.deps.reply(choice.sessionId, choice.requestId, choice.answers);
-    this.replied.add(`${bot.id}|${choice.sessionId}`);
-    this.choices.delete(number);
-    await this.settle(bot, key, st.messengers.answered(Object.values(choice.answers).join(' · ')));
-    return true;
+    try {
+      await this.api.call(bot.token, 'editMessageText', { chat_id: sent.chatId, message_id: sent.messageId, ...telegram.formatted(text), reply_markup: { inline_keyboard: questionKeyboard(number, next, [], asked + 1) } });
+    } catch (error) {
+      // the message still asks the question before: its buttons keep answering that one
+      delete choice.answers[question.question];
+      throw error;
+    }
+    sent.text = text;
+    return false;
+  }
+
+  /** The next question as a request of its own, the message of the one before closed with its answer. */
+  private async askNext(bot: Stored, number: string, choice: Choice, before: Sent, answer: string) {
+    const session = this.deps.sessions().find((each) => each.id === choice.sessionId);
+    const wait = session?.permissions.find((each) => each.requestId === choice.requestId);
+    // answered meanwhile: the next tick says so
+    if (!session || !wait) return;
+    await this.close(bot, before, st.messengers.answered(answer));
+    const draft = waitMessage(session, wait, number, null, Object.keys(choice.answers).length);
+    // not waited for: a button is answered while the question is still on its way
+    this.deliver(bot, `${bot.id}|${session.id}|${wait.requestId}`, number, draft, (messageId) => this.remember(bot, messageId, session.id))
+      .catch((error: unknown) => this.deps.log('messengers: cannot send the next question', error));
   }
 
   /** The buttons of a wait taken off, and how it was answered added. */
@@ -802,8 +895,23 @@ export class Messengers {
     this.keyWaits.delete(key);
     for (const [id, choice] of this.choices) if (`${choice.botId}|${choice.sessionId}|${choice.requestId}` === key) this.choices.delete(id);
     if (!sent) return;
-    await this.api.call(bot.token, 'editMessageText', { chat_id: sent.chatId, message_id: sent.messageId, ...telegram.formatted(`${sent.text}\n\n${outcome}`) })
-      .catch((error: unknown) => this.deps.log('messengers: cannot update a request', error));
+    // still on its way: closed once it is all there
+    await sent.arriving;
+    if (sent.messageId) await this.close(bot, sent, outcome);
+  }
+
+  /** A request closed: its buttons off and `outcome` said, on its last message while it fits there, else in a reply to it. */
+  private async close(bot: Stored, shown: Shown, outcome: string) {
+    const failed = (error: unknown) => this.deps.log('messengers: cannot update a request', error);
+    const last = { chat_id: shown.chatId, message_id: shown.messageId };
+    const text = `${shown.text}\n\n${outcome}`;
+    if (text.length <= telegram.MAX_TEXT) {
+      await this.api.call(bot.token, 'editMessageText', { ...last, ...body(text, shown.raw) }).catch(failed);
+      return;
+    }
+    await this.api.call(bot.token, 'editMessageReplyMarkup', { ...last, reply_markup: { inline_keyboard: [] } }).catch(failed);
+    // in its turn and not waited for: a button is never kept waiting behind another series
+    if (bot.chatId === shown.chatId) void this.say(bot, outcome, shown.messageId).then((under) => { for (const message of under) shown.received?.(message.message_id); });
   }
 
   /** Whether a linked bot follows the session: someone can answer it from a chat (its keys too). */
@@ -928,8 +1036,10 @@ export class Messengers {
       if (told !== undefined && told >= session.lastSeq) continue;
       this.mentioned.set(session.id, session.lastSeq);
       // the start and the end of its last text: a mention is at the one or the other
-      const said = [session.lastMessage, this.deps.lastWords(session.id)].filter(Boolean).join('\n');
-      if (!mentions(said, user)) continue;
+      const words = this.deps.lastWords(session.id);
+      if (!mentions([session.lastMessage, words].filter(Boolean).join('\n'), user)) continue;
+      // sent once: the start is in the end already, unless there is no end
+      const said = words || session.lastMessage!;
       for (const bot of this.bots) {
         if (bot.chatId === null || this.follows(bot, session, triggers)?.done) continue;
         await this.tell(bot, session, st.messengers.mentioned(session.team.name, displayName(session), said));
@@ -946,11 +1056,17 @@ export class Messengers {
     if (!words || !options.some((option) => option.choice !== 'wait')) return;
     this.limitChoices.set(key, options.map((option) => option.choice));
     const text = `${words.title}. ${words.body}`;
-    const buttons = options.map((option, index) => [{ text: option.text.slice(0, 60), callback_data: `l:${question.id}:${index}` }]);
-    this.sent.set(key, { chatId: bot.chatId!, messageId: 0, text });
+    const buttons = options.map((option, index) => [{ text: option.text.slice(0, MAX_LABEL), callback_data: `l:${question.id}:${index}` }]);
+    this.sent.set(key, { chatId: bot.chatId!, messageId: 0, text, ids: [] });
     try {
-      const message = await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: bot.chatId, ...telegram.formatted(text), reply_markup: { inline_keyboard: buttons } });
-      this.sent.set(key, { chatId: bot.chatId!, messageId: message.message_id, text });
+      const message = await this.sendOne(bot, { ...telegram.formatted(text), reply_markup: { inline_keyboard: buttons } });
+      // not sent: asked again on a next tick
+      if (!message) {
+        this.sent.delete(key);
+        this.limitChoices.delete(key);
+        return;
+      }
+      this.sent.set(key, { chatId: message.chat.id, messageId: message.message_id, text, ids: [message.message_id] });
     } catch (error) {
       this.sent.delete(key);
       this.limitChoices.delete(key);
@@ -970,22 +1086,75 @@ export class Messengers {
 
   private async sendWait(bot: Stored, session: SessionInfo, wait: PermissionPrompt, key: string) {
     const choice = choiceId();
-    const { text, buttons } = waitMessage(session, wait, choice);
-    if (buttons.length) this.choices.set(choice, { botId: bot.id, sessionId: session.id, requestId: wait.requestId, ...(wait.questions ? { questions: wait.questions } : {}), answers: {}, picked: [] });
+    const draft = waitMessage(session, wait, choice, this.deps.wholeRequest?.(session.id, wait.requestId));
+    const offered = draft.raw ? { offered: draft.buttons.flat().map((each) => each.callback_data) } : {};
+    if (draft.buttons.length) this.choices.set(choice, { botId: bot.id, sessionId: session.id, requestId: wait.requestId, ...(wait.questions ? { questions: wait.questions } : {}), answers: {}, picked: [], ...offered });
     if (wait.secrets?.length) this.keyWaits.set(key, { sessionId: session.id, requestId: wait.requestId, names: wait.secrets });
+    // a reply to a request for keys is never routed to the session (takeKeys)
+    await this.deliver(bot, key, choice, draft, (messageId) => (wait.secrets?.length ? this.rememberKeys(bot, messageId, key) : this.remember(bot, messageId, session.id)));
+  }
+
+  /** A wait's request sent and kept under `key`, so that it is sent once; forgotten when nothing was shown, to be sent again. */
+  private async deliver(bot: Stored, key: string, choice: string, draft: Draft, received: (messageId: number) => void) {
     // kept before sending: the next tick does not send it twice while this one waits for Telegram
-    this.sent.set(key, { chatId: bot.chatId!, messageId: 0, text });
-    try {
-      const message = await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: bot.chatId, ...telegram.formatted(text), ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}) });
-      this.sent.set(key, { chatId: bot.chatId!, messageId: message.message_id, text });
-      // a reply to a request for keys is never routed to the session (takeKeys)
-      if (wait.secrets?.length) this.rememberKeys(bot, message.message_id, key);
-      else this.remember(bot, message.message_id, session.id);
-    } catch (error) {
+    const sent: Sent = { chatId: bot.chatId!, messageId: 0, text: '', ids: [], raw: draft.raw, received };
+    this.sent.set(key, sent);
+    const forget = () => {
+      // settled meanwhile: all of it is forgotten already
+      if (this.sent.get(key) !== sent) return;
       this.sent.delete(key);
       this.keyWaits.delete(key);
+      this.choices.delete(choice);
+    };
+    const sending = this.sendRequest(bot, draft, sent, () => { this.choices.delete(choice); });
+    sent.arriving = sending.catch(() => undefined);
+    try {
+      // null: the series ended, the bot removed, relinked or stopped
+      if (!await sending) forget();
+    } catch (error) {
+      forget();
       throw error;
     }
+  }
+
+  /**
+   * A request, in one turn of the bot's queue: its text whole, in numbered messages with the buttons under the last, each
+   * sent once the one before is there; past MAX_PARTS, a file and the buttons under a message after it. `shown` is filled
+   * as they arrive. One refused after the first, or the file: no more of it goes, `refused` takes the buttons back and a
+   * last message says to answer in Atrium. Throws when nothing was shown; null when the series ended (inTurn).
+   */
+  private sendRequest(bot: Stored, draft: Draft, shown: Shown, refused: () => void): Promise<boolean | null> {
+    return this.inTurn(bot, async (send) => {
+      const arrived = (message: TelegramMessage, text: string) => {
+        Object.assign(shown, { chatId: message.chat.id, text });
+        shown.ids.push(message.message_id);
+        shown.received?.(message.message_id);
+      };
+      const say = async (text: string, buttons: Button[][] = []) => {
+        const keyboard = buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {};
+        arrived(await send((chatId) => this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...body(text, draft.raw), ...keyboard })), text);
+      };
+      const title = draft.text.split('\n', 1)[0]!;
+      const parts = surelyInFile(draft.text) ? [] : telegram.pieces(draft.text);
+      const inFile = !parts.length || parts.length > MAX_PARTS;
+      try {
+        if (inFile) {
+          arrived(await send((chatId) => this.api.sendText(bot.token, chatId, 'request.txt', draft.text)), '');
+          await say(`${title}\n\n${st.messengers.inFileAbove}`, draft.buttons);
+        } else {
+          for (const [index, part] of parts.entries()) await say(part, index === parts.length - 1 ? draft.buttons : []);
+        }
+      } catch (error) {
+        // the first message refused, nothing is shown: as any message, it is sent again later
+        if (error === SERIES_ENDED || (!inFile && !shown.ids.length)) throw error;
+        this.deps.log('messengers: cannot send a whole request', error);
+        // no button approves what was not received whole
+        refused();
+        await say(`${title}\n\n${st.messengers.notWhole}`);
+      }
+      shown.messageId = shown.ids.at(-1)!;
+      return true;
+    });
   }
 
   /** The files a session sent since last time, and whether it finished or stopped on an error. */
@@ -1006,11 +1175,10 @@ export class Messengers {
       for (const file of ev.files) {
         const stored = file.stored && this.deps.attachment(file.stored);
         if (!stored) continue;
-        const message = await this.api.sendFile(bot.token, bot.chatId!, stored, `${displayName(session)} : ${ev.caption ?? file.title}`).catch((error: unknown) => {
-          this.deps.log('messengers: cannot send a file', error);
-          return null;
-        });
-        if (message) this.remember(bot, message.message_id, session.id);
+        const sent: TelegramMessage[] = [];
+        await this.inTurn(bot, (send) => this.captioned(bot, send, stored, `${displayName(session)} : ${ev.caption ?? file.title}`, sent))
+          .catch((error: unknown) => this.deps.log('messengers: cannot send a file', error));
+        for (const message of sent) this.remember(bot, message.message_id, session.id);
       }
     }
     if (session.state === 'error' && before.state !== 'error') {
@@ -1042,24 +1210,72 @@ export class Messengers {
 
   private async say(bot: Stored, source: string, replyTo?: number): Promise<TelegramMessage[]> {
     if (bot.chatId === null) return [];
-    const text = withoutFormats(source);
-    const chatId = bot.chatId;
-    const parts = telegram.split(text);
     const sent: TelegramMessage[] = [];
-    const reply = (first: boolean) => (first && replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {});
     try {
-      if (parts.length > MAX_PARTS) {
-        sent.push(await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...telegram.formatted(`${parts[0]}\n\n${st.messengers.continuedInFile}`), ...reply(true) }));
-        sent.push(await this.api.sendText(bot.token, chatId, 'message.txt', text));
-        return sent;
-      }
-      for (const [index, part] of (parts.length ? parts : [text]).entries()) {
-        sent.push(await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...telegram.formatted(part), ...reply(index === 0) }));
-      }
+      await this.inTurn(bot, (send) => this.sendWhole(bot, send, source, sent, replyTo));
     } catch (error) {
       this.deps.log('messengers: cannot send', error);
     }
     return sent;
+  }
+
+  /**
+   * Runs `job` after the bot's earlier ones, so that the messages of two series never mix. Null when the series ended on
+   * the way: the bot removed, linked to another chat, or the bots stopped. A job never calls inTurn: it would wait for
+   * itself.
+   */
+  private inTurn<T>(bot: Stored, job: (send: Send) => Promise<T>): Promise<T | null> {
+    const chatId = bot.chatId;
+    const key = `${bot.id}|${chatId}`;
+    // a group takes 20 messages a minute
+    const gap = this.api.GAP_MS * ((chatId ?? 0) < 0 ? 3 : 1);
+    const send: Send = async (message) => {
+      const due = (this.lastSent.get(key) ?? -Infinity) + gap;
+      // a timer may fire a little early
+      while (performance.now() < due) await new Promise((resolve) => setTimeout(resolve, Math.ceil(due - performance.now())).unref());
+      if (this.stopped || chatId === null || bot.chatId !== chatId || !this.bots.includes(bot)) throw SERIES_ENDED;
+      try {
+        return await message(chatId);
+      } finally {
+        this.lastSent.set(key, performance.now());
+      }
+    };
+    const turn = (this.outbox.get(bot.id) ?? Promise.resolve()).then(() => job(send)).catch((error: unknown) => {
+      if (error === SERIES_ENDED) return null;
+      throw error;
+    });
+    this.outbox.set(bot.id, turn.catch(() => undefined));
+    return turn;
+  }
+
+  /** One message, in its turn. */
+  private sendOne(bot: Stored, body: Record<string, unknown>): Promise<TelegramMessage | null> {
+    return this.inTurn(bot, (send) => send((chatId) => this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...body })));
+  }
+
+  /** A text, whole, within a turn: numbered messages when it is long, a file past MAX_PARTS of them. What went is added to `sent`. */
+  private async sendWhole(bot: Stored, send: Send, source: string, sent: TelegramMessage[], replyTo?: number) {
+    const text = withoutFormats(source);
+    const parts = surelyInFile(text) ? [] : telegram.pieces(text);
+    const message = async (part: string, first: boolean) => {
+      const reply = first && replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {};
+      sent.push(await send((chatId) => this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...telegram.formatted(part), ...reply })));
+    };
+    if (!parts.length || parts.length > MAX_PARTS) {
+      // what the first piece would hold, without its number, then all of it in the file
+      const [start] = telegram.split(text.slice(0, 2 * telegram.PIECE), telegram.PIECE - 8);
+      await message(`${start}\n\n${st.messengers.continuedInFile}`, true);
+      sent.push(await send((chatId) => this.api.sendText(bot.token, chatId, 'message.txt', text)));
+      return;
+    }
+    for (const [index, part] of parts.entries()) await message(part, index === 0);
+  }
+
+  /** A file and its caption, within a turn: a caption too long for Telegram goes first, as any text, and the file bare. */
+  private async captioned(bot: Stored, send: Send, file: string, caption: string, sent: TelegramMessage[]) {
+    const long = caption.length > telegram.MAX_CAPTION;
+    if (long) await this.sendWhole(bot, send, caption, sent);
+    sent.push(await send((chatId) => this.api.sendFile(bot.token, chatId, file, long ? '' : caption)));
   }
 
   private remember(bot: Stored, messageId: number, sessionId: string) {

@@ -601,7 +601,7 @@ export const en: ServerDictionary = {
     limitStay: 'Stay',
     expired: 'Request expired.',
     go: {
-      ask: (team: string, name: string, last: { from: string; text: string } | null) => `${team}: ${name} waits for your go to start.${last ? `\n\n${last.from}: ${last.text.slice(0, 600)}` : ''}`,
+      ask: (team: string, name: string, last: { from: string; text: string } | null) => [`${team}: ${name} waits for your go to start.`, last && `${last.from}: ${last.text}`].filter(Boolean).join('\n\n'),
       orReply: 'Reply to this message to add your words, they are kept with your answer.',
       yes: 'Go', no: 'No',
       noted: 'Noted, they go with your Go or No.',
@@ -609,6 +609,9 @@ export const en: ServerDictionary = {
       refused: (words: string) => `No, from Telegram: the lead is told.${words ? ` Your words: ${words}` : ''}`,
     },
     continuedInFile: 'The rest is in the file below.',
+    inFileAbove: 'The whole request is in the file above.',
+    notWhole: 'Telegram did not take the whole request: answer in Atrium.',
+    changeNotGiven: 'The change itself was not given: you can allow it in Atrium.',
     done: (name: string, said: string) => `${name} is done.${said ? `\n\n${said}` : ''}`,
     mentioned: (team: string, name: string, said: string) => `${team} · ${name} mentions you:\n\n${said}`,
     failed: (name: string) => `${name} stopped on an error. Have a look in Atrium.`,

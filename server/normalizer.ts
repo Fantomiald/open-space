@@ -895,7 +895,7 @@ export function permissionCause(request: Json): string {
   const given = asString(request.decision_reason).trim();
   const file = PROTECTED_FILE.exec(given)?.[1];
   if (file) return words.protectedFile(path.basename(file));
-  if (given) return words.given(cut(given, 400));
+  if (given) return words.given(cut(given, Infinity));
   if (request.decision_reason_type === 'rule') return words.askRule;
   const blocked = asString(request.blocked_path);
   return blocked ? words.path(blocked) : words.unknown;
