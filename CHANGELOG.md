@@ -1,5 +1,16 @@
 # Versions
 
+## 2.5.0
+
+- Une quarantaine d'agents de plus à ajouter depuis Réglages > Comptes: Cursor, GitHub Copilot, Goose, Grok Build, Qwen Code, Cline, Droid, Kiro, Mistral Vibe, et tout le catalogue ACP. Un agent déjà installé s'ajoute en un clic, sinon Atrium donne sa commande d'installation ou son site.
+- Tu peux ajouter autant d'agents que tu veux, y compris avec ta propre commande ACP. Avant, il n'y avait qu'une seule place. Ton agent perso est gardé tel quel.
+- La fenêtre « Ajouter » est refaite: tes comptes Claude, tes clés API et les agents au même endroit, avec une recherche.
+- La liste des comptes ne montre plus que les agents installés ou ajoutés, les prêts en premier.
+- L'onboarding propose aussi les autres agents trouvés sur l'ordinateur.
+- Le menu « @ » reste ouvert après un espace: « @pull req » trouve la session « Pull requests en attente ».
+- Les fenêtres sont moins hautes, leur titre et leur croix restent visibles quand on défile.
+- Un agent écrit pour Node tourne sur un Node récent, même quand celui du terminal est trop vieux.
+
 ## 2.4.0
 
 - Scripts dans les pipelines et les automates: une étape peut être une commande qu'Atrium lance lui-même, sans agent ni tokens (tes tests, un push). Si elle échoue, sa sortie part à l'agent relié, et elle repasse quand il a corrigé.
