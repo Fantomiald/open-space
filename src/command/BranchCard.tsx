@@ -8,6 +8,7 @@ import { useSessions } from '../state/sessions.ts';
 import { branchCard, branchSignature } from '../state/worktrees.ts';
 import { BranchIcon, CheckIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, TimerIcon, FailedIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
+import { useMenuBelow } from './useMenuBelow.ts';
 
 /** "3 commits": the number in bold, the word as it is. */
 function Count({ text }: { text: string }) {
@@ -15,9 +16,9 @@ function Count({ text }: { text: string }) {
   return <span>{number && <b>{number}</b>}{rest}</span>;
 }
 
-/** The little branch after a session's name in the lists (focus mode, the state card): its name on hover. */
-export const BranchMark = ({ branch }: { branch: string }) => (
-  <span className="cp-branch-mark" role="img" aria-label={t.branches.icon(branch)} title={t.branches.icon(branch)}><BranchIcon /></span>
+/** The little branch under a session's name in the list: its name on hover, or written beside it when the line says nothing else (`named`). */
+export const BranchMark = ({ branch, named = false }: { branch: string; named?: boolean }) => (
+  <span className="cp-branch-mark" data-named={named || undefined} role="img" aria-label={t.branches.icon(branch)} title={t.branches.icon(branch)}><BranchIcon />{named && <span className="cp-branch-mark__name">{branch}</span>}</span>
 );
 
 /** A branch's name, in monospace and the accent, as everywhere it shows. */
@@ -63,15 +64,17 @@ const problemText = (problem: MergeProblem, session: SessionInfo) => {
 function CardMenu({ onLater, onDiscard }: { onLater?: () => void; onDiscard: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
+  useMenuBelow(open, box, menu);
   const words = t.branches.card;
   const pick = (action: () => void) => () => { close(); action(); };
   return (
     <div className="cp-branch-card__more" ref={box}>
       <button type="button" className="cp-icon-button" data-size="small" aria-expanded={open} aria-haspopup="menu" aria-label={words.more} title={words.more} onClick={() => setOpen(!open)}><MoreIcon /></button>
       {open && (
-        <div className="cp-detail__menu cp-branch-card__menu" role="menu" aria-label={words.more}>
+        <div ref={menu} className="cp-detail__menu cp-branch-card__menu" popover="manual" role="menu" aria-label={words.more}>
           {onLater && <button type="button" role="menuitem" title={words.laterTitle} onClick={pick(onLater)}><TimerIcon />{words.later}</button>}
           <button type="button" role="menuitem" data-variant="danger" onClick={pick(onDiscard)}><RemoveIcon />{words.discard}</button>
         </div>

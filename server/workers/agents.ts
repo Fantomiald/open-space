@@ -160,6 +160,16 @@ const ADDED: Omit<AgentSpec, 'cli'> = {
   lenientModes: true,
 };
 
+/**
+ * The mode a session gets when another session starts it on this agent, itself already capped at its caller's: lower where
+ * the agent does more in it than Claude Code would. Codex accepts edits in `workspace-write`, which also runs commands
+ * without asking; an added agent's own modes say nothing sure of what they let through, so it only gets those that ask.
+ */
+export function modeFromSession(cli: WorkerCli, mode: PermissionMode): PermissionMode {
+  if (cli === 'codex' && mode === 'acceptEdits') return 'manual';
+  return !isBuiltIn(cli) && mode !== 'plan' ? 'manual' : mode;
+}
+
 export const specOf = (cli: WorkerCli): AgentSpec => (isBuiltIn(cli) ? AGENTS[cli] : { cli, ...ADDED });
 
 /** the shortest value of a custom command's variables that is masked in its errors: shorter ones (DEBUG=1) are no keys */

@@ -253,7 +253,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
               {[
                 lead.worktree ? <span key="branch" className="cp-branch-pill" title={lead.worktree.branch}><BranchIcon /><span className="cp-branch-pill__name">{lead.worktree.branch}</span></span> : null,
                 ...runSessions(run, sessions).filter((each) => each.pullRequests?.length).map((each) => <PullRequestPill key={`pr:${each.id}`} session={each} />),
-                changes && changes.files.length > 0 ? <button key="changes" type="button" className="cp-changes-chip" aria-pressed={sideView === 'changes' && view === 'changes'} onClick={() => showPanel('changes')}><LineCounts added={changes.added} removed={changes.removed} /></button> : null,
+                changes && changes.files.length > 0 ? <button key="changes" type="button" className="cp-changes-chip" aria-pressed={sideView === 'changes' && view === 'changes'} onClick={() => showPanel('changes')}><LineCounts short added={changes.added} removed={changes.removed} /></button> : null,
               ]}
             </ChipLine>
             {!split && <SalonTabs flow={flow} />}

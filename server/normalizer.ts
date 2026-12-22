@@ -374,6 +374,9 @@ export class Normalizer {
         this.options.onBackground?.(asArray(message.tasks).map(asJson).filter((task) => asString(task.task_id) && !asString(task.task_type).includes('agent'))
           .map((task) => backgroundTask(task)));
         break;
+      case 'agent_touched':
+        for (const touched of asArray(message.paths)) this.options.onFile?.(asString(touched));
+        break;
       case 'commands_changed':
         this.options.onCommands(asArray(message.commands).map(asJson).filter((c) => asString(c.name)).map((c) => ({
           name: asString(c.name), description: cut(c.description, 200) || undefined, argumentHint: asString(c.argumentHint) || undefined,

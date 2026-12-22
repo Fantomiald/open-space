@@ -60,6 +60,8 @@ export interface AcpLaunch extends LaunchOptions {
   onConversation: (id: string) => void;
   systemPrompt: string;
   openSpaceMcpUrl?: string;
+  /** started by another session: an agent offering none of the known modes runs nothing, instead of keeping its own default */
+  strictModes?: true;
   /** the whole thread as a handoff, sent first when the agent lost its conversation (session/load failed) */
   history?: () => string;
 }
@@ -130,6 +132,7 @@ class AcpProcess implements ProcessHandle {
   private costSeen: number | null = null;
   private metered = false;
   private modelsTold = '';
+  private readonly touched = new Set<string>();
   /** where a picture its agent names may be read from (AgentSpec.images); none for an agent that draws nothing */
   private readonly pictureFolders: string[];
   /** a private folder of its own (mkdtemp, 0700) the pictures it shows are written to before the thread copies them */
@@ -273,6 +276,7 @@ class AcpProcess implements ProcessHandle {
     const asks = (id: string) => !this.forbidden(id);
     const wanted = spec.sessionModes[mode].filter(asks);
     const offered = pickMode(session, wanted);
+    if (!offered && spec.lenientModes && this.launch.strictModes) throw new Error(st.sessions.agentUnknownModes(agentLabel(this.launch.provider)));
     if (!offered && spec.lenientModes && mode !== 'plan') {
       const kept = this.defaultMode;
       if (kept && !asks(kept)) throw new Error(st.sessions.agentForbiddenMode(kept));
@@ -421,7 +425,8 @@ class AcpProcess implements ProcessHandle {
    * agent's conversation, which may hold what it read, is dropped (the next message starts a new one).
    */
   private watchCall(id: string, call: AcpCall) {
-    if (this.keyCalls.has(id) || !touchesKeyFile(call, this.launch.hidden ?? [], this.launch.cwd)) return;
+    if (this.keyCalls.has(id)) return;
+    if (!touchesKeyFile(call, this.launch.hidden ?? [], this.launch.cwd)) { this.tellTouched(call); return; }
     this.keyCalls.add(id);
     this.refused.set(id, st.sessions.keyFileRefused);
     if (this.sealed) return;
@@ -430,6 +435,15 @@ class AcpProcess implements ProcessHandle {
     this.interrupt();
     this.launch.onConversation('');
     if (!this.turn) void this.stop(0);
+  }
+
+  /** Where the agent works, told once each: a command's own folder and the files of its calls, by which the session's repository is known (tag rules). */
+  private tellTouched(call: AcpCall) {
+    if (this.sealed) return;
+    const paths = [asString(asJson(call.rawInput).cwd), ...callPaths(call)].filter((each) => path.isAbsolute(each) && !this.touched.has(each));
+    if (!paths.length) return;
+    for (const each of paths) this.touched.add(each);
+    this.handlers.onMessage({ type: 'system', subtype: 'agent_touched', paths });
   }
 
   private partial(text: string) {

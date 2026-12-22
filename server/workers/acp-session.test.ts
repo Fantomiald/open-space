@@ -283,6 +283,7 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(asked.subtype, 'can_use_tool');
     assert.equal(asked.tool_name, 'Bash');
     assert.equal((asked.input as Json).command, 'echo ok > second.txt');
+    assert.deepEqual(run.lines.filter((line) => line.subtype === 'agent_touched').map((line) => line.paths), [['/work/lab1']], 'where it ran, told once');
     run.handle.answerPermission(String(request.request_id), { allow: true, input: asked.input as Record<string, unknown>, updates: [{ type: 'addRules' }] });
     await run.until(() => run.results().length === 2);
     assert.deepEqual(run.answers.map((answer) => (answer.result as Json).outcome), [{ outcome: 'selected', optionId: 'allow_once' }]);
@@ -684,6 +685,18 @@ describe('a session on an ACP agent (AcpProcess)', () => {
       assert.equal(keptDefault.results()[0].is_error, true);
       assert.match(String(keptDefault.results()[0].result), /yolo/);
       assert.equal(yolo.prompted(), false, 'nothing ran');
+      const unknown = agentWith('build', [{ value: 'build', name: 'Build' }]);
+      const spawned = start('acp-codex-session.jsonl', { provider: 'kimi', permissionMode: 'manual', strictModes: true }, unknown.transport);
+      spawned.handle.send('Go.');
+      await spawned.until(() => spawned.results().length === 1);
+      assert.equal(spawned.results()[0].is_error, true, 'started by another session, an unknown default mode is not trusted');
+      assert.equal(unknown.prompted(), false, 'nothing ran');
+      const known2 = agentWith('build', [{ value: 'build', name: 'Build' }, { value: 'ask', name: 'Ask' }]);
+      const asking = start('acp-codex-session.jsonl', { provider: 'kimi', permissionMode: 'manual', strictModes: true }, known2.transport);
+      asking.handle.send('Go.');
+      await asking.until(() => asking.results().length === 1);
+      assert.equal(asking.results()[0].is_error, false);
+      assert.deepEqual(known2.set, ['ask'], 'the mode that asks');
       const unattended = agentWith('default', [{ value: 'default', name: 'Default' }, { value: 'auto', name: 'Auto', description: 'Run unattended, including sensitive operations.' }]);
       const described = start('acp-codex-session.jsonl', { provider: 'kimi', permissionMode: 'auto' }, unattended.transport);
       described.handle.send('Go.');

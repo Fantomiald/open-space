@@ -5,7 +5,7 @@ import { usePendingLater } from '../state/pending-later.ts';
 import { ExternalLinkIcon, PlanIcon, PullRequestIcon, DiffIcon, CheckIcon, RefreshIcon, MessageIcon, PencilIcon, RemoveIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { t } from '../i18n/index.ts';
-import { homeRelative, splitPath } from '../lib/format.ts';
+import { formatShortCount, homeRelative, splitPath } from '../lib/format.ts';
 import { diffRows, type DiffRow } from '../state/diff.ts';
 import { commentKey, composeReview, lineKey, rowTarget, sessionPath, useLineComments, useSessionComments, type LineComment } from '../state/line-comments.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -15,11 +15,12 @@ import { PanelFrame } from './PanelFrame.tsx';
 
 const STATUS_LETTERS = { modified: 'M', added: 'A', deleted: 'D', outside: '?' } as const;
 
-/** "+12 −3", the way Claude Code counts lines. */
-export function LineCounts({ added, removed }: { added: number; removed: number }) {
+/** "+12 −3", the way Claude Code counts lines; `short` for a header: "+11k −2k". */
+export function LineCounts({ added, removed, short = false }: { added: number; removed: number; short?: boolean }) {
+  const shown = short ? formatShortCount : String;
   return (
     <span className="cp-line-counts">
-      <span data-sign="add" aria-hidden="true">+{added}</span> <span data-sign="remove" aria-hidden="true">−{removed}</span>
+      <span data-sign="add" aria-hidden="true">+{shown(added)}</span> <span data-sign="remove" aria-hidden="true">−{shown(removed)}</span>
       <span className="cp-sr-only">{t.session.changes.lineCounts(added, removed)}</span>
     </span>
   );

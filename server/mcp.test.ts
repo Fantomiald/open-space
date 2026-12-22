@@ -67,6 +67,13 @@ function fakeApi() {
       { id: 'perso', name: 'Perso', email: 'perso@example.com', loggedIn: true, quota: null },
       { id: 'pote', name: 'Pote', loggedIn: false, quota: null },
     ], defaultId: '' }),
+    sessionAgents: () => [
+      { cli: 'codex', name: 'Codex', refusal: null, models: [{ id: 'gpt-6-astra', name: '6 Astra' }, { id: 'gpt-6.3-astra', name: '6.3 Astra' }], model: 'gpt-6-astra' },
+      { cli: 'gemini', name: 'Gemini', refusal: 'gemini is signed out.', models: [], model: '' },
+      { cli: 'opencode', name: 'OpenCode', refusal: null, models: [], model: '' },
+      { cli: 'acp-goose', name: 'Goose', refusal: null, models: [], model: '' },
+    ],
+    claudeModels: () => ['default', 'opus', 'sonnet'],
     setAccount: (id, account) => { done.push(`account ${id} ${account}`); return true; },
     agents: () => agents,
     createAgent: async (fields) => { const made = { ...fields, id: `a${agents.length + 1}`, preset: false, modified: false }; agents.push(made); return made; },
@@ -231,21 +238,101 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(sessions.map((each) => [each.spawnedBy, each.afterwards]), [['run1', 'hide'], ['agent1', 'keep'], ['mine', 'keep'], [undefined, undefined]]);
   });
 
-  it('starts no session on another agent from a session or a chat, and never above the calling session\'s mode', async () => {
-    const { api, sessions } = fakeApi();
-    const callers = [{ id: 'careful', name: 'Max', cwd: '/work/app', state: 'work', permissions: [], permissionMode: 'manual' }] as unknown as SessionInfo[];
-    const wired: OpenSpaceApi = { ...api, sessions: () => callers, settings: () => ({ ...api.settings(), permissionMode: 'auto' }) };
-    for (const caller of [{ session: 'careful' }, BOT]) {
-      const refused = await tool(wired, 'create_session', { prompt: 'Go', cwd: '/work/app', provider: 'opencode', permissionMode: 'auto' }, caller);
-      assert.equal(refused.isError, true, JSON.stringify(caller));
-      assert.match(refused.text, /Atrium/);
+  const caller = (extra: Partial<SessionInfo> = {}) => ({ id: 'careful', name: 'Max', cwd: '/work/app', state: 'work', permissions: [], permissionMode: 'manual', ...extra }) as unknown as SessionInfo;
+  const CAREFUL: Caller = { session: 'careful' };
+  const spawning = (calling: SessionInfo) => {
+    const made = fakeApi();
+    const api: OpenSpaceApi = {
+      ...made.api, sessions: () => [calling], settings: () => ({ ...made.api.settings(), permissionMode: 'auto' }),
+      startSession: async (options) => {
+        made.sessions.push(options);
+        return { id: 's9', name: 'Ada', cwd: options.cwd, model: options.provider ? '' : options.model ?? '', permissionMode: options.permissionMode, ...(options.provider ? { provider: options.provider, providerModels: { [options.provider]: options.model } } : {}) } as SessionInfo;
+      },
+    };
+    const start = async (args: Record<string, unknown>, from: Caller = CAREFUL) => tool(api, 'create_session', { prompt: 'Go', cwd: '/work/app', ...args }, from);
+    return { ...made, api, start, started: async (args: Record<string, unknown>, from?: Caller) => JSON.parse((await start(args, from)).text) };
+  };
+
+  it('never starts a session above the calling session\'s mode, and says when it lowered it', async () => {
+    const { start, started, sessions } = spawning(caller());
+    const lowered = await started({ permissionMode: 'auto' });
+    assert.equal(lowered.permissionMode, 'manual');
+    assert.match(lowered.notes[0], /manual.*auto/);
+    await start({});
+    assert.equal((await started({ permissionMode: 'plan' })).notes, undefined);
+    assert.deepEqual(sessions.map((each) => each.permissionMode), ['manual', 'manual', 'plan']);
+    await start({ provider: 'opencode', permissionMode: 'auto' }, EXTERNAL);
+    assert.deepEqual([sessions[3].permissionMode, sessions[3].provider], ['auto', 'opencode'], 'the external program has no mode to stay within');
+  });
+
+  it('starts a session on the agent another one names, by id or name, with its model', async () => {
+    const { started, sessions } = spawning(caller({ permissionMode: 'auto' }));
+    const codex = await started({ provider: 'Codex', model: '6.3 astra' });
+    assert.deepEqual([codex.provider, codex.model, codex.permissionMode, codex.account, codex.notes], ['codex', 'gpt-6.3-astra', 'auto', undefined, undefined]);
+    assert.equal((await started({ provider: 'claude', model: 'opus' })).provider, 'claude');
+    assert.deepEqual(sessions.map((each) => [each.provider, each.model, each.spawnedBy]), [['codex', 'gpt-6.3-astra', 'careful'], [undefined, 'opus', 'careful']]);
+  });
+
+  it('starts nothing on an agent that is unknown, not ready, or asked to resume a Claude conversation, and says who is ready', async () => {
+    for (const from of [CAREFUL, EXTERNAL]) {
+      const { start, sessions } = spawning(caller());
+      for (const [args, why] of [[{ provider: 'cursor' }, /cursor.*claude, codex/], [{ provider: 'gemini' }, /gemini is signed out.*claude, codex/], [{ provider: 'codex', resumeId: 'abc' }, /resumeId/], [{ provider: 7 }, /7/]] as const) {
+        const refused = await start(args, from);
+        assert.equal(refused.isError, true, JSON.stringify(args));
+        assert.match(refused.text, why);
+      }
+      assert.equal(sessions.length, 0);
     }
-    assert.equal(sessions.length, 0, 'nothing started');
-    await tool(wired, 'create_session', { prompt: 'Go', permissionMode: 'auto' }, { session: 'careful' });
-    await tool(wired, 'create_session', { prompt: 'Go' }, { session: 'careful' });
-    await tool(wired, 'create_session', { prompt: 'Go', permissionMode: 'plan' }, { session: 'careful' });
-    await tool(wired, 'create_session', { prompt: 'Go', cwd: '/work/app', provider: 'opencode', permissionMode: 'auto' }, EXTERNAL);
-    assert.deepEqual(sessions.map((each) => [each.permissionMode, each.provider]), [['manual', undefined], ['manual', undefined], ['plan', undefined], ['auto', 'opencode']]);
+  });
+
+  it('falls back on the default model, never silently, and names what an agent does not take', async () => {
+    const { started, sessions } = spawning(caller({ permissionMode: 'auto' }));
+    const unknown = await started({ provider: 'codex', model: 'opus', account: 'perso', effort: 'high', remote: true });
+    assert.equal(unknown.model, 'gpt-6-astra', 'its default');
+    assert.match(unknown.notes[0], /opus.*gpt-6-astra.*gpt-6\.3-astra/);
+    assert.match(unknown.notes[1], /account, effort, remote/);
+    const unchecked = await started({ provider: 'opencode', model: 'x/y' });
+    assert.equal(unchecked.model, 'x/y');
+    assert.match(unchecked.notes[0], /x\/y/);
+    const claude = await started({ model: 'gpt-6' });
+    assert.equal(claude.model, 'default');
+    assert.match(claude.notes[0], /gpt-6/);
+    assert.equal((await started({ model: 'claude-opus-5-6' })).notes, undefined);
+    assert.deepEqual(sessions.map((each) => [each.model, each.account]), [[undefined, undefined], ['x/y', undefined], [undefined, undefined], ['claude-opus-5-6', undefined]]);
+  });
+
+  it('gives an agent no mode in which it would do more than its caller', async () => {
+    const modes = async (permissionMode: string, provider: string) => (await spawning(caller({ permissionMode } as Partial<SessionInfo>)).started({ provider, permissionMode: 'auto' })).permissionMode;
+    assert.deepEqual(await Promise.all(['plan', 'manual', 'acceptEdits', 'auto'].map((mode) => modes(mode, 'codex'))), ['plan', 'manual', 'manual', 'auto'], 'Codex runs commands unasked where it accepts edits');
+    assert.deepEqual(await Promise.all(['plan', 'manual', 'acceptEdits', 'auto'].map((mode) => modes(mode, 'opencode'))), ['plan', 'manual', 'acceptEdits', 'auto']);
+    assert.deepEqual(await Promise.all(['plan', 'manual', 'acceptEdits', 'auto'].map((mode) => modes(mode, 'Goose'))), ['plan', 'manual', 'manual', 'manual'], 'an added agent only gets what asks');
+    const goose = await spawning(caller({ permissionMode: 'auto' })).started({ provider: 'acp-goose' });
+    assert.ok(goose.notes.some((note: string) => /Goose/.test(note)), 'told its first turn may be refused');
+  });
+
+  it('keeps the agent closed to a chat, a run, a pipeline\'s agent and every session they started, claude included', async () => {
+    const closed: [string, Partial<SessionInfo>][] = [['a run', { trigger: { id: 'abcdef1234', name: 'Night' } }], ['a pipeline\'s agent', { team: { runId: 'r', teamId: 't', name: 'P', member: 'm1' } as unknown as SessionInfo['team'] }], ['a session of theirs', { fromRun: true }]];
+    for (const [label, extra] of closed) {
+      const { api, start, sessions } = spawning(caller(extra));
+      for (const provider of ['codex', 'claude']) assert.equal((await start({ provider })).text, st.triggers.mcp.sessionProviderFromPage, label);
+      assert.equal(sessions.length, 0, label);
+      await start({});
+      assert.equal(sessions[0].fromRun, true, `${label}: what it starts stays closed too`);
+      assert.doesNotMatch((await tool(api, 'list_accounts', {}, CAREFUL)).text, /codex/, label);
+    }
+    const { start, sessions } = spawning(caller());
+    assert.equal((await start({ provider: 'codex' }, BOT)).text, st.triggers.mcp.sessionProviderFromPage);
+    assert.equal(sessions.length, 0);
+    await start({});
+    assert.equal(sessions[0].fromRun, undefined);
+  });
+
+  it('lists the agents after the accounts, ready or why not, with their models', async () => {
+    const { api } = spawning(caller());
+    const agents = JSON.parse((await tool(api, 'list_accounts', {}, CAREFUL)).text).filter((each: { kind?: string }) => each.kind === 'agent');
+    assert.deepEqual(agents[0], { kind: 'agent', id: 'codex', name: 'Codex', ready: true, defaultModel: 'gpt-6-astra', models: ['gpt-6-astra', 'gpt-6.3-astra'] });
+    assert.deepEqual(agents[1], { kind: 'agent', id: 'gemini', name: 'Gemini', ready: false, why: 'gemini is signed out.' });
+    assert.doesNotMatch((await tool(api, 'list_accounts', {}, BOT)).text, /codex/);
   });
 
   it('lets only the external program choose what becomes of the sessions a trigger or a pipeline starts', async () => {

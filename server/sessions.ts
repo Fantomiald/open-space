@@ -47,6 +47,7 @@ import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import { draftTitle, pickSessionName } from './names.ts';
+import type { Titler } from './auto-title.ts';
 import { loggedFiles, sessionChanges } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
@@ -123,6 +124,8 @@ export interface SessionManagerDeps {
   /** names a new session's subject from its first message (Preferences.autoTag); null when Claude Code is not installed */
   tagger?: Tagger | null;
   resultWriter?: ResultWriter | null;
+  /** titles the sessions on another agent than Claude (server/auto-title.ts); null when Claude Code is not installed */
+  titler?: Titler | null;
   autoTag?: () => boolean;
   /** Preferences.autoTagRule */
   tagRule?: () => string;
@@ -618,7 +621,7 @@ export class SessionManager {
       ...(mcpConfig ? { browser: true, shared: hasSharedBrowser(mcpConfig) } : {}),
     };
     return this.deps.spawnAcpProcess({
-      ...launch, ...acp, model, ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
+      ...launch, ...acp, model, ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
       systemPrompt: acpIdentityPrompt(launch.runOf ?? launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl, launch.ways, extras),
     }, handlers);
   }
@@ -637,13 +640,13 @@ export class SessionManager {
       return true;
     }
     if (to !== 'claude' && to !== this.session(id).snapshot().provider && !(this.deps.agentsReady?.() ?? []).includes(to)) return false;
-    const moved = this.switchProvider(id, to, this.session(id).paused ? 'limit' : 'user');
+    const moved = this.switchProvider(id, to, this.session(id).paused ? 'limit' : 'user', true);
     if (moved) this.leaveLimitQuestion(id);
     return moved;
   }
 
   /** Why a session cannot start on this agent now (not installed, signed out), or null when it can. */
-  private agentRefused(provider: WorkerCli): string | null {
+  agentRefused(provider: WorkerCli): string | null {
     if (this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(provider)) return null;
     if (this.deps.agentOff?.(provider)) return st.sessions.providerOff(agentLabel(provider));
     const found = this.deps.spawnAcpProcess && (this.deps.agentsFound?.() ?? []).includes(provider);
@@ -656,9 +659,9 @@ export class SessionManager {
   }
 
   /** The session goes on with another provider, its thread kept (Session.switchProvider). false: it cannot. */
-  switchProvider(id: string, to: Provider, reason: 'limit' | 'user'): boolean {
+  switchProvider(id: string, to: Provider, reason: 'limit' | 'user', byHand = false): boolean {
     if (to !== 'claude' && !this.deps.spawnAcpProcess) return false;
-    const answer = this.session(id).switchProvider(to, reason);
+    const answer = this.session(id).switchProvider(to, reason, byHand);
     if (answer !== 'refused') this.save();
     return answer !== 'refused';
   }
@@ -885,6 +888,7 @@ export class SessionManager {
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       agentOff: (provider) => !!this.deps.agentOff?.(provider),
       onCleared: () => this.awaitingTag.add(info.id),
+      titler: () => this.deps.titler,
       codeRepo: codeRepoOf,
       codeRepoOfCommand,
       branchAt,
@@ -1231,7 +1235,7 @@ export class SessionManager {
    * A new session. `started`: what only the server sets, for a session a trigger starts (server/triggers.ts): the
    * trigger it comes from, the role it runs as, and Remote Control turned on whatever the settings say.
    */
-  async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli } = {}): Promise<SessionInfo> {
+  async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli; fromRun?: boolean } = {}): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
     const cwd = resolveAllowedDirectory(options.cwd, this.roots());
     if (!cwd) throw new Error(st.sessions.outsideRoots);
@@ -1289,6 +1293,8 @@ export class SessionManager {
     info.project = projectOf(cwd);
     if (started.spawned) info.spawned = true;
     if (started.spawnedBy) info.spawnedBy = started.spawnedBy;
+    if (started.fromRun) info.fromRun = true;
+    if (started.spawnedBy && info.provider) info.strictModes = true;
     if (started.afterwards === 'close' || started.afterwards === 'hide') info.restWhenDone = true;
     if (started.afterwards === 'hide') info.hidden = true;
     if (started.trigger) info.trigger = started.trigger;
@@ -1788,7 +1794,7 @@ export class SessionManager {
     Object.assign(info, {
       ...(chosen ? { named: true as const } : {}),
       forkOf: conversation, introducedAs: source.introducedAs ?? source.name, context: source.context, ...(source.toldSharedBrowser ? { toldSharedBrowser: true as const } : {}), ...(source.toldChrome ? { toldChrome: true as const } : {}), ...(source.toldSecrets ? { toldSecrets: true as const } : {}), ...(source.toldWorkers ? { toldWorkers: true as const } : {}),
-      ...(source.effort ? { effort: source.effort } : {}), ...(source.ultracode ? { ultracode: true } : {}), ...(source.fastMode ? { fastMode: true } : {}), ...(untrusted ? { untrusted: true } : {}), ...(source.project ? { project: source.project } : {}), ...(source.spawned ? { spawned: true as const } : {}), ...(source.tags ? { tags: [...source.tags] } : {}), ...(source.role ? { role: source.role } : {}), ...(source.allowedTools ? { allowedTools: [...source.allowedTools] } : {}), ...(source.restrict ? { restrict: source.restrict } : {}),
+      ...(source.effort ? { effort: source.effort } : {}), ...(source.ultracode ? { ultracode: true } : {}), ...(source.fastMode ? { fastMode: true } : {}), ...(untrusted ? { untrusted: true } : {}), ...(source.project ? { project: source.project } : {}), ...(source.spawned ? { spawned: true as const } : {}), ...(source.fromRun ? { fromRun: true as const } : {}), ...(source.tags ? { tags: [...source.tags] } : {}), ...(source.role ? { role: source.role } : {}), ...(source.allowedTools ? { allowedTools: [...source.allowedTools] } : {}), ...(source.restrict ? { restrict: source.restrict } : {}),
     });
     const log = await this.openLog(info.id);
     const session = this.createSession(info, log);
@@ -1895,7 +1901,7 @@ export class SessionManager {
     return session.close();
   }
 
-  attachClaude(runners: Pick<SessionManagerDeps, 'spawnProcess' | 'probeCatalog' | 'askAside' | 'tagger' | 'resultWriter'>) { Object.assign(this.deps, runners); }
+  attachClaude(runners: Pick<SessionManagerDeps, 'spawnProcess' | 'probeCatalog' | 'askAside' | 'tagger' | 'resultWriter' | 'titler'>) { Object.assign(this.deps, runners); }
 
   /** Set once the registry of workers exists: it needs the sessions, and they stop its workers with them. */
   attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available' | 'imageWorkers'>) { this.workers = workers; }
@@ -2152,6 +2158,8 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     project: typeof raw.project === 'string' && path.isAbsolute(raw.project) ? raw.project : undefined,
     spawned: raw.spawned === true || undefined,
     spawnedBy: /^[\w-]{1,100}$/.test(asString(raw.spawnedBy)) ? asString(raw.spawnedBy) : undefined,
+    fromRun: raw.fromRun === true || undefined,
+    strictModes: raw.strictModes === true || undefined,
     restWhenDone: raw.restWhenDone === true || undefined,
     hidden: raw.hidden === true || undefined,
     queued: parseQueue(raw.queued),

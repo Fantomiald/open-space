@@ -49,6 +49,14 @@ export const formatAgo = (ms: number) => (ms < 60_000 ? t.common.justNow : t.com
 /** "for 3 min" style label. */
 export const since = (from: number, now: number) => t.common.since(formatDuration(now - from));
 
+/** A count short enough for a chip: "842", "1.4k", "11k"; the thousands are cut, not rounded, so 1,999 is never "2k". */
+export function formatShortCount(count: number): string {
+  if (count < 1000) return String(count);
+  const digits = count < 10_000 ? 10 : 1;
+  const [size, unit] = count < 1_000_000 ? [Math.floor((count / 1000) * digits) / digits, 'k'] : [Math.floor(count / 100_000) / 10, 'M'];
+  return `${new Intl.NumberFormat(locale(), { maximumFractionDigits: 1, useGrouping: false }).format(size)}${unit}`;
+}
+
 /** The last folder of a path: the project name. */
 /** A file's size, in kilobytes or megabytes. */
 export const formatSize = (size: number) => new Intl.NumberFormat(locale(), { style: 'unit', unit: size >= 1_000_000 ? 'megabyte' : 'kilobyte', maximumFractionDigits: 1 }).format(size >= 1_000_000 ? size / 1_000_000 : Math.max(0.1, size / 1000));
