@@ -51,7 +51,7 @@ describe('the agreed app in front', () => {
   it('asks for another app that came in front, even with the agreed window under the point', () => {
     const on = reading(FIGMA, { windows: [OVERLAY, windowOf(EDIT, 11), windowOf(FIGMA, 10)] });
     assert.deepEqual(verdict(click, on), ask(FIGMA, false, 'new'));
-    assert.deepEqual(verdict(type, on), ask(FIGMA, false, 'new'));
+    assert.deepEqual(verdict(type, reading(FIGMA)), ask(FIGMA, false, 'new'));
   });
 
   it('opens an agreed app whatever is in front, and asks for one not agreed', () => {
@@ -158,18 +158,80 @@ describe('apps that ask at each action, agreed or not', () => {
     assert.deepEqual(verdict(click, reading(chrome), { atriumInFront: true }, agreed), ask(chrome, true, 'atrium'));
     assert.deepEqual(verdict({ kind: 'open', app: EDIT }, reading(chrome), { atriumInFront: true }), ALLOW);
   });
+});
 
-  it('refuses to type while a panel of a terminal or of a password manager floats over the screen', () => {
-    for (const panel of [app('com.googlecode.iterm2', 'iTerm2'), app('com.1password.1password', '1Password')]) {
-      const on = reading(EDIT, { windows: [OVERLAY, windowOf(panel, 30, { layer: 3 }), windowOf(EDIT, 10)] });
-      for (const action of [type, press('Return')]) assert.deepEqual(verdict(action, on), refuse('floating'), panel.name);
+/** The windows of a real Mac with two screens (macOS 27.2), front to back: the menu bars, the Dock, two apps, the widgets. */
+const SCREENS = [{ x: 0, y: 39, width: 1800, height: 1130 }, { x: 1800, y: 30, width: 1920, height: 1018 }];
+const realMac = (...above: ScreenWindow[]): Reading => reading(EDIT, {
+  usable: SCREENS,
+  windows: [
+    windowOf(app('', 'Window Server'), 1, { layer: 24, bounds: { x: 1800, y: 0, width: 1920, height: 30 } }),
+    windowOf(app('', 'Window Server'), 1, { layer: 24, bounds: { x: 0, y: 0, width: 1800, height: 39 } }),
+    windowOf(app('com.apple.dock', 'Dock'), 2, { layer: 20, bounds: { x: 1800, y: 0, width: 1920, height: 1080 } }),
+    ...above,
+    windowOf(EDIT, 10, { bounds: { x: 2013, y: 77, width: 603, height: 505 } }),
+    windowOf(app('com.apple.Terminal', 'Terminal'), 31, { bounds: { x: 1836, y: 86, width: 573, height: 887 } }),
+    windowOf(FIGMA, 32, { bounds: { x: 0, y: 39, width: 1800, height: 1068 } }),
+    windowOf(app('com.apple.notificationcenterui', 'Notification Centre'), 3, { layer: -2147483601, bounds: { x: 8, y: 47, width: 180, height: 180 } }),
+  ],
+});
+const OVER_EDIT = { x: 2100, y: 200, width: 400, height: 300 };
+
+describe('a panel over the app in front, which may take the keys without coming in front', () => {
+  const floating = (of: ComputerApp) => ({ do: 'refuse', why: 'floating', app: { bundleId: of.bundleId, name: of.name } });
+  const LAUNCHER = app('com.example.launcher', 'Launcher');
+
+  it('refuses to type or press, whatever app it is of, and names it', () => {
+    for (const panel of [LAUNCHER, app('com.1password.1password', '1Password'), app('com.googlecode.iterm2', 'iTerm2'), app('', 'Some tool')]) {
+      for (const layer of [3, 8, 25, 101]) {
+        const on = realMac(windowOf(panel, 30, { layer, bounds: OVER_EDIT }));
+        for (const action of [type, press('Return')]) assert.deepEqual(verdict(action, on), floating(panel), `${panel.name} ${layer} ${action.kind}`);
+      }
     }
   });
 
-  it('types with their ordinary windows behind, or their icon in the menu bar', () => {
-    const terminal = app('com.apple.Terminal', 'Terminal');
-    const icon = windowOf(app('com.1password.1password', '1Password'), 30, { layer: 25, bounds: { x: 1500, y: 0, width: 30, height: 39 } });
-    assert.deepEqual(verdict(type, reading(EDIT, { windows: [icon, windowOf(EDIT, 10), windowOf(terminal, 31)] })), ALLOW);
+  it('refuses with the panel on the other screen: the keys go to it from there too', () => {
+    assert.deepEqual(verdict(type, realMac(windowOf(LAUNCHER, 30, { layer: 8, bounds: { x: 500, y: 300, width: 750, height: 470 } }))), floating(LAUNCHER));
+  });
+
+  it('refuses with a panel at the level of ordinary windows, laid over the window in front', () => {
+    assert.deepEqual(verdict(type, realMac(windowOf(LAUNCHER, 30, { bounds: OVER_EDIT }))), floating(LAUNCHER));
+  });
+
+  it('refuses while the Dock shows more than its strip (Mission Control, a stack)', () => {
+    const dock = app('com.apple.dock', 'Dock');
+    assert.deepEqual(verdict(type, realMac(windowOf(dock, 2, { layer: 18, bounds: OVER_EDIT }))), floating(dock));
+  });
+
+  it('types with the ordinary windows of other apps behind or on another screen', () => {
+    assert.deepEqual(verdict(type, realMac()), ALLOW);
+    assert.deepEqual(verdict(type, realMac(windowOf(FIGMA, 30, { bounds: { x: 0, y: 39, width: 1700, height: 1000 } }))), ALLOW);
+  });
+
+  it('types with what takes no key: icons of the menu bar, notifications, input methods, the capture bar, the save panel, Atrium', () => {
+    const harmless: [ComputerApp, Partial<ScreenWindow>][] = [
+      [LAUNCHER, { layer: 25, bounds: { x: 3000, y: 0, width: 30, height: 30 } }],
+      [app('com.apple.notificationcenterui', 'Notification Centre'), { layer: 21 }],
+      [app('com.apple.inputmethod.Kotoeri.RomajiTyping', 'Japanese'), { layer: 2147483625 }],
+      [app('org.example.inputmethod.Pinyin', 'Pinyin'), { layer: 101 }],
+      [app('com.apple.TextInputUI.xpc.CursorUIViewService', 'CursorUIViewService'), { layer: 101 }],
+      [app('com.apple.TextInputMenuAgent', 'TextInputMenuAgent'), { layer: 101 }],
+      [app('com.apple.screencaptureui', 'Screenshot'), { layer: 101 }],
+      [app('com.apple.WindowManager', 'WindowManager'), { layer: 5 }],
+      [app('com.apple.appkit.xpc.openAndSavePanelService', 'Open and Save Panel Service'), {}],
+      [app('', 'Window Server'), { layer: 101 }],
+      [app('io.github.fantomiald.open-space', 'Atrium'), { layer: 3 }],
+    ];
+    for (const [of, over] of harmless) assert.deepEqual(verdict(type, realMac(windowOf(of, 30, { bounds: OVER_EDIT, ...over }))), ALLOW, of.name || 'unnamed');
+  });
+
+  it('types with a panel of the app in front itself', () => {
+    assert.deepEqual(verdict(type, realMac(windowOf(EDIT, 10, { layer: 3, bounds: OVER_EDIT }))), ALLOW);
+  });
+
+  it('still looks, opens and clicks beside the panel', () => {
+    const on = realMac(windowOf(LAUNCHER, 30, { layer: 8, bounds: { x: 500, y: 300, width: 750, height: 470 } }));
+    for (const action of [{ kind: 'look' }, { kind: 'open', app: EDIT }, { kind: 'click', at: { x: 2100, y: 200 } }] as ComputerAction[]) assert.deepEqual(verdict(action, on), ALLOW, action.kind);
   });
 });
 

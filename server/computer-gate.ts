@@ -62,7 +62,8 @@ export type Refusal = 'stale' | 'cardWaiting' | 'noApp' | 'systemWindow' | 'plan
 export type Verdict =
   | { do: 'allow' }
   | { do: 'ask'; app: ComputerApp; once: boolean; reason: ComputerReason }
-  | { do: 'refuse'; why: Refusal };
+  /** `app`: whose panel is in the way, for 'floating' */
+  | { do: 'refuse'; why: Refusal; app?: ComputerApp };
 
 /** An element of the driver's list, as far as the gate reads it. */
 export interface ScreenElement { axRole: string | null; roleDescription: string | null }
@@ -113,7 +114,7 @@ const groupOf = (bundleId: string): ComputerReason | null =>
 
 const holds = (area: Bounds, point: Point) =>
   point.x >= area.x && point.x < area.x + area.width && point.y >= area.y && point.y < area.y + area.height;
-const overlap = (a: Bounds, b: Bounds) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+export const overlap = (a: Bounds, b: Bounds) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 /** Below the menu bar and off the Dock: an icon up there is not a window on screen. */
 const inSight = (reading: Reading, window: ScreenWindow) => reading.usable.some((area) => overlap(area, window.bounds));
 
@@ -148,15 +149,36 @@ function blocked(reading: Reading, action: ComputerAction, context: GateContext)
   if (action.kind === 'press' && leavesTheApp(action.keys)) return 'shortcut';
   // a chord may move to another tab, field or app: the next one is judged on a new reading
   if (action.kind === 'press' && action.keys.length > 1) return 'sequence';
-  if ((action.kind === 'type' || action.kind === 'press') && panelOverScreen(reading, front)) return 'floating';
   return null;
 }
 
-/** A terminal's drop-down or a password manager's quick access takes the keys without coming in front. */
-function panelOverScreen(reading: Reading, front: Running): boolean {
-  return reading.windows.some((each) => {
-    const group = groupOf(each.bundleId);
-    return each.layer > 0 && (group === 'terminal' || group === 'passwords') && !sameApp(running(each), front) && inSight(reading, each);
+/** What macOS lays over the screen without taking the keys. Anything else that floats may take them: a launcher does, and never comes in front. */
+const KEYLESS = [
+  'com.apple.notificationcenterui', 'com.apple.windowmanager', 'com.apple.osduihelper', 'com.apple.screencaptureui',
+  'com.apple.textinputmenuagent', 'com.apple.textinputui.xpc.cursoruiviewservice',
+  // the save panel of the app in front: the keys are for it
+  'com.apple.appkit.xpc.openandsavepanelservice',
+  // its window can be kept on top, and its pages say themselves when they have the focus
+  'io.github.fantomiald.open-space',
+];
+
+function takesNoKeys({ bundleId, owner, layer }: ScreenWindow): boolean {
+  if (bundleId.toLowerCase() === DOCK) return layer === DOCK_OVERLAY_LAYER;
+  // macOS asks every input method for this word in its bundle id
+  return listed(bundleId, KEYLESS) || /\.inputmethod\./i.test(bundleId) || (!bundleId && owner === 'Window Server');
+}
+
+/**
+ * The window of another app that may take the keys although `front` is in front: one that floats, or an ordinary one laid
+ * over its window.
+ * ponytail: a harmless panel of an app (a recorder's bar) cannot be told from a launcher's by the list of windows, so the
+ * user is asked to close it. Who has the keys is only known through Accessibility, should this refuse too much.
+ */
+function panelOver(reading: Reading, front: Running): ScreenWindow | undefined {
+  const main = reading.windows.findIndex((each) => each.layer === 0 && sameApp(running(each), front));
+  return reading.windows.find((each, index) => {
+    const above = each.layer > 0 || (each.layer === 0 && index < main && overlap(each.bounds, reading.windows[main].bounds));
+    return above && !sameApp(running(each), front) && !takesNoKeys(each) && inSight(reading, each);
   });
 }
 
@@ -186,6 +208,8 @@ export function judge(reading: Reading | null, action: ComputerAction, agreed: R
   const why = blocked(reading, action, context);
   if (why) return refuse(why);
   const front = reading.front!;
+  const panel = action.kind === 'type' || action.kind === 'press' ? panelOver(reading, front) : undefined;
+  if (panel) return { do: 'refuse', why: 'floating', app: { bundleId: panel.bundleId, name: panel.owner } };
   if (action.kind === 'open') {
     const { bundleId, name } = action.app;
     if (isNever(bundleId, name)) return refuse('systemWindow');
