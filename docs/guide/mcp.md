@@ -2,7 +2,7 @@
 
 [Français](mcp.fr.md) · [Guide index](README.md)
 
-Open Space serves an MCP server named `open-space` (Streamable HTTP). Through it an agent can manage triggers, start sessions, add someone to the crew, make mods and dashboards, and change a few display settings. It never reaches keys, secrets, the allowed folders, security settings or folder trust.
+Open Space serves an MCP server named `open-space` (Streamable HTTP). Through it an agent can manage triggers, start sessions, add someone to the crew, make mods and dashboards, and change a few display settings. It never reaches keys, secrets, the allowed folders, security settings or folder trust, and never writes a [script](#scripts).
 
 ## Who uses it
 
@@ -77,6 +77,23 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 No tool switches a session off: do that from the interface. See [Sessions](sessions.md).
 
 A session or a bot cannot set a trigger's rules (`allowedTools`) nor the triggers its runs may start (`mayStart`). Only the external program can.
+
+## Scripts
+
+A [script](automations.md#scripts) is a command Open Space runs itself, with your user's rights and no permission prompt. No tool writes one: not a session's, not a bot's, not the external program's. Only you do, in Open Space.
+
+`list_triggers` and `list_pipelines` show the scripts there are. A tool may give one back exactly as shown, never another. A trigger's `script` left out is kept. A script step left out of a pipeline's `members` is removed, as long as no step waits for it.
+
+| Tool | What is refused |
+|---|---|
+| `create_trigger` | Any `script`. |
+| `update_trigger` | A new, changed or removed (`null`) script. Another folder for a trigger whose script has no folder of its own, as that would move the command. From a session or a bot, a trigger that has a script also keeps its message, folder, pipeline and permission mode, and a trigger cannot be changed to launch a pipeline that has a script step. |
+| `create_pipeline` | Any script step. |
+| `update_pipeline` | A new or changed script step, or any other field of one: give it back by its name, as shown. Leaving out a script step that another step waits for. Another folder for a pipeline with a script step that has no folder of its own. |
+| `pipeline_send_back` | Sending a script step back: it runs again by itself after a KO, or you run it again. |
+| `start_pipeline_agent` | Starting a script step, unless it waits for the lead. |
+
+Scripts you wrote still run: `run_trigger` and `launch_pipeline` start them like anything else.
 
 ## Settings reachable over MCP
 

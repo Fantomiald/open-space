@@ -2,7 +2,7 @@
 
 [Français](automations.fr.md) · [Guide index](README.md)
 
-A trigger starts a session on its own, at a set time (cron) or when another program calls its webhook. You manage triggers in the **Automata** panel, **Triggers** tab. It opens from the automaton in the room, or from **Settings > Automatons and connections**.
+A trigger starts a session on its own, at a set time (cron) or when another program calls its webhook. It can first run a [script](#scripts) that decides whether there is something to do, or run only a script. You manage triggers in the **Automata** panel, **Triggers** tab. It opens from the automaton in the room, or from **Settings > Automatons and connections**.
 
 ## Creating a trigger
 
@@ -11,6 +11,8 @@ A trigger starts a session on its own, at a set time (cron) or when another prog
 | Name | As it shows in the list. Its runs take this name, with a number when it is taken. 60 characters at most. | |
 | Project folder | Where the session runs. It must be inside one of the allowed folders. | |
 | First message | Sent to the session each time it starts. 20,000 characters at most. | |
+| Starts | A session, a pipeline, or [a script only](#scripts). | a session |
+| Condition | A [script](#scripts) run before anything starts. | off |
 | Starts | At a set time (cron) or from a webhook. | cron |
 | Schedule | A 5-field cron, local time: minute hour day month weekday. | `0 8 * * 1-5` (8 am on weekdays) |
 | Claude Code role | A `.claude/agents/<role>.md` file of the project or of `~/.claude`, run with `--agent`. | none |
@@ -56,7 +58,7 @@ Each webhook trigger has its own address, shown in the trigger once it is create
 http://127.0.0.1:<port>/hooks/<trigger id>/<token>
 ```
 
-A `POST` to that address starts a run. The request body (64 KB at most, otherwise `413`) is added to the first message as data inside a fenced block, never as instructions. JSON is pretty-printed. The server answers `202` with `{"outcome": "..."}`, or `404` when the trigger does not exist, is paused, or the token is wrong.
+A `POST` to that address starts a run. The request body (64 KB at most, otherwise `413`) is added to the first message as data inside a fenced block, never as instructions. A [script](#scripts) reads it on its standard input. JSON is pretty-printed. The server answers `202` with `{"outcome": "..."}`, or `404` when the trigger does not exist, is paused, or the token is wrong.
 
 ```
 curl -X POST --data '{"issue": "PROJ-123"}' http://127.0.0.1:4848/hooks/<trigger id>/<token>
@@ -77,7 +79,7 @@ The address above only answers this computer. For Jira, GitHub or another online
 - **Run now** starts a real run right away, with the first message.
 - **Simulate a call** (webhook triggers) sends a body as if the webhook had received it, in plan mode and without any rule: the session says what it would do and changes nothing.
 
-The trigger keeps its last 100 runs. Each has a source (`cron`, `webhook`, `manual`, `agent`, `test`) and an outcome: started, queued, cancelled, skipped or failed. A queued call can be cancelled.
+The trigger keeps its last 100 runs. Each has a source (`cron`, `webhook`, `manual`, `agent`, `test`) and an outcome: script running, started, queued, cancelled, skipped or failed. A queued call can be cancelled.
 
 ## Keys
 
@@ -86,6 +88,98 @@ The keys of a trigger are given to each run's `os-secret` when it starts. The se
 ## Ending a run
 
 A run's session can call the MCP tool `finish_run` once its task is done and nothing waits for you. It closes 5 seconds after the end of that turn, and its conversation stays in Resume. With `quiet: true`, the run says it has nothing for you: the Telegram bots are not told it finished, even with **Tell when done** on (the files it sent and an error still are). That choice is per run: the trigger's **Tell when done** stays as it is for the others. A run that never calls it closes after one hour left alone in `wait`. A new turn cancels the close.
+
+## Scripts
+
+A script is a command Open Space runs itself, with no agent and no model: it costs no tokens. It can be the **condition** of a trigger, the whole run of a **script-only** trigger, or a **step of a pipeline**.
+
+It also has no permission prompt and no sandbox: it does what your user account can do. So only you write or change a script, at this computer (or from a linked device you gave full access). Sessions, bots and external programs never do (see [MCP server](mcp.md)), and a device without full access sees neither the command nor the key names.
+
+**Warning.** A command that runs a file of the project (`npm test`, `make`, `./deploy.sh`) runs what an agent wrote there, with your rights and the keys you gave the script. Keep a script that holds a key or pushes outside the project. Even `git` reads the repository's hooks and settings, which an agent working there can change.
+
+### On a trigger
+
+- **Condition**: a switch in the trigger's form. The script runs first, and the session or pipeline starts only when it exits with `0`. With **Give its output to the run**, what it wrote to standard output (the last 4,000 characters) is added to the first message, or to the pipeline's task, as data, never as instructions.
+- **A script only**, in **Starts**: the trigger runs the script and no agent, so it needs no first message. Its exit code, duration and the end of its output are kept in the trigger's runs. A failure is notified, a success is not.
+
+A run waits for its script like it waits for its session: a cron trigger skips the next start meanwhile, and a webhook trigger counts it among its 3. A condition that fails shows in the runs with the reason, and is not notified. **Simulate a call** runs no condition, and is not offered for a script only. A one-off trigger with a condition stays on until the condition says go.
+
+### Exit codes
+
+| Exit code | Condition, or script only | Step of a pipeline |
+|---|---|---|
+| `0` | Go. Alone: succeeded. | OK |
+| `118` | Nothing to do: the run is skipped, not failed. | KO |
+| Anything else, or past the time limit | Error: nothing starts. | KO |
+
+Why `118`: `1` is what most broken programs return, and `77` and its neighbours are curl's own errors. A check that crashed must never look like an empty inbox.
+
+Runs that found nothing to do, one after the other, make a single line in the runs, with their count.
+
+A condition has to be right about failure too: capture the answer first and exit with the error's code when the call fails, then exit `118` when the answer is empty.
+
+```sh
+issues=$(gh issue list --label ready --json number,title --jq '.[] | "#\(.number) \(.title)"') || exit $?
+[ -n "$issues" ] || exit 118
+printf '%s\n' "$issues"
+```
+
+In a pipe (`gh ... | grep ...`), a failed `gh` would look like nothing to do.
+
+### Standard input
+
+| Where | What the script reads |
+|---|---|
+| Trigger called by its webhook | The request body, as received. |
+| Trigger started with `/run <name> <text>` on Telegram | The text. |
+| Trigger started any other way (cron, **Run now**, `run_trigger`) | Nothing. |
+| Step of a pipeline | One JSON line: the task, and what the steps it waits for gave. |
+
+The line of a step looks like this, where `output` is the end of what a script wrote, or an agent's last answer (4,000 characters at most each):
+
+```json
+{"task":"Fix issue #12","before":[{"name":"Tests","output":"12 passed"}]}
+```
+
+```sh
+jq -r '.task, (.before[] | "\(.name): \(.output)")'
+```
+
+Webhook data and the words of agents only arrive there, never inside the command.
+
+### Environment, keys, folder, time
+
+- **Shell**: the command runs like a `!` command, with your shell (`$SHELL`, `cmd.exe` on Windows). The examples here are for sh, bash and zsh.
+- **Environment**: what a session gets (`PATH`, `HOME`, the names in `OFFICE_ENV_PASSTHROUGH`, see [Settings](settings.md)), without Claude's token nor any `ANTHROPIC_*`, plus the keys the script names.
+- **Keys**: names only, one per line, given as environment variables. A trigger's script gets them from the trigger's own **Keys**, which every session of the trigger can use too. A step's script gets the keys given to the pipeline run, then those saved for the project or everywhere (see [Secrets](secrets.md)). A key that is missing stops the run before the command starts. Values of those keys are masked in the output.
+- **Folder**: a condition runs in its **Script folder**, else in the trigger's folder (a trigger that launches a pipeline has none: give the condition its own). A script only runs in the trigger's **Project folder**. A step's script runs in the step's folder, else in the pipeline's. It must be inside one of the allowed folders.
+- **Time**: 10 minutes by default, from 1 to 1440. Past it, the script and what it started are stopped.
+
+### A step of a pipeline
+
+A script step has no session: the pipeline view shows its state, and opening it shows its exit code, duration and the end of its output (both streams, 4,000 characters). The agents that wait for it get that too, as data. It waits like an agent does: after other steps, for your go, for a delay, for a pull request an agent opened, or for the lead. An agent or the lead never sends it back, and the lead starts it only when it waits for the lead.
+
+On a KO, **If its verdict is KO** applies as for an agent: the pipeline stops (the default), the lead decides, or it goes on. Or link its KO output to an agent: that agent gets the output and goes back to work, and the script runs again once it is done (10 times at most).
+
+**Stop** also stops a running script and what it started, and so does closing the run. **Continue** runs that script again **from its start**, so write one that can run twice. A script that waits for your go asks for it again before each run. Quitting Open Space stops the scripts too: a step can then be relaunched, and a trigger's run is marked failed. On a trigger, the **Stop** button of a run stops its script.
+
+### A full example
+
+The pipeline "Ready issues", in the project's folder, is started by a cron trigger `0 8 * * 1-5` with **Condition**, **Give its output to the run**, and the project as **Script folder**:
+
+| # | Step | What it is | When it starts |
+|---|---|---|---|
+| 0 | Anything new? | The trigger's condition: the three lines above. | At 8 on weekdays. |
+| 1 | Code | An agent: "Take the label `ready` off the first issue of the list, fix it on a new branch, commit." | At launch. |
+| 2 | Tests | A script: `npm test` | After Code. Its KO output is linked to Code. |
+| 3 | Review | An agent, **Done when**: its verdict. | After Tests. Its KO output is linked to Code. |
+| 4 | Publish | A script: `git push -u origin HEAD && gh pr create --fill` | After Review, with **Your go**. |
+
+Nothing to do costs nothing: no session starts. Failed tests go back to Code with their output, then run again. What Code changes after a KO of Review is looked at by Review again, not by Tests. Only Publish pushes, after your go, so the agents need no right to push.
+
+A trigger that launches a pipeline does not wait for the previous run to end: pick a schedule that leaves it the time. Taking the label off keeps the next check from picking the same issue.
+
+`npm test` runs files the agents wrote: give it no key. Publish is written in Open Space, outside the project, but `git push` still runs the repository's hooks: read the diff before your go.
 
 ## From an agent
 
