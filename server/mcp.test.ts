@@ -6,7 +6,7 @@ import { after, describe, it, mock } from 'node:test';
 import type { LibraryAgent } from '../shared/agents.ts';
 import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
-import type { Team, TeamRun } from '../shared/teams.ts';
+import { parseTeamInput, type Team, type TeamRun } from '../shared/teams.ts';
 import type { DelegateRequest } from './workers/registry.ts';
 import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger, type TriggerAuthor } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
@@ -2000,6 +2000,101 @@ describe('scripts over MCP', () => {
     assert.equal((await tool(running, 'run_trigger', { id })).isError, false);
     for (const name of ['create_trigger', 'update_trigger', 'create_pipeline', 'update_pipeline']) {
       assert.match(TOOLS.find((each) => each.name === name)!.description, /[Ss]cript.*in Atrium/, name);
+    }
+  });
+});
+
+describe('what the tools that change something answer', () => {
+  const answer = async (api: OpenSpaceApi, name: string, args: Record<string, unknown>, caller: Caller = S1) => {
+    const { result } = await call(api, 'tools/call', { name, arguments: args }, caller);
+    const content = result!.content as { text: string }[];
+    assert.equal(result?.isError, undefined, content[0].text);
+    assert.equal(content.length, 1);
+    assert.doesNotMatch(content[0].text, /secret-token|\n/, 'no token, no indentation');
+    return JSON.parse(content[0].text) as Record<string, unknown>;
+  };
+  const nightly = { name: 'Nightly', prompt: 'Check the house.', kind: 'cron', cron: '0 8 * * *', cwd: '/work/app' };
+  const id = 'abcdef1234';
+  /** what update_trigger answers when only these changed */
+  const changes = (changed: object) => ({ id, name: 'Nightly', changed });
+
+  it('says of a new trigger what differs from the default, with its folder and mode', async () => {
+    const { api } = fakeApi();
+    assert.deepEqual(await answer(api, 'create_trigger', nightly), { id, name: 'Nightly', changed: { cwd: '/work/app', permissionMode: 'auto', name: 'Nightly', prompt: 'Check the house.', cron: '0 8 * * *' } });
+  });
+
+  it('shows the mode lowered to the session\'s own at creation', async () => {
+    const { api } = fakeApi();
+    (api.sessions() as SessionInfo[]).push({ id: 's1', name: 'Ines', cwd: '/work/app', state: 'work', permissions: [], permissionMode: 'manual' } as unknown as SessionInfo);
+    const made = await answer(api, 'create_trigger', { ...nightly, permissionMode: 'auto' });
+    assert.equal((made.changed as { permissionMode: string }).permissionMode, 'manual');
+  });
+
+  it('says of a changed trigger the fields that changed, turned on or off included', async () => {
+    const { api } = fakeApi();
+    await tool(api, 'create_trigger', nightly);
+    const off = await answer(api, 'update_trigger', { id, enabled: false });
+    assert.deepEqual(off, changes({ enabled: false }));
+    assert.ok(JSON.stringify(off).length < 400, 'under 100 tokens');
+    assert.deepEqual(await answer(api, 'update_trigger', { id, restrict: { mcpServers: ['slack'] } }), changes({ restrict: { plugins: [], mcpServers: ['slack'], claudeMd: [], skills: [], autoMemoryOff: false } }));
+    assert.deepEqual(await answer(api, 'update_trigger', { id, messengers: ['@work_team_bot'] }), changes({ messengers: ['Work'] }), 'the bots by name');
+    assert.deepEqual(await answer(api, 'update_trigger', { id, enabled: false, prompt: 'Check the house.' }), changes({}));
+  });
+
+  it('says a long value by its length, and a refused change is refused as before', async () => {
+    const { api } = fakeApi();
+    await tool(api, 'create_trigger', nightly);
+    assert.deepEqual(await answer(api, 'update_trigger', { id, prompt: 'x'.repeat(5000) }), changes({ prompt: '(5,000 characters)' }));
+    assert.deepEqual(await tool(api, 'update_trigger', { id, allowedTools: ['Edit'] }), { text: st.triggers.mcp.rulesFromPage, isError: true });
+  });
+
+  it('keeps the external program on the whole trigger, indented', async () => {
+    const { api, triggers } = fakeApi();
+    // a key set to undefined is left out of the JSON
+    const whole = () => JSON.stringify({ ...triggers[0], token: undefined, lastRuns: [] }, null, 2);
+    assert.equal((await tool(api, 'create_trigger', nightly, EXTERNAL)).text, whole());
+    assert.equal((await tool(api, 'update_trigger', { id, enabled: false }, EXTERNAL)).text, whole());
+  });
+
+  const pipelines = () => {
+    const teams: Team[] = [];
+    const api: OpenSpaceApi = {
+      ...fakeApi().api,
+      teams: () => teams,
+      saveTeam: async (teamId, raw) => {
+        const parsed = parseTeamInput(raw);
+        if ('error' in parsed) return parsed;
+        const team = { ...parsed.input, id: teamId ?? 'abcdefgh12', createdAt: 1 };
+        teams.splice(0, teams.length, team);
+        return { team };
+      },
+    };
+    return api;
+  };
+  const release = { name: 'Release', cwd: '/work/app', lead: { name: 'Nora' }, members: [{ name: 'Dev', prompt: 'Build it.' }, { name: 'QA', prompt: 'Test it.', after: ['Dev'] }] };
+  const team = 'abcdefgh12';
+
+  it('says of a new pipeline its folder, mode and agents', async () => {
+    assert.deepEqual(await answer(pipelines(), 'create_pipeline', release), { id: team, name: 'Release', cwd: '/work/app', permissionMode: 'auto', agents: ['Dev', 'QA'] });
+  });
+
+  it('says of a changed pipeline what changed, and of its agents who and which fields', async () => {
+    const api = pipelines();
+    await tool(api, 'create_pipeline', release);
+    assert.deepEqual(await answer(api, 'update_pipeline', { id: team, note: 'back, QA' }), { id: team, name: 'Release', changed: { note: 'back, QA' } });
+    assert.deepEqual(await answer(api, 'update_pipeline', { id: team, name: 'Release', members: release.members }), { id: team, name: 'Release', changed: {} });
+    // Dev given back without its prompt, QA left out, Docs new
+    assert.deepEqual((await answer(api, 'update_pipeline', { id: team, members: [{ name: 'dev' }, { name: 'Docs', after: ['dev'] }] })).changed,
+      { members: { added: ['Docs'], removed: ['QA'], changed: { dev: ['name', 'prompt'] } } });
+    assert.deepEqual((await answer(api, 'update_pipeline', { id: team, lead: { name: 'Nora', prompt: 'y'.repeat(300) } })).changed, { lead: '(350 characters)' });
+  });
+
+  it('keeps the external program on the whole pipeline, indented', async () => {
+    const api = pipelines();
+    for (const [name, args] of [['create_pipeline', release], ['update_pipeline', { id: team, note: 'n' }]] as const) {
+      const { text } = await tool(api, name, args, EXTERNAL);
+      assert.equal(text, JSON.stringify(JSON.parse(text), null, 2));
+      assert.deepEqual(Object.keys(JSON.parse(text)), ['id', 'name', 'note', 'cwd', 'permissionMode', 'account', 'spawned', 'lead', 'members', 'lastRun']);
     }
   });
 });

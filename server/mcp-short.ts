@@ -1,8 +1,10 @@
-// The lists of the MCP server, short: a row holds what is needed to choose, the whole of one is asked by id or name.
-// The external program keeps the whole, indented lists its scripts read, unless it asks otherwise.
+// The answers of the MCP server, short. A list's row holds what is needed to choose, the whole of one is asked by id or
+// name; a change answers what changed. The external program keeps the whole, indented answers its scripts read (a list
+// is short if it asks so).
+import { isDeepStrictEqual } from 'node:util';
 import type { SessionInfo } from '../shared/protocol.ts';
 import type { Team } from '../shared/teams.ts';
-import type { Trigger } from '../shared/triggers.ts';
+import { changedFields, type Trigger, type TriggerInput } from '../shared/triggers.ts';
 import { asArray, asBoolean, asString, type Json } from './json.ts';
 import { isWithin } from './paths.ts';
 
@@ -58,3 +60,46 @@ export const shortPipeline = ({ id, name, note }: Team, needsApproval: boolean) 
 export const shortSession = ({ id, name, state, cwd }: SessionInfo, address: string | undefined, waits: readonly string[]) => ({
   id, name, ...(address ? { address } : {}), state, cwd, ...(waits.length ? { waitsFor: [...new Set(waits)] } : {}),
 });
+
+/** Past this many characters of JSON, a changed value is said by its length. */
+const LONG_VALUE = 200;
+
+function brief(value: unknown): unknown {
+  const size = JSON.stringify(value)?.length ?? 0;
+  if (size <= LONG_VALUE) return value;
+  return `(${(typeof value === 'string' ? value.length : size).toLocaleString('en-US')} characters)`;
+}
+
+const briefly = (values: object, keys: Iterable<string>) => Object.fromEntries([...keys].map((key) => [key, brief((values as Json)[key])]));
+
+const differing = (was: object, now: object) => [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((key) => !isDeepStrictEqual((was as Json)[key], (now as Json)[key]));
+
+/** What a save changed of a trigger, as `values` shows it; `always`: said even when it did not change. */
+export function changedTrigger(before: TriggerInput, after: TriggerInput, values: object, always: readonly string[] = []) {
+  // changedFields leaves `enabled` out: turning a trigger on or off makes no new version
+  return briefly(values, new Set([...always, ...changedFields(before, after), ...(before.enabled === after.enabled ? [] : ['enabled'])]));
+}
+
+interface Crew { members: readonly { name: string }[] }
+
+/** Who came, who left and which fields of whom changed, agents told apart by first name; null when none did. */
+function changedMembers(before: Crew['members'], after: Crew['members']) {
+  const keyOf = ({ name }: { name: string }) => name.toLowerCase();
+  const was = new Map(before.map((member) => [keyOf(member), member]));
+  const stay = new Set(after.map(keyOf));
+  const added = after.filter((member) => !was.has(keyOf(member))).map((member) => member.name);
+  const removed = before.filter((member) => !stay.has(keyOf(member))).map((member) => member.name);
+  const changed = Object.fromEntries(after.flatMap((member) => {
+    const old = was.get(keyOf(member));
+    const fields = old ? differing(old, member) : [];
+    return fields.length ? [[member.name, fields]] : [];
+  }));
+  return added.length || removed.length || Object.keys(changed).length ? { added, removed, changed } : null;
+}
+
+/** What a save changed of a pipeline, both as an agent sees them. */
+export function changedPipeline<T extends Crew>(before: T, after: T) {
+  const changed = briefly(after, differing(before, after).filter((key) => key !== 'members' && key !== 'lastRun'));
+  const members = changedMembers(before.members, after.members);
+  return members ? { ...changed, members } : changed;
+}

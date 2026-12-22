@@ -32,7 +32,7 @@ import { asksUser, DEFAULT_TEAM, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
-import { listAnswer, shortPipeline, shortSession, shortTrigger, type Listing } from './mcp-short.ts';
+import { changedPipeline, changedTrigger, listAnswer, shortPipeline, shortSession, shortTrigger, type Listing } from './mcp-short.ts';
 import { isSavedTag, MAX_SAVED_TAGS, MAX_TAG, MAX_TAGS, withoutTag, withTags } from '../shared/tags.ts';
 import { homeRelativePath, MAX_RULES, NO_RULES, parseRule, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, seenRepos, STATUS_TAGS, statusRows, type RuleAction, type TagRules } from '../shared/tag-rules.ts';
 import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
@@ -330,8 +330,8 @@ const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 
 export const TOOLS: Tool[] = [
   { name: 'list_triggers', description: 'Lists Atrium triggers (scheduled or webhook-started sessions), short rows by default; ids gives whole ones, with prompt, rules, restrict and latest runs. mayStart: the ids of the triggers its runs may start with run_trigger. The external program gets them whole unless full is false.', inputSchema: { type: 'object', properties: { ...listFields, enabled: { type: 'boolean', description: 'Turned on or off' } } }, annotations: read },
-  { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file). From a session, its runs never get a freer permission mode than the session\'s own, and the user is told. A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it whole.', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
-  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger\'s history, restorable from the Automatons panel. Before changing a prompt, restrict or another value made of parts, read the whole trigger first (list_triggers with ids). From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider, a script) stay theirs. Never from an automaton\'s run. A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it whole.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
+  { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file). From a session, its runs never get a freer permission mode than the session\'s own, and the user is told. A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it whole. Answers the id, the name and what differs from the default, long values by their length (the external program: the whole).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
+  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger\'s history, restorable from the Automatons panel. Before changing a prompt, restrict or another value made of parts, read the whole trigger first (list_triggers with ids). From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider, a script) stay theirs. Never from an automaton\'s run. A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it whole. Answers the id, the name and what changed, long values by their length (the external program: the whole).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
   { name: 'delete_trigger', description: 'Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton\'s run, only its own trigger (a one-off task done).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
   { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. A run: only one its trigger lists in mayStart. needsApproval: see with_approval. A webhook trigger running 3 queues it; a cron one still at work skips it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
   {
@@ -502,8 +502,8 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { runId: { type: 'string' }, action: { type: 'string', enum: ['stop', 'halt', 'continue', 'reopen'] }, name: { type: 'string', description: 'The run\'s new name' } }, required: ['runId'] },
     annotations: { ...write, destructiveHint: true },
   },
-  { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline). From a session, it and its agents never get a freer permission mode than the session\'s own. Script steps (a command Atrium runs itself) are written and changed only in Atrium: give one back by its name as list_pipelines shows it whole, or leave it out when no step waits for it.', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
-  { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change. members given replace them all: read the whole pipeline first (list_pipelines with ids) and give every one of them back. Script steps (a command Atrium runs itself) are written and changed only in Atrium: give one back by its name as list_pipelines shows it whole, or leave it out when no step waits for it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
+  { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline). From a session, it and its agents never get a freer permission mode than the session\'s own. Script steps (a command Atrium runs itself) are written and changed only in Atrium: give one back by its name as list_pipelines shows it whole, or leave it out when no step waits for it. Answers the id, name, folder, mode and agents\' names (the external program: the whole).', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
+  { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change. members given replace them all: read the whole pipeline first (list_pipelines with ids) and give every one of them back. Script steps (a command Atrium runs itself) are written and changed only in Atrium: give one back by its name as list_pipelines shows it whole, or leave it out when no step waits for it. Answers the id, the name and what changed, long values by their length (the external program: the whole).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
   {
     name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, on one Claude account unless a member picks its own. needsApproval: see with_approval.',
     inputSchema: {
@@ -960,6 +960,25 @@ function pipelineList(api: OpenSpaceApi, calling: SessionInfo | undefined): List
   };
 }
 
+/** A saved trigger: whole for the external program, whose scripts read it, else what changed. */
+function savedTrigger(api: OpenSpaceApi, caller: Caller, before: Trigger | undefined, trigger: Trigger) {
+  const whole = shown(api, trigger, []);
+  if ('external' in caller) return text(whole);
+  // a new one against the default, with where it runs and how freely: the mode may have been lowered
+  const changed = before ? changedTrigger(before, trigger, whole) : changedTrigger(DEFAULT_TRIGGER, trigger, whole, ['cwd', 'permissionMode']);
+  return text(JSON.stringify({ id: trigger.id, name: trigger.name, changed }));
+}
+
+/** A saved pipeline, as savedTrigger; a new one says its folder, mode and agents. */
+function savedPipeline(api: OpenSpaceApi, caller: Caller, before: Team | undefined, team: Team) {
+  const whole = shownTeam(team, api.teamRuns());
+  if ('external' in caller) return text(whole);
+  const { id, name, cwd, permissionMode, members } = whole;
+  return text(JSON.stringify(before
+    ? { id, name, changed: changedPipeline(shownTeam(before, []), whole) }
+    : { id, name, cwd, permissionMode, agents: members.map((member) => member.name) }));
+}
+
 /** A permission mode a session gives what it creates, capped at its own; undefined when left to the default within it. */
 function cappedMode(asked: unknown, calling: SessionInfo | undefined, fallback: PermissionMode): unknown {
   if (asked !== undefined && typeof asked !== 'string') return asked;
@@ -1331,7 +1350,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         fields.messengers = bots.ids;
       }
       const saved = await api.saveTrigger(id, id === undefined ? { ...fields, cwd: folder() } : fields, authorOf(api, caller, calling));
-      return 'error' in saved ? failure(st.triggers.errors[saved.error]) : text(shown(api, saved.trigger, []));
+      return 'error' in saved ? failure(st.triggers.errors[saved.error]) : savedTrigger(api, caller, before, saved.trigger);
     }
     case 'delete_trigger': {
       const id = asString(args.id);
@@ -1449,7 +1468,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if ('refusal' in made) return failure(made.refusal);
       const saved = await api.saveTeam(base?.id, { ...made.team, ...(account ? { account: account.id } : {}) });
       if ('error' in saved) return failure(st.teams.errors[saved.error]);
-      return text(shownTeam(saved.team, api.teamRuns()));
+      return savedPipeline(api, caller, base, saved.team);
     }
     case 'pipeline_run': {
       if (fromTeam) return failure(st.teams.mcp.notFromTeam);

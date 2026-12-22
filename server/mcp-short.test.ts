@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { SessionInfo } from '../shared/protocol.ts';
 import type { Team } from '../shared/teams.ts';
 import type { Trigger } from '../shared/triggers.ts';
-import { listAnswer, shortPipeline, shortSession, shortTrigger, type Listing } from './mcp-short.ts';
+import { changedPipeline, listAnswer, shortPipeline, shortSession, shortTrigger, type Listing } from './mcp-short.ts';
 
 interface Item { id: string; name: string; cwd: string; enabled: boolean; state: string }
 const items: Item[] = [
@@ -80,5 +80,11 @@ describe('the short lists of the MCP server', () => {
     const session = { id: 's1', name: 'Hugo', state: 'wait', cwd: '/w' } as unknown as SessionInfo;
     assert.deepEqual(shortSession(session, undefined, []), { id: 's1', name: 'Hugo', state: 'wait', cwd: '/w' });
     assert.deepEqual(shortSession(session, 'Hugo 2', ['permission', 'question', 'permission']), { id: 's1', name: 'Hugo', address: 'Hugo 2', state: 'wait', cwd: '/w', waitsFor: ['permission', 'question'] });
+  });
+
+  it('says a changed value whole up to 200 characters of JSON, by its length beyond', () => {
+    const was = { note: '', cwd: '/w', members: [] };
+    assert.deepEqual(changedPipeline(was, { ...was, note: 'x'.repeat(198) }), { note: 'x'.repeat(198) });
+    assert.deepEqual(changedPipeline(was, { ...was, note: 'x'.repeat(3412) }), { note: '(3,412 characters)' });
   });
 });
