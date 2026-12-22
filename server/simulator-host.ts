@@ -10,7 +10,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import { simMiddleware } from 'serve-sim/middleware';
 
 const base = `/${randomBytes(24).toString('hex')}`;
-const SERVED = new RegExp(`^${base}/helper/[0-9A-F-]{36}/(?:stream\\.mjpeg|config|ws|ax|ax/snapshot|ax/settle)$`);
+const SERVED = new RegExp(`^${base}/helper/[0-9A-F-]{36}/(?:stream\\.(?:mjpeg|avcc)|config|ws|ax|ax/snapshot|ax/settle)$`);
 const ACT = new RegExp(`^${base}/helper/[0-9A-F-]{36}/ax/act$`);
 const middleware = simMiddleware({ basePath: base, allowExec: false });
 const isServed = (url: string | undefined, method = 'GET') => (method === 'POST' ? ACT : SERVED).test((url ?? '').split('?')[0]);

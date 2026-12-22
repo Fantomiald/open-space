@@ -105,7 +105,7 @@ export interface WebServerOptions {
   };
   /** the sessions' iOS simulators (see simulators.ts): the live picture, and one of it for the user's message */
   simulators?: {
-    watch: (sessionId: string, res: http.ServerResponse) => Promise<void>;
+    watch: (sessionId: string, res: http.ServerResponse, video?: boolean) => Promise<void>;
     capture: (sessionId: string) => Promise<Buffer>;
     /** where the last film of its screen is */
     film: (sessionId: string) => string | null;
@@ -360,13 +360,13 @@ export function createWebServer(options: WebServerOptions) {
     res.writeHead(kept ? 204 : 400).end();
   }
 
-  /** /simulator/<session>/view: the live picture of a session's iOS simulator, /shot: its screen now, to a page holding the session cookie; /film: its last film, to this computer's page or a device with full access. */
+  /** /simulator/<session>/live: the live screen of a session's iOS simulator as a video, /view: as pictures, /shot: its screen now, to a page holding the session cookie; /film: its last film, to this computer's page or a device with full access. */
   async function serveSimulator(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
-    const matched = /^\/simulator\/([\w-]{1,100})\/(view|shot|film)$/.exec(url.pathname);
+    const matched = /^\/simulator\/([\w-]{1,100})\/(view|live|shot|film)$/.exec(url.pathname);
     if (!options.simulators || req.method !== 'GET' || !matched) { res.writeHead(404).end(); return; }
     if (!authorised(req)) { res.writeHead(401).end(); return; }
     const [, sessionId, kind] = matched;
-    if (kind === 'view') { await options.simulators.watch(sessionId, res); return; }
+    if (kind === 'view' || kind === 'live') { await options.simulators.watch(sessionId, res, kind === 'live'); return; }
     if (kind === 'film') {
       const film = options.simulators.film(sessionId);
       if (!film || (principalOfRequest(req)?.kind !== 'master' && !options.devicePermissions?.().full)) { res.writeHead(404).end(); return; }

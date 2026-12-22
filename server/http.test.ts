@@ -127,7 +127,7 @@ before(async () => {
   hooksPort = await freePort();
   modsPort = await freePort();
   const created = createWebServer({
-    simulators: { watch: async (id, res) => { res.writeHead(200).end(`live ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); }, film: (id) => (id === 's1' ? filmed : null), drop: async (upload, name, bytes) => { droppedFiles.push(`${upload} ${name} ${bytes}`); return name !== 'refused'; } },
+    simulators: { watch: async (id, res, video) => { res.writeHead(200).end(`${video ? 'video' : 'live'} ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); }, film: (id) => (id === 's1' ? filmed : null), drop: async (upload, name, bytes) => { droppedFiles.push(`${upload} ${name} ${bytes}`); return name !== 'refused'; } },
     policy: loopbackPolicy([port], SECRET), distDir, soundsDir: path.join(base, 'sounds'), attachmentsDir: path.join(base, 'attachments'), uploadsDir: path.join(base, 'uploads'), dev: false, devPort: 5174,
     onConnection: () => { connections++; }, log: () => {},
     transcribe: async (bytes, locale) => {
@@ -407,9 +407,10 @@ describe('WebSocket upgrade', () => {
   const origin = () => `http://127.0.0.1:${port}`;
 
   it('shows a session’s simulator to a page with the cookie only', async () => {
-    for (const kind of ['view', 'shot', 'film']) assert.equal((await fetch(`${origin()}/simulator/s1/${kind}`)).status, 401, kind);
+    for (const kind of ['view', 'live', 'shot', 'film']) assert.equal((await fetch(`${origin()}/simulator/s1/${kind}`)).status, 401, kind);
     const get = (target: string) => fetch(origin() + target, { headers: { Cookie: COOKIE } });
     assert.equal(await (await get('/simulator/s1/view')).text(), 'live s1');
+    assert.equal(await (await get('/simulator/s1/live')).text(), 'video s1');
     assert.equal((await get('/simulator/s1/shot')).headers.get('content-type'), 'image/png');
     const film = await fetch(`${origin()}/simulator/s1/film`, { headers: { Cookie: COOKIE, Range: 'bytes=2-4' } });
     assert.deepEqual([film.status, film.headers.get('content-type'), await film.text()], [206, 'video/mp4', 'lm-']);

@@ -421,13 +421,13 @@ export class Simulators {
     for (const udid of owned) this.deps.runDetached('/usr/bin/xcrun', ['simctl', 'shutdown', udid]);
   }
 
-  /** The live picture (MJPEG), passed on from the host while the page watches. */
-  async watch(sessionId: string, res: http.ServerResponse) {
+  /** The live screen, passed on from the host while the page watches: a video (H.264, see src/lib/live-video.ts), or pictures (MJPEG) for a browser that decodes none. */
+  async watch(sessionId: string, res: http.ServerResponse, video = false) {
     const live = this.live.get(sessionId);
     if (live?.state.phase !== 'live') { res.writeHead(404).end(); return; }
-    const request = http.get(`${await this.address()}/helper/${live.state.udid}/stream.mjpeg`, (picture) => {
+    const request = http.get(`${await this.address()}/helper/${live.state.udid}/stream.${video ? 'avcc' : 'mjpeg'}`, (picture) => {
       if (picture.statusCode !== 200) { picture.resume(); res.writeHead(502).end(); return; }
-      res.writeHead(200, { 'Content-Type': picture.headers['content-type'] ?? 'multipart/x-mixed-replace; boundary=frame', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.writeHead(200, { 'Content-Type': picture.headers['content-type'] ?? 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       picture.pipe(res);
       picture.on('error', () => res.destroy());
     });

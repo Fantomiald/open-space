@@ -4,6 +4,7 @@ import type { SimulatorApp } from '../../shared/simulator-app.ts';
 import { type ScreenElement, SIMULATOR_LANE, type SimulatorAction, type SimulatorDevice, type SimulatorInput, type SimulatorState } from '../../shared/simulator.ts';
 import { darkEnoughForWhite, tagColor } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
+import { playLive, playsLive } from '../lib/live-video.ts';
 import { displayName } from '../state/queue.ts';
 import { outKey } from '../state/out.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -349,23 +350,34 @@ export function SimulatorStage({ session, onChoose, covered, elements, marked }:
 }
 
 /**
- * The picture, live only while someone can see it: a browser keeps such an endless picture coming after its element is
- * gone, and each of its frames is drawn from the whole screen of the device.
+ * The screen, live only while someone can see it, since the host draws each of its frames for whoever watches. A video,
+ * ten times lighter than the pictures (MJPEG) shown where the browser decodes none.
  */
-function LivePicture({ src, alt }: { src: string; alt: string }) {
-  const picture = useRef<HTMLImageElement>(null);
+function LivePicture({ sessionId, version, alt }: { sessionId: string; version: string; alt: string }) {
+  const [pictures, setPictures] = useState(!playsLive);
+  const screen = useRef<HTMLCanvasElement & HTMLImageElement>(null);
   useEffect(() => {
-    const image = picture.current;
-    if (!image) return;
-    const follow = () => { if (document.hidden) image.removeAttribute('src'); else image.src = src; };
-    follow();
+    const element = screen.current;
+    if (!element) return;
+    const address = `/simulator/${sessionId}/${pictures ? 'view' : 'live'}?v=${version}`;
+    // a browser keeps an endless picture coming after its element is gone, unless told
+    const show = () => {
+      if (!pictures) return playLive(element, address, () => setPictures(true));
+      element.src = address;
+      return () => element.removeAttribute('src');
+    };
+    let hide = document.hidden ? null : show();
+    const follow = () => {
+      hide?.();
+      hide = document.hidden ? null : show();
+    };
     document.addEventListener('visibilitychange', follow);
     return () => {
       document.removeEventListener('visibilitychange', follow);
-      image.removeAttribute('src');
+      hide?.();
     };
-  }, [src]);
-  return <img ref={picture} className="cp-sim__picture" alt={alt} draggable={false} />;
+  }, [sessionId, version, pictures]);
+  return pictures ? <img ref={screen} className="cp-sim__picture" alt={alt} draggable={false} /> : <canvas ref={screen} className="cp-sim__picture" role="img" aria-label={alt} />;
 }
 
 /** The device's screen, live: a press touches it, a drag swipes, the wheel scrolls, and the keys typed while it has the focus go to it. */
@@ -434,7 +446,7 @@ function SimulatorScreen({ session, covered, elements, marked }: { session: Sess
           }}
           onContextMenu={(event) => event.preventDefault()}
         >
-          <LivePicture src={`/simulator/${session.id}/view?v=${simulator.udid}-${simulator.since}`} alt={simulator.name} />
+          <LivePicture sessionId={session.id} version={`${simulator.udid}-${simulator.since}`} alt={simulator.name} />
         </div>
         {elements && <ElementMarks elements={elements} marked={marked} />}
         {fingers && [fingers, { x: 1 - fingers.x, y: 1 - fingers.y }].map((at, finger) => <span key={finger ? 'other' : 'own'} className="cp-sim__finger" style={{ '--pointer-x': `${at.x * 100}%`, '--pointer-y': `${at.y * 100}%` } as CSSProperties} aria-hidden="true" />)}
