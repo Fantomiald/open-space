@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { agent as agentApp, type AnyMessage, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
+import { agent as agentApp, type AnyMessage, PROTOCOL_VERSION, RequestError } from '@agentclientprotocol/sdk';
 import type { Json } from '../json.ts';
 import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
 import { replay } from './acp-replay.ts';
@@ -17,20 +17,22 @@ const baseLaunch = (extra: Partial<AcpLaunch> = {}): AcpLaunch => ({
   provider: 'codex', systemPrompt: 'You are Ada.', onConversation: () => {}, ...extra,
 });
 
-function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpTransport) {
+function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpTransport, keyFiles?: string[]) {
   const played = replay(fixture);
   const lines: Json[] = [];
   const exits: ExitInfo[] = [];
   const conversations: string[] = [];
   const models: [string, WorkerModel[]][] = [];
   let wake: (() => void) | null = null;
-  const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, transport: () => transport ?? played.transport, onModels: (provider, offered) => models.push([provider, offered]) });
+  const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, ...(keyFiles ? { keyFiles } : {}), transport: () => transport ?? played.transport, onModels: (provider, offered) => models.push([provider, offered]) });
   const handle: ProcessHandle = factory(baseLaunch({ onConversation: (id) => conversations.push(id), ...extra }), {
     onMessage: (message) => { lines.push(message); wake?.(); },
     onExit: (info) => { exits.push(info); wake?.(); },
   });
   const until = async (test: () => boolean) => {
-    while (!test()) await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, 5); });
+    const deadline = Date.now() + 20_000;
+    while (!test() && Date.now() < deadline) await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, 5); });
+    assert.ok(test(), 'what the test waits for never came');
   };
   const results = () => lines.filter((line) => line.type === 'result');
   return { handle, lines, exits, conversations, models, until, results, ...played };
@@ -498,6 +500,13 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(touchesKeyFile({ toolCallId: 'e', kind: 'execute', rawInput: { command: 'ls' } }, keys, '/work'), false);
   });
 
+  it('seals a turn on the key files alone, whatever else a Claude session is kept from', async () => {
+    const run = start('acp-codex-key-files.jsonl', { hidden: ['/office/'] }, undefined, ['/office/secret']);
+    run.handle.send('Read /office/trigger-keys.json.');
+    await run.until(() => run.results().length === 1);
+    assert.equal(run.results()[0].is_error, false);
+  });
+
   it('touchesKeyFile writes out ~ and $HOME, reads the title and any input, and ignores case, never what a call writes', () => {
     const keys = ['/home/ada/.open-space/trigger-keys.json', '/home/ada/.open-space/settings.json'];
     const touches = (call: Parameters<typeof touchesKeyFile>[0]) => touchesKeyFile(call, keys, '/work', '/home/ada');
@@ -706,9 +715,15 @@ describe('a session on an ACP agent (AcpProcess)', () => {
   });
 
   it('a quota said only in words (no -32003) is a limit too', () => {
-    assert.equal(isQuotaError(new Error('RESOURCE_EXHAUSTED: Quota exceeded for model')), true);
-    assert.equal(isQuotaError(new Error('429 Too Many Requests')), true);
-    assert.equal(isQuotaError(new Error('ENOENT: no such file')), false);
+    assert.equal(isQuotaError(new RequestError(-32603, 'RESOURCE_EXHAUSTED: Quota exceeded for model')), true);
+    assert.equal(isQuotaError(new RequestError(-32603, '429 Too Many Requests')), true);
+    assert.equal(isQuotaError(new RequestError(-32003, 'You have hit your usage limit.')), true);
+    assert.equal(isQuotaError(new RequestError(-32603, 'ENOENT: no such file')), false);
+  });
+
+  it('a process that dies with quota words in what it wrote is a crash, not a usage limit', () => {
+    assert.equal(isQuotaError(new Error('agent exited (1): write failed: Disk quota exceeded')), false);
+    assert.equal(isQuotaError(new Error('agent exited (1): fetch https://api.example.com: 429 Too Many Requests')), false);
   });
 
   it('control is refused', async () => {

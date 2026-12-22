@@ -35,7 +35,7 @@ import { runningShells } from './state/feed.ts';
 import { runSessions } from './state/teams.ts';
 import { can, isLimited } from './state/scope.ts';
 import { isRunning } from './state/labels.ts';
-import { selectAttentionCount, useSessions } from './state/sessions.ts';
+import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
 import { tabTitle } from './state/queue.ts';
 import { usePhone } from './lib/phone.ts';
@@ -75,7 +75,7 @@ export function App() {
   const teamsPage = useSessions((s) => s.teamsOpen && s.view === 'focus');
   const recapPage = useSessions((s) => s.recapOpen && s.view === 'focus');
   const page = automataPage || teamsPage || recapPage;
-  const covered = view === 'dashboards' || page;
+  const covered = useSessions(selectSessionsCovered);
   usePageStyle();
   useCacheAlerts();
 
@@ -194,7 +194,7 @@ export function App() {
       // Escape, as in Claude Code: interrupts the open session while it works and stops its "!" commands (even from the
       // message field); otherwise, outside a field, it hides the panel. A dialog, or the command suggestions of a field,
       // take it first.
-      if (e.key === 'Escape' && !e.isComposing && !document.querySelector('dialog[open]')) {
+      if (e.key === 'Escape' && !e.isComposing && !document.querySelector('dialog[open]') && escapeReachesSessions(state)) {
         // the launcher open beside the sessions (focus mode) closes first
         if (state.launcherOpen) { e.preventDefault(); state.closeLauncher(); return; }
         const session = state.selectedId ? state.sessions[state.selectedId] : undefined;

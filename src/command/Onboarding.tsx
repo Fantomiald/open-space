@@ -434,8 +434,9 @@ function Desk({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active) { setShown(false); return; }
     const first = window.setTimeout(() => setShown(true), 500);
-    const loop = window.setInterval(() => { setShown(false); window.setTimeout(() => setShown(true), 900); }, 4200);
-    return () => { clearTimeout(first); clearInterval(loop); };
+    let again: number | undefined;
+    const loop = window.setInterval(() => { setShown(false); again = window.setTimeout(() => setShown(true), 900); }, 4200);
+    return () => { clearTimeout(first); clearTimeout(again); clearInterval(loop); };
   }, [active]);
   const words = t.onboarding.notify.sample;
   return (

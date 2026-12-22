@@ -35,17 +35,22 @@ export async function turnPushOn(key: string, send: (message: ClientMessage) => 
   const permission = await Notification.requestPermission();
   if (permission === 'denied') return 'blocked';
   if (permission !== 'granted') return 'off';
-  const registration = await navigator.serviceWorker.ready;
-  const applicationServerKey = keyBytes(key);
-  let subscription = await registration.pushManager.getSubscription();
-  const kept = subscription?.options.applicationServerKey;
-  if (subscription && (!kept || !sameBytes(new Uint8Array(kept), applicationServerKey))) { await subscription.unsubscribe(); subscription = null; }
-  subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+  const subscription = await subscriptionFor(await navigator.serviceWorker.ready, key);
   const message = subscribeMessage(subscription);
   return message && send(message) ? 'on' : 'off';
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, index) => byte === b[index]);
+
+/** The browser's subscription for the computer's key (`key`, base64url): one made for another key (the computer made new ones) replaced. */
+export async function subscriptionFor(registration: Pick<ServiceWorkerRegistration, 'pushManager'>, key: string): Promise<PushSubscription> {
+  const applicationServerKey = keyBytes(key);
+  const subscription = await registration.pushManager.getSubscription();
+  const kept = subscription?.options.applicationServerKey;
+  if (subscription && kept && sameBytes(new Uint8Array(kept), applicationServerKey)) return subscription;
+  await subscription?.unsubscribe();
+  return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+}
 
 /** Off on both sides: the browser's subscription dropped, the server told. */
 export async function turnPushOff(send: (message: ClientMessage) => boolean) {
@@ -55,11 +60,14 @@ export async function turnPushOff(send: (message: ClientMessage) => boolean) {
 
 /**
  * At each connection of a linked phone: a subscription the browser holds goes to the server again (it may have dropped
- * it, its push service having forgotten it), and one the server holds without the browser's is dropped there.
+ * it, its push service having forgotten it), made anew first when it is for another key than the computer's (`key`),
+ * and one the server holds without the browser's is dropped there.
  */
-export async function syncPush(on: boolean, send: (message: ClientMessage) => boolean) {
+export async function syncPush(on: boolean, key: string, send: (message: ClientMessage) => boolean) {
   if (!pushSupported() || Notification.permission !== 'granted') { if (on) send({ t: 'pushUnsubscribe' }); return; }
-  const subscription = await current().catch(() => null);
+  const registration = await navigator.serviceWorker.getRegistration('/').catch(() => undefined);
+  const held = await registration?.pushManager.getSubscription().catch(() => null);
+  const subscription = registration && held ? await subscriptionFor(registration, key).catch(() => null) : null;
   const message = subscription && subscribeMessage(subscription);
   if (message) send(message);
   else if (on) send({ t: 'pushUnsubscribe' });

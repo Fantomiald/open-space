@@ -1,6 +1,6 @@
 // The user's settings, kept in OFFICE_DIR/settings.json: chosen at the first start (the onboarding, see `onboarded`)
 // and changed later in the page. Before the onboarding, the file only holds the notifications, or does not exist.
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { keptSitesOf } from '../shared/browser.ts';
@@ -23,6 +23,7 @@ import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
 import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, WORKER_CLIS, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
 import { ALL_PROVIDERS, type Provider } from '../shared/providers.ts';
 import { asArray, isJson } from './json.ts';
+import { readStoredJson } from './stored-file.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
 import { TERMINAL_MODES, TERMINALS, type TerminalKind, type TerminalMode } from '../shared/terminal.ts';
 
@@ -185,13 +186,13 @@ export class Settings {
     this.file = file;
   }
 
+  /** The settings of the file; none (missing, or unreadable and moved aside): the defaults, and the onboarding. */
   async load() {
-    try {
-      const raw: unknown = JSON.parse(await readFile(this.file, 'utf8'));
-      this.preferences = { ...DEFAULT_PREFERENCES, ...parsePreferences(raw) };
-      this.returning = isJson(raw) && raw.onboarded === true;
-      this.onboarded = this.returning && isJson(raw) && raw.onboarding === ONBOARDING;
-    } catch { /* missing or unreadable: the defaults, and the onboarding */ }
+    const raw = readStoredJson(this.file, isJson, (message) => console.error(`Atrium: ${message}`));
+    if (!isJson(raw)) return;
+    this.preferences = { ...DEFAULT_PREFERENCES, ...parsePreferences(raw) };
+    this.returning = raw.onboarded === true;
+    this.onboarded = this.returning && raw.onboarding === ONBOARDING;
   }
 
   get notifications() { return this.preferences.notifications; }

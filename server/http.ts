@@ -71,7 +71,7 @@ export interface WebServerOptions {
     resubscribe: (deviceId: string, subscription: PushSubscription | null) => void;
   };
   /** the real path of a file of a session's folder (see files.ts), previewed by its explorer under /files/ */
-  sessionFile?: (sessionId: string, relative: string) => string | null;
+  sessionFile?: (sessionId: string, relative: string, fromDevice: boolean) => string | null;
   /** what Settings > Devices lets the phones do now (Preferences.devicePermissions): a device reads /files/ only with `files` or `full` */
   devicePermissions?: () => DevicePermissions;
   log: (message: string, error?: unknown) => void;
@@ -176,6 +176,16 @@ const PAGE_SKELETON = '<!doctype html><meta charset="utf-8"><meta name="viewport
 const ESCAPE_RELAY = "<script>addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('open-space:escape','*')})</script>";
 
 type McpOptions = NonNullable<WebServerOptions['mcp']>;
+
+/**
+ * A request's address as the log keeps it (Settings > Logs, the console): its first segment alone. What follows may be
+ * a key (/mcp/<session>/<key>, /secrets, /browser, /mods, /hooks) and the query a secret (/pair?secret=).
+ */
+export function loggedPath(url: string | undefined): string {
+  const whole = String(url ?? '');
+  const first = /^\/[^/?#]{0,60}/.exec(whole)?.[0] ?? '';
+  return whole.length > first.length ? `${first}/…` : first;
+}
 
 /** Who an MCP address is for, when its key matches: /<session>/<key>, /external/<key> or /messenger/<bot>/<key>. */
 function mcpCaller(mcp: McpOptions, parts: readonly string[]): Caller | null {
@@ -418,12 +428,13 @@ export function createWebServer(options: WebServerOptions) {
   /**
    * POST /mcp/<session>/<key>, /mcp/external/<key> or /mcp/messenger/<bot>/<key>: the open-space MCP server
    * (server/mcp.ts). No cookie: the key, in the session's --mcp-config, given to the user's program or to a messenger's
-   * agent, lets it in; never a page's request (no Origin).
+   * agent, lets it in; never a page's request (no Origin), never under the phone's names (a key read on the computer
+   * does not open it from the tailnet).
    */
   async function serveMcp(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     const parts = url.pathname.slice('/mcp/'.length).split('/');
     const mcp = options.mcp;
-    const caller = mcp && req.headers.origin === undefined ? mcpCaller(mcp, parts) : null;
+    const caller = mcp && req.headers.origin === undefined && hostKind(policy, req) === 'local' ? mcpCaller(mcp, parts) : null;
     const allowed = !!caller;
     if (!allowed) { res.writeHead(404).end(); req.resume(); return; }
     // no stream from the server, no session to end: a POST per message
@@ -655,7 +666,7 @@ export function createWebServer(options: WebServerOptions) {
         relative = relativePath(names.join('/'));
       } catch { /* a bad escape: not found */ }
       const type = relative ? PREVIEW_TYPES[path.extname(relative).slice(1).toLowerCase()] : undefined;
-      const file = relative && type ? options.sessionFile?.(sessionId, relative) : null;
+      const file = relative && type ? options.sessionFile?.(sessionId, relative, caller.kind === 'device' && !permissions?.full) : null;
       if (!file || !type) { res.writeHead(404).end(); return; }
       // the file changes as the session works: asked again each time; an SVG never runs anything (see SVG_CSP)
       serveRanges(file, req, res, { 'Content-Type': type, 'Cache-Control': 'no-cache', ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) });
@@ -697,7 +708,7 @@ export function createWebServer(options: WebServerOptions) {
 
   const server = http.createServer((req, res) => {
     route(req, res).catch((error: unknown) => {
-      log(`request failed: ${req.method} ${String(req.url).slice(0, 200)}`, error);
+      log(`request failed: ${req.method} ${loggedPath(req.url)}`, error);
       if (!res.headersSent) res.writeHead(500);
       res.end();
     });
@@ -772,7 +783,7 @@ export function createWebServer(options: WebServerOptions) {
   // the mods alone, each under a name of its own (see serveMod)
   const modsServer = http.createServer((req, res) => {
     serveMod(req, res).catch((error: unknown) => {
-      log(`mod request failed: ${String(req.url).slice(0, 200)}`, error);
+      log(`mod request failed: ${loggedPath(req.url)}`, error);
       if (!res.headersSent) res.writeHead(500);
       res.end();
     });

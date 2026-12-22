@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { Messenger } from '../shared/messengers.ts';
 import { NO_TRIGGERS, type Trigger } from '../shared/triggers.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
-import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
+import { deviceMay, deviceMaySwitch, deviceScope, deviceSession, forDevice } from './device-scope.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, DEVICE_PERMISSIONS, NO_DEVICES, parseDevicePermissions, type DevicePermission, type DevicePermissions } from '../shared/devices.ts';
 import { parseClientMessage } from './messages.ts';
 
@@ -112,6 +112,24 @@ describe('what a linked device may send', () => {
     const onAgent: ClientMessage = { t: 'create', options: { cwd: '/work/app', provider: 'codex', permissionMode: 'manual' } };
     assert.equal(deviceMay(onAgent, ALL), false);
     assert.equal(deviceMay(onAgent, { ...ALL, full: true }), true);
+  });
+
+  it('starts its sessions on Claude whatever the default agent, never on an API-key account', () => {
+    const onKey = (account: string) => account === 'router';
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual' }, onKey, true), { cwd: '/work/app', permissionMode: 'manual', provider: 'claude' });
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'perso' }, onKey, true)?.provider, 'claude');
+    assert.equal(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'router' }, onKey, true), null);
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual', provider: 'claude' }, onKey, false), { cwd: '/work/app', permissionMode: 'manual' }, 'without Claude Code, the agent of the settings');
+    assert.equal(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'router' }, onKey, false), null);
+  });
+
+  it('moves a session onto another agent only while Claude’s limit holds it, and back to Claude at any time', () => {
+    assert.equal(deviceMaySwitch('codex', { provider: undefined }), false);
+    assert.equal(deviceMaySwitch('gemini', { provider: 'codex' }), false);
+    assert.equal(deviceMaySwitch('codex', { provider: undefined, pausedUntil: 1 }), true);
+    assert.equal(deviceMaySwitch('claude', { provider: 'codex' }), true);
+    assert.equal(deviceMaySwitch('codex', { provider: 'codex' }), true, 'a pending switch called off');
+    assert.equal(deviceMaySwitch('claude', undefined), false, 'a session gone');
   });
 
   it('is refused a message type nobody listed for it', () => {

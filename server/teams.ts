@@ -657,12 +657,17 @@ export class Teams {
     return run.members.filter((member) => held.has(member.memberId));
   }
 
-  async verdict(sessionId: string, ok: boolean, reason: string): Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' }> {
+  /**
+   * An agent's verdict on its part. A KO comes before the part is done: once done, those after it may have started, and
+   * the KO would route nothing (`done`); an OK after a KO frees those it held.
+   */
+  async verdict(sessionId: string, ok: boolean, reason: string): Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' | 'done' }> {
     const found = this.runOf(sessionId);
     if (!found) return { error: 'notInTeam' };
     if (found.run.ended) return { error: 'ended' };
     const member = found.run.members.find((each) => each.memberId === found.member);
     if (!member) return { error: 'lead' };
+    if (!ok && member.step === 'done' && member.verdict !== 'ko') return { error: 'done' };
     const cleared = ok && member.step === 'done' && member.verdict === 'ko';
     member.verdict = ok ? 'ok' : 'ko';
     const text = defused(reason.trim()).slice(0, MAX_VERDICT);
@@ -748,6 +753,18 @@ export class Teams {
   sessionsOfRun(runId: string): string[] {
     const run = this.run(runId);
     return run && !run.ended ? this.sessionsOf(run) : [];
+  }
+
+  /**
+   * Whether something goes on in a run by itself: its lead or an agent at work, starting, or paused by the usage limit, or
+   * an agent waiting for its time (a delay, a pull request, a go). Not one left open on a failed, blocked or interrupted
+   * agent, a KO, or halted: only the user moves it on.
+   */
+  isWorking(runId: string): boolean {
+    const run = this.run(runId);
+    if (!run || run.ended || run.halted) return false;
+    if (run.members.some((member) => member.step === 'ready') || [...this.starting].some((key) => key.startsWith(`${run.id}:`))) return true;
+    return this.sessionsOf(run).some((id) => working(this.options.sessionState(id)) || (this.options.paused?.(id) ?? false));
   }
 
   private sessionsOf(run: TeamRun): string[] {
@@ -1490,11 +1507,13 @@ export class Teams {
   }
 
   /**
-   * An automaton's run with nothing left to do: every agent done, nobody at work, nothing asked of the user, and quiet for
-   * a minute. A failed or blocked agent keeps it open, as does a user who wrote in its room (userSays).
+   * An automaton's run with nothing left to do: every agent done, or still waiting on a branch that was not taken (an
+   * agent after a KO when all went well: with nobody at work, nothing can start it), nobody at work, nothing asked of
+   * the user, and quiet for a minute. A failed or blocked agent keeps it open, as does a user who wrote in its room (userSays).
    */
   private finishedAlone(run: TeamRun): boolean {
-    if (!run.auto || run.halted || !run.members.length || run.members.some((member) => member.step !== 'done') || run.replyDue?.length) return false;
+    const settled = run.members.every((member) => member.step === 'done' || member.step === 'waiting') && run.members.some((member) => member.step === 'done');
+    if (!run.auto || run.halted || !settled || run.replyDue?.length) return false;
     const plan = this.planOf(run);
     if (run.members.some((member) => member.verdict === 'ko' && koPolicyOf(plan?.members.find((each) => each.id === member.memberId)?.onKo) !== 'continue')) return false;
     if (this.now() - (run.feed?.at(-1)?.at ?? run.at) < AUTO_CLOSE_MS) return false;

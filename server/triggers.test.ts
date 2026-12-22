@@ -32,6 +32,9 @@ function setup(now = new Date(2026, 10, 9, 8, 0, 5).getTime()) {
   const told: TriggerRun[] = [];
   const missed: { name: string; at: number; caughtUp: boolean }[] = [];
   const pause = { on: false };
+  const pipelines = new Map<string, { open: boolean; working: boolean; spent: number }>();
+  const held: string[] = [];
+  const stopped: string[] = [];
   let count = 0;
   const file = path.join(mkdtempSync(path.join(base, 'office-')), 'triggers.json');
   const triggers = new Triggers({
@@ -41,21 +44,25 @@ function setup(now = new Date(2026, 10, 9, 8, 0, 5).getTime()) {
       started.push({ trigger, prompt, choices });
       const id = `session-${++count}`;
       states.set(id, 'work');
+      if (trigger.team) pipelines.set(id, { open: true, working: true, spent: 0 });
       return { id } as SessionInfo;
     },
+    pipelineRun: (id) => pipelines.get(id) ?? null,
+    stopPipelineRun: (id) => { stopped.push(id); pipelines.set(id, { ...pipelines.get(id)!, open: false, working: false }); },
     sessionState: (id) => states.get(id) ?? null,
     waitsOnAnswer: (id) => answering.has(id),
     paused: () => pause.on,
     sessionEnds: () => ends,
     onRunEnd: (_trigger, run) => told.push({ ...run }),
     onMissed: (trigger, at, caughtUp) => missed.push({ name: trigger.name, at, caughtUp }),
+    onHeld: (trigger) => held.push(trigger.name),
     allowedFolder: (cwd) => (cwd.startsWith('/work/') ? cwd : null),
     hasTeam: (id) => id === 'pipeline1',
     onChange: () => {},
     log: () => {},
     now: () => now,
   });
-  return { triggers, file, started, states, answering, ends, told, missed, pause, setNow: (next: number) => { now = next; } };
+  return { triggers, file, started, states, answering, ends, told, missed, held, pause, pipelines, stopped, setNow: (next: number) => { now = next; } };
 }
 
 describe('the webhooks\' public address', () => {
@@ -84,6 +91,43 @@ describe('the triggers', () => {
     assert.equal(triggers.get(saved.trigger.id)?.enabled, false);
     assert.equal((await triggers.fire(saved.trigger.id, 'manual')).outcome, 'started', 'the lead still at work does not hold the next launch');
   });
+  it('runs a pipeline one run at a time, the clock waiting while somebody works in it, and stops it past its caps', async () => {
+    const { triggers, started, states, pipelines, stopped, told, setNow } = setup();
+    const saved = await triggers.save(undefined, input({ cwd: '', team: 'pipeline1', cron: '*/10 * * * *', maxMinutes: 30, maxCost: 5 }));
+    assert.ok('trigger' in saved);
+    assert.equal((await triggers.fire(saved.trigger.id, 'cron')).outcome, 'started');
+    states.set('session-1', 'wait');
+    assert.equal((await triggers.fire(saved.trigger.id, 'cron')).outcome, 'skipped', 'its lead rests, an agent is at work');
+    assert.equal(started.length, 1);
+    pipelines.set('session-1', { open: true, working: false, spent: 5.2 });
+    await triggers.watchEnds();
+    assert.deepEqual(stopped, ['session-1'], 'past its cost cap');
+    assert.deepEqual(told.map((run) => run.end), ['capped']);
+    assert.equal((await triggers.fire(saved.trigger.id, 'cron')).outcome, 'started', 'its run ended: the next one starts');
+    setNow(new Date(2026, 10, 9, 8, 31).getTime());
+    await triggers.watchEnds();
+    assert.deepEqual(stopped, ['session-1', 'session-2'], 'past its time cap');
+  });
+
+  it('starts the next run beside one left open where nothing goes on, and says once that a run at work holds the clock', async () => {
+    const { triggers, started, pipelines, held } = setup();
+    const saved = await triggers.save(undefined, input({ cwd: '', team: 'pipeline1' }));
+    assert.ok('trigger' in saved);
+    const fire = async (source: 'cron' | 'agent' = 'cron') => (await triggers.fire(saved.trigger.id, source)).outcome;
+    assert.equal(await fire(), 'started');
+    assert.equal(await fire('agent'), 'skipped');
+    assert.deepEqual(held, [], 'an agent is answered, the user is not told');
+    pipelines.set('session-1', { open: true, working: false, spent: 0 });
+    assert.equal(await fire(), 'started', 'left open on a failed agent: it holds nothing');
+    assert.deepEqual([await fire(), await fire()], ['skipped', 'skipped']);
+    assert.deepEqual(held, ['Recap'], 'told at the first skip only');
+    pipelines.set('session-2', { open: true, working: false, spent: 0 });
+    assert.equal(await fire(), 'started');
+    assert.equal(started.length, 3);
+    assert.equal(await fire(), 'skipped');
+    assert.deepEqual(held, ['Recap', 'Recap'], 'another run holds it: told again');
+  });
+
   it('checks what a trigger says: a name, a folder, a prompt, a valid schedule, no unsafe mode', () => {
     assert.ok('input' in parseTriggerInput(input()));
     assert.deepEqual(parseTriggerInput(input({ name: ' ' })), { error: 'name' });
@@ -266,6 +310,51 @@ describe('the triggers', () => {
     triggers.tick();
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(started.length, 1);
+  });
+
+  it('runs once in the hour a change of time repeats, and at once for a time it skips (Vixie cron)', async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Europe/Paris';
+    try {
+      const { triggers, setNow, started, states } = setup(Date.UTC(2026, 9, 24, 22, 0, 5));
+      const daily = await triggers.save(undefined, input({ cron: '30 2 * * *' }));
+      const hourly = await triggers.save(undefined, input({ name: 'Hourly', cron: '30 * * * *' }));
+      const often = await triggers.save(undefined, input({ name: 'Often', cron: '*/20 2 * * *' }));
+      assert.ok('trigger' in daily && 'trigger' in hourly && 'trigger' in often);
+      const clock = async (from: number, to: number) => {
+        for (let at = from; at <= to; at += 20_000) {
+          for (const id of states.keys()) states.set(id, 'wait');
+          setNow(at);
+          triggers.tick();
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+      };
+      const fired = (id: string) => started.filter((each) => each.trigger.id === id).length;
+      await clock(Date.UTC(2026, 9, 24, 23, 0, 5), Date.UTC(2026, 9, 25, 3, 0, 5));
+      assert.equal(fired(daily.trigger.id), 1, '2:30 comes twice on October 25th, the job runs once');
+      assert.equal(fired(hourly.trigger.id), 4, 'a job of every hour runs in the repeated hour too: 1:30, 2:30 twice, 3:30');
+      assert.equal(fired(often.trigger.id), 3, '2:00, 2:20 and 2:40, not again in the hour that comes back');
+      await clock(Date.UTC(2027, 2, 28, 0, 0, 5), Date.UTC(2027, 2, 28, 2, 0, 5));
+      assert.equal(fired(daily.trigger.id), 2, '2:30 never comes on March 28th: the job runs at 3:00');
+      assert.equal(fired(hourly.trigger.id), 6, 'a job of every hour only goes on: 1:30, 3:30');
+    } finally {
+      if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+    }
+  });
+
+  it('keeps a run at work past the runs it keeps, so the clock never starts a second one beside it', async () => {
+    const { triggers, started, states, told, ends } = setup();
+    const saved = await triggers.save(undefined, input({ cron: '* * * * *' }));
+    assert.ok('trigger' in saved);
+    assert.equal((await triggers.fire(saved.trigger.id, 'cron')).outcome, 'started');
+    for (let count = 0; count < 150; count++) await triggers.fire(saved.trigger.id, 'cron');
+    assert.equal(started.length, 1, 'still busy: every firing skipped');
+    assert.ok(triggers.recentRuns().some((run) => run.sessionId === 'session-1'));
+    assert.equal(triggers.recentRuns().filter((run) => run.outcome === 'skipped').length, 1, 'skips in a row are one line');
+    states.set('session-1', 'wait');
+    ends.set('session-1', { end: 'errored', state: 'wait' });
+    await triggers.watchEnds();
+    assert.equal(told.length, 1, 'its end is still told');
   });
 
   it('lets the next run start while one run only waits for the answer to its question, one such run at a time', async () => {

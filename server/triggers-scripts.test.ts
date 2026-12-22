@@ -180,6 +180,7 @@ describe('a trigger with a condition', () => {
     await again.triggers.load();
     await again.end(await again.triggers.fire(trigger.id, 'cron'), { code: 1 });
     assert.equal(again.failures.length, 0);
+    await settled();
     await fire({ code: 118 });
     await fire({ code: 1 });
     assert.equal(failures.length, 3, 'nothing to do is a check that worked');

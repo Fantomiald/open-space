@@ -7,7 +7,7 @@ Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) },
 });
-const { selectAttentionCount, useSessions } = await import('./sessions.ts');
+const { escapeReachesSessions, selectAttentionCount, useSessions } = await import('./sessions.ts');
 
 const session = (id: string): SessionInfo => ({
   id, name: id, cwd: `/work/${id}`, model: '', activeModel: '', permissionMode: 'auto', state: 'wait', stateSince: 1000, createdAt: 0, turns: 1, permissions: [],
@@ -191,5 +191,69 @@ describe('what the page asks Claude Code of a session (inspect)', () => {
     useSessions.setState({ selectedId: 'agent1' });
     useSessions.getState().showPanel('context');
     assert.deepEqual(sent.map((message) => message.t === 'inspect' && message.sessionId), ['claude1']);
+  });
+});
+
+describe('a reconnection', () => {
+  it('drops the message half written before it: the server sends it again while it is still being written', () => {
+    useSessions.setState({ send: () => true });
+    useSessions.getState().receive(hello([session('r1')]));
+    useSessions.getState().receive({ t: 'partial', sessionId: 'r1', who: 'chef', text: 'Half a' } as ServerMessage);
+    useSessions.getState().receive(hello([session('r1')]));
+    assert.deepEqual(useSessions.getState().partials, {});
+  });
+
+  it('lets go of what was kept for a session removed while the page was away', () => {
+    useSessions.setState({ send: () => true });
+    useSessions.getState().receive(hello([session('r1'), session('r2')]));
+    useSessions.getState().arrange([['r1'], ['r2']]);
+    for (const id of ['r1', 'r2']) {
+      useSessions.getState().receive({ t: 'log', sessionId: id, events: [{ seq: 1, at: 1, ev: { k: 'think', who: 'chef' } }] } as ServerMessage);
+      useSessions.getState().receive({ t: 'changes', sessionId: id, changes: {} } as ServerMessage);
+      useSessions.getState().receive({ t: 'aside', sessionId: id, aside: { question: 'why?' } } as ServerMessage);
+    }
+    useSessions.getState().receive(hello([session('r1')]));
+    const state = useSessions.getState();
+    assert.deepEqual([Object.keys(state.logs), Object.keys(state.logLoaded), Object.keys(state.changes), Object.keys(state.asides)], [['r1'], ['r1'], ['r1'], ['r1']]);
+  });
+});
+
+describe('the session the user just asked for', () => {
+  it('is not awaited when the request could not be sent', () => {
+    useSessions.setState({ send: () => false, awaitingNew: false });
+    useSessions.getState().duplicateSession('r1');
+    assert.equal(useSessions.getState().awaitingNew, false);
+  });
+
+  it('is no longer awaited after an error from the server, or a reconnection', () => {
+    useSessions.setState({ send: () => true, awaitingNew: true });
+    useSessions.getState().receive({ t: 'toast', kind: 'error', text: 'refused' });
+    assert.equal(useSessions.getState().awaitingNew, false);
+    useSessions.setState({ awaitingNew: true });
+    useSessions.getState().receive(hello([session('r1')]));
+    assert.equal(useSessions.getState().awaitingNew, false);
+  });
+});
+
+describe('Escape', () => {
+  const focus = { view: 'focus', automataOpen: false, teamsOpen: false, recapOpen: false, settingsOpen: false } as const;
+
+  it('is the selected session’s only while nothing lies over it', () => {
+    assert.equal(escapeReachesSessions(focus), true);
+    assert.equal(escapeReachesSessions({ ...focus, view: 'dashboards' }), false);
+    assert.equal(escapeReachesSessions({ ...focus, automataOpen: true }), false);
+    assert.equal(escapeReachesSessions({ ...focus, teamsOpen: true }), false);
+    assert.equal(escapeReachesSessions({ ...focus, recapOpen: true }), false);
+    assert.equal(escapeReachesSessions({ ...focus, settingsOpen: true }), false);
+  });
+});
+
+describe('the search in the threads', () => {
+  it('ends with no result when it could not be sent, rather than searching for ever', () => {
+    useSessions.setState({ send: () => false, searchResults: null });
+    useSessions.getState().searchThreads('deploy');
+    const results = useSessions.getState().searchResults;
+    assert.equal(results?.query, 'deploy');
+    assert.deepEqual(results?.hits, []);
   });
 });

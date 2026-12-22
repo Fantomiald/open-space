@@ -510,6 +510,7 @@ export interface SessionInfo {
   commands?: SlashCommand[];
   /** the agent a usage limit made it leave, and when that limit resets (epoch ms, absent once it did): it is offered to go back there */
   limitOrigin?: { agent: 'claude' | WorkerCli; backAt?: number };
+  agentLimits?: Partial<Record<WorkerCli, number>>;
   /** switched by hand, or a handoff whose turn failed: the thread goes, from `since`, with the next message to the provider now running it, until a turn carrying it succeeds */
   pendingHandoff?: { from: 'claude' | WorkerCli; since: number | null };
   /** a switch of agent asked while it could not happen (a turn, sub-agents, a process stopping): done as soon as it can */
@@ -858,6 +859,10 @@ export interface PullRequestLink {
   head?: string;
   checks: ChecksState;
   review: ReviewState;
+  /** the head commit its checks are of (GitHub): a new one that fails is news even when the previous one failed too */
+  headSha?: string;
+  /** when the latest review asking for changes was given: a new one is news even when changes were asked already */
+  changesAt?: string;
   /** the server polls it and wakes the session when its checks fail or changes are requested (the rest only updates it) */
   watched: boolean;
   /** epoch ms of the last read from the forge */

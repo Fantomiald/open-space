@@ -9,6 +9,7 @@ import { type ImageUpload, isPermissionMode, type PermissionMode, type WorkerCli
 import { ALWAYS_ASKED_TOOLS } from '../../shared/triggers.ts';
 import { type ElicitationAnswer, type LaunchOptions, type PermissionAnswer, type ProcessHandle, type ProcessHandlers, RUN_TOOLS, SESSION_TOOLS } from '../claude-process.ts';
 import { DIFF_TOOLS } from '../diffs.ts';
+import { isHiddenPath } from '../hidden-files.ts';
 import { st } from '../i18n/index.ts';
 import { asJson, asNumber, asString, type Json } from '../json.ts';
 import { CLI_LABEL } from './registry.ts';
@@ -23,15 +24,18 @@ export const OPEN_SPACE_MCP = 'open-space';
 
 /** ACP's "quota exceeded" error (codex-acp's QuotaExceededError), its data maybe with the meter's `resetsAt` */
 const QUOTA_EXCEEDED = -32003;
-/** how an agent that does not send it words its quota (agy: Google's RESOURCE_EXHAUSTED, a 429) */
+/** how an agent that does not send it words its quota in the error it answers (agy: Google's RESOURCE_EXHAUSTED, a 429) */
 const QUOTA_WORDS = /quota|usage limit|rate.?limit|resource.?exhausted|\b429\b/i;
 /** The variables a session's MCP servers get from its environment: where to find node and npx, and os-secret's address for the Playwright filter. */
 const SERVER_ENV = ['PATH', 'HOME', 'OPEN_SPACE_SECRETS'];
 
-/** Whether a failed turn is the agent at its usage limit, not a crash. */
+/**
+ * Whether a failed turn is the agent at its usage limit, not a crash: only an error the agent answered to the prompt
+ * says so, never a process that died with such words in what it wrote (a disk quota, a tool's 429).
+ */
 export function isQuotaError(error: unknown): boolean {
-  if (error instanceof RequestError && error.code === QUOTA_EXCEEDED) return true;
-  return error instanceof Error && QUOTA_WORDS.test(error.message);
+  if (!(error instanceof RequestError)) return false;
+  return error.code === QUOTA_EXCEEDED || QUOTA_WORDS.test(error.message);
 }
 
 /** When the agent's quota resets, in epoch seconds as Claude Code says it, when its error tells. */
@@ -56,6 +60,7 @@ export interface AcpLaunch extends LaunchOptions {
 export interface AcpProcessDeps {
   launches: Partial<Record<WorkerCli, AgentLaunch>>;
   client: { name: string; version: string };
+  keyFiles?: readonly string[];
   transport?: (cwd: string, launch: AgentLaunch) => AcpTransport;
   /** the models an agent offers its sessions (its `model` option), each time a session opens or the list changes */
   onModels?: (provider: WorkerCli, models: WorkerModel[]) => void;
@@ -69,7 +74,7 @@ const READ_ONLY_KINDS: readonly (ToolKind | undefined)[] = ['read', 'search', 'f
 const TOOL_INPUT: Record<string, string> = { Bash: 'command', Read: 'file_path', Edit: 'file_path', Grep: 'pattern', WebFetch: 'url' };
 
 export function createAcpProcessFactory(deps: AcpProcessDeps): AcpProcessFactory {
-  return (launch, handlers) => new AcpProcess(deps, launch, handlers);
+  return (launch, handlers) => new AcpProcess(deps, deps.keyFiles ? { ...launch, hidden: deps.keyFiles } : launch, handlers);
 }
 
 interface Asked { resolve: (response: RequestPermissionResponse) => void; options: RequestPermissionRequest['options'] }
@@ -606,14 +611,13 @@ function homeExpanded(text: string, home: string): string {
 export type KeyFileCall = Partial<Pick<ToolCallUpdate, 'toolCallId' | 'kind' | 'title' | 'rawInput' | 'locations' | 'content'>> & { name?: string | null };
 
 /**
- * Whether a call names one of Open Space's key files (LaunchOptions.hidden): by its paths, or by a word of its title or its
+ * Whether a call names one of Open Space's key files (LaunchOptions.hidden, a folder's path standing for all it holds): by its paths, or by a word of its title or its
  * input that resolves to one from the folder, `~` and `$HOME` written out, case aside. A heuristic: a file reached
  * without being named (a glob, a variable, a script) is not seen, see docs/ARCHITECTURE.md.
  */
 export function touchesKeyFile(call: KeyFileCall, keyFiles: readonly string[], cwd: string, home = os.homedir()): boolean {
   if (!keyFiles.length) return false;
-  const keys = new Set(keyFiles.map((file) => path.resolve(file).toLowerCase()));
   const words = [call.title ?? '', call.name ?? '', ...inputTexts(call.rawInput)].flatMap((text) => homeExpanded(text, home).split(NOT_A_PATH)).filter(Boolean);
   const paths = callPaths(call).map((file) => homeExpanded(file, home));
-  return [...paths, ...words].some((word) => keys.has(path.resolve(cwd, word).toLowerCase()));
+  return [...paths, ...words].some((word) => isHiddenPath(path.resolve(cwd, word), keyFiles));
 }

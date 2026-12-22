@@ -113,6 +113,29 @@ describe('the handoff text', () => {
     assert.equal(text.includes('�'), false);
     assert.equal(HANDOFF_MAX, 60_000);
   });
+
+  it('tells nothing from before the last /clear, which a released log keeps in memory', () => {
+    const cleared = log([
+      { k: 'start', text: 'Topic A' },
+      { k: 'say', who: 'chef', text: 'about A' },
+      { k: 'start', text: '/clear' },
+      { k: 'cleared' },
+      { k: 'start', text: 'Topic B' },
+      { k: 'say', who: 'chef', text: 'about B' },
+    ]);
+    const text = handoffText(cleared, { since: null, from: 'claude', to: 'codex' });
+    assert.match(text, /Utilisateur : Topic B[\s\S]*Claude : about B/);
+    assert.doesNotMatch(text, /Topic A|about A|\/clear/);
+    assert.doesNotMatch(handoffText(cleared, { since: 1, from: 'claude', to: 'codex' }), /about A/);
+    assert.equal(relayed({ k: 'cleared' }), true);
+  });
+
+  it('says when older events it should tell are no longer in memory, and only then', () => {
+    const recent = log([{ k: 'start', text: 'late question' }, { k: 'say', who: 'chef', text: 'late answer' }], 5001);
+    assert.ok(handoffText(recent, { since: null, from: 'codex', to: 'claude', lost: 5000 }).includes(`${st.handoff.lost}\nUtilisateur : late question`));
+    assert.ok(handoffText(recent, { since: 4000, from: 'codex', to: 'claude', lost: 5000 }).includes(st.handoff.lost));
+    assert.equal(handoffText(recent, { since: 5000, from: 'codex', to: 'claude', lost: 5000 }).includes(st.handoff.lost), false, 'it had seen all of them');
+  });
 });
 
 describe('the handoff of the custom agent', () => {

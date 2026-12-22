@@ -113,6 +113,8 @@ export interface SessionDeps {
   knownReset?: () => number | null;
   /** a pause of the usage limit began, moved or was lifted: the timer that resumes the sessions is set again */
   onPauseChanged?: () => void;
+  /** the user turned this agent off (« Use X »): no session starts on it nor moves to it */
+  agentOff?: (provider: WorkerCli) => boolean;
   codeRepo?: (file: string) => CodeRepo | null;
   codeRepoOfCommand?: (command: string) => CodeRepo | null;
   branchAt?: (root: string) => string | undefined;
@@ -314,6 +316,20 @@ export class Session {
     }
   }
 
+  /**
+   * Called at startup: the pictures and files of the queued messages were kept in memory only. The messages go without
+   * them, one left with nothing is dropped, and the thread says how many were lost.
+   */
+  dropLostAttachments() {
+    const queued = this.info.queued ?? [];
+    const lost = queued.reduce((sum, message) => sum + (message.images ?? 0) + (message.files ?? 0), 0);
+    if (!lost) return;
+    const kept = queued.flatMap(({ images: _images, files: _files, ...message }) => (message.text ? [message] : []));
+    this.info.queued = kept.length ? kept : undefined;
+    this.record({ k: 'note', text: st.sessions.queuedAttachmentsLost(lost) });
+    this.publish();
+  }
+
   /** True while a turn runs: a message sent now waits in the queue until the turn ends. */
   private get busy() {
     return !!this.process?.alive && (this.context.state === 'starting' || this.context.state === 'work' || this.context.state === 'perm');
@@ -333,7 +349,7 @@ export class Session {
     if (files.length) this.queuedFiles.set(id, files);
     this.info.queued = [...(this.info.queued ?? []), { id, text: clean, ...(images.length ? { images: images.length } : {}), ...(files.length ? { files: files.length } : {}) }];
     if (this.busy || this.preparing || this.paused) { this.publish(); return; }
-    const pending = this.info.pendingSwitch;
+    const pending = this.liveSwitch();
     if (pending) {
       if (!this.canHandOver()) { this.publish(); return; }
       const stopping = !!this.process?.alive;
@@ -359,6 +375,7 @@ export class Session {
       this.stopCapClock();
     }
     this.info.pausedUntil = Math.max(this.info.pausedUntil ?? 0, until);
+    if (this.info.provider) this.info.agentLimits = { ...this.info.agentLimits, [this.info.provider]: this.info.pausedUntil };
     this.publish();
     this.deps.onPauseChanged?.();
   }
@@ -374,13 +391,16 @@ export class Session {
 
   /**
    * The limit has reset (or the user would not wait): Claude is told to go on, with the queue after it. A session
-   * closed meanwhile is only unpaused.
+   * closed meanwhile is only unpaused, and a switch the limit asked that still waits is called off: there is no limit
+   * left to leave.
    */
   resumeAfterLimit() {
     if (!this.paused) return;
+    if (this.info.pendingSwitch?.reason === 'limit') this.info.pendingSwitch = undefined;
     const crons = this.info.pausedCrons;
     // a process alive all along still has its wake-ups: only those of a process gone need making again
     const lost = this.process?.alive ? 0 : crons ?? 0;
+    if (this.info.provider) this.info.agentLimits = { ...this.info.agentLimits, [this.info.provider]: undefined };
     this.liftPause();
     if (this.context.state === 'closed') { this.publish(); return; }
     const resume = { id: randomUUID(), text: st.limit.resume(lost) };
@@ -445,17 +465,31 @@ export class Session {
    * it happened. `send` false: the queue stays (its folder could not be made).
    */
   private retrySwitch(send = true): boolean {
-    const pending = this.info.pendingSwitch;
+    const pending = this.liveSwitch();
     if (!pending || !SWITCHABLE.has(this.context.state) || this.busy || !this.canHandOver()) return false;
     this.handOver(pending.to, pending.reason, send);
     return true;
+  }
+
+  /** The switch still waiting, unless it goes to an agent the user turned off since: then it is called off, and the thread says why. */
+  private liveSwitch(): SessionInfo['pendingSwitch'] {
+    const pending = this.info.pendingSwitch;
+    if (!pending || pending.to === 'claude' || !this.deps.agentOff?.(pending.to)) return pending;
+    this.info.pendingSwitch = undefined;
+    this.record({ k: 'note', text: st.sessions.providerOff(PROVIDER_LABEL[pending.to]) });
+    this.publish();
+    return undefined;
   }
 
   private canHandOver(): boolean {
     return !this.requests.size && !this.info.subagents.length && !this.info.background && !this.preparing && !this.stopRequest;
   }
 
-  /** `send` false: the queue does not leave with the switch. */
+  /**
+   * `send` false: the queue does not leave with the switch. A handoff still queued for an earlier switch is dropped:
+   * the one made now tells the new provider all it missed. A switch by hand, or back to Claude with nothing paused or
+   * queued (its limit reset while the session rested), sends nothing: the thread goes with the next message.
+   */
   private handOver(to: Provider, reason: 'limit' | 'user', send = true) {
     this.info.pendingSwitch = undefined;
     this.clearRetry();
@@ -463,7 +497,7 @@ export class Session {
     const from = this.info.provider ?? 'claude';
     const paused = this.paused;
     const since = this.seenBy(to);
-    const text = handoffText(this.deps.log.inMemory, { since, from, to });
+    const text = handoffText(this.deps.log.inMemory, { since, from, to, lost: this.deps.log.droppedUpTo });
     this.switchedFrom ??= from;
     this.info.provider = to === 'claude' ? undefined : to;
     this.info.commands = undefined;
@@ -471,7 +505,10 @@ export class Session {
     else this.info.limitOrigin ??= { agent: from, ...(this.info.pausedUntil === undefined ? {} : { backAt: this.info.pausedUntil }) };
     const note = st.sessions.providerTakes(PROVIDER_LABEL[to]);
     const before = this.info.pendingHandoff?.from;
-    if (reason === 'user') this.info.pendingHandoff = text ? { from: before && before !== to ? before : from, since } : undefined;
+    this.info.queued = this.info.queued?.filter((message) => !message.handoff);
+    if (!this.info.queued?.length) this.info.queued = undefined;
+    const idle = to === 'claude' && !paused && !this.info.queued;
+    if (reason === 'user' || idle) this.info.pendingHandoff = text ? { from: before && before !== to ? before : from, since } : undefined;
     else {
       this.info.pendingHandoff = undefined;
       if (text) this.info.queued = [{ id: randomUUID(), text, handoff: to, relay: { from, since } }, ...(this.info.queued ?? [])];
@@ -712,8 +749,27 @@ export class Session {
     this.publish();
   }
 
-  /** `shown`: what the thread shows instead of the text; `handoff`: the text is the thread handed over, from there. */
+  /**
+   * `shown`: what the thread shows instead of the text; `handoff`: the text is the thread handed over, from there. The
+   * sessions it names with "@" are woken once it is starting or at work, so the room one of them needs never takes its process.
+   * Throws, the session left as it was, when no process can start (too many alive).
+   */
   private deliver(clean: string, images: readonly ImageUpload[], files: readonly string[] = [], shown?: string, handoff?: Relay) {
+    const spawning = !this.process?.alive;
+    if (spawning) {
+      // a new conversation gets the name in its system prompt (see buildClaudeArgs), where it works, and the browsers its process was launched with
+      const fresh = !this.info.resumable && !this.info.forkOf;
+      this.startProcess();
+      if (fresh) {
+        this.info.introducedAs = this.info.name;
+        this.info.toldPlace = this.info.cwd;
+        this.info.toldSecrets = this.deps.secretNames ? true : undefined;
+        this.info.toldWorkers = this.deps.workers?.().length ? true : undefined;
+        this.info.toldSharedBrowser = this.deps.sharedBrowser?.() ? true : undefined;
+        this.info.toldChrome = this.deps.chrome?.() ? true : undefined;
+      }
+      this.info.error = undefined;
+    }
     this.clearIdleTimer();
     this.clearRetry();
     this.suggestion = undefined;
@@ -721,29 +777,13 @@ export class Session {
     this.interrupted = false;
     // a new turn: what it ends with may be for the user again
     this.quietFinish = false;
+    this.finishing = false;
     // a message calls a resting session back from the break room, and is news to read again
     this.info.resting = undefined;
     this.info.quietFrom = undefined;
     const command = /^\/(\S+)/.exec(clean)?.[1];
     if (command) this.info.command = command;
     if (command === 'compact') this.info.compacting = 'manual';
-    const spawning = !this.process?.alive;
-    if (spawning) {
-      // a new conversation gets the name in its system prompt (see buildClaudeArgs), where it works, and the browsers its process was launched with
-      const fresh = !this.info.resumable && !this.info.forkOf;
-      if (fresh) {
-        this.info.introducedAs = this.info.name;
-        this.info.toldPlace = this.info.cwd;
-        this.info.toldSecrets = this.deps.secretNames ? true : undefined;
-        this.info.toldWorkers = this.deps.workers?.().length ? true : undefined;
-      }
-      this.startProcess();
-      if (fresh) {
-        this.info.toldSharedBrowser = this.deps.sharedBrowser?.() ? true : undefined;
-        this.info.toldChrome = this.deps.chrome?.() ? true : undefined;
-      }
-      this.info.error = undefined;
-    }
     if (!this.info.title && !this.info.named && !command && clean.trim()) {
       this.info.title = draftTitle(clean) || undefined;
       this.info.titleDraft = this.info.title ? true : undefined;
@@ -784,13 +824,11 @@ export class Session {
       outgoing = `${this.shellNotes.join('\n\n')}\n\n${outgoing}`;
       this.shellNotes = [];
     }
-    const mentioned = command ? '' : this.deps.mentioned?.(clean);
-    if (mentioned) outgoing = `${outgoing}\n\n${mentioned}`;
     const provider = this.info.provider ?? 'claude';
     const pending = command || handoff ? undefined : this.info.pendingHandoff ?? this.lostThread(provider);
     this.carried = handoff ?? pending ?? null;
     if (pending) {
-      const thread = handoffText(this.deps.log.inMemory, { since: pending.since, from: pending.from, to: provider });
+      const thread = handoffText(this.deps.log.inMemory, { since: pending.since, from: pending.from, to: provider, lost: this.deps.log.droppedUpTo });
       if (thread) outgoing = `${thread}\n\n${outgoing}`;
     }
     this.lastAsk = shown && !handoff ? null : { text: clean, images, files, ...(handoff ? { handoff: provider, relay: handoff } : {}) };
@@ -804,13 +842,14 @@ export class Session {
       const file = this.deps.uploadPath?.(id);
       return file ? [{ id, name: path.basename(file), size: statSync(file).size, file }] : [];
     });
-    if (uploaded.length) outgoing = [outgoing, st.prompt.attached(uploaded.map((upload) => upload.file))].filter(Boolean).join('\n\n');
+    const attached = uploaded.length ? st.prompt.attached(uploaded.map((upload) => upload.file)) : '';
     this.askedAfter = this.deps.log.lastSeq;
     this.record({ k: 'start', text: shown ?? clean, ...(handoff ? { handoff: true as const } : {}), ...(names.length ? { images: names } : {}), ...(uploaded.length ? { files: uploaded.map(({ id, name, size }) => ({ id, name, size })) } : {}) });
     if (uploaded.length < files.length) this.record({ k: 'note', text: st.sessions.uploadsGone(files.length - uploaded.length) });
     this.apply({ type: spawning ? 'spawn' : 'send' });
+    const mentioned = command ? '' : this.deps.mentioned?.(clean);
     this.normalizer?.prompted();
-    this.process?.send(outgoing, images);
+    this.process?.send([mentioned ? `${outgoing}\n\n${mentioned}` : outgoing, attached].filter(Boolean).join('\n\n'), images);
   }
 
   private startProcess() {
@@ -905,7 +944,7 @@ export class Session {
    */
   private lostHistory(provider: WorkerCli): string {
     const until = this.carried ? this.carried.since : this.askedAfter;
-    return until === null ? '' : handoffText(this.deps.log.inMemory, { since: null, from: provider, to: provider, until });
+    return until === null ? '' : handoffText(this.deps.log.inMemory, { since: null, from: provider, to: provider, until, lost: this.deps.log.droppedUpTo });
   }
 
   /** A context use found on disk, kept unless the session reported one meanwhile. */
@@ -941,6 +980,9 @@ export class Session {
       this.info.suggestedTag = undefined;
       this.info.pending = undefined;
       this.info.dismissedPending = undefined;
+      this.info.providerSeen = undefined;
+      this.info.providerConversations = undefined;
+      this.info.pendingHandoff = undefined;
       this.info.result = undefined;
       this.deps.onCleared?.();
       this.record({ k: 'cleared' });
@@ -1000,9 +1042,17 @@ export class Session {
     }
   }
 
-  /** Named by another session's message: its process starts, if it can, so that a message from that one reaches it. */
-  wake() {
-    try { this.liveProcess(); } catch { /* closing, or too many sessions alive: it is told of the message when it wakes */ }
+  /**
+   * Named by another session's message: its process starts, if it can, so that a message from that one reaches it.
+   * false: it could not (closing, or too many sessions alive), and nothing sent to it now would reach it.
+   */
+  wake(): boolean {
+    try {
+      this.liveProcess();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -1385,6 +1435,9 @@ export class Session {
   /** Whether the turn that ends, or just ended, is one finish_run said had nothing for the user (Messengers keep its end quiet). */
   get finishesQuietly() { return this.quietFinish; }
 
+  /** What the session spent so far at list prices, since its process started in this Atrium (a pipeline run's cost cap). */
+  get spentSoFar() { return this.spent; }
+
   /** A trigger's run caps: past either, it is stopped and closed (its conversation stays in Resume). */
   limit(caps: { cost: number; minutes: number }) {
     this.caps = caps;
@@ -1428,11 +1481,14 @@ export class Session {
     void this.close(note);
   }
 
-  /** A trigger's run left alone since `turns` closes, with its workers. */
+  /**
+   * A trigger's run left alone since `turns` closes, with its workers; one that waits for a command, a sub-agent or a
+   * pull request it watches (link_pull_request) is not left alone, and is looked at again an hour later (its caps still hold).
+   */
   private closeLeftRun(turns: number) {
     if (this.info.turns !== turns || this.context.state !== 'wait' || this.info.queued?.length) return;
-    // a command or a sub-agent it waits for is still at work: not left alone, looked at again an hour later (its caps still hold)
-    if (!this.finishing && (this.info.subagents.length > 0 || this.info.background)) { this.closeLeftRunIn(RUN_LEFT_MS); return; }
+    const watching = this.info.pullRequests?.some((link) => link.watched) ?? false;
+    if (!this.finishing && (this.info.subagents.length > 0 || this.info.background || watching)) { this.closeLeftRunIn(RUN_LEFT_MS); return; }
     this.deps.stopWorkers?.();
     void this.close();
   }
@@ -1703,18 +1759,21 @@ export class Session {
     this.publish();
   }
 
+  /** Out of the break room, its process kept: a compaction of its own under way leaves it awake once done. */
   callBack() {
     this.liveProcess();
     this.info.resting = undefined;
+    if (this.autoCompaction) this.autoCompaction = { ...this.autoCompaction, resting: false, hadProcess: true };
     this.publish();
   }
 
   /**
    * Lets the process go while the session waits, so that its next message starts the Claude Code installed since.
-   * false: it is at work, or keeps its process for its background work or Remote Control. `after`: once it is gone.
+   * false: it is at work, keeps its process for its background work or Remote Control, or is already stopping (what
+   * follows that stop, a relaunch or a switch of provider, is kept). `after`: once it is gone.
    */
   release(note = st.sessions.stopped.updated, after?: () => void): boolean {
-    if (!this.process?.alive || this.context.state !== 'wait' || this.keepsProcess() || scheduledUntil(this.schedules, this.now())) return false;
+    if (!this.process?.alive || this.stopRequest || this.context.state !== 'wait' || this.keepsProcess() || scheduledUntil(this.schedules, this.now())) return false;
     this.clearIdleTimer();
     this.stopRequest = { reason: 'idle', note, ...(after ? { after } : {}) };
     void this.process.stop(2000);
@@ -1723,10 +1782,10 @@ export class Session {
 
   /**
    * Restarts its process right away with `text` as its next message (the conversation goes on with --resume), and
-   * Remote Control again if it was on. false: it is at work, or busy in the background.
+   * Remote Control again if it was on. false: it is at work, busy in the background, or already stopping.
    */
   relaunch(text: string, note: string): boolean {
-    if (!this.process?.alive || this.context.state !== 'wait' || this.info.subagents.length > 0 || this.info.background) return false;
+    if (!this.process?.alive || this.stopRequest || this.context.state !== 'wait' || this.info.subagents.length > 0 || this.info.background) return false;
     const remote = !!this.remote;
     this.clearIdleTimer();
     this.stopRequest = {

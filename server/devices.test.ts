@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, type webcrypto } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -175,6 +175,38 @@ describe('a linked device', () => {
     } finally {
       rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
     }
+  });
+
+  it('moves an unreadable devices file aside rather than writing over it', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'office-devices-'));
+    const file = path.join(folder, 'devices.json');
+    try {
+      writeFileSync(file, '{"devices": [{"id": "abc');
+      const devices = new Devices({ file });
+      assert.deepEqual(devices.list(), []);
+      await linked(devices);
+      const aside = readdirSync(folder).filter((name) => name.startsWith('devices.json.corrupt-'));
+      assert.equal(aside.length, 1);
+      assert.equal(readFileSync(path.join(folder, aside[0]!), 'utf8'), '{"devices": [{"id": "abc');
+    } finally {
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
+    }
+  });
+
+  it('gives a subscription or an APNs token to one device only: the one that registered it last', async () => {
+    const { devices } = clock();
+    const before = await linked(devices, 'iPhone');
+    const after = await linked(devices, 'iPhone again');
+    const push = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
+    const apns = { token: 'a'.repeat(64), sandbox: false };
+    devices.setPush(before.id, push);
+    devices.setApns(before.id, apns);
+    devices.setPush(after.id, push);
+    devices.setApns(after.id, apns);
+    assert.deepEqual(devices.pushTargets(), [{ deviceId: after.id, subscription: push }]);
+    assert.deepEqual(devices.apnsTargets(), [{ deviceId: after.id, registration: apns }]);
+    assert.equal(devices.pushOn(before.id), false);
   });
 
   it('is unlinked after 30 days without a connection, each connection starting them again', async () => {

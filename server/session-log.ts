@@ -26,6 +26,7 @@ export class SessionLog {
   private releasedAt: number | null = null;
   private writtenSeq = 0;
   private restoring: Promise<void> | null = null;
+  private dropped = 0;
   usedAt = 0;
 
   constructor(file: string, onError: (error: Error) => void) {
@@ -37,12 +38,16 @@ export class SessionLog {
 
   get inMemory(): readonly LoggedEvent[] { return this.events; }
 
+  /** The last event that went out of memory for good (past MEMORY_LIMIT, or never loaded): a handoff no longer has it. 0: none. */
+  get droppedUpTo() { return this.dropped; }
+
   /** Reads the file written by an earlier run. Lines cut by a crash are skipped. */
   async load(): Promise<void> {
     const { events, seq } = await this.readFile();
     this.events = events;
     this.seq = seq;
     this.writtenSeq = seq;
+    this.dropped = (events[0]?.seq ?? seq + 1) - 1;
   }
 
   private async readFile(): Promise<{ events: LoggedEvent[]; seq: number; failed?: true }> {
@@ -89,6 +94,7 @@ export class SessionLog {
       if (read.failed || until === null) return;
       this.events = [...read.events.filter((event) => event.seq <= until), ...this.events.filter((event) => event.seq > until)];
       if (this.events.length > MEMORY_LIMIT) this.events.splice(0, this.events.length - MEMORY_LIMIT);
+      this.dropped = Math.max(this.dropped, (this.events[0]?.seq ?? 1) - 1);
       this.releasedAt = null;
     }).finally(() => { this.restoring = null; });
     return this.restoring;
@@ -98,7 +104,7 @@ export class SessionLog {
     const logged: LoggedEvent = { seq: ++this.seq, at, ev };
     this.usedAt = at;
     this.events.push(logged);
-    if (this.events.length > MEMORY_LIMIT) this.events.shift();
+    if (this.events.length > MEMORY_LIMIT) this.dropped = Math.max(this.dropped, this.events.shift()?.seq ?? 0);
     this.write(`${JSON.stringify(logged)}\n`, logged.seq);
     return logged;
   }
