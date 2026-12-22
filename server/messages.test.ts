@@ -225,3 +225,11 @@ describe('the integrated terminal’s messages', () => {
     assert.equal(parseClientMessage({ t: 'terminalDetach' }), null);
   });
 });
+
+describe('a new offer to link a device', () => {
+  it('says which kind of device it is for, and nothing else is taken', () => {
+    for (const kind of ['mobile', 'computer']) assert.deepEqual(parseClientMessage({ t: 'deviceOffer', via: 'tailscale', kind }), { t: 'deviceOffer', via: 'tailscale', kind });
+    assert.equal(parseClientMessage({ t: 'deviceOffer', via: 'tailscale' }), null);
+    assert.equal(parseClientMessage({ t: 'deviceOffer', via: 'tailscale', kind: 'server' }), null);
+  });
+});

@@ -13,7 +13,7 @@ import { relativePath } from './messages.ts';
 import { resolveInside } from './paths.ts';
 import { MAX_UPLOAD_BYTES, saveUpload, uploadPath } from './uploads.ts';
 import { principalOf, checkUpgrade, clearedSessionCookie, clientAddress, deviceCookie, hasSessionCookie, hostAllowed, hostKind, originAllowed, parseRequestUrl, phoneModsHost, secretsMatch, sessionCookie, viaOf, type AccessPolicy, type DeviceOf, type Principal } from './security.ts';
-import type { DevicePermissions, DeviceVia } from '../shared/devices.ts';
+import type { DeviceKind, DevicePermissions, DeviceVia } from '../shared/devices.ts';
 import { parseClaimInput, parseLinkInput, parseTrustedInput, type ClaimOutcome, type DeviceKey, type LinkInput, type LinkOutcome } from './devices.ts';
 import { ID_PATTERN } from '../shared/push.ts';
 import { parsePushSubscription, type PushSubscription } from './push.ts';
@@ -55,10 +55,10 @@ export interface WebServerOptions {
     authenticate: DeviceOf;
     challenge: (deviceId: string) => string;
     proofValid: (deviceId: string, proof: string | null) => boolean;
-    /** whether an offer is open through that access: without one, /link answers 404 at once */
-    offerOpen: (via: DeviceVia) => boolean;
+    /** whether an offer for that kind of device is open through that access: without one, its path answers 404 at once */
+    offerOpen: (via: DeviceVia, kind: DeviceKind) => boolean;
     /** a request on the open offer, through that access; null: a body that is not one, counted as a wrong try */
-    link: (input: LinkInput | null, via: DeviceVia) => Promise<LinkOutcome>;
+    link: (input: LinkInput | null, via: DeviceVia, kind: DeviceKind) => Promise<LinkOutcome>;
     claim: (requestId: string, code: string, via: DeviceVia) => ClaimOutcome;
     /** whether `tailscale serve` names the computer's own Tailscale account (its Tailscale-User-Login) while the user trusts it */
     trusted: (login: string) => boolean;
@@ -160,6 +160,8 @@ const SVG_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src
 
 /** The /link page (src/link/): its own script and style, its own endpoints, the installed app's manifest, nothing else. */
 const LINK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** Where a request on an offer goes, for each kind of device: a path finds no offer of the other kind. */
+const OFFER_PATHS = new Map<string, DeviceKind>([['/link', 'mobile'], ['/link/computer', 'computer']]);
 /** What the /link endpoints take: a few short fields. */
 const MAX_LINK_BODY = 4096;
 /** POST /device/deny and /device/allow: the proof, a session and its request, nothing else (the path is the decision, never "always"). */
@@ -500,7 +502,7 @@ export function createWebServer(options: WebServerOptions) {
 
   /**
    * The phone linking itself (server/devices.ts), under the phone's Tailscale name only and from the /link page only
-   * (its Origin):
+   * (its Origin); another computer links the same way, through POST /link/computer and /link/claim:
    * GET /link, the page (no cookie needed); POST /link, its request on the offer scanned; POST /link/claim, asked until
    * the desktop decides, which hands it its device cookie; POST /device/challenge, the nonce a linked device signs
    * before each WebSocket. Bodies are short JSON, checked field by field (devices.ts parseLinkInput), wrong tries counted per offer (5 cancel it), a request's claims bounded.
@@ -568,14 +570,15 @@ export function createWebServer(options: WebServerOptions) {
       else sendJson(res, 403, { reason: outcome.kind }, headers);
       return;
     }
-    if (url.pathname !== '/link' && url.pathname !== '/link/claim') { res.writeHead(404).end(); req.resume(); return; }
+    const kind = OFFER_PATHS.get(url.pathname);
+    if (!kind && url.pathname !== '/link/claim') { res.writeHead(404).end(); req.resume(); return; }
     // no offer open: nothing to try, nothing counted (the tries are counted per offer, devices.ts link)
-    if (url.pathname === '/link' && !devices.offerOpen(via)) { res.writeHead(404, headers).end(); req.resume(); return; }
+    if (kind && !devices.offerOpen(via, kind)) { res.writeHead(404, headers).end(); req.resume(); return; }
     const raw = await readJson(req, res);
     if (raw === undefined) return;
-    if (url.pathname === '/link') {
+    if (kind) {
       // a malformed body is a wrong try on the open offer too
-      const outcome = await devices.link(parseLinkInput(raw), via);
+      const outcome = await devices.link(parseLinkInput(raw), via, kind);
       if (outcome.kind === 'requested') sendJson(res, 200, { requestId: outcome.requestId }, headers);
       else if (outcome.kind === 'closed') res.writeHead(404, headers).end();
       else sendJson(res, 403, { reason: outcome.kind }, headers);
@@ -617,7 +620,7 @@ export function createWebServer(options: WebServerOptions) {
     if (url.pathname.startsWith('/mcp/')) { await serveMcp(req, res, url); return; }
     if (url.pathname === '/pair') { pair(req, res, url); return; }
     if (url.pathname.startsWith('/mobile-updates/')) { await serveMobileUpdates(req, res, url); return; }
-    if (url.pathname === '/link' || url.pathname === '/link/claim' || url.pathname === '/link/tailscale' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
+    if (OFFER_PATHS.has(url.pathname) || url.pathname === '/link/claim' || url.pathname === '/link/tailscale' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
     if (url.pathname === '/upload') { await upload(req, res, url); return; }
     if (url.pathname === '/transcribe') { await transcribe(req, res, url); return; }
     if (url.pathname.startsWith('/attachments/')) {

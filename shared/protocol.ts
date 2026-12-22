@@ -24,7 +24,7 @@ import type { ShortcutAction } from './shortcuts.ts';
 import type { ModInfo, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
 import type { CostReport } from './usage.ts';
-import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
+import type { DeviceKind, DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
 import type { PushDetail } from './push.ts';
 import type { SavedTag, TagFallback, TagsByHand } from './tags.ts';
 
@@ -1216,10 +1216,10 @@ export type ClientMessage =
   | { t: 'browserInput'; sessionId: string; lane: number; input: BrowserInput }
   /**
    * Settings > Devices (shared/devices.ts), from a browser of this computer only (never a device, server/device-scope.ts):
-   * a new offer for the QR code, through one access (it replaces the one shown), the offer put away, the yes or no to a
-   * phone's request, a device renamed, one unlinked, or all of them; Tailscale tried again now
+   * a new offer for the QR code, through one access and for one kind of device, a phone or another computer (it replaces
+   * the one shown), the offer put away, the yes or no to the request made on it, a device renamed, one unlinked, or all of them; Tailscale tried again now
    */
-  | { t: 'deviceOffer'; via: DeviceVia }
+  | { t: 'deviceOffer'; via: DeviceVia; kind: DeviceKind }
   | { t: 'accessRetry' }
   | { t: 'deviceOfferCancel' }
   | { t: 'deviceDecide'; requestId: string; allow: boolean }

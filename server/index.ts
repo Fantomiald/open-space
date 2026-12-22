@@ -52,7 +52,7 @@ import { mobileUpdatesFolder } from './mobile-updates.ts';
 import { closedToExplorer, hiddenPaths, isHiddenPath, keyPaths } from './hidden-files.ts';
 import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
-import { Devices } from './devices.ts';
+import { Devices, offerUrl } from './devices.ts';
 import { deviceMay, deviceMaySwitch, deviceScope, deviceSession, forDevice } from './device-scope.ts';
 import { ApnsTokens, http2Transport, readApnsConfig } from './apns.ts';
 import { glanceOf } from './glance.ts';
@@ -1071,7 +1071,7 @@ const devicesMessage = (): ServerMessage => {
     t: 'devices',
     state: {
       devices: devices.list(), max: MAX_DEVICES, access: accessStates(),
-      pairing: pairing && address ? { via: pairing.via, url: `${address}/link#${pairing.offerId}.${pairing.code}`, expiresAt: pairing.expiresAt, request: pairing.request } : null,
+      pairing: pairing && address ? { via: pairing.via, kind: pairing.kind, url: offerUrl(address, pairing), expiresAt: pairing.expiresAt, request: pairing.request } : null,
     },
   };
 };
@@ -1424,9 +1424,9 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
     authenticate: (cookie, via) => devices.authenticate(cookie, via)?.id ?? null,
     challenge: (deviceId) => devices.challenge(deviceId),
     proofValid: (deviceId, proof) => devices.proofValid(deviceId, proof),
-    offerOpen: (via) => devices.offerOpen(via),
-    link: async (input, via) => {
-      const outcome = await devices.link(input, via);
+    offerOpen: (via, kind) => devices.offerOpen(via, kind),
+    link: async (input, via, kind) => {
+      const outcome = await devices.link(input, via, kind);
       if (outcome.kind === 'requested') deviceNews(st.devices.asks(outcome.name));
       if (outcome.kind === 'cancelled') {
         deviceNews(st.devices.twice);
@@ -2037,7 +2037,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'deviceOffer':
       if (!accessAddress(message.via)) throw new Error(st.devices.noAccess);
-      if (!devices.createOffer(message.via)) throw new Error(st.devices.full(MAX_DEVICES));
+      if (!devices.createOffer(message.via, message.kind)) throw new Error(st.devices.full(MAX_DEVICES));
       pairingChanged();
       break;
     case 'deviceOfferCancel':

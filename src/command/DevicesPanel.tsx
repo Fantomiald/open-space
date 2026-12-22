@@ -51,7 +51,7 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
       return;
     }
     setNotice(null);
-    send({ t: 'deviceOffer', via: 'tailscale' });
+    send({ t: 'deviceOffer', via: 'tailscale', kind: 'mobile' });
   };
 
   return (

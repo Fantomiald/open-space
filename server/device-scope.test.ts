@@ -51,7 +51,7 @@ const refused: ClientMessage[] = [
   { t: 'saveKey', name: 'TOKEN', value: 'x', scope: { kind: 'all' } },
   { t: 'secrets', sessionId: 's1', entries: [{ name: 'TOKEN', value: 'x' }] },
   { t: 'externalMcp', enabled: true },
-  { t: 'deviceOffer', via: 'tailscale' },
+  { t: 'deviceOffer', via: 'tailscale', kind: 'mobile' },
   { t: 'accessRetry' },
   { t: 'deviceDecide', requestId: 'r', allow: true },
   { t: 'deviceRevokeAll' },

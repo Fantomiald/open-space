@@ -491,7 +491,7 @@ describe('a phone linked under the Tailscale name', () => {
       mcp: { key: (sessionId) => `key-of-${sessionId}`, known: (sessionId) => sessionId === 's1', external: () => 'k'.repeat(43), messenger: () => null, handle: async (caller) => ({ status: 200, json: { caller } }) },
       devices: {
         authenticate: (value, via) => devices.authenticate(value, via)?.id ?? null, challenge: (id) => devices.challenge(id), proofValid: (id, given) => devices.proofValid(id, given),
-        offerOpen: (via) => devices.offerOpen(via), link: (input, via) => devices.link(input, via), claim: (requestId, code, via) => devices.claim(requestId, code, via),
+        offerOpen: (via, kind) => devices.offerOpen(via, kind), link: (input, via, kind) => devices.link(input, via, kind), claim: (requestId, code, via) => devices.claim(requestId, code, via),
         deny: (deviceId, sessionId, requestId) => {
           if (!deniable(asking.get(sessionId), requestId)) return false;
           denied.push(`${deviceId} ${sessionId} ${requestId}`);
@@ -664,6 +664,36 @@ describe('a phone linked under the Tailscale name', () => {
     for (let i = 0; i < 10; i++) assert.equal((await ask('A'.repeat(12), 'B'.repeat(43))).status, 404);
     const offer = devices.createOffer('tailscale')!;
     assert.equal((await ask(offer.id, offer.code)).status, 200);
+  });
+
+  it('opens a computer offer on /link/computer alone, and a phone offer everywhere but there', async () => {
+    devices.revokeAll();
+    const computer = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const { kty, crv, x, y } = await subtle.exportKey('jwk', computer.publicKey);
+    const body = (offer: { id: string; code: string }) => ({ id: offer.id, code: offer.code, nonce: 'c'.repeat(22), name: 'Laptop', publicKey: { kty, crv, x, y } });
+    const trusted = (json: unknown) => request('POST', '/link/tailscale', { Origin: ORIGIN, 'Content-Type': 'application/json', 'Tailscale-User-Login': 'me@example.com' }, JSON.stringify(json));
+
+    const offer = devices.createOffer('tailscale', 'computer')!;
+    assert.equal((await postJson('/link', body(offer))).status, 404);
+    // Tailscale trust takes no offer at all: the one of a computer is refused there, and links nobody
+    assert.equal((await trusted(body(offer))).status, 400);
+    assert.equal(devices.list().length, 0);
+    assert.equal((await request('GET', '/link/computer')).status, 404);
+    const asked = await postJson('/link/computer', body(offer));
+    assert.equal(asked.status, 200);
+    const { requestId } = JSON.parse(asked.body) as { requestId: string };
+    devices.decide(requestId, true);
+    assert.equal((await postJson('/link/claim', { requestId, code: offer.code })).status, 200);
+    assert.deepEqual(devices.list().map((device) => device.kind), ['computer']);
+
+    const phone = devices.createOffer('tailscale')!;
+    assert.equal((await postJson('/link/computer', body(phone))).status, 404);
+    assert.equal((await postJson('/link', body(phone))).status, 200);
+
+    // and Tailscale trust only ever links a phone, whatever offer is open
+    devices.createOffer('tailscale', 'computer');
+    assert.equal((await trusted({ name: 'iPad', publicKey: { kty, crv, x, y } })).status, 200);
+    assert.deepEqual(devices.list().map((device) => device.kind), ['computer', 'mobile']);
   });
 });
 
