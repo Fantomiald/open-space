@@ -9,8 +9,8 @@
 // the webhooks' tokens and the messengers' link codes. A script, of a trigger or of a pipeline, loses its command and its
 // key names.
 // Unless the desktop gave it full access (`full`): it then sends and gets everything a browser of this computer does,
-// but the permissions, changed at the computer only.
-import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope, MASTER_ONLY_PREFERENCES } from '../shared/devices.ts';
+// but the permissions, and what links another computer to this one or this one to a machine: done at the computer only.
+import { DEVICE_PERMISSIONS, type DeviceKind, type DevicePermission, type DevicePermissions, type DeviceScope, MASTER_ONLY_PREFERENCES } from '../shared/devices.ts';
 import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import type { Script } from '../shared/scripts.ts';
 import type { TeamLead, TeamMember } from '../shared/teams.ts';
@@ -67,10 +67,16 @@ export function deviceScope(permissions: DevicePermissions): DeviceScope {
 
 const MACHINE_SETTINGS: ReadonlySet<MessageType> = new Set<MessageType>(['machineLink', 'machineLinkCancel', 'machineRename', 'machineRemove', 'machineRetry']);
 
-/** Whether a device may send this message (already parsed by messages.ts) under the permissions in effect now. */
-export function deviceMay(message: ClientMessage, permissions: DevicePermissions): boolean {
+/**
+ * Whether a device may send this message (already parsed by messages.ts) under the permissions in effect now. `pairing`:
+ * the kind of device being linked, if any.
+ */
+export function deviceMay(message: ClientMessage, permissions: DevicePermissions, pairing?: DeviceKind): boolean {
   // the machines this computer drives are linked and managed here only, whatever a phone's access
   if (MACHINE_SETTINGS.has(message.t)) return false;
+  // so are the computers that may drive this one: linked by a phone, one would keep its terminal once that phone is gone
+  if (message.t === 'deviceOffer' && message.kind === 'computer') return false;
+  if (message.t === 'deviceDecide' && pairing === 'computer') return false;
   // the permissions stay the computer's, and so do the settings that hold a command: a message carrying one is refused, and the onboarding, which writes them all
   if (permissions.full) return message.t !== 'onboard' && (message.t !== 'preferences' || !MASTER_ONLY_PREFERENCES.some((key) => key in message.preferences));
   const scope = deviceScope(permissions);
@@ -149,6 +155,8 @@ const DEVICE_SEES = {
 export function forDevice(message: ServerMessage, permissions: DevicePermissions): ServerMessage | null {
   // a phone never learns a machine's address, full access or not
   if (message.t === 'machines') return { ...message, machines: message.machines.map(withoutAddress), linking: null };
+  // nor the address that links another computer to this one, or who asks for it
+  if (message.t === 'devices' && message.state.pairing?.kind === 'computer') message = { ...message, state: { ...message.state, pairing: null } };
   const told = message.t === 'hello' && message.machines ? { ...message, machines: message.machines.map(withoutAddress) } : message;
   return permissions.full ? told : cut(told, permissions);
 }

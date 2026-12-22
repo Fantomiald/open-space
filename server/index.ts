@@ -1725,7 +1725,7 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
     if (!message) { unread(raw); return; }
     // a device's scope (computer-scope.ts, device-scope.ts): what it may not do is refused here, whatever its page shows
     if (caller.kind === 'device') {
-      if (!(computer ? computerMay(message) : deviceMay(message, devicePermissions()))) { send(refusal(message, st.devices.forbidden)); return; }
+      if (!(computer ? computerMay(message) : deviceMay(message, devicePermissions(), devices.pairing()?.kind))) { send(refusal(message, st.devices.forbidden)); return; }
       // a device in use is not idle: its 30 days start again (written once a minute at most)
       devices.touch(caller.deviceId, address);
     }

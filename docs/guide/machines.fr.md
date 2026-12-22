@@ -252,7 +252,7 @@ Ses sessions sont dans ta liste avec un badge. Le fil, le terminal, le diff, les
 
 ## Sur ton téléphone
 
-Un téléphone lié à **ton ordinateur** (pas à la machine) voit les sessions de la machine dans la même liste, avec leur badge. Il peut y faire ce qu'il peut faire sur les sessions de ton ordinateur, réglé dans **Réglages › Appareils › Ce que les téléphones peuvent faire**, et jamais plus que ce que ton ordinateur peut faire sur la machine.
+Un téléphone lié à **ton ordinateur** (pas à la machine) voit les sessions de la machine dans la même liste, avec leur badge. Il peut y faire ce qu'il peut faire sur les sessions de ton ordinateur, réglé dans **Réglages › Appareils › Ce que les téléphones peuvent faire**, et jamais plus que ce que ton ordinateur peut faire sur la machine. Ajouter une machine, ou lier un autre ordinateur au tien, se fait seulement sur l'ordinateur, même pour un téléphone avec l'accès complet.
 
 Ses notifications nomment la machine. Elles n'ont pas de bouton **Autoriser** ni **Refuser** : ouvre l'app pour répondre. Les machines elles-mêmes se gèrent depuis ton ordinateur seulement.
 

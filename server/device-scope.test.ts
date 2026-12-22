@@ -4,7 +4,7 @@ import type { Messenger } from '../shared/messengers.ts';
 import { NO_TRIGGERS, type Trigger } from '../shared/triggers.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
 import { deviceMay, deviceMaySwitch, deviceScope, deviceSession, forDevice } from './device-scope.ts';
-import { DEFAULT_DEVICE_PERMISSIONS, DEVICE_PERMISSIONS, NO_DEVICES, parseDevicePermissions, type DevicePermission, type DevicePermissions } from '../shared/devices.ts';
+import { DEFAULT_DEVICE_PERMISSIONS, DEVICE_PERMISSIONS, NO_DEVICES, parseDevicePermissions, type DeviceKind, type DevicePermission, type DevicePermissions } from '../shared/devices.ts';
 import { parseClientMessage } from './messages.ts';
 import { DEFAULT_PREFERENCES } from './settings.ts';
 
@@ -390,5 +390,30 @@ describe('a phone and the machines of this computer', () => {
 
   it('keeps which machine a message is about, once redacted', () => {
     assert.deepEqual(forDevice({ t: 'claude', claude: { found: true, path: '/bin/claude' }, machine: info.id }, DEFAULT_DEVICE_PERMISSIONS), { t: 'claude', claude: { found: true }, machine: info.id });
+  });
+});
+
+describe('a phone and the other computers linked to this one', () => {
+  const full = { ...DEFAULT_DEVICE_PERMISSIONS, full: true };
+  const offered = (kind: DeviceKind): ServerMessage => ({
+    t: 'devices', state: { ...NO_DEVICES, pairing: { via: 'tailscale', kind, url: 'https://laptop.example.ts.net/computer#id.code', expiresAt: 1, request: { id: 'r', name: 'box', code: '123456' } } },
+  });
+
+  it('never offers to link one nor answers one that asks, full access or not', () => {
+    for (const permissions of [DEFAULT_DEVICE_PERMISSIONS, full]) {
+      assert.equal(deviceMay({ t: 'deviceOffer', via: 'tailscale', kind: 'computer' }, permissions), false);
+      for (const allow of [true, false]) assert.equal(deviceMay({ t: 'deviceDecide', requestId: 'r', allow }, permissions, 'computer'), false);
+    }
+  });
+
+  it('still adds a phone with full access', () => {
+    assert.equal(deviceMay({ t: 'deviceOffer', via: 'tailscale', kind: 'mobile' }, full), true);
+    assert.equal(deviceMay({ t: 'deviceDecide', requestId: 'r', allow: true }, full, 'mobile'), true);
+  });
+
+  it('hears nothing of one being linked: neither its address nor who asks', () => {
+    assert.equal(forDevice(offered('computer'), DEFAULT_DEVICE_PERMISSIONS), null);
+    assert.deepEqual(forDevice(offered('computer'), full), { t: 'devices', state: NO_DEVICES });
+    assert.deepEqual(forDevice(offered('mobile'), full), offered('mobile'));
   });
 });

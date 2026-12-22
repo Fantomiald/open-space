@@ -7,7 +7,7 @@
 // rename or revoke one, or all of them. Last, what the phones may do beyond following and driving the sessions
 // (Preferences.devicePermissions, server/device-scope.ts), and what their notifications say (Preferences.pushDetail,
 // server/push.ts): each phone turns its own on, the list shows which did. Only the browsers of this computer get this panel (and the
-// messages behind it), and a phone the desktop gave full access, without the permissions: they are set at the computer only.
+// messages behind it), and a phone the desktop gave full access, without the permissions nor "Link a computer": both are the computer's only.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { accessShown, type AccessState } from '../../shared/access.ts';
 import { DEVICE_PERMISSIONS, MAX_DEVICE_NAME, spacedCode, type DeviceInfo, type DeviceKind, type DevicePermission, type DevicePermissions, type PairingState } from '../../shared/devices.ts';
@@ -105,13 +105,14 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
   );
 }
 
-/** The two things to link: a phone (or any browser), or another computer that runs Atrium. */
+/** The two things to link: a phone (or any browser), or another computer that runs Atrium (from this computer only: the server refuses it to a phone). */
 function AddButtons({ add, size }: { add: (kind: DeviceKind) => void; size?: 'small' }) {
   const words = t.settings.devices;
+  const onDevice = useSessions((s) => isDevice(s.scope));
   return (
     <span className="cp-keys__confirm-buttons">
       <button type="button" className="cp-button" data-size={size} onClick={() => add('mobile')}><PlusIcon />{words.add}</button>
-      <button type="button" className="cp-button" data-size={size} onClick={() => add('computer')}><MachineIcon />{words.addComputer}</button>
+      {!onDevice && <button type="button" className="cp-button" data-size={size} onClick={() => add('computer')}><MachineIcon />{words.addComputer}</button>}
     </span>
   );
 }

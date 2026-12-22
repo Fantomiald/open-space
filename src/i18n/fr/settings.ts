@@ -148,7 +148,7 @@ export const settings = {
       branches: { title: 'Branches', hint: 'Fusionner et nettoyer les branches d’une session.' },
       triggers: { title: 'Déclencheurs', hint: 'Lancer ou arrêter un déclencheur.' },
       preferences: { title: 'Affichage', hint: 'Changer l’affichage du fil (heures, durée des tours, détail des actions), qui s’applique aussi à l’ordinateur.' },
-      full: { title: 'Accès complet', hint: 'Il fait tout comme l’ordinateur: réglages, clés, terminal, mises à jour. Seulement pour un téléphone à toi.' },
+      full: { title: 'Accès complet', hint: 'Il fait tout comme l’ordinateur: réglages, clés, terminal, mises à jour. Lier un autre ordinateur se fait seulement ici. Seulement pour un téléphone à toi.' },
     },
   },
   machines: {

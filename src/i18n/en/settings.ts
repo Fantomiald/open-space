@@ -146,7 +146,7 @@ export const settings: Dictionary['settings'] = {
       branches: { title: 'Branches', hint: 'Merge and clean a session’s branches.' },
       triggers: { title: 'Triggers', hint: 'Run or stop a trigger.' },
       preferences: { title: 'Display', hint: 'Change how the threads read (times, turn duration, action details), which applies to the computer too.' },
-      full: { title: 'Full access', hint: 'It does everything the computer does: settings, keys, terminal, updates. Only for a phone of your own.' },
+      full: { title: 'Full access', hint: 'It does everything the computer does: settings, keys, terminal, updates. Linking another computer stays here. Only for a phone of your own.' },
     },
   },
   machines: {
