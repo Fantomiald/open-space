@@ -1,5 +1,19 @@
 # Versions
 
+## 2.5.1
+
+- « Qui prend le relais » liste chaque compte Claude, chaque agent et tes clés API, dans l'ordre que tu veux: par exemple Claude, puis Codex, puis ton deuxième Claude. Entre plusieurs comptes, Atrium suit cet ordre au lieu de prendre le moins utilisé.
+- Une clé API ne prend le relais que si tu l'allumes dans cette liste, et jamais toute seule pour un automate ou un pipeline.
+- À la limite, la question d'Atrium propose aussi tes autres abonnements Claude.
+- Le coût est compté pour plus de 300 modèles de plus (Mistral, GPT, Gemini, Kimi, GLM, Grok, Qwen...), sur OpenRouter, DeepSeek et une adresse personnalisée, sous-agents compris. Un modèle sans prix connu est signalé sur le compte.
+- Une session sur Codex ou Gemini montre un coût estimé au prix public, et le plafond en dollars d'un automate s'applique aussi à elle.
+- Prix de Fable 5.2, Mythos 5.2, Sonnet 5.5 et Sonnet 5.6 corrigés: ils étaient comptés trop cher.
+- L'app reste fluide avec beaucoup de sessions et de pipelines: la frappe suit, les Réglages s'ouvrent et se ferment tout de suite, et chaque conversation garde sa position.
+- Une session peut en lancer une autre sur l'agent, le compte et le modèle de son choix, sans jamais dépasser ses propres droits.
+- Les sessions sur un autre agent reçoivent un titre et se rangent par dépôt, comme celles de Claude.
+- Dans les messages: schémas Mermaid, encadrés, sections repliables et pastilles de couleur.
+- Merci à JbPons.
+
 ## 2.5.0
 
 - Une quarantaine d'agents de plus à ajouter depuis Réglages > Comptes: Cursor, GitHub Copilot, Goose, Grok Build, Qwen Code, Cline, Droid, Kiro, Mistral Vibe, et tout le catalogue ACP. Un agent déjà installé s'ajoute en un clic, sinon Atrium donne sa commande d'installation ou son site.
