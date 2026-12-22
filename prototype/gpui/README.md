@@ -2,6 +2,8 @@
 
 A small window written in Rust with [GPUI](https://www.gpui.rs) and [GPUI Kit](https://github.com/longbridge/gpui-kit), on the same server as the browser page: the list of sessions, one conversation in Markdown, the message box and one mod. It exists to compare a native screen with the React one. Nothing of Atrium itself changes, and the app does not ship it.
 
+What is not drawing is in [prototype/core](../core), shared with the same window drawn with [Rune](../rune).
+
 The result of the comparison is in [docs/REPORT.md](docs/REPORT.md). Tried on macOS only.
 
 ## Build
@@ -40,6 +42,8 @@ For when the screen cannot be looked at (locked, or a remote shell): the window 
 ```sh
 ATRIUM_PAIR='<the pair link>' cargo run --release --features shot -- --shot window.png --after 3
 ```
+
+`--part <name>` shows one piece alone instead of the window: `graph`, `terminal`, `picture` or `diff`, all empty for now.
 
 ## The bench
 
