@@ -19,6 +19,8 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
+import { MAX_SIMULATOR_TEXT } from '../shared/simulator.ts';
+import type { Simulators } from './simulators.ts';
 import { BUILT_IN_CLIS, isBuiltIn } from '../shared/providers.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
@@ -182,6 +184,8 @@ export interface OpenSpaceApi {
   linkPullRequest: (sessionId: string, asked: { url: string } | { number: number }, watch: boolean) => Promise<PullRequestLink>;
   /** watches a pull request linked to the session, or stops; null when it is not linked */
   watchPullRequest: (sessionId: string, url: string, watched: boolean) => PullRequestLink | null;
+  /** the iOS simulator of a session (server/simulators.ts), offered where its folder holds an iOS app */
+  simulators: { offeredTo: (sessionId: string) => boolean; use: SimulatorUse };
   /** the Codex and Gemini workers a session delegates to (server/workers/registry.ts) */
   workers: {
     available(): WorkerCli[];
@@ -215,11 +219,12 @@ export interface OpenSpaceApi {
   teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' | 'done' }>;
 }
 
-interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' | 'images' }
+interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' | 'images' | 'simulator' }
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
 const DELEGATE = 'delegate';
 const GENERATE_IMAGE = 'generate_image';
+const SIMULATOR = 'simulator';
 const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session', 'list_pipelines', 'launch_pipeline']);
 
 const restrictField: Json = {
@@ -471,6 +476,22 @@ export const TOOLS: Tool[] = [
         model: { type: 'string', description: 'The external agent\'s model (optional; default: the one of the settings, else its own)' },
       },
       required: ['prompt'],
+    },
+    annotations: write,
+  },
+  {
+    name: SIMULATOR, for: ['session'], needs: 'simulator',
+    description: 'Drives the iOS simulator of your session, which the user watches live and can touch too. "devices" lists them; "start" boots one (up to a minute) and answers with its udid: build, install and launch the app yourself with xcodebuild and `xcrun simctl install|launch|openurl <udid>`. "screenshot" gives the screen; touch (x, y) and swipe (x, y to toX, toY) take pixels of that picture. "type" writes in the field in focus. Use this device only, never `simctl boot` another: Atrium shuts it down when the session rests.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['devices', 'start', 'stop', 'screenshot', 'touch', 'swipe', 'type', 'home', 'rotate'] },
+        device: { type: 'string', description: 'For start: a udid or a name of devices (default: the last one used)' },
+        x: { type: 'number' }, y: { type: 'number' }, toX: { type: 'number' }, toY: { type: 'number' },
+        ms: { type: 'number', description: 'How long a touch is held or a swipe lasts, 5000 at most' },
+        text: { type: 'string', description: 'For type; a new line presses Return' },
+      },
+      required: ['action'],
     },
     annotations: write,
   },
@@ -809,9 +830,11 @@ const callingSession = (api: OpenSpaceApi, caller: Caller) => ('session' in call
 /** Whether the caller is a session running on another agent than Claude (SessionInfo.provider). */
 const onAgent = (api: OpenSpaceApi, caller: Caller) => !!callingSession(api, caller)?.provider;
 
-const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = [], images: readonly WorkerCli[] = []) => {
+const hasSimulator = (api: OpenSpaceApi, caller: Caller) => 'session' in caller && api.simulators.offeredTo(caller.session);
+
+const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = [], images: readonly WorkerCli[] = [], simulator = false) => {
   const audience = audienceOf(caller);
-  const needed = tool.needs === 'images' ? images : tool.needs === 'workers' ? workers : [null];
+  const needed = tool.needs === 'images' ? images : tool.needs === 'workers' ? workers : tool.needs === 'simulator' && !simulator ? [] : [null];
   return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name)) && needed.length > 0;
 };
 
@@ -823,8 +846,8 @@ const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name =
  * a worker. A session on another agent than Claude (`onAgent`) has no switch_browser nor keep_signed_in: Claude Code always
  * asks the user before they run, by a rule of its settings that an agent does not read.
  */
-export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false, images: readonly WorkerCli[] = []) => TOOLS
-  .filter((each) => givenTo(each, caller, workers, images) && !(onAgent && ALWAYS_ASKED.has(each.name)))
+export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false, images: readonly WorkerCli[] = [], simulator = false) => TOOLS
+  .filter((each) => givenTo(each, caller, workers, images, simulator) && !(onAgent && ALWAYS_ASKED.has(each.name)))
   .map(({ for: _for, needs: _needs, ...each }) => ({ ...each, description: describedFor(each, workers) }));
 
 /** How long find_tools waits for the agent to read its list again before it answers all the same. */
@@ -848,7 +871,7 @@ function shortListOf(api: OpenSpaceApi, caller: Caller) {
   shortLists.set(api, lists);
   const list = lists.get(session.id) ?? { added: new Set<string>(), waiting: [] };
   lists.set(session.id, list);
-  const given = toolsFor(caller, api.workers.available(), true, api.workers.imageWorkers());
+  const given = toolsFor(caller, api.workers.available(), true, api.workers.imageWorkers(), hasSimulator(api, caller));
   // listed from the start: what every session uses, and what its trigger or pipeline allows
   const rules = new Set([...RUN_TOOLS, ...(session.allowedTools ?? [])]);
   const has = (name: string) => rules.has(`mcp__${MCP_SERVER}__${name}`) || list.added.has(name);
@@ -883,6 +906,59 @@ async function saveRules(api: OpenSpaceApi, rules: TagRules, actions: readonly R
 
 const text = (value: unknown) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
 const failure = (message: string) => ({ ...text(message), isError: true });
+
+type SimulatorUse = Pick<Simulators, 'states' | 'devices' | 'start' | 'stop' | 'touch' | 'swipe' | 'write' | 'button' | 'look' | 'agentSize'>;
+const MAX_TOUCH_MS = 5000;
+
+/** The simulator tool: its touches are pixels of the picture the agent was given, fractions of the screen for the simulator. */
+async function runSimulatorTool(simulators: SimulatorUse, sessionId: string, args: Json): Promise<Json> {
+  const words = st.simulator;
+  const shown = () => simulators.states()[sessionId];
+  if (args.action === 'devices') return text((await simulators.devices()).map(({ udid, name, version, booted, sessionId: holder, last }) => ({ udid, name, version, booted, ...(holder ? { usedBy: holder === sessionId ? 'you' : 'another session' } : {}), ...(last ? { last } : {}) })));
+  if (args.action === 'start') {
+    const devices = await simulators.devices();
+    const asked = asString(args.device).trim().toLowerCase();
+    const device = asked ? devices.find((each) => each.udid.toLowerCase() === asked) ?? devices.find((each) => each.name.toLowerCase() === asked && (!each.sessionId || each.sessionId === sessionId))
+      : devices.find((each) => each.sessionId === sessionId) ?? devices.find((each) => each.last && !each.sessionId) ?? devices.find((each) => !each.booted && !each.sessionId);
+    if (!device) return failure(words.noDevice);
+    if (device.sessionId && device.sessionId !== sessionId) return failure(words.taken(device.name));
+    await simulators.start(sessionId, device.udid);
+    const state = shown();
+    if (state?.phase !== 'live') return failure(words.notStarted(device.name, state?.failure?.detail ?? ''));
+    return text({ udid: state.udid, name: state.name, version: state.version, picture: simulators.agentSize(sessionId) });
+  }
+  if (shown()?.phase !== 'live') return failure(words.none);
+  const size = simulators.agentSize(sessionId);
+  const at = (x: unknown, y: unknown) => (typeof x === 'number' && typeof y === 'number' && x >= 0 && y >= 0 && x <= size.width && y <= size.height ? { x: x / size.width, y: y / size.height } : null);
+  const ms = typeof args.ms === 'number' && args.ms > 0 ? Math.min(MAX_TOUCH_MS, args.ms) : undefined;
+  switch (args.action) {
+    case 'stop': await simulators.stop(sessionId); return text('stopped');
+    case 'screenshot': {
+      const picture = await simulators.look(sessionId);
+      return { content: [{ type: 'image', data: picture.data, mimeType: picture.mediaType }, { type: 'text', text: `${picture.width} x ${picture.height}` }] };
+    }
+    case 'touch': {
+      const point = at(args.x, args.y);
+      if (!point) return failure(words.outside(size.width, size.height));
+      await simulators.touch(sessionId, point.x, point.y, ms);
+      return text('touched');
+    }
+    case 'swipe': {
+      const from = at(args.x, args.y), to = at(args.toX, args.toY);
+      if (!from || !to) return failure(words.outside(size.width, size.height));
+      await simulators.swipe(sessionId, from, to, ms);
+      return text('swiped');
+    }
+    case 'type': {
+      const typed = asString(args.text).slice(0, MAX_SIMULATOR_TEXT);
+      if (!typed) return failure(st.triggers.mcp.noText);
+      await simulators.write(sessionId, typed);
+      return text('typed');
+    }
+    case 'home': case 'rotate': await simulators.button(sessionId, args.action); return text(args.action === 'home' ? 'home' : { picture: simulators.agentSize(sessionId) });
+    default: return failure(words.unknownAction);
+  }
+}
 
 /**
  * Whether a run may start this trigger: its own trigger lists it in mayStart (the user's choice), and it is not in plan
@@ -935,7 +1011,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
   const relayed = (words: string) => ('messenger' in caller && api.relay ? api.relay(caller.messenger, words) : words);
   const tool = TOOLS.find((each) => each.name === name);
-  if (!tool || !givenTo(tool, caller, api.workers.available(), api.workers.imageWorkers())) return failure(st.triggers.mcp.unknownTool(name));
+  if (!tool || !givenTo(tool, caller, api.workers.available(), api.workers.imageWorkers(), hasSimulator(api, caller))) return failure(st.triggers.mcp.unknownTool(name));
   const sessionId = asString(args.sessionId);
   const calling = callingSession(api, caller);
   const fromRun = !!calling?.trigger;
@@ -999,6 +1075,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const given = api.workers.delegate(caller.session, { worker, kind: 'image', task: prompt, ...(model ? { model } : {}), scope: { uncommitted: true } });
       return 'error' in given ? failure(given.error) : text(given);
     }
+    case SIMULATOR: return 'session' in caller ? runSimulatorTool(api.simulators.use, caller.session, args) : failure(st.triggers.mcp.unknownTool(name));
     case DELEGATE: case 'list_workers': case 'stop_worker': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       if (name === 'list_workers') return text(api.workers.list(caller.session));
@@ -1668,7 +1745,7 @@ type Answer = Omit<McpReply, 'status'>;
 
 function listTools(api: OpenSpaceApi, caller: Caller, id: unknown): Answer {
   const short = shortListOf(api, caller);
-  if (!short) return { json: result(id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller), api.workers.imageWorkers()) }) };
+  if (!short) return { json: result(id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller), api.workers.imageWorkers(), hasSimulator(api, caller)) }) };
   // only those already waiting: an answer made before a tool was added does not show it
   const waiting = short.list.waiting.splice(0);
   return { json: result(id, { tools: shortTools(short) }), ...(waiting.length ? { sent: () => { for (const done of waiting) done(); } } : {}) };

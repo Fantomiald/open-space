@@ -1,0 +1,551 @@
+// An iOS simulator per session, shown live beside its thread, that the user and the agent both touch.
+//
+// `xcrun simctl` lists, boots and shuts down the devices; the pictures and the touches go through a process apart
+// (server/simulator-host.ts, serve-sim inside), started with the first device and stopped with the last one. A device
+// belongs to one session at a time. Open Space shuts down only the devices it booted: one that was already on is left on.
+import { execFile, fork, spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { readFileSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { WebSocket } from 'ws';
+import type { SimulatorAct, SimulatorAction, SimulatorDevice, SimulatorFailure, SimulatorInput, SimulatorOrientation, SimulatorState, SimulatorSupport } from '../shared/simulator.ts';
+import { uprightDelta, uprightPoint } from '../shared/simulator.ts';
+import { appPort, hostEnvironment } from './app-port.ts';
+import { asArray, asJson, asString } from './json.ts';
+import { type KeyEvent, namedEvents, shortcutEvents, textEvents } from './simulator-keys.ts';
+
+const COMMAND_MS = 30_000;
+const BOOT_MS = 180_000;
+const HOST_MS = 20_000;
+const PICTURE_MS = 20_000;
+/** how often the devices shown are checked to be still on (closed from Xcode, say) */
+const WATCH_MS = 10_000;
+const ACT_MS = 4_000;
+const KEY_GAP_MS = 12;
+const SWIPE_STEP_MS = 16;
+const DEFAULT_SWIPE_MS = 300;
+const HOLD_MS = 60;
+/** a touch that starts this low goes to the home indicator (serve-sim's own band) */
+const HOME_BAND = 0.93;
+const BOTTOM_EDGE = 3;
+const LEFT_EDGE = 1;
+/** the longest side of the picture given to the agent */
+const AGENT_PICTURE = 1000;
+const MAX_OUTPUT = 40 * 1024 * 1024;
+
+const TOUCH = 0x03, BUTTON = 0x04, KEY = 0x06, ORIENTATION = 0x07, SCROLL = 0x0b;
+const RUNTIME = /SimRuntime\.iOS-(\d+)-(\d+)/;
+
+export interface Ran { code: number; stdout: Buffer; stderr: string }
+export type Run = (program: string, args: readonly string[], options?: { input?: string; timeout?: number }) => Promise<Ran>;
+
+export const run: Run = (program, args, { input, timeout = COMMAND_MS } = {}) => new Promise((resolve) => {
+  const child = execFile(program, args, { timeout, encoding: 'buffer', maxBuffer: MAX_OUTPUT }, (error, stdout, stderr) => {
+    const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+    resolve({ code, stdout, stderr: error?.killed ? 'timeout' : stderr.toString().trim() });
+  });
+  child.stdin?.on('error', () => {});
+  child.stdin?.end(input ?? '');
+});
+
+/** The process that shows the devices: its address once it listens; `onGone` when it stops on its own. */
+export interface SimulatorHost {
+  start(onGone: () => void): Promise<string>;
+  stop(): void;
+}
+
+/** The host run by Node, or by the app's main process when Open Space runs in the app. */
+export function simulatorHost(script: string): SimulatorHost {
+  let stopHost = () => {};
+  return {
+    start: (onGone) => new Promise((resolve, reject) => {
+      let stopped = false;
+      const timer = setTimeout(() => { stopHost(); reject(new Error('the simulator host did not start')); }, HOST_MS);
+      const gone = () => { clearTimeout(timer); reject(new Error('the simulator host stopped')); if (!stopped) onGone(); };
+      const listening = (address: string) => { clearTimeout(timer); resolve(address); };
+      if (appPort) {
+        const port = appPort;
+        let current = true;
+        port.on('message', ({ data }) => {
+          if (!current || data.t !== 'simulatorHost') return;
+          if (data.address) listening(data.address);
+          else { current = false; gone(); }
+        });
+        stopHost = () => { stopped = true; current = false; clearTimeout(timer); port.postMessage({ t: 'simulatorHost', on: false }); };
+        port.postMessage({ t: 'simulatorHost', on: true });
+        return;
+      }
+      const child = fork(script, [], { env: hostEnvironment(process.env), stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+      child.once('message', (message) => listening(asString(asJson(message).address)));
+      child.once('error', gone);
+      child.once('exit', gone);
+      stopHost = () => { stopped = true; clearTimeout(timer); child.kill(); };
+    }),
+    stop: () => stopHost(),
+  };
+}
+
+type Listed = Omit<SimulatorDevice, 'sessionId' | 'last'> & { type: string; runtime: string };
+
+/** The iPhones and iPads of `simctl list devices available -j`, the newest iOS first, then as Xcode lists them, iPhones first. */
+export function parseDevices(json: string): Listed[] {
+  const runtimes = asJson(asJson(JSON.parse(json)).devices);
+  return Object.entries(runtimes)
+    .flatMap(([runtime, devices]) => {
+      const version = RUNTIME.exec(runtime);
+      if (!version) return [];
+      const rank = Number(version[1]) * 1000 + Number(version[2]);
+      return asArray(devices).map(asJson).filter((device) => asString(device.udid)).map((device) => ({
+        rank, udid: asString(device.udid), name: asString(device.name), version: `iOS ${version[1]}.${version[2]}`,
+        family: /iPad/.test(`${asString(device.deviceTypeIdentifier)} ${asString(device.name)}`) ? 'ipad' as const : 'iphone' as const,
+        booted: asString(device.state) === 'Booted', type: asString(device.deviceTypeIdentifier), runtime,
+      }));
+    })
+    .sort((a, b) => b.rank - a.rank || Number(a.family === 'ipad') - Number(b.family === 'ipad'))
+    .map(({ rank: _rank, ...device }) => device);
+}
+
+/** "iPhone 17" taken: "iPhone 17 (2)", or the next number free. */
+export function copyName(name: string, taken: readonly string[]): string {
+  const stem = name.replace(/ \(\d+\)$/, '');
+  for (let number = 2; ; number++) if (!taken.includes(`${stem} (${number})`)) return `${stem} (${number})`;
+}
+
+interface Live {
+  state: SimulatorState;
+  socket: WebSocket | null;
+  viewers: Set<http.ServerResponse>;
+  queue: Promise<void>;
+  /** text typed and not sent yet, so that a burst of it goes at once */
+  typed: string;
+  acting?: NodeJS.Timeout;
+}
+
+interface Saved { owned: { udid: string; at: number }[]; last: string | null }
+
+export interface SimulatorDeps {
+  platform: NodeJS.Platform;
+  arch: string;
+  /** where the devices Open Space booted are written down, to shut them down after a crash */
+  file: string;
+  host: SimulatorHost;
+  run: Run;
+  onState: (sessionId: string, state: SimulatorState | null) => void;
+  onSupport: (support: SimulatorSupport) => void;
+  log: (message: string, error?: unknown) => void;
+  now?: () => number;
+  pause?: (ms: number) => Promise<void>;
+}
+
+/** What the agent's tool gets back: a line, and a picture of the screen as shown. */
+export interface SimulatorPicture { data: string; mediaType: 'image/jpeg'; width: number; height: number }
+
+export class Simulators {
+  private readonly deps: SimulatorDeps;
+  private readonly live = new Map<string, Live>();
+  private readonly now: () => number;
+  private readonly pause: (ms: number) => Promise<void>;
+  private saved: Saved;
+  private supported: SimulatorSupport;
+  private host: Promise<string> | null = null;
+  private watching: NodeJS.Timeout | undefined;
+
+  constructor(deps: SimulatorDeps) {
+    this.deps = deps;
+    this.now = deps.now ?? Date.now;
+    this.pause = deps.pause ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.supported = deps.platform !== 'darwin' ? 'notMac' : deps.arch !== 'arm64' ? 'intel' : 'noXcode';
+    this.saved = this.read();
+  }
+
+  get support(): SimulatorSupport { return this.supported; }
+
+  states(): Record<string, SimulatorState> {
+    return Object.fromEntries([...this.live].map(([sessionId, live]) => [sessionId, live.state]));
+  }
+
+  /** Looks for Xcode, then shuts down what an Open Space that crashed left on since the computer started. */
+  async init() {
+    if (await this.check() !== 'ready') return;
+    const started = this.now() - os.uptime() * 1000;
+    const left = this.saved.owned.filter((each) => each.at > started);
+    this.save({ owned: [] });
+    await Promise.all(left.map(({ udid }) => this.simctl('shutdown', udid)));
+  }
+
+  /**
+   * Whether simulators run here. `xcode-select -p` goes first: without any developer tools, `xcrun` opens a window of
+   * macOS asking to install them.
+   */
+  async check(): Promise<SimulatorSupport> {
+    if (this.supported === 'notMac' || this.supported === 'intel') return this.supported;
+    const tools = await this.deps.run('/usr/bin/xcode-select', ['-p']);
+    const found = tools.code === 0 && (await this.deps.run('/usr/bin/xcrun', ['--find', 'simctl'])).code === 0;
+    const support = found ? 'ready' : 'noXcode';
+    if (support !== this.supported) { this.supported = support; this.deps.onSupport(support); }
+    return support;
+  }
+
+  async devices(): Promise<SimulatorDevice[]> {
+    const holders = new Map([...this.live].map(([sessionId, live]) => [live.state.udid, sessionId]));
+    return (await this.list()).map(({ type: _type, runtime: _runtime, ...device }) => ({ ...device, sessionId: holders.get(device.udid) ?? null, last: device.udid === this.saved.last }));
+  }
+
+  /** The user's buttons, but the list of devices, answered apart. */
+  async act(sessionId: string, action: SimulatorAction) {
+    switch (action.kind) {
+      case 'start': return this.start(sessionId, action.udid);
+      case 'copy': return this.start(sessionId, await this.copy(action.udid));
+      case 'stop': return this.stop(sessionId);
+      case 'home': return this.home(sessionId);
+      case 'rotate': return this.rotate(sessionId);
+      case 'check': await this.check(); return;
+      case 'devices': return;
+    }
+  }
+
+  /**
+   * Shows a device in a session, booted if it is off; the one it had goes first. Resolves once it is live or has failed,
+   * the session's state saying which. Refused when another session holds the device.
+   */
+  async start(sessionId: string, udid: string): Promise<void> {
+    if (this.supported !== 'ready') throw new Error(`no simulator here: ${this.supported}`);
+    const device = (await this.list()).find((each) => each.udid === udid);
+    if (!device) throw new Error('unknown device');
+    const holder = [...this.live].find(([, live]) => live.state.udid === udid)?.[0];
+    if (holder && holder !== sessionId) throw new Error('this device is used by another session');
+    const before = this.live.get(sessionId);
+    if (before && holder === sessionId && before.state.phase !== 'failed') return;
+    const owned = holder === sessionId && before?.state.owned ? true : !device.booted;
+    if (before) await this.stop(sessionId, holder === sessionId);
+
+    const live: Live = {
+      state: { udid, name: device.name, version: device.version, family: device.family, phase: 'starting', step: device.booted ? 'picture' : 'boot', since: this.now(), owned, orientation: 'portrait', size: null, pointer: null, act: null },
+      socket: null, viewers: new Set(), queue: Promise.resolve(), typed: '',
+    };
+    this.live.set(sessionId, live);
+    this.save({ last: udid, ...(owned ? { owned: [...this.saved.owned.filter((each) => each.udid !== udid), { udid, at: this.now() }] } : {}) });
+    this.tell(sessionId, live);
+
+    if (!device.booted) {
+      const failed = await this.boot(udid);
+      if (this.live.get(sessionId) !== live) return;
+      if (failed) { this.fail(sessionId, live, failed.reason, failed.detail); return; }
+      this.change(sessionId, live, { step: 'picture' });
+    }
+    try {
+      const size = await this.connect(sessionId, live);
+      if (this.live.get(sessionId) !== live) return;
+      this.change(sessionId, live, { phase: 'live', size });
+      this.watchDevices();
+    } catch (error) {
+      if (this.live.get(sessionId) === live) this.fail(sessionId, live, 'picture', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** The device leaves the session, shut down if Open Space booted it (`keepOn`: it is about to be shown again). */
+  async stop(sessionId: string, keepOn = false) {
+    const live = this.live.get(sessionId);
+    if (!live) return;
+    this.live.delete(sessionId);
+    this.close(live);
+    this.deps.onState(sessionId, null);
+    if (!this.live.size) this.stopHost();
+    if (!live.state.owned || keepOn) return;
+    const { udid } = live.state;
+    await this.simctl('shutdown', udid);
+    if (![...this.live.values()].some((each) => each.state.udid === udid)) this.save({ owned: this.saved.owned.filter((each) => each.udid !== udid) });
+  }
+
+  /** Open Space stops: the devices it booted go down on their own, without making it wait. */
+  shutdown() {
+    const owned = [...this.live.values()].filter((live) => live.state.owned).map((live) => live.state.udid);
+    for (const live of this.live.values()) this.close(live);
+    this.live.clear();
+    this.stopHost();
+    for (const udid of owned) spawn('/usr/bin/xcrun', ['simctl', 'shutdown', udid], { stdio: 'ignore', detached: true }).unref();
+  }
+
+  /** The live picture (MJPEG), passed on from the host while the page watches. */
+  async watch(sessionId: string, res: http.ServerResponse) {
+    const live = this.live.get(sessionId);
+    if (!live || live.state.phase !== 'live') { res.writeHead(404).end(); return; }
+    const request = http.get(`${await this.address()}/helper/${live.state.udid}/stream.mjpeg`, (picture) => {
+      if (picture.statusCode !== 200) { picture.resume(); res.writeHead(502).end(); return; }
+      res.writeHead(200, { 'Content-Type': picture.headers['content-type'] ?? 'multipart/x-mixed-replace; boundary=frame', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      picture.pipe(res);
+      picture.on('error', () => res.destroy());
+    });
+    request.on('error', () => { if (res.headersSent) res.destroy(); else res.writeHead(502).end(); });
+    live.viewers.add(res);
+    res.on('close', () => { live.viewers.delete(res); request.destroy(); });
+  }
+
+  /** What the user does over the picture. */
+  async input(sessionId: string, input: SimulatorInput) {
+    const live = this.shown(sessionId);
+    switch (input.kind) {
+      case 'touch': this.touchAt(live, input.type, input.x, input.y); return;
+      case 'wheel': {
+        const at = uprightPoint(live.state.orientation, input.x, input.y);
+        this.sendTo(live, SCROLL, { ...at, ...uprightDelta(live.state.orientation, input.dx, input.dy) });
+        return;
+      }
+      case 'key': return this.next(live, () => this.press(live, namedEvents(input.key)));
+      case 'shortcut': return this.next(live, () => this.press(live, shortcutEvents(input.letter)));
+      case 'text': return this.type(live, input.text);
+    }
+  }
+
+  async home(sessionId: string) {
+    this.sendTo(this.shown(sessionId), BUTTON, { button: 'home' });
+  }
+
+  async rotate(sessionId: string) {
+    const live = this.shown(sessionId);
+    const orientation: SimulatorOrientation = live.state.orientation === 'portrait' ? 'landscape_left' : 'portrait';
+    this.sendTo(live, ORIENTATION, { orientation });
+    this.change(sessionId, live, { orientation, pointer: null });
+  }
+
+  /** The agent's touch, held `ms`, its pointer shown to the user. */
+  async touch(sessionId: string, x: number, y: number, ms = HOLD_MS) {
+    const live = this.acting(sessionId, 'touch', { x, y });
+    await this.next(live, async () => {
+      this.touchAt(live, 'begin', x, y);
+      await this.pause(ms);
+      this.touchAt(live, 'end', x, y);
+    });
+  }
+
+  async swipe(sessionId: string, from: { x: number; y: number }, to: { x: number; y: number }, ms = DEFAULT_SWIPE_MS) {
+    const live = this.acting(sessionId, 'swipe', from);
+    await this.next(live, async () => {
+      const steps = Math.max(2, Math.round(ms / SWIPE_STEP_MS));
+      this.touchAt(live, 'begin', from.x, from.y);
+      for (let step = 1; step <= steps; step++) {
+        await this.pause(SWIPE_STEP_MS);
+        this.touchAt(live, 'move', from.x + ((to.x - from.x) * step) / steps, from.y + ((to.y - from.y) * step) / steps);
+      }
+      this.touchAt(live, 'end', to.x, to.y);
+    });
+    this.acting(sessionId, 'swipe', to);
+  }
+
+  async write(sessionId: string, text: string) { await this.type(this.acting(sessionId, 'type'), text); }
+
+  /** Home or rotate, as the agent. */
+  async button(sessionId: string, button: 'home' | 'rotate') {
+    this.acting(sessionId, button);
+    await this[button](sessionId);
+  }
+
+  /** The screen as shown, in full, for the user's message. */
+  async capture(sessionId: string): Promise<Buffer> {
+    return this.picture(this.shown(sessionId), ['-s', 'format', 'png'], 'png');
+  }
+
+  /** The screen as shown, small enough for the agent, whose touches are then given in its pixels. */
+  async look(sessionId: string): Promise<SimulatorPicture> {
+    const live = this.acting(sessionId, 'screenshot');
+    const data = await this.picture(live, ['-Z', String(AGENT_PICTURE), '-s', 'format', 'jpeg', '-s', 'formatOptions', '80'], 'jpg');
+    return { data: data.toString('base64'), mediaType: 'image/jpeg', ...this.agentSize(sessionId) };
+  }
+
+  /** The size of the picture the agent sees: its touches are pixels of it. */
+  agentSize(sessionId: string): { width: number; height: number } {
+    const { size, orientation } = this.shown(sessionId).state;
+    const { width, height } = size!;
+    const scale = Math.min(1, AGENT_PICTURE / Math.max(width, height));
+    const upright = { width: Math.round(width * scale), height: Math.round(height * scale) };
+    return orientation === 'portrait' ? upright : { width: upright.height, height: upright.width };
+  }
+
+  private async picture(live: Live, convert: readonly string[], extension: string): Promise<Buffer> {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 'atrium-simulator-'));
+    try {
+      const shot = path.join(folder, 'screen.png'), made = path.join(folder, `shown.${extension}`);
+      const taken = await this.simctl('io', live.state.udid, 'screenshot', '--type=png', shot);
+      if (taken.code) throw new Error(taken.stderr || 'no screenshot');
+      const turned = live.state.orientation === 'landscape_left' ? ['-r', '90'] : [];
+      const converted = await this.deps.run('/usr/bin/sips', [...turned, ...convert, shot, '--out', made]);
+      if (converted.code) throw new Error(converted.stderr || 'no picture');
+      return await readFile(made);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
+
+  private shown(sessionId: string): Live {
+    const live = this.live.get(sessionId);
+    if (live?.state.phase !== 'live') throw new Error('no simulator is live in this session');
+    return live;
+  }
+
+  /** The agent does something in it: said for a few seconds, with where it touches. */
+  private acting(sessionId: string, act: SimulatorAct, at?: { x: number; y: number }): Live {
+    const live = this.shown(sessionId);
+    clearTimeout(live.acting);
+    live.acting = setTimeout(() => { if (this.live.get(sessionId) === live) this.change(sessionId, live, { act: null }); }, ACT_MS);
+    live.acting.unref();
+    this.change(sessionId, live, { act, ...(at ? { pointer: { ...at, touches: (live.state.pointer?.touches ?? 0) + 1 } } : {}) });
+    return live;
+  }
+
+  private touchAt(live: Live, type: 'begin' | 'move' | 'end', x: number, y: number) {
+    const { orientation } = live.state;
+    const edge = type === 'begin' && y >= HOME_BAND ? { edge: orientation === 'portrait' ? BOTTOM_EDGE : LEFT_EDGE } : {};
+    this.sendTo(live, TOUCH, { type, ...uprightPoint(orientation, x, y), ...edge });
+  }
+
+  /** Text goes as keys, or through the clipboard when a US keyboard has not its characters; what comes meanwhile waits and goes at once. */
+  private type(live: Live, text: string): Promise<void> {
+    const waiting = live.typed !== '';
+    live.typed += text;
+    if (waiting) return live.queue;
+    return this.next(live, async () => {
+      const all = live.typed;
+      live.typed = '';
+      const events = textEvents(all);
+      if (events) { await this.press(live, events); return; }
+      const copied = await this.deps.run('/usr/bin/xcrun', ['devicectl', 'device', 'pasteboard', 'copy', '--device', live.state.udid, '--timeout', '10', '--quiet'], { input: all, timeout: 15_000 });
+      if (copied.code) throw new Error(copied.stderr || 'the text could not be pasted');
+      await this.press(live, shortcutEvents('v'));
+    });
+  }
+
+  private async press(live: Live, events: readonly KeyEvent[]) {
+    for (const event of events) {
+      this.sendTo(live, KEY, event);
+      await this.pause(KEY_GAP_MS);
+    }
+  }
+
+  /** One thing at a time in a device, in order; a failure is told to who asked and holds nothing back. */
+  private next(live: Live, work: () => Promise<void>): Promise<void> {
+    const done = live.queue.then(work);
+    live.queue = done.catch(() => {});
+    return done;
+  }
+
+  private sendTo(live: Live, tag: number, body: object) {
+    if (live.socket?.readyState !== WebSocket.OPEN) return;
+    live.socket.send(Buffer.concat([Buffer.from([tag]), Buffer.from(JSON.stringify(body))]));
+  }
+
+  private async list(): Promise<Listed[]> {
+    const listed = await this.simctl('list', 'devices', 'available', '-j');
+    if (listed.code) throw new Error(listed.stderr || 'simctl does not answer');
+    return parseDevices(listed.stdout.toString());
+  }
+
+  /** A new device of the same model and iOS, blank: a device that is on cannot be cloned. */
+  private async copy(udid: string): Promise<string> {
+    const all = await this.list();
+    const model = all.find((each) => each.udid === udid);
+    if (!model) throw new Error('unknown device');
+    const made = await this.simctl('create', copyName(model.name, all.map((each) => each.name)), model.type, model.runtime);
+    if (made.code) throw new Error(made.stderr || 'the device could not be created');
+    return made.stdout.toString().trim();
+  }
+
+  private async boot(udid: string): Promise<{ reason: SimulatorFailure; detail: string } | null> {
+    const ready = await this.deps.run('/usr/bin/xcrun', ['simctl', 'bootstatus', udid, '-b'], { timeout: BOOT_MS });
+    if (ready.code === 0) return null;
+    // bootstatus may give up on a device that is on (serve-sim saw it with Xcode 27)
+    const on = await this.list().then((all) => all.find((each) => each.udid === udid)?.booted, () => false);
+    if (ready.stderr !== 'timeout' && on) return null;
+    return ready.stderr === 'timeout' ? { reason: 'timeout', detail: `simctl bootstatus: ${BOOT_MS / 1000} s` } : { reason: 'boot', detail: ready.stderr || ready.stdout.toString().trim().slice(-500) };
+  }
+
+  /** The device's input, and its size with its first picture. */
+  private async connect(sessionId: string, live: Live): Promise<{ width: number; height: number }> {
+    const address = `${await this.address()}/helper/${live.state.udid}`;
+    const deadline = this.now() + PICTURE_MS;
+    let size: { width: number; height: number } | null = null;
+    while (!size) {
+      const answer = await fetch(`${address}/config`, { signal: AbortSignal.timeout(5_000) }).then((each) => (each.ok ? each.json() : null), () => null);
+      const { width, height } = asJson(answer);
+      if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) size = { width: Math.min(width, height), height: Math.max(width, height) };
+      else if (this.now() > deadline) throw new Error('no picture of the simulator');
+      else await this.pause(250);
+      if (this.live.get(sessionId) !== live) throw new Error('stopped');
+    }
+    const socket = new WebSocket(`${address.replace('http', 'ws')}/ws`);
+    live.socket = socket;
+    await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
+    socket.on('error', () => {});
+    socket.on('close', () => { if (this.live.get(sessionId) === live && live.socket === socket) this.fail(sessionId, live, 'picture', 'serve-sim'); });
+    return size;
+  }
+
+  private address(): Promise<string> {
+    this.host ??= this.deps.host.start(() => {
+      this.host = null;
+      for (const [sessionId, live] of this.live) if (live.state.phase === 'live') this.fail(sessionId, live, 'picture', 'serve-sim');
+    }).catch((error: unknown) => { this.host = null; throw error; });
+    return this.host;
+  }
+
+  private stopHost() {
+    clearInterval(this.watching);
+    this.watching = undefined;
+    if (!this.host) return;
+    this.host = null;
+    this.deps.host.stop();
+  }
+
+  private watchDevices() {
+    this.watching ??= setInterval(() => { void this.lookForOff(); }, WATCH_MS);
+    this.watching.unref();
+  }
+
+  /** The live devices that are no longer on, shut down from Xcode or by a command, say so. */
+  async lookForOff() {
+    const all = await this.list().catch(() => null);
+    if (!all) return;
+    for (const [sessionId, live] of this.live) {
+      if (live.state.phase === 'live' && !all.some((each) => each.udid === live.state.udid && each.booted)) this.fail(sessionId, live, 'off', '');
+    }
+  }
+
+  private close(live: Live) {
+    clearTimeout(live.acting);
+    const { socket } = live;
+    live.socket = null;
+    socket?.close();
+    for (const res of live.viewers) res.destroy();
+  }
+
+  private fail(sessionId: string, live: Live, reason: SimulatorFailure, detail: string) {
+    this.close(live);
+    this.deps.log(`simulator ${live.state.name}: ${reason}`, detail);
+    this.change(sessionId, live, { phase: 'failed', failure: { reason, detail: detail.slice(0, 500) }, act: null });
+  }
+
+  private change(sessionId: string, live: Live, changes: Partial<SimulatorState>) {
+    live.state = { ...live.state, ...changes };
+    this.tell(sessionId, live);
+  }
+
+  private tell(sessionId: string, live: Live) { this.deps.onState(sessionId, live.state); }
+
+  private simctl(...args: string[]) { return this.deps.run('/usr/bin/xcrun', ['simctl', ...args]); }
+
+  private read(): Saved {
+    try {
+      const saved = asJson(JSON.parse(readFileSync(this.deps.file, 'utf8')));
+      const owned = asArray(saved.owned).map(asJson).flatMap(({ udid, at }) => (typeof udid === 'string' && typeof at === 'number' ? [{ udid, at }] : []));
+      return { owned, last: asString(saved.last) || null };
+    } catch {
+      return { owned: [], last: null };
+    }
+  }
+
+  private save(changes: Partial<Saved>) {
+    this.saved = { ...this.saved, ...changes };
+    try { writeFileSync(this.deps.file, JSON.stringify(this.saved), { mode: 0o600 }); } catch (error) { this.deps.log('cannot write the simulators down', error); }
+  }
+}

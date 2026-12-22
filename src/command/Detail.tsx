@@ -15,6 +15,7 @@ import { useTerminals } from '../state/terminals.ts';
 import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
+import { SimulatorView } from './SimulatorView.tsx';
 import { SessionPin } from './SessionFace.tsx';
 import { ResizeHandle } from './ResizeHandle.tsx';
 import { ChangesView, LineCounts } from './Changes.tsx';
@@ -41,6 +42,7 @@ import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
 import { SessionMenuItems, useLeaving, type Leaving } from './SessionMenu.tsx';
 import { useAttachments } from './useAttachments.ts';
 import { useCan } from './useCan.ts';
+import { useHasSimulator } from './useSimulator.ts';
 import { usePhone } from '../lib/phone.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -50,7 +52,7 @@ import { FibreLine } from './Fibre.tsx';
 
 const NO_EVENTS: never[] = [];
 const COMPACT_CHIPS = '(max-width: 84.5rem)';
-const isSideView = (view: PanelView, team: boolean) => view === 'changes' || view === 'files' || view === 'browser' || view === 'pages' || view === 'agents' || (view === 'flow' && team);
+const isSideView = (view: PanelView, team: boolean) => view === 'changes' || view === 'files' || view === 'browser' || view === 'simulator' || view === 'pages' || view === 'agents' || (view === 'flow' && team);
 
 const TerminalDrawer = lazy(() => import('./TerminalPanel.tsx').then((module) => ({ default: module.TerminalDrawer })));
 
@@ -171,7 +173,8 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const askedView = useSessions((s) => (active ? s.panelView : (s.keptViews[sessionId] ?? 'thread')));
   // a view a linked phone may no longer open (the desktop took the files back) gives way to the thread
   const browsesFiles = useCan('listFolder'), inspects = useCan('inspect') && providerCan(session?.provider, 'views');
-  const chosenView = (askedView === 'files' && !browsesFiles) || ((askedView === 'mcp' || askedView === 'context' || askedView === 'usage') && !inspects) ? 'thread' : askedView;
+  const simulates = useHasSimulator(session);
+  const chosenView = (askedView === 'files' && !browsesFiles) || (askedView === 'simulator' && !simulates) || ((askedView === 'mcp' || askedView === 'context' || askedView === 'usage') && !inspects) ? 'thread' : askedView;
   const showPanel = useSessions((s) => s.showPanel);
   const panel = useRef<HTMLElement>(null);
   const roomy = useRoomy(panel, true, Boolean(session));
@@ -242,6 +245,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
 
   const sideContent = panelView === 'flow' ? <RunFlowView sessionId={session.id} />
     : panelView === 'browser' ? <BrowserView session={session} />
+    : panelView === 'simulator' ? <SimulatorView session={session} onCapture={(file) => attachments.add([file])} />
     : panelView === 'pages' ? <PagesView session={session} pages={pages} />
     : panelView === 'files' ? <FilesView session={session} />
     : panelView === 'agents' ? <AgentsPanel agents={agents} onOpen={(agentId) => { setAgent(agentId); if (!split) back(); }} />
@@ -256,7 +260,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       <Composer key={session.id} session={session} attachments={attachments} />
     </>
   );
-  const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
+  const tabs = <SessionTabs session={session} view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
   const working = (isWorking(session) && !isPaused(session)) || undefined;
   const headItems = (close: () => void) => (
             <SessionHeadItems close={close} session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
@@ -352,7 +356,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             {bottom}
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
-            <WorkTabs view={panelView} pages={pages.length} driving={driving} agents={agents} flow={team} changes={changes?.files.length ?? 0} onClose={closePanel} />
+            <WorkTabs session={session} view={panelView} pages={pages.length} driving={driving} agents={agents} flow={team} changes={changes?.files.length ?? 0} onClose={closePanel} />
             {sideContent}
           </section>
           <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={splitter.onMove} onEnd={splitter.onEnd} onReset={splitter.onReset} />

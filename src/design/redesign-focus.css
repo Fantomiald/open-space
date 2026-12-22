@@ -1409,3 +1409,54 @@
   .cp-app[data-mode='focus'][data-view] > .cp-header[data-rail] > .cp-header__where > * { flex: none; }
 }
 .cp-find[data-short] { height: auto; max-height: min(34rem, calc(100dvh - 2 * var(--gutter))); }
+
+/* a session's iOS simulator (SimulatorView): its bar, the devices to pick from, its states, then its screen in a body of its own */
+.cp-work > .cp-sim { container-type: inline-size; }
+.cp-sim__picked { display: inline-flex; align-items: center; gap: 0.375rem; min-width: 0; height: 1.75rem; padding: 0 0.5rem; border: 0; border-radius: var(--radius-sm); background: none; font-size: var(--text-xs); color: var(--color-text-muted); white-space: nowrap; }
+.cp-sim__picked > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--weight-medium); color: var(--color-text); }
+.cp-sim__picked > span { font-variant-numeric: tabular-nums; }
+.cp-sim__picked .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; }
+button.cp-sim__picked:hover { background: var(--tint-1); }
+.cp-sim__tools { display: flex; flex: none; gap: 0.125rem; margin-left: auto; }
+.cp-sim__note { flex: 1 1 0; min-height: 0; display: grid; align-content: center; justify-items: center; padding: 1.5rem; overflow: auto; }
+.cp-sim__note .cp-empty { max-width: 100%; }
+.cp-app[data-mode='focus'][data-view] .cp-sim__note .cp-empty p { max-width: 21rem; text-wrap: balance; }
+.cp-sim__buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin-top: 0.75rem; }
+.cp-sim__quiet { margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
+.cp-sim__detail { max-width: 26rem; max-height: 9rem; margin: 0.75rem 0 0; padding: 0.625rem 0.75rem; overflow: auto; border-radius: var(--radius-md); background: var(--float-node); font-family: var(--font-mono); font-size: var(--text-2xs); line-height: 1.6; text-align: left; white-space: pre-wrap; color: var(--color-text-secondary); }
+.cp-sim__steps { display: grid; gap: 0.5rem; width: 15rem; max-width: 100%; margin: 0.75rem 0 0; padding: 0; list-style: none; font-size: var(--text-xs); color: var(--color-text-muted); }
+.cp-sim__steps > li { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-items: center; gap: 0.625rem; text-align: left; }
+.cp-sim__steps > li[data-now] { color: var(--color-text); }
+.cp-sim__steps .cp-icon { width: 0.875rem; height: 0.875rem; color: var(--tone-reply); }
+.cp-sim__steps > li[data-now] .cp-icon { color: var(--tone-work); }
+.cp-sim__steps time { font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
+.cp-sim__dot { justify-self: center; width: 6px; height: 6px; border-radius: 50%; background: var(--tint-4); }
+.cp-sim__search > .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; color: var(--color-text-muted); }
+.cp-app[data-mode='focus'][data-view] .cp-sim .cp-sim__search > input:is(input, :focus, :focus-visible) { flex: 1; min-width: 0; height: 1.75rem; padding: 0 0.375rem; border: 0; background: none; box-shadow: none; outline: none; font-size: var(--text-xs); color: var(--color-text); }
+.cp-sim__devices { flex: 1 1 0; min-height: 0; padding: 0.375rem 0.375rem 1rem; overflow-y: auto; }
+.cp-sim__devices h3 { margin: 0; padding: 0.75rem 0.625rem 0.25rem; font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--color-text-muted); }
+.cp-sim__devices ul { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.cp-sim__devices li { display: flex; align-items: center; gap: 0.25rem; }
+.cp-sim__devices li > .cp-button { flex: none; }
+.cp-sim__device { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; padding: 0 0.625rem; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; font-size: var(--text-xs); color: var(--color-text); }
+.cp-sim__device:hover:not(:disabled) { background: var(--tint-1); }
+.cp-sim__device:disabled { cursor: default; }
+.cp-sim__device > .cp-icon { flex: none; width: 1rem; height: 1rem; color: var(--color-text-muted); }
+.cp-sim__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-sim__name > small { margin-left: 0.375rem; font-size: var(--text-2xs); color: var(--color-text-muted); }
+.cp-sim__state { flex: none; display: inline-flex; align-items: center; gap: 0.375rem; max-width: 50%; overflow: hidden; white-space: nowrap; font-size: var(--text-2xs); color: var(--color-text-muted); }
+.cp-sim__state[data-tone]::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tone-reply); }
+.cp-sim__state[data-tone='work']::before { background: var(--tone-work); }
+.cp-sim__screen { background: var(--float-canvas); }
+.cp-browser__screen.cp-sim__screen:focus-visible { box-shadow: none; }
+.cp-sim__screen:focus-visible > .cp-sim__body:not([data-driven='true']) { box-shadow: 0 0 0 calc(var(--short) * 0.025) #050506, 0 0 0 calc(var(--short) * 0.025 + 2px) color-mix(in srgb, var(--color-accent) 55%, transparent); }
+/* the body keeps the screen's proportions within the room there is; its radii follow its short side */
+.cp-sim__body { --edge: 1.25rem; --long: min(100cqw - 2 * var(--edge), (100cqh - 2 * var(--edge)) * var(--ratio)); --short: var(--long); position: relative; width: var(--long); aspect-ratio: var(--ratio); border-radius: calc(var(--short) * var(--round)); --round: 0.15; box-shadow: 0 0 0 calc(var(--short) * 0.025) #050506, 0 0 0 calc(var(--short) * 0.025 + 1px) var(--float-line); }
+.cp-sim__body[data-turned='true'] { --short: calc(var(--long) / var(--ratio)); }
+.cp-sim__body[data-family='ipad'] { --round: 0.035; }
+.cp-sim__body[data-driven='true'] { box-shadow: 0 0 0 calc(var(--short) * 0.025) #050506, 0 0 0 calc(var(--short) * 0.025 + 3px) var(--float-canvas), 0 0 0 calc(var(--short) * 0.025 + 5px) var(--driver); }
+.cp-sim__stage { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; background: #050506; touch-action: none; }
+.cp-sim__picture { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; }
+.cp-sim__body[data-turned='true'] .cp-sim__picture { inset: auto; left: 50%; top: 50%; width: calc(100% / var(--ratio)); height: calc(100% * var(--ratio)); transform: translate(-50%, -50%) rotate(90deg); }
+.cp-sim__driver { position: absolute; inset: 0; z-index: 1; pointer-events: none; font-size: 14px; }
+.cp-pip .cp-sim__body { --edge: 0.75rem; }

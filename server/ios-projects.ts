@@ -1,0 +1,62 @@
+// Which of the sessions' folders hold an iOS app: only those show the Simulator tab and get the simulator tool.
+import { readdirSync, readFileSync, type Dirent } from 'node:fs';
+import path from 'node:path';
+
+/** how deep a project is looked for under the session's folder (a monorepo's apps/mobile/ios) */
+const MAX_DEPTH = 3;
+/** the folders read at most for one session: a huge tree is given up on, never walked */
+const MAX_FOLDERS = 200;
+const SKIPPED = new Set(['node_modules', 'Pods', 'DerivedData', 'build', 'dist', 'out', 'vendor', 'target']);
+/** a folder is looked at again after this: an app may have been created there since */
+const FRESH_MS = 60_000;
+
+const isExpo = (file: string) => {
+  try { return /"expo"\s*:/.test(readFileSync(file, 'utf8').slice(0, 100_000)); } catch { return false; }
+};
+
+/** Whether the folder holds an Xcode project, a Podfile, or an Expo app (which has no Xcode project of its own until built). */
+export function isIosProject(folder: string): boolean {
+  let level = [folder];
+  let read = 0;
+  for (let depth = 0; depth <= MAX_DEPTH && level.length; depth++) {
+    const next: string[] = [];
+    for (const each of level) {
+      if (++read > MAX_FOLDERS) return false;
+      let entries: Dirent[];
+      try { entries = readdirSync(each, { withFileTypes: true }); } catch { continue; }
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          if (/\.(?:xcodeproj|xcworkspace)$/.test(entry.name)) return true;
+          if (!entry.name.startsWith('.') && !SKIPPED.has(entry.name)) next.push(path.join(each, entry.name));
+        } else if (entry.name === 'Podfile' || /^app\.config\.[cm]?[jt]s$/.test(entry.name)) return true;
+        else if ((entry.name === 'app.json' || entry.name === 'package.json') && isExpo(path.join(each, entry.name))) return true;
+      }
+    }
+    level = next;
+  }
+  return false;
+}
+
+/** The iOS folders among those asked about, each looked at once a minute at most. */
+export class IosProjects {
+  private seen = new Map<string, { ios: boolean; at: number }>();
+  private readonly look: (folder: string) => boolean;
+  private readonly now: () => number;
+
+  constructor(look: (folder: string) => boolean = isIosProject, now: () => number = Date.now) {
+    this.look = look;
+    this.now = now;
+  }
+
+  has(folder: string): boolean {
+    const known = this.seen.get(folder);
+    if (known && (known.ios || this.now() - known.at < FRESH_MS)) return known.ios;
+    const ios = this.look(folder);
+    this.seen.set(folder, { ios, at: this.now() });
+    return ios;
+  }
+
+  among(folders: Iterable<string>): string[] {
+    return [...new Set(folders)].filter((folder) => this.has(folder)).sort();
+  }
+}

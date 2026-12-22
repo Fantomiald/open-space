@@ -1,0 +1,36 @@
+// The devices a session's simulator is picked from (SimulatorView). Pure functions.
+import { SIMULATOR_KEYS, type SimulatorDevice, type SimulatorInput } from '../../shared/simulator.ts';
+
+export interface DeviceGroup { version: string | null; devices: SimulatorDevice[] }
+
+/** The devices whose name or iOS holds every word typed: those on first (`version` null), then the others by iOS, the newest first. */
+export function deviceGroups(devices: readonly SimulatorDevice[], query: string): DeviceGroup[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = devices.filter((device) => words.every((word) => `${device.name} ${device.version}`.toLowerCase().includes(word)));
+  const on = found.filter((device) => device.booted || device.sessionId);
+  const off = found.filter((device) => !on.includes(device));
+  const versions = [...new Set(off.map((device) => device.version))];
+  return [...(on.length ? [{ version: null, devices: on }] : []), ...versions.map((version) => ({ version, devices: off.filter((device) => device.version === version) }))];
+}
+
+/** The device offered at once: the last one used, else the newest iPhone; never one that is another session's or was turned on elsewhere. */
+export function proposedDevice(devices: readonly SimulatorDevice[]): SimulatorDevice | null {
+  const free = devices.filter((device) => !device.sessionId && !device.booted);
+  return free.find((device) => device.last) ?? free.find((device) => device.family === 'iphone') ?? free[0] ?? null;
+}
+
+/** Where the pointer is on the screen as shown, held to its edges: a drag may end outside of it. */
+export function screenFraction(box: { left: number; top: number; width: number; height: number }, pointer: { clientX: number; clientY: number }): { x: number; y: number } {
+  const within = (value: number) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0);
+  return { x: within((pointer.clientX - box.left) / box.width), y: within((pointer.clientY - box.top) / box.height) };
+}
+
+/** What a key pressed over the screen sends, or null: ⌘V comes as a paste, with the text of the computer's clipboard. */
+export function keyInput(event: { key: string; metaKey: boolean; ctrlKey: boolean }): SimulatorInput | null {
+  if (event.ctrlKey) return null;
+  const letter = event.key.toLowerCase();
+  if (event.metaKey) return /^[a-z]$/.test(letter) && letter !== 'v' ? { kind: 'shortcut', letter } : null;
+  const key = SIMULATOR_KEYS.find((each) => each === event.key);
+  if (key) return { kind: 'key', key };
+  return [...event.key].length === 1 ? { kind: 'text', text: event.key } : null;
+}

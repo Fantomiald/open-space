@@ -361,3 +361,21 @@ describe('a linked device with full access', () => {
     assert.equal(forDevice(message, FULL), message);
   });
 });
+
+describe('the iOS simulator on a linked device', () => {
+  const messages: ClientMessage[] = [
+    { t: 'simulator', sessionId: 's1', action: { kind: 'home' } },
+    { t: 'simulatorInput', sessionId: 's1', input: { kind: 'touch', type: 'begin', x: 0.5, y: 0.5 } },
+  ];
+
+  it('is watched, never touched, whatever is allowed but full access', () => {
+    for (const message of messages) {
+      assert.equal(deviceMay(message, NONE), false, message.t);
+      assert.equal(deviceMay(message, ALL), false, message.t);
+      assert.equal(deviceMay(message, FULL), true, message.t);
+    }
+    const seen: ServerMessage = { t: 'simulator', sessionId: 's1', simulator: null };
+    assert.equal(forDevice(seen, NONE), seen);
+    assert.equal(forDevice({ t: 'simulatorDevices', devices: [] }, ALL), null);
+  });
+});

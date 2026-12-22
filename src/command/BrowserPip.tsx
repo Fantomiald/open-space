@@ -9,6 +9,8 @@ import { showsBrowser, useSessions } from '../state/sessions.ts';
 import type { Edge } from '../state/windows.ts';
 import { BrowserScreen, FormatSwitch, LanePicker, useLanes } from './BrowserView.tsx';
 import { boxVariables, floatingSurface } from './boxes.ts';
+import { SIMULATOR_LANE } from '../../shared/simulator.ts';
+import { SimulatorScreen } from './SimulatorView.tsx';
 import { FreeHandles } from './FreeHandles.tsx';
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, PopOutIcon, PutBackIcon } from './Icons.tsx';
 import { OutControls } from './OutControls.tsx';
@@ -30,7 +32,7 @@ export function BrowserPip() {
   const session = useSessions((s) => (s.pip ? s.sessions[s.pip.sessionId] : undefined));
   const closePip = useSessions((s) => s.closePip);
   // its session's window shows its browsers already
-  const inView = useSessions((s) => !!s.pip && showsBrowser(s, s.pip.sessionId));
+  const inView = useSessions((s) => !!s.pip && s.pip.lane !== SIMULATOR_LANE && showsBrowser(s, s.pip.sessionId));
   useEffect(() => { if (pip && !session && useSessions.getState().connection === 'live') closePip(); }, [pip, session, closePip]);
   // leaving a session's browser view (for its conversation, another view or another session), its browser floats on
   useEffect(() => useSessions.subscribe((s, before) => {
@@ -49,12 +51,14 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
   const browser = useSessions((s) => s.browsers[browserId(session.id, lane)]);
   // the sessions with a browser running, and this one, in the order of the sessions: the names stay in place when one is picked
   const shownSessions = useSessions((s) => {
-    const running = new Set(Object.keys(s.browsers).map(sessionOfBrowser));
+    const running = new Set([...Object.keys(s.browsers).map(sessionOfBrowser), ...Object.keys(s.simulators)]);
     return Object.keys(s.sessions).filter((id) => id === session.id || running.has(id)).join(',');
   });
   const { openPip, dismissPip, dockPip, popOut } = useSessions.getState();
   const words = t.session.browser;
-  const format = browser ? shownFormat(browser) : 'desktop';
+  const simulator = lane === SIMULATOR_LANE;
+  const turned = useSessions((s) => s.simulators[session.id]?.orientation === 'landscape_left');
+  const format = simulator ? (turned ? 'desktop' : 'mobile') : browser ? shownFormat(browser) : 'desktop';
   const [placement, setPlacement] = useState<Placement>(() => readPreference<Placement>('pip-placement', { box: null, folded: false }));
   const box = placement.box ? placePip(placement.box, floatingSurface()) : fitPip(null, format, floatingSurface());
   const place = (next: Placement) => { setPlacement(next); writePreference('pip-placement', next); };
@@ -115,7 +119,7 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
             <SessionLanes key={id} sessionId={id} first={at === 0} shown={id === session.id ? lane : null} onPick={(each) => openPip({ sessionId: id, lane: each })} />
           ))}
         </div>
-        {!placement.folded && <FormatSwitch session={session} lane={lane} format={browser && format} />}
+        {!placement.folded && !simulator && <FormatSwitch session={session} lane={lane} format={browser && format} />}
         <button type="button" className="cp-icon-button" data-size="small" aria-label={placement.folded ? words.unfold : words.fold} title={placement.folded ? words.unfold : words.fold} onClick={() => place({ ...placement, folded: !placement.folded })}>
           {placement.folded ? <ChevronDownIcon /> : <ChevronUpIcon />}
         </button>
@@ -123,7 +127,7 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.dock} title={words.dock} onClick={dockPip}><PutBackIcon /></button>
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pipClose} title={words.pipClose} onClick={dismissPip}><CloseIcon /></button>
       </header>
-      {!placement.folded && <BrowserScreen key={browserId(session.id, lane)} session={session} lane={lane} />}
+      {!placement.folded && (simulator ? <SimulatorScreen session={session} /> : <BrowserScreen key={browserId(session.id, lane)} session={session} lane={lane} />)}
       {!placement.folded && <FreeHandles onPull={grab} />}
     </section>
   );
@@ -132,15 +136,16 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
 /** A session's browser alone in a window taken out of Open Space (OutApp), which the app's window carries and resizes. */
 export function OutBrowser({ session, lane }: { session: SessionInfo; lane: number }) {
   const browser = useSessions((s) => s.browsers[browserId(session.id, lane)]);
+  const simulator = lane === SIMULATOR_LANE;
   const format = browser ? shownFormat(browser) : 'desktop';
   return (
     <section className="cp-pip" data-detached="true" aria-label={t.session.browser.pipLabel(displayName(session))}>
       <header className="cp-pip__head">
         <span className="cp-pip__name">{displayName(session)}</span>
-        <FormatSwitch session={session} lane={lane} format={browser && format} />
+        {!simulator && <FormatSwitch session={session} lane={lane} format={browser && format} />}
         <OutControls target={{ kind: 'browser', sessionId: session.id, lane }} variant="small" />
       </header>
-      <BrowserScreen key={browserId(session.id, lane)} session={session} lane={lane} />
+      {simulator ? <SimulatorScreen session={session} /> : <BrowserScreen key={browserId(session.id, lane)} session={session} lane={lane} />}
     </section>
   );
 }
@@ -153,5 +158,11 @@ function SessionLanes({ sessionId, first, shown, onPick }: { sessionId: string; 
 }
 
 function Lanes({ session, shown, onPick }: { session: SessionInfo; shown: number | null; onPick: (lane: number) => void }) {
-  return <LanePicker lanes={useLanes(session, true)} shown={shown} onPick={onPick} />;
+  const simulator = useSessions((s) => s.simulators[session.id]);
+  return (
+    <>
+      <LanePicker lanes={useLanes(session, true)} shown={shown} onPick={onPick} />
+      {simulator && <button type="button" role="tab" aria-selected={shown === SIMULATOR_LANE} data-live={!!simulator.act} title={simulator.name} onClick={() => onPick(SIMULATOR_LANE)}>{t.focus.tabs.simulator}</button>}
+    </>
+  );
 }

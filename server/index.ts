@@ -103,6 +103,8 @@ import { appCipher, appPort, vaultPlace } from './app-port.ts';
 import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
 import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, openUserChrome, testerAgents, testerLane, userMcpServers } from './browser.ts';
+import { IosProjects } from './ios-projects.ts';
+import { run, simulatorHost, Simulators } from './simulators.ts';
 import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/browser.ts';
 import { maskKnown, redact } from '../shared/redact.ts';
 import { ServerLog } from './server-log.ts';
@@ -233,6 +235,7 @@ const devicePermissions = () => settings.preferences.devicePermissions;
 function broadcast(message: ServerMessage, to: 'all' | 'master' = 'all') {
   sendTo(clients.keys(), message, to);
   if (message.t === 'session' || message.t === 'forgotten') glanceChanged();
+  if (message.t === 'session') setImmediate(lookForIosFolders);
 }
 
 function sendTo(targets: Iterable<WebSocket>, message: ServerMessage, to: 'all' | 'master' = 'all') {
@@ -263,7 +266,27 @@ const browsers = new Browsers({
   log,
   keptSites: () => settings.preferences.keptSites,
 });
+const simulators = new Simulators({
+  platform: process.platform, arch: process.arch,
+  file: path.join(config.dataDir, 'simulators.json'),
+  host: simulatorHost(path.join(import.meta.dirname, 'simulator-host.ts')),
+  run,
+  onState: (sessionId, simulator) => broadcast({ t: 'simulator', sessionId, simulator }),
+  onSupport: (support) => broadcast({ t: 'simulatorSupport', support }),
+  log,
+});
+simulators.init().catch((error: unknown) => log('cannot look for the simulators', error));
+/** the sessions' folders with an iOS app: their windows show the Simulator tab */
+const iosProjects = new IosProjects();
+let iosFolders: string[] = [];
+function lookForIosFolders() {
+  const found = iosProjects.among(sessions.list().filter((session) => session.state !== 'closed').map((session) => session.cwd));
+  if (found.join('\n') === iosFolders.join('\n')) return;
+  iosFolders = found;
+  broadcast({ t: 'iosFolders', folders: found });
+}
 const mcpServers = userMcpServers(path.join(os.homedir(), '.claude.json'));
+const stopSimulator = (sessionId: string) => { simulators.stop(sessionId).catch((error: unknown) => log('cannot stop the simulator of a session', error)); };
 /** the key to the shared browser (server/shared-browser.ts), apart from the session's own: a restricted session never gets it */
 const sharedKey = (sessionId: string) => browserKey(secret, `shared:${sessionId}`);
 /**
@@ -496,7 +519,10 @@ const sessions = new SessionManager({
     void teamsLater?.turnEnded(sessionId, how);
     refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
   },
-  onRestedAlone: (sessionId) => { browsers.stopSession(sessionId).catch((error: unknown) => log('cannot stop the browser of a session at rest', error)); },
+  onRestedAlone: (sessionId) => {
+    browsers.stopSession(sessionId).catch((error: unknown) => log('cannot stop the browser of a session at rest', error));
+    stopSimulator(sessionId);
+  },
   onSubagentLeft: (sessionId, type) => {
     const lane = testerLane(type);
     if (lane) browsers.stop(browserId(sessionId, lane));
@@ -903,10 +929,10 @@ const teams = new Teams({
 });
 const teamsMessage = (): ServerMessage => ({ t: 'teams', state: teams.state() });
 async function restTeamSessions(ids: readonly string[]) {
-  for (const id of ids) { await sessions.rest(id).catch(() => {}); await browsers.stopSession(id); }
+  for (const id of ids) { await sessions.rest(id).catch(() => {}); stopSimulator(id); await browsers.stopSession(id); }
 }
 async function forgetTeamSessions(ids: readonly string[]) {
-  for (const id of ids) { await sessions.forget(id).catch(() => {}); await browsers.forget(id); }
+  for (const id of ids) { await sessions.forget(id).catch(() => {}); stopSimulator(id); await browsers.forget(id); }
 }
 await teams.load();
 await teams.relinkAgents(adoptedAgents);
@@ -1266,7 +1292,11 @@ const mcpApi: OpenSpaceApi = {
   answer: (sessionId, requestId, decision) => sessions.answer(sessionId, requestId, decision),
   reply: (sessionId, requestId, answers) => sessions.reply(sessionId, requestId, answers),
   interrupt: (sessionId) => sessions.interrupt(sessionId),
-  rest: async (sessionId) => { await sessions.rest(sessionId); await browsers.stopSession(sessionId); },
+  rest: async (sessionId) => { await sessions.rest(sessionId); stopSimulator(sessionId); await browsers.stopSession(sessionId); },
+  simulators: {
+    offeredTo: (sessionId) => simulators.support === 'ready' && sessions.list().some((session) => session.id === sessionId && (iosProjects.has(session.cwd) || simulators.states()[sessionId])),
+    use: simulators,
+  },
   remote: (sessionId, enabled) => { void sessions.remoteControl(sessionId, enabled); },
   rename: (sessionId, name) => sessions.rename(sessionId, name),
   setTags: (sessionId, tags) => sessions.setTags(sessionId, tags),
@@ -1455,6 +1485,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
   browser: { watch: (sessionId, lane, res) => browsers.watch(browserId(sessionId, lane), res), version: (sessionId, lane) => browsers.version(sessionId, lane), key: (sessionId) => browserKey(secret, sessionId), known: (sessionId) => sessions.list().some((session) => session.id === sessionId),
     socket: (sessionId, lane) => browsers.socket(sessionId, lane), connect: (client, upstream, sessionId, lane) => browsers.connect(client, upstream, browserId(sessionId, lane)),
     shared: { key: sharedKey, version: () => browsers.sharedVersion(), socket: () => browsers.sharedSocket(), connect: (client, upstream, owner) => browsers.relay(client, upstream, owner) } },
+  simulators: { watch: (sessionId, res) => simulators.watch(sessionId, res), capture: (sessionId) => simulators.capture(sessionId) },
   mods: { kitDir: MOD_KIT, port: config.modsPort, key: (id) => modKey(secret, id), file: (id, relative) => mods.file(id, relative) },
   secrets: {
     key: (sessionId) => secretsKey(secret, sessionId),
@@ -1527,11 +1558,12 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   if (device) broadcast(devicesMessage(), 'master');
 
   const keys = device ? vapidOrNull() : null;
+  lookForIosFolders();
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, absence: absences.absence, activeAt: absences.activeAt, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, catalogFound, limitQuestions: sessions.openLimitQuestions(),
-    browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
+    browsers: browsers.states(), browserAvailable: browsers.available, simulators: simulators.states(), simulatorSupport: simulators.support, iosFolders, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
   if (caller.kind === 'master' || devicePermissions().full) send(devicesMessage());
@@ -1699,13 +1731,25 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
     case 'wake': sessions.callBack(message.sessionId); break;
-    case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
-    case 'forget': await sessions.forget(message.sessionId, message.branch); await browsers.forget(message.sessionId); break;
+    case 'rest': await sessions.rest(message.sessionId); stopSimulator(message.sessionId); browsers.stopSession(message.sessionId); break;
+    case 'forget': await sessions.forget(message.sessionId, message.branch); stopSimulator(message.sessionId); await browsers.forget(message.sessionId); break;
     case 'browser':
       if (sessions.list().some((session) => session.id === message.sessionId)) await browsers.act(browserId(message.sessionId, message.lane), message.action).catch((error: unknown) => log('browser', error));
       break;
     // a click lost while a tab closes is not worth telling
     case 'browserInput': await browsers.input(browserId(message.sessionId, message.lane), message.input).catch(() => {}); break;
+    case 'simulator':
+      if (!sessions.list().some((session) => session.id === message.sessionId)) break;
+      try {
+        await simulators.act(message.sessionId, message.action);
+        if (message.action.kind === 'devices') send({ t: 'simulatorDevices', devices: await simulators.devices() });
+      } catch (error) {
+        log('simulator', error);
+        send({ t: 'toast', kind: 'error', text: st.simulator.failed(error instanceof Error ? error.message : String(error)) });
+      }
+      break;
+    // a touch lost while the simulator goes off is not worth telling
+    case 'simulatorInput': await simulators.input(message.sessionId, message.input).catch(() => {}); break;
     case 'folderInfo': send({ t: 'folderInfo', cwd: message.cwd, repo: await sessions.folderInfo(message.cwd) }); break;
     case 'branch':
       switch (message.action) {
@@ -2216,6 +2260,7 @@ async function shutdown() {
   absences.save();
   terminals.shutdown();
   browsers.shutdown();
+  simulators.shutdown();
   automata.stop();
   triggers.stop();
   messengers.stop();

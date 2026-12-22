@@ -116,7 +116,7 @@ const DEVICE_SEES = {
   // the sessions, their threads and what the page needs to show and drive them
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
-  paths: 'send', changes: 'send', branches: 'send', browser: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
+  paths: 'send', changes: 'send', branches: 'send', browser: 'send', simulator: 'send', simulatorSupport: 'send', iosFolders: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
   appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send', limitQuestions: 'send', absence: 'send',
   deviceScope: 'send',
   // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
@@ -128,6 +128,8 @@ const DEVICE_SEES = {
   notes: 'notes', note: 'notes', noteMatches: 'notes',
   folder: 'files', file: 'files', inspection: 'files',
   devices: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny',
+  // the answer to `simulator`, which a device does not send: it only watches
+  simulatorDevices: 'deny',
   // the answers to automatonLog, saveTrigger and updateClaude, never a device's (a failed update's text may name Claude Code's path)
   automatonLog: 'deny', triggerError: 'deny', claudeUpdate: 'deny',
   agentRoles: 'deny',

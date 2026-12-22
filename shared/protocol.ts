@@ -17,6 +17,7 @@ import type { TeamInput, TeamsState, TeamTag } from './teams.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
 import type { MessengerInput } from './messengers.ts';
 import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
+import type { SimulatorAction, SimulatorDevice, SimulatorInput, SimulatorState, SimulatorSupport } from './simulator.ts';
 import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
@@ -1214,6 +1215,10 @@ export type ClientMessage =
   | { t: 'browser'; sessionId: string; lane: number; action: BrowserAction }
   /** a click, a scroll or a key of the user over the picture of the session's browser */
   | { t: 'browserInput'; sessionId: string; lane: number; input: BrowserInput }
+  /** the session's iOS simulator (shared/simulator.ts): a device started, stopped, its buttons, the devices to pick from */
+  | { t: 'simulator'; sessionId: string; action: SimulatorAction }
+  /** a touch, a scroll, a key or text of the user over the picture of the session's simulator */
+  | { t: 'simulatorInput'; sessionId: string; input: SimulatorInput }
   /**
    * Settings > Devices (shared/devices.ts), from a browser of this computer only (never a device, server/device-scope.ts):
    * a new offer for the QR code, through one access (it replaces the one shown), the offer put away, the yes or no to a
@@ -1239,7 +1244,7 @@ export type ClientMessage =
   | { t: 'terminalClose'; terminalId: string };
 
 export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; simulators?: Record<string, SimulatorState>; simulatorSupport?: SimulatorSupport; iosFolders?: string[]; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
   | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[] }
   /** the questions Claude's usage limit asks now (server/limit-question.ts), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
@@ -1340,6 +1345,13 @@ export type ServerMessage =
   | { t: 'logEntry'; entry: LogEntry }
   /** a session's browser changed tabs or address; null once it is closed */
   | { t: 'browser'; sessionId: string; lane: number; browser: BrowserState | null }
+  /** a session's simulator changed; null once it has none */
+  | { t: 'simulator'; sessionId: string; simulator: SimulatorState | null }
+  /** the devices to pick from, to the page that asked */
+  | { t: 'simulatorDevices'; devices: SimulatorDevice[] }
+  | { t: 'simulatorSupport'; support: SimulatorSupport }
+  /** the sessions' folders that hold an iOS app: the Simulator tab shows there */
+  | { t: 'iosFolders'; folders: string[] }
   /** the linked devices and the pairing under way (Settings > Devices): to the browsers of this computer only */
   | { t: 'devices'; state: DevicesState };
 

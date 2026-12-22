@@ -1,0 +1,78 @@
+// The iOS simulator each session may run (see server/simulators.ts): what the page shows of it and what the user does in it.
+
+/** The lane of a session's simulator among its floating pictures (src/command/BrowserPip.tsx): no browser of Open Space's. */
+export const SIMULATOR_LANE = 97;
+
+/** Whether this computer runs simulators: ready, Xcode to install, not a Mac, or a Mac without Apple Silicon (serve-sim is arm64 only). */
+export type SimulatorSupport = 'ready' | 'noXcode' | 'notMac' | 'intel';
+
+export type SimulatorOrientation = 'portrait' | 'landscape_left';
+
+export interface SimulatorDevice {
+  udid: string;
+  name: string;
+  /** "iOS 27.3" */
+  version: string;
+  family: 'iphone' | 'ipad';
+  booted: boolean;
+  /** the session it belongs to, when one holds it */
+  sessionId: string | null;
+  /** the last one a session started */
+  last: boolean;
+}
+
+/** Why a simulator does not show: iOS did not answer in time, simctl refused, no picture came, or the device went off. */
+export type SimulatorFailure = 'timeout' | 'boot' | 'picture' | 'off';
+
+/** What the agent does in it, by its tool's action, shown next to its pointer. */
+export type SimulatorAct = 'touch' | 'swipe' | 'type' | 'home' | 'rotate' | 'screenshot';
+
+export interface SimulatorState {
+  udid: string;
+  name: string;
+  version: string;
+  family: 'iphone' | 'ipad';
+  phase: 'starting' | 'live' | 'failed';
+  /** while it starts: iOS booting, then its first picture */
+  step: 'boot' | 'picture';
+  since: number;
+  /** booted by Open Space, which shuts it down when the session rests; one already on is left on */
+  owned: boolean;
+  failure?: { reason: SimulatorFailure; detail: string };
+  orientation: SimulatorOrientation;
+  /** the screen's pixels, upright; null before its first picture */
+  size: { width: number; height: number } | null;
+  /** where the agent last touched, as fractions of the screen as shown; `touches` counts them, so that a view sees each new one */
+  pointer: { x: number; y: number; touches: number } | null;
+  /** the agent at work in it, null a few seconds after its last action */
+  act: SimulatorAct | null;
+}
+
+export type SimulatorAction =
+  | { kind: 'start' | 'copy'; udid: string }
+  | { kind: 'stop' | 'home' | 'rotate' | 'devices' | 'check' };
+
+/** The keys sent by name; any other text goes as text, whatever the keyboard it was typed on. */
+export const SIMULATOR_KEYS = ['Enter', 'Escape', 'Backspace', 'Delete', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] as const;
+export type SimulatorKey = (typeof SIMULATOR_KEYS)[number];
+
+/** What the user does over the picture: x and y as fractions of the screen as shown (turned or not). */
+export type SimulatorInput =
+  | { kind: 'touch'; type: 'begin' | 'move' | 'end'; x: number; y: number }
+  | { kind: 'wheel'; x: number; y: number; dx: number; dy: number }
+  | { kind: 'key'; key: SimulatorKey }
+  | { kind: 'shortcut'; letter: string }
+  | { kind: 'text'; text: string };
+
+/** The longest text typed or pasted at once. */
+export const MAX_SIMULATOR_TEXT = 10_000;
+
+/** A point of the screen as shown, on the upright screen the simulator reads. */
+export function uprightPoint(orientation: SimulatorOrientation, x: number, y: number): { x: number; y: number } {
+  return orientation === 'landscape_left' ? { x: y, y: 1 - x } : { x, y };
+}
+
+/** A move over the screen as shown, on the upright screen. */
+export function uprightDelta(orientation: SimulatorOrientation, dx: number, dy: number): { dx: number; dy: number } {
+  return orientation === 'landscape_left' ? { dx: dy, dy: -dx } : { dx, dy };
+}

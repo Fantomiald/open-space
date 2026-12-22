@@ -225,3 +225,22 @@ describe('the integrated terminal’s messages', () => {
     assert.equal(parseClientMessage({ t: 'terminalDetach' }), null);
   });
 });
+
+describe('the simulator’s messages', () => {
+  const udid = '63F13C38-35F0-47CA-8C5B-272A9AEEFB1F';
+  const action = (value: unknown) => parseClientMessage({ t: 'simulator', sessionId: 's1', action: value });
+  const input = (value: unknown) => parseClientMessage({ t: 'simulatorInput', sessionId: 's1', input: value });
+
+  it('takes a device by its udid only: it becomes an argument of simctl', () => {
+    assert.deepEqual(action({ kind: 'start', udid }), { t: 'simulator', sessionId: 's1', action: { kind: 'start', udid } });
+    for (const wrong of ['booted', '--set', `${udid} x`, '', 3]) assert.equal(action({ kind: 'start', udid: wrong }), null, String(wrong));
+    assert.deepEqual(action({ kind: 'home', udid }), { t: 'simulator', sessionId: 's1', action: { kind: 'home' } });
+    assert.equal(action({ kind: 'erase' }), null);
+  });
+
+  it('takes touches on the screen, known keys and bounded text', () => {
+    assert.deepEqual(input({ kind: 'touch', type: 'begin', x: 0.5, y: 1 }), { t: 'simulatorInput', sessionId: 's1', input: { kind: 'touch', type: 'begin', x: 0.5, y: 1 } });
+    assert.deepEqual(input({ kind: 'wheel', x: 0, y: 0, dx: 9, dy: 'a' }), { t: 'simulatorInput', sessionId: 's1', input: { kind: 'wheel', x: 0, y: 0, dx: 1, dy: 0 } });
+    for (const wrong of [{ kind: 'touch', type: 'begin', x: 2, y: 0 }, { kind: 'touch', type: 'press', x: 0, y: 0 }, { kind: 'key', key: 'F1' }, { kind: 'shortcut', letter: 'Q!' }, { kind: 'text', text: '' }]) assert.equal(input(wrong), null, JSON.stringify(wrong));
+  });
+});

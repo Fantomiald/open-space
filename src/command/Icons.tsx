@@ -10,7 +10,7 @@ import {
   FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, Activity, Webhook, TrendingUp, CalendarDays, Bot,
   CornerDownLeft, ArrowUpDown, ScrollText, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings,
   SlidersHorizontal, Layers, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff,
-  SquareArrowOutUpRight, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Blocks, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX,
+  SquareArrowOutUpRight, House, RotateCwSquare, Camera, Tablet, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Blocks, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX,
   Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
   CircleCheck, CircleOff, Cloud, Cpu, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, type LucideIcon,
 } from 'lucide-react';
@@ -78,6 +78,11 @@ export const PowerIcon = icon(Power);
 /** A session's browser (BrowserView). */
 export const GlobeIcon = icon(Globe);
 export const PipIcon = icon(PictureInPicture2);
+/** An iOS simulator's buttons (SimulatorView). */
+export const HomeIcon = icon(House);
+export const RotateDeviceIcon = icon(RotateCwSquare);
+export const CaptureIcon = icon(Camera);
+export const TabletIcon = icon(Tablet);
 export const CursorIcon = icon(MousePointer2);
 /** A window taken out of Open Space (src/state/out.ts): out, back in, kept over the other apps or not. */
 export const PopOutIcon = icon(SquareArrowOutUpRight);

@@ -761,6 +761,15 @@ export const fr = {
     stopHint: '  Pour arrêter: Ctrl + C. Les onglets ouverts se reconnectent seuls au prochain lancement.',
   },
   /** the helpers a session's Claude hands work to (server/workers/) */
+  simulator: {
+    failed: (why: string) => `Simulateur: ${why}`,
+    none: 'Aucun simulateur en marche dans cette session: démarre-en un avec action "start".',
+    noDevice: 'Aucun appareil de ce nom ou udid: action "devices" les donne. S’il n’y en a aucun, l’utilisateur en ajoute dans Xcode.',
+    taken: (name: string) => `${name} est pris par une autre session: choisis un autre appareil.`,
+    notStarted: (name: string, detail: string) => `${name} n’a pas démarré.${detail ? ` ${detail}` : ''}`,
+    outside: (width: number, height: number) => `Donne des points de l’image: x de 0 à ${width}, y de 0 à ${height}.`,
+    unknownAction: 'Action inconnue: devices, start, stop, screenshot, touch, swipe, type, home ou rotate.',
+  },
   workers: {
     customAgent: 'Agent perso',
     reviewPrompt: (task: string, scope: string, diff: string) =>

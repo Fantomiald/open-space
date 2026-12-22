@@ -26,6 +26,7 @@ import type { MessengerInput } from '../../shared/messengers.ts';
 import { create } from 'zustand';
 import { floatsOutOfSight } from './browser.ts';
 import { browserId, type BrowserState } from '../../shared/browser.ts';
+import { SIMULATOR_LANE, type SimulatorDevice, type SimulatorState, type SimulatorSupport } from '../../shared/simulator.ts';
 import { isRunning } from './labels.ts';
 import { wentToPage } from './pip.ts';
 import type { ClaudeDefaults } from '../../shared/claude-settings.ts';
@@ -93,10 +94,12 @@ export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: s
 export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
-export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
+export type PanelView = 'thread' | 'changes' | 'browser' | 'simulator' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
 /** The views a window keeps when another one takes the focus; the others go back to its conversation. */
-export type KeptView = 'files' | 'browser' | 'pages' | 'changes' | 'agents';
-const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'pages' || view === 'changes' || view === 'agents';
+/** The panel a floating picture comes from and goes back to. */
+const viewOfLane = (lane: number) => (lane === SIMULATOR_LANE ? 'simulator' as const : 'browser' as const);
+export type KeptView = 'files' | 'browser' | 'simulator' | 'pages' | 'changes' | 'agents';
+const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'simulator' || view === 'pages' || view === 'changes' || view === 'agents';
 
 /** Whether a session's window shows its browser, focused or not. */
 export const showsBrowser = (s: { selectedId: string | null; panelView: PanelView; openIds: string[]; keptViews: Record<string, KeptView> }, sessionId: string) =>
@@ -189,6 +192,13 @@ export interface CommandPostState {
   browsers: Record<string, BrowserState>;
   /** a Chrome to launch was found on the computer */
   browserAvailable: boolean;
+  /** the sessions' iOS simulators (shared/simulator.ts), and whether this computer runs any */
+  simulators: Record<string, SimulatorState>;
+  simulatorSupport: SimulatorSupport;
+  /** the devices to pick from, null until asked for */
+  simulatorDevices: SimulatorDevice[] | null;
+  /** the sessions' folders that hold an iOS app */
+  iosFolders: string[];
   /** the code editors the server found, for the session menu's Open in… */
   editors: EditorChoice[];
   /** the browser each session's panel shows, when not its own */
@@ -593,6 +603,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   changes: {},
   browsers: {},
   browserAvailable: false,
+  simulators: {},
+  simulatorSupport: 'notMac',
+  simulatorDevices: null,
+  iosFolders: [],
   editors: [],
   browserLanes: {},
   mods: null,
@@ -726,7 +740,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
+          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorSupport: message.simulatorSupport ?? 'notMac', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, editors: message.editors ?? [],
           awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, sessions),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -870,6 +884,15 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (!message.browser && s.pip && browserId(s.pip.sessionId, s.pip.lane) === id) get().closePip();
         break;
       }
+      case 'simulator': {
+        const { [message.sessionId]: _gone, ...simulators } = s.simulators;
+        set({ simulators: message.simulator ? { ...simulators, [message.sessionId]: message.simulator } : simulators });
+        if (!message.simulator && s.pip?.sessionId === message.sessionId && s.pip.lane === SIMULATOR_LANE) get().closePip();
+        break;
+      }
+      case 'simulatorDevices': set({ simulatorDevices: message.devices }); break;
+      case 'simulatorSupport': set({ simulatorSupport: message.support }); break;
+      case 'iosFolders': set({ iosFolders: message.folders }); break;
       case 'inspection': {
         const { inspection } = message;
         const answer: Inspections = inspection.view === 'mcp' ? { mcp: inspection.servers } : inspection.view === 'context' ? { context: inspection.usage } : { usage: inspection.report };
@@ -1112,7 +1135,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   showPanel: (view) => {
     const s = get();
     set({ panelView: view });
-    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
+    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'simulator' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
   },
 
   inspect: (sessionId, view) => {
@@ -1188,7 +1211,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     // out in a window of its own already, where it shows
     if (s.outKeys.includes(outKey({ kind: 'browser', ...target }))) return;
     const { [target.sessionId]: _floated, ...keptViews } = s.keptViews;
-    set({ pip: target, pipDismissed: s.pipDismissed.filter((id) => id !== target.sessionId), keptViews, ...(s.selectedId === target.sessionId && s.panelView === 'browser' ? { panelView: 'thread' } : {}) });
+    set({ pip: target, pipDismissed: s.pipDismissed.filter((id) => id !== target.sessionId), keptViews, ...(s.selectedId === target.sessionId && s.panelView === viewOfLane(target.lane) ? { panelView: 'thread' } : {}) });
     writePreference('pip', target);
   },
 
@@ -1210,8 +1233,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     s.closePip();
     if (!s.sessions[sessionId]) return;
     s.show(sessionId);
-    s.showBrowserLane(sessionId, lane);
-    get().showPanel('browser');
+    if (lane !== SIMULATOR_LANE) s.showBrowserLane(sessionId, lane);
+    get().showPanel(viewOfLane(lane));
   },
 
   popOut: (target) => {

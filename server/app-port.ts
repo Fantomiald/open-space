@@ -7,6 +7,10 @@ import type { AppUpdate } from '../shared/protocol.ts';
 import type { KeysStorage } from '../shared/secrets.ts';
 import type { Cipher } from './vault.ts';
 
+/** What the process of the iOS simulators gets of the environment: enough for `xcrun`, none of the user's keys. */
+export const hostEnvironment = (source: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(['PATH', 'HOME', 'USER', 'TMPDIR', 'LANG', 'DEVELOPER_DIR'].flatMap((name) => (source[name] === undefined ? [] : [[name, source[name]]])));
+
 /** From the bridge to the app. */
 export type AppMessage =
   | { t: 'ready'; link: string }
@@ -14,14 +18,18 @@ export type AppMessage =
   | { t: 'restart' }
   | { t: 'check' }
   | { t: 'seal'; id: number; text: string }
-  | { t: 'open'; id: number; sealed: string[] };
+  | { t: 'open'; id: number; sealed: string[] }
+  /** starts or stops the process that shows the iOS simulators (server/simulator-host.ts) */
+  | { t: 'simulatorHost'; on: boolean };
 
 /** From the app to the bridge: `sealed` in base64, null when sealing failed; `texts` null where a value could not be opened. */
 export type AppNews =
   | { t: 'update'; update: AppUpdate }
   | { t: 'shutdown' }
   | { t: 'sealed'; id: number; sealed: string | null }
-  | { t: 'opened'; id: number; texts: (string | null)[] };
+  | { t: 'opened'; id: number; texts: (string | null)[] }
+  /** where that process listens; null once it stopped on its own */
+  | { t: 'simulatorHost'; address: string | null };
 
 interface ParentPort {
   postMessage(message: AppMessage): void;

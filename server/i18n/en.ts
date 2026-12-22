@@ -726,6 +726,15 @@ export const en: ServerDictionary = {
     claudeMissingAgents: (names: string) => `  Claude Code not found: sessions run on ${names}.`,
     stopHint: '  To stop: Ctrl + C. Open tabs reconnect on their own at the next launch.',
   },
+  simulator: {
+    failed: (why: string) => `Simulator: ${why}`,
+    none: 'No simulator is running in this session: start one with action "start".',
+    noDevice: 'No device with that name or udid: action "devices" lists them. If there is none, the user adds one in Xcode.',
+    taken: (name: string) => `${name} is used by another session: pick another device.`,
+    notStarted: (name: string, detail: string) => `${name} did not start.${detail ? ` ${detail}` : ''}`,
+    outside: (width: number, height: number) => `Give points of the picture: x from 0 to ${width}, y from 0 to ${height}.`,
+    unknownAction: 'Unknown action: devices, start, stop, screenshot, touch, swipe, type, home or rotate.',
+  },
   workers: {
     customAgent: 'Custom agent',
     reviewPrompt: (task: string, scope: string, diff: string) =>

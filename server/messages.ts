@@ -16,6 +16,7 @@ import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type Secret
 import { MAX_TAG, storedTags } from '../shared/tags.ts';
 import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
+import { MAX_SIMULATOR_TEXT, SIMULATOR_KEYS, type SimulatorAction, type SimulatorInput } from '../shared/simulator.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
@@ -602,6 +603,14 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const input = parseBrowserInput(raw.input);
       return sessionId && input ? { t: 'browserInput', sessionId, lane: laneNumber(raw.lane), input } : null;
     }
+    case 'simulator': {
+      const action = parseSimulatorAction(raw.action);
+      return sessionId && action ? { t: 'simulator', sessionId, action } : null;
+    }
+    case 'simulatorInput': {
+      const input = parseSimulatorInput(raw.input);
+      return sessionId && input ? { t: 'simulatorInput', sessionId, input } : null;
+    }
     case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) ? { t: 'deviceOffer', via: raw.via as DeviceVia } : null;
     case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': return { t: raw.t };
     case 'deviceDecide': return typeof raw.requestId === 'string' && DEVICE_SECRET.test(raw.requestId) && typeof raw.allow === 'boolean' ? { t: 'deviceDecide', requestId: raw.requestId, allow: raw.allow } : null;
@@ -674,6 +683,34 @@ function parseBrowserInput(value: unknown): BrowserInput | null {
       return { kind: 'key', type: value.type, key, code, modifiers: modifiers(value.modifiers) };
     }
     case 'text': { const text = boundedString(value.text, MAX_TEXT); return text ? { kind: 'text', text } : null; }
+    default: return null;
+  }
+}
+
+const SIMULATOR_UDID = /^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/;
+const TOUCH_TYPES = new Set(['begin', 'move', 'end']);
+
+function parseSimulatorAction(value: unknown): SimulatorAction | null {
+  if (!isJson(value)) return null;
+  switch (value.kind) {
+    case 'start': case 'copy': return typeof value.udid === 'string' && SIMULATOR_UDID.test(value.udid) ? { kind: value.kind, udid: value.udid } : null;
+    case 'stop': case 'home': case 'rotate': case 'devices': case 'check': return { kind: value.kind };
+    default: return null;
+  }
+}
+
+/** a scroll of the simulator, as a fraction of its screen */
+const share = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0);
+
+function parseSimulatorInput(value: unknown): SimulatorInput | null {
+  if (!isJson(value)) return null;
+  const x = fraction(value.x), y = fraction(value.y);
+  switch (value.kind) {
+    case 'touch': return x === null || y === null || !TOUCH_TYPES.has(value.type as string) ? null : { kind: 'touch', type: value.type as 'begin', x, y };
+    case 'wheel': return x === null || y === null ? null : { kind: 'wheel', x, y, dx: share(value.dx), dy: share(value.dy) };
+    case 'key': { const key = SIMULATOR_KEYS.find((each) => each === value.key); return key ? { kind: 'key', key } : null; }
+    case 'shortcut': return typeof value.letter === 'string' && /^[a-z]$/.test(value.letter) ? { kind: 'shortcut', letter: value.letter } : null;
+    case 'text': { const text = boundedString(value.text, MAX_SIMULATOR_TEXT); return text ? { kind: 'text', text } : null; }
     default: return null;
   }
 }

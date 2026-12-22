@@ -103,6 +103,11 @@ export interface WebServerOptions {
     messenger: (botId: string) => string | null;
     handle: (caller: Caller, body: string) => Promise<McpReply>;
   };
+  /** the sessions' iOS simulators (see simulators.ts): the live picture, and one of it for the user's message */
+  simulators?: {
+    watch: (sessionId: string, res: http.ServerResponse) => Promise<void>;
+    capture: (sessionId: string) => Promise<Buffer>;
+  };
   browser?: {
     watch: (sessionId: string, lane: number, res: http.ServerResponse) => Promise<void>;
     /** `lane`: the session's own browser (0) or one of its testers' (see shared/browser.ts browserId) */
@@ -334,6 +339,18 @@ export function createWebServer(options: WebServerOptions) {
       'Cache-Control': 'private, max-age=31536000, immutable',
       ...(name.endsWith('.svg') ? { 'Content-Security-Policy': SVG_CSP } : {}),
     });
+  }
+
+  /** /simulator/<session>/view: the live picture of a session's iOS simulator, /shot: its screen now, to a page holding the session cookie. */
+  async function serveSimulator(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    const matched = /^\/simulator\/([\w-]{1,100})\/(view|shot)$/.exec(url.pathname);
+    if (!options.simulators || req.method !== 'GET' || !matched) { res.writeHead(404).end(); return; }
+    if (!authorised(req)) { res.writeHead(401).end(); return; }
+    const [, sessionId, kind] = matched;
+    if (kind === 'view') { await options.simulators.watch(sessionId, res); return; }
+    const picture = await options.simulators.capture(sessionId).catch(() => null);
+    if (!picture) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).end(picture);
   }
 
   /**
@@ -684,6 +701,7 @@ export function createWebServer(options: WebServerOptions) {
     }
     if (url.pathname.startsWith('/pages/')) { await servePage(req, res, url); return; }
     if (url.pathname.startsWith('/browser/')) { await serveBrowser(req, res, url); return; }
+    if (url.pathname.startsWith('/simulator/')) { await serveSimulator(req, res, url); return; }
     if (url.pathname.startsWith('/secrets/')) { await serveSecrets(req, res, url); return; }
     if (url.pathname.startsWith('/sounds/')) {
       const sound = resolveInside(soundsDir, `.${url.pathname.slice('/sounds'.length)}`);
