@@ -9,7 +9,7 @@ import { useNow } from '../lib/useNow.ts';
 import { displayName, isWorking } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boardStats, dayTones, FILTERS, lastFive, lastTones, matchesFilter, scriptRunOf, sortTriggers, toneOf, WATCH_ORDER, watchOf, type BoardFilter, type BoardSort, type RunTone, type WatchKind } from '../state/trigger-board.ts';
-import { nextStart, runsOf as allRunsOf, runStatus, type RunStatus } from '../state/triggers.ts';
+import { nextStart, runAction, runsOf as allRunsOf, runStatus, type RunStatus } from '../state/triggers.ts';
 import { accountName } from './Accounts.tsx';
 import { dayLabel, DeletedTriggers, familyOf, folderName, KindIcon, RunsPage, scheduleLabel, TriggerForm, TriggerIcon } from './AutomataDialog.tsx';
 import {
@@ -328,16 +328,11 @@ function NextLabel({ trigger, now, paused }: { trigger: Trigger; now: number; pa
   return <><b>{formatClock(next)}</b><small>{next - now < DAY_MS ? words.in(formatDuration(next - now)) : dayLabel(next, now).replace(` ${formatClock(next)}`, '')}</small></>;
 }
 
-/** Whether a run's row ends with a button: one that cancels it while queued, or one that opens its session. */
-function runActs(run: TriggerRun, sessions: Record<string, SessionInfo>, cancels: boolean): boolean {
-  return (cancels && run.outcome === 'queued') || (!!run.sessionId && !!sessions[run.sessionId]);
-}
-
 /** A list of runs; `data-bare` when no row has a button, so the rows drop the column kept for one. */
 function RunList({ runs, now, names, onPick }: { runs: readonly TriggerRun[]; now: number; names?: ReadonlyMap<string, string>; onPick?: (triggerId: string) => void }) {
   const sessions = useSessions((s) => s.sessions);
   const cancels = useCan('cancelTriggerRun');
-  const bare = !runs.some((run) => runActs(run, sessions, cancels));
+  const bare = !runs.some((run) => runAction(run, run.sessionId ? sessions[run.sessionId] : undefined, cancels));
   return (
     <ul className="cp-autos__runs" data-named={names ? true : undefined} data-bare={bare || undefined}>
       {runs.map((run) => <RunRow key={run.id} run={run} now={now} {...(names ? { name: names.get(run.triggerId) ?? run.triggerId, onName: () => onPick?.(run.triggerId) } : {})} />)}
@@ -360,11 +355,12 @@ function RunRow({ run, now, name, onName }: { run: TriggerRun; now: number; name
   const error = status === 'nothing' ? undefined : run.error;
   const times = status === 'nothing' && run.times! > 1 ? ` × ${run.times}` : '';
   const toggle = opened ? detail.hideOutput : detail.showOutput;
+  const kind = runAction(run, session, cancels);
   let action = <span />;
-  if (cancels && run.outcome === 'queued') action = <button type="button" className="cp-button" data-size="small" onClick={() => cancelTriggerRun(run.id)}>{words.cancelQueued}</button>;
-  else if (cancels && run.outcome === 'script') action = <button type="button" className="cp-icon-button" aria-label={words.stop} title={words.stop} onClick={() => cancelTriggerRun(run.id)}><StopIcon /></button>;
-  else if (session) action = <button type="button" className="cp-icon-button" aria-label={`${displayName(session)} · ${words.openSession}`} title={`${displayName(session)} · ${words.openSession}`} onClick={() => openSession(session.id)}><MessageIcon /></button>;
-  else if (run.script) action = <button type="button" className="cp-icon-button" aria-label={toggle} title={toggle} aria-expanded={opened} onClick={() => setOpened(!opened)}><TerminalIcon /></button>;
+  if (kind === 'cancelQueued') action = <button type="button" className="cp-button" data-size="small" onClick={() => cancelTriggerRun(run.id)}>{words.cancelQueued}</button>;
+  else if (kind === 'stop') action = <button type="button" className="cp-icon-button" aria-label={words.stop} title={words.stop} onClick={() => cancelTriggerRun(run.id)}><StopIcon /></button>;
+  else if (session && kind === 'open') action = <button type="button" className="cp-icon-button" aria-label={`${displayName(session)} · ${words.openSession}`} title={`${displayName(session)} · ${words.openSession}`} onClick={() => openSession(session.id)}><MessageIcon /></button>;
+  else if (kind === 'output') action = <button type="button" className="cp-icon-button" aria-label={toggle} title={toggle} aria-expanded={opened} onClick={() => setOpened(!opened)}><TerminalIcon /></button>;
   return (
     <li className="cp-autos__run" data-tone={tone}>
       <ToneIcon tone={tone} />

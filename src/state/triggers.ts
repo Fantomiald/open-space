@@ -26,6 +26,17 @@ export function runStatus(run: TriggerRun, session: SessionInfo | undefined): Ru
   return session?.runEnd ?? run.end ?? 'done';
 }
 
+/**
+ * The button a run's row ends with, if any: it cancels a queued start, stops a running script, opens the session, or shows
+ * what a script wrote. `cancels`: whether this device may cancel a run.
+ */
+export function runAction(run: TriggerRun, session: SessionInfo | undefined, cancels: boolean): 'cancelQueued' | 'stop' | 'open' | 'output' | undefined {
+  if (cancels && run.outcome === 'queued') return 'cancelQueued';
+  if (cancels && run.outcome === 'script') return 'stop';
+  if (session) return 'open';
+  return run.script ? 'output' : undefined;
+}
+
 /** The last firings of one trigger, newest first. */
 export const runsOf = (runs: readonly TriggerRun[], triggerId: string, max = 8) => runs.filter((run) => run.triggerId === triggerId).slice(0, max);
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { DEFAULT_TRIGGER, type TriggerRun } from '../../shared/triggers.ts';
-import { claudeMcpCommand, cronOf, dayGroups, externalMcpConfig, folderChoices, monthlyOf, nextStart, runStatus, runsOf, scheduleOf, SCRIPT_ONLY, startsChanged, versionChanges, withCondition } from './triggers.ts';
+import { claudeMcpCommand, cronOf, dayGroups, externalMcpConfig, folderChoices, monthlyOf, nextStart, runAction, runStatus, runsOf, scheduleOf, SCRIPT_ONLY, startsChanged, versionChanges, withCondition } from './triggers.ts';
 
 describe('the triggers in the Automates panel', () => {
   it('says when a cron trigger starts next, and nothing for a webhook or a bad schedule', () => {
@@ -112,6 +112,18 @@ describe('what became of a run', () => {
     assert.equal(runStatus({ ...run, end: 'unfinished' }, undefined), 'unfinished');
     assert.equal(runStatus({ ...run, end: 'errored' }, { ...session('closed'), runEnd: 'succeeded' }), 'succeeded', 'its session knows best');
     assert.equal(runStatus({ ...run, end: 'unfinished' }, session('work')), 'working');
+  });
+
+  it('names the button of a run\'s row, so that a list keeps room for it', () => {
+    const script: TriggerRun = { id: 'r', triggerId: 't', at: 0, source: 'cron', outcome: 'script' };
+    const ran: TriggerRun = { ...script, outcome: 'ran', script: { code: 0, ms: 5, output: 'ok' } };
+    assert.equal(runAction({ ...script, outcome: 'queued' }, undefined, true), 'cancelQueued');
+    assert.equal(runAction(script, undefined, true), 'stop', 'a script still running');
+    assert.equal(runAction(ran, undefined, true), 'output');
+    assert.equal(runAction(ran, undefined, false), 'output', 'reading what a script wrote cancels nothing');
+    assert.equal(runAction(run, session('work'), true), 'open');
+    assert.equal(runAction(run, undefined, true), undefined, 'its session is gone');
+    assert.equal(runAction(script, undefined, false), undefined);
   });
 
   it('tells a script that found nothing to do from a start skipped, and a running script', () => {
