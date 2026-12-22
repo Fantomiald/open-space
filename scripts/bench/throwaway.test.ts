@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { assertUnderTemporary } from './throwaway.ts';
 
 const home = path.resolve('/home/someone'), tmp = path.resolve('/var/tmp');
@@ -28,6 +29,12 @@ test('a temporary folder that holds the home folder is refused', () => {
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
+/** A killed process takes a few milliseconds to go, more on a loaded machine: true if it is still there after 5 s. */
+async function stays(pid: number) {
+  for (let i = 0; i < 500 && alive(pid); i++) await sleep(10);
+  return alive(pid);
+}
+
 /** A script that makes a throwaway folder, starts a child that never ends in it, says where, then does `then`. */
 function startHolder(then: string, errors: 'inherit' | 'ignore' = 'inherit') {
   const source = `
@@ -48,7 +55,7 @@ async function left(then: string, act: (holder: ReturnType<typeof startHolder>) 
   const ended = once(holder, 'exit');
   act(holder);
   await ended;
-  return { folder: existsSync(root), child: alive(pid) };
+  return { folder: existsSync(root), child: await stays(pid) };
 }
 
 const nothing = { folder: false, child: false };
