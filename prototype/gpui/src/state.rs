@@ -50,6 +50,12 @@ pub enum Row {
 pub enum Event {
     Start {
         text: String,
+        /// the thread handed to another provider, not the user's words
+        #[serde(default)]
+        handoff: bool,
+        /// an external agent's report, shown otherwise
+        #[serde(default)]
+        quiet: bool,
     },
     Say {
         who: String,
@@ -231,9 +237,7 @@ impl State {
                 self.sessions.retain(|session| session.id != session_id);
                 effects.changes.push(Change::Sessions);
                 if self.opened() == Some(&session_id) {
-                    self.clear();
-                    self.opened = None;
-                    effects.changes.push(Change::Opened);
+                    self.close(&mut effects);
                 }
             }
             Message::Ev { session_id, seq, ev } if self.loaded && self.opened() == Some(&session_id) => {
@@ -278,12 +282,24 @@ impl State {
             effects.changes.push(Change::Writing);
         }
         if let Some(id) = &self.opened {
-            effects.ask = Some((id.clone(), self.last_seq));
+            if self.sessions.iter().any(|session| &session.id == id) {
+                effects.ask = Some((id.clone(), self.last_seq));
+            } else {
+                // removed while the server was gone
+                self.close(effects);
+            }
         } else if let Some(first) = self.sessions.iter().find(|session| !session.resting).map(|session| session.id.clone()) {
             let opened = self.open(&first);
             effects.changes.extend(opened.changes);
             effects.ask = opened.ask;
         }
+    }
+
+    /// Shows no conversation: the one shown is of a session that is gone.
+    fn close(&mut self, effects: &mut Effects) {
+        self.clear();
+        self.opened = None;
+        effects.changes.push(Change::Opened);
     }
 
     fn clear(&mut self) {
@@ -306,7 +322,7 @@ impl State {
             _ => false,
         };
         match ev {
-            Event::Start { text } => self.push(Row::User(text), changes),
+            Event::Start { text, handoff: false, quiet: false } => self.push(Row::User(text), changes),
             Event::Say { who, text } if who == MAIN => self.push(Row::Say(text), changes),
             Event::Error { message } => self.push(Row::Error(message), changes),
             Event::Act { who, id, tool, detail } if who == MAIN => {
@@ -510,6 +526,27 @@ mod tests {
         assert!(!state.gone());
         assert_eq!(state.writing(), None);
         assert_eq!(state.rows().len(), 2);
+    }
+
+    #[test]
+    fn a_session_removed_while_the_server_was_gone_is_no_longer_shown() {
+        let mut state = open(vec![say("one")]);
+        state.lost();
+        let effects = said(&mut state, json!({ "t": "hello", "sessions": [session("b")] }));
+        assert!(effects.changes.contains(&Change::Opened));
+        assert_eq!(effects.ask, None);
+        assert_eq!(state.opened(), None);
+        assert!(state.rows().is_empty());
+    }
+
+    #[test]
+    fn a_handoff_or_a_hidden_report_is_not_shown_as_the_users() {
+        let mut state = open(vec![json!({ "k": "start", "text": "the thread so far", "handoff": true }), json!({ "k": "start", "text": "a report", "quiet": true })]);
+        assert!(state.rows().is_empty());
+        // the turn it starts still ends what was being written
+        partial(&mut state, "Half a");
+        live(&mut state, 3, json!({ "k": "start", "text": "again", "quiet": true }));
+        assert_eq!(state.writing(), None);
     }
 
     #[test]

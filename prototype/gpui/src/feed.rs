@@ -73,6 +73,8 @@ impl Feed {
             Row::Say(text) => Some((row, text.clone())),
             _ => None,
         });
+        // a message of the user's own brings the view back down, as the page does
+        let sent = count > self.rows && matches!(state.rows().last(), Some(Row::User(_)));
         // what had changed places: the text being written was after the last row
         let from = from.min(self.rows);
         self.rows = count;
@@ -100,6 +102,9 @@ impl Feed {
             }
             // measured again where they are: the view does not move
             scroller.remeasure_items(from.min(items)..items, cx);
+            if sent {
+                scroller.scroll_to_end(cx);
+            }
         });
     }
 
@@ -425,9 +430,17 @@ mod tests {
             partial(&model, cx, &text);
         }
         live(&model, cx, 31, say(&text));
-        live(&model, cx, 32, start("next"));
         assert_eq!((top(cx).item_ix, top(cx).offset_in_item), (before.item_ix, before.offset_in_item));
         assert_eq!(bounds(cx, row), at);
+    }
+
+    #[gpui_kit::test]
+    fn the_users_new_message_brings_the_view_to_the_end(cx: &mut TestAppContext) {
+        let (model, feed, cx) = window(cx, long(30));
+        wheel(cx, 700.);
+        live(&model, cx, 31, start("sent from up here"));
+        assert!(feed.read_with(cx, |feed, cx| feed.scroller.read(cx).is_following_tail()));
+        assert!(bounds(cx, "said-30").bottom() <= px(600.));
     }
 
     #[gpui_kit::test]

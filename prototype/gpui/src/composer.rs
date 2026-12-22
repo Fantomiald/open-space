@@ -11,14 +11,17 @@ use crate::link::Outbox;
 use crate::state::Change;
 use crate::window::Model;
 
+/// The longest message the server takes (MAX_TEXT in shared/protocol.ts): a longer one it drops without a word.
+const MAX_TEXT: usize = 500_000;
+
 pub struct Composer {
     /// the text being typed, for the session shown
     pub input: Entity<TextareaState>,
     session: Option<String>,
     /// the boxes of the other sessions, each with its text and its undo
     drafts: HashMap<String, Entity<TextareaState>>,
-    /// a picture was pasted: a line says it is not handled
-    picture: bool,
+    /// a line above the box: why what was pasted or typed did not go
+    note: Option<&'static str>,
     model: Model,
     outbox: Outbox,
 }
@@ -33,14 +36,14 @@ impl Composer {
         .detach();
         let input = Self::textarea(window, cx);
         let session = model.read(cx).opened().map(str::to_owned);
-        Self { input, session, drafts: HashMap::new(), picture: false, model, outbox }
+        Self { input, session, drafts: HashMap::new(), note: None, model, outbox }
     }
 
     fn textarea(window: &mut Window, cx: &mut Context<Self>) -> Entity<TextareaState> {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8));
         cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                this.picture = false;
+                this.note = None;
                 cx.notify();
             }
         })
@@ -71,7 +74,7 @@ impl Composer {
         if focused {
             self.input.update(cx, |input, cx| input.focus(window, cx));
         }
-        self.picture = false;
+        self.note = None;
         cx.notify();
     }
 
@@ -92,10 +95,16 @@ impl Composer {
         let value = self.input.read(cx).value();
         let text = value.trim();
         let Some(session) = &self.session else { return };
+        // counted as the server does, in UTF-16 units
+        if !composing && text.encode_utf16().count() > MAX_TEXT {
+            self.note = Some("This message is over 500,000 characters: it was not sent.");
+            cx.notify();
+            return;
+        }
         // ponytail: a message queued as the connection drops is lost (the link keeps nothing); an answer from the server if that shows
         if !composing && !text.is_empty() && self.outbox.send(&json!({ "t": "send", "sessionId": session, "text": text })) {
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
-            self.picture = false;
+            self.note = None;
             cx.notify();
         }
     }
@@ -108,16 +117,14 @@ impl Render for Composer {
             if item.text().is_none() && item.entries().iter().any(|entry| matches!(entry, ClipboardEntry::Image(_))) {
                 composer
                     .update(cx, |this, cx| {
-                        this.picture = true;
+                        this.note = Some("Pictures are not handled by this prototype.");
                         cx.notify();
                     })
                     .ok();
             }
             false // text is pasted as usual
         });
-        let note = self.picture.then(|| {
-            div().id("picture-note").test_support().role(Role::Status).text_sm().text_color(cx.theme().muted_foreground).child("Pictures are not handled by this prototype.")
-        });
+        let note = self.note.map(|note| div().id("composer-note").test_support().role(Role::Status).text_sm().text_color(cx.theme().muted_foreground).child(note));
         div().w_full().p_2().capture_action(cx.listener(Self::enter)).children(note).child(textarea)
     }
 }
@@ -362,13 +369,38 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_message_too_long_for_the_server_is_kept_and_said(cx: &mut TestAppContext) {
+        let server = Server::start();
+        let (composer, _, cx) = window(&server.outbox, cx);
+        let fill = |value: &str, cx: &mut VisualTestContext| {
+            let input = composer.read_with(cx, |composer, _| composer.input.clone());
+            input.update_in(cx, |input, window, cx| input.set_value(value.to_owned(), window, cx));
+            cx.run_until_parked();
+            cx.simulate_keystrokes("enter");
+        };
+        // counted as the server does, in UTF-16 units: an emoji is two
+        let long = "😀".repeat(250_001);
+        fill(&long, cx);
+        assert_eq!(server.sent(), []);
+        assert_eq!(text(&composer, cx), long);
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("composer-note").is_some());
+        });
+        let most = "a".repeat(500_000);
+        fill(&most, cx);
+        assert_eq!(server.sent(), one("a", &most));
+        assert_eq!(text(&composer, cx), "");
+    }
+
+    #[gpui_kit::test]
     fn a_picture_is_said_not_to_be_handled(cx: &mut TestAppContext) {
         let (outbox, _news) = nowhere();
         let (composer, _, cx) = window(&outbox, cx);
         let said = |cx: &mut VisualTestContext| {
             cx.update(|window, cx| {
                 window.render_frame(cx);
-                window.try_find("picture-note").is_some()
+                window.try_find("composer-note").is_some()
             })
         };
         assert!(!said(cx));
