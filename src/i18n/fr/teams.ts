@@ -210,7 +210,7 @@ export const teams = {
     noAgent: 'Agent ponctuel',
     noAgentHint: 'Seulement dans ce pipeline',
     script: 'Script',
-    scriptHint: 'Une commande lancée par Atrium, sans agent',
+    scriptHint: 'Une commande, sans agent',
     noCommand: 'Pas encore de commande',
     running: 'En cours',
     openScript: (name: string) => `Ouvrir le résultat de ${name}`,

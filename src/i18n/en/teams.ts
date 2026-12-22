@@ -212,7 +212,7 @@ export const teams: Dictionary['teams'] = {
     noAgent: 'One-off agent',
     noAgentHint: 'Only in this pipeline',
     script: 'Script',
-    scriptHint: 'A command Atrium runs, with no agent',
+    scriptHint: 'A command, run by Atrium',
     noCommand: 'No command yet',
     running: 'Running',
     openScript: (name: string) => `Open ${name}'s result`,

@@ -84,7 +84,7 @@ export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly 
   ];
 }
 
-export function eventText(post: TeamPost, list: (ids: readonly string[]) => string): string {
+export function eventText(post: TeamPost, list: (ids: readonly string[]) => string, isScript: (id: string) => boolean): string {
   const words = t.teams.salon;
   const ids = post.members ?? (post.from ? [post.from] : []);
   switch (post.kind) {
@@ -93,7 +93,7 @@ export function eventText(post: TeamPost, list: (ids: readonly string[]) => stri
     case 'event': return words.met(list(ids), (post.text ?? '').split('\n')[0]);
     case 'late': return words.late(list(ids), post.text ?? '');
     case 'done': return ids.length ? words.partDone(list(ids), ids.length) : words.allDone;
-    case 'interrupted': return words.interrupted(list(ids));
+    case 'interrupted': return ids.every(isScript) ? words.cut(list(ids)) : words.interrupted(list(ids));
     case 'resumed': return words.resumed(list(ids));
     case 'reopened': return words.reopened;
     case 'sentBack': return words.sentBack(list(post.members ?? []), post.text ?? '');
@@ -541,6 +541,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
     if (person?.script !== undefined) openScript(person.id);
     else if (person?.sessionId && sessions[person.sessionId]) teamTab(run.id, from, person.sessionId, run.leadSessionId ?? from);
   };
+  const isScript = (id: string) => personOf(id)?.script !== undefined;
   const opens = (person: Person | undefined) => !!person?.sessionId || person?.script !== undefined;
   const chip = (id: string) => {
     const person = personOf(id);
@@ -568,7 +569,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                 return (
                   <li key={post.id} className="cp-chat__event cp-pipes__relay" data-kind="done">
                     <span>
-                      <CheckIcon />{eventText(post, list)} ·
+                      <CheckIcon />{eventText(post, list, isScript)} ·
                       {next.members!.map(chip)}
                       {t.teams.pipes.takesOver(next.members!.length)}
                       <time>{formatClock(post.at)}</time>
@@ -602,7 +603,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
               if (!speaks(post)) {
                 return (
                   <li key={post.id} className="cp-chat__event" data-kind={post.kind === 'waits' && post.text ? 'waitsFor' : post.kind}>
-                    <EventLine text={eventText(post, list)} at={post.at} />
+                    <EventLine text={eventText(post, list, isScript)} at={post.at} />
                   </li>
                 );
               }

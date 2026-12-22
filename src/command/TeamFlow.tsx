@@ -205,8 +205,8 @@ export function TeamFlow(props: Flow) {
         <div className="cp-flow__canvas" ref={canvas} onKeyDown={(event) => {
           const id = event.key === 'Enter' && event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined;
           if (!id || id === FLOW_START || id === FLOW_GHOST) return;
-          // on a run's card itself, not on a button it holds
-          if (run) { if ((event.target as HTMLElement).classList.contains('react-flow__node')) props.onOpen?.(id); }
+          // on a run's card itself, not on a button it holds. Kept from the keypress: what opens focuses a button, which it would press
+          if (run) { if ((event.target as HTMLElement).classList.contains('react-flow__node')) { event.preventDefault(); props.onOpen?.(id); } }
           else if (manages) setOpen(id);
         }}>
           <ReactFlow
@@ -729,7 +729,8 @@ function Inspector() {
   const name = member ? member.name : lead.name || words.leadName;
   const chosen = agentOf(agents, member?.agent);
   let kind: string | null = words.flow.lead;
-  if (member) kind = member.script ? words.flow.script : shownJob(member, agents);
+  if (member) kind = shownJob(member, agents);
+  if (member?.script && !member.name.startsWith(words.flow.script)) kind = words.flow.script;
   const duplicate = (source: TeamMember) => {
     const { team, id } = duplicated(draft, source);
     change(team);
