@@ -248,7 +248,7 @@ describe('shortcuts that leave the app', () => {
     'cmd+space', 'alt+cmd+space', 'option+space', 'ctrl+spacebar', 'control+cmd+space',
     'ctrl+up', 'ctrl+down', 'ctrl+left', 'Ctrl+Right', 'control+arrow_up', 'ctrl+shift+left',
     'cmd+alt+escape', 'option+command+esc', 'shift+alt+cmd+esc',
-    'ctrl+cmd+q', 'cmd+control+Q', 'cmd+shift+q', 'alt+shift+cmd+q',
+    'cmd+q', 'ctrl+cmd+q', 'cmd+control+Q', 'cmd+shift+q', 'alt+shift+cmd+q', 'cmd+h', 'H+cmd', 'alt+command+h',
     'cmd+shift+3', 'shift+cmd+4', '5+cmd+shift', 'cmd+ctrl+shift+4', 'command+shift+6',
     'f3', 'f11', 'ctrl+f2', 'ctrl+f3', 'ctrl+f8', 'fn+a', 'fn+left',
   ];
@@ -259,6 +259,13 @@ describe('shortcuts that leave the app', () => {
       assert.equal(leavesTheApp([chord]), true, chord);
       assert.deepEqual(verdict(press(chord)), refuse('shortcut'), chord);
     }
+  });
+
+  it('go one at a time: a longer list is refused, each chord being judged on a reading of its own', () => {
+    for (const keys of [['cmd+a', 'cmd+c'], ['ctrl+tab', 'Return'], ['tab', 'a'], ['w', 'h', 'o', 'Return']]) {
+      assert.deepEqual(verdict(press(...keys)), refuse('sequence'), keys.join(' '));
+    }
+    assert.deepEqual(verdict(press('cmd+a', 'cmd+tab')), refuse('shortcut'));
   });
 
   it('are found anywhere in a sequence', () => {
@@ -275,7 +282,7 @@ describe('shortcuts that leave the app', () => {
   });
 
   it('leave the ordinary ones alone', () => {
-    const ordinary = ['Return', 'enter', 'Tab', 'shift+tab', 'escape', 'space', 'shift+space', 'up', 'alt+left', 'cmd+left', 'cmd+a', 'cmd+c', 'cmd+v', 'cmd+s', 'cmd+z', 'cmd+shift+z', 'cmd+q', 'cmd+`', 'cmd+3', 'cmd+shift+t', 'ctrl+a', 'f5', 'delete', 'backspace', 'forward_delete', 'cmd+[', 'cmd+=', 'page_down', ' cmd + b '];
+    const ordinary = ['Return', 'enter', 'Tab', 'shift+tab', 'escape', 'space', 'shift+space', 'up', 'alt+left', 'cmd+left', 'cmd+a', 'cmd+c', 'cmd+v', 'cmd+s', 'cmd+z', 'cmd+shift+z', 'h', 'q', 'ctrl+h', 'cmd+w', 'cmd+`', 'cmd+3', 'cmd+shift+t', 'ctrl+a', 'f5', 'delete', 'backspace', 'forward_delete', 'cmd+[', 'cmd+=', 'page_down', ' cmd + b '];
     for (const chord of ordinary) assert.equal(leavesTheApp([chord]), false, chord);
     assert.equal(leavesTheApp(ordinary), false);
   });

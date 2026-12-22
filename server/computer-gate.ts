@@ -36,7 +36,7 @@ export type ComputerAction =
   | { kind: 'open'; app: ComputerApp }
   | { kind: 'look' }
   | { kind: 'type' }
-  /** a sequence of chords, as the driver reads them: 'cmd+shift+t', 'Return' */
+  /** one chord only, as the driver reads it ('cmd+shift+t', 'Return'): what it changes is judged before the next one */
   | { kind: 'press'; keys: readonly string[] }
   /** `at` in the screen's points */
   | { kind: 'click' | 'scroll'; at: Point };
@@ -55,7 +55,7 @@ export interface GateContext {
   allowedOnce?: ComputerApp;
 }
 
-export type Refusal = 'stale' | 'cardWaiting' | 'noApp' | 'systemWindow' | 'planMode' | 'password' | 'shortcut' | 'floating' | 'noTarget' | 'covered';
+export type Refusal = 'stale' | 'cardWaiting' | 'noApp' | 'systemWindow' | 'planMode' | 'password' | 'shortcut' | 'sequence' | 'floating' | 'noTarget' | 'covered';
 
 export type Verdict =
   | { do: 'allow' }
@@ -140,6 +140,8 @@ function blocked(reading: Reading, action: ComputerAction, context: GateContext)
   // anything but a plain false counts as a password field
   if (reading.secure !== false && (action.kind === 'type' || action.kind === 'press' || action.kind === 'look')) return 'password';
   if (action.kind === 'press' && leavesTheApp(action.keys)) return 'shortcut';
+  // a chord may move to another tab, field or app: the next one is judged on a new reading
+  if (action.kind === 'press' && action.keys.length > 1) return 'sequence';
   if ((action.kind === 'type' || action.kind === 'press') && panelOverScreen(reading, front)) return 'floating';
   return null;
 }
@@ -219,9 +221,8 @@ const LEAVING: readonly { mods: readonly string[]; keys: readonly string[] }[] =
   { mods: [], keys: ['f3', 'f11'] },
   // Force Quit
   { mods: ['cmd', 'alt'], keys: ['escape'] },
-  // lock the screen, log out
-  { mods: ['cmd', 'ctrl'], keys: ['q'] },
-  { mods: ['cmd', 'shift'], keys: ['q'] },
+  // hide or quit the app, which brings another one forward; with more modifiers, lock the screen and log out
+  { mods: ['cmd'], keys: ['h', 'q'] },
   // screen captures
   { mods: ['cmd', 'shift'], keys: ['3', '4', '5', '6'] },
 ];
