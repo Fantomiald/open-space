@@ -68,6 +68,8 @@ export interface TriggerInput {
    */
   launchChoices: boolean;
   team: string;
+  /** a webhook trigger's runs that work at once, 1 to MAX_HOOK_RUNS; absent: DEFAULT_HOOK_RUNS. A cron trigger has one. */
+  atOnce?: number;
   /** the bots (shared/messengers.ts) told what its runs wait for, the files they send, and with `notifyDone` when they finish */
   messengers: string[];
   notifyDone: boolean;
@@ -172,7 +174,7 @@ export const KEPT_VERSIONS = 10;
 export const KEPT_DELETED = 10;
 
 /** The fields a trigger may leave out (absent: the default), compared like the others. */
-const OPTIONAL_FIELDS: (keyof TriggerInput)[] = ['provider', 'script'];
+const OPTIONAL_FIELDS: (keyof TriggerInput)[] = ['provider', 'script', 'atOnce'];
 
 /** The fields of two versions that differ, `enabled` aside (turning a trigger on or off is no new version). */
 export function changedFields(before: TriggerInput, after: TriggerInput): (keyof TriggerInput)[] {
@@ -220,8 +222,9 @@ export const MAX_TRIGGER_NAME = 60;
 export const MAX_TRIGGER_PROMPT = 20_000;
 /** The firings kept, all triggers together. */
 export const KEPT_RUNS = 100;
-/** The runs of a webhook trigger that work at once (one call, one session); the calls beyond wait their turn. A cron trigger has one. */
-export const PARALLEL_HOOK_RUNS = 3;
+/** The runs of a webhook trigger that work at once (one call, one session) unless it says otherwise; the calls beyond wait their turn. */
+export const DEFAULT_HOOK_RUNS = 3;
+export const MAX_HOOK_RUNS = 20;
 /** The calls a webhook trigger keeps waiting; one more is skipped. */
 export const MAX_QUEUED = 20;
 /** The largest webhook body taken; a bigger one is refused (413). */
@@ -349,6 +352,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   if (provider === null) return { error: 'invalid' };
   const script = scriptOf(raw.script, base.script);
   if (script === null) return { error: 'script' };
+  const atOnce = atOnceOf(raw.atOnce, base.atOnce);
   const input: TriggerInput = {
     name: text('name', base.name, MAX_TRIGGER_NAME),
     cwd: text('cwd', base.cwd, 1000),
@@ -377,6 +381,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     restrict,
     ...(provider ? { provider } : {}),
     ...(script ? { script } : {}),
+    ...(atOnce ? { atOnce } : {}),
   };
   if (!input.name) return { error: 'name' };
   if (!input.cwd && !input.team) return { error: 'folder' };
@@ -387,6 +392,12 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   if (input.role && !ROLE_NAME.test(input.role)) return { error: 'role' };
   if (input.model && !(input.provider ? AGENT_MODEL_NAME : MODEL_NAME).test(input.model)) return { error: 'model' };
   return { input };
+}
+
+/** A webhook trigger's runs at once from outside, a number or text holding one, kept within bounds; else `kept`. */
+function atOnceOf(raw: unknown, kept: number | undefined): number | undefined {
+  const value = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 1), MAX_HOOK_RUNS) : kept;
 }
 
 /** A trigger's script from outside: left out, `kept`; null removes it; null back when it does not fit. */
