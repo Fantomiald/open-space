@@ -1,12 +1,12 @@
 # A native window for Atrium (prototype)
 
-A small window written in Rust with [GPUI](https://www.gpui.rs) and [GPUI Kit](https://github.com/longbridge/gpui-kit), on the same server as the browser page: the sessions, one conversation, the message box and one mod. It exists to compare a native screen with the React one. Nothing of Atrium itself changes, and the app does not ship it.
+A small window written in Rust with [GPUI](https://www.gpui.rs) and [GPUI Kit](https://github.com/longbridge/gpui-kit), on the same server as the browser page: the list of sessions, one conversation in Markdown, the message box and one mod. It exists to compare a native screen with the React one. Nothing of Atrium itself changes, and the app does not ship it.
 
-So far the window connects, lists the sessions, shows the end of the conversation as plain text and follows it live. The message box does not send yet, and the mod is only named. Tried on macOS only.
+The result of the comparison is in [docs/REPORT.md](docs/REPORT.md). Tried on macOS only.
 
 ## Build
 
-A recent stable Rust (tried with 1.100). Xcode is not needed: the shaders are compiled when the program starts.
+Node 22.18 or newer and a recent stable Rust (tried with 1.100). Xcode is not needed: the shaders are compiled when the program starts.
 
 ```sh
 cd prototype/gpui
@@ -24,14 +24,14 @@ npm ci && npm run build
 node prototype/gpui/bench/serve.ts        # 2300 sessions and a demo mod; Ctrl+C removes everything
 ```
 
-It prints a pair link. In another terminal:
+`serve.ts 200` makes fewer sessions (130 or more). It prints a pair link. In another terminal:
 
 ```sh
 cd prototype/gpui
 ATRIUM_PAIR='<the pair link>' cargo run --release
 ```
 
-The link is read from the environment only, and only a server of this computer is accepted (`127.0.0.1` or `localhost`). When the server stops, a line at the top says so, and the window connects again once it is back. Cmd+Q quits.
+The link is read from the environment only, and only a server of this computer is accepted (`127.0.0.1` or `localhost`). Enter sends, Shift+Enter makes a new line. When the server stops, a line at the top says so, and the window connects again once it is back. Cmd+Q quits.
 
 ## A picture of the window
 
@@ -40,3 +40,40 @@ For when the screen cannot be looked at (locked, or a remote shell): the window 
 ```sh
 ATRIUM_PAIR='<the pair link>' cargo run --release --features shot -- --shot window.png --after 3
 ```
+
+## The bench
+
+One script measures the React screen and this window with the same scenario, one after the other, each on a throwaway Atrium with 2,300 made up sessions: 100 keys typed with nothing going on, then 150 keys while 8 sessions write. macOS, with Google Chrome installed. It builds the page and the two builds of the window itself, so only `npm ci` is needed first. From the root of the repository:
+
+```sh
+npm ci
+node prototype/gpui/bench/compare.ts --minutes 1 --runs 3 --json results.json
+```
+
+About 15 minutes, with no window shown. Nothing of yours is read or written, and everything it starts is stopped and removed, after Ctrl+C too. Close what keeps the machine busy first: the load at the start of each run is in the results.
+
+| Option | |
+| --- | --- |
+| `--minutes <n>` | how long the 8 sessions write in each run (1) |
+| `--runs <n>` | how many runs of each screen, the summary is their median (3) |
+| `--only react` or `--only gpui` | one screen alone |
+| `--json <file>` | where to write every figure |
+| `--display` | the native window on screen, timed to the frame it presents |
+
+The `gpui-picture` column is a run where each frame is also rendered and read back: it adds the work of the graphics card, and of reading the picture, that a hidden window leaves out.
+
+`--display` puts the window in front for the whole run, so the screen must be unlocked (it refuses otherwise) and you should not use the computer meanwhile:
+
+```sh
+node prototype/gpui/bench/compare.ts --display --only gpui --runs 1
+```
+
+The bench's own tests:
+
+```sh
+node --test 'prototype/gpui/bench/*.test.ts'
+npx tsc --noEmit -p prototype/gpui/bench
+cargo test --features bench --manifest-path prototype/gpui/Cargo.toml
+```
+
+The figures of the report are in [docs/measures](docs/measures): `runs-1min.json` (three runs of one minute), `run-10min.json` (one run of ten minutes), `size.json` and `react-three-columns.json`.
