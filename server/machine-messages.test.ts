@@ -77,6 +77,12 @@ describe('what a machine sends the laptop', () => {
     ]) assert.equal(fromMachine(M, message), null, JSON.stringify(message));
   });
 
+  it('offers the agents added there, which come without their command, and never keeps one', () => {
+    const goose = { id: 'acp-goose', name: 'Goose', on: true, model: '' };
+    const agents = (list: unknown) => (through({ t: 'preferences', preferences: { ...DEFAULT_PREFERENCES, agents: list }, roots: [], onboarded: true, claudeDefaults: { current: {}, outputStyles: [] } })!.preferences as { agents?: unknown }).agents;
+    assert.deepEqual(agents([goose, { ...goose, id: 'acp-other', command: 'rm -rf /' }, { ...goose, id: 'not an id' }, 'junk']), [{ ...goose, command: '' }, { ...goose, id: 'acp-other', command: '' }]);
+  });
+
   it('tells what an agent there can be set to, and drops what is not one of its options', () => {
     const effort = { id: 'effort', name: 'Effort', current: 'low', values: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] };
     const details = (options: unknown) => (through({ t: 'workerStatus', workers: { codex: 'ready' }, details: { codex: { models: [], limits: [], options } } })!.details as { codex: { options?: unknown } }).codex.options;

@@ -147,8 +147,17 @@ function trimmed(value: unknown, room: { left: number }): unknown {
   if (!isJson(value)) return value;
   return Object.fromEntries(cut(Object.keys(value)).map((key) => [key, trimmed(value[key], room)]));
 }
-const settings = (raw: unknown) => parsePreferences(trimmed(raw, { left: MAX_LIST }));
-const preferences = z.custom<Json>(isJson).transform((raw) => ({ ...DEFAULT_PREFERENCES, ...settings(raw) }));
+const cut = (raw: unknown) => trimmed(raw, { left: MAX_LIST });
+const settings = (raw: unknown) => parsePreferences(cut(raw));
+/**
+ * The agents added there come without their command (server/device-scope.ts), which parsePreferences requires: a
+ * stand-in for the reading, then none, for nothing of a machine is run here.
+ */
+const added = (raw: unknown) => (isJson(raw) && Array.isArray(raw.agents) ? { ...raw, agents: raw.agents.map((agent) => (isJson(agent) ? { ...agent, command: '-' } : agent)) } : raw);
+const preferences = z.custom<Json>(isJson).transform((raw) => {
+  const found = parsePreferences(added(cut(raw)));
+  return { ...DEFAULT_PREFERENCES, ...found, ...(found.agents ? { agents: found.agents.map((agent) => ({ ...agent, command: '' })) } : {}) };
+});
 const claudeDefaults = z.object({ current: z.custom<Json>(isJson).transform((claudeSettings) => settings({ claude: claudeSettings }).claude ?? {}), outputStyles: strs });
 const browserState = z.object({
   tabs: array(z.object({ id: str, url: str, title: str })), active: str.nullable(), format: z.enum(['desktop', 'mobile']),
