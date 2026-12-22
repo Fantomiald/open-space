@@ -114,7 +114,7 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     sessionModes: { auto: ['build'], acceptEdits: ['build'], manual: ['build'], plan: ['plan'] },
     never: [],
     modeEnv: openCodeModeEnv,
-    // measured on 1.19.6 with a fake API: the first request goes from about 22,200 tokens to 9,800
+    // measured on 1.19.6 with a fake API, without the browser tools: the first request goes from about 22,200 tokens to 9,800
     shortToolList: true,
   },
   // launched from Preferences.customCommand (customLaunch), never found by name
