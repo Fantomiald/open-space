@@ -8,10 +8,14 @@
 // come; the user's own (`manual`: "Lancer maintenant", /run on Telegram) always starts, beside the run still at work,
 // which then holds the clock until both are done. A minute missed while Open Space was stopped is not caught up, nor
 // is a call still queued when it stopped.
+// A trigger with a script (shared/scripts.ts) runs it first: the run is answered at once, as 'script', and counts as at
+// work. A condition then starts the session or pipeline on 0, skips the run on NOTHING_TO_DO and fails it otherwise; a
+// script run alone starts no agent, its result is the run's.
 import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { cronMatches, minuteOf, nextCronRun, parseCron } from '../shared/cron.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
+import { conditionOf, MAX_SCRIPT_OUTPUT, type ScriptOutcome, type TriggerScript } from '../shared/scripts.ts';
 import type { LaunchChoice } from '../shared/teams.ts';
 import {
   changedFields, DEFAULT_TRIGGER, inputOf, KEPT_DELETED, KEPT_VERSIONS, parseAuthor, UNSET_SPAWNED,
@@ -20,6 +24,7 @@ import {
 } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asNumber, asString, isJson } from './json.ts';
+import { ScriptRefused, type RunScript, type ScriptResult } from './scripts.ts';
 import { secretsMatch } from './security.ts';
 
 const CHECK_MS = 20_000;
@@ -31,6 +36,10 @@ const DRAIN_MS = 2_000;
 const BUSY: ReadonlySet<SessionInfo['state']> = new Set(['starting', 'work', 'perm']);
 /** Runs of one trigger that may wait for the user's answer to their question without holding it. */
 const ANSWER_WAITS = 1;
+/** The end of a script's output a failed run's reason keeps: with its first line, within what a reload keeps of it. */
+const ERROR_OUTPUT = 200;
+/** A run that is not over yet. */
+const PENDING: ReadonlySet<TriggerRun['outcome']> = new Set(['queued', 'seat', 'script']);
 
 export const newTriggerId = () => randomBytes(8).toString('hex');
 const newRunId = newTriggerId;
@@ -44,8 +53,24 @@ export function runPrompt(prompt: string, payload: string | null, fence = random
   if (payload === null) return prompt;
   let body = payload.slice(0, MAX_HOOK_BODY);
   try { body = JSON.stringify(JSON.parse(body), null, 2); } catch { /* sent as text */ }
-  const tag = `webhook-data-${fence}`;
-  return `${prompt}\n\n${st.prompt.webhookData(tag)}\n<${tag}>\n${body}\n</${tag}>`;
+  return prompt + dataBlock(`webhook-data-${fence}`, st.prompt.webhookData, body);
+}
+
+const dataBlock = (tag: string, about: (tag: string) => string, body: string) => `\n\n${about(tag)}\n<${tag}>\n${body}\n</${tag}>`;
+
+/** A run's first message with what its condition wrote, as data too; nothing added when it wrote nothing. */
+const withOutput = (prompt: string, output: string) => (output.trim() ? prompt + dataBlock(`script-output-${randomBytes(6).toString('hex')}`, st.prompt.scriptOutput, output) : prompt);
+
+/** Why a script failed: its time limit or its exit code, then the end of what it wrote. */
+function scriptError(script: TriggerScript, { code, output, timedOut }: ScriptOutcome): string {
+  const end = output.trimEnd().slice(-ERROR_OUTPUT);
+  return timedOut ? [st.triggers.scriptTimedOut(script.minutes), end].filter(Boolean).join('\n') : st.triggers.scriptFailed(code, end);
+}
+
+/** Why a run did not start, in the user's words for what a script was refused. */
+function reasonOf(error: unknown): string {
+  if (error instanceof ScriptRefused) return error.reason === 'key' ? st.scripts.missingKey(error.key ?? '') : st.scripts.folder;
+  return (error instanceof Error ? error.message : String(error)).slice(0, 300);
 }
 
 /** A run's first message, once its session has a name: that name first, as the identity only gives the trigger's. */
@@ -110,6 +135,11 @@ function parseDeleted(raw: unknown, kept: ReadonlySet<string>): KeptDeleted[] {
   }).slice(0, KEPT_DELETED);
 }
 
+function parseOutcome(raw: unknown): ScriptOutcome | undefined {
+  if (!isJson(raw)) return undefined;
+  return { code: typeof raw.code === 'number' ? raw.code : null, ms: asNumber(raw.ms), output: asString(raw.output).slice(-MAX_SCRIPT_OUTPUT), ...(raw.timedOut === true ? { timedOut: true } : {}) };
+}
+
 function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; checkedAt: number; history: Map<string, TriggerVersion[]>; deleted: KeptDeleted[] } {
   if (!isJson(raw)) return { triggers: [], runs: [], checkedAt: 0, history: new Map(), deleted: [] };
   const triggers = asArray(raw.triggers).flatMap((entry) => parseStoredTrigger(entry) ?? []).slice(0, MAX_TRIGGERS);
@@ -123,13 +153,17 @@ function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; c
     if (!source || !outcome) return [];
     const sessionId = asString(entry.sessionId);
     const id = asString(entry.id);
-    // the queue lived in memory: a call still waiting when Open Space stopped is lost, and said so
-    const lost = outcome === 'queued' || outcome === 'seat';
-    const error = lost ? st.triggers.lostInQueue : asString(entry.error).slice(0, 300);
+    // the queue lived in memory, and a script ran under Atrium: a call still waiting or running when it stopped is lost
+    const lost = outcome === 'queued' || outcome === 'seat' || outcome === 'script';
+    const gone = outcome === 'script' ? st.triggers.scriptStopped : st.triggers.lostInQueue;
+    const error = lost ? gone : asString(entry.error).slice(0, 300);
     const end = RUN_ENDS.find((known) => known === entry.end);
+    const script = parseOutcome(entry.script);
+    const times = asNumber(entry.times);
     return [{
       id: TRIGGER_ID.test(id) ? id : newRunId(), triggerId: asString(entry.triggerId), at: asNumber(entry.at), source, outcome: lost ? 'failed' : outcome,
       ...(/^[\w-]{1,100}$/.test(sessionId) ? { sessionId } : {}), ...(error ? { error } : {}), ...(end ? { end } : {}), ...(entry.told === true ? { told: true } : {}),
+      ...(script ? { script } : {}), ...(times > 0 ? { times } : {}),
     }];
   }).slice(0, KEPT_RUNS);
   return { triggers, runs, checkedAt: asNumber(raw.checkedAt), history, deleted };
@@ -146,7 +180,7 @@ export function runRefusal(current: Trigger | undefined, fired: Trigger, tune: R
   const now = tunedTrigger(current, tune);
   const test = fired.permissionMode === 'plan' && fired.allowedTools.length === 0;
   const same = (keys: readonly (keyof Trigger)[]) => keys.every((key) => JSON.stringify(now[key]) === JSON.stringify(fired[key]));
-  return same(['cwd', 'team', 'account', 'browser', 'remote', 'restrict', 'provider']) && (test || same(['permissionMode', 'allowedTools'])) ? null : st.triggers.changedWhileWaiting;
+  return same(['cwd', 'team', 'account', 'browser', 'remote', 'restrict', 'provider', 'script']) && (test || same(['permissionMode', 'allowedTools'])) ? null : st.triggers.changedWhileWaiting;
 }
 
 export interface TriggersOptions {
@@ -158,6 +192,8 @@ export interface TriggersOptions {
   start: (trigger: Trigger, prompt: string, onWait: (places: number) => void, tune: RunTune, choices: readonly LaunchChoice[]) => Promise<SessionInfo>;
   /** the state of a session, null when it is gone */
   sessionState: (sessionId: string) => SessionInfo['state'] | null;
+  /** runs a trigger's script (server/scripts.ts) */
+  runScript?: RunScript;
   /** the session waits only for the user's answer to a question of its own (AskUserQuestion): no permission prompt, no key */
   waitsOnAnswer?: (sessionId: string) => boolean;
   /** the real folder when it is inside the allowed roots, else null */
@@ -166,6 +202,8 @@ export interface TriggersOptions {
   paused?: () => boolean;
   sessionEnds?: () => Map<string, { end?: RunEnd; state: SessionInfo['state'] }>;
   onRunEnd?: (trigger: Trigger, run: TriggerRun) => void;
+  /** a script failed and no agent started, after one that did not fail: told once, until one works again */
+  onScriptFailed?: (trigger: Trigger, run: TriggerRun) => void;
   onMissed?: (trigger: Trigger, at: number, caughtUp: boolean) => void;
   /** the triggers or their runs changed */
   onChange: () => void;
@@ -186,6 +224,8 @@ export class Triggers {
   private readonly firedIn = new Map<string, number>();
   /** sessions being started, by trigger */
   private readonly firing = new Map<string, number>();
+  /** the scripts at work, by their run: what stops each */
+  private readonly scripts = new Map<TriggerRun, AbortController>();
   /** the webhook calls waiting their turn, by trigger, oldest first */
   private readonly queues = new Map<string, { run: TriggerRun; payload: string | null; tune: RunTune; choices: readonly LaunchChoice[] }[]>();
   private timer: NodeJS.Timeout | undefined;
@@ -210,7 +250,11 @@ export class Triggers {
     this.drainTimer.unref();
   }
 
-  stop() { clearInterval(this.timer); clearInterval(this.drainTimer); }
+  stop() {
+    clearInterval(this.timer);
+    clearInterval(this.drainTimer);
+    for (const stopper of this.scripts.values()) stopper.abort();
+  }
 
   list(): Trigger[] { return this.triggers.map((trigger) => ({ ...trigger })); }
   recentRuns(): TriggerRun[] { return this.runs.map((run) => ({ ...run })); }
@@ -236,8 +280,10 @@ export class Triggers {
       const index = this.triggers.findIndex((candidate) => candidate.id === id);
       if (index < 0) return { error: 'unknown' };
       const before = this.triggers[index];
-      // a field left out goes back to its default: without an agent, the trigger runs on Claude again
-      const { provider: _provider, ...kept } = before;
+      // a field left out goes back to its default: without an agent, the trigger runs on Claude again, and without a script runs none
+      const kept: Trigger = { ...before };
+      delete kept.provider;
+      delete kept.script;
       trigger = { ...kept, ...checked.input };
       this.triggers[index] = trigger;
       if (by && changedFields(inputOf(before), inputOf(trigger)).length) this.keepVersion(id, { at: this.now(), by, input: inputOf(before) });
@@ -276,7 +322,13 @@ export class Triggers {
     const cwd = input.team ? '' : this.options.allowedFolder(input.cwd);
     if (cwd === null || (!cwd && !input.team)) return { error: 'folder' };
     const others = new Set(this.triggers.filter((trigger) => trigger.id !== id).map((trigger) => trigger.id));
-    return { input: { ...input, cwd, mayStart: input.mayStart.filter((each) => others.has(each)) } };
+    const checked = { ...input, cwd, mayStart: input.mayStart.filter((each) => others.has(each)) };
+    if (!input.script) return { input: checked };
+    // its own folder, else the trigger's (left empty, so that it follows it); a pipeline's trigger has none to give
+    const wanted = input.script.cwd || cwd;
+    const folder = wanted ? this.options.allowedFolder(wanted) : null;
+    if (!folder) return { error: 'folder' };
+    return { input: { ...checked, script: { ...input.script, cwd: input.script.cwd ? folder : '' } } };
   }
 
   private keepVersion(id: string, version: TriggerVersion) {
@@ -305,12 +357,21 @@ export class Triggers {
     this.triggers = this.triggers.map((trigger) => (trigger.mayStart.includes(id) ? { ...trigger, mayStart: trigger.mayStart.filter((each) => each !== id) } : trigger));
     this.runs = this.runs.filter((run) => run.triggerId !== id);
     this.queues.delete(id);
+    for (const [run, stopper] of this.scripts) if (run.triggerId === id) stopper.abort();
     await this.store();
     return true;
   }
 
-  /** Takes a waiting call out of its queue. */
+  /** Stops a run's script, or takes a waiting call out of its queue. */
   async cancel(runId: string) {
+    for (const [run, stopper] of this.scripts) {
+      if (run.id !== runId) continue;
+      stopper.abort();
+      this.scripts.delete(run);
+      run.outcome = 'cancelled';
+      await this.store();
+      return true;
+    }
     for (const queue of this.queues.values()) {
       const index = queue.findIndex((entry) => entry.run.id === runId);
       if (index < 0) continue;
@@ -425,27 +486,140 @@ export class Triggers {
     return (trigger.kind === 'webhook' ? PARALLEL_HOOK_RUNS : 1) - working - (this.firing.get(trigger.id) ?? 0);
   }
 
-  /** Starts the session of a run (counted at once, so the room is right before it is up); a queued run is updated in place. */
+  /**
+   * Starts the session of a run (counted at once, so the room is right before it is up); a queued run is updated in place.
+   * A trigger's script runs first: the run is answered at once, and what follows the script goes on by itself.
+   */
   private async launch(saved: Trigger, run: TriggerRun, payload: string | null, tune: RunTune = {}, choices: readonly LaunchChoice[] = []): Promise<TriggerRun> {
     const tuned = tunedTrigger(saved, tune);
     // a test changes nothing: plan mode, and none of the rules that let it act without asking
-    const trigger = run.source === 'test' ? { ...tuned, permissionMode: 'plan' as const, allowedTools: [] } : tuned;
+    const test = run.source === 'test';
+    const trigger = test ? { ...tuned, permissionMode: 'plan' as const, allowedTools: [] } : tuned;
     this.firing.set(trigger.id, (this.firing.get(trigger.id) ?? 0) + 1);
-    if (run.source !== 'test') this.turnOffIfOnce(trigger.id);
+    // a test runs no script: a condition is left out, and a script run alone has nothing else to try
+    if (trigger.script && !test) {
+      run.outcome = 'script';
+      // nothing is dropped yet: the run may well find nothing and take the place of the last one that did
+      if (!this.runs.includes(run)) this.runs = [run, ...this.runs];
+      void this.follow(trigger, trigger.script, saved.enabled, run, payload, tune, choices).catch((error: unknown) => this.options.log(`trigger ${trigger.name}`, error));
+      await this.store();
+      return run;
+    }
+    if (!test) this.turnOffIfOnce(trigger.id);
     try {
-      if (run.source === 'test' && trigger.team) throw new Error(st.triggers.noTest);
-      const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload), (places) => this.waitsForSeat(run, places), tune, choices);
-      Object.assign(run, { outcome: 'started', sessionId: session.id });
-    } catch (error) {
-      this.options.log(`trigger ${trigger.name}`, error);
-      Object.assign(run, { outcome: 'failed', error: (error instanceof Error ? error.message : String(error)).slice(0, 300) });
+      await this.open(trigger, run, runPrompt(trigger.prompt, payload), tune, choices);
     } finally {
-      delete run.places;
-      this.firing.set(trigger.id, (this.firing.get(trigger.id) ?? 1) - 1);
+      this.release(trigger.id);
     }
     if (this.runs.includes(run)) await this.store();
     else await this.record(run);
     return run;
+  }
+
+  private release(id: string) {
+    this.firing.set(id, (this.firing.get(id) ?? 1) - 1);
+  }
+
+  /** The session or pipeline of a run; why it did not start is kept on the run. */
+  private async open(trigger: Trigger, run: TriggerRun, prompt: string, tune: RunTune, choices: readonly LaunchChoice[]) {
+    try {
+      if (run.source === 'test' && trigger.team) throw new Error(st.triggers.noTest);
+      if (run.source === 'test' && trigger.script?.only) throw new Error(st.triggers.scriptNoTest);
+      const session = await this.options.start(trigger, prompt, (places) => this.waitsForSeat(run, places), tune, choices);
+      Object.assign(run, { outcome: 'started', sessionId: session.id });
+    } catch (error) {
+      this.options.log(`trigger ${trigger.name}`, error);
+      Object.assign(run, { outcome: 'failed', error: reasonOf(error) });
+    } finally {
+      delete run.places;
+    }
+  }
+
+  /** Runs a run's script, then what it says: the result of a script run alone, or the start of a condition that says go. */
+  private async follow(trigger: Trigger, script: TriggerScript, wasEnabled: boolean, run: TriggerRun, payload: string | null, tune: RunTune, choices: readonly LaunchChoice[]) {
+    const stopper = new AbortController();
+    this.scripts.set(run, stopper);
+    try {
+      if (script.only) this.turnOffIfOnce(trigger.id);
+      const { command, minutes, keys } = script;
+      const result = await this.options.runScript!({ command, minutes, keys, cwd: script.cwd || trigger.cwd, input: payload ?? '', signal: stopper.signal, owner: { kind: 'trigger', id: trigger.id } });
+      this.scripts.delete(run);
+      // cancelled, deleted or stopped with Atrium: whoever did it says so
+      if (stopper.signal.aborted) return;
+      if (result.stopped) run.outcome = 'cancelled';
+      else if (script.only) this.conclude(trigger, script, run, result);
+      else await this.decide(trigger, script, wasEnabled, run, payload, result, tune, choices);
+    } catch (error) {
+      if (stopper.signal.aborted) return;
+      this.options.log(`trigger ${trigger.name}`, error);
+      this.scriptFailed(trigger, run, reasonOf(error));
+    } finally {
+      this.scripts.delete(run);
+      this.release(trigger.id);
+      this.runs = this.runs.slice(0, KEPT_RUNS);
+      await this.store();
+    }
+  }
+
+  /**
+   * What a condition's script says. On go, the trigger is looked at again: it may have been deleted, paused, turned off or
+   * changed while the script ran.
+   */
+  private async decide(trigger: Trigger, script: TriggerScript, wasEnabled: boolean, run: TriggerRun, payload: string | null, result: ScriptResult, tune: RunTune, choices: readonly LaunchChoice[]) {
+    const says = conditionOf(result);
+    if (says === 'nothing') {
+      this.foundNothing(run);
+      return;
+    }
+    if (says === 'error') {
+      this.scriptFailed(trigger, run, scriptError(script, result));
+      return;
+    }
+    const current = this.get(trigger.id);
+    const refusal = runRefusal(current, trigger, tune, this.options.paused?.() ?? false) ?? (wasEnabled && !current?.enabled ? st.triggers.disabled : null);
+    if (refusal) {
+      Object.assign(run, { outcome: 'failed', error: refusal });
+      return;
+    }
+    this.turnOffIfOnce(trigger.id);
+    const prompt = runPrompt(trigger.prompt, payload);
+    await this.open(trigger, run, script.give ? withOutput(prompt, result.stdout) : prompt, tune, choices);
+  }
+
+  /** The end of a script run alone: its result is the run's, and a failed one is told like a session's. */
+  private conclude(trigger: Trigger, script: TriggerScript, run: TriggerRun, result: ScriptResult) {
+    const { code, ms, output, timedOut } = result;
+    run.script = { code, ms, output, ...(timedOut ? { timedOut } : {}) };
+    const says = conditionOf(result);
+    if (says === 'nothing') {
+      this.foundNothing(run);
+      return;
+    }
+    Object.assign(run, { outcome: 'started', end: says === 'go' ? 'succeeded' : 'errored' });
+    if (says === 'go') return;
+    Object.assign(run, { error: scriptError(script, result), told: true });
+    this.options.onRunEnd?.(this.get(trigger.id) ?? trigger, run);
+  }
+
+  /**
+   * A run that found nothing to do. When the trigger's last one found nothing either, it takes its place: a clock that
+   * looks every minute never pushes the other triggers' runs out of those kept.
+   */
+  /**
+   * The user is told of the first failure only, not at each firing: `told` stays on those in a row. Runs that say nothing
+   * of the script (stopped, skipped before it ran, a test) do not break the row.
+   */
+  private scriptFailed(trigger: Trigger, run: TriggerRun, error: string) {
+    const last = this.runs.find((each) => each !== run && each.triggerId === run.triggerId && each.source !== 'test'
+      && !PENDING.has(each.outcome) && each.outcome !== 'cancelled' && !(each.outcome === 'skipped' && !each.times));
+    Object.assign(run, { outcome: 'failed', error, told: true });
+    if (last?.outcome !== 'failed' || !last.told) this.options.onScriptFailed?.(this.get(trigger.id) ?? trigger, run);
+  }
+
+  private foundNothing(run: TriggerRun) {
+    const last = this.runs.find((each) => each !== run && each.triggerId === run.triggerId && !PENDING.has(each.outcome));
+    if (last?.times) this.runs = this.runs.filter((each) => each !== last);
+    Object.assign(run, { outcome: 'skipped', error: st.triggers.scriptNothing, times: (last?.times ?? 0) + 1 });
   }
 
   /** A one-off trigger turns itself off as its run starts (saved with the run): it never comes back on its own. */

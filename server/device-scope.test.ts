@@ -62,6 +62,9 @@ const refused: ClientMessage[] = [
   { t: 'shell', sessionId: 's1', command: 'ls' },
   { t: 'openTerminal' },
   { t: 'saveTrigger', trigger: {} as never },
+  // what writes a command, or brings an older one back
+  { t: 'saveTeam', team: {} as never },
+  { t: 'restoreTrigger', id: 'abcdef1234', at: 1 },
   { t: 'remoteControl', sessionId: 's1', enabled: true },
 ];
 
@@ -258,6 +261,25 @@ describe('what a linked device is sent', () => {
     assert.equal(shown?.t === 'triggers' && shown.state.externalMcp, null);
     assert.equal(shown?.t === 'triggers' && shown.state.triggers[0]?.token, '');
     assert.equal(shown?.t === 'triggers' && shown.state.triggers[0]?.name, 'Jira');
+  });
+
+  it('gets the scripts without their commands nor their key names, in pipelines, in the runs\' crews and in triggers', () => {
+    const script = { command: 'deploy --token', minutes: 5, keys: ['DEPLOY_TOKEN'] };
+    const push = { id: 'm1', name: 'Push', job: '', command: '', prompt: '', model: '', effort: '' as const, after: [], script };
+    const lead = { name: 'Nora', prompt: '', model: '', effort: '' as const };
+    const team = { id: 'abcdefgh12', createdAt: 1, name: 'Ship', note: '', cwd: '/work/app', permissionMode: 'auto' as const, lead, members: [push] };
+    const run = { id: 'run00001', teamId: team.id, teamName: 'Ship', at: 1, task: '', members: [], crew: { cwd: '/work/app', permissionMode: 'auto' as const, language: 'en' as const, lead, members: [push], agents: {} } };
+    const trigger = { id: 'abcdef1234', token: 'secret-token', name: 'News', script: { ...script, cwd: '/work/app', only: true as const } } as unknown as Trigger;
+    const messages: ServerMessage[] = [{ t: 'teams', state: { teams: [team], runs: [run] } }, { t: 'triggers', state: { ...NO_TRIGGERS, triggers: [trigger] } }];
+    for (const message of messages) {
+      for (const permissions of [NONE, ALL]) {
+        const shown = JSON.stringify(forDevice(message, permissions));
+        assert.ok(!shown.includes('deploy --token') && !shown.includes('DEPLOY_TOKEN'), shown);
+        assert.match(shown, /"command":"","minutes":5,"keys":\[\]/, 'still a script, with nothing in it');
+      }
+      assert.equal(forDevice(message, FULL), message);
+    }
+    assert.equal(push.script.command, 'deploy --token', 'the computer keeps its own');
   });
 
   it('gets the messengers without their link codes: linking a chat to a bot is the computer’s decision', () => {

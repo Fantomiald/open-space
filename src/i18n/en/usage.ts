@@ -1,7 +1,7 @@
 import { plural, type Dictionary } from '../index.ts';
 
 export const usage: Dictionary['usage'] = {
-  note: 'An estimate at the API’s public prices, from Claude Code’s local records. On a Pro or Max plan, it is not what you pay. Calls Claude Code makes in the background, outside the conversation, are not in its records and are not counted here.',
+  note: 'An estimate at the API’s public prices: on a Pro or Max plan, it is not what you pay. Claude Code’s background calls are not in it.',
   refresh: 'Read the records again',
   updated: (time: string) => `Records read at ${time}`,
   scanning: 'First read of Claude Code’s records, up to a minute.',
@@ -43,7 +43,7 @@ export const usage: Dictionary['usage'] = {
   unpriced: 'no known price',
   agents: {
     title: 'Other agents',
-    what: 'Only the sessions run in Atrium on these agents, from what each one reports (tokens and cost when it tells them). Claude Code\'s figures above are read from its own history on this computer instead, and include what ran outside Atrium.',
+    what: 'Only the sessions run in Atrium, from what each agent reports.',
     noCost: '–',
   },
   today: 'Today',

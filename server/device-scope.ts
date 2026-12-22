@@ -6,11 +6,13 @@
 // listed here. The decisions of trust stay at the desktop: settings, trusting a folder (server/trust.ts), the roots, the
 // devices, the phone's access and the permissions, the keys and the MCP access are never a device's. What goes out to a
 // device is decided per type too (DEVICE_SEES): a type nobody listed never reaches it, and the triggers lose the MCP key,
-// the webhooks' tokens and the messengers' link codes.
+// the webhooks' tokens and the messengers' link codes. A script, of a trigger or of a pipeline, loses its command and its
+// key names.
 // Unless the desktop gave it full access (`full`): it then sends and gets everything a browser of this computer does,
 // but the permissions, changed at the computer only.
 import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope, MASTER_ONLY_PREFERENCES } from '../shared/devices.ts';
 import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage } from '../shared/protocol.ts';
+import type { Script } from '../shared/scripts.ts';
 import type { TeamLead, TeamMember } from '../shared/teams.ts';
 
 type MessageType = ClientMessage['t'];
@@ -94,7 +96,7 @@ const DEVICE_SEES = {
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
   paths: 'send', changes: 'send', branches: 'send', browser: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
-  appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send', limitQuestions: 'send',
+  appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send', limitQuestions: 'send', absence: 'send',
   deviceScope: 'send',
   // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
   push: 'send',
@@ -125,12 +127,12 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
   switch (message.t) {
     case 'triggers': {
       const { state } = message;
-      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...trigger, token: '' })), history: {}, deleted: [] } };
+      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...blankScript(trigger), token: '' })), history: {}, deleted: [] } };
     }
     case 'teams': {
       const { state } = message;
       const lead = (lead: TeamLead): TeamLead => ({ ...lead, prompt: '' });
-      const members = (list: readonly TeamMember[]) => list.map((member) => ({ ...member, prompt: '' }));
+      const members = (list: readonly TeamMember[]) => list.map((member) => ({ ...blankScript(member), prompt: '' }));
       return {
         t: 'teams',
         state: {
@@ -149,6 +151,9 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
     default: return null;
   }
 }
+
+/** A trigger or a member whose script, when it has one, says nothing of what it runs. */
+const blankScript = <T extends { script?: Script }>(owner: T): T => (owner.script ? { ...owner, script: { ...owner.script, command: '', keys: [] } } : owner);
 
 /** The settings as a device sees them: without the custom agent's command, whose NAME=value words may be API keys. */
 const withoutCommand = ({ customCommand: _command, ...preferences }: Preferences): Preferences => preferences;

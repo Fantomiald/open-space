@@ -64,6 +64,8 @@ export const automata: Dictionary['automata'] = {
       role: 'Role', effort: 'Effort', mode: 'Permissions', copyHook: 'Copy the webhook address', hookCopied: 'Address copied',
       okCount: (ok: number, total: number) => `${ok} of ${total}`,
       days: 'Last 14 days', today: 'today', launches: 'Starts', session: (model: string) => `${/^[aeiou]/i.test(model) ? 'An' : 'A'} ${model} session`,
+      script: 'Script', condition: 'Condition', aScript: 'A script', scriptHidden: 'Set on the computer',
+      scriptWorking: 'The script is running', showOutput: 'Show the output', hideOutput: 'Hide the output',
     },
   },
 
@@ -91,7 +93,12 @@ export const automata: Dictionary['automata'] = {
       name: 'Name', namePlaceholder: 'Morning recap',
       folder: 'Project folder', folderHint: 'Inside one of the allowed folders (Settings).',
       prompt: 'First message', promptPlaceholder: 'What the session should do each time it starts.',
-      launches: 'Starts', launchesHint: 'One session, or a whole pipeline run by its lead.', aSession: 'A session',
+      launches: 'Starts', launchesHint: 'One session, or a whole pipeline run by its lead.', aSession: 'A session', aScript: 'A script only',
+      condition: 'Condition', conditionHint: 'A script run before anything starts. Exit code 0: it starts. 118: nothing to do, the start is skipped. Anything else: an error.',
+      script: 'Script', scriptHint: 'Atrium runs it at each start, with no agent. Exit code 0: succeeded. 118: nothing to do. Anything else: an error.',
+      scriptFolder: 'Script folder', scriptFolderHint: 'Empty: the automaton’s folder.',
+      give: 'Give its output to the run', giveHint: 'What the script writes is added to the first message, as data, not as instructions.',
+      keysScriptHint: 'The script gets the ones it names. A saved key cannot be read again: prefer limited rights.',
       task: 'Pipeline task', taskHint: 'Given to the pipeline at each start.', taskPlaceholder: 'What the pipeline should do at each start.',
       kind: 'Starts', cron: 'At a set time', webhook: 'From a webhook',
       schedule: 'Schedule', scheduleHint: 'A 5-field cron, local time: minute hour day month weekday, for example 0 8 * * 1-5 for 8 am on weekdays.',
@@ -100,7 +107,7 @@ export const automata: Dictionary['automata'] = {
       dayNames: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
       next: (when: string) => `Next start: ${when}`,
       noNext: 'This schedule never comes.',
-      agent: 'Agent', agentHint: 'What its runs work on: Claude Code, or another agent found on this computer. On another agent, effort, Remote Control, “My Chrome”, accounts and the lighter start do not apply.', agentModelHint: 'The model of that agent. Empty: the one it starts with.',
+      agent: 'Agent', agentHint: 'Claude Code or another agent on this computer. Effort, accounts and “My Chrome” only apply to Claude.', agentModelHint: 'The model of that agent. Empty: the one it starts with.',
       role: 'Role', noRole: 'None', roleHint: 'A .claude/agents/<role>.md file of the project or of ~/.claude, run with --agent.', roleAgentNote: 'On this agent, the role\'s instructions are given as text; what its file sets besides (tools, model, skills) only applies under Claude Code.',
       model: 'Model', mode: 'Permission mode',
       presets: 'Shortcuts',
@@ -109,8 +116,8 @@ export const automata: Dictionary['automata'] = {
       keys: 'Keys', keysSave: 'Save',
       keysHint: 'Given to every run through os-secret, without exposing their value. Once saved they cannot be read again, only replaced: prefer keys with limited rights.',
       rulesHint: 'What it does without asking, on top of its mode: one rule per line in Claude Code’s format, or a shortcut. Anything else waits for your go. A test uses none.',
-      mayStart: 'May start', mayStartHint: 'The triggers its runs may start (a coordinator and its workers). A run starts no other, never creates nor changes a trigger, and only deletes its own. A test starts none.',
-      launchChoices: 'Let calls choose', launchChoicesHint: 'A call may pick the model, effort and account of some agents of the pipeline for its run, with a "members" list in its JSON body, e.g. {"task": "...", "members": [{"name": "Developer", "model": "sonnet", "effort": "xhigh", "account": "main"}]}. A name or account that does not exist refuses the call. Off: the body is only data.',
+      mayStart: 'May start', mayStartHint: 'The only triggers its runs may start. A test starts none.',
+      launchChoices: 'Let calls choose', launchChoicesHint: 'A call may pick the agents’ model, effort and account with "members": [{"name": "Developer", "model": "sonnet"}] in its JSON.',
       remote: 'Remote Control', remoteHint: 'Follow the session and approve from the Claude app on your phone.',
       messengers: 'Tell', messengersHint: 'These bots get what its runs wait for and the files they send.',
       notifyDone: 'Tell when done', notifyDoneHint: 'Also sends the last answer of each run.',
@@ -129,7 +136,7 @@ export const automata: Dictionary['automata'] = {
       pluginsOff: 'Plugins off', pluginsOffHint: 'Its runs start without them, lighter. One name@marketplace per line, or * for every plugin on in your Claude Code settings.',
       serversOff: 'MCP servers off', serversOffHint: 'One server name per line. Atrium’s own servers stay on.',
       claudeMdOff: 'CLAUDE.md not loaded', claudeMdOffHint: 'One absolute path or glob per line: instructions its runs do not need.',
-      skillsOff: 'Skills off', skillsOffHint: 'Its runs do not load them. One skill name per line, as in /skills; a plugin’s skills go off with the plugin. Keep workflow-authoring on: off, its text moves into the Workflow tool, which is heavier.',
+      skillsOff: 'Skills off', skillsOffHint: 'One skill name per line, as in /skills. Keep workflow-authoring on: turning it off makes the run heavier.',
       memoryOff: 'Auto memory off', memoryOffHint: 'Its runs start without Claude Code’s auto memory.',
       browser: 'Browser for your accounts', browserHint: 'Where its runs go to your signed-in accounts. “My Chrome” goes through the Claude in Chrome extension: Chrome must be open when the run starts.', browserDefault: (label: string) => `As in the settings (${label})`, browsers: { shared: 'Shared browser', chrome: 'My Chrome' },
       accountHint: 'The Claude account its runs use.', accountDefault: 'As in the settings (Settings > Accounts)',
@@ -148,6 +155,7 @@ export const automata: Dictionary['automata'] = {
       ownServer: 'This MCP server is one Atrium gives its sessions: its runs need it.',
       mayStart: 'The triggers it may start are not a list of trigger ids (50 at most).',
       team: 'This pipeline no longer exists.',
+      script: 'Invalid script: a command, 1 to 1440 minutes and key names; a script run alone starts no pipeline.',
     },
     save: 'Save',
     saved: 'Saved.',
@@ -171,7 +179,7 @@ export const automata: Dictionary['automata'] = {
       restoreHint: 'Put this version back',
     },
     authors: { session: (name: string) => `the session ${name}`, messenger: (name: string) => `the bot ${name}`, external: 'the external program', page: 'you', restore: 'a restore' },
-    fieldNames: { name: 'name', cwd: 'folder', prompt: 'message', kind: 'start', cron: 'schedule', permissionMode: 'permission mode', team: 'pipeline', model: 'model', effort: 'effort', role: 'role', once: 'only once', other: 'other settings' },
+    fieldNames: { name: 'name', cwd: 'folder', prompt: 'message', kind: 'start', cron: 'schedule', permissionMode: 'permission mode', team: 'pipeline', model: 'model', effort: 'effort', role: 'role', once: 'only once', script: 'script', other: 'other settings' },
     deleted: {
       title: 'Recently deleted',
       by: (who: string, ago: string) => `Deleted by ${who} · ${ago}`,
@@ -183,6 +191,7 @@ export const automata: Dictionary['automata'] = {
     hookAfterCreate: 'The address shows once the automaton is created: another program calls it (POST) to start it.',
     hookSaving: 'The address shows once the change is saved.',
     hookHint: 'A POST to this address starts a run; its body (64 KB at most) is given to the session as data, not as instructions.',
+    hookScriptHint: 'A POST to this address starts a run; its body (64 KB at most) is given to the script on its standard input.',
     hookLocalOnly: 'Reachable from this computer only. For Jira or another online service, ',
     hookGoPublic: 'give the webhooks a public address',
     copy: 'Copy',
@@ -191,19 +200,20 @@ export const automata: Dictionary['automata'] = {
     noRuns: 'Not started yet.',
     openSession: 'Open the session',
     outcome: {
-      working: 'running', asking: 'waiting for you', done: 'done', queued: 'waiting', seat: 'waiting for a place', cancelled: 'cancelled', skipped: 'skipped', failed: 'never started', missed: 'missed',
+      working: 'running', asking: 'waiting for you', done: 'done', queued: 'waiting', seat: 'waiting for a place', script: 'script running', cancelled: 'cancelled', skipped: 'skipped', nothing: 'nothing to do', failed: 'never started', missed: 'missed',
       succeeded: 'succeeded', errored: 'failed', limited: 'cut by the usage limit', capped: 'cut by its cap', unfinished: 'not finished',
     },
     cancelQueued: 'Cancel',
     source: { cron: 'schedule', webhook: 'webhook', manual: 'by hand', agent: 'by an agent', test: 'test', catchUp: 'catch-up' },
-    busyRule: (hook: boolean): string => hook
-      ? 'Each call starts its own session, up to 3 at once. The next ones wait their turn, in order.'
-      : 'One run at a time: while the previous one works (or waits for your go), the next start is skipped.',
+    busyRule: (hook: boolean, script: boolean): string => {
+      if (!hook) return script ? 'One run at a time: while the previous script runs, the next start is skipped.' : 'One run at a time: while the previous one works (or waits for your go), the next start is skipped.';
+      return `Each call ${script ? 'runs the script' : 'starts its own session'}, up to 3 at once. The next ones wait their turn, in order.`;
+    },
   },
 
   connections: {
     head: 'Follow and drive your sessions from your phone.',
-    intro: 'Your Telegram bot tells you when a session waits for an answer (with buttons to answer) or is done, and sends you its files. It also understands natural language: "where is the shop session at?", "start a session on shop".',
+    intro: 'Your Telegram bot tells you when a session needs you or is done, and you answer it in natural language.',
     bots: 'Your bots',
     soon: 'Soon',
     add: 'Add a bot',
@@ -245,7 +255,7 @@ export const automata: Dictionary['automata'] = {
   },
   access: {
     head: 'A program on this computer drives Atrium over MCP.',
-    intro: 'Another program on this computer (a Telegram bot, a script) can drive Atrium through its MCP server: list and start triggers, create a session, follow sessions and answer them (permissions included, to approve from Telegram), add an agent, change a few display settings. Never the keys, the allowed folders, security or folder trust.',
+    intro: 'Another program on this computer can drive Atrium through MCP: triggers, sessions, permissions. Never the keys, the allowed folders or security.',
     off: 'External access is off.',
     enable: 'Turn on external access',
     regenerate: 'Regenerate the key',
@@ -259,7 +269,7 @@ export const automata: Dictionary['automata'] = {
 
   forges: {
     title: 'Forges',
-    intro: 'When a forge is on, Atrium calls its tool (gh, gt) to read and watch your sessions’ pull requests. With Telegram, it is the only network access Atrium has.',
+    intro: 'Once on, a forge lets Atrium follow your sessions’ pull requests with its tool (gh, gt), so over the network.',
     refresh: 'Check again',
     names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
     toggle: (name) => `Follow pull requests on ${name}`,

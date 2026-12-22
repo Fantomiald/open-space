@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import type { ImageUpload } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { MAX_IMAGES, isPicture, prepareImage } from '../lib/images.ts';
@@ -99,7 +99,7 @@ export function useAttachments(key?: string) {
   }, [add]);
 
   // the element is entered and left again for each child crossed: the depth tells when the files really left it
-  const dropTarget = {
+  const dropTarget = useMemo(() => ({
     onDragEnter: (event: DragEvent) => { if (!hasFiles(event)) return; event.preventDefault(); depth.current++; setDragging(true); },
     onDragOver: (event: DragEvent) => { if (hasFiles(event)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } },
     onDragLeave: (event: DragEvent) => { if (!hasFiles(event)) return; depth.current = Math.max(0, depth.current - 1); if (!depth.current) setDragging(false); },
@@ -110,14 +110,14 @@ export function useAttachments(key?: string) {
       setDragging(false);
       add([...event.dataTransfer.files]);
     },
-  };
+  }), [add]);
 
-  return {
+  return useMemo(() => ({
     items,
     uploads: items.flatMap((item) => (item.kind === 'image' ? [item.upload] : [])),
     files: items.flatMap((item) => (item.kind === 'file' ? [item.uploadId] : [])),
     preparing: preparing > 0, dragging, add, remove, clear, onPaste, dropTarget,
-  };
+  }), [items, preparing, dragging, add, remove, clear, onPaste, dropTarget]);
 }
 
 export type Attachments = ReturnType<typeof useAttachments>;

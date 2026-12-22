@@ -4,6 +4,7 @@
 import { findMentions } from './mentions.ts';
 import type { TagsByHand } from './tags.ts';
 import type { Language } from './i18n.ts';
+import { parseScript, sameScript, type Script, type ScriptOutcome } from './scripts.ts';
 import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile, type WorkerCli } from './protocol.ts';
 import { isRestricted, parseAllowRules, parseRestrict, providerOf, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
 
@@ -85,6 +86,8 @@ export interface TeamMember {
   role?: string;
   /** its own project folder, for a member on another provider or repository; absent: the team's */
   cwd?: string;
+  /** makes it a script step: a command Atrium runs itself, with no session (shared/scripts.ts) */
+  script?: Script;
   /** permission rules it uses without asking, as a trigger's allowedTools: set from the page or the external program, never by a session */
   allowedTools?: string[];
   /** what it starts without, as a trigger's */
@@ -130,6 +133,8 @@ export interface TeamRunMember {
   sentBack?: number;
   /** who sent it back (LEAD or a member id): their work comes back to them once it is done again */
   returnTo?: string;
+  /** whose redone work it will look at again, once the scripts between them have passed on it (member ids) */
+  takesBack?: string[];
   /** what blocks it: the pending lines its last turn left (set_pending) */
   blocked?: string[];
   verdict?: 'ok' | 'ko';
@@ -138,6 +143,8 @@ export interface TeamRunMember {
   startedAt?: number;
   late?: boolean;
   nudged?: boolean;
+  /** a script step's last run; there from its start, so it also tells the step apart once its crew is gone */
+  script?: ScriptOutcome;
 }
 
 export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined', 'blocked', 'cut', 'halted', 'continued', 'ko', 'event', 'late', 'seat'] as const;
@@ -234,7 +241,7 @@ export interface TeamsState {
 
 export const NO_TEAMS: TeamsState = { teams: [], runs: [] };
 
-export type TeamError = 'invalid' | 'name' | 'folder' | 'lead' | 'member' | 'after' | 'cycle' | 'model' | 'effort' | 'mode' | 'command' | 'tooMany' | 'unknown' | 'role' | 'rules' | 'restrict' | 'account';
+export type TeamError = 'invalid' | 'name' | 'folder' | 'lead' | 'member' | 'after' | 'cycle' | 'model' | 'effort' | 'mode' | 'command' | 'tooMany' | 'unknown' | 'role' | 'rules' | 'restrict' | 'account' | 'script';
 
 export const DEFAULT_LEAD: TeamLead = { name: '', prompt: '', model: '', effort: '' };
 export const DEFAULT_TEAM: TeamInput = { name: '', note: '', cwd: '', permissionMode: 'auto', spawned: 'close', lead: DEFAULT_LEAD, members: [] };
@@ -313,28 +320,11 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   const members: TeamMember[] = [];
   for (const entry of list) {
     if (!isRecord(entry)) return { error: 'member' };
-    const effort = effortOf(entry.effort);
-    if (effort === null) return { error: 'effort' };
     const given = textOf(entry.id, 16);
     const id = MEMBER_ID.test(given) && !members.some((member) => member.id === given) ? given : newMemberId(members.map((member) => member.id));
-    const command = textOf(entry.command, 100).replace(/^\//, '');
-    if (command && !COMMAND.test(command)) return { error: 'command' };
-    const run = runSettingsOf(entry);
-    if ('error' in run) return run;
-    const member: TeamMember = {
-      id, name: textOf(entry.name, 40), job: textOf(entry.job, 60), command,
-      prompt: typeof entry.prompt === 'string' ? entry.prompt.slice(0, MAX_TEAM_PROMPT) : '',
-      model: textOf(entry.model, 80), effort,
-      after: ids(entry.after),
-      ...(waitOf(entry) ? { wait: waitOf(entry) } : {}),
-      ...(ids(entry.afterKo).length ? { afterKo: ids(entry.afterKo) } : {}),
-      ...(entry.afterAny === true ? { afterAny: true } : {}),
-      ...(koPolicyOf(entry.onKo) !== DEFAULT_KO ? { onKo: koPolicyOf(entry.onKo) } : {}),
-      ...(entry.finish === 'verdict' ? { finish: 'verdict' as const } : {}),
-      ...(limitOf(entry.limit) ? { limit: limitOf(entry.limit) } : {}),
-      ...(textOf(entry.agent, 40) ? { agent: textOf(entry.agent, 40) } : {}),
-      ...run.settings,
-    };
+    const parsed = entry.script === undefined || entry.script === null ? agentOf(entry, id) : scriptStepOf(entry, id);
+    if ('error' in parsed) return parsed;
+    const { member } = parsed;
     const spot = spotOf(entry.spot);
     if (spot) member.spot = spot;
     const upright = spotOf(entry.uprightSpot);
@@ -350,8 +340,10 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   }
   const known = new Set(members.map((member) => member.id));
   if (members.some((member) => [...member.after, ...(member.afterKo ?? [])].some((other) => other === member.id || !known.has(other)))) return { error: 'after' };
-  for (const member of members) if (member.wait?.kind === 'pullRequest' && !isDownstream(members, member.wait.from, member.id)) member.wait = { ...member.wait, from: member.after[0] ?? '' };
-  if (members.some((member) => member.wait?.kind === 'pullRequest' && !member.wait.from)) return { error: 'after' };
+  const scripts = new Set(members.flatMap((member) => (member.script ? [member.id] : [])));
+  for (const member of members) if (member.wait?.kind === 'pullRequest' && !isDownstream(members, member.wait.from, member.id)) member.wait = { ...member.wait, from: member.after.find((other) => !scripts.has(other)) ?? '' };
+  // a script links no pull request: waiting for one of its would never end
+  if (members.some((member) => member.wait?.kind === 'pullRequest' && (!member.wait.from || scripts.has(member.wait.from)))) return { error: 'after' };
   if (hasCycle(members)) return { error: 'cycle' };
   const input: TeamInput = { name: textOf(raw.name, MAX_TEAM_NAME), note: textOf(raw.note, 120), cwd: textOf(raw.cwd, 1000), permissionMode, lead, members };
   const start = spotOf(raw.start);
@@ -367,6 +359,60 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   if (!lead.name) return { error: 'lead' };
   if (lead.model && !MODEL_NAME.test(lead.model)) return { error: 'model' };
   return { input };
+}
+
+type ParsedMember = { member: TeamMember } | { error: TeamError };
+
+/** What a member of either kind says of its place in the flow. */
+function placeOf(entry: Record<string, unknown>) {
+  const wait = waitOf(entry);
+  const afterKo = ids(entry.afterKo);
+  const onKo = koPolicyOf(entry.onKo);
+  return {
+    after: ids(entry.after),
+    ...(wait ? { wait } : {}),
+    ...(afterKo.length ? { afterKo } : {}),
+    ...(entry.afterAny === true ? { afterAny: true } : {}),
+    ...(onKo === DEFAULT_KO ? {} : { onKo }),
+  };
+}
+
+function agentOf(entry: Record<string, unknown>, id: string): ParsedMember {
+  const effort = effortOf(entry.effort);
+  if (effort === null) return { error: 'effort' };
+  const command = textOf(entry.command, 100).replace(/^\//, '');
+  if (command && !COMMAND.test(command)) return { error: 'command' };
+  const run = runSettingsOf(entry);
+  if ('error' in run) return run;
+  const limit = limitOf(entry.limit);
+  const agent = textOf(entry.agent, 40);
+  return { member: {
+    id, name: textOf(entry.name, 40), job: textOf(entry.job, 60), command,
+    prompt: typeof entry.prompt === 'string' ? entry.prompt.slice(0, MAX_TEAM_PROMPT) : '',
+    model: textOf(entry.model, 80), effort,
+    ...placeOf(entry),
+    ...(entry.finish === 'verdict' ? { finish: 'verdict' as const } : {}),
+    ...(limit ? { limit } : {}),
+    ...(agent ? { agent } : {}),
+    ...run.settings,
+  } };
+}
+
+/** A script step has no session: nothing of what a session takes is kept, its script and its folder are. */
+function scriptStepOf(entry: Record<string, unknown>, id: string): ParsedMember {
+  const script = parseScript(entry.script);
+  if (!script) return { error: 'script' };
+  const cwd = textOf(entry.cwd, 1000);
+  return { member: { id, name: textOf(entry.name, 40), job: textOf(entry.job, 60), command: '', prompt: '', model: '', effort: '', ...placeOf(entry), ...(cwd ? { cwd } : {}), script } };
+}
+
+/**
+ * Whether every script of `next` is the one the saved pipeline holds for that member: what a save from anywhere but the
+ * page or a device with full access must be, since only the user writes a command.
+ */
+export function keepsScripts(saved: Pick<TeamInput, 'members'> | undefined, next: Pick<TeamInput, 'members'>): boolean {
+  const scripts = new Map(saved?.members.map((member) => [member.id, member.script]));
+  return next.members.every((member) => sameScript(member.script, scripts.get(member.id)));
 }
 
 /** A member's own run settings, as a trigger's; each left out when empty. */
@@ -414,14 +460,18 @@ export function isDownstream(members: readonly Pick<TeamMember, 'id' | 'after'>[
 export const koStarts = (members: readonly Pick<TeamMember, 'id' | 'after'>[], member: Pick<TeamMember, 'id' | 'afterKo'>) => (member.afterKo ?? []).filter((other) => !isDownstream(members, member.id, other));
 
 export function membersWithout(members: readonly TeamMember[], gone: ReadonlySet<string>): TeamMember[] {
+  const scripts = new Set(members.flatMap((member) => (member.script ? [member.id] : [])));
   return members.filter((member) => !gone.has(member.id)).map((member) => {
     const { afterKo, wait, ...rest } = member;
     const after = member.after.filter((other) => !gone.has(other));
     const ko = afterKo?.filter((other) => !gone.has(other)) ?? [];
-    const kept: TeamWait | undefined = wait?.kind === 'pullRequest' && gone.has(wait.from) ? (after[0] ? { ...wait, from: after[0] } : { kind: 'you', ...(wait.label ? { label: wait.label } : {}) }) : wait;
+    const kept = wait?.kind === 'pullRequest' && gone.has(wait.from) ? waitFrom(wait, after.find((other) => !scripts.has(other))) : wait;
     return { ...rest, after, ...(ko.length ? { afterKo: ko } : {}), ...(kept ? { wait: kept } : {}) };
   });
 }
+
+/** A pull request wait moved to another agent's, or the user's go when there is none to look at. */
+const waitFrom = (wait: Extract<TeamWait, { kind: 'pullRequest' }>, from: string | undefined): TeamWait => (from ? { ...wait, from } : { kind: 'you', ...(wait.label ? { label: wait.label } : {}) });
 
 export const startsAtLaunch = (member: TeamMember, members: readonly TeamMember[] = [member]) => member.after.length === 0 && !member.wait && !koStarts(members, member).length;
 
@@ -431,7 +481,7 @@ export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRun
   const start: string[] = [];
   const ready: string[] = [];
   const unready: string[] = [];
-  const reworked = new Set(members.flatMap((member) => (member.returnTo ? [member.returnTo] : [])));
+  const reworked = new Set(members.flatMap((member) => [...(member.returnTo ? [member.returnTo] : []), ...(member.takesBack ? [member.memberId] : [])]));
   const redoing = new Set(members.filter((member) => member.sentBack && (member.step === 'started' || member.step === 'blocked')).map((member) => member.memberId));
   const behind = (id: string, seen = new Set<string>()): boolean => {
     if (seen.has(id)) return false;
@@ -459,16 +509,33 @@ const koBlocks = (member: TeamMember, members: readonly TeamRunMember[]) =>
 
 export function heldByKo(team: Pick<Team, 'members'>, members: readonly TeamRunMember[], id: string): string[] {
   const own = team.members.find((member) => member.id === id);
-  const step = members.find((member) => member.memberId === id)?.step;
-  if (!own || (step !== 'waiting' && step !== 'ready')) return [];
+  const live = members.find((member) => member.memberId === id);
+  if (!own || !live || (live.step !== 'waiting' && live.step !== 'ready' && !live.takesBack)) return [];
   return own.after.filter((other) => {
     const waited = team.members.find((member) => member.id === other);
     return !!waited && members.some((each) => each.memberId === other && each.step === 'done') && koBlocks(waited, members);
   });
 }
 
+/**
+ * The scripts a member waits for before it takes redone work back: those after that work and before the member that have
+ * not passed on it. One that takes the first of several (afterAny) is not held by a script that failed.
+ */
+export function scriptsToPass(team: Pick<Team, 'members'>, members: readonly TeamRunMember[], id: string, redone: readonly string[]): string[] {
+  const afterAny = !!team.members.find((member) => member.id === id)?.afterAny;
+  return team.members.filter((member) => {
+    const live = members.find((each) => each.memberId === member.id);
+    if (!member.script || !live || !isDownstream(team.members, member.id, id) || !redone.some((other) => isDownstream(team.members, other, member.id))) return false;
+    if (live.step === 'failed') return !afterAny;
+    return live.step !== 'done' || (koBlocks(member, members) && !afterAny);
+  }).map((member) => member.id);
+}
+
 const TAKES_KO: readonly MemberStep[] = ['started', 'blocked', 'interrupted'];
 export function koTakers(team: Pick<Team, 'members'>, members: readonly TeamRunMember[], id: string): string[] {
+  // redone already, and on its way back through the scripts between them
+  const redone = members.find((each) => each.memberId === id)?.takesBack;
+  if (redone) return redone;
   return members
     .filter((each) => each.memberId !== id && TAKES_KO.includes(each.step) && (each.returnTo === id || !!team.members.find((own) => own.id === each.memberId)?.afterKo?.includes(id)))
     .map((each) => each.memberId);
@@ -483,7 +550,7 @@ export const runIsLive = (run: TeamRun) => !run.ended;
 
 export const MEMBER_ENDS: readonly MemberStep[] = ['done', 'failed'];
 export const canSendBack = (member: TeamRunMember) => MEMBER_ENDS.includes(member.step) && (member.sentBack ?? 0) < MAX_SEND_BACKS;
-export const canRelaunch = (member: TeamRunMember) => !!member.sessionId && (member.step === 'interrupted' || member.step === 'failed');
+export const canRelaunch = (member: TeamRunMember) => (!!member.sessionId || !!member.script) && (member.step === 'interrupted' || member.step === 'failed');
 export const STUCK_STEPS: readonly MemberStep[] = ['blocked', 'interrupted', 'failed'];
 
 export function agentCopy(members: readonly Pick<TeamMember, 'name' | 'agent'>[], name: string): number {

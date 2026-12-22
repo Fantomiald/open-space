@@ -64,6 +64,8 @@ export const automata = {
       role: 'Rôle', effort: 'Effort', mode: 'Permissions', copyHook: 'Copier l’adresse du webhook', hookCopied: 'Adresse copiée',
       okCount: (ok: number, total: number) => `${ok} sur ${total}`,
       days: '14 derniers jours', today: 'aujourd’hui', launches: 'Lance', session: (model: string) => `Une session ${model}`,
+      script: 'Script', condition: 'Condition', aScript: 'Un script', scriptHidden: 'Réglé sur l’ordinateur',
+      scriptWorking: 'Le script tourne', showOutput: 'Voir la sortie', hideOutput: 'Masquer la sortie',
     },
   },
 
@@ -91,7 +93,12 @@ export const automata = {
       name: 'Nom', namePlaceholder: 'Récap du matin',
       folder: 'Dossier du projet', folderHint: 'Dans un des dossiers autorisés (Réglages).',
       prompt: 'Message de départ', promptPlaceholder: 'Ce que la session doit faire à chaque lancement.',
-      launches: 'Lance', launchesHint: 'Une session, ou un pipeline entier mené par son lead.', aSession: 'Une session',
+      launches: 'Lance', launchesHint: 'Une session, ou un pipeline entier mené par son lead.', aSession: 'Une session', aScript: 'Un script seul',
+      condition: 'Condition', conditionHint: 'Un script lancé avant tout départ. Code de sortie 0: ça démarre. 118: rien à faire, le départ est sauté. Tout autre code: une erreur.',
+      script: 'Script', scriptHint: 'Atrium le lance à chaque départ, sans agent. Code de sortie 0: réussi. 118: rien à faire. Tout autre code: une erreur.',
+      scriptFolder: 'Dossier du script', scriptFolderHint: 'Vide: le dossier de l’automate.',
+      give: 'Donner sa sortie au run', giveHint: 'Ce que le script écrit est ajouté au premier message, comme donnée, pas comme consigne.',
+      keysScriptHint: 'Le script reçoit celles qu’il nomme. Une clé enregistrée ne se relit plus: préfère des droits limités.',
       task: 'Tâche du pipeline', taskHint: 'Donnée au pipeline à chaque lancement.', taskPlaceholder: 'Ce que le pipeline doit faire à chaque lancement.',
       kind: 'Départ', cron: 'À heure fixe', webhook: 'Par webhook',
       schedule: 'Horaire', scheduleHint: 'Cron à 5 champs, heure locale: minute heure jour mois jour-de-semaine, par exemple 0 8 * * 1-5 pour 8 h en semaine.',
@@ -100,7 +107,7 @@ export const automata = {
       dayNames: ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'],
       next: (when: string) => `Prochain lancement: ${when}`,
       noNext: 'Cet horaire ne tombe jamais.',
-      agent: 'Agent', agentHint: 'Ce sur quoi ses runs travaillent: Claude Code, ou un autre agent trouvé sur cet ordinateur. Sur un autre agent, l’effort, Remote Control, « Mon Chrome », les comptes et le départ allégé ne s’appliquent pas.', agentModelHint: 'Le modèle de cet agent. Vide: celui avec lequel il démarre.',
+      agent: 'Agent', agentHint: 'Claude Code ou un autre agent de cet ordinateur. Effort, comptes et « Mon Chrome » ne valent que pour Claude.', agentModelHint: 'Le modèle de cet agent. Vide: celui avec lequel il démarre.',
       role: 'Rôle', noRole: 'Aucun', roleHint: 'Un fichier .claude/agents/<rôle>.md du projet ou de ~/.claude, lancé avec --agent.', roleAgentNote: 'Sur cet agent, les instructions du rôle sont données en texte ; ce que son fichier règle en plus (outils, modèle, skills) ne s’applique que sous Claude Code.',
       model: 'Modèle', mode: 'Mode de permission',
       presets: 'Raccourcis',
@@ -109,8 +116,8 @@ export const automata = {
       keys: 'Clés', keysSave: 'Enregistrer',
       keysHint: 'Fournies à chaque run via os-secret, sans exposer leur valeur. Une fois enregistrées, elles ne se relisent plus, elles se remplacent: préfère des clés à droits limités.',
       rulesHint: 'Ce qu’il fait sans demander, en plus de son mode: une règle par ligne au format de Claude Code, ou un raccourci. Le reste attend ton accord. Un test n’en utilise aucune.',
-      mayStart: 'Peut lancer', mayStartHint: 'Les déclencheurs que ses runs peuvent lancer (un coordinateur et ses workers). Un run n’en lance aucun autre, ne crée ni ne modifie jamais de déclencheur et ne supprime que le sien. Un test n’en lance aucun.',
-      launchChoices: 'Laisser les appels choisir', launchChoicesHint: 'Un appel peut choisir le modèle, l’effort et le compte de certains agents du pipeline pour son run, avec une liste « members » dans son corps JSON, par ex. {"task": "...", "members": [{"name": "Developer", "model": "sonnet", "effort": "xhigh", "account": "main"}]}. Un nom ou un compte qui n’existe pas refuse l’appel. Éteint: le corps n’est qu’une donnée.',
+      mayStart: 'Peut lancer', mayStartHint: 'Les seuls déclencheurs que ses runs peuvent lancer. Un test n’en lance aucun.',
+      launchChoices: 'Laisser les appels choisir', launchChoicesHint: 'Un appel peut choisir le modèle, l’effort et le compte des agents avec "members": [{"name": "Developer", "model": "sonnet"}] dans son JSON.',
       remote: 'Remote Control', remoteHint: 'Suivre la session et valider depuis l’app Claude du téléphone.',
       messengers: 'Prévenir sur', messengersHint: 'Ces bots reçoivent ce que ses runs attendent et les fichiers qu’ils envoient.',
       notifyDone: 'Prévenir à la fin', notifyDoneHint: 'Envoie aussi la dernière réponse de chaque run.',
@@ -124,7 +131,7 @@ export const automata = {
       pluginsOff: 'Plugins coupés', pluginsOffHint: 'Ses runs démarrent sans eux, plus légers. Un nom@marketplace par ligne, ou * pour tous les plugins activés dans tes réglages Claude Code.',
       serversOff: 'Serveurs MCP coupés', serversOffHint: 'Un nom de serveur par ligne. Ceux d’Atrium restent.',
       claudeMdOff: 'CLAUDE.md non chargés', claudeMdOffHint: 'Un chemin absolu ou un motif par ligne: des consignes dont ses runs n’ont pas besoin.',
-      skillsOff: 'Skills coupés', skillsOffHint: 'Ses runs ne les chargent pas. Un nom de skill par ligne, comme dans /skills ; ceux d’un plugin partent avec le plugin. Garde workflow-authoring: coupé, son texte passe dans l’outil Workflow, plus lourd.',
+      skillsOff: 'Skills coupés', skillsOffHint: 'Un nom de skill par ligne, comme dans /skills. Garde workflow-authoring: le couper alourdit le run.',
       memoryOff: 'Mémoire auto coupée', memoryOffHint: 'Ses runs partent sans la mémoire automatique de Claude Code.',
       browser: 'Navigateur pour tes comptes', browserHint: 'Là où ses runs vont sur tes comptes connectés. « Mon Chrome » passe par l’extension Claude in Chrome: Chrome doit être ouvert à l’heure du run.', browserDefault: (label: string) => `Comme les réglages (${label})`, browsers: { shared: 'Navigateur partagé', chrome: 'Mon Chrome' },
       accountHint: 'Le compte Claude sur lequel tournent ses runs.', accountDefault: 'Comme les réglages (Réglages > Comptes)',
@@ -148,6 +155,7 @@ export const automata = {
       ownServer: 'Ce serveur MCP est un de ceux qu’Atrium donne à ses sessions: ses runs en ont besoin.',
       mayStart: 'Les déclencheurs qu’il peut lancer ne sont pas une liste d’identifiants de déclencheurs (50 au plus).',
       team: 'Ce pipeline n’existe plus.',
+      script: 'Script invalide: une commande, de 1 à 1440 minutes et des noms de clés; un script seul ne lance pas de pipeline.',
     },
     save: 'Enregistrer',
     saved: 'Enregistré.',
@@ -171,7 +179,7 @@ export const automata = {
       restoreHint: 'Remettre cette version',
     },
     authors: { session: (name: string) => `la session ${name}`, messenger: (name: string) => `le bot ${name}`, external: 'le programme externe', page: 'toi', restore: 'une restauration' },
-    fieldNames: { name: 'nom', cwd: 'dossier', prompt: 'message', kind: 'départ', cron: 'horaire', permissionMode: 'mode de permission', team: 'pipeline', model: 'modèle', effort: 'effort', role: 'rôle', once: 'une seule fois', other: 'autres réglages' },
+    fieldNames: { name: 'nom', cwd: 'dossier', prompt: 'message', kind: 'départ', cron: 'horaire', permissionMode: 'mode de permission', team: 'pipeline', model: 'modèle', effort: 'effort', role: 'rôle', once: 'une seule fois', script: 'script', other: 'autres réglages' },
     deleted: {
       title: 'Supprimés récemment',
       by: (who: string, ago: string) => `Supprimé par ${who} · ${ago}`,
@@ -183,6 +191,7 @@ export const automata = {
     hookAfterCreate: 'L’adresse apparaît une fois l’automate créé: un autre programme l’appelle (POST) pour le lancer.',
     hookSaving: 'L’adresse apparaît une fois le changement enregistré.',
     hookHint: 'Un POST sur cette adresse lance un run ; son corps (64 Ko au plus) est donné à la session comme donnée, pas comme consigne.',
+    hookScriptHint: 'Un POST sur cette adresse lance un run ; son corps (64 Ko au plus) est donné au script sur son entrée standard.',
     hookLocalOnly: 'Joignable seulement depuis cet ordinateur. Pour Jira ou un autre service en ligne, ',
     hookGoPublic: 'donne une adresse publique aux webhooks',
     copy: 'Copier',
@@ -191,19 +200,20 @@ export const automata = {
     noRuns: 'Pas encore lancé.',
     openSession: 'Ouvrir la session',
     outcome: {
-      working: 'en cours', asking: 'attend ta réponse', done: 'fini', queued: 'en attente', seat: 'en attente d’une place', cancelled: 'annulé', skipped: 'ignoré', failed: 'jamais lancé', missed: 'manqué',
+      working: 'en cours', asking: 'attend ta réponse', done: 'fini', queued: 'en attente', seat: 'en attente d’une place', script: 'script en cours', cancelled: 'annulé', skipped: 'ignoré', nothing: 'rien à faire', failed: 'jamais lancé', missed: 'manqué',
       succeeded: 'réussi', errored: 'échoué', limited: 'coupé par la limite d’usage', capped: 'coupé par son plafond', unfinished: 'pas fini',
     },
     cancelQueued: 'Annuler',
     source: { cron: 'horaire', webhook: 'webhook', manual: 'à la main', agent: 'par un agent', test: 'test', catchUp: 'rattrapage' },
-    busyRule: (hook: boolean): string => hook
-      ? 'Chaque appel lance sa propre session, jusqu’à 3 en même temps. Les suivants attendent leur tour, dans l’ordre.'
-      : 'Un run à la fois: tant que le précédent travaille (ou attend ton accord), le départ suivant est sauté.',
+    busyRule: (hook: boolean, script: boolean): string => {
+      if (!hook) return script ? 'Un run à la fois: tant que le script précédent tourne, le départ suivant est sauté.' : 'Un run à la fois: tant que le précédent travaille (ou attend ton accord), le départ suivant est sauté.';
+      return `Chaque appel lance ${script ? 'le script' : 'sa propre session'}, jusqu’à 3 en même temps. Les suivants attendent leur tour, dans l’ordre.`;
+    },
   },
 
   connections: {
     head: 'Suis et pilote tes sessions depuis ton téléphone.',
-    intro: 'Ton bot Telegram te prévient quand une session attend une réponse (avec des boutons pour répondre) ou a fini, et t’envoie ses fichiers. Il comprend aussi le langage naturel: « où en est la session shop ? », « lance une session sur shop ».',
+    intro: 'Ton bot Telegram te prévient quand une session t’attend ou a fini, et tu lui réponds en langage naturel.',
     bots: 'Tes bots',
     soon: 'Bientôt',
     add: 'Ajouter un bot',
@@ -245,7 +255,7 @@ export const automata = {
   },
   access: {
     head: 'Un programme de cet ordinateur pilote Atrium par MCP.',
-    intro: 'Un autre programme de cet ordinateur (un bot Telegram, un script) peut piloter Atrium par son serveur MCP: lister et lancer les déclencheurs, créer une session, suivre les sessions et leur répondre (permissions comprises, pour les valider depuis Telegram), ajouter un agent, changer quelques réglages d’affichage. Jamais les clés, les dossiers autorisés, la sécurité ni la confiance des dossiers.',
+    intro: 'Un autre programme de cet ordinateur peut piloter Atrium par MCP: déclencheurs, sessions, permissions. Jamais les clés, les dossiers autorisés ni la sécurité.',
     off: 'L’accès externe est désactivé.',
     enable: 'Activer l’accès externe',
     regenerate: 'Régénérer la clé',
@@ -259,7 +269,7 @@ export const automata = {
 
   forges: {
     title: 'Forges',
-    intro: 'Quand une forge est activée, Atrium appelle son outil (gh, gt) pour lire et surveiller les pull requests de tes sessions. C’est, avec Telegram, le seul accès réseau d’Atrium.',
+    intro: 'Activée, une forge laisse Atrium suivre les pull requests de tes sessions avec son outil (gh, gt), donc par le réseau.',
     refresh: 'Revérifier',
     names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
     toggle: (name: string) => `Suivre les pull requests sur ${name}`,

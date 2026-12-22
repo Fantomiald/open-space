@@ -941,6 +941,7 @@ export class Session {
       this.info.suggestedTag = undefined;
       this.info.pending = undefined;
       this.info.dismissedPending = undefined;
+      this.info.result = undefined;
       this.deps.onCleared?.();
       this.record({ k: 'cleared' });
       this.cleared = true;
@@ -1648,6 +1649,8 @@ export class Session {
   private get launchName() { return this.deps.nameTaken?.(this.shownName) ? this.info.name : this.shownName; }
   get liveName() { return this.process?.alive ? this.launchedName : undefined; }
   get addressName() { return this.liveName ?? this.launchName; }
+  /** addressName when it is not the session's name; never in snapshot(), which addressName reads the other sessions by (nameTaken) */
+  get otherAddress() { return this.addressName === this.info.name ? undefined : this.addressName; }
 
   private followName() {
     const process = this.process;
@@ -1841,6 +1844,11 @@ export class Session {
   addAutoTag(tag: string) {
     this.info.autoTag = tag;
     this.setTags([...(this.info.tags ?? []).filter((each) => foldTag(each) !== foldTag(tag)), tag]);
+  }
+
+  setResult(text: string, turn: number) {
+    this.info.result = { text, turn };
+    this.publish();
   }
 
   suggestTag(tag: string | undefined) {

@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import { parseMessengerInput } from '../shared/messengers.ts';
 import type { LimitQuestion, LoggedEvent, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
-import type { Trigger } from '../shared/triggers.ts';
+import type { Trigger, TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { buildAgentArgs } from './messenger-agent.ts';
 import { matchByName, Messengers, type MessengersDeps, waitMessage } from './messengers.ts';
@@ -619,6 +619,51 @@ describe('keys given by replying to the bot', () => {
       }
     });
 
+    it('says a trigger whose script runs first has started, and follows the session that comes after it', async () => {
+      const run: TriggerRun = { id: 'run1', triggerId: 't1', at: 0, source: 'manual', outcome: 'script' };
+      const trigger = { id: 't1', name: 'News', messengers: [], notifyDone: true } as unknown as Trigger;
+      const { fake, session, messengers, link } = setup('messengers-script.json', { triggers: () => [trigger], fire: async () => run });
+      try {
+        session.state = 'closed';
+        await link();
+        fake.message('/run news');
+        await until(() => fake.sent('sendMessage').some((each) => each.body.text === st.messengers.runStarted('News')));
+        await messengers.tick();
+        Object.assign(run, { outcome: 'started', sessionId: 's1' });
+        session.state = 'work';
+        await messengers.tick();
+        session.state = 'wait';
+        await messengers.tick();
+        assert.ok(fake.sent('sendMessage').some((each) => String(each.body.text).includes('All good.')), 'its end is told, as for a session /run starts at once');
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('says why when a run it said had started fails after its script, and only then', async () => {
+      const ends: [string, TriggerRun['outcome'], TriggerRun['outcome']][] = [
+        ['failed', 'script', 'failed'], ['seat', 'seat', 'failed'], ['nothing', 'script', 'skipped'], ['stopped', 'script', 'cancelled'],
+      ];
+      for (const [name, before, outcome] of ends) {
+        const run: TriggerRun = { id: 'run1', triggerId: 't1', at: 0, source: 'manual', outcome: before };
+        const trigger = { id: 't1', name: 'News', messengers: [], notifyDone: true } as unknown as Trigger;
+        const { fake, messengers, link } = setup(`messengers-script-${name}.json`, { triggers: () => [trigger], fire: async () => run });
+        const told = () => fake.sent('sendMessage').map((each) => String(each.body.text)).filter((text) => text.startsWith('News'));
+        try {
+          await link();
+          fake.message('/run news');
+          await until(() => told().length === 1);
+          assert.deepEqual(told(), [st.messengers.runStarted('News')], name);
+          Object.assign(run, { outcome, error: 'boom' });
+          await messengers.tick();
+          await messengers.tick();
+          assert.deepEqual(told().slice(1), outcome === 'failed' ? [st.messengers.runFailed('News', 'boom')] : [], name);
+        } finally {
+          messengers.stop();
+        }
+      }
+    });
+
     it('follows a session it passed a message to until the end of the turn that takes it, Remote Control on or not', async () => {
       const { fake, done, session, messengers, link, log } = setup('messengers-awaited.json');
       try {
@@ -795,6 +840,23 @@ describe('the bot of December, smarter', () => {
     const later = (ms: number) => { now += ms; };
     return { fake, done, asked, session, messengers, link, later };
   };
+
+  it('writes a plain text for the external program, and a reply to it reaches no session', async () => {
+    const { fake, done, asked, messengers, link } = setup('messengers-notify-plain.json');
+    try {
+      await link();
+      const bot = messengers.list()[0]!.id;
+      await messengers.notify(bot, null, 'Deploy finished');
+      const note = fake.sent('sendMessage').find((each) => each.body.text === 'Deploy finished')!;
+      fake.message('thanks', { reply_to_message: { message_id: note.id! } });
+      await until(() => asked.length === 1);
+      assert.deepEqual(done, [], 'no session got the reply');
+      assert.equal(asked[0]!.text.includes('thanks'), true, 'it went to the bot\'s own agent');
+      await assert.rejects(messengers.notify(bot, 'gone', 'x'), 'a named session that is gone is still refused');
+    } finally {
+      messengers.stop();
+    }
+  });
 
   it('asks Claude’s limit question once per bot, with a button per choice that answers it for every session', async () => {
     let open: LimitQuestion[] = [{ id: 'q1', account: '', direction: 'away', resetsAt: null, sessions: ['s1', 's2'] }];

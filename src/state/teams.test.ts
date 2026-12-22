@@ -2,7 +2,7 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentCopy, DEFAULT_TEAM, LEAD, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
-import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember } from './teams.ts';
+import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
@@ -254,4 +254,62 @@ test('the agents a KO sent back are read from the posts after it, up to its next
   assert.deepEqual(koTakenBy(posts as never, 0), ['dev']);
   assert.deepEqual(koTakenBy(posts as never, 2), []);
   assert.deepEqual(koTakenBy(posts as never, 1), []);
+});
+
+const scriptRun = (step: TeamRun['members'][number]['step'], more: Partial<TeamRun['members'][number]> = {}): TeamRun => ({
+  id: 'run00001', teamId: 'team0001', teamName: 'T', at: 1_000, task: '', members: [{ memberId: 'm1', step, script: { code: null, ms: 0, output: '' }, ...more }, { memberId: 'm2', step: 'waiting' }],
+});
+
+test('a run whose only live step is a script is working, not resting', () => {
+  const run = scriptRun('started');
+  assert.deepEqual(runProgress(run, {}, {}), { reason: 'working', members: [] });
+  assert.equal(runState(run, {}, {}), 'working');
+  assert.ok(scriptRuns(run.members[0]!));
+  assert.ok(!scriptRuns({ memberId: 'm2', step: 'started', sessionId: 's' }), 'an agent is read from its session');
+  assert.ok(!scriptRuns(scriptRun('done').members[0]!));
+});
+
+test('a script step is timed by its own run: since it started, then for as long as it took', () => {
+  const running = scriptRun('started', { startedAt: 5_000 });
+  assert.deepEqual(memberSpan(running, running.members[0]!), { from: 5_000 });
+  const done = scriptRun('done', { startedAt: 5_000, verdict: 'ok', script: { code: 0, ms: 2_000, output: '' } });
+  assert.deepEqual(memberSpan(done, done.members[0]!), { from: 5_000, to: 7_000 });
+});
+
+test('a script step shows how its last run ended, never the empty one of a run that goes on or was cut', () => {
+  const ended = { code: 1, ms: 40, output: 'red' };
+  assert.deepEqual(scriptEnd(scriptRun('done', { verdict: 'ko', script: ended }).members[0]), ended);
+  assert.deepEqual(scriptEnd(scriptRun('waiting', { script: ended }).members[0]), ended, 'waiting to run again');
+  for (const step of ['started', 'interrupted', 'failed', 'waiting'] as const) assert.equal(scriptEnd(scriptRun(step).members[0]), undefined, step);
+  assert.equal(scriptEnd({ memberId: 'm2', step: 'done' }), undefined);
+  assert.equal(scriptEnd(undefined), undefined);
+});
+
+test('a new script step holds nothing of a session, and is saved once it has a command', () => {
+  const step = newScriptStep(team([member('m1')]), 'Script');
+  assert.deepEqual(step, { id: 'm2', name: 'Script', job: '', command: '', prompt: '', model: '', effort: '', after: [], script: { command: '', minutes: 10, keys: [] } });
+  const parsed = parseTeamInput(team([member('m1'), { ...step, script: { ...step.script!, command: 'npm test' } }]));
+  assert.ok('input' in parsed);
+  assert.equal(parsed.input.members[1]!.script!.command, 'npm test');
+});
+
+test('a pull request wait never looks at a script step, which links none', () => {
+  const step: TeamMember = { ...member('m2', ['m1']), script: { command: 'ls', minutes: 1, keys: [] } };
+  const flow = team([member('m1'), step, member('m3', ['m2'])]);
+  assert.deepEqual(newWait(flow, 'm3', 'pullRequest'), { kind: 'pullRequest', event: 'merged', from: 'm1' });
+  assert.deepEqual(newWait(team([member('m1'), step, member('m3', ['m2', 'm1'])]), 'm3', 'pullRequest'), { kind: 'pullRequest', event: 'merged', from: 'm1' });
+});
+
+test('only the post of a script step\'s last run carries how it ended: older ones are their words alone', () => {
+  const ended = { code: 0, ms: 40, output: 'all green\n' };
+  const run = { ...scriptRun('done', { script: ended }), feed: [
+    { id: 1, at: 1, kind: 'say' as const, from: 'm1', text: 'all green' },
+    { id: 2, at: 2, kind: 'say' as const, from: 'm2', text: 'all green' },
+    { id: 3, at: 3, kind: 'say' as const, from: 'm1', text: 'all green' },
+  ] };
+  assert.equal(postOutcome(run, run.feed[0]!), undefined, 'an earlier run of the same script');
+  assert.equal(postOutcome(run, run.feed[1]!), undefined, 'not a script step');
+  assert.deepEqual(postOutcome(run, run.feed[2]!), ended);
+  const again = { ...run, members: scriptRun('done', { script: { code: 0, ms: 9, output: '' } }).members };
+  assert.equal(postOutcome(again, again.feed[2]!), undefined, 'the last run wrote nothing: this post is the one before');
 });

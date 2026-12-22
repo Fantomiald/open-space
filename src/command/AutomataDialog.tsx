@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { automatonPersonId, roleLabel, type AutomatonRun } from '../../shared/automata.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, providerCan, type PermissionMode } from '../../shared/protocol.ts';
+import type { TriggerScript } from '../../shared/scripts.ts';
 import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerAuthor, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
@@ -10,19 +11,20 @@ import { buildFeed } from '../state/feed.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { canNow, useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { dayGroups, folderChoices, monthlyOf, nextStart, scheduleOf, versionChanges } from '../state/triggers.ts';
+import { dayGroups, folderChoices, monthlyOf, nextStart, SCRIPT_ONLY, scheduleOf, startsChanged, versionChanges, withCondition } from '../state/triggers.ts';
 import { AgentModel, AgentSelect, useOffersAgents } from './AgentFields.tsx';
 import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AgentIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
+  AgentIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
 } from './Icons.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, Row } from './PrefsRow.tsx';
 import { SpawnedRow } from './SpawnedRow.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { ScheduleField } from './ScheduleField.tsx';
+import { ScriptFields } from './ScriptFields.tsx';
 import { Segmented } from './Segmented.tsx';
 import { Switch } from './Switch.tsx';
 import { AccountMenu } from './Accounts.tsx';
@@ -41,6 +43,7 @@ export function TriggerIcon({ trigger }: { trigger: Trigger }) {
     const Icon = MOD_ICONS[mod.icon];
     return <Icon />;
   }
+  if (trigger.script?.only) return <TerminalIcon />;
   return trigger.team ? <PipelineIcon /> : <KindIcon trigger={trigger} />;
 }
 
@@ -107,11 +110,22 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
   const others = triggers.triggers.filter((each) => each.id !== trigger?.id);
   const toggleStart = (id: string) => change({ mayStart: draft.mayStart.includes(id) ? draft.mayStart.filter((each) => each !== id) : [...draft.mayStart, id] });
   const shownError = problem ?? (serverError ? words.errors[serverError] : null);
+  const script = draft.script;
+  const only = !!script?.only;
+  // a session is set up, by the trigger itself: neither a pipeline nor a script run alone
+  const agentic = !draft.team && !only;
+  // the keys a script gets, for a trigger with no session of its own to give them to
+  const keysAlone = !!trigger && !!script && !agentic;
+  const proposed = defaults.defaultFolder || roots[0] || '';
   const nextLabel = next === undefined ? fields.scheduleHint
     : next === null ? fields.noNext
     : fields.next(`${new Date(next).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })} ${formatClock(next)}`);
   const runsOn = draft.provider ? [agentName(draft.provider, defaults), draft.model].filter(Boolean).join(' ') : familyOf(draft.model || defaults.model || 'Claude');
-  const sections: Section[] = draft.team ? ['what', 'when'] : providerCan(draft.provider, 'restrict') ? ['what', 'when', 'how', 'rules', 'restrict', 'options'] : ['what', 'when', 'how', 'rules', 'options'];
+  const restricts = agentic && providerCan(draft.provider, 'restrict');
+  // a script run alone only has its bots to set among the alerts
+  const alerts = !draft.team && (!only || triggers.messengers.length > 0);
+  const shown: Record<Section, boolean> = { what: true, when: true, how: agentic, rules: agentic || keysAlone, restrict: restricts, options: alerts };
+  const sections = (Object.keys(shown) as Section[]).filter((section) => shown[section]);
 
   useEffect(() => {
     const scroller = body.current;
@@ -136,20 +150,30 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
     what: [draft.name.trim(), draft.team ? team?.name : homeRelative(draft.cwd) || folderName(draft.cwd)].filter(Boolean).join(', '),
     when: scheduleLabel(draft),
     how: [runsOn, draft.effort, modeLabel(draft.permissionMode, 'short')].filter(Boolean).join(' · '),
-    rules: detail.toolsCount(draft.allowedTools.length),
+    rules: keysAlone ? (triggers.keys[trigger.id] ?? []).join(', ') : detail.toolsCount(draft.allowedTools.length),
     restrict: offCount ? editor.off(offCount) : editor.nothingOff,
     options: bots.length ? bots.join(', ') : editor.nobody,
   };
   const upcoming: number[] = [];
   if (draft.kind === 'cron') for (let at = now, n = 0; n < 3; n++) { const start = nextStart(draft, at); if (!start) break; upcoming.push(start); at = start + 60_000; }
   const caps = [draft.maxMinutes ? `${draft.maxMinutes} min` : '', draft.maxCost ? `${draft.maxCost} $` : ''].filter(Boolean).join(' · ');
+  let startsLabel = detail.session(runsOn);
+  if (only) startsLabel = detail.aScript;
+  else if (draft.team) startsLabel = team?.name ?? words.errors.team;
   const jump = (section: Section) => { setCurrent(section); document.getElementById(`trigger-section-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const reached = sections.indexOf(current);
+  const titleOf = (section: Section) => (section === 'rules' && keysAlone ? fields.keys : words.groups[section]);
   const group = (section: Section, children: ReactNode) => (
-    <section className="cp-autos__group" id={`trigger-section-${section}`} aria-label={words.groups[section]}>
-      <h4>{words.groups[section]}</h4>
+    <section className="cp-autos__group" id={`trigger-section-${section}`} aria-label={titleOf(section)}>
+      <h4>{titleOf(section)}</h4>
       <div className="cp-prefs__card">{children}</div>
     </section>
+  );
+
+  const keysRow = trigger && (
+    <Row id="trigger-keys" wide icon={<KeyIcon />} title={fields.keys} hint={agentic ? fields.keysHint : fields.keysScriptHint}>
+      <TriggerKeys triggerId={trigger.id} />
+    </Row>
   );
 
   if (!manages) return null;
@@ -159,7 +183,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
         {sections.map((section, index) => (
           <button key={section} type="button" aria-current={current === section || undefined} data-done={(!trigger && index < reached) || undefined} onClick={() => jump(section)}>
             <i aria-hidden="true">{!trigger && index < reached ? <CheckIcon /> : index + 1}</i>
-            <span><b>{words.groups[section]}</b><small>{hints[section] || '-'}</small></span>
+            <span><b>{titleOf(section)}</b><small>{hints[section] || '-'}</small></span>
           </button>
         ))}
       </nav>
@@ -168,7 +192,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
           <button type="button" className="cp-icon-button cp-autos__back" aria-label={editor.back} title={editor.back} onClick={onCancel}><ChevronLeftIcon /></button>
           <span className="cp-autos__tile">{trigger ? <TriggerIcon trigger={trigger} /> : <PlusIcon />}</span>
           <h3>{trigger ? trigger.name || editor.untitled : editor.add}</h3>
-          <span className="cp-autos__editing-step">{words.groups[current]}</span>
+          <span className="cp-autos__editing-step">{titleOf(current)}</span>
           <span className="cp-autos__grow" />
           {trigger && <SaveNote status={status} />}
         </header>
@@ -178,23 +202,30 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
         <Row id="trigger-name" icon={<TagIcon />} title={fields.name} hint={fields.nameHint}>
           <input value={draft.name} maxLength={60} placeholder={fields.namePlaceholder} aria-label={fields.name} onChange={(e) => change({ name: e.target.value })} />
         </Row>
-        {(pipelines.length > 0 || !!draft.team) && (
-          <Row id="trigger-launches" icon={<PipelineIcon />} title={fields.launches} hint={fields.launchesHint}>
-            <select value={draft.team} aria-label={fields.launches} onChange={(e) => change({ team: e.target.value, ...(e.target.value || draft.cwd ? {} : { cwd: defaults.defaultFolder || roots[0] || '' }) })}>
-              <option value="">{fields.aSession}</option>
-              {draft.team && !pipelines.some((team) => team.id === draft.team) && <option value={draft.team}>{t.automata.triggers.errors.team}</option>}
-              {pipelines.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
-            </select>
-          </Row>
-        )}
+        <Row id="trigger-launches" icon={<PipelineIcon />} title={fields.launches} hint={fields.launchesHint}>
+          <select value={only ? SCRIPT_ONLY : draft.team} aria-label={fields.launches} onChange={(e) => change(startsChanged(draft, e.target.value, proposed))}>
+            <option value="">{fields.aSession}</option>
+            {draft.team && !pipelines.some((team) => team.id === draft.team) && <option value={draft.team}>{t.automata.triggers.errors.team}</option>}
+            {pipelines.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+            <option value={SCRIPT_ONLY}>{fields.aScript}</option>
+          </select>
+        </Row>
         {!draft.team && (
           <Row id="trigger-folder" wide icon={<FolderIcon />} title={fields.folder} hint={fields.folderHint}>
             <FolderPicker field directories={folders} value={draft.cwd} placeholder={homeRelative(roots[0] ?? '')} onChange={(cwd) => change({ cwd })} />
           </Row>
         )}
-        <Row id="trigger-prompt" wide icon={<MessageIcon />} title={draft.team ? fields.task : fields.prompt} hint={draft.team ? fields.taskHint : fields.promptHint}>
-          <textarea rows={3} value={draft.prompt} placeholder={draft.team ? fields.taskPlaceholder : fields.promptPlaceholder} aria-label={draft.team ? fields.task : fields.prompt} onChange={(e) => change({ prompt: e.target.value })} />
-        </Row>
+        {!only && (
+          <>
+            <Row id="trigger-prompt" wide icon={<MessageIcon />} title={draft.team ? fields.task : fields.prompt} hint={draft.team ? fields.taskHint : fields.promptHint}>
+              <textarea rows={3} value={draft.prompt} placeholder={draft.team ? fields.taskPlaceholder : fields.promptPlaceholder} aria-label={draft.team ? fields.task : fields.prompt} onChange={(e) => change({ prompt: e.target.value })} />
+            </Row>
+            <Row id="trigger-condition" icon={<TerminalIcon />} title={fields.condition} hint={fields.conditionHint}>
+              <Switch checked={!!script} label={fields.condition} onChange={(on) => change({ script: withCondition(draft, on, proposed) })} />
+            </Row>
+          </>
+        )}
+        {script && <ScriptRows draft={draft} script={script} folders={folders} onChange={(next) => change({ script: next })} />}
       </>)}
       {group('when', <>
         <Row id="trigger-kind" icon={<KindIcon trigger={draft} />} title={fields.kind} hint={fields.kindHint}>
@@ -216,14 +247,14 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
         <Row id="trigger-once" icon={<OnceIcon />} title={fields.once} hint={fields.onceHint}>
           <Switch checked={draft.once} label={fields.once} onChange={(once) => change({ once })} />
         </Row>
-        {!draft.team && <SpawnedRow value={draft.spawned} onChange={(spawned) => change({ spawned })} />}
+        {agentic && <SpawnedRow value={draft.spawned} onChange={(spawned) => change({ spawned })} />}
         {draft.kind === 'webhook' && trigger?.kind !== 'webhook' && (
           <Row id="trigger-hook" wide icon={<LinkIcon />} title={words.hookUrl}>
             <p className="cp-trigger__note">{trigger ? words.hookSaving : words.hookAfterCreate}</p>
           </Row>
         )}
         {draft.kind === 'webhook' && trigger?.kind === 'webhook' && (
-          <Row id="trigger-hook" wide icon={<LinkIcon />} title={words.hookUrl} hint={words.hookHint}>
+          <Row id="trigger-hook" wide icon={<LinkIcon />} title={words.hookUrl} hint={only ? words.hookScriptHint : words.hookHint}>
             <Copyable text={hookUrl(defaults.hooksAddress ? `${defaults.hooksAddress}/hooks` : triggers.hookBase, trigger)} />
             {!defaults.hooksAddress && (
               <p className="cp-trigger__note">
@@ -233,7 +264,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
             )}
           </Row>
         )}
-        {draft.kind === 'webhook' && trigger?.kind === 'webhook' && !draft.team && (
+        {draft.kind === 'webhook' && trigger?.kind === 'webhook' && agentic && (
           <Row id="trigger-test-body" wide icon={<FileCodeIcon />} title={words.testBody} hint={words.testBodyHint}>
             <div className="cp-trigger__test">
               <textarea className="cp-trigger__body" rows={3} spellCheck={false} value={testBody} aria-label={words.testBody} onChange={(e) => setTestBody(e.target.value)} />
@@ -242,8 +273,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
           </Row>
         )}
       </>)}
-      {!draft.team && <>
-        {group('how', <>
+      {agentic && group('how', <>
           {offersAgents && (
             <Row id="trigger-agent" icon={<AgentIcon />} title={fields.agent} hint={fields.agentHint}>
               <AgentSelect value={draft.provider} onChange={(provider) => change(provider ? { provider, model: '', effort: '', remote: false, browser: '', account: '', restrict: DEFAULT_TRIGGER.restrict } : { provider: undefined, model: '' })} />
@@ -296,7 +326,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
             <input type="number" min={0} max={MAX_RUN_MINUTES} step={5} inputMode="numeric" value={draft.maxMinutes || ''} placeholder={fields.noCap} aria-label={fields.maxMinutes} onChange={(e) => change({ maxMinutes: Number(e.target.value) || 0 })} />
           </Row>
         </>)}
-        {group('rules', <>
+      {agentic && group('rules', <>
           <Row id="trigger-rules" wide icon={<GuardIcon />} title={fields.rules} hint={fields.rulesHint}>
             <div className="cp-trigger__rules">
               <div className="cp-trigger__presets" role="group" aria-label={fields.presets}>
@@ -325,13 +355,10 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
               <Switch checked={draft.launchChoices} label={fields.launchChoices} onChange={(launchChoices) => change({ launchChoices })} />
             </Row>
           )}
-          {trigger && (
-            <Row id="trigger-keys" wide icon={<KeyIcon />} title={fields.keys} hint={fields.keysHint}>
-              <TriggerKeys triggerId={trigger.id} />
-            </Row>
-          )}
+          {keysRow}
         </>)}
-        {providerCan(draft.provider, 'restrict') && group('restrict', <>
+      {keysAlone && group('rules', keysRow)}
+      {restricts && group('restrict', <>
           <Row id="trigger-plugins-off" wide icon={<PluginOffIcon />} title={fields.pluginsOff} hint={fields.pluginsOffHint}>
             <LinesField value={draft.restrict.plugins} label={fields.pluginsOff} placeholder={ALL_PLUGINS} onChange={(plugins) => restrict({ plugins })} />
           </Row>
@@ -348,7 +375,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
             <Switch checked={draft.restrict.autoMemoryOff} label={fields.memoryOff} onChange={(autoMemoryOff) => restrict({ autoMemoryOff })} />
           </Row>
         </>)}
-        {group('options', <>
+      {alerts && group('options', <>
           {triggers.messengers.length > 0 && (
             <>
               <Row id="trigger-messengers" wide icon={<MessageIcon />} title={fields.messengers} hint={fields.messengersHint}>
@@ -363,20 +390,19 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
                   })}
                 </div>
               </Row>
-              {draft.messengers.length > 0 && (
+              {draft.messengers.length > 0 && !only && (
                 <Row id="trigger-notify-done" icon={<MessageIcon />} title={fields.notifyDone} hint={fields.notifyDoneHint}>
                   <Switch checked={draft.notifyDone} label={fields.notifyDone} onChange={(notifyDone) => change({ notifyDone })} />
                 </Row>
               )}
             </>
           )}
-          {providerCan(draft.provider, 'remote') && (
+          {!only && providerCan(draft.provider, 'remote') && (
             <Row id="trigger-remote" icon={<PhoneIcon />} title={fields.remote} hint={fields.remoteHint}>
               <Switch checked={draft.remote} label={fields.remote} onChange={(remote) => change({ remote })} />
             </Row>
           )}
         </>)}
-      </>}
       {trigger && <TriggerHistory trigger={trigger} />}
       {trigger ? (
         <div className="cp-autos__danger">
@@ -402,10 +428,10 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
         </div>
         <h4>{editor.what}</h4>
         <dl className="cp-autos__facts">
-          <div><dt>{detail.launches}</dt><dd>{draft.team ? team?.name ?? words.errors.team : detail.session(runsOn)}</dd></div>
+          <div><dt>{detail.launches}</dt><dd>{startsLabel}</dd></div>
           {!draft.team && <div><dt>{detail.folder}</dt><dd className="cp-autos__mono" title={draft.cwd}>{homeRelative(draft.cwd) || folderName(draft.cwd) || '-'}</dd></div>}
-          {!draft.team && <div><dt>{detail.mode}</dt><dd>{modeLabel(draft.permissionMode, 'short')}</dd></div>}
-          <div><dt>{detail.cap}</dt><dd>{caps || detail.noCap}</dd></div>
+          {agentic && <div><dt>{detail.mode}</dt><dd>{modeLabel(draft.permissionMode, 'short')}</dd></div>}
+          <div><dt>{detail.cap}</dt><dd>{script?.only ? `${script.minutes} min` : caps || detail.noCap}</dd></div>
         </dl>
         {upcoming.length > 0 && <>
           <h4>{editor.nexts}</h4>
@@ -414,6 +440,29 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
         {draft.kind === 'webhook' && <p className="cp-autos__note">{words.byHook}</p>}
       </aside>
     </div>
+  );
+}
+
+/** A trigger's script: its command and time, the folder it runs in, and for a condition whether the run gets its output. */
+function ScriptRows({ draft, script, folders, onChange }: { draft: TriggerInput; script: TriggerScript; folders: string[]; onChange: (script: TriggerScript) => void }) {
+  const fields = t.automata.triggers.fields;
+  return (
+    <>
+      <Row id="trigger-script" wide icon={<TerminalIcon />} title={fields.script} hint={script.only ? fields.scriptHint : undefined}>
+        <ScriptFields value={script} onChange={onChange} />
+      </Row>
+      {/* a script run alone runs in the trigger's folder, above */}
+      {(!script.only || script.cwd) && (
+        <Row id="trigger-script-folder" wide icon={<FolderIcon />} title={fields.scriptFolder} hint={draft.team ? fields.folderHint : fields.scriptFolderHint}>
+          <FolderPicker field directories={folders} value={script.cwd} placeholder={homeRelative(draft.cwd)} onChange={(cwd) => onChange({ ...script, cwd })} />
+        </Row>
+      )}
+      {!script.only && (
+        <Row id="trigger-script-give" icon={<MessageIcon />} title={fields.give} hint={fields.giveHint}>
+          <Switch checked={!!script.give} label={fields.give} onChange={(give) => onChange({ ...script, give: give || undefined })} />
+        </Row>
+      )}
+    </>
   );
 }
 
