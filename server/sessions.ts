@@ -19,6 +19,7 @@ import { modsFolder } from './mods.ts';
 import { ConversationTags } from './conversation-tags.ts';
 import { TrustedFolders, folderCode, runsCode, trustedInClaudeCode } from './trust.ts';
 import { hasSharedBrowser } from './browser.ts';
+import { COMPUTER_TOOLS, hasComputerServer, withComputerServer } from './computer-mcp.ts';
 import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
@@ -142,6 +143,8 @@ export interface SessionManagerDeps {
    * and --chrome when the user's own Chrome is the browser of their accounts (Preferences.accountsBrowser)
    */
   browserMcp?: (sessionId: string, untrusted: boolean, accounts: AccountsBrowser) => BrowserLaunch;
+  /** the --mcp-config of the computer server (server/computer-mcp.ts) while the session has the Mac apps on */
+  computerMcp?: (sessionId: string) => string | undefined;
   /** opens the user's Chrome when a session starts with it and it is closed (browser.ts openUserChrome) */
   openUserChrome?: () => void;
   /** Preferences.accountsBrowser: the browser of the user's accounts of the sessions without a choice of their own */
@@ -584,11 +587,24 @@ export class SessionManager {
 
   private switchedOffLog(conversationId: string) { return path.join(switchedOffFolder(this.logsDir), `${conversationId}.jsonl`); }
 
-  /** The browsers a session's process gets when it starts now: the browser of the accounts it uses, its own choice or the setting's. */
+  /**
+   * The browsers a session's process gets when it starts now: the browser of the accounts it uses, its own choice or the
+   * setting's. With them, the Mac apps when the session has them on (Claude Code only: never another agent).
+   */
   private browserLaunch(id: string): BrowserLaunch {
     const info = this.sessions.get(id)?.snapshot();
     if (!info) return {};
-    return this.deps.browserMcp?.(id, !!info.untrusted, info.accountsBrowser ?? this.deps.accountsBrowser?.() ?? 'shared') ?? {};
+    const browsers = this.deps.browserMcp?.(id, !!info.untrusted, info.accountsBrowser ?? this.deps.accountsBrowser?.() ?? 'shared') ?? {};
+    const computer = info.provider ? undefined : this.deps.computerMcp?.(id);
+    return computer ? { ...browsers, mcpConfig: withComputerServer(browsers.mcpConfig, computer) } : browsers;
+  }
+
+  /** The Mac apps of a session were turned on or off: its process gets them, or loses them, as for its browsers. */
+  computerChanged(id: string) { this.switchBrowsers(id); }
+
+  private computerSwitched(id: string): boolean {
+    const launched = this.launchedBrowsers.get(id);
+    return !!launched && hasComputerServer(launched.mcpConfig) !== hasComputerServer(this.browserLaunch(id).mcpConfig);
   }
 
   /** Whether the process a session runs was launched with other browsers than it would get now. */
@@ -596,7 +612,7 @@ export class SessionManager {
     const launched = this.launchedBrowsers.get(id);
     if (!launched) return false;
     const wanted = this.browserLaunch(id);
-    return !!launched.chrome !== !!wanted.chrome || hasSharedBrowser(launched.mcpConfig) !== hasSharedBrowser(wanted.mcpConfig);
+    return !!launched.chrome !== !!wanted.chrome || hasSharedBrowser(launched.mcpConfig) !== hasSharedBrowser(wanted.mcpConfig) || this.computerSwitched(id);
   }
 
   /**
@@ -610,9 +626,14 @@ export class SessionManager {
     if (!session?.alive || !(account || this.browsersChanged(id))) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); return; }
     const asked = this.browserRequests.get(id);
     const switched = asked ? session.relaunch(st.prompt.browserSwitched(asked), st.sessions.stopped.relaunched)
-      : session.release(account ? st.sessions.stopped.account(this.deps.accounts?.nameOf(this.accountOf(id)) ?? '') : st.sessions.stopped.browser);
+      : session.release(this.releaseNote(id, account));
     if (switched) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); }
     else this.switchingBrowsers.add(id);
+  }
+
+  private releaseNote(id: string, account: boolean): string {
+    if (account) return st.sessions.stopped.account(this.deps.accounts?.nameOf(this.accountOf(id)) ?? '');
+    return this.computerSwitched(id) ? st.sessions.stopped.computer : st.sessions.stopped.browser;
   }
 
   /** The browser of the user's accounts this session uses; the setting's own: it follows the setting again. */
@@ -893,7 +914,9 @@ export class SessionManager {
         if (browsers.chrome) this.deps.openUserChrome?.();
         const openSpaceMcp = this.deps.openSpaceMcp?.(info.id, !!this.sessions.get(info.id)?.snapshot().untrusted);
         const workers = this.workersOf(info.id);
-        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
+        // Atrium checks each action on the Mac itself: Claude Code is not to ask again for each one
+        const allowed = hasComputerServer(browsers.mcpConfig) ? { allowedTools: [...(launch.allowedTools ?? []), COMPUTER_TOOLS] } : {};
+        return this.deps.spawnProcess({ ...launch, ...allowed, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,

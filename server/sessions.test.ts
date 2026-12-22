@@ -20,6 +20,7 @@ import { st } from './i18n/index.ts';
 import { SessionManager, type SessionManagerDeps } from './sessions.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { browserMcpConfig } from './browser.ts';
+import { computerMcpConfig } from './computer-mcp.ts';
 import { costOf, isDeepSeekPeak, NO_TOKENS } from '../shared/usage.ts';
 import { countsAtEnd, parseAccountApi, type AccountApi } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
@@ -5028,6 +5029,88 @@ describe('a relay that keeps the thread (#99)', () => {
     assert.equal(manager.switchByHand(waiting.id, 'claude'), true);
     await pause();
     assert.equal(find(waiting.id).queued, undefined, 'Claude missed nothing: no thread is told to it');
+    await manager.shutdown();
+  });
+});
+
+describe('the apps of the Mac', () => {
+  const computer = computerMcpConfig('https://h/computer/s/k');
+  /** a session has them on when its id is in `on` */
+  const switched = (more: Partial<SessionManagerDeps> = {}) => {
+    const on = new Set<string>();
+    const deps: Partial<SessionManagerDeps> = { browserMcp: () => ({ mcpConfig: browserMcpConfig('https://h/cdp', {}) }), computerMcp: (id) => (on.has(id) ? computer : undefined), ...more };
+    return { on, deps };
+  };
+  const turn = (process: { handlers: ProcessHandlers }, conversation: string) => {
+    process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: conversation });
+    process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+  };
+  const serversOf = (launch: LaunchOptions) => Object.keys(asJson(asJson(JSON.parse(launch.mcpConfig ?? '{}')).mcpServers));
+
+  async function started(more: Partial<SessionManagerDeps> = {}) {
+    const { on, deps } = switched(more);
+    const made = setup({}, undefined, undefined, undefined, undefined, deps);
+    await made.manager.init();
+    const { id } = await made.manager.create({ cwd: projectA(), text: 'bonjour' });
+    return { ...made, on, id };
+  }
+
+  it('are not in the launch of a session that has them off', async () => {
+    const { manager, processes } = await started();
+    assert.deepEqual(serversOf(processes[0].launch), ['playwright']);
+    assert.ok(!processes[0].launch.allowedTools?.includes('mcp__computer'));
+    await manager.shutdown();
+  });
+
+  it('turned on while it waits, release its process: the next message launches with them, their tools asking nothing', async () => {
+    const { manager, processes, on, id } = await started();
+    turn(processes[0], id);
+    on.add(id);
+    manager.computerChanged(id);
+    assert.equal(processes[0].stopCalls.length, 1);
+    manager.send(id, 'ouvre TextEdit');
+    assert.deepEqual(serversOf(processes[1].launch), ['playwright', 'computer']);
+    assert.ok(processes[1].launch.allowedTools?.includes('mcp__computer'));
+    turn(processes[1], id);
+    manager.computerChanged(id);
+    assert.equal(processes[1].stopCalls.length, 0, 'nothing changed');
+    on.delete(id);
+    manager.computerChanged(id);
+    assert.equal(processes[1].stopCalls.length, 1);
+    await manager.shutdown();
+  });
+
+  it('turned on during a turn, wait for its end', async () => {
+    const { manager, processes, on, id } = await started();
+    on.add(id);
+    manager.computerChanged(id);
+    assert.equal(processes[0].stopCalls.length, 0);
+    turn(processes[0], id);
+    assert.equal(processes[0].stopCalls.length, 1);
+    await manager.shutdown();
+  });
+
+  it('do not go to a duplicate', async () => {
+    const { manager, processes, on, id } = await started();
+    turn(processes[0], id);
+    on.add(id);
+    const copy = await manager.duplicate(id, 'Bob');
+    manager.send(copy.id, 'encore');
+    assert.deepEqual(serversOf(processes.at(-1)!.launch), ['playwright']);
+    await manager.shutdown();
+  });
+
+  it('never go to a session on another agent', async () => {
+    const agents: FakeProcess[] = [];
+    const spawnAcpProcess: ProcessFactory = (launch, handlers) => { const fake = new FakeProcess(launch, handlers); agents.push(fake); return fake; };
+    const { manager } = setup({}, undefined, undefined, undefined, undefined, {
+      spawnAcpProcess, agentsReady: () => ['codex'], openSpaceMcp: () => computerMcpConfig('https://h/mcp'),
+      browserMcp: () => ({ mcpConfig: browserMcpConfig('https://h/cdp', {}) }), computerMcp: () => computer,
+    });
+    await manager.init();
+    await manager.create({ cwd: projectA(), text: 'bonjour', provider: 'codex' });
+    await until(() => agents.length === 1);
+    assert.deepEqual(serversOf(agents[0].launch), ['playwright']);
     await manager.shutdown();
   });
 });
