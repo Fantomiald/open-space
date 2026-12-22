@@ -1,0 +1,44 @@
+name: Vitesse
+
+# The speed of a pull request against its base, both measured in this one job (scripts/bench/speed).
+# Do not make it a required check as it is: GitHub reports nothing for a workflow skipped by paths-ignore, so a
+# documents only pull request would wait for it for ever.
+on:
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: speed-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # the merge commit and its first parent, the base
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # Read now, not from the event: a line added to accept a slowdown counts when the job is run again.
+      # Through a file: nothing of the text reaches a script.
+      - name: Read the description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/description.md" ||
+            jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/description.md"
+      - run: npm run speed -- --base HEAD^1 --summary "$GITHUB_STEP_SUMMARY" --description "$RUNNER_TEMP/description.md"
