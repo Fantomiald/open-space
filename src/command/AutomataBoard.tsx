@@ -382,7 +382,7 @@ function RunRow({ run, now, name, onName }: { run: TriggerRun; now: number; name
     <li className="cp-autos__run" data-tone={tone}>
       <ToneIcon tone={tone} />
       {name !== undefined && <button type="button" className="cp-autos__run-name" onClick={onName}>{name}</button>}
-      <span className="cp-autos__run-text" title={error}>
+      <span className="cp-autos__run-text" title={error ?? (status === 'seat' ? words.seatWhy : undefined)}>
         {capitalized(words.outcome[status])}{times}{status === 'seat' && run.places ? ` (${run.places}/${run.places})` : ''} <span>· {words.source[run.source]}{error ? ` · ${error}` : ''}</span>
       </span>
       <span className="cp-autos__run-when">{when}</span>

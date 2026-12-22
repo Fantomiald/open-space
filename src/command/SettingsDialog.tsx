@@ -38,6 +38,7 @@ import { PushPhoneRow } from './PushPhoneRow.tsx';
 import { useAutosave } from './useAutosave.ts';
 import { useCan } from './useCan.ts';
 import { Block, Choice, EmptyState, Row } from './PrefsRow.tsx';
+import { LiveSessions } from './LiveSessions.tsx';
 import { TagRules } from './TagRules.tsx';
 import { NO_RULES } from '../../shared/tag-rules.ts';
 import { markStarred } from './StarPrompt.tsx';
@@ -70,7 +71,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 /** The rows of each section, by group, in the order shown. */
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
-  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'absenceRecap', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  sessions: [['defaults', ['maxLive', 'model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'absenceRecap', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule']], ['byTag', ['sectionsByTag']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
@@ -281,6 +282,12 @@ function SettingsEditor() {
     sent.current = next;
     return null;
   });
+
+  // the number of sessions may also change from outside the page (MCP): the field follows, without sending it back
+  useEffect(() => {
+    sent.current = { ...sent.current, maxLive: preferences.maxLive };
+    setDraft((current) => ({ ...current, maxLive: preferences.maxLive }));
+  }, [preferences.maxLive]);
 
   // a row picked in the search palette comes into view, lit for a moment
   useEffect(() => {
@@ -500,6 +507,7 @@ function SettingsEditor() {
           <Switch checked={draft.copyOnSelect} onChange={(copyOnSelect) => change({ copyOnSelect })} label={rows.copyOnSelect.title} />
         </Row>
       );
+      case 'maxLive': return <LiveSessions key={id} flash={flash} value={draft.maxLive} onChange={(maxLive) => change({ maxLive })} />;
       case 'model': return (
         <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.model.title} hint={rows.model.hint} config={config}>
           <select aria-labelledby={`setting-${id}-title`} value={draft.model} onChange={(e) => change({ model: e.target.value })}>

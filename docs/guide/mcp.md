@@ -34,9 +34,9 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | Tool | Callers | What it does |
 |---|---|---|
 | `list_triggers` | All | Lists the triggers, without their tokens: a short row each, or whole ones with their prompt, settings and latest runs. Optional: `ids`, `name`, `cwd`, `enabled`. See [Short answers](#short-answers). |
-| `create_trigger` | All | Creates a cron or webhook trigger. `name`, `prompt` and `kind` are required. The folder defaults to the caller's. Answers the id, the name and what differs from the default. |
-| `update_trigger` | All | Changes a trigger. Only the fields given change. Answers the id, the name and what changed. |
-| `run_trigger` | All | Starts a trigger now. A webhook trigger that already runs 3 times queues it. A cron trigger whose previous run still works skips it (a run that only waits for the answer to its question does not count); only **Run now** and `/run` on Telegram start beside it. From a trigger's run, only a trigger listed in its trigger's `mayStart` (never in plan mode). |
+| `create_trigger` | All | Creates a cron or webhook trigger. `name`, `prompt` and `kind` are required. `atOnce` (webhook triggers only) is how many of its runs work at once, 1 to 20, default 3. The folder defaults to the caller's. Answers the id, the name and what differs from the default. |
+| `update_trigger` | All | Changes a trigger. Only the fields given change, `atOnce` included (1 to 20). Answers the id, the name and what changed. |
+| `run_trigger` | All | Starts a trigger now. A webhook trigger with `atOnce` runs at work queues it. A cron trigger whose previous run still works skips it (a run that only waits for the answer to its question does not count); only **Run now** and `/run` on Telegram start beside it. From a trigger's run, only a trigger listed in its trigger's `mayStart` (never in plan mode). |
 | `list_pipelines` | All | Lists the pipelines: a short row each, or whole ones with their lead, agents and last run. Optional: `ids`, `name`, `cwd`. See [Short answers](#short-answers). |
 | `create_pipeline` | Session, external | Creates a pipeline. `name`, `lead` and `members` are required. Answers the id, the name, the folder, the permission mode and the agents' names. Refused from a pipeline's own agents and a trigger's runs. |
 | `update_pipeline` | Session, external | Changes a pipeline. Only the fields given change; `members` given replace them all. Answers the id, the name and what changed. Refused like `create_pipeline`. |
@@ -51,7 +51,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `list_dashboards` | All | Lists the dashboards: grids of mods. |
 | `save_dashboard` | All | Makes a dashboard, or replaces the tiles of one. The grid has 12 columns. |
 | `delete_dashboard` | All | Deletes a dashboard. Its mods stay. |
-| `get_settings` | All | Reads the settings listed below. |
+| `get_settings` | All | Reads the settings listed below, and the [places](#places) of the live sessions. |
 | `update_settings` | All | Changes some of those settings. Any other key refuses the whole request. |
 | `list_sessions` | All | Lists the sessions: state and what kind of answer they wait for, and in whole ones what exactly they wait for and what they said last. A session does not see the hidden ones that ask nothing. Optional: `ids`, `name`, `cwd`, `state`. See [Short answers](#short-answers). |
 | `send_message` | External, bot | Sends a message to a session, as if typed in Atrium. It waits for the end of a turn under way. |
@@ -82,6 +82,16 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 No tool switches a session off: do that from the interface. See [Sessions](sessions.md).
 
 A session or a bot cannot set a trigger's rules (`allowedTools`) nor the triggers its runs may start (`mayStart`). Only the external program can.
+
+## Places
+
+`get_settings` also answers `places`: `max` (how many sessions may be alive at once, as of now), `forRuns` (how many of them runs of triggers and pipeline agents may take: 2 are kept for the sessions you open), `live` (how many are alive) and `setBy` (`settings` or `OFFICE_MAX_LIVE`).
+
+`update_settings` changes `maxLive`, a whole number from 3 to 40, applied at once. A lower number stops nobody. It is refused while `OFFICE_MAX_LIVE` is set.
+
+`create_trigger` and `update_trigger` change `atOnce`, a whole number from 1 to 20, for a webhook trigger.
+
+A trigger's run and a pipeline's agent may read these numbers but not change them: `maxLive` and `atOnce` are refused from them. A value out of bounds is refused, never rounded.
 
 ## Short answers
 

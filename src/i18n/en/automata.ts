@@ -129,6 +129,8 @@ export const automata: Dictionary['automata'] = {
       effort: 'Effort', effortDefault: 'Claude Code’s own', effortHint: 'Reasoning level of its runs. Claude Code’s own: its settings, else the model’s default.',
       maxCost: 'Cost cap ($)', maxCostHint: 'The run stops once it has spent this much, estimated at list prices. Empty: no cap.',
       maxMinutes: 'Time cap (min)', maxMinutesHint: 'The run stops after this many minutes. Empty: no cap.',
+      atOnce: 'Runs at once', atOnceHint: '1 to 20. The next calls wait in order.',
+      atOnceAbove: (shared: number) => `Places open to runs: ${shared}. The others wait for one.`,
       noCap: 'None',
       catchUp: 'Catch up a missed start', catchUpHint: 'If the Mac was asleep or Atrium closed at the planned time, it starts once on waking. Off: you are only told.',
       once: 'Only once', onceHint: 'Pauses itself as soon as its run starts: for a one-off task on a set date, that does not come back the next year.',
@@ -199,6 +201,7 @@ export const automata: Dictionary['automata'] = {
     runs: 'Latest runs',
     noRuns: 'Not started yet.',
     openSession: 'Open the session',
+    seatWhy: 'All the places runs may use are taken. It starts by itself when one frees.',
     outcome: {
       working: 'running', asking: 'waiting for you', done: 'done', queued: 'waiting', seat: 'waiting for a place', script: 'script running', cancelled: 'cancelled', skipped: 'skipped', nothing: 'nothing to do', failed: 'never started', missed: 'missed',
       succeeded: 'succeeded', errored: 'failed', limited: 'cut by the usage limit', capped: 'cut by its cap', unfinished: 'not finished',

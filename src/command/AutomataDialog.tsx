@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { automatonPersonId, roleLabel, type AutomatonRun } from '../../shared/automata.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, providerCan, type PermissionMode } from '../../shared/protocol.ts';
 import type { TriggerScript } from '../../shared/scripts.ts';
-import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerAuthor, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
+import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_HOOK_RUNS, DEFAULT_TRIGGER, hookUrl, inputOf, MAX_HOOK_RUNS, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerAuthor, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -17,10 +17,11 @@ import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AgentIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
+  AgentIcon, ArrowsIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
 } from './Icons.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
-import { EmptyState, Row } from './PrefsRow.tsx';
+import { EmptyState, NumberField, Row } from './PrefsRow.tsx';
+import { DEFAULT_MAX_LIVE, sharedPlaces } from '../../shared/places.ts';
 import { SpawnedRow } from './SpawnedRow.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { ScheduleField } from './ScheduleField.tsx';
@@ -88,6 +89,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
   const offersAgents = useOffersAgents(draft.provider);
   const roles = agentRoles?.cwd === draft.cwd.trim() ? agentRoles.roles : [];
   const manages = useCan('saveTrigger');
+  const shared = useSessions((s) => s.places?.shared) ?? sharedPlaces(defaults.maxLive ?? DEFAULT_MAX_LIVE);
   const next = nextStart(draft, now);
   const test = () => trigger && runTrigger(trigger.id, { test: true, body: testBody });
 
@@ -163,6 +165,11 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
   const jump = (section: Section) => { setCurrent(section); document.getElementById(`trigger-section-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const reached = sections.indexOf(current);
   const titleOf = (section: Section) => (section === 'rules' && keysAlone ? fields.keys : words.groups[section]);
+  const atOnceRow = draft.kind === 'webhook' && (
+    <Row id="trigger-at-once" icon={<ArrowsIcon />} title={fields.atOnce} hint={fields.atOnceHint} extra={(draft.atOnce ?? DEFAULT_HOOK_RUNS) > shared && <span className="cp-prefs__row-hint">{fields.atOnceAbove(shared)}</span>}>
+      <NumberField label={fields.atOnce} value={draft.atOnce} min={1} max={MAX_HOOK_RUNS} fallback={DEFAULT_HOOK_RUNS} onChange={(atOnce) => change({ atOnce })} />
+    </Row>
+  );
   const group = (section: Section, children: ReactNode) => (
     <section className="cp-autos__group" id={`trigger-section-${section}`} aria-label={titleOf(section)}>
       <h4>{titleOf(section)}</h4>
@@ -248,6 +255,8 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
           <Switch checked={draft.once} label={fields.once} onChange={(once) => change({ once })} />
         </Row>
         {agentic && <SpawnedRow value={draft.spawned} onChange={(spawned) => change({ spawned })} />}
+        {/* a pipeline's or a script's trigger has no time cap: the number stands with what starts it */}
+        {!agentic && atOnceRow}
         {draft.kind === 'webhook' && trigger?.kind !== 'webhook' && (
           <Row id="trigger-hook" wide icon={<LinkIcon />} title={words.hookUrl}>
             <p className="cp-trigger__note">{trigger ? words.hookSaving : words.hookAfterCreate}</p>
@@ -325,6 +334,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
           <Row id="trigger-max-minutes" icon={<TimerIcon />} title={fields.maxMinutes} hint={fields.maxMinutesHint}>
             <input type="number" min={0} max={MAX_RUN_MINUTES} step={5} inputMode="numeric" value={draft.maxMinutes || ''} placeholder={fields.noCap} aria-label={fields.maxMinutes} onChange={(e) => change({ maxMinutes: Number(e.target.value) || 0 })} />
           </Row>
+          {atOnceRow}
         </>)}
       {agentic && group('rules', <>
           <Row id="trigger-rules" wide icon={<GuardIcon />} title={fields.rules} hint={fields.rulesHint}>

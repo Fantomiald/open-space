@@ -414,7 +414,7 @@ export const fr = {
     goOn: '[Pipeline] Le pipeline repart après un arrêt. Reprends ta part là où tu en étais.',
     continued: (user: string) => `[Pipeline] ${user || 'L’utilisateur'} a relancé le pipeline après l’avoir arrêté. Les agents coupés reprennent seuls; regarde pipeline_status si besoin, n’écris que s’il faut décider quelque chose.`,
     memberBlocked: (name: string, lines: string[], user: string) => `[Pipeline] ${name} est bloqué, sa part n’est pas finie et ceux qui l’attendent ne démarrent pas:\n${lines.map((line) => `- ${line}`).join('\n')}\nSi tu peux le débloquer, fais-le; sinon c’est à ${user || 'l’utilisateur'} de lui répondre dans sa session.`,
-    tooBig: (needed: number, most: number) => `Ce pipeline démarre ${needed} sessions d’un coup (le chef et les agents qui n’attendent personne), plus que les ${most} qu’Atrium fait tourner en même temps. Retire des agents ou monte OFFICE_MAX_LIVE.`,
+    tooBig: (needed: number, most: number) => `Ce pipeline démarre ${needed} sessions d’un coup (le chef et les agents qui n’attendent personne), plus que les ${most} qu’Atrium fait tourner en même temps. Retire des agents ou augmente le nombre dans Réglages > Nouvelles sessions.`,
     cannotReopen: 'Ce lancement n’est pas clos ou n’existe plus.',
     waitsForUser: (name: string, user: string) => `[Pipeline] ${name} attend le go de ${user || 'l’utilisateur'} (bouton dans Atrium, ou start_pipeline_agent si ${user || 'l’utilisateur'} te le dit).`,
     allDone: (user: string) => `[Pipeline] Tous les agents ont fini, et la conversation l’affiche déjà. N’écris rien si ${user || 'l’utilisateur'} sait déjà tout par leurs messages. Seulement s’il reste une décision à prendre ou un problème que personne n’a dit, écris-le en une phrase avec pipeline_say, sans répéter ce que les agents ont dit.`,
@@ -472,7 +472,12 @@ export const fr = {
     queueFull: 'Ignoré: déjà trop d’appels en attente.',
     lostInQueue: 'Perdu: Atrium s’est arrêté avant son tour.',
     changedWhileWaiting: 'Pas lancé: le déclencheur a changé (dossier, droits, compte, navigateur ou script) avant que le run puisse démarrer. Le prochain run prendra ses nouveaux réglages.',
-    noSeat: (minutes: number, places: number) => `Pas lancé: aucune place ne s’est libérée en ${minutes} min, les ${places} sessions vivantes étaient toutes prises (${places}/${places}). Mets-en en veille ou relève OFFICE_MAX_LIVE.`,
+    noSeat: (minutes: number, places: number, kept: number, locked: boolean) => {
+      const taken = places === 1 ? 'la seule place ouverte aux automates et aux pipelines était prise' : `les ${places} places ouvertes aux automates et aux pipelines étaient toutes prises`;
+      const more = kept === 1 ? ' 1 autre reste pour les sessions que tu ouvres.' : ` ${kept} autres restent pour les sessions que tu ouvres.`;
+      const raise = locked ? 'augmente OFFICE_MAX_LIVE' : 'augmente le nombre dans Réglages > Nouvelles sessions';
+      return `Pas lancé: aucune place ne s’est libérée en ${minutes} min, ${taken} (${places}/${places}).${kept ? more : ''} Mets-en en veille ou ${raise}.`;
+    },
     paused: 'Pas lancé: les automates sont en pause.',
     disabled: 'Ce déclencheur est désactivé: seul Atrium peut le lancer.',
     missed: (at: string) => `Manqué à ${at}: le Mac dormait ou Atrium était fermé.`,
@@ -505,6 +510,12 @@ export const fr = {
     },
     mcp: {
       settingRefused: (key: string) => `Le réglage « ${key} » ne se change pas d’ici.`,
+      noPlaceForRun: (kept: number) => `Pas lancée : toutes les places ouvertes aux automates et aux pipelines sont prises, ${kept} places restent pour les sessions que l’utilisateur ouvre. Réessaie plus tard.`,
+      placesFromUser: 'Seul l’utilisateur, ou une session à qui il parle, peut changer ce nombre.',
+      maxLiveBounds: (min: number, max: number) => `maxLive attend un nombre entier de ${min} à ${max}.`,
+      maxLiveLocked: 'La variable OFFICE_MAX_LIVE décide du nombre de sessions vivantes sur cet ordinateur : il ne se change pas d’ici.',
+      atOnceBounds: (max: number) => `atOnce attend un nombre entier de 1 à ${max}.`,
+      atOnceWebhookOnly: 'atOnce ne vaut que pour les déclencheurs webhook : un déclencheur cron n’a qu’un run à la fois.',
       noMember: 'Donne un nom ou un rôle.',
       unknownTool: (name: string) => `Outil inconnu: ${name}`,
       noToolName: 'Donne les noms des outils à ajouter, dans names.',

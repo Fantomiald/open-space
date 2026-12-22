@@ -168,6 +168,8 @@ export interface CommandPostState {
   teamView: Record<string, 'salon' | 'agent'>;
   /** the linked devices and the pairing under way (Settings > Devices), told to the browsers of this computer only */
   devices: DevicesState;
+  /** the places of the live sessions and who waits for one, told to the computer's pages and full devices; null before */
+  places: Extract<ServerMessage, { t: 'places' }> | null;
   /** this page is a linked device's (a phone, server/devices.ts): what it may do is limited, Settings > Devices is not for it */
   device: { id: string; name: string } | null;
   /** on a linked device, its notifications as the server holds them (src/lib/push.ts): the key to subscribe with, and whether it holds a subscription */
@@ -584,6 +586,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   teamId: null,
   teamView: {},
   devices: NO_DEVICES,
+  places: null,
   device: null,
   push: null,
   scope: null,
@@ -906,6 +909,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         break;
       }
       case 'devices': set({ devices: message.state }); break;
+      case 'places': set({ places: message }); break;
       case 'deviceScope': set({ scope: message.scope }); break;
       case 'push': if (s.push) set({ push: { ...s.push, on: message.on } }); break;
       case 'keys': set({ keys: message.state }); break;

@@ -64,7 +64,9 @@ A `POST` to that address starts a run. The request body (64 KB at most, otherwis
 curl -X POST --data '{"issue": "PROJ-123"}' http://127.0.0.1:4848/hooks/<trigger id>/<token>
 ```
 
-Each call starts its own session, up to 3 at once. The next calls wait in a queue, in order, 20 at most. Calls beyond that are skipped. A queue lives in memory: calls still waiting when Atrium stops are lost and marked as such.
+Each call starts its own session, up to 3 at once by default. **Runs at once**, on the trigger, sets it from 1 to 20. The next calls wait in a queue, in order, 20 at most. Calls beyond that are skipped. A queue lives in memory: calls still waiting when Atrium stops are lost and marked as such. Lowering the number stops no run.
+
+A run also needs a free [place](sessions.md#the-limit-on-active-sessions) among the live sessions, and 2 places are always kept for the sessions you open. When the others are all taken, the run shows "waiting for a place", starts by itself when one frees, and the call gets its answer only then.
 
 ### From an online service
 
@@ -102,7 +104,7 @@ It also has no permission prompt and no sandbox: it does what your user account 
 - **Condition**: a switch in the trigger's form. The script runs first, and the session or pipeline starts only when it exits with `0`. With **Give its output to the run**, what it wrote to standard output (the last 4,000 characters) is added to the first message, or to the pipeline's task, as data, never as instructions.
 - **A script only**, in **Starts**: the trigger runs the script and no agent, so it needs no first message. Its exit code, duration and the end of its output are kept in the trigger's runs. A failure is notified, a success is not.
 
-A run waits for its script like it waits for its session: a cron trigger skips the next start meanwhile, and a webhook trigger counts it among its 3. A condition that fails shows in the runs with the reason, and its first failure is notified: the next ones in a row are not, until it works again. **Simulate a call** runs no condition, and is not offered for a script only. A one-off trigger with a condition stays on until the condition says go.
+A run waits for its script like it waits for its session: a cron trigger skips the next start meanwhile, and a webhook trigger counts it among its runs at once. A condition that fails shows in the runs with the reason, and its first failure is notified: the next ones in a row are not, until it works again. **Simulate a call** runs no condition, and is not offered for a script only. A one-off trigger with a condition stays on until the condition says go.
 
 ### Exit codes
 

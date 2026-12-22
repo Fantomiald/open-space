@@ -64,7 +64,9 @@ Un `POST` sur cette adresse lance un run. Le corps de la requête (64 Ko au plus
 curl -X POST --data '{"issue": "PROJ-123"}' http://127.0.0.1:4848/hooks/<id du déclencheur>/<token>
 ```
 
-Chaque appel lance sa propre session, 3 au plus en même temps. Les appels suivants attendent dans une file, dans l'ordre, 20 au plus. Au-delà, ils sont ignorés. La file vit en mémoire : les appels encore en attente quand Atrium s'arrête sont perdus, et marqués comme tels.
+Chaque appel lance sa propre session, 3 au plus en même temps par défaut. **Runs à la fois**, sur le déclencheur, règle ce nombre de 1 à 20. Les appels suivants attendent dans une file, dans l'ordre, 20 au plus. Au-delà, ils sont ignorés. La file vit en mémoire : les appels encore en attente quand Atrium s'arrête sont perdus, et marqués comme tels. Baisser le nombre n'arrête aucun run.
+
+Un run a aussi besoin d'une [place](sessions.fr.md#la-limite-de-sessions-actives) libre parmi les sessions en vie, et 2 places sont toujours gardées pour les sessions que tu ouvres. Quand les autres sont toutes prises, le run affiche « en attente d'une place », démarre tout seul dès qu'une se libère, et l'appel n'a sa réponse qu'à ce moment-là.
 
 ### Depuis un service en ligne
 
@@ -102,7 +104,7 @@ Il n'a aussi ni demande de permission ni bac à sable : il fait tout ce que ton 
 - **Condition** : un interrupteur dans le formulaire du déclencheur. Le script passe d'abord, et la session ou le pipeline ne démarre que s'il sort avec `0`. Avec **Donner sa sortie au run**, ce qu'il a écrit sur la sortie standard (les 4 000 derniers caractères) est ajouté au message de départ, ou à la tâche du pipeline, comme des données, jamais comme des instructions.
 - **Un script seul**, dans **Lance** : le déclencheur lance le script et aucun agent, il n'a donc pas besoin de message de départ. Son code de sortie, sa durée et la fin de sa sortie sont gardés dans les runs du déclencheur. Un échec est notifié, pas une réussite.
 
-Un run attend son script comme il attend sa session : un déclencheur cron saute pendant ce temps le lancement suivant, et un déclencheur webhook le compte parmi ses 3. Une condition en échec s'affiche dans les runs avec la raison, et son premier échec est notifié : les suivants à la file ne le sont pas, jusqu'à ce qu'elle remarche. **Simuler un appel** ne lance aucune condition, et n'est pas proposé pour un script seul. Un déclencheur à lancement unique avec une condition reste actif tant que la condition n'a pas dit de démarrer.
+Un run attend son script comme il attend sa session : un déclencheur cron saute pendant ce temps le lancement suivant, et un déclencheur webhook le compte parmi ses runs à la fois. Une condition en échec s'affiche dans les runs avec la raison, et son premier échec est notifié : les suivants à la file ne le sont pas, jusqu'à ce qu'elle remarche. **Simuler un appel** ne lance aucune condition, et n'est pas proposé pour un script seul. Un déclencheur à lancement unique avec une condition reste actif tant que la condition n'a pas dit de démarrer.
 
 ### Codes de sortie
 
