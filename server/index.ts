@@ -1565,6 +1565,8 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
   send(keysMessage());
   send(forgesMessage());
   socket.on('message', (data) => {
+    // cut off (unlinked, revoked): what was already on its way is not run
+    if (!clients.has(socket)) return;
     if (stopping) { send({ t: 'toast', kind: 'error', text: st.server.stoppingRetry }); return; }
     let message: ClientMessage | null = null;
     let raw: unknown = null;

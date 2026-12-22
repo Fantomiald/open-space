@@ -30,6 +30,8 @@ export function computerMay(message: ClientMessage): boolean {
     // trusting the folder is its to say (a terminal gives as much); this computer's accounts and pipelines are not
     case 'create': return message.options.account === undefined && message.options.background === undefined;
     case 'limitAnswer': return !message.choice.startsWith('account:');
+    // keys typed for that one session: never a saved key of this computer handed over or approved, nor one written to its vault
+    case 'secrets': return !message.stored?.length && !message.always && message.entries.every((entry) => (entry.scope ?? 'session') === 'session');
     default: return true;
   }
 }

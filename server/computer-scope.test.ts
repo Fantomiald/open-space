@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { ClientMessage, Preferences, ServerMessage } from '../shared/protocol.ts';
 import { computerMay, computerScope, fanOut, forComputer, type Caller } from './computer-scope.ts';
 import { DEFAULT_DEVICE_PERMISSIONS } from '../shared/devices.ts';
+import { parseClientMessage } from './messages.ts';
 
 /** Every message a page may send, decided for a linked computer: `npm run check` fails on a type added without one here. */
 const SENDS: Record<ClientMessage['t'], boolean> = {
@@ -33,7 +34,7 @@ const SENDS: Record<ClientMessage['t'], boolean> = {
 };
 
 /** A message of a type as far as computerMay reads it: its options, or its choice. */
-const sample = (t: string) => ({ t, options: { cwd: '/work/app' }, choice: 'wait' }) as unknown as ClientMessage;
+const sample = (t: string) => ({ t, options: { cwd: '/work/app' }, choice: 'wait', entries: [] }) as unknown as ClientMessage;
 
 describe('what a linked computer may send', () => {
   it('is decided for every message type, and everything not listed is refused', () => {
@@ -54,6 +55,16 @@ describe('what a linked computer may send', () => {
     assert.equal(computerMay(create({ provider: 'codex' })), true);
     assert.equal(computerMay(create({ account: 'router' })), false);
     assert.equal(computerMay(create({ background: 'pipeline' })), false);
+  });
+
+  it('gives a session only keys typed for it: no saved key of this computer, none kept in its vault', () => {
+    const typed = { name: 'TOKEN', value: 'made-up' };
+    const secrets = (over: object): ClientMessage => parseClientMessage({ t: 'secrets', sessionId: 's1', entries: [typed], ...over })!;
+    for (const fine of [{}, { requestId: 'r1' }, { entries: [{ ...typed, scope: 'session' }] }]) {
+      assert.equal(computerMay(secrets(fine)), true, JSON.stringify(fine));
+    }
+    const refused = [{ stored: ['TOKEN'] }, { entries: [], stored: ['TOKEN'] }, { always: true }, { entries: [{ ...typed, scope: 'project' }] }, { entries: [typed, { ...typed, scope: 'all' }] }];
+    for (const over of refused) assert.equal(computerMay(secrets(over)), false, JSON.stringify(over));
   });
 
   it('answers Claude’s limit, but never with another account', () => {
