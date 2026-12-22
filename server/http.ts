@@ -35,6 +35,9 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
 };
 
+/** What who asks for a file of a machine may do here: read a session's files, send a file from Atrium's own page. */
+export interface MachineCaller { files: boolean; ownPage: boolean }
+
 export interface WebServerOptions {
   policy: AccessPolicy;
   distDir: string;
@@ -74,6 +77,8 @@ export interface WebServerOptions {
   };
   /** the real path of a file of a session's folder (see files.ts), previewed by its explorer under /files/ */
   sessionFile?: (sessionId: string, relative: string, fromDevice: boolean) => string | null;
+  /** /machines/<id>/…: the files of a linked machine, for a caller let in here (server/machine-files.ts) */
+  machineFiles?: (req: http.IncomingMessage, res: http.ServerResponse, url: URL, may: MachineCaller) => void;
   /** what Settings > Devices lets the phones do now (Preferences.devicePermissions): a device reads /files/ only with `files` or `full` */
   devicePermissions?: () => DevicePermissions;
   log: (message: string, error?: unknown) => void;
@@ -187,7 +192,7 @@ const pageHeaders = (csp: string) => ({
 });
 
 /**
- * How a file is answered, decided by the name it is asked by: whatever folder it comes from.
+ * How a file is answered, decided by the name it is asked by: here, and for the files of a machine (machine-files.ts).
  * `ranged`: a part of it may be asked for; `page`: it is shown as one.
  */
 export interface Served { headers: http.OutgoingHttpHeaders; ranged?: boolean; page?: boolean }
@@ -671,12 +676,22 @@ export function createWebServer(options: WebServerOptions) {
     await serveFile(file, res, { 'Cache-Control': 'public, max-age=31536000, immutable' });
   }
 
+  /** The files of a linked machine, under this computer's rules: a linked computer reaches none (no chains). */
+  function serveMachine(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    const caller = principalOfRequest(req);
+    if (!caller) { res.writeHead(401).end(); req.resume(); return; }
+    if (!options.machineFiles || fromComputer(caller)) { res.writeHead(404).end(); req.resume(); return; }
+    options.machineFiles(req, res, url, { files: mayReadFiles(caller), ownPage: originAllowed(policy, req) });
+  }
+
   async function route(req: http.IncomingMessage, res: http.ServerResponse) {
     const url = parseRequestUrl(req.url);
     // a webhook comes through the user's tunnel, under another Host (see serveHook)
     if (url?.pathname.startsWith('/hooks/')) { await serveHook(req, res, url); return; }
     if (!hostAllowed(policy, req)) { res.writeHead(403).end('Forbidden host.'); return; }
     if (!url) { res.writeHead(400).end('Bad request.'); return; }
+    // by the address as written: one that climbs out of a machine is refused there, never resolved to a path of ours
+    if (req.url?.startsWith('/machines/')) { serveMachine(req, res, url); return; }
     if (url.pathname.startsWith('/mcp/')) { await serveMcp(req, res, url); return; }
     if (url.pathname === '/pair') { pair(req, res, url); return; }
     if (url.pathname.startsWith('/mobile-updates/')) { await serveMobileUpdates(req, res, url); return; }

@@ -53,6 +53,7 @@ import { mobileUpdatesFolder } from './mobile-updates.ts';
 import { closedToExplorer, hiddenPaths, isHiddenPath, keyPaths } from './hidden-files.ts';
 import { parseClientMessage } from './messages.ts';
 import { Once } from './once.ts';
+import { machineFiles } from './machine-files.ts';
 import { MachineRelays } from './machine-relays.ts';
 import { Machines } from './machines.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
@@ -237,8 +238,9 @@ function outgoing(message: ServerMessage): ServerMessage {
 }
 
 /** the machines this computer drives, and what passes between its pages and them (server/machine-relays.ts) */
+const machines = new Machines(path.join(config.dataDir, 'machines.json'));
 const machineRelays = new MachineRelays({
-  machines: new Machines(path.join(config.dataDir, 'machines.json')), version: VERSION,
+  machines, version: VERSION,
   as: deviceName(os.hostname().replace(/\.local$/i, '')) ?? 'Atrium',
   onChange: () => broadcast(machineRelays.message()),
 });
@@ -1465,6 +1467,12 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
     resubscribe: (deviceId, subscription) => { devices.setPush(deviceId, subscription); pushChanged(deviceId); },
   },
   devicePermissions,
+  machineFiles: machineFiles({
+    find: (id) => {
+      const machine = machines.get(id);
+      return machine && { ...machine, online: machineRelays.list().some((each) => each.id === id && each.state === 'online') };
+    },
+  }),
   sessionFile: (sessionId, relative, fromDevice) => { try { return fileAt(filesRoot(sessionId), relative, closedTo(fromDevice)); } catch { return null; } },
   browser: { watch: (sessionId, lane, res) => browsers.watch(browserId(sessionId, lane), res), version: (sessionId, lane) => browsers.version(sessionId, lane), key: (sessionId) => browserKey(secret, sessionId), known: (sessionId) => sessions.list().some((session) => session.id === sessionId),
     socket: (sessionId, lane) => browsers.socket(sessionId, lane), connect: (client, upstream, sessionId, lane) => browsers.connect(client, upstream, browserId(sessionId, lane)),

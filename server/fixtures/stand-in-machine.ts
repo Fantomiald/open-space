@@ -14,6 +14,7 @@ import { DEFAULT_DEVICE_PERMISSIONS } from '../../shared/devices.ts';
 import { Devices } from '../devices.ts';
 import { createWebServer } from '../http.ts';
 import { parseClientMessage } from '../messages.ts';
+import { resolveInside } from '../paths.ts';
 import { Once } from '../once.ts';
 import { allowPhone, loopbackPolicy } from '../security.ts';
 import { DEFAULT_PREFERENCES } from '../settings.ts';
@@ -84,6 +85,8 @@ export async function standInMachine() {
   const web = createWebServer({
     policy, distDir: base, soundsDir: base, attachmentsDir: base, uploadsDir: base, dev: false, devPort: 5174, log: () => {},
     onConnection,
+    // every session works in the machine's folder
+    sessionFile: (_sessionId, relative) => resolveInside(base, relative),
     devices: {
       authenticate: (cookie, via) => devices.authenticate(cookie, via)?.id ?? null,
       challenge: (id) => devices.challenge(id),
@@ -123,6 +126,8 @@ export async function standInMachine() {
 
   return {
     devices, sessions, applied, arrived,
+    /** where its pictures, uploads and session files are */
+    folder: base,
     get connections() { return connections; },
     /** what the laptop's side connects with, in place of TLS to the machine's name */
     dial: () => net.connect(relayPort, '127.0.0.1'),

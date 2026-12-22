@@ -489,6 +489,8 @@ describe('a phone linked under the Tailscale name', () => {
       policy, distDir: path.join(phoneBase, 'dist'), soundsDir: phoneBase, attachmentsDir: phoneBase, uploadsDir: phoneBase, dev: false, devPort: 5174, onConnection: () => {}, log: () => {},
       sessionFile: (sessionId, relative, fromDevice) => { explorers.push(fromDevice); return sessionId === 's1' ? resolveInside(path.join(phoneBase, 'dist'), relative) : null; },
       devicePermissions: () => permissions,
+      // tells what it was told of the caller (the files themselves: machine-files.test.ts)
+      machineFiles: (_req, res, _url, may) => { res.end(JSON.stringify(may)); },
       mcp: { key: (sessionId) => `key-of-${sessionId}`, known: (sessionId) => sessionId === 's1', external: () => 'k'.repeat(43), messenger: () => null, handle: async (caller) => ({ status: 200, json: { caller } }) },
       devices: {
         authenticate: (value, via) => devices.authenticate(value, via)?.id ?? null, challenge: (id) => devices.challenge(id), proofValid: (id, given) => devices.proofValid(id, given),
@@ -565,6 +567,21 @@ describe('a phone linked under the Tailscale name', () => {
     assert.equal((await photo()).status, 200, 'full access reads them too');
     assert.deepEqual(explorers, [true, false], 'its explorer is the computer’s with full access only');
     permissions = { ...permissions, full: false };
+  });
+
+  it('asks who is there before the files of a machine, and gives a phone its files under the files permission only', async () => {
+    const target = '/machines/abcd1234/files/s1/photo.png';
+    assert.equal((await request('GET', target)).status, 401);
+    const told = async (headers: Record<string, string> = {}) => JSON.parse((await request('GET', target, { Cookie: cookie, ...headers })).body) as unknown;
+    permissions = { ...permissions, files: false, full: false };
+    assert.deepEqual(await told(), { files: false, ownPage: false });
+    assert.deepEqual(await told({ Origin: ORIGIN }), { files: false, ownPage: true });
+    assert.deepEqual(await told({ Origin: 'https://evil.example' }), { files: false, ownPage: false });
+    for (const granted of [{ files: true }, { full: true }]) {
+      permissions = { ...DEFAULT_DEVICE_PERMISSIONS, ...granted };
+      assert.deepEqual(await told(), { files: true, ownPage: false });
+    }
+    permissions = { ...DEFAULT_DEVICE_PERMISSIONS };
   });
 
   it('denies a permission from a notification with the device’s cookie and a fresh proof only, and never allows', async () => {
@@ -715,6 +732,8 @@ describe('a phone linked under the Tailscale name', () => {
       assert.equal((await photo()).status, 200);
     }
     assert.deepEqual(explorers, [true, true], 'never Atrium’s own files, the phones’ full access or not');
+    // no chains: a linked computer reaches none of this computer's machines
+    assert.equal((await request('GET', '/machines/abcd1234/files/s1/photo.png', { Cookie: cookie })).status, 404);
 
     asking.set('s1', { id: 's1', permissions: [{ requestId: 'r1', who: 'chef', tool: 'Bash', detail: 'npm test', canAlways: true }] } as unknown as SessionInfo);
     const before = [denied.length, allowed.length];
