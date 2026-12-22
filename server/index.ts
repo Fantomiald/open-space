@@ -243,7 +243,14 @@ const machineRelays = new MachineRelays({
   machines, version: VERSION,
   as: deviceName(os.hostname().replace(/\.local$/i, '')) ?? 'Atrium',
   onChange: () => broadcast(machineRelays.message()),
+  onAttention: tellAttention,
 });
+
+/** A session, of this computer or of a machine, starts to wait for the user: the desktop when no page is in front, and the phones. */
+function tellAttention(kind: AttentionKind, session: SessionInfo) {
+  if (settings.notifications && !pageInFront()) notify(session, kind, log);
+  pushAttention(kind, session);
+}
 
 /** What the desktop lets the linked devices do now (Settings > Devices): read at each message, so a change applies at once. */
 const devicePermissions = () => settings.preferences.devicePermissions;
@@ -494,10 +501,7 @@ const sessions = new SessionManager({
   beforeWorktreeRemoval: (sessionId) => terminals.closeSession(sessionId),
   log,
   onFiles: (sessionId, caption, files) => { void teams.filesSent(sessionId, caption, files); },
-  onAttention: (kind, session) => {
-    if (settings.notifications && !pageInFront()) notify(session, kind, log);
-    pushAttention(kind, session);
-  },
+  onAttention: tellAttention,
   browserMcp,
   // the open-space MCP server (server/mcp.ts), for the sessions whose folder was trusted: a restricted one could
   // otherwise start sessions or triggers elsewhere
@@ -1013,7 +1017,7 @@ const pushSender = new PushSender({
   keys: vapidKeys,
   targets: () => devices.pushTargets(),
   pages: pagesOpen,
-  session: (id) => sessions.list().find((session) => session.id === id),
+  session: (id) => sessions.list().find((session) => session.id === id) ?? machineRelays.session(id),
   detail: () => settings.preferences.pushDetail,
   drop: (deviceId, endpoint) => { devices.dropPush(deviceId, endpoint); pushChanged(deviceId); },
   log: (message) => console.log(`  ·  ${message}`),

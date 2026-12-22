@@ -3,11 +3,12 @@
 // page on a server stays per page (the terminal attached, the search of conversations). A message of a page that names a
 // machine goes there or nowhere: it is never handled here.
 import { namedMachine, QUIET, type MachineInfo, type MachineKnown, type MachineLinking } from '../shared/machines.ts';
-import type { ClientMessage, ServerMessage, SessionInfo } from '../shared/protocol.ts';
+import type { AttentionKind, ClientMessage, ServerMessage, SessionInfo } from '../shared/protocol.ts';
 import { deviceMaySwitch, deviceSession } from './device-scope.ts';
 import { st } from './i18n/index.ts';
 import { MachineLink, type LinkOptions } from './machine-link.ts';
 import type { FromMachine } from './machine-messages.ts';
+import { asNotified, MachineNotices } from './machine-notices.ts';
 import type { Dial, Machine, Machines } from './machines.ts';
 
 export interface RelayOptions {
@@ -18,6 +19,8 @@ export interface RelayOptions {
   as: string;
   /** the list of machines, or the link being made, changed: `message()` again to the pages */
   onChange: () => void;
+  /** a session of a machine starts to wait for the user, told once whatever the link does (server/machine-notices.ts) */
+  onAttention?: (kind: AttentionKind, session: SessionInfo) => void;
   dial?: Dial;
   timing?: NonNullable<LinkOptions['timing']>;
   pollMs?: number;
@@ -58,6 +61,7 @@ export class MachineRelays {
   private readonly pages = new Map<(message: ServerMessage) => void, Map<string, MachineLink>>();
   private pairing: AbortController | undefined;
   private linking: MachineLinking | null = null;
+  private readonly notices = new MachineNotices((id, kind, session) => this.options.onAttention?.(kind, this.named(id, session)));
 
   constructor(options: RelayOptions) {
     this.options = options;
@@ -67,6 +71,15 @@ export class MachineRelays {
   /** The machines, each with the last sessions known of it (hello.machines). */
   list(): MachineKnown[] {
     return this.options.machines.list().map((machine) => ({ ...this.info(machine), sessions: [...this.standing.get(machine.id)?.sessions.values() ?? []] }));
+  }
+
+  /** A session of a machine as its notifications name it; undefined when no machine has it. */
+  session(sessionId: string): SessionInfo | undefined {
+    for (const [id, { sessions }] of this.standing) {
+      const session = sessions.get(sessionId);
+      if (session) return this.named(id, session);
+    }
+    return undefined;
   }
 
   message(): ServerMessage {
@@ -137,6 +150,10 @@ export class MachineRelays {
     this.pages.clear();
   }
 
+  private named(id: string, session: SessionInfo): SessionInfo {
+    return asNotified(session, this.options.machines.get(id)?.name ?? '');
+  }
+
   private route(links: Map<string, MachineLink>, send: (message: ServerMessage) => void, message: ClientMessage & { machine?: string }, phone: boolean): boolean {
     const id = namedMachine(message);
     if (id === null) return false;
@@ -188,6 +205,7 @@ export class MachineRelays {
         } else if (message.t === 'session') sessions.set(message.session.id, message.session);
         else if (message.t === 'forgotten') sessions.delete(message.sessionId);
         else if (message.t === 'claude') standing.claude = message.claude.found;
+        this.notices.hear(id, message);
       }, (state) => {
         // a machine that cannot be worked with shows no session
         if (state === 'older' || state === 'newer' || state === 'revoked') sessions.clear();
@@ -201,6 +219,7 @@ export class MachineRelays {
   private sync() {
     const linked = this.linked();
     const known = new Set(this.options.machines.list().map((machine) => machine.id));
+    for (const id of this.standing.keys()) if (!known.has(id)) this.notices.forget(id);
     drop(this.standing, known, ({ link }) => link);
     for (const id of linked) if (!this.standing.has(id)) this.standing.set(id, this.follow(id));
     for (const [send, links] of this.pages) {

@@ -216,12 +216,14 @@ export const shownDetail = ({ tool, detail }: Pick<PermissionPrompt, 'tool' | 'd
 /**
  * What the notification says, at the detail level of the settings: discreet, nothing of the session; name, which one and
  * what it waits for; full, also the tool and a short line (the command or the path, the question, the end of its last
- * message, the error), never a file's content. A permission carries its request, which "Refuser" answers.
+ * message, the error), never a file's content. A permission of this computer carries its request, which "Refuser" answers.
  */
 export function pushPayload(session: SessionInfo, kind: AttentionKind, detail: PushDetail): PushPayload {
   const words = st.push;
   const asked = kind === 'permission' || kind === 'question' ? session.permissions.at(-1) : undefined;
-  const base = { sessionId: session.id, kind, ...(kind === 'permission' && asked && !asked.questions ? { requestId: asked.requestId } : {}), labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
+  // the buttons of a notification answer this computer's sessions only, never a machine's
+  const answerable = kind === 'permission' && asked && !asked.questions && !session.machine;
+  const base = { sessionId: session.id, kind, ...(answerable ? { requestId: asked.requestId } : {}), labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
   if (detail === 'discreet') return { ...base, title: 'Atrium', body: words.discreet };
   if (detail === 'name') return { ...base, title: 'Atrium', body: words.waiting[kind](cut(session.title || session.name, 60)) };
   const summary = kind === 'error' ? session.error ?? ''
