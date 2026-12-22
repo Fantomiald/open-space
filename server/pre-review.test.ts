@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { FileChange, PullRequestLink, SessionChanges, WorkerCli } from '../shared/protocol.ts';
 import type { Provider } from '../shared/providers.ts';
 import { DEFAULT_PRE_REVIEW, type PreReview, type PreReviewSettings, type PullRequestPreReview, type ReviewMark } from '../shared/pre-review.ts';
-import { diffLimit, endedReview, maskedDiff, nextMark, PRE_REVIEW_DIFF_MAX, PRE_REVIEW_DIFF_MIN, preReviewPrompt, type PreReviewHost, PreReviews, type ReviewDriver, reviewDiff } from './pre-review.ts';
+import { diffLimit, endedReview, maskedDiff, nextMark, PRE_REVIEW_DIFF_MAX, PRE_REVIEW_DIFF_MIN, preReviewPrompt, type PreReviewHost, PreReviews, type ReviewDriver, reviewDiff, type PreReviewDeps } from './pre-review.ts';
 import { createEventQueue } from './workers/run.ts';
 import type { WorkerDriver, WorkerEvent, WorkerRunOptions } from './workers/types.ts';
 
@@ -56,7 +56,7 @@ const until = async (condition: () => boolean) => {
   assert.fail('condition never met');
 };
 
-const setup = (options: { host?: Fake; settings?: Partial<PreReviewSettings>; ready?: Provider[]; prDiff?: (cwd: string, link: PullRequestLink) => Promise<string | null> } = {}) => {
+const setup = (options: { host?: Fake; settings?: Partial<PreReviewSettings>; ready?: Provider[]; prDiff?: (cwd: string, link: PullRequestLink) => Promise<string | null>; mask?: PreReviewDeps['mask'] } = {}) => {
   const host = options.host ?? fakeHost();
   const codex = fakeDriver('codex');
   const gemini = fakeDriver('gemini');
@@ -72,6 +72,7 @@ const setup = (options: { host?: Fake; settings?: Partial<PreReviewSettings>; re
     settings: () => ({ ...DEFAULT_PRE_REVIEW, when: 'turnEnd' as const, reviewer: 'auto' as const, ...options.settings }),
     drivers: () => Object.fromEntries(ready.map((cli) => [cli, all[cli]])),
     model: () => '',
+    mask: options.mask,
     now: () => time++,
     newId: () => (ids++ ? `r${ids}` : 'r1'),
     pullRequestDiff: async (cwd, link) => { diffs.push(`${cwd} ${link.url}#${link.headSha ?? ''}`); return options.prDiff ? options.prDiff(cwd, link) : null; },
@@ -257,6 +258,23 @@ describe('a pre-review the user stops', () => {
     assert.deepEqual(marks.at(-1), { url: PR_URL, mark: before });
     assert.equal(await reviews.pullRequestLinked('s1', prLink('h1', { preReview: before })), null);
     assert.equal(claude.runs.length, 2);
+  });
+});
+
+describe('the keys Atrium holds', () => {
+  const KEPT = 'plain words only Atrium knows';
+  const mask = () => (text: string) => text.replaceAll(KEPT, '•••');
+
+  it('leave neither a turn\'s diff nor a pull request\'s', async () => {
+    const turn = setup({ settings: DEFAULT_PRE_REVIEW, mask });
+    turn.host.files = [change('a.ts', `@@ -1 +1 @@\n+say(${KEPT})\n`)];
+    await turn.reviews.request('s1');
+    const pull = setup({ settings: { when: 'onPullRequest' }, ready: ['claude'], mask, prDiff: async () => PR_DIFF.replace('+next', `+say(${KEPT})`) });
+    await pull.reviews.pullRequestLinked('s1', prLink('h1'));
+    for (const run of [turn.codex.runs[0], pull.claude.runs[0]]) {
+      assert.match(run.options.prompt ?? '', /\+say\(•••\)/);
+      assert.ok(!run.options.prompt?.includes(KEPT));
+    }
   });
 });
 
