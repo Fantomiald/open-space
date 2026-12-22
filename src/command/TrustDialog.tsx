@@ -2,6 +2,7 @@ import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
 import { agentName } from '../state/agent-name.ts';
 import { useSessions } from '../state/sessions.ts';
+import { homeOf } from '../state/machines.ts';
 import { Modal } from './Modal.tsx';
 
 /**
@@ -14,7 +15,7 @@ export function TrustDialog() {
   const answerTrust = useSessions((s) => s.answerTrust);
   // trusting a folder's own code is the desktop's decision: a linked phone may only start it without (server/device-scope.ts)
   const trusts = useSessions((s) => s.device === null);
-  const agents = useSessions((s) => s.preferences.agents);
+  const agents = useSessions((s) => homeOf(s, { machine: s.trustRequest?.machine }).preferences?.agents);
   const machine = useSessions((s) => (s.trustRequest?.machine ? s.machines[s.trustRequest.machine]?.name : undefined));
   if (!request) return null;
   const { cwd, code, options } = request;

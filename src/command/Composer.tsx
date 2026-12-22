@@ -25,6 +25,7 @@ import type { Attachments } from './useAttachments.ts';
 import { WindowCompactContext } from './useWindowDrag.ts';
 import { usePhone } from '../lib/phone.ts';
 import { agentName } from '../state/agent-name.ts';
+import { homeOf } from '../state/machines.ts';
 import { ProviderLogo } from './AgentBadge.tsx';
 import { useRelays } from './useRelays.ts';
 
@@ -200,7 +201,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
 /** A usage limit paused the session: whose, until when, and the ways not to wait: the first agent that can take over, or trying again. */
 function PauseBanner({ session, until }: { session: SessionInfo; until: number }) {
   const send = useSessions((s) => s.send);
-  const preferences = useSessions((s) => s.preferences);
+  const preferences = useSessions((s) => homeOf(s, session).preferences ?? s.preferences);
   const words = t.composer.composer;
   const now = useNow(60_000);
   const [relay] = useRelays([session]);
@@ -223,7 +224,7 @@ function PauseBanner({ session, until }: { session: SessionInfo; until: number }
 /** A switch of agent asked during a turn waits for its end: says so, and lets the user keep the current agent instead. */
 function PendingSwitchBanner({ session, to }: { session: SessionInfo; to: WorkerCli | 'claude' }) {
   const send = useSessions((s) => s.send);
-  const agents = useSessions((s) => s.preferences.agents);
+  const agents = useSessions((s) => homeOf(s, session).preferences?.agents);
   const words = t.composer.composer;
   return (
     <div className="cp-compact-hint" data-level="provider" role="status">
@@ -239,7 +240,7 @@ function PendingSwitchBanner({ session, to }: { session: SessionInfo; to: Worker
 /** A usage limit made the session leave its agent: says until when, then offers to go back or stay. */
 function OriginBanner({ session, origin }: { session: SessionInfo; origin: NonNullable<SessionInfo['limitOrigin']> }) {
   const send = useSessions((s) => s.send);
-  const preferences = useSessions((s) => s.preferences);
+  const preferences = useSessions((s) => homeOf(s, session).preferences ?? s.preferences);
   const words = t.composer.composer;
   const now = useNow(60_000);
   const here = session.provider ?? 'claude';

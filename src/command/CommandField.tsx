@@ -5,7 +5,7 @@ import { providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from
 import { fold, foldQuery } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
-import { machineOf, onComputer } from '../state/machines.ts';
+import { homeOf, machineOf, onComputer } from '../state/machines.ts';
 import { usePhone } from '../lib/phone.ts';
 import { commandAt, commandSuggestions, sessionCommands, typedName, withOwnCommands } from '../state/commands.ts';
 import { machineOfScope, type PathScope } from '../state/path-mentions.ts';
@@ -134,7 +134,7 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   // a session or a folder of a machine has that machine's commands
   const home = machineOfScope(paths);
   const claudeCommands = useSessions((s) => commandsIn(s, cwd, home));
-  const agents = useSessions((s) => s.preferences.agents);
+  const agents = useSessions((s) => homeOf(s, { machine: home ?? undefined }).preferences?.agents);
   const agentLabel = provider && provider !== 'claude' ? agentName(provider, { agents }) : null;
   const searchKeys = useShortcutText('search');
   const commands = useMemo(() => {

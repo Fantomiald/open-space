@@ -5,6 +5,7 @@ import { agentName } from '../state/agent-name.ts';
 import { pauseTime } from '../state/labels.ts';
 import { claudeCanResume, displayName, type LimitQuestionLine } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
+import { homeOf } from '../state/machines.ts';
 import { CostIcon, PauseIcon, RefreshIcon } from './Icons.tsx';
 import { useNow } from '../lib/useNow.ts';
 import { accountName } from './Accounts.tsx';
@@ -25,7 +26,7 @@ export function LimitQuestionCard({ line }: { line: LimitQuestionLine }) {
 function AwayCard({ line: { question, sessions } }: { line: LimitQuestionLine }) {
   const send = useSessions((s) => s.send);
   const accounts = useSessions((s) => s.accounts);
-  const preferences = useSessions((s) => s.preferences);
+  const preferences = useSessions((s) => homeOf(s, sessions[0]).preferences ?? s.preferences);
   const relays = useRelays(sessions);
   const now = useNow(60_000);
   const [waiting, setWaiting] = useState<readonly string[]>([]);
@@ -69,7 +70,7 @@ function AwayCard({ line: { question, sessions } }: { line: LimitQuestionLine })
 
 function BackCard({ line: { question, sessions } }: { line: LimitQuestionLine }) {
   const send = useSessions((s) => s.send);
-  const preferences = useSessions((s) => s.preferences);
+  const preferences = useSessions((s) => homeOf(s, sessions[0]).preferences ?? s.preferences);
   const words = t.session.status;
   const home = question.agent ?? 'claude';
   const running = [...new Set(sessions.map((session) => agentName(session.provider ?? 'claude', preferences)))];
