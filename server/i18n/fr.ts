@@ -501,6 +501,12 @@ export const fr = {
       settingRefused: (key: string) => `Le réglage « ${key} » ne se change pas d’ici.`,
       noMember: 'Donne un nom ou un rôle.',
       unknownTool: (name: string) => `Outil inconnu: ${name}`,
+      noToolName: 'Donne les noms des outils à ajouter, dans names.',
+      toolsFound: (added: string[], already: string[], unknown: string[]) => [
+        added.length ? `Ajoutés à tes outils : ${added.join(', ')}. Appelle-les directement maintenant.` : '',
+        already.length ? `Déjà dans tes outils : ${already.join(', ')}.` : '',
+        unknown.length ? `Aucun outil de ce nom : ${unknown.join(', ')}.` : '',
+      ].filter(Boolean).join(' '),
       noSession: (id: string) => `Pas de session ${id}.`,
       notYourSession: 'Une session ne met en veille que celles qu’elle a lancées elle-même avec create_session.',
       noText: 'Le message est vide.',

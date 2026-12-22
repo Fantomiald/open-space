@@ -79,6 +79,12 @@ Aucun outil n'éteint une session : ça se fait depuis l'interface. Voir [Sessio
 
 Une session ou un bot ne peut pas fixer les règles d'un déclencheur (`allowedTools`) ni les déclencheurs que ses runs peuvent lancer (`mayStart`). Seul le programme externe le peut.
 
+## Une liste plus courte sur OpenCode
+
+Une session sur OpenCode ne démarre pas avec tous les outils ci-dessus. Elle a ceux dont toute session se sert, ceux que son déclencheur ou son pipeline autorise, et `find_tools`, qui ajoute les autres par leur nom quand la session en a besoin. `find_tools` passe sans demander, puisqu'il ne change que la liste. Chaque outil ajouté est ensuite demandé, autorisé ou refusé sous son propre nom. Tous les autres appelants reçoivent la liste entière.
+
+Pourquoi : OpenCode envoie le schéma de chaque outil à chaque requête. La première requête fait environ 22 200 tokens avec la liste entière et 9 800 avec la liste courte (estimation sur OpenCode 1.19.6, sans les outils du navigateur).
+
 ## Les scripts
 
 Un [script](automations.fr.md#scripts) est une commande qu'Open Space lance lui-même, avec les droits de ton utilisateur et sans demande de permission. Aucun outil n'en écrit : ni ceux d'une session, ni ceux d'un bot, ni ceux du programme externe. Toi seul le fais, dans Open Space.

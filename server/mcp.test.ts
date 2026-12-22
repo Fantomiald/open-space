@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, describe, it } from 'node:test';
+import { after, describe, it, mock } from 'node:test';
 import type { LibraryAgent } from '../shared/agents.ts';
 import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
@@ -12,6 +12,7 @@ import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger, type Tr
 import { st } from './i18n/index.ts';
 import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
+import { RUN_TOOLS } from './claude-process.ts';
 import { Teams } from './teams.ts';
 import { Triggers } from './triggers.ts';
 
@@ -1350,6 +1351,157 @@ describe('the workers a session delegates to over MCP', () => {
     await tool(api, 'set_status_rules', { delete: true });
     assert.equal(preferences().tagRules?.status, undefined);
     assert.equal((await tool(api, 'set_status_rules', { delete: true })).isError, true);
+  });
+});
+
+/** A fake api whose sessions run on the agent given (none: Claude), and what its tools/list and find_tools answer. */
+function onProviders(sessions: Record<string, Partial<SessionInfo>>) {
+  const fake = fakeApi();
+  const list = Object.entries(sessions).map(([id, more]) => ({ id, name: id, cwd: '/work/app', state: 'work', permissions: [], ...more }) as SessionInfo);
+  return { ...fake, api: { ...fake.api, sessions: () => list } as OpenSpaceApi };
+}
+
+const rpc = (api: OpenSpaceApi, caller: Caller, method: string, params: Record<string, unknown> = {}) => handleMcp(api, caller, JSON.stringify({ jsonrpc: '2.0', id: 7, method, params }), '1.0.0');
+interface Listed { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }
+const listed = async (api: OpenSpaceApi, caller: Caller = S1) => ((await rpc(api, caller, 'tools/list')).json as { result: { tools: Listed[] } }).result.tools;
+const namesListed = async (api: OpenSpaceApi, caller: Caller = S1) => (await listed(api, caller)).map((each) => each.name);
+const find = (api: OpenSpaceApi, names: unknown, caller: Caller = S1) => rpc(api, caller, 'tools/call', { name: 'find_tools', arguments: { names } });
+const answered = (reply: Awaited<ReturnType<typeof find>>) => (reply.json as { result: { content: { text: string }[]; isError?: boolean } }).result;
+const sessionToolNames = RUN_TOOLS.flatMap((rule) => (rule.startsWith('mcp__open-space__') ? [rule.slice('mcp__open-space__'.length)] : []));
+/** Whether a promise is settled once everything already due has run. */
+const settled = async (promise: Promise<unknown>) => {
+  let done = false;
+  void promise.then(() => { done = true; });
+  await new Promise((resolve) => setImmediate(resolve));
+  return done;
+};
+
+describe('the short tool list of an agent that sends every schema to its model', () => {
+  const opencode = () => onProviders({ s1: { provider: 'opencode' } });
+
+  it('leaves every other caller the whole list, and no find_tools', async () => {
+    const callers: [string, Caller, Partial<SessionInfo> | null][] = [
+      ['Claude', S1, {}], ['Codex', S1, { provider: 'codex' }], ['Gemini', S1, { provider: 'gemini' }], ['Kimi', S1, { provider: 'kimi' }],
+      ['custom', S1, { provider: 'custom' }], ['external', EXTERNAL, null], ['bot', BOT, null],
+    ];
+    for (const [label, caller, session] of callers) {
+      const { api } = onProviders(session ? { s1: session } : {});
+      assert.deepEqual(await listed(api, caller), toolsFor(caller, [], !!session?.provider), label);
+      const init = (await rpc(api, caller, 'initialize')).json as { result: { capabilities: unknown } };
+      assert.deepEqual(init.result.capabilities, { tools: { listChanged: false } }, label);
+      const refused = answered(await find(api, ['notify'], caller));
+      assert.equal(refused.isError, true, label);
+      assert.match(refused.content[0].text, /find_tools/, `${label}: find_tools is unknown`);
+    }
+  });
+
+  it('lists the tools every session uses and find_tools to OpenCode, under a fifth of the whole list', async () => {
+    const { api } = opencode();
+    const short = await listed(api);
+    const everything = toolsFor(S1, [], true);
+    const used = everything.map((each) => each.name).filter((name) => sessionToolNames.includes(name));
+    assert.ok(used.includes('set_pending') && used.length === 9, used.join(' '));
+    assert.deepEqual(short.map((each) => each.name), [...used, 'find_tools']);
+    assert.ok(JSON.stringify(short).length < JSON.stringify(everything).length / 5, `${JSON.stringify(short).length} of ${JSON.stringify(everything).length}`);
+    const loader = short.at(-1)!;
+    assert.deepEqual(loader.inputSchema.required, ['names']);
+    assert.equal(loader.annotations?.readOnlyHint, true);
+    for (const each of everything.filter((tool) => !used.includes(tool.name))) assert.match(loader.description, new RegExp(`\\b${each.name}\\b`));
+    for (const never of ['switch_browser', 'keep_signed_in', 'answer_permission', 'send_message', 'delegate', ...used]) assert.doesNotMatch(loader.description, new RegExp(`\\b${never}\\b`), never);
+    const init = (await rpc(api, S1, 'initialize')).json as { result: { capabilities: unknown } };
+    assert.deepEqual(init.result.capabilities, { tools: { listChanged: true } });
+  });
+
+  it('lists from the start what the session\'s trigger or pipeline allows, by its full name only', async () => {
+    const { api } = onProviders({ s1: { provider: 'opencode', allowedTools: ['mcp__open-space__pipeline_say', 'mcp__open-space__create_session', 'mcp__other__notify', 'Bash(notify)'] } });
+    const names = await namesListed(api);
+    assert.ok(names.includes('pipeline_say') && names.includes('create_session'), names.join(' '));
+    assert.ok(!names.includes('notify'));
+  });
+
+  it('adds what find_tools is given, and answers once the agent has read the new list', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { api } = opencode();
+      const reply = await find(api, ['delete_trigger', 'list_triggers']);
+      assert.deepEqual(reply.notification, { jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+      assert.match(answered(reply).content[0].text, /delete_trigger, list_triggers/);
+      assert.equal(answered(reply).isError, undefined);
+      assert.equal(await settled(reply.ready!), false, 'not before the list is read');
+      const again = await rpc(api, S1, 'tools/list');
+      const tools = (again.json as { result: { tools: Listed[] } }).result.tools;
+      for (const name of ['delete_trigger', 'list_triggers']) assert.deepEqual(tools.find((each) => each.name === name), toolsFor(S1, [], true).find((each) => each.name === name), name);
+      assert.doesNotMatch(tools.at(-1)!.description, /\bdelete_trigger\b/);
+      assert.equal(await settled(reply.ready!), false, 'nor before that answer is sent');
+      again.sent!();
+      // the list is on its way, not yet the agent's: it takes it in after reading it, and an answer arriving first wins
+      mock.timers.tick(499);
+      assert.equal(await settled(reply.ready!), false, 'nor the moment it is sent');
+      mock.timers.tick(1);
+      assert.equal(await settled(reply.ready!), true);
+    } finally { mock.timers.reset(); }
+  });
+
+  it('does not take a list read before the tools were added for the new one', async () => {
+    const { api } = opencode();
+    const before = await rpc(api, S1, 'tools/list');
+    const reply = await find(api, ['notify']);
+    before.sent?.();
+    assert.equal(await settled(reply.ready!), false);
+  });
+
+  it('answers all the same after 2 seconds when the agent does not read the list again', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { api } = opencode();
+      const reply = await find(api, ['notify']);
+      mock.timers.tick(1999);
+      assert.equal(await settled(reply.ready!), false);
+      mock.timers.tick(1);
+      assert.equal(await settled(reply.ready!), true);
+    } finally { mock.timers.reset(); }
+  });
+
+  it('adds nothing when nothing is new: listed already, unknown or never given to it, or no name', async () => {
+    const { api, done } = opencode();
+    const before = await listed(api);
+    for (const [names, told] of [[['set_pending'], /set_pending/], [['nope', 'answer_permission', 'switch_browser', 'delegate', 'find_tools'], /nope, answer_permission, switch_browser, delegate, find_tools/]] as const) {
+      const reply = await find(api, names);
+      assert.equal(reply.notification, undefined);
+      assert.equal(reply.ready, undefined);
+      assert.match(answered(reply).content[0].text, told);
+    }
+    for (const names of [undefined, [], 'notify', [42]]) {
+      const reply = await find(api, names);
+      assert.equal(answered(reply).isError, true, JSON.stringify(names) ?? 'no names');
+      assert.equal(reply.notification, undefined);
+    }
+    assert.deepEqual(await listed(api), before);
+    assert.deepEqual(done, []);
+  });
+
+  it('keeps what one session loaded out of another\'s list', async () => {
+    const { api } = onProviders({ s1: { provider: 'opencode' }, s2: { provider: 'opencode' } });
+    await find(api, ['notify']);
+    assert.ok((await namesListed(api, S1)).includes('notify'));
+    assert.ok(!(await namesListed(api, { session: 's2' })).includes('notify'));
+  });
+
+  it('offers delegate once a worker is there, naming them', async () => {
+    const { api, hire } = opencode();
+    hire(['codex']);
+    const reply = await find(api, ['delegate']);
+    assert.ok(reply.notification);
+    assert.match((await listed(api)).find((each) => each.name === 'delegate')!.description, /External agents available: .*codex/);
+  });
+
+  it('runs a tool not listed as before, with the same refusals', async () => {
+    const { api, done } = opencode();
+    assert.equal((await tool(api, 'list_triggers')).isError, false);
+    assert.equal((await tool(api, 'answer_permission', { sessionId: 's1', requestId: 'r1', decision: 'allow' })).isError, true);
+    assert.equal((await tool(api, 'switch_browser', { browser: 'shared', reason: 'x' })).isError, true);
+    assert.equal((await tool(api, 'create_trigger', { name: 'Push', prompt: 'Go', kind: 'cron', allowedTools: ['Bash(git push *)'] })).isError, true);
+    assert.deepEqual(done, []);
   });
 });
 

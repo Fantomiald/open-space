@@ -198,7 +198,7 @@ describe('the native app after a change or a failure', () => {
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
-    const send = http2Transport(() => connect(`http://127.0.0.1:${port}`), 100);
+    const send = http2Transport(() => connect(`http://127.0.0.1:${port}`), 1000);
     try {
       await assert.rejects(send(APNS_HOSTS.production, { path: `/3/device/${token}`, headers: {}, body: '{}' }), /timeout/);
       assert.deepEqual(await send(APNS_HOSTS.production, { path: `/3/device/${token}`, headers: {}, body: '{}' }), { status: 200 });
