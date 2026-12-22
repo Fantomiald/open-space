@@ -30,6 +30,7 @@ So:
 - A key goes straight to Rune's runtime, not through winit or an input method. GPUI's goes through its own key dispatch, without AppKit either.
 - Memory of Rune is without a window's surfaces. Render only at the start matters: without it the program showed 30 MB, with it about 100 MB (tried, one run each).
 - The `rune-picture` run renders every draw and reads it back, as `gpui-picture` does: the upper figure.
+- Read right after the start, Rune's memory is high: about 300 MB in both short runs, and about 100 MB at their end. The first reading is not what the program keeps (cause not looked for).
 - React's `drawsPerSecond` counts layouts of the page, not frames.
 
 ## A short run
