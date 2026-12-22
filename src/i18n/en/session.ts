@@ -4,6 +4,12 @@ const tokenCount = (count: number, locale: string) => new Intl.NumberFormat(loca
 
 export const session: Dictionary['session'] = {
   files: (count) => plural(count, 'file', 'files'),
+  machine: {
+    on: (name) => `On ${name}`,
+    offline: 'offline',
+    offlineSince: (when) => `offline since ${when}`,
+    away: (name) => `${name} is offline: the session goes on over there, the thread catches up when it is back.`,
+  },
   detail: {
     resizeSplit: 'Resize (double-click: half and half)',
     label: (name) => `Session ${name}`,

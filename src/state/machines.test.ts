@@ -11,10 +11,11 @@ Object.defineProperty(globalThis, 'window', { configurable: true, value: { inner
 
 const { commandsIn, outdatedSessions, useSessions } = await import('./sessions.ts');
 const { folderChoices } = await import('./triggers.ts');
-const { fileUrl, homeOf, offlineName, placeOf } = await import('./machines.ts');
+const { awaySince, fileUrl, homeOf, offlineName, placeOf } = await import('./machines.ts');
 const { readDraft, writeDraft } = await import('./drafts.ts');
 const { useLineComments } = await import('./line-comments.ts');
 const { projectsOf } = await import('./projects.ts');
+const { formatClock, formatDay } = await import('../lib/format.ts');
 
 const M = 'abcd1234';
 const THERE = `${M}_s1`;
@@ -269,5 +270,23 @@ describe('a message for a machine that is away', () => {
     assert.equal(offlineName(state().machines, { t: 'send', sessionId: 'here', text: 'hi' }), null);
     receive({ t: 'machines', machines: [{ id: M, name: 'Studio', state: 'online' }], linking: null } as ServerMessage);
     assert.equal(offlineName(state().machines, { t: 'send', sessionId: THERE, text: 'hi' }), null);
+  });
+});
+
+describe('since when a machine is out of reach', () => {
+  const at = new Date(2026, 11, 22, 14, 32).getTime();
+
+  it('says nothing while the machine is not offline', () => {
+    for (const state of ['online', 'connecting'] as const) assert.equal(awaySince({ state, seenAt: at }, at), null);
+    assert.equal(awaySince(undefined, at), null);
+  });
+
+  it('says the time it was last there, with the day once that is not today', () => {
+    assert.equal(awaySince({ state: 'offline', seenAt: at }, at + 60_000), formatClock(at));
+    assert.equal(awaySince({ state: 'offline', seenAt: at }, at + 86_400_000), `${formatDay(at)} ${formatClock(at)}`);
+  });
+
+  it('is offline with no time when it was never reached', () => {
+    assert.equal(awaySince({ state: 'offline' }, at), '');
   });
 });

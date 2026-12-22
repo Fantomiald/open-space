@@ -21,6 +21,7 @@ import { Modal } from './Modal.tsx';
 import { runOwnCommand } from './ownCommands.ts';
 import { SessionPin } from './SessionFace.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
+import { MachineBadge } from './MachineBadge.tsx';
 import { Segmented } from './Segmented.tsx';
 import { Snippet } from './Snippet.tsx';
 import { TagChips } from './TagChips.tsx';
@@ -76,6 +77,7 @@ function PaletteContent() {
   const searchResultsState = useSessions((s) => s.searchResults);
   const initial = useSessions((s) => s.paletteQuery);
   const scope = useSessions((s) => s.scope);
+  const machines = useSessions((s) => s.machines);
   const phone = usePhone();
   const [query, setQuery] = useState(initial);
   const [filter, setFilter] = useState<Filter>('all');
@@ -117,13 +119,13 @@ function PaletteContent() {
   const pipelines = useMemo(() => (can(scope, 'launchTeam') ? teams.map((team) => ({ id: team.id, name: team.name, agents: team.members.length })) : []), [teams, scope]);
 
   const everything = useMemo(
-    () => searchResults({ query, filter: 'all', sessions: Object.values(sessions), hits, commands, actions, settings, pipelines }),
-    [query, sessions, hits, commands, actions, settings, pipelines],
+    () => searchResults({ query, filter: 'all', sessions: Object.values(sessions), hits, commands, actions, settings, pipelines, machines }),
+    [query, sessions, hits, commands, actions, settings, pipelines, machines],
   );
   const counts = { ...filterCounts(everything), pipeline: typed && !commandMode ? Math.min(pipelines.length, 8) : 0 };
   const groups: Group[] = typed && !commandMode && filter !== 'pipeline'
     ? everything.filter((group) => filter === 'all' || group.id === filter || (filter === 'action' && group.id === 'setting'))
-    : searchResults({ query, filter, sessions: Object.values(sessions), hits, commands, actions, settings, pipelines });
+    : searchResults({ query, filter, sessions: Object.values(sessions), hits, commands, actions, settings, pipelines, machines });
   const flat = groups.flatMap((group) => group.results);
   const current = flat[Math.min(active, flat.length - 1)];
 
@@ -229,6 +231,7 @@ function PaletteContent() {
           <span className="cp-find__text">
             <span className="cp-find__line">
               <SessionTitle session={result.session} className="cp-find__name" />
+              <MachineBadge session={result.session} />
               <TagChips tags={result.session.tags} />
               <span className="cp-find__when">{when(result.session.stateSince, now)}</span>
             </span>
@@ -242,6 +245,7 @@ function PaletteContent() {
           <span className="cp-find__text">
             <span className="cp-find__line">
               <SessionTitle session={result.session} className="cp-find__name" />
+              <MachineBadge session={result.session} />
               {result.hit.who !== 'agent' && <span className="cp-find__who" data-who={result.hit.who}>{result.hit.who === 'user' ? words.you : words.peer}</span>}
               <span className="cp-find__when">{when(result.hit.at, now)}</span>
             </span>

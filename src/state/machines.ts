@@ -5,6 +5,8 @@ import type { DeviceScope } from '../../shared/devices.ts';
 import { machineOf, namedMachine, type MachineInfo, type MachineKnown } from '../../shared/machines.ts';
 import type { ClaudeInfo, ClientMessage, ModelChoice, Preferences, Quota, ServerMessage, SlashCommand, WorkerCli, WorkerDetails, WorkerSignIn } from '../../shared/protocol.ts';
 
+import { formatClock, formatDay } from '../lib/format.ts';
+
 export { machineOf };
 
 /** What one computer offers its sessions: for this one the store itself, for a machine what it said of itself. */
@@ -53,6 +55,14 @@ export function listed(machines: readonly (Omit<MachineKnown, 'address' | 'sessi
 
 /** Whether nothing of this machine is shown: its Atrium does not speak what this one does, or it no longer knows this computer. */
 export const isShut = ({ state }: Pick<Machine, 'state'>) => state === 'older' || state === 'newer' || state === 'revoked';
+
+/** Since when a machine out of reach was last there, with the day once that is not today; '' when it never was, null while it is not offline. */
+export function awaySince(machine: Pick<Machine, 'state' | 'seenAt'> | undefined, now = Date.now()): string | null {
+  if (machine?.state !== 'offline') return null;
+  const { seenAt } = machine;
+  if (seenAt === undefined) return '';
+  return new Date(seenAt).toDateString() === new Date(now).toDateString() ? formatClock(seenAt) : `${formatDay(seenAt)} ${formatClock(seenAt)}`;
+}
 
 /** The name of the machine a message is for while that one cannot take it; null when it may leave. */
 export function offlineName(machines: Machines, message: ClientMessage): string | null {
