@@ -1968,7 +1968,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-list__title .cp-icon { align-self: center; width: 0.75rem; height: 0.75rem; color: var(--color-text-muted); transition: transform var(--duration) var(--easing); }
 .cp-list__title > button[aria-expanded='false'] .cp-icon { transform: rotate(-90deg); }
 .cp-list__title { position: relative; }
-.cp-list__title:has(.cp-list__add) > button:not(.cp-list__add) { padding-inline-end: 4.5rem; }
+.cp-list__title > .cp-list__fold[data-section] { padding-inline-end: 4.5rem; }
 .cp-list__title { display: grid; align-items: center; }
 .cp-list__title > * { grid-area: 1 / 1; }
 .cp-list__title > .cp-list__add {
@@ -3406,7 +3406,7 @@ a.cp-button { text-decoration: none; }
 /* The thread as lines (Feed.tsx): the agent's words as plain text, each action a line with its icon, a spinner while it runs */
 .cp-feed__item[data-kind='assistant']:not([data-named='true']) > .cp-feed__who, .cp-feed__item[data-kind='typing'] > .cp-feed__who { display: none; }
 .cp-feed__item[data-kind='assistant'] .cp-feed__text { background: none; border: 0; padding: 0; border-radius: 0; }
-.cp-feed__item[data-kind='user']:not(:has(.cp-feed__time)) > .cp-feed__who { display: none; }
+.cp-feed__item[data-kind='user'] > .cp-feed__who:not(:has(> .cp-feed__time)) { display: none; }
 .cp-feed__item[data-kind='tools'] ul.cp-acts { display: grid; gap: 0; padding: 0; border: 0; margin: 0; list-style: none; }
 .cp-act { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 1.625rem; font-size: var(--text-sm); color: var(--color-text-muted); }
 .cp-act__icon { flex: none; display: inline-grid; place-items: center; width: 1rem; color: var(--color-text-muted); opacity: 0.75; }

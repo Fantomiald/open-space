@@ -1,5 +1,5 @@
 .cp-detail__back, .cp-launcher__fab { display: none; }
-.cp-app[data-mode='focus'][data-view]:has(> .cp-settings) > .cp-main.cp-main { display: none; }
+@supports not (content-visibility: hidden) { .cp-app[data-mode='focus'][data-view]:has(> .cp-settings) > .cp-main.cp-main { display: none; } }
 
 @media (pointer: coarse) {
   /* biome-ignore lint/complexity/noImportantStyles: Safari iOS zoome sur un champ sous 16 px, quelle que soit la règle du composant */

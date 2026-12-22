@@ -5,6 +5,46 @@ import { fold } from './search.ts';
 
 export interface Mention { start: number; end: number; name: string }
 
+type Candidate = { name: string; lower: string };
+const indexes = new WeakMap<readonly string[], ReadonlyMap<string, readonly Candidate[]>>();
+
+/**
+ * The names by their first letter, longest first: made once for a names array, which must not change afterwards.
+ * Every piece of every message is searched, and sorting thousands of names each time took most of the screen's time.
+ */
+function byFirstLetter(names: readonly string[]): ReadonlyMap<string, readonly Candidate[]> {
+  let index = indexes.get(names);
+  if (!index) {
+    const made = new Map<string, Candidate[]>();
+    for (const name of [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length)) {
+      const lower = name.toLowerCase();
+      const same = made.get(lower[0]);
+      if (same) same.push({ name, lower });
+      else made.set(lower[0], [{ name, lower }]);
+    }
+    indexes.set(names, made);
+    index = made;
+  }
+  return index;
+}
+
+/** The names that may be written after the "@" at `at`, longest first. */
+const after = (text: string, at: number, names: readonly string[]) => byFirstLetter(names).get((text[at + 1] ?? '').toLowerCase()[0]) ?? [];
+
+/** Whether the "@" at `at` is followed by this name, in any case. */
+const isWritten = (text: string, at: number, { name, lower }: Candidate) => text.slice(at + 1, at + 1 + name.length).toLowerCase() === lower;
+
+/** Every name written after an "@" of `text`, whatever stands around it: what findMentions can find in any part of it. */
+export function writtenNames(text: string, names: readonly string[]): string[] {
+  const written = new Set<string>();
+  for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
+    for (const candidate of after(text, at, names)) {
+      if (isWritten(text, at, candidate)) written.add(candidate.name);
+    }
+  }
+  return [...written];
+}
+
 const NAME_CHAR = /[\p{L}\p{N}_-]/u;
 const BEFORE_AT = /[\p{L}\p{N}._-]/u;
 /** After a name, what makes it a path instead ("@src/app.ts", "@README.md"): a separator, or a dot then a name. */
@@ -16,14 +56,13 @@ const PATH_GOES_ON = /^(?:[/\\]|\.[\p{L}\p{N}_-])/u;
  * name ("@src/app.ts" for a session named src, see shared/file-mentions.ts) is none.
  */
 export function findMentions(text: string, names: readonly string[]): Mention[] {
-  const sorted = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length);
   const found: Mention[] = [];
   for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
     if (at > 0 && BEFORE_AT.test(text[at - 1])) continue;
-    const name = sorted.find((candidate) => {
-      const end = at + 1 + candidate.length;
-      return text.slice(at + 1, end).toLowerCase() === candidate.toLowerCase() && !(end < text.length && NAME_CHAR.test(text[end])) && !PATH_GOES_ON.test(text.slice(end, end + 2));
-    });
+    const name = after(text, at, names).find((candidate) => {
+      const end = at + 1 + candidate.name.length;
+      return isWritten(text, at, candidate) && !(end < text.length && NAME_CHAR.test(text[end])) && !PATH_GOES_ON.test(text.slice(end, end + 2));
+    })?.name;
     if (name) { found.push({ start: at, end: at + 1 + name.length, name }); at += name.length; }
   }
   return found;

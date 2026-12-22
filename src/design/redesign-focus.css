@@ -834,7 +834,7 @@
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-usage .cp-usage__bar { border: 0; border-radius: var(--radius-md); background: var(--float-node); box-shadow: inset 0 0 0 1px var(--tint-2); }
 .cp-app[data-mode='focus'] .cp-main .cp-list .cp-list__title > .cp-list__add.cp-list__add { justify-self: end; justify-content: center; width: 1.5rem; height: 1.5rem; margin: 0 0.75rem 0 0; padding: 0; border-radius: var(--radius-sm); background: none; }
 .cp-app[data-mode='focus'] .cp-main .cp-list .cp-list__title > .cp-list__add.cp-list__add:is(:hover, [aria-expanded='true']) { background: var(--tint-2); color: var(--color-text); }
-.cp-app[data-mode='focus'] .cp-main .cp-list .cp-list__title:has(> .cp-list__add) > button:not(.cp-list__add) { padding-inline-end: 2.75rem; }
+.cp-app[data-mode='focus'] .cp-main .cp-list .cp-list__title > .cp-list__fold[data-section] { padding-inline-end: 2.75rem; }
 .cp-app[data-mode='focus'] .cp-list .cp-list__text > .cp-list__line:first-child { align-items: center; overflow: hidden; }
 .cp-app[data-mode='focus'] .cp-list .cp-list__text > .cp-list__line:first-child > .cp-list__name.cp-list__name { flex: 0 1 auto; min-width: min(100%, 4.25rem); }
 .cp-app[data-mode='focus'] .cp-list .cp-list__text > .cp-list__line:first-child > .cp-list__tags.cp-list__tags { flex: 0 1 auto; min-width: 0; overflow: hidden; }

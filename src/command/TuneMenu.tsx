@@ -121,16 +121,19 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
       <div ref={sideBox} className="cp-tune__accounts cp-tune__models" role="radiogroup" aria-label={words.model}>
         {back && <button type="button" className="cp-tune__back" onClick={back}><BackIcon />{words.back}</button>}
         <div className="cp-tune__account-list">
-          {options.map((choice) => (
-            <button
-              key={choice.value} type="button" role="radio" aria-checked={choice.value === chosen} className="cp-tune__model"
-              onClick={() => { onChange({ model: choice.value === 'default' ? '' : choice.value }); setSide(null); }}
-            >
-              <span className="cp-tune__model-name">{shortModelName(choice)}</span>
-              {modelHint(choice) && <span className="cp-tune__model-hint">{modelHint(choice)}</span>}
-              {choice.value === chosen && <CheckIcon />}
-            </button>
-          ))}
+          {options.map((choice) => {
+            const hint = modelHint(choice);
+            return (
+              <button
+                key={choice.value} type="button" role="radio" aria-checked={choice.value === chosen} className="cp-tune__model" data-hint={hint ? true : undefined}
+                onClick={() => { onChange({ model: choice.value === 'default' ? '' : choice.value }); setSide(null); }}
+              >
+                <span className="cp-tune__model-name">{shortModelName(choice)}</span>
+                {hint && <span className="cp-tune__model-hint">{hint}</span>}
+                {choice.value === chosen && <CheckIcon />}
+              </button>
+            );
+          })}
         </div>
       </div>
     ) : null;

@@ -354,7 +354,7 @@ function FoldButton({ group, title, closed, controls, onFold, onRename }: { grou
   const words = t.session.list;
   return (
     <button
-      type="button" aria-expanded={!closed} aria-controls={controls} title={onRename ? words.sectionTitle : words.collapse(title)} onClick={onFold}
+      type="button" className="cp-list__fold" data-section={group.section ? true : undefined} aria-expanded={!closed} aria-controls={controls} title={onRename ? words.sectionTitle : words.collapse(title)} onClick={onFold}
       onDoubleClick={onRename && ((event) => { event.preventDefault(); onRename(); })}
     >
       <ChevronDownIcon /> <span className="cp-list__label">{title}</span>
