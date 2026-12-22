@@ -312,10 +312,10 @@ describe('the switch and the agreements', () => {
 const ATRIUM = { bundleId: 'io.github.fantomiald.open-space', name: 'Atrium' };
 
 /** As a Mac: `open` brings the app in front, and Atrium's page has the focus only while Atrium is there. */
-async function mac() {
+async function mac(over: Partial<ComputersDeps> = {}) {
   let show = (_app: typeof EDIT) => {};
   let front = EDIT;
-  const at = await computer({ atriumInFront: () => front.bundleId === ATRIUM.bundleId }, (driver) => ({
+  const at = await computer({ atriumInFront: () => front.bundleId === ATRIUM.bundleId, ...over }, (driver) => ({
     ...driver,
     start: async () => {
       const real = await driver.start();
@@ -431,6 +431,123 @@ describe('a password field with the focus: nothing is opened or brought to the f
     assert.deepEqual(opens(at, from), []);
     inAtrium(at, false);
     ok(await at.mac.act('a', { kind: 'open', app: 'TextEdit' }));
+    assert.deepEqual(opens(at, from), [`open ${EDIT.bundleId}`]);
+  });
+});
+
+describe('the rules come before the app is brought back: nothing is opened that they refuse or ask about', () => {
+  const windowIn = (bundleId: string, owner: string, layer = 0) => ({ ...windowOf({ bundleId, name: owner }, 77, 77), layer });
+  /** The user in Atrium, with these windows over it. */
+  const inAtrium = (at: Awaited<ReturnType<typeof mac>>, ...over: object[]) => {
+    at.show(ATRIUM);
+    at.screen({ ...inFront(ATRIUM), windows: [...over, windowOf(ATRIUM, 601, 61)] });
+  };
+  const openedTerminal = async (at: Awaited<ReturnType<typeof mac>>) => {
+    const opening = at.mac.act('a', { kind: 'open', app: 'Terminal' });
+    await at.answer('allow');
+    ok(await opening);
+  };
+
+  for (const request of [{ kind: 'type', text: 'ls' }, { kind: 'look' }] as const) {
+    it(`asks about a terminal before it comes to the front (${request.kind})`, async () => {
+      const at = await mac();
+      await openedTerminal(at);
+      inAtrium(at);
+      const from = at.done().length;
+      const refused = at.mac.act('a', request);
+      const card = await at.card();
+      assert.deepEqual([card.app, card.once, card.reason], [TERMINAL, true, 'terminal']);
+      assert.deepEqual(opens(at, from), []);
+      await at.answer('refuse');
+      assert.deepEqual(await refused, { done: 'refused', app: TERMINAL });
+      assert.deepEqual(opens(at, from), []);
+
+      const allowed = at.mac.act('a', request);
+      await at.card();
+      assert.deepEqual(opens(at, from), []);
+      await at.answer('allow');
+      assert.deepEqual(ok(await allowed).app, TERMINAL);
+      assert.deepEqual(opens(at, from), [`open ${TERMINAL.bundleId}`, ...(request.kind === 'type' ? ['type'] : [])]);
+    });
+  }
+
+  const overIt = [
+    { name: 'a macOS security window', window: windowIn('com.apple.SecurityAgent', 'SecurityAgent'), why: 'systemWindow' },
+    { name: 'Spotlight', window: windowIn('com.apple.Spotlight', 'Spotlight', 23), why: 'systemWindow' },
+    { name: 'a terminal’s drop-down', window: windowIn('com.googlecode.iterm2', 'iTerm2', 25), why: 'floating' },
+  ];
+  for (const { name, window, why } of overIt) {
+    it(`opens nothing under ${name}, and goes on once it is gone`, async () => {
+      const at = await mac();
+      await at.opened();
+      at.mac.turnEnded('a');
+      inAtrium(at, window);
+      const from = at.done().length;
+      const typing = { kind: 'type', text: 'two' } as const;
+      assert.deepEqual(await at.mac.act('a', typing), { done: 'blocked', why });
+      assert.deepEqual(opens(at, from), []);
+      inAtrium(at);
+      ok(await at.mac.act('a', typing));
+      assert.equal(at.state().card, null);
+      assert.deepEqual(opens(at, from), [`open ${EDIT.bundleId}`, 'type']);
+    });
+  }
+
+  it('keeps the yes of a card until the security window is gone, then brings the app back', async () => {
+    const at = await mac();
+    const typing = { kind: 'type', text: 'two' } as const;
+    const first = at.mac.act('a', typing);
+    await at.card();
+    inAtrium(at, overIt[0].window);
+    await at.answer('allow');
+    assert.deepEqual(await first, { done: 'blocked', why: 'systemWindow' });
+    assert.deepEqual(at.done(), []);
+    // not Atrium: only the yes brings the app back from here
+    at.show(TERMINAL);
+    ok(await at.mac.act('a', typing));
+    assert.deepEqual(opens(at, 0), [`open ${EDIT.bundleId}`, 'type']);
+  });
+
+  it('opens nothing for keys or a click refused in any app', async () => {
+    const at = await mac();
+    await at.opened();
+    inAtrium(at);
+    const from = at.done().length;
+    assert.deepEqual(await at.mac.act('a', { kind: 'press', keys: ['cmd+tab'] }), { done: 'blocked', why: 'shortcut' });
+    assert.deepEqual(await at.mac.act('a', { kind: 'press', keys: ['a', 'b'] }), { done: 'blocked', why: 'sequence' });
+    assert.deepEqual(opens(at, from), []);
+    // the click works, but a security window comes before the look that follows it: its picture is used up
+    at.show(EDIT);
+    ok(await at.mac.act('a', { kind: 'look' }));
+    const clicking = at.mac.act('a', { kind: 'click', x: 1, y: 1 });
+    await until(() => at.tools().includes('click'));
+    at.screen({ windows: [overIt[0].window, windowOf(EDIT, 501, 41)] });
+    assert.equal(ok(await clicking).picture, null);
+    inAtrium(at);
+    const then = at.done().length;
+    assert.deepEqual(await at.mac.act('a', { kind: 'click', x: 1, y: 1 }), { done: 'blocked', why: 'stalePicture' });
+    assert.deepEqual(opens(at, then), []);
+  });
+
+  it('asks for no terminal when the keys are refused anyway', async () => {
+    const at = await mac();
+    await openedTerminal(at);
+    inAtrium(at);
+    assert.deepEqual(await quickly(at.mac.act('a', { kind: 'press', keys: ['cmd+tab'] })), { done: 'blocked', why: 'shortcut' });
+    assert.equal(at.state().card, null);
+  });
+
+  it('brings an agreed app back for a look in plan mode, and for nothing else', async () => {
+    let planMode = false;
+    const at = await mac({ planMode: () => planMode });
+    await at.opened();
+    planMode = true;
+    inAtrium(at);
+    const from = at.done().length;
+    assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'x' }), { done: 'blocked', why: 'planMode' });
+    assert.deepEqual(opens(at, from), []);
+    assert.deepEqual(ok(await at.mac.act('a', { kind: 'look' })).app, EDIT);
+    assert.equal(at.state().card, null);
     assert.deepEqual(opens(at, from), [`open ${EDIT.bundleId}`]);
   });
 });

@@ -610,10 +610,10 @@ export class Computers {
     }, ms, signal);
   }
 
-  private verdict(sessionId: string, reading: Reading, action: ComputerAction, allowedOnce?: ComputerApp): Verdict {
+  private verdict(sessionId: string, reading: Reading, action: ComputerAction, allowedOnce?: ComputerApp, planMode = this.deps.planMode(sessionId)): Verdict {
     return judge(reading, action, this.sessions.get(sessionId)!.agreed, {
       now: this.now(),
-      planMode: this.deps.planMode(sessionId),
+      planMode,
       atriumInFront: this.deps.atriumInFront(),
       cardWaiting: [...this.sessions.values()].some((each) => each.card),
       allowedOnce,
@@ -741,11 +741,10 @@ export class Computers {
       if (waiting) return waiting;
       await abortable(call.signal, Promise.all([this.peeking, this.checking]));
       const reading = await this.screenForDriver(call.signal);
-      // paused by this very reading: wait for the user, then read again
-      if (this.pausedOn) continue;
       const back = await this.comeBack(call, step, reading, tried);
       if (back === 'again') continue;
-      const action = back ?? this.actionOf(call, step, reading);
+      if (back) return back;
+      const action = this.actionOf(call, step, reading);
       if (typeof action === 'string') return this.blocked(call.session, action);
       const verdict = this.verdict(call.id, reading, action, this.allowedOnce(call));
       if (verdict.do === 'allow') return this.carryOut(call, step, action, reading);
@@ -768,7 +767,7 @@ export class Computers {
     return reading;
   }
 
-  private blocked(session: Session, why: Refusal | 'noPicture' | 'noWindow'): ComputerOutcome {
+  private blocked(session: Session, why: Blocked): ComputerOutcome {
     if (why === 'password') this.hide(session);
     return { done: 'blocked', why };
   }
@@ -835,30 +834,49 @@ export class Computers {
   }
 
   /**
-   * Brings to the front the app the agent is due back in, before the action is judged: 'again' when the screen is to be
-   * read anew. 'password' while a password field has the focus: nothing is brought to the front then, it would take what
-   * the user types next.
+   * Brings to the front the app the agent is due back in, once the rules allow it as they would `open`: 'again' when the
+   * screen is to be read anew, null when there is nothing to bring back, else why the action ends here.
    */
-  private async comeBack(call: Call, step: Step, reading: Reading, tried: { left: boolean }): Promise<'again' | 'password' | null> {
+  private async comeBack(call: Call, step: Step, reading: Reading, tried: { left: boolean }): Promise<'again' | ComputerOutcome | null> {
+    // paused by this very reading: wait for the user, then read again
+    if (this.pausedOn) return 'again';
     const raised = this.toRaise(call);
-    const back = raised ?? (tried.left ? null : this.leftForAtrium(call, step, reading));
-    if (!back) return null;
-    // anything but a plain false counts as a password field
-    const secure = reading.secure !== false;
-    if (secure && reading.front?.bundleId !== back) return 'password';
+    const app = raised ?? (tried.left ? null : this.leftForAtrium(call, step, reading));
+    if (!app) return null;
+    if (raised && reading.secure !== false && reading.front?.bundleId === app.bundleId) {
+      // in front already, on a password field of its own: the action is judged there
+      call.session.answered!.raise = false;
+      return null;
+    }
+    const verdict = this.mayComeBack(call, step, reading, app);
+    // a yes still to serve is kept: the app comes back once what refused it is gone
+    if (verdict.do === 'refuse') return this.blocked(call.session, verdict.why);
+    if (verdict.do === 'ask') return (await this.askUser(call, verdict)) ?? 'again';
     if (raised) call.session.answered!.raise = false;
     else tried.left = true;
-    if (secure) return null;
-    await this.bringBack(call, back);
+    await this.bringBack(call, app.bundleId);
     return 'again';
   }
 
+  /** Whether the app may be brought to the front for this step: not when the step would be refused there anyway. */
+  private mayComeBack(call: Call, step: Step, reading: Reading, app: ComputerApp): Verdict | { do: 'refuse'; why: Blocked } {
+    const once = this.allowedOnce(call);
+    // plan mode only looks, and a look needs its app in front
+    const planMode = step.kind !== 'look' && this.deps.planMode(call.id);
+    const opening = this.verdict(call.id, reading, { kind: 'open', app }, once, planMode);
+    if (opening.do === 'refuse') return opening;
+    if (step.kind === 'click' && (!call.session.view || call.session.view.stale)) return { do: 'refuse', why: 'stalePicture' };
+    if (step.kind !== 'type' && step.kind !== 'press') return opening;
+    const action: ComputerAction = step.kind === 'press' ? { kind: 'press', keys: step.keys } : { kind: 'type' };
+    const there = this.verdict(call.id, { ...reading, front: { pid: 0, ...app } }, action, once);
+    return there.do === 'refuse' ? there : opening;
+  }
+
   /** The app the user just allowed on its card, still to bring back: their click left Atrium in front. */
-  private toRaise(call: Call): string | null {
+  private toRaise(call: Call): ComputerApp | null {
     const { answered } = call.session;
     if (!answered?.raise || (answered.once && answered.asked !== call.asked)) return null;
-    const { bundleId } = answered.app;
-    if (bundleId && call.request.kind !== 'open') return bundleId;
+    if (answered.app.bundleId && call.request.kind !== 'open') return answered.app;
     // `open` brings it itself, and an app with no bundle id cannot be
     answered.raise = false;
     return null;
@@ -873,12 +891,11 @@ export class Computers {
    * The app this session was in, when only Atrium is in front of it: the user sends a message or lets the agent go on
    * from there, which is not another app to ask about. Not when the session is in Atrium itself.
    */
-  private leftForAtrium(call: Call, step: Step, reading: Reading): string | null {
-    const bundleId = call.session.app?.bundleId;
+  private leftForAtrium(call: Call, step: Step, reading: Reading): ComputerApp | null {
+    const { app } = call.session;
     const front = reading.front?.bundleId ?? '';
-    if (step.kind === 'open' || !bundleId || isAtrium(bundleId) || front === bundleId) return null;
-    if (this.deps.planMode(call.id) && step.kind !== 'look') return null;
-    return this.deps.atriumInFront() || isAtrium(front) ? bundleId : null;
+    if (step.kind === 'open' || !app?.bundleId || isAtrium(app.bundleId) || front === app.bundleId) return null;
+    return this.deps.atriumInFront() || isAtrium(front) ? app : null;
   }
 
   /** Opens a card and waits for the answer: null when the user allowed it. */
