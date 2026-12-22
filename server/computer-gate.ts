@@ -142,8 +142,9 @@ function blocked(reading: Reading, action: ComputerAction, context: GateContext)
   if (!front?.name && !front?.bundleId) return 'noApp';
   if (isNever(front.bundleId, front.name) || reading.windows.some((each) => isNever(each.bundleId, each.owner) && inSight(reading, each))) return 'systemWindow';
   if (context.planMode && action.kind !== 'look') return 'planMode';
-  // anything but a plain false counts as a password field
-  if (reading.secure !== false && (action.kind === 'type' || action.kind === 'press' || action.kind === 'look')) return 'password';
+  // Anything but a plain false counts as a password field. Only a click or a scroll in the app in front goes on: the rest
+  // would reach the field, picture it or take its focus away
+  if (reading.secure !== false && action.kind !== 'click' && action.kind !== 'scroll') return 'password';
   if (action.kind === 'press' && leavesTheApp(action.keys)) return 'shortcut';
   // a chord may move to another tab, field or app: the next one is judged on a new reading
   if (action.kind === 'press' && action.keys.length > 1) return 'sequence';

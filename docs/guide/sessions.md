@@ -102,6 +102,7 @@ What the agent sees is part of its conversation with Claude, like any file it re
 
 - **Stop**, in the tab or in the bar at the top of the window, ends it at once: it cuts the driver, turns the Mac apps off for that session and interrupts its turn. A linked phone can press it too, but cannot turn the Mac apps on, answer a card or resume.
 - **Move the mouse** between two of the agent's actions and it pauses, until you click **Let it go on**.
+- If you go to Atrium while the agent works, it brings its app back in front, unless a password field has the focus; only moving the mouse pauses it.
 - **Turn off**, at the top of the tab, switches it off for the session. So do putting the session to rest, closing it and restarting Atrium. The apps you allowed are asked again next time.
 
 One session at a time has the mouse. The others wait for their turn.

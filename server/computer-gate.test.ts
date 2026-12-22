@@ -234,9 +234,9 @@ describe('in doubt', () => {
     for (const action of ALL_ACTIONS.filter((each) => each.kind !== 'look')) assert.deepEqual(verdict(action, reading(), { planMode: true }), refuse('planMode'), action.kind);
   });
 
-  it('neither types, presses nor looks while a password field has the focus', () => {
+  it('neither opens, types, presses nor looks while a password field has the focus', () => {
     const on = reading(EDIT, { secure: true });
-    for (const action of [type, press('Return'), { kind: 'look' } as const]) assert.deepEqual(verdict(action, on), refuse('password'), action.kind);
+    for (const action of [{ kind: 'open', app: EDIT } as const, type, press('Return'), { kind: 'look' } as const]) assert.deepEqual(verdict(action, on), refuse('password'), action.kind);
     assert.deepEqual(verdict(click, on), ALLOW);
     assert.deepEqual(verdict(type, reading(EDIT, { secure: undefined as unknown as boolean })), refuse('password'));
   });

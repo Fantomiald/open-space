@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { ComputerState } from '../shared/computer.ts';
-import { type ComputerOutcome, Computers, type ComputersDeps, findApp, macDriver } from './computer.ts';
+import { type ComputerOutcome, type ComputerRequest, Computers, type ComputersDeps, findApp, macDriver } from './computer.ts';
 import { DriverError } from './computer-driver.ts';
 import { ComputerWatch } from './computer-watch.ts';
 
@@ -370,6 +370,68 @@ describe('the user in Atrium: a click or a message is not another app', () => {
     assert.deepEqual((await at.card()).app, TERMINAL);
     await at.answer('refuse');
     assert.equal((await typing).done, 'refused');
+  });
+});
+
+describe('a password field with the focus: nothing is opened or brought to the front', () => {
+  const locked = { done: 'blocked', why: 'password' };
+  const inAtrium = (at: Awaited<ReturnType<typeof mac>>, secure: boolean) => {
+    at.show(ATRIUM);
+    at.screen({ ...inFront(ATRIUM), secure });
+  };
+
+  it('does not go back to its app, for any action, and does once the field is left', async () => {
+    const at = await mac();
+    await at.opened();
+    ok(await at.mac.act('a', { kind: 'look' }));
+    at.mac.turnEnded('a');
+    inAtrium(at, true);
+    const from = at.done().length;
+    const requests: ComputerRequest[] = [
+      { kind: 'type', text: 'two' }, { kind: 'press', keys: ['return'] }, { kind: 'look' }, { kind: 'scroll', direction: 'down' },
+    ];
+    for (const request of requests) {
+      assert.deepEqual(await at.mac.act('a', request), locked, request.kind);
+      assert.equal(at.state().card, null, request.kind);
+    }
+    assert.deepEqual(opens(at, from), []);
+    inAtrium(at, false);
+    ok(await at.mac.act('a', { kind: 'type', text: 'two' }));
+    assert.deepEqual(opens(at, from), [`open ${EDIT.bundleId}`, 'type']);
+  });
+
+  it('keeps the yes of a card until the field is left, then brings the app back', async () => {
+    for (const request of [{ kind: 'type', text: 'two' }, { kind: 'scroll', direction: 'down' }] as const) {
+      const at = await mac();
+      const first = at.mac.act('a', request);
+      await at.card();
+      inAtrium(at, true);
+      await at.answer('allow');
+      assert.deepEqual(await first, locked, request.kind);
+      assert.deepEqual(await at.mac.act('a', request), locked, request.kind);
+      assert.equal(at.state().card, null, request.kind);
+      assert.deepEqual(at.done(), [], request.kind);
+      inAtrium(at, false);
+      ok(await at.mac.act('a', request));
+      assert.equal(at.state().card, null, request.kind);
+      // the fake records the pointer's move before a scroll
+      assert.deepEqual(opens(at, 0).filter((each) => each !== 'move'), [`open ${EDIT.bundleId}`, request.kind], request.kind);
+    }
+  });
+
+  it('opens no app', async () => {
+    const at = await mac();
+    await at.opened();
+    at.mac.turnEnded('a');
+    inAtrium(at, true);
+    const from = at.done().length;
+    assert.deepEqual(await at.mac.act('a', { kind: 'open', app: 'TextEdit' }), locked);
+    assert.deepEqual(await at.mac.act('a', { kind: 'open', app: 'Terminal' }), locked);
+    assert.equal(at.state().card, null);
+    assert.deepEqual(opens(at, from), []);
+    inAtrium(at, false);
+    ok(await at.mac.act('a', { kind: 'open', app: 'TextEdit' }));
+    assert.deepEqual(opens(at, from), [`open ${EDIT.bundleId}`]);
   });
 });
 

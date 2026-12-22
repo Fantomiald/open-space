@@ -687,8 +687,8 @@ export class Computers {
       session.calls -= 1;
       if (this.holder === sessionId) this.armMouse();
     }
-    // a yes for one action does not outlive it
-    if (outcome.done !== 'waiting') session.answered = null;
+    // a yes for one action does not outlive it; an app agreed for good and still to bring back is kept for the next call
+    if (outcome.done !== 'waiting' && !(session.answered?.raise && !session.answered.once)) session.answered = null;
     this.publish();
     return call.typed && outcome.done !== 'ok' ? { ...outcome, typed: call.typed } as ComputerOutcome : outcome;
   }
@@ -735,23 +735,18 @@ export class Computers {
 
   /** One thing done on the screen, once the rules allow it on a new reading: null when done, else why not. */
   private async step(call: Call, step: Step): Promise<ComputerOutcome | null> {
-    let broughtBack = false;
+    const tried = { left: false };
     for (;;) {
       const waiting = await this.ready(call);
       if (waiting) return waiting;
       await abortable(call.signal, Promise.all([this.peeking, this.checking]));
-      await this.raise(call);
       const reading = await this.screenForDriver(call.signal);
       // paused by this very reading: wait for the user, then read again
       if (this.pausedOn) continue;
-      const left = broughtBack ? null : this.leftForAtrium(call, step, reading);
-      if (left) {
-        broughtBack = true;
-        await this.bringBack(call, left);
-        continue;
-      }
-      const action = this.actionOf(call, step, reading);
-      if (typeof action === 'string') return { done: 'blocked', why: action };
+      const back = await this.comeBack(call, step, reading, tried);
+      if (back === 'again') continue;
+      const action = back ?? this.actionOf(call, step, reading);
+      if (typeof action === 'string') return this.blocked(call.session, action);
       const verdict = this.verdict(call.id, reading, action, this.allowedOnce(call));
       if (verdict.do === 'allow') return this.carryOut(call, step, action, reading);
       if (verdict.do === 'refuse') return this.blocked(call.session, verdict.why);
@@ -773,7 +768,7 @@ export class Computers {
     return reading;
   }
 
-  private blocked(session: Session, why: Refusal): ComputerOutcome {
+  private blocked(session: Session, why: Refusal | 'noPicture' | 'noWindow'): ComputerOutcome {
     if (why === 'password') this.hide(session);
     return { done: 'blocked', why };
   }
@@ -839,14 +834,34 @@ export class Computers {
     return answered?.answer === 'allow' && answered.once && answered.asked === asked ? answered.app : undefined;
   }
 
-  /** Brings back the app the user just allowed on its card: their click left Atrium in front. */
-  private async raise(call: Call): Promise<void> {
+  /**
+   * Brings to the front the app the agent is due back in, before the action is judged: 'again' when the screen is to be
+   * read anew. 'password' while a password field has the focus: nothing is brought to the front then, it would take what
+   * the user types next.
+   */
+  private async comeBack(call: Call, step: Step, reading: Reading, tried: { left: boolean }): Promise<'again' | 'password' | null> {
+    const raised = this.toRaise(call);
+    const back = raised ?? (tried.left ? null : this.leftForAtrium(call, step, reading));
+    if (!back) return null;
+    // anything but a plain false counts as a password field
+    const secure = reading.secure !== false;
+    if (secure && reading.front?.bundleId !== back) return 'password';
+    if (raised) call.session.answered!.raise = false;
+    else tried.left = true;
+    if (secure) return null;
+    await this.bringBack(call, back);
+    return 'again';
+  }
+
+  /** The app the user just allowed on its card, still to bring back: their click left Atrium in front. */
+  private toRaise(call: Call): string | null {
     const { answered } = call.session;
-    if (!answered?.raise || (answered.once && answered.asked !== call.asked)) return;
-    answered.raise = false;
+    if (!answered?.raise || (answered.once && answered.asked !== call.asked)) return null;
     const { bundleId } = answered.app;
-    if (!bundleId || call.request.kind === 'open') return;
-    await this.bringBack(call, bundleId);
+    if (bundleId && call.request.kind !== 'open') return bundleId;
+    // `open` brings it itself, and an app with no bundle id cannot be
+    answered.raise = false;
+    return null;
   }
 
   private async bringBack(call: Call, bundleId: string): Promise<void> {

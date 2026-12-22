@@ -102,6 +102,7 @@ Ce que l'agent voit fait partie de sa conversation avec Claude, comme un fichier
 
 - **Stop**, dans l'onglet ou dans la barre en haut de la fenêtre, arrête tout de suite : le pilote est coupé, les apps du Mac sont désactivées pour la session et son tour est interrompu. Un téléphone lié peut aussi l'utiliser, mais ne peut ni activer les apps du Mac, ni répondre à une carte, ni relancer après une pause.
 - **Bouge la souris** entre deux actions de l'agent : il se met en pause, jusqu'à ce que tu cliques sur **Laisser continuer**.
+- Si tu vas dans Atrium pendant que l'agent travaille, il remet son app au premier plan, sauf quand un champ de mot de passe a le focus ; seul un mouvement de souris le met en pause.
 - **Désactiver**, en haut de l'onglet, éteint les apps du Mac pour la session. La mise au repos, la fermeture et un redémarrage d'Atrium aussi. Les apps acceptées sont redemandées la fois suivante.
 
 Une seule session à la fois a la souris. Les autres attendent leur tour.
