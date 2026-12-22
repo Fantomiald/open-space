@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { providerCan, type SessionInfo } from '../../shared/protocol.ts';
 import { LEAD } from '../../shared/teams.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -20,6 +20,7 @@ import { ResizeHandle } from './ResizeHandle.tsx';
 import { ChangesView, LineCounts } from './Changes.tsx';
 import { ContextView, McpView, UsageView } from './ClaudeViews.tsx';
 import { Composer } from './Composer.tsx';
+import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { CodeRunContext } from './copyCode.ts';
 import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { Feed, type Subagent } from './Feed.tsx';
@@ -63,25 +64,13 @@ function TerminalSlot({ sessionId }: { sessionId: string }) {
  * What a session's head keeps out of sight, so it has room for its name: zoom (also a double click on the head), taking
  * it out, search, Remote Control, rest, switch off. `zoom` and `popOut` are absent where they do not apply.
  */
-function SessionMenu({ session, searchOpen, onSearch, onKeys, onLeave, onRename, zoom, popOut, detached = false }: { session: SessionInfo; searchOpen: boolean; onSearch: () => void; onKeys: () => void; onLeave: (leaving: Leaving) => void; onRename: () => void; zoom?: { zoomed: boolean; toggle: () => void }; popOut?: () => void; detached?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setOpen(false), []);
-  useDismiss(open, box, close);
-  useMenuBelow(open, box, menu);
+function SessionHeadItems({ close, session, searchOpen, onSearch, onKeys, onLeave, onRename, zoom, popOut, detached = false }: { close: () => void; session: SessionInfo; searchOpen: boolean; onSearch: () => void; onKeys: () => void; onLeave: (leaving: Leaving) => void; onRename: () => void; zoom?: { zoomed: boolean; toggle: () => void }; popOut?: () => void; detached?: boolean }) {
   const words = t.session.detail;
   const searchKeys = useShortcutText('threadSearch');
   const pick = (action: () => void) => () => { action(); close(); };
   const keys = useCan('secrets');
   const keepOnTop = useKeepOnTop();
   return (
-    <div className="cp-detail__more" ref={box}>
-      <Tooltip text={words.more}>
-        <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" aria-label={words.more} onClick={() => setOpen(!open)}><MoreIcon /></button>
-      </Tooltip>
-      {open && (
-        <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
           <SessionMenuItems
             session={session} close={close} onRename={onRename} onLeave={onLeave}
             find={<button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searchOpen ? words.searchClose : words.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>}
@@ -95,6 +84,25 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onLeave, onRename,
               </>
             )}
           />
+  );
+}
+
+function SessionMenu({ items }: { items: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, box, close);
+  useMenuBelow(open, box, menu);
+  const words = t.session.detail;
+  return (
+    <div className="cp-detail__more" ref={box}>
+      <Tooltip text={words.more}>
+        <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" aria-label={words.more} onClick={() => setOpen(!open)}><MoreIcon /></button>
+      </Tooltip>
+      {open && (
+        <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
+          {items(close)}
         </div>
       )}
     </div>
@@ -144,6 +152,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     : () => closeOpen(sessionId);
   const several = useSessions((s) => s.openIds.length > 1);
   const zoomed = useSessions((s) => s.zoomedId === sessionId);
+  const headMenu = useContextMenu<string>();
   const zoom = useSessions((s) => s.zoom);
   const toggleZoom = () => zoom(zoomed ? null : sessionId);
   // its title bar carries it elsewhere in the stack
@@ -249,6 +258,12 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   );
   const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
   const working = (isWorking(session) && !isPaused(session)) || undefined;
+  const headItems = (close: () => void) => (
+            <SessionHeadItems close={close} session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
+              zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId: session.id })} detached={detached}
+            />
+  );
+  const headTriggers = headMenu.triggers('head');
   return (
     <aside
       ref={panel} className="cp-detail" data-active={active} data-working={working} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(displayName(session))} {...attachments.dropTarget}
@@ -264,7 +279,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       <DropOverlay attachments={attachments} />
       {/* a double click on the head, outside its buttons, zooms it (as on a window's title bar) */}
       <header
-        className="cp-detail__head" onPointerDown={(e) => { if (carry && !(e.target as Element).closest(INTERACTIVE)) carry(session.id, e); }}
+        className="cp-detail__head" {...headTriggers} onPointerDown={(e) => { headTriggers.onPointerDown(e); if (carry && !(e.target as Element).closest(INTERACTIVE)) carry(session.id, e); }}
         onDoubleClick={(e) => { if (several && !(e.target as Element).closest('button, input, form')) toggleZoom(); }}>
         <div className="cp-detail__title">
           {!detached && (
@@ -313,14 +328,13 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
                 <button type="button" className="cp-icon-button" aria-label={t.focus.panelOpen} onClick={() => { keepPanelClosed(false); showPanel(sideView); }}><PanelRightIcon /></button>
               </Tooltip>
             )}
-            <SessionMenu session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
-              zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId: session.id })} detached={detached}
-            />
+            <SessionMenu items={headItems} />
             <Tooltip text={detached ? t.common.out.close : t.session.detail.hide}>
               <button type="button" className="cp-icon-button cp-detail__hide" aria-label={detached ? t.common.out.close : t.session.detail.hide} onClick={hide}><CloseIcon /></button>
             </Tooltip>
           </div>
         </div>
+        {headMenu.menu && <ContextMenu key={headMenu.menu.id} menu={headMenu.menu} label={displayName(session)} onClose={headMenu.close}>{headItems(headMenu.close)}</ContextMenu>}
         {dialog}
         {secretsOpen && <SecretsDialog session={session} name={secretsOpen.name} onClose={() => openSecrets(null)} />}
         {session.error && <p className="cp-detail__error" role="alert"><FailedIcon /><span>{session.error}</span></p>}

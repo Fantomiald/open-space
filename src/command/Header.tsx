@@ -9,6 +9,7 @@ import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
 import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, BrandMark } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
 import { RailMods } from './RailMods.tsx';
+import { RailShortcuts, useRailMenu } from './RailShortcuts.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher, useSeveralAccounts } from './Accounts.tsx';
 import { isPaused, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
@@ -47,29 +48,35 @@ export function Header() {
   }, [sessions, seen, automata, runs]);
 
   const words = t.common.header;
-  const sessionsShown = view === 'focus' && !automataOpen && !teamsOpen && !recapOpen;
+  const modPage = useSessions((s) => s.modPage);
+  const { railTriggers, railMenu } = useRailMenu();
+  const sessionsShown = !modPage && view === 'focus' && !automataOpen && !teamsOpen && !recapOpen;
   return (
-    <header className="cp-header" data-rail data-tooltip-side="right">
-      <div className="cp-header__where">
-        {/* only when something is wrong: a live connection is the normal state */}
-        {connection !== 'live' && <span className="cp-header__signal" data-connection={connection} title={words.disconnected} />}
-        <h1 className="cp-sr-only">Atrium</h1>
-        <Tooltip text={words.recap}>
-          <button type="button" className="cp-header__home" aria-label={words.recap} aria-pressed={recapOpen} onClick={() => openRecap(!recapOpen)}><BrandMark /></button>
-        </Tooltip>
-        <nav className="cp-header__tabs" aria-label={words.rooms}>
-          <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
-          <Tab label={words.teamsTab} pressed={teamsOpen} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
-          <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} signal={!automataOpen && counts.automata > 0 ? 'working' : null} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
-          {modsShown && (
-            <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
-          )}
-        </nav>
-        <RailMods />
-      </div>
-      {/* the dashboards' tabs and buttons, put here by Dashboards.tsx: the grid keeps the whole page under the header */}
-      <div className="cp-header__tools"><HeaderTools /></div>
-    </header>
+    <>
+      <header className="cp-header" data-rail data-tooltip-side="right" {...railTriggers}>
+        <div className="cp-header__where">
+          {/* only when something is wrong: a live connection is the normal state */}
+          {connection !== 'live' && <span className="cp-header__signal" data-connection={connection} title={words.disconnected} />}
+          <h1 className="cp-sr-only">Atrium</h1>
+          <Tooltip text={words.recap}>
+            <button type="button" className="cp-header__home" aria-label={words.recap} aria-pressed={recapOpen} onClick={() => openRecap(!recapOpen)}><BrandMark /></button>
+          </Tooltip>
+          <nav className="cp-header__tabs" aria-label={words.rooms}>
+            <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
+            <Tab label={words.teamsTab} pressed={teamsOpen} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
+            <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} signal={!automataOpen && counts.automata > 0 ? 'working' : null} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
+            {modsShown && (
+              <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
+            )}
+          </nav>
+          <RailMods />
+          <RailShortcuts />
+        </div>
+        {/* the dashboards' tabs and buttons, put here by Dashboards.tsx: the grid keeps the whole page under the header */}
+        <div className="cp-header__tools"><HeaderTools /></div>
+      </header>
+      {railMenu}
+    </>
   );
 }
 

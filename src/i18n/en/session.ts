@@ -402,6 +402,8 @@ export const session: Dictionary['session'] = {
     newFile: 'New file',
     newFolder: 'New folder',
     newFileIn: (folder) => `New file in ${folder}`,
+    copyPath: 'Copy path',
+    renameIt: 'Rename',
     newFolderIn: (folder) => `New folder in ${folder}`,
     rename: (name) => `Rename ${name}`,
     remove: (name) => `Move ${name} to the Trash`,

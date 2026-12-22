@@ -56,12 +56,21 @@ export function resizeTrack(fractions: readonly number[], index: number, delta: 
   return fractions.map((fraction, at) => (at === index ? first / total : at === index + 1 ? (pair - first) / total : fraction));
 }
 
-/**
- * The sizes set by hand once the windows changed: another number of columns starts over, a column that gained or lost a
- * window is shared out evenly again (its proportions meant something for the windows it had).
- */
+const LEAST_SHARE = 0.88;
+
 export function keepSizes(previous: Columns, next: Columns, sizes: GridSizes | null): GridSizes | null {
-  if (!sizes || previous.length !== next.length) return null;
+  if (!sizes) return null;
+  if (previous.length !== next.length) {
+    const kept = next.map((column) => previous.findIndex((before) => before.some((id) => column.includes(id))));
+    const fresh = kept.filter((at) => at < 0).length;
+    const total = kept.reduce((sum, at) => sum + (at < 0 ? 0 : (sizes.columns[at] ?? 0)), 0);
+    if (!total || new Set(kept.filter((at) => at >= 0)).size !== kept.length - fresh) return null;
+    const share = 1 - fresh / next.length;
+    const least = LEAST_SHARE / next.length;
+    const shares = kept.map((at) => Math.max(least, at < 0 ? 1 / next.length : (sizes.columns[at] / total) * share));
+    const over = shares.reduce((sum, each) => sum + each, 0) - 1, spare = shares.reduce((sum, each) => sum + each - least, 0);
+    return { columns: shares.map((each) => (spare > 0 ? each - (over * (each - least)) / spare : 1 / next.length)), rows: next.map(() => []) };
+  }
   return { columns: sizes.columns, rows: sizes.rows.map((rows, column) => (previous[column]?.length === next[column]?.length ? rows : [])) };
 }
 

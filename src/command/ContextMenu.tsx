@@ -19,6 +19,13 @@ export function useContextMenu<Target>() {
   const endPress = useCallback(() => { if (press.current) window.clearTimeout(press.current.timer); press.current = null; }, []);
   useEffect(() => endPress, [endPress]);
 
+  const openAt = (target: Target, event: MouseEvent | globalThis.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    count.current += 1;
+    setMenu({ target, at: { x: event.clientX, y: event.clientY }, keyboard: false, anchor: event.currentTarget as HTMLElement, id: count.current });
+  };
+
   const triggers = (target: Target, beside = false) => {
     const open = (anchor: HTMLElement, at: Point, keyboard: boolean) => {
       const box = anchor.getBoundingClientRect();
@@ -61,7 +68,7 @@ export function useContextMenu<Target>() {
       },
     };
   };
-  return { menu, close, triggers };
+  return { menu, close, triggers, openAt };
 }
 
 export function ContextMenu({ menu, label, onClose, children }: { menu: Pick<OpenMenu<unknown>, 'at' | 'keyboard' | 'anchor'>; label?: string; onClose: () => void; children: ReactNode }) {

@@ -25,6 +25,7 @@ import { useCacheAlerts } from './command/useCacheAlerts.ts';
 import { followOutWindows } from './net/out.ts';
 import { parseBackHash, parseOut } from './state/out.ts';
 import { Stack } from './command/Stack.tsx';
+import { shiftSlot } from './state/docking.ts';
 import { TrustDialog } from './command/TrustDialog.tsx';
 import { WhatsNew } from './command/WhatsNewDialog.tsx';
 import { NoticeCards } from './command/NoticeCards.tsx';
@@ -180,6 +181,18 @@ export function App() {
             e.preventDefault();
             window.dispatchEvent(new CustomEvent(TAG_PICKER_EVENT, { detail: state.selectedId }));
             return true;
+          case 'windowLeft': case 'windowRight': {
+            if (!state.selectedId || state.zoomedId || selectSessionsCovered(state) || dialogOpen()) return false;
+            e.preventDefault();
+            const to = shiftSlot(state.columns, state.selectedId, what === 'windowLeft' ? -1 : 1);
+            if (to) state.dockWindow(state.selectedId, to);
+            return true;
+          }
+          case 'windowZoom':
+            if (!state.selectedId || selectSessionsCovered(state) || dialogOpen()) return false;
+            e.preventDefault();
+            state.zoom(state.zoomedId ? null : state.selectedId);
+            return true;
           case 'newSession': case 'quickSession': {
             e.preventDefault();
             const { preferences } = state;
@@ -225,6 +238,7 @@ export function App() {
         if (state.zoomedId) { e.preventDefault(); state.zoom(null); return; }
         if (session && !isTyping(target)) { state.closeOpen(session.id); return; }
       }
+      if (e.key === 'Escape' && !e.isComposing && state.modPage && !state.settingsOpen && !isTyping(target) && !dialogOpen()) { e.preventDefault(); state.openModPage(null); return; }
       if (action && plain && run(action)) return;
       // Alt+1…9 (by the key's place, whatever the layout): a new request in the header's first, second… project.
       // Not while typing: on a Mac, Alt+digit types characters ({ on a French keyboard).

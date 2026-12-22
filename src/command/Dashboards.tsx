@@ -11,7 +11,8 @@ import { useCan, useCanSet, useIsLimited } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
 import { CloseIcon, DashboardIcon, GripIcon, MOD_ICONS, ModsIcon, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SettingsIcon, SparklesIcon, StartingIcon, SendUpIcon } from './Icons.tsx';
-import type { MenuItem } from './MenuItems.tsx';
+import { MenuItems, type MenuItem } from './MenuItems.tsx';
+import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { ActionMenu } from './ModWindows.tsx';
 import { useRailPin } from './RailMods.tsx';
 import { Modal } from './Modal.tsx';
@@ -98,6 +99,12 @@ export function Dashboards() {
       { label: words.remove, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true },
     ] : []),
   ];
+  const tabMenu = useContextMenu<string>();
+  const tabItems: MenuItem[] = [
+    { label: words.rename, icon: <PencilIcon />, run: () => setRenaming(true) },
+    ...(canCreate ? [{ label: words.create, icon: <PlusIcon />, run: create }] : []),
+    { label: words.remove, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true },
+  ];
   const renameFrom = (id: string) => { if (!edits) return; choose(id); setRenaming(true); };
 
   return (
@@ -108,7 +115,7 @@ export function Dashboards() {
             <div className="cp-segmented cp-dashboards__tabs" role="tablist" aria-label={words.label}>
               {dashboards.map((each) => (
                 <button
-                  key={each.id} type="button" role="tab" aria-selected={each.id === shown?.id} data-news={hasNews(each, unread) || undefined}
+                  key={each.id} {...(edits ? tabMenu.triggers(each.id) : {})} type="button" role="tab" aria-selected={each.id === shown?.id} data-news={hasNews(each, unread) || undefined}
                   title={each.id !== shown?.id && hasNews(each, unread) ? words.tabNews(each.name || words.firstName) : undefined}
                   onClick={() => choose(each.id)} onDoubleClick={() => renameFrom(each.id)}
                 >
@@ -119,6 +126,7 @@ export function Dashboards() {
           ) : (
             <h1 className="cp-dashboards__title" onDoubleClick={() => { if (shown) renameFrom(shown.id); }}>{shown ? shown.name || words.firstName : words.heading}</h1>
           )}
+          {tabMenu.menu && <ContextMenu key={tabMenu.menu.id} menu={tabMenu.menu} label={words.label} onClose={tabMenu.close}><MenuItems items={tabItems} close={() => { if (tabMenu.menu) choose(tabMenu.menu.target); tabMenu.close(); }} /></ContextMenu>}
           {canCreate && !renaming && <button type="button" className="cp-icon-button cp-dashboards__new-tab" aria-label={words.create} title={words.create} onClick={create}><PlusIcon /></button>}
           <span className="cp-dashboards__spacer" />
           <NewMod open={describing} onOpen={setDescribing} />
@@ -390,6 +398,8 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
   const fitted = narrow && !!fit;
   const style = { ...boxVariables(box), ...(narrow && { order }), ...(fitted && { '--fit': `${fit}px` }) } as CSSProperties;
   const { items, confirm } = useModMenu(mod, true, onPlace);
+  const headMenu = useContextMenu<string>();
+  const headTriggers = headMenu.triggers('head');
   const writer = useSessions((s) => Object.values(s.sessions).find((session) => session.cwd === mod.folder));
   const show = useSessions((s) => s.show);
   const now = useNow(60_000);
@@ -402,7 +412,7 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
   const meta = [fresh ? words.unread : null, ago].filter(Boolean).join(' · ');
   return (
     <section className="cp-mod cp-dashboards__tile" data-tile={mod.id} aria-label={words.dashboards.tileLabel(mod.name)} data-carried={carried || undefined} data-lit={lit || undefined} data-building={mod.draft} data-fitted={fitted || undefined} style={style} onPointerEnter={() => setFresh(false)}>
-      <header className="cp-mod__head" data-fixed={narrow || undefined} onPointerDown={(event) => onPress(false, event)} {...carry}>
+      <header className="cp-mod__head" data-fixed={narrow || undefined} onContextMenu={headTriggers.onContextMenu} onPointerDown={(event) => onPress(false, event)} {...carry}>
         <span className="cp-dashboards__badge"><Icon /></span>
         <span className="cp-mod__title">{mod.name}</span>
         {fresh && <span className="cp-dashboards__news" role="img" aria-label={words.unread} title={words.unread} />}
@@ -424,6 +434,7 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
           <GripIcon />
         </span>
       )}
+      {headMenu.menu && <ContextMenu key={headMenu.menu.id} menu={headMenu.menu} label={mod.name} onClose={headMenu.close}><MenuItems items={items} close={headMenu.close} /></ContextMenu>}
       {question}
       {confirm}
       {mod.draft && <Fibre />}

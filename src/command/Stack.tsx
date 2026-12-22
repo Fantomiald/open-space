@@ -77,8 +77,7 @@ export function Stack() {
   const openIds = useSessions((s) => s.openIds);
   const zoomedId = useSessions((s) => s.zoomedId);
   const view = useSessions((s) => s.view);
-  // with only mods docked, the launcher stays among them
-  const launcherOpen = useSessions((s) => s.launcherOpen || !s.openIds.length);
+  const launcherOpen = useSessions((s) => s.launcherOpen);
   const closeLauncher = useSessions((s) => s.closeLauncher);
   const moveWindow = useSessions((s) => s.moveWindow);
   const dockWindow = useSessions((s) => s.dockWindow);
@@ -113,7 +112,8 @@ export function Stack() {
   const landing = (drag: WindowDrag): Landing => {
     if (!before || !gridArea) return { dock: false };
     const slots = columns.flatMap((ids, column) => ids.map((id, row) => ({ id, column, row, box: before[id] })));
-    const to = dockAt(slots, drag.pointer, columns, tiling);
+    const inside = { x: Math.min(Math.max(drag.pointer.x, 1), gridArea.width - 1), y: Math.min(Math.max(drag.pointer.y, 1), gridArea.height - 1) };
+    const to = dockAt(slots, inside, columns, tiling);
     return to ? { dock: true, to } : { dock: false };
   };
 
@@ -280,7 +280,7 @@ export function Stack() {
   const floatingOnly = floatingSessions.filter((id) => !laidOut.flat().includes(id)).map((id) => ({ id, column: undefined, row: undefined, span: undefined }));
   const ordered = [...dockedSlots, ...floatingOnly].toSorted((a, b) => a.id.localeCompare(b.id));
   const several = slots.length > 1;
-  const movable = placed && zoomed === null && !launcherOpen;
+  const movable = placed && zoomed === null;
   useEffect(() => { useDock.setState({ start: movable ? start : null }); }, [movable, start]);
   const front = (id: string) => FLOATING_DEPTH + free.order.indexOf(id) + 1;
   const compact = (id: string) => zoomed !== id && (isFloating(id) ? (boxOfSlot(id)?.height ?? Number.POSITIVE_INFINITY) < COMPACT_BELOW : several);
@@ -308,7 +308,7 @@ export function Stack() {
               if (movable && event.altKey) start(id, event);
             }}
           >
-            {id === LAUNCHER ? <Launcher onClose={openIds.length ? closeLauncher : undefined} /> : <WindowCompactContext value={compact(id)}><Detail sessionId={id} /></WindowCompactContext>}
+            {id === LAUNCHER ? <Launcher onClose={closeLauncher} /> : <WindowCompactContext value={compact(id)}><Detail sessionId={id} /></WindowCompactContext>}
             {placed && isFloating(id) && zoomed === null && <FreeHandles onPull={(edge, event) => pull(id, edge, event)} />}
           </div>
         ))}

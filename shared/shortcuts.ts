@@ -4,7 +4,7 @@
  * Control elsewhere; the key is one printable character in lower case (`+` included) or a name of NAMED_KEYS.
  */
 
-export const SHORTCUT_ACTIONS = ['search', 'settings', 'usage', 'terminal', 'threadSearch', 'newSession', 'quickSession', 'tagSession'] as const;
+export const SHORTCUT_ACTIONS = ['search', 'settings', 'usage', 'terminal', 'threadSearch', 'newSession', 'quickSession', 'tagSession', 'windowLeft', 'windowRight', 'windowZoom'] as const;
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number];
 export type Shortcuts = Record<ShortcutAction, string>;
 
@@ -17,6 +17,9 @@ export const DEFAULT_SHORTCUTS: Shortcuts = {
   newSession: 'n',
   quickSession: 'Shift+n',
   tagSession: 't',
+  windowLeft: 'Mod+Alt+ArrowLeft',
+  windowRight: 'Mod+Alt+ArrowRight',
+  windowZoom: 'Mod+Alt+ArrowUp',
 };
 
 /** The keys known by name, with how they are shown (Escape is known only to be refused: it belongs to the dialogs and the interrupt). */

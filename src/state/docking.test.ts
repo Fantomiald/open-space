@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { dock, dockAt, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessionsIn, tidyAll, unfloat, within } from './docking.ts';
+import { dock, dockAt, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessionsIn, tidyAll, unfloat, within, shiftSlot } from './docking.ts';
 import { FOCUS_TILING, ROOM_TILING } from './stack.ts';
 
 const box = { left: 0.1, top: 0.1, width: 0.3, height: 0.4 };
@@ -96,4 +96,16 @@ describe('over an area', () => {
   it('inside', () => assert.equal(within(area, { x: 150, y: 50 }), true));
   it('a little away, within the margin', () => assert.equal(within(area, { x: 70, y: 50 }, 48), true));
   it('far away', () => assert.equal(within(area, { x: 20, y: 50 }, 48), false));
+});
+
+describe('a window moved by the keyboard', () => {
+  it('goes to the next column, stops at the edge', () => {
+    assert.deepEqual(shiftSlot([['a'], ['b']], 'a', 1), { column: 1, row: 0, side: 'after' });
+    assert.equal(shiftSlot([['a'], ['b']], 'a', -1), null);
+  });
+  it('leaves a shared column for one of its own', () => assert.deepEqual(shiftSlot([['a', 'b']], 'b', 1), { column: 0, row: 0, side: 'after' }));
+  it('docks a floating one on the side it goes to', () => {
+    assert.deepEqual(shiftSlot([['a'], ['b']], 'c', -1), { column: 0, row: 0, side: 'before' });
+    assert.deepEqual(shiftSlot([], 'c', 1), { column: 0, row: 0 });
+  });
 });

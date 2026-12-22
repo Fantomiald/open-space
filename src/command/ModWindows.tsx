@@ -8,6 +8,7 @@ import { outKey } from '../state/out.ts';
 import { placePip } from '../state/pip.ts';
 import type { Box } from '../state/room-frame.ts';
 import { useCan } from './useCan.ts';
+import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { useSessions } from '../state/sessions.ts';
 import type { Edge } from '../state/windows.ts';
 import { boxVariables, floatingSurface } from './boxes.ts';
@@ -25,10 +26,31 @@ import { INTERACTIVE } from './useWindowDrag.ts';
 /** how far a press on the title bar goes before it carries the window */
 const CARRY_AFTER = 4;
 
+function usePageBox(active: boolean): Box | null {
+  const [box, setBox] = useState<Box | null>(null);
+  useLayoutEffect(() => {
+    const main = active ? document.querySelector('.cp-main') : null;
+    if (!main) { setBox(null); return; }
+    const measure = () => {
+      const { left, top, width, height } = main.getBoundingClientRect();
+      const { paddingLeft, paddingRight, paddingTop, paddingBottom } = getComputedStyle(main);
+      const [x, right, y, bottom] = [paddingLeft, paddingRight, paddingTop, paddingBottom].map(Number.parseFloat);
+      setBox({ left: left + x, top: top + y, width: width - x - right, height: height - y - bottom });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(main);
+    window.addEventListener('resize', measure);
+    measure();
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+  }, [active]);
+  return box;
+}
+
 /** The mods' windows over the office, in the order they were last touched: the last one on top. */
 export function ModWindows() {
   const mods = useSessions((s) => s.mods);
   const openMods = useSessions((s) => s.openMods);
+  const modPage = useSessions((s) => s.modPage);
   const closeMod = useSessions((s) => s.closeMod);
   // a mod deleted elsewhere: its window goes (once the server said which mods there are)
   useEffect(() => { if (mods) for (const id of openMods) if (!mods.some((mod) => mod.id === id)) closeMod(id); }, [mods, openMods, closeMod]);
@@ -40,7 +62,7 @@ export function ModWindows() {
   const spots = openingSpots(unplaced.map((mod) => ({ width: mod.width, height: mod.height })), floatingSurface());
   const spotOf = (mod: ModInfo) => spots[unplaced.indexOf(mod)] ?? spots[0] ?? { left: 0, top: 0 };
   // the windows stay in one order in the page (an iframe moved in the DOM loads again); the order they were touched in sets their depth
-  return [...shown].sort((a, b) => a.id.localeCompare(b.id)).map((mod) => <ModWindow key={mod.id} mod={mod} depth={openMods.indexOf(mod.id)} spot={spotOf(mod)} />);
+  return [...shown].sort((a, b) => a.id.localeCompare(b.id)).map((mod) => <ModWindow key={mod.id} mod={mod} depth={openMods.indexOf(mod.id)} spot={spotOf(mod)} asPage={modPage === mod.id} hiddenByPage={modPage !== null && modPage !== mod.id} />);
 }
 
 /**
@@ -51,12 +73,12 @@ export function ModWindows() {
  * page asks for (the kit's OpenSpace.watch), while it is open. `detached`: alone in a window taken out of Open Space
  * (OutApp), which it fills; the app's window carries and resizes it.
  */
-export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo; depth: number; spot: { left: number; top: number }; detached?: boolean }) {
+export function ModWindow({ mod, depth, spot, detached = false, asPage = false, hiddenByPage = false }: { asPage?: boolean; hiddenByPage?: boolean; mod: ModInfo; depth: number; spot: { left: number; top: number }; detached?: boolean }) {
   const words = t.mods;
   const { closeMod, openModSettings, popOut, show } = useSessions.getState();
   const pin = useRailPin(mod.id);
   const configures = useCan('configureMod');
-  const openMod = (id: string) => { if (!detached) useSessions.getState().openMod(id); };
+  const openMod = (id: string) => { if (!detached && !asPage) useSessions.getState().openMod(id); };
   const writer = useSessions((s) => Object.values(s.sessions).find((session) => session.cwd === mod.folder));
   const [placement, setPlacement] = useState<ModPlacement>(() => readPreference(placementKey(mod.id), NOT_PLACED));
   const docked = useSessions((s) => !detached && s.columns.some((column) => column.includes(modSlot(mod.id))));
@@ -69,7 +91,7 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the stack placed a mod or this one left the grid
   useEffect(() => { setPlacement(readPreference(placementKey(mod.id), NOT_PLACED)); }, [placedByStack, docked]);
   const [, setSurface] = useState(floatingSurface);
-  const folded = !detached && !docked && placement.folded;
+  const folded = !asPage && !detached && !docked && placement.folded;
   const { page, question, fit, refreshNow, refreshing, refreshTitle } = useModPage(mod, !folded);
   // `fit`: the height its page says its content needs; the window fits it until the user resizes it, and is never taller
   const box = modBox(mod, placement, spot, floatingSurface(), fit);
@@ -78,7 +100,8 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
   const [moving, setMoving] = useState(false);
   const [moved, setMoved] = useState<Box | null>(null);
   const ownBox = moved ?? box;
-  const shownBox = lifted ?? (docked && slot ? slot : ownBox);
+  const pageBox = usePageBox(asPage);
+  const shownBox = pageBox ?? lifted ?? (docked && slot ? slot : ownBox);
 
   // where it floats, for the stack's drag to take it from there
   useLayoutEffect(() => {
@@ -137,28 +160,31 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
   const button = (label: string, title: string, onClick: () => void, icon: ReactNode, busy = false) => (
     <button type="button" className="cp-icon-button" aria-label={label} title={title} aria-busy={busy || undefined} onClick={onClick}>{icon}</button>
   );
+  const headMenu = useContextMenu<string>();
+  const headTriggers = headMenu.triggers('head');
+  const headItems: MenuItem[] = [
+    ...(configures ? [{ label: words.settings, icon: <SettingsIcon />, run: () => openModSettings(mod.id) }] : []),
+    ...(!docked && !detached && !asPage ? [{ label: placement.folded ? words.unfold : words.fold, icon: placement.folded ? <ChevronDownIcon /> : <ChevronUpIcon />, run: fold }] : []),
+    ...pin,
+    ...(detached ? [] : [{ label: t.common.out.popOut, icon: <PopOutIcon />, run: () => popOut({ kind: 'mod' as const, modId: mod.id }) }]),
+  ];
   // the same title bar as a session's window: its own actions, then out of Open Space, then close
   return (
     <section
       className="cp-mod" aria-label={words.windowLabel(mod.name)} data-folded={folded} data-building={mod.draft} data-moving={moving || !!lifted} data-detached={detached || undefined}
-      data-docked={(docked && !!slot) || undefined} data-away={(docked && !slot && !lifted) || undefined} data-covered={(docked && !!slot && covered) || undefined} data-carried={!!lifted || undefined}
+      data-docked={asPage || (docked && !!slot) || undefined} data-away={hiddenByPage || (!asPage && docked && !slot && !lifted) || undefined} data-covered={(docked && !!slot && covered) || undefined} data-carried={!!lifted || undefined}
       style={detached ? undefined : ({ ...boxVariables(shownBox), '--depth': depth } as CSSProperties)}
       {...(detached ? {} : { onPointerMove: drag, onPointerUp: drop, onPointerCancel: drop, onPointerDownCapture: () => openMod(mod.id) })}
     >
-      <header className="cp-mod__head" onPointerDown={(event) => { if (!detached) grab(null, event); }} onDoubleClick={(event) => { if (!detached && !docked && !(event.target as HTMLElement).closest(INTERACTIVE)) fold(); }}>
+      <header className="cp-mod__head" {...headTriggers} onPointerDown={(event) => { headTriggers.onPointerDown(event); if (!detached && !asPage) grab(null, event); }} onDoubleClick={(event) => { if (!detached && !docked && !(event.target as HTMLElement).closest(INTERACTIVE)) fold(); }}>
         <span className="cp-mod__icon"><Icon /></span>
         <span className="cp-mod__title">{mod.name}</span>
         <div className="cp-detail__controls">
           {!building && button(words.reload, refreshTitle, refreshNow, <RefreshIcon />, refreshing)}
           <ActionMenu
-            items={[
-              ...(configures ? [{ label: words.settings, icon: <SettingsIcon />, run: () => openModSettings(mod.id) }] : []),
-              ...(!docked && !detached ? [{ label: placement.folded ? words.unfold : words.fold, icon: placement.folded ? <ChevronDownIcon /> : <ChevronUpIcon />, run: fold }] : []),
-              ...pin,
-              ...(detached ? [] : [{ label: t.common.out.popOut, icon: <PopOutIcon />, run: () => popOut({ kind: 'mod', modId: mod.id }) }]),
-            ]}
+            items={headItems}
           />
-          {detached ? <OutControls target={{ kind: 'mod', modId: mod.id }} variant="outlined" /> : button(words.close, words.close, () => closeMod(mod.id), <CloseIcon />)}
+          {detached ? <OutControls target={{ kind: 'mod', modId: mod.id }} variant="outlined" /> : button(words.close, words.close, () => (asPage ? useSessions.getState().openModPage(null) : closeMod(mod.id)), <CloseIcon />)}
         </div>
       </header>
       {!folded && (building ? (
@@ -169,7 +195,8 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
           {writer && <button type="button" className="cp-button" onClick={() => show(writer.id)}>{words.showSession}</button>}
         </div>
       ) : page)}
-      {!folded && !detached && !docked && <FreeHandles onPull={grab} />}
+      {!folded && !detached && !docked && !asPage && <FreeHandles onPull={grab} />}
+      {headMenu.menu && <ContextMenu key={headMenu.menu.id} menu={headMenu.menu} label={mod.name} onClose={headMenu.close}><MenuItems items={headItems} close={headMenu.close} /></ContextMenu>}
       {question}
     </section>
   );

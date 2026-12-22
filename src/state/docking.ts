@@ -77,6 +77,16 @@ export function tidyAll(columns: Columns, free: FreeLayout, mods: readonly strin
 /** The grid of only its mods: the sessions closed, the mods docked where they were. */
 export const modsOnly = (columns: Columns) => columns.map((column) => column.filter((id) => modOfSlot(id) !== null)).filter((column) => column.length > 0);
 
+export function shiftSlot(columns: Columns, id: string, step: -1 | 1): DropSlot | null {
+  if (!columns.length) return { column: 0, row: 0 };
+  const from = columns.findIndex((column) => column.includes(id));
+  const side = step < 0 ? 'before' : 'after';
+  if (from < 0) return { column: step < 0 ? 0 : columns.length - 1, row: 0, side };
+  const column = from + step;
+  if (column >= 0 && column < columns.length) return { column, row: 0, side };
+  return columns[from].length > 1 ? { column: from, row: 0, side } : null;
+}
+
 type Placed = { id: string; column: number; row: number; box: Box };
 
 /**

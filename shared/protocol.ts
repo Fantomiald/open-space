@@ -1,6 +1,7 @@
 // The contract between the browser and the bridge (the Node server driving Claude Code).
 // Everything goes through one JSON WebSocket. Erasable syntax only: Node reads this file as is
 // (no compilation step), and so does Vite.
+import type { RailShortcut } from './rail.ts';
 import type { Absence } from './absence.ts';
 import type { AccountColor } from './account-colors.ts';
 import type { CustomStyle, SavedStyle } from './custom-style.ts';
@@ -816,6 +817,7 @@ export interface Preferences extends WorkerPreferences {
   listSections?: ListSections;
   tagRules?: TagRules;
   railMods?: string[];
+  railShortcuts?: RailShortcut[];
   automataPaused: boolean;
   runPermissionMinutes: number;
   /** when an agent hits its usage limit, the sessions it stopped go on with another one, and back, without asking */

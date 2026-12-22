@@ -5,6 +5,7 @@ import { isSecretName, type SecretEntry } from '../../shared/secrets.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { modsNews } from '../state/mods-news.ts';
+import { isModShown, toggleMod } from '../state/mod-opening.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, BackIcon, CloseIcon, KeyIcon, MOD_ICONS, ModsIcon, RemoveIcon, SettingsIcon, SparklesIcon, SendUpIcon } from './Icons.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
@@ -81,8 +82,8 @@ function ModsContent() {
 }
 
 function ModCard({ mod }: { mod: ModInfo }) {
-  const isOpen = useSessions((s) => s.openMods.includes(mod.id));
-  const { openMod, closeMod, deleteMod, openModSettings } = useSessions.getState();
+  const isOpen = useSessions((s) => isModShown(s, mod.id));
+  const { openModsPanel, deleteMod, openModSettings } = useSessions.getState();
   const [removing, setRemoving] = useState(false);
   const configures = useCan('configureMod');
   const removes = useCan('deleteMod');
@@ -94,7 +95,7 @@ function ModCard({ mod }: { mod: ModInfo }) {
     : isOpen ? <span className="cp-mods__chip" data-tone="open">{words.open}</span> : null;
   return (
     <li className="cp-mods__card" data-open={isOpen} onPointerLeave={() => setRemoving(false)} {...triggers(mod.id)}>
-      <button type="button" className="cp-mods__open" aria-pressed={isOpen} title={isOpen ? words.close : words.openTitle} onClick={() => (isOpen ? closeMod(mod.id) : openMod(mod.id))}>
+      <button type="button" className="cp-mods__open" aria-pressed={isOpen} title={isOpen ? words.close : words.openTitle} onClick={() => { if (!isOpen) openModsPanel(false); toggleMod(mod.id); }}>
         <span className="cp-mods__icon"><Icon /></span>
         <span className="cp-mods__text"><strong>{mod.name}</strong>{mod.description && <small>{mod.description}</small>}</span>
       </button>

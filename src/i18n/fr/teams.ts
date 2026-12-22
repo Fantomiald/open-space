@@ -219,6 +219,8 @@ export const teams = {
     editAgent: (name: string) => `Modifier ${name}`,
     pick: 'Ajouter au pipeline',
     searchAdd: 'Chercher un agent',
+    editStep: 'Modifier',
+    removeLink: 'Retirer le lien',
     addAfter: 'Ajouter après',
     insert: 'Insérer ici',
     pause: 'Pause',

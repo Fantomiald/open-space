@@ -16,6 +16,7 @@ export const MOD_HEAD = 51;
 /** the first window opens at the top left, under the header; the next ones beside it */
 const OPENING_TOP = 72;
 const STEP = 32;
+const RAIL_WIDTH = 72;
 
 /** Where the user left a mod's window: `size` once they resized it (until then the mod's own size), folded to its title or not. */
 export interface ModPlacement { left: number | null; top: number | null; size: Size | null; folded: boolean }
@@ -36,12 +37,13 @@ function sized(size: Size, surface: Surface, tallest = Number.POSITIVE_INFINITY)
 /** The windows not placed yet, of these sizes (title bars aside): side by side from the top left, a new row when the page is full. */
 export function openingSpots(sizes: readonly Size[], surface: Surface): { left: number; top: number }[] {
   const first = Math.max(OPENING_TOP, surface.top ?? 0);
-  let left = PIP_MARGIN, top = first, row = 0;
+  const from = Math.max(PIP_MARGIN, RAIL_WIDTH);
+  let left = from, top = first, row = 0;
   return sizes.map((each) => {
     const size = sized(each, surface);
-    if (left > PIP_MARGIN && left + size.width > surface.width - PIP_MARGIN) { left = PIP_MARGIN; top += row + PIP_MARGIN; row = 0; }
+    if (left > from && left + size.width > surface.width - PIP_MARGIN) { left = from; top += row + PIP_MARGIN; row = 0; }
     // past the bottom: they start over at the top, a step aside, so none hides another's title
-    if (top + MOD_HEAD > surface.height - PIP_MARGIN) { top = first + STEP; left = PIP_MARGIN + STEP; }
+    if (top + MOD_HEAD > surface.height - PIP_MARGIN) { top = first + STEP; left = from + STEP; }
     const spot = { left, top };
     left += size.width + PIP_MARGIN;
     row = Math.max(row, size.height);

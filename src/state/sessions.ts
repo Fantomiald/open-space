@@ -135,6 +135,10 @@ export interface CommandPostState {
   mods: ModInfo[] | null;
   /** the mods whose window is open, the last one opened or touched last (on top); kept in this browser across reloads */
   openMods: string[];
+  modPage: string | null;
+  openModPage: (id: string | null) => void;
+  teamAsk: { id: string; at: number } | null;
+  askTeamLaunch: (id: string) => void;
   /** the panel that lists the mods is open */
   modsOpen: boolean;
   /** the user's automatons, as the server last told them (shared/automata.ts) */
@@ -442,7 +446,7 @@ export interface CommandPostState {
   /** puts back a version of a trigger's history, or a deleted trigger (`at`: when it was replaced or deleted) */
   restoreTrigger: (id: string, at: number) => void;
   /** `test`: in plan mode, nothing changed; `body`: posing as a webhook's */
-  runTrigger: (id: string, run?: { test?: boolean; body?: string }) => void;
+  runTrigger: (id: string, run?: { test?: boolean; body?: string }) => boolean;
   cancelTriggerRun: (id: string) => void;
   /** adds a chat bot (null) or changes one; false when it could not leave */
   saveMessenger: (id: string | null, messenger: MessengerInput) => boolean;
@@ -593,6 +597,27 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   browserLanes: {},
   mods: null,
   openMods: readPreference<string[]>('mods-open', []),
+  modPage: readPreference<string | null>('mod-page', null),
+  openModPage: (id) => {
+    const s = get();
+    if (!id) {
+      const was = s.modPage;
+      if (!was) return;
+      set({ modPage: null });
+      writePreference('mod-page', null);
+      if (!s.columns.flat().includes(modSlot(was))) s.closeMod(was);
+      return;
+    }
+    if (s.outKeys.includes(outKey({ kind: 'mod', modId: id }))) { s.popOut({ kind: 'mod', modId: id }); return; }
+    if (s.modPage === id) return;
+    s.setView('focus');
+    const openMods = [...get().openMods.filter((each) => each !== id), id];
+    set({ modPage: id, openMods, searchOpen: false });
+    writePreference('mod-page', id);
+    writePreference('mods-open', openMods);
+  },
+  teamAsk: null,
+  askTeamLaunch: (id) => { get().openTeams(true, id); set({ teamAsk: { id, at: Date.now() } }); },
   modsOpen: false,
   modSettings: null,
   pip: readPreference<PipTarget | null>('pip', null),
@@ -940,7 +965,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   show: (sessionId) => {
-    if (get().recapOpen) get().setView('focus');
+    if (get().recapOpen || get().modPage) get().setView('focus');
     const s = get();
     if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
         const runId = s.sessions[sessionId]?.team?.runId;
@@ -1014,7 +1039,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       gridSizes: keepSizes(state.columns, columns, state.gridSizes),
       free: floating,
       columns, openIds, zoomedId: state.zoomedId && openIds.includes(state.zoomedId) && openIds.length > 1 ? state.zoomedId : null,
-      launcherOpen: state.launcherOpen && openIds.length > 0,
+      launcherOpen: state.launcherOpen && columns.length > 0,
     }));
     writeLayout(columns, get().selectedId);
     writeWindows(get());
@@ -1114,6 +1139,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   openMod: (id) => {
     if (get().outKeys.includes(outKey({ kind: 'mod', modId: id }))) { get().popOut({ kind: 'mod', modId: id }); return; }
+    if (get().modPage && get().modPage !== id) get().openModPage(null);
     const s = get(), opening = !s.openMods.includes(id);
     const openMods = [...s.openMods.filter((each) => each !== id), id];
     set({ openMods });
@@ -1127,6 +1153,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   closeMod: (id) => {
+    if (get().modPage === id) { set({ modPage: null }); writePreference('mod-page', null); }
     const openMods = get().openMods.filter((each) => each !== id);
     set({ openMods });
     writePreference('mods-open', openMods);
@@ -1233,6 +1260,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (s.recapOpen) set({ recapOpen: false, recapBack: null });
     if (s.automataOpen) set({ automataOpen: false });
     if (s.teamsOpen) set({ teamsOpen: false });
+    if (s.modPage) s.openModPage(null);
     writePreference('view', view);
     if (view !== 'focus') set({ launcherOpen: false });
     set({ view });
@@ -1277,6 +1305,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   openSettings: (open, section, row) => set((state) => ({ settingsOpen: open, settingsRow: row ?? null, settingsSection: section ?? (open && !state.settingsOpen ? 'general' : state.settingsSection) })),
   openBoard: (open) => set({ boardOpen: open, ...(open ? {} : { lastNote: null }) }),
   openAutomata: (open, runId = null, agent = null, fresh = false) => {
+    if (open && get().modPage) get().openModPage(null);
     if (open && get().view !== 'focus') get().setView('focus');
     if (open && get().teamsOpen) set({ teamsOpen: false });
     if (open && get().recapOpen) set({ recapOpen: false, recapBack: null });
@@ -1285,12 +1314,14 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (open && runId && can(get().scope, 'automatonLog')) get().send({ t: 'automatonLog', runId });
   },
   openRecap: (open) => {
+    if (open && get().modPage) get().openModPage(null);
     const { view, automataOpen, teamsOpen, recapOpen, recapBack } = get();
     if (open === recapOpen) return;
     if (open) set({ recapOpen: true, recapBack: { view, automataOpen, teamsOpen }, view: 'focus', automataOpen: false, teamsOpen: false });
     else set({ recapOpen: false, recapBack: null, ...recapBack });
   },
   openTeams: (open, teamId = null) => {
+    if (open && get().modPage) get().openModPage(null);
     if (open && get().view !== 'focus') get().setView('focus');
     if (open && get().automataOpen) set({ automataOpen: false });
     if (open && get().recapOpen) set({ recapOpen: false, recapBack: null });
@@ -1356,9 +1387,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
    * mode the open ones stay, and the launcher opens beside them.
    */
   openNewSession: (draft) => {
-    if (draft && get().recapOpen) get().setView('focus');
+    if (draft && (get().recapOpen || get().modPage)) get().setView('focus');
     const s = get();
-    if (draft && s.view === 'focus' && s.openIds.length) set({ launcherOpen: true, zoomedId: null });
+    if (draft && s.view === 'focus' && (s.openIds.length || s.columns.length)) set({ launcherOpen: true, zoomedId: null });
     else if (draft) s.select(null);
     set({ newSession: draft, ...(draft ? { newSessionSection: draft.section ?? null } : {}) });
   },
@@ -1377,7 +1408,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   duplicateSession: (sessionId) => { if (get().send({ t: 'duplicate', sessionId })) set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null }); },
   createSession: (options) => {
     if (!get().send({ t: 'create', options })) return false;
-    if (!options.background) set({ awaitingNew: true });
+    if (!options.background) { get().openModPage(null); set({ awaitingNew: true }); }
     lastCreate = options;
     return true;
   },
@@ -1414,10 +1445,11 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 /** Sessions waiting for the user and not seen yet, for the tab title. */
 export const selectAttentionCount = (state: CommandPostState) => userQueue(Object.values(state.sessions), state.teams.runs, state.seen).length;
 
-export const selectSessionsCovered = (state: Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen' | 'recapOpen'>) => state.view === 'dashboards' || state.automataOpen || state.teamsOpen || state.recapOpen;
+type Pages = Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen' | 'recapOpen'> & Partial<Pick<CommandPostState, 'modPage'>>;
+export const selectSessionsCovered = (state: Pages) => !!state.modPage || state.view === 'dashboards' || state.automataOpen || state.teamsOpen || state.recapOpen;
 
 /** Whether Escape is the selected session's (interrupt it, close a side view, close it): not while Settings or a page lies over it. */
-export const escapeReachesSessions = (state: Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen' | 'recapOpen' | 'settingsOpen'>) => !state.settingsOpen && !selectSessionsCovered(state);
+export const escapeReachesSessions = (state: Pages & Pick<CommandPostState, 'settingsOpen'>) => !state.settingsOpen && !selectSessionsCovered(state);
 
 /** The commands offered in a session folder (the ones of no folder until it was probed), or with no folder. */
 export const commandsIn = (state: Pick<CommandPostState, 'commands' | 'folderCommands'>, cwd?: string): SlashCommand[] => (cwd && state.folderCommands[cwd]) || state.commands;

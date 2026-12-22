@@ -13,6 +13,7 @@ import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
 import { parseRailMods } from '../shared/mods.ts';
+import { parseRailShortcuts } from '../shared/rail.ts';
 import { parseSavedTags, TAG_FALLBACKS } from '../shared/tags.ts';
 import { parseTagRules } from '../shared/tag-rules.ts';
 import { isStyleId, parseSavedStyles, parseStyleOverrides } from '../shared/custom-style.ts';
@@ -147,6 +148,8 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (tagRules) found.tagRules = tagRules;
   const railMods = parseRailMods(raw.railMods);
   if (railMods) found.railMods = railMods;
+  const railShortcuts = parseRailShortcuts(raw.railShortcuts);
+  if (railShortcuts) found.railShortcuts = railShortcuts;
   const customStyles = parseSavedStyles(raw.customStyles);
   if (customStyles) found.customStyles = customStyles;
   if (isStyleId(raw.customStyleId)) found.customStyleId = raw.customStyleId;

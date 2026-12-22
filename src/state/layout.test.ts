@@ -108,7 +108,16 @@ describe('sizes set by hand, when the windows change', () => {
   it('a column that gained a window is shared out again', () => {
     assert.deepEqual(keepSizes([['a', 'b'], ['c']], [['a', 'b', 'd'], ['c']], sizes), { columns: [0.6, 0.4], rows: [[], [0.2, 0.3, 0.5]] });
   });
-  it('another number of columns starts over', () => assert.equal(keepSizes([['a'], ['b']], [['a'], ['b'], ['c']], sizes), null));
+  it('a new column takes its share, the others keep their proportions but stay readable', () => {
+    const kept = keepSizes([['a'], ['b']], [['c'], ['a'], ['b']], { columns: [0.6, 0.4], rows: [[1], [1]] })!;
+    assert.equal(Math.round(kept.columns.reduce((sum, each) => sum + each, 0) * 1000), 1000);
+    assert.ok(kept.columns[1] > kept.columns[2]);
+    assert.ok(Math.min(...kept.columns) > 0.29);
+  });
+  it('a column closed gives its room to the others, in proportion', () => {
+    assert.deepEqual(keepSizes([['a'], ['b'], ['c']], [['a'], ['b']], { columns: [0.5, 0.25, 0.25], rows: [[1], [1], [1]] })?.columns.map((each) => Math.round(each * 100)), [56, 44]);
+  });
+  it('columns made of other windows start over', () => assert.equal(keepSizes([['a'], ['b']], [['c'], ['d'], ['e']], sizes), null));
   it('a column that lost its sizes is shared out alone', () => {
     const boxes = gridBoxes([['a'], ['b', 'c']], { columns: [0.5, 0.5], rows: [[], [0.6, 0.4]] }, { width: 1000, height: 600 }, ROOM_TILING);
     assert.equal(boxes.a.height, 600);

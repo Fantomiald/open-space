@@ -7,11 +7,11 @@ import { costsForMods, isModData, MOD_HEAD, modBox, NOT_PLACED, openingSpots, pi
 const page = { width: 1440, height: 900 };
 
 describe('mod windows', () => {
-  it('opens at its own size under the header, the next ones beside it, then on a new row', () => {
+  it('opens at its own size under the header and clear of the rail, the next ones beside it, then on a new row', () => {
     const spots = openingSpots([{ width: 380, height: 320 }, { width: 420, height: 200 }, { width: 380, height: 300 }, { width: 380, height: 300 }], page);
-    assert.deepEqual(spots.slice(0, 3), [{ left: 12, top: 72 }, { left: 404, top: 72 }, { left: 836, top: 72 }]);
-    assert.deepEqual(spots[3], { left: 12, top: 72 + 320 + MOD_HEAD + 12 }, 'below the tallest of the row');
-    assert.deepEqual(modBox({ width: 380, height: 320 }, NOT_PLACED, spots[0], page), { left: 12, top: 72, width: 380, height: 320 + MOD_HEAD });
+    assert.deepEqual(spots.slice(0, 3), [{ left: 72, top: 72 }, { left: 464, top: 72 }, { left: 896, top: 72 }]);
+    assert.deepEqual(spots[3], { left: 72, top: 72 + 320 + MOD_HEAD + 12 }, 'below the tallest of the row');
+    assert.deepEqual(modBox({ width: 380, height: 320 }, NOT_PLACED, spots[0], page), { left: 72, top: 72, width: 380, height: 320 + MOD_HEAD });
     const huge = modBox({ width: 960, height: 900 }, NOT_PLACED, { left: 12, top: 72 }, { width: 500, height: 400 });
     assert.ok(huge.width <= 500 && huge.height <= 400 && huge.left >= 0 && huge.top >= 0);
   });

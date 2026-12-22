@@ -1403,3 +1403,9 @@
 .cp-notice-card__session[aria-checked='false'] { color: var(--color-text-muted); }
 .cp-notice-card__session > span:last-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (pointer: coarse) { .cp-notice-card__session { height: 2.75rem; } .cp-notice-card__sessions[data-many] { max-height: 15.125rem; } }
+@media (min-width: 40.01rem) {
+  .cp-app[data-mode='focus'][data-view] > .cp-header[data-rail] > .cp-header__tools { flex: none; }
+  .cp-app[data-mode='focus'][data-view] > .cp-header[data-rail] > .cp-header__where { flex: 0 1 auto; min-height: 0; justify-content: flex-start; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
+  .cp-app[data-mode='focus'][data-view] > .cp-header[data-rail] > .cp-header__where > * { flex: none; }
+}
+.cp-find[data-short] { height: auto; max-height: min(34rem, calc(100dvh - 2 * var(--gutter))); }

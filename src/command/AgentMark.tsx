@@ -9,6 +9,11 @@ const ICONS: Record<MarkKind, () => ReactNode> = {
   write: PencilIcon, data: ChartIcon, store: PhoneIcon, research: SearchIcon, translate: LanguageIcon, money: CostIcon, legal: LegalIcon, plan: PlanIcon, grow: TrendIcon, agent: AgentIcon,
 };
 
+export function markIcon(name: string) {
+  const kind = markKind(name);
+  return kind === 'agent' ? undefined : ICONS[kind];
+}
+
 export type MarkSize = 'xs' | 'sm' | 'md' | 'lg';
 
 /** `script`: a script step's mark, the terminal whatever its name says. */

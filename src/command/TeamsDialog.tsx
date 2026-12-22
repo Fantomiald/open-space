@@ -17,6 +17,8 @@ import { blankAgent, freeAgentName } from '../state/agents.ts';
 import { ScrollingName } from './ScrollingName.tsx';
 import { useTeamFace } from './SessionFace.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
+import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
+import { MenuItems } from './MenuItems.tsx';
 import { AccountMenu, accountName } from './Accounts.tsx';
 import { HaltButton } from './TeamBar.tsx';
 import { EmptyState, Row } from './PrefsRow.tsx';
@@ -54,6 +56,16 @@ function Teams({ page = false }: { page?: boolean }) {
   const [agent, setAgent] = useState<string | null>(null);
   const [fresh, setFresh] = useState<Agent | null>(null);
   const [visit, setVisit] = useState(0);
+  const [asking, setAsking] = useState<{ id: string; what: Asked; at: number } | null>(null);
+  const ask = (id: string, what: Asked) => { setAsking({ id, what, at: Date.now() }); setView('missions'); setShown(id); };
+  const teamAsk = useSessions((s) => s.teamAsk);
+  useEffect(() => {
+    if (!teamAsk) return;
+    setAsking({ ...teamAsk, what: 'launch' });
+    setView('missions');
+    setShown(teamAsk.id);
+    useSessions.setState({ teamAsk: null });
+  }, [teamAsk]);
   const words = t.teams;
   const team = shown && shown !== 'new' ? state.teams.find((each) => each.id === shown) ?? null : null;
   const close = page ? () => setShown(null) : () => openTeams(false);
@@ -90,7 +102,7 @@ function Teams({ page = false }: { page?: boolean }) {
     const currentTeam = current && current !== 'new' ? state.teams.find((each) => each.id === current) ?? null : null;
     const main = view === 'agents'
       ? agentPage ?? <p className="cp-prefs__empty">{words.agents.none}</p>
-      : current === null ? <TeamBoard onPick={setShown} /> : <TeamDetail key={current} team={currentTeam} page close={close} onAgent={pickAgent} />;
+      : current === null ? <TeamBoard onPick={setShown} /> : <TeamDetail key={asking?.id === current ? `${current}:${asking.at}` : current} asked={asking?.id === current ? asking.what : undefined} team={currentTeam} page close={close} onAgent={pickAgent} />;
     const opened = view === 'agents' ? shownAgent !== null && agent !== null : shown !== null;
     return (
       <section className="cp-automata-page cp-teams-page cp-pipes" aria-label={view === 'agents' ? words.agents.title : words.title} data-open={opened || undefined}>
@@ -104,7 +116,7 @@ function Teams({ page = false }: { page?: boolean }) {
             : <button type="button" className="cp-button cp-pipes__new" data-variant="create" aria-pressed={shown === 'new'} onClick={() => setShown('new')}><PlusIcon />{words.add}</button>)}
           {view === 'agents' ? <AgentList shown={shownAgent} onPick={openAgent} /> : (
             <nav className="cp-pipes__list" aria-label={words.title}>
-              {state.teams.map((each) => <PipelineRow key={each.id} team={each} current={current === each.id} onPick={() => setShown(each.id)} />)}
+              {state.teams.map((each) => <PipelineRow key={each.id} team={each} current={current === each.id} onPick={() => setShown(each.id)} onAsk={(what) => ask(each.id, what)} />)}
             </nav>
           )}
         </aside>
@@ -184,7 +196,15 @@ function Heads({ team }: { team: Team }) {
   );
 }
 
-function PipelineRow({ team, current, onPick }: { team: Team; current: boolean; onPick: () => void }) {
+type Asked = 'launch' | 'remove';
+
+function PipelineRow({ team, current, onPick, onAsk }: { team: Team; current: boolean; onPick: () => void; onAsk: (what: Asked) => void }) {
+  const { menu, close, triggers } = useContextMenu<string>();
+  const manages = useCan('saveTeam'), launches = useCan('launchTeam');
+  const duplicate = () => {
+    const parsed = parseTeamInput({ ...inputOfTeam(team), name: t.teams.pipes.copyName(team.name).slice(0, 60) });
+    if ('input' in parsed) useSessions.getState().saveTeam(null, parsed.input);
+  };
   const runs = useSessions((s) => s.teams.runs);
   const sessions = useSessions((s) => s.sessions);
   const seen = useSessions((s) => s.seen);
@@ -193,11 +213,21 @@ function PipelineRow({ team, current, onPick }: { team: Team; current: boolean; 
   const counts = liveCounts(team.id, runs, sessions, seen);
   const last = lastTeamRuns(runs).get(team.id);
   return (
-    <button type="button" className="cp-pipes__row" aria-current={current ? 'page' : undefined} onClick={onPick}>
-      <span className="cp-pipes__row-title"><ScrollingName className="cp-pipes__row-name">{team.name}</ScrollingName>{counts.live > 0 && <span className="cp-pipes__live" data-state={counts.failed ? 'failed' : counts.asking ? 'asking' : 'working'}>{counts.failed ? words.pipes.failed : words.pipes.live}</span>}{last && <time className="cp-pipes__row-time" dateTime={new Date(last.at).toISOString()} title={formatAgo(now - last.at)}>{formatAge(now - last.at)}</time>}</span>
-      {team.note && <small className="cp-pipes__row-note">{team.note}</small>}
-      <span className="cp-pipes__row-meta"><Heads team={team} /><small>{words.list.agents(team.members.filter((member) => !member.script).length)}</small></span>
-    </button>
+    <>
+      {menu && (
+        <ContextMenu key={menu.id} menu={menu} label={team.name} onClose={close}>
+          <MenuItems close={close} items={[
+            ...(launches ? [{ label: words.pipes.launch, icon: <PlayIcon />, run: () => onAsk('launch') }] : []),
+            ...(manages ? [{ label: words.pipes.duplicate, icon: <DuplicateIcon />, run: duplicate }, { label: words.remove, icon: <RemoveIcon />, run: () => onAsk('remove'), danger: true }] : []),
+          ]} />
+        </ContextMenu>
+      )}
+      <button type="button" className="cp-pipes__row" aria-current={current ? 'page' : undefined} onClick={onPick} {...triggers('row')}>
+        <span className="cp-pipes__row-title"><ScrollingName className="cp-pipes__row-name">{team.name}</ScrollingName>{counts.live > 0 && <span className="cp-pipes__live" data-state={counts.failed ? 'failed' : counts.asking ? 'asking' : 'working'}>{counts.failed ? words.pipes.failed : words.pipes.live}</span>}{last && <time className="cp-pipes__row-time" dateTime={new Date(last.at).toISOString()} title={formatAgo(now - last.at)}>{formatAge(now - last.at)}</time>}</span>
+        {team.note && <small className="cp-pipes__row-note">{team.note}</small>}
+        <span className="cp-pipes__row-meta"><Heads team={team} /><small>{words.list.agents(team.members.filter((member) => !member.script).length)}</small></span>
+      </button>
+    </>
   );
 }
 
@@ -216,7 +246,7 @@ function TeamBoard({ onPick }: { onPick: (id: Shown) => void }) {
   );
 }
 
-function TeamDetail({ team, page = false, close, onAgent }: { team: Team | null; page?: boolean; close: () => void; onAgent: (name: string | 'new') => void }) {
+function TeamDetail({ asked, team, page = false, close, onAgent }: { asked?: Asked; team: Team | null; page?: boolean; close: () => void; onAgent: (name: string | 'new') => void }) {
   const roots = useSessions((s) => s.roots);
   const defaults = useSessions((s) => s.preferences);
   const sessions = useSessions((s) => s.sessions);
@@ -232,12 +262,12 @@ function TeamDetail({ team, page = false, close, onAgent }: { team: Team | null;
   const [draft, setDraft] = useState<TeamInput>(() => (team ? inputOfTeam(team) : newTeamInput(defaultFolder(roots, defaults.defaultFolder), defaults.model, defaults.permissionMode)));
   const [problem, setProblem] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(asked === 'remove');
   const [description, setDescription] = useState('');
   const [task, setTask] = useState('');
   const [view, setView] = useState<'flow' | 'runs' | 'settings'>('flow');
   const [side, setSide] = useState<'settings' | 'runs'>('settings');
-  const [launching, setLaunching] = useState(false);
+  const [launching, setLaunching] = useState(asked === 'launch');
   const [launchAccount, setLaunchAccount] = useState<string | null>(null);
   const launchBox = useRef<HTMLDivElement>(null);
   useDismiss(launching, launchBox, () => setLaunching(false));

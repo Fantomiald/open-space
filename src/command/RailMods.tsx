@@ -1,14 +1,17 @@
 import { MAX_RAIL_MODS, type ModInfo } from '../../shared/mods.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
+import { isModShown, modOpening, MOD_OPENINGS, openModAs, toggleMod } from '../state/mod-opening.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { CloseIcon, MOD_ICONS, PencilIcon, PinIcon, PopOutIcon, SettingsIcon, UnpinIcon } from './Icons.tsx';
+import { CheckIcon, ColumnsIcon, MaximizeIcon, MOD_ICONS, PencilIcon, PinIcon, PipIcon, PopOutIcon, SettingsIcon, UnpinIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
+import { usePhone } from '../lib/phone.ts';
 import { useCan, useCanSet } from './useCan.ts';
 
 const NONE: readonly string[] = [];
 const NO_MODS: readonly ModInfo[] = [];
+const OPENING_ICONS = { page: MaximizeIcon, beside: ColumnsIcon, floating: PipIcon };
 
 export function useRailPin(modId: string): MenuItem[] {
   const pins = useSessions((s) => s.preferences.railMods ?? NONE);
@@ -24,15 +27,18 @@ export function useRailPin(modId: string): MenuItem[] {
 }
 
 export function useModItems(mod: ModInfo): MenuItem[] {
-  const isOpen = useSessions((s) => s.openMods.includes(mod.id));
+  const usual = modOpening(mod.id);
+  const phone = usePhone();
   const configures = useCan('configureMod');
   const pin = useRailPin(mod.id);
-  const { openMod, closeMod, openModSettings, editMod } = useSessions.getState();
+  const { popOut, openModSettings, editMod } = useSessions.getState();
   return [
-    isOpen
-      ? { label: t.mods.dashboards.closeWindow, icon: <CloseIcon />, run: () => closeMod(mod.id) }
-      : { label: t.mods.dashboards.openWindow, icon: <PopOutIcon />, run: () => openMod(mod.id) },
-    ...pin,
+    ...MOD_OPENINGS.map((how) => {
+      const Icon = how === usual ? CheckIcon : OPENING_ICONS[how];
+      return { label: t.mods.openings[how], icon: <Icon />, run: () => openModAs(mod.id, how) };
+    }),
+    ...(phone ? [] : [{ label: t.common.out.popOut, icon: <PopOutIcon />, run: () => popOut({ kind: 'mod', modId: mod.id }) }]),
+    ...pin.map((item) => ({ ...item, apart: true })),
     ...(configures ? [
       { label: t.mods.settings, icon: <SettingsIcon />, run: () => openModSettings(mod.id), apart: true },
       { label: t.mods.settingsView.editWithAgent, icon: <PencilIcon />, run: () => editMod(mod.id) },
@@ -48,6 +54,7 @@ export function RailMods() {
   const pins = useSessions((s) => s.preferences.railMods ?? NONE);
   const mods = useSessions((s) => s.mods ?? NO_MODS);
   const openMods = useSessions((s) => s.openMods);
+  const modPage = useSessions((s) => s.modPage);
   const { menu, close, triggers } = useContextMenu<string>();
   const shown = pins.flatMap((id) => mods.find((mod) => mod.id === id) ?? []);
   if (!shown.length) return null;
@@ -56,11 +63,11 @@ export function RailMods() {
     <nav className="cp-header__tabs cp-header__pins" aria-label={t.mods.rail}>
       {shown.map((mod) => {
         const Icon = MOD_ICONS[mod.icon];
-        const isOpen = openMods.includes(mod.id);
+        const isOpen = isModShown({ openMods, modPage }, mod.id);
         return (
           <span key={mod.id} className="cp-header__pin" {...triggers(mod.id, true)}>
             <Tooltip text={mod.name}>
-              <button type="button" className="cp-header__tab" aria-pressed={isOpen} aria-label={mod.name} data-news={(mod.unread && !isOpen) || undefined} onClick={() => { const s = useSessions.getState(); if (isOpen) s.closeMod(mod.id); else s.openMod(mod.id); }}><Icon /></button>
+              <button type="button" className="cp-header__tab" aria-pressed={isOpen} aria-label={mod.name} data-news={(mod.unread && !isOpen) || undefined} onClick={() => toggleMod(mod.id)}><Icon /></button>
             </Tooltip>
           </span>
         );

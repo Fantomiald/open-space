@@ -8,10 +8,12 @@ import { EMPTY_EXPLORER, fileKind, parentOf, previewOf, previewUrl, treeRows, us
 import { useSessions } from '../state/sessions.ts';
 import { useCan } from './useCan.ts';
 import {
-  AlertIcon, BackIcon, ChevronDownIcon, ChevronRightIcon, CodeIcon, PreviewIcon, RevealIcon, FileArchiveIcon, FileAudioIcon, FileCodeIcon, FileConfigIcon, FileDataIcon, FileIcon, FileImageIcon, FileLockIcon,
+  AlertIcon, BackIcon, ChevronDownIcon, ChevronRightIcon, CodeIcon, CopyIcon, PreviewIcon, RevealIcon, FileArchiveIcon, FileAudioIcon, FileCodeIcon, FileConfigIcon, FileDataIcon, FileIcon, FileImageIcon, FileLockIcon,
   FileTableIcon, FileTextIcon, FileVideoIcon, FolderIcon, FolderOpenIcon, NewFileIcon, NewFolderIcon, PencilIcon, RefreshIcon, RemoveIcon, SaveIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
+import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
+import { MenuItems } from './MenuItems.tsx';
 
 const CodeEditor = lazy(() => import('./CodeEditor.tsx'));
 
@@ -107,6 +109,11 @@ function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }
   const writes = useCan('fileAction');
   const [naming, setNaming] = useState<Naming | null>(null);
   const [removing, setRemoving] = useState<TreeRow | null>(null);
+  const reveals = useCan('revealFile');
+  const { menu, close, triggers } = useContextMenu<TreeRow | null>();
+  const aimed = menu?.target ?? null;
+  const home = aimed ? (aimed.folder ? aimed.path : parentOf(aimed.path) ?? '') : '';
+  const startNew = (kind: 'newFile' | 'newFolder') => { if (home && !expanded.includes(home)) toggle(session.id, home); setNaming({ kind, folder: home }); };
   const list = useRef<HTMLUListElement>(null);
   const words = t.session.explorer;
   const root = nameOf(session.cwd.replace(/[\\/]+$/, ''));
@@ -142,7 +149,22 @@ function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }
   );
   const newField = (folder: string, depth: number) => (naming && naming.kind !== 'rename' && naming.folder === folder ? field(depth, '', naming.kind === 'newFolder') : null);
   return (
-    <div className="cp-files__tree">
+    <div className="cp-files__tree" {...triggers(null)}>
+      {menu && (
+        <ContextMenu key={menu.id} menu={menu} label={aimed?.name ?? words.tree} onClose={close}>
+          <MenuItems close={close} items={[
+            ...(writes ? [{ label: words.newFile, icon: <NewFileIcon />, run: () => startNew('newFile') }, { label: words.newFolder, icon: <NewFolderIcon />, run: () => startNew('newFolder') }] : []),
+            ...(aimed ? [
+              { label: words.copyPath, icon: <CopyIcon />, run: () => void navigator.clipboard.writeText(`${session.cwd.replace(/[\\/]+$/, '')}/${aimed.path}`), apart: true },
+              ...(reveals ? [{ label: IS_WINDOWS ? words.revealWindows : words.reveal, icon: <RevealIcon />, run: () => { useSessions.getState().send({ t: 'revealFile', sessionId: session.id, path: aimed.path }); } }] : []),
+              ...(writes ? [
+                { label: words.renameIt, icon: <PencilIcon />, run: () => setNaming({ kind: 'rename', path: aimed.path, name: aimed.name }), apart: true },
+                { label: words.removeConfirm, icon: <RemoveIcon />, run: () => setRemoving(aimed), danger: true },
+              ] : []),
+            ] : [{ label: t.session.panel.refresh, icon: <RefreshIcon />, run: () => refresh(session.id), apart: true }]),
+          ]} />
+        </ContextMenu>
+      )}
       <header className="cp-files__head">
         <span className="cp-files__root" title={session.cwd}>{root}</span>
         <span className="cp-files__tools">
@@ -160,7 +182,7 @@ function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }
           const unfolded = row.folder && expanded.includes(row.path);
           return (
             <Fragment key={row.path}>
-              <li className="cp-files__row" style={{ '--depth': row.depth } as CSSProperties} role="treeitem" aria-expanded={row.folder ? unfolded : undefined} aria-selected={row.path === openPath}>
+              <li className="cp-files__row" {...triggers(row)} style={{ '--depth': row.depth } as CSSProperties} role="treeitem" aria-expanded={row.folder ? unfolded : undefined} aria-selected={row.path === openPath}>
                 <button type="button" className="cp-files__entry" data-path={row.path} title={row.path} onClick={() => pick(row)} onKeyDown={(e) => keys(e, row, index)}>
                   <span className="cp-files__twist">{row.folder && (unfolded ? <ChevronDownIcon /> : <ChevronRightIcon />)}</span>
                   {row.folder ? <span className="cp-files__kind" data-kind="folder">{unfolded ? <FolderOpenIcon /> : <FolderIcon />}</span> : <KindIcon name={row.name} />}

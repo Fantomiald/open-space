@@ -10,12 +10,14 @@ import { AccountMenu, keyModels } from './Accounts.tsx';
 import { AgentModel, AgentSelect, useOffersAgents } from './AgentFields.tsx';
 import { LinesField } from './AutomataDialog.tsx';
 import { ScriptFields } from './ScriptFields.tsx';
+import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
+import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { t } from '../i18n/index.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, newScriptStep, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, PAUSE_PREFIX } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
-import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TerminalIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PencilIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TerminalIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
 import { ScrollingName } from './ScrollingName.tsx';
 import { Segmented } from './Segmented.tsx';
@@ -57,6 +59,10 @@ interface FlowState extends Flow {
 }
 
 interface AddAt { from?: string; to?: string; spot?: TeamSpot }
+
+type Aimed = { kind: 'step' | 'wait'; id: string } | { kind: 'link'; id: string; from: string; to: string };
+
+const onGate = (event: React.MouseEvent | MouseEvent) => (event.target as Element).closest('.cp-flow__gate') !== null;
 
 const FlowContext = createContext<FlowState | null>(null);
 const useFlow = () => useContext(FlowContext)!;
@@ -127,6 +133,7 @@ export function TeamFlow(props: Flow) {
     clearTimeout(leaving.current);
     if (id) hover(id); else leaving.current = window.setTimeout(() => hover(null), EDGE_LEAVE_MS);
   };
+  const { menu, close: closeMenu, openAt } = useContextMenu<Aimed>();
   const keys = useRef({ props, adding, picked, nodes });
   keys.current = { props, adding, picked, nodes };
   useEffect(() => {
@@ -202,6 +209,26 @@ export function TeamFlow(props: Flow) {
     if (next) change(next);
   };
 
+  const flowItems = (aimed: Aimed): MenuItem[] => {
+    if (aimed.kind === 'link') return [
+      ...(aimed.id.startsWith(KO_EDGE) || aimed.from === FLOW_START ? [] : [{ label: words.insert, icon: <PlusIcon />, run: () => startAdding({ from: aimed.from, to: aimed.to }) }]),
+      { label: words.removeLink, icon: <RemoveIcon />, run: () => change(unlink(draft, [aimed.id])), danger: true },
+    ];
+    if (aimed.kind === 'wait') return [
+      { label: words.pauseEdit, icon: <PencilIcon />, run: () => setOpen(`${PAUSE_PREFIX}${aimed.id}`) },
+      { label: words.waitRemove, icon: <RemoveIcon />, run: () => { change(withWait(draft, aimed.id, undefined)); setOpen(null); }, danger: true },
+    ];
+    const edit = { label: words.editStep, icon: <PencilIcon />, run: () => setOpen(aimed.id) };
+    const member = draft.members.find((each) => each.id === aimed.id);
+    if (!member) return [edit];
+    return [
+      edit,
+      { label: words.duplicate, icon: <DuplicateIcon />, run: () => { const { team, id } = duplicated(draft, member); change(team); setOpen(id); } },
+      { label: words.addAfter, icon: <PlusIcon />, run: () => startAdding({ from: member.id }) },
+      { label: words.remove, icon: <RemoveIcon />, run: () => { change(withoutMember(draft, member.id)); setOpen(null); }, danger: true },
+    ];
+  };
+
   return (
     <FlowContext.Provider value={{ ...props, setOpen, vertical: upright, frame, editFrame, heights, adding, setAdding: startAdding, hovered, setHovered, toFlow, ready }}>
       <section className="cp-flow" aria-label={words.label} data-run={run ? true : undefined} data-vertical={upright || undefined}>
@@ -224,12 +251,15 @@ export function TeamFlow(props: Flow) {
             onNodeClick={(_, node) => { if (WITHOUT_PANEL.has(node.id)) return; if (run) props.onOpen?.(node.id); else if (manages) setOpen(node.id); }}
             onPaneClick={() => { setOpen(null); setAdding(null); }}
             onPaneContextMenu={(event) => { if (!manages) return; event.preventDefault(); const spot = toFlow.current({ x: event.clientX, y: event.clientY }); startAdding({ spot: { x: Math.round(spot.x), y: Math.round(spot.y) } }); }}
+            onNodeContextMenu={(event, node) => { if (manages && !run && !WITHOUT_PANEL.has(node.id)) openAt({ kind: onGate(event) ? 'wait' : 'step', id: node.id }, event); }}
+            onEdgeContextMenu={(event, edge) => { if (!manages || run) return; if (onGate(event)) openAt({ kind: 'wait', id: edge.target }, event); else if (edge.deletable) openAt({ kind: 'link', id: edge.id, from: edge.source, to: edge.target }, event); }}
             onEdgeMouseEnter={(_, edge) => { if (manages) setHovered(edge.id); }}
             onEdgeMouseLeave={() => setHovered(null)}
           >
             <FlowTools canvas={canvas} />
             {run && <RunPanel run={run} draft={draft} />}
           </ReactFlow>
+          {menu && <ContextMenu key={menu.id} menu={menu} label={words.label} onClose={closeMenu}><MenuItems items={flowItems(menu.target)} close={closeMenu} /></ContextMenu>}
           {props.prompt && <div className="cp-flow__prompt">{props.prompt}</div>}
         </div>
         {manages && adding ? <AddPanel /> : manages && props.open ? <Inspector key={props.open} /> : props.side}

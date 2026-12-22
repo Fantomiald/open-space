@@ -6,6 +6,7 @@ import { defaultFolder, folderName, formatClock, plainText } from '../lib/format
 import { shownFolder } from '../state/worktrees.ts';
 import { nativeView, ownCommand, typedName, withOwnCommands } from '../state/commands.ts';
 import { FILTERS, filterCounts, isCommandQuery, searchResults, type Action, type Filter, type Group, type Result } from '../state/search.ts';
+import { openModAsUsual } from '../state/mod-opening.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { usePhone } from '../lib/phone.ts';
 import { can, canSet, isLimited } from '../state/scope.ts';
@@ -149,7 +150,7 @@ function PaletteContent() {
   const runAction = (id: string) => {
     const s = store();
     close();
-    if (id.startsWith(MOD_ACTION)) { s.openMod(id.slice(MOD_ACTION.length)); return; }
+    if (id.startsWith(MOD_ACTION)) { openModAsUsual(id.slice(MOD_ACTION.length)); return; }
     switch (id as ActionId) {
       case 'newSession': s.openNewSession({}); break;
       case 'mods': s.openModsPanel(true); break;

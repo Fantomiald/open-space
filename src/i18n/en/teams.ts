@@ -221,6 +221,8 @@ export const teams: Dictionary['teams'] = {
     editAgent: (name: string) => `Edit ${name}`,
     pick: 'Add to the pipeline',
     searchAdd: 'Search an agent',
+    editStep: 'Edit',
+    removeLink: 'Remove the link',
     addAfter: 'Add after',
     insert: 'Insert here',
     pause: 'Pause',

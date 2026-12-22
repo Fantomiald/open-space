@@ -16,6 +16,8 @@ import {
   AgentIcon, AlertIcon, ArrowsIcon, AutomatonIcon, BackIcon, ClockIcon, CloseIcon, CopyIcon, FailedIcon, ItsMeIcon, MessageIcon, MoreIcon, PauseIcon, PencilIcon, PipelineIcon, PlayIcon, PlusIcon, QuestionIcon, ReadyIcon, RefreshIcon, RemoveIcon, SearchIcon, StartingIcon, StopIcon, TerminalIcon, TestIcon, WebhookIcon,
 } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
+import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
+import { MenuItems } from './MenuItems.tsx';
 import { ScriptResult } from './ScriptFields.tsx';
 import { Segmented } from './Segmented.tsx';
 import { Switch } from './Switch.tsx';
@@ -164,7 +166,7 @@ export function AutomataPage() {
                     : <EmptyState icon={<AutomatonIcon />} title={t.common.empty.automata.title} text={t.common.empty.automata.text}>
                         {manages && <button type="button" className="cp-button" data-variant="primary" onClick={create}><PlusIcon />{t.automata.room.add}</button>}
                       </EmptyState>)}
-                  {rows.map((each) => <TriggerRow key={each.id} trigger={each} now={now} current={pickedId === each.id} onPick={() => pick(each.id)} onToggle={manages ? () => toggle(each) : undefined} />)}
+                  {rows.map((each) => <TriggerRow key={each.id} trigger={each} now={now} current={pickedId === each.id} onPick={() => pick(each.id)} onToggle={manages ? () => toggle(each) : undefined} onEdit={() => setEditing({ id: each.id })} />)}
                   <DeletedTriggers />
                 </div>
               </div>
@@ -236,7 +238,10 @@ function WatchItem({ trigger, kind, busy, now, onPick, onDismiss }: { trigger: T
   );
 }
 
-function TriggerRow({ trigger, now, current, onPick, onToggle }: { trigger: Trigger; now: number; current: boolean; onPick: () => void; onToggle?: () => void }) {
+function TriggerRow({ trigger, now, current, onPick, onToggle, onEdit }: { trigger: Trigger; now: number; current: boolean; onPick: () => void; onToggle?: () => void; onEdit: () => void }) {
+  const { menu, close, triggers } = useContextMenu<string>();
+  const { runTrigger, deleteTrigger } = useSessions.getState();
+  const runs = useCan('runTrigger'), hookBase = useSessions((s) => (s.preferences.hooksAddress ? `${s.preferences.hooksAddress}/hooks` : s.triggers.hookBase));
   const state = useSessions((s) => s.triggers);
   const sessions = useSessions((s) => s.sessions);
   const paused = useSessions((s) => s.preferences.automataPaused);
@@ -253,19 +258,31 @@ function TriggerRow({ trigger, now, current, onPick, onToggle }: { trigger: Trig
   if (busy) next = <><b className="cp-autos__live"><span className="cp-autos__live-dot" aria-hidden="true" />{busy.state === 'perm' ? capitalized(words.triggers.outcome.asking) : words.board.live}</b><small>{busy.state === 'perm' ? formatDuration(now - busy.stateSince) : words.board.since(formatDuration(now - (busy.busySince ?? busy.stateSince)))}</small></>;
   else if (script) next = <><b className="cp-autos__live"><span className="cp-autos__live-dot" aria-hidden="true" />{words.board.live}</b><small>{words.board.since(formatDuration(now - script.at))}</small></>;
   return (
-    <div className="cp-autos__row" role="listitem" aria-current={current || undefined} data-off={!trigger.enabled || undefined} data-live={live} onClick={onPick}>
-      <span className="cp-autos__tile"><TriggerIcon trigger={trigger} />{live && <Fibre />}</span>
-      <span className="cp-autos__name">
-        <button type="button" onClick={(event) => { event.stopPropagation(); onPick(); }}>{trigger.name}</button>
-        <small>{starts}</small>
-      </span>
-      <span className="cp-autos__when" title={scheduleLabel(trigger)}><KindIcon trigger={trigger} /><span>{scheduleLabel(trigger)}</span></span>
-      <Squares statuses={lastFive(state.runs, trigger.id, sessions)} />
-      <span className="cp-autos__next">{next}</span>
-      <span className="cp-autos__switch" onClick={(event) => event.stopPropagation()}>
-        {onToggle && <Switch checked={trigger.enabled} label={trigger.enabled ? words.triggers.pause : words.triggers.resume} onChange={onToggle} />}
-      </span>
-    </div>
+    <>
+      <div className="cp-autos__row" role="listitem" aria-current={current || undefined} data-off={!trigger.enabled || undefined} data-live={live} onClick={onPick} {...triggers('row')}>
+        <span className="cp-autos__tile"><TriggerIcon trigger={trigger} />{live && <Fibre />}</span>
+        <span className="cp-autos__name">
+          <button type="button" onClick={(event) => { event.stopPropagation(); onPick(); }}>{trigger.name}</button>
+          <small>{starts}</small>
+        </span>
+        <span className="cp-autos__when" title={scheduleLabel(trigger)}><KindIcon trigger={trigger} /><span>{scheduleLabel(trigger)}</span></span>
+        <Squares statuses={lastFive(state.runs, trigger.id, sessions)} />
+        <span className="cp-autos__next">{next}</span>
+        <span className="cp-autos__switch" onClick={(event) => event.stopPropagation()}>
+          {onToggle && <Switch checked={trigger.enabled} label={trigger.enabled ? words.triggers.pause : words.triggers.resume} onChange={onToggle} />}
+        </span>
+      </div>
+      {menu && (
+        <ContextMenu key={menu.id} menu={menu} label={trigger.name} onClose={close}>
+          <MenuItems close={close} items={[
+            ...(runs ? [{ label: words.triggers.runNow, icon: <PlayIcon />, run: () => runTrigger(trigger.id), disabled: !!busy || !!script }] : []),
+            ...(onToggle ? [{ label: words.board.detail.edit, icon: <PencilIcon />, run: onEdit }, { label: trigger.enabled ? words.triggers.pause : words.triggers.resume, icon: trigger.enabled ? <PauseIcon /> : <PlayIcon />, run: onToggle }] : []),
+            ...(trigger.kind === 'webhook' ? [{ label: words.board.detail.copyHook, icon: <CopyIcon />, run: () => void navigator.clipboard.writeText(hookUrl(hookBase, trigger)) }] : []),
+            ...(onToggle ? [{ label: words.triggers.remove, icon: <RemoveIcon />, run: () => deleteTrigger(trigger.id), danger: true }] : []),
+          ]} />
+        </ContextMenu>
+      )}
+    </>
   );
 }
 

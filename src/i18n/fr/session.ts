@@ -415,6 +415,8 @@ export const session = {
     newFile: 'Nouveau fichier',
     newFolder: 'Nouveau dossier',
     newFileIn: (folder: string) => `Nouveau fichier dans ${folder}`,
+    copyPath: 'Copier le chemin',
+    renameIt: 'Renommer',
     newFolderIn: (folder: string) => `Nouveau dossier dans ${folder}`,
     rename: (name: string) => `Renommer ${name}`,
     remove: (name: string) => `Mettre ${name} à la corbeille`,
