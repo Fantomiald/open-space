@@ -541,6 +541,16 @@ export const session = {
       title: 'Vidéo de l’écran', play: 'Lire la vidéo', close: 'Fermer la vidéo', name: 'Vidéo du simulateur',
       attach: 'Joindre au message', save: 'Enregistrer', drop: 'Jeter la vidéo', failed: 'La vidéo n’a pas pu être lue.',
     },
+    several: {
+      count: (count: number) => `${count} appareils`,
+      add: 'Ajouter un appareil à côté', addShort: 'Ajouter',
+      memory: (most: number) => `Chaque appareil allumé prend environ 4 Go de mémoire. Une session en montre ${most} au plus.`,
+      gestures: 'Qui suit tes gestes', apart: 'Un par un', together: 'Tous ensemble',
+      remove: (name: string) => `Retirer ${name}`,
+            off: (count: number) => `Éteindre les ${count} appareils`,
+      app: { installing: 'installe l’app', running: 'app en marche', stopped: 'app arrêtée', crashed: 'app fermée seule', failed: 'app pas ouverte' },
+      none: 'app pas lancée',
+    },
     acts: { touch: 'Touche', swipe: 'Fait glisser', type: 'Tape', home: 'Revient à l’accueil', rotate: 'Tourne l’appareil', screenshot: 'Regarde l’écran', elements: 'Lit l’écran', wait: 'Attend que l’écran soit stable' },
   },
   browser: {

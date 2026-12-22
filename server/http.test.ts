@@ -127,7 +127,7 @@ before(async () => {
   hooksPort = await freePort();
   modsPort = await freePort();
   const created = createWebServer({
-    simulators: { watch: async (id, res, video) => { res.writeHead(200).end(`${video ? 'video' : 'live'} ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); }, film: (id) => (id === 's1' ? filmed : null), drop: async (upload, name, bytes) => { droppedFiles.push(`${upload} ${name} ${bytes}`); return name !== 'refused'; } },
+    simulators: { watch: async (id, res) => { res.writeHead(200).end(`live ${id}`); }, stream: async (id, socket) => { socket.send(`video ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); }, film: (id) => (id === 's1' ? filmed : null), drop: async (upload, name, bytes) => { droppedFiles.push(`${upload} ${name} ${bytes}`); return name !== 'refused'; } },
     policy: loopbackPolicy([port], SECRET), distDir, soundsDir: path.join(base, 'sounds'), attachmentsDir: path.join(base, 'attachments'), uploadsDir: path.join(base, 'uploads'), dev: false, devPort: 5174,
     onConnection: () => { connections++; }, log: () => {},
     transcribe: async (bytes, locale) => {
@@ -407,14 +407,26 @@ describe('WebSocket upgrade', () => {
   const origin = () => `http://127.0.0.1:${port}`;
 
   it('shows a session’s simulator to a page with the cookie only', async () => {
-    for (const kind of ['view', 'live', 'shot', 'film']) assert.equal((await fetch(`${origin()}/simulator/s1/${kind}`)).status, 401, kind);
+    for (const kind of ['view', 'shot', 'film']) assert.equal((await fetch(`${origin()}/simulator/s1/${kind}`)).status, 401, kind);
     const get = (target: string) => fetch(origin() + target, { headers: { Cookie: COOKIE } });
     assert.equal(await (await get('/simulator/s1/view')).text(), 'live s1');
-    assert.equal(await (await get('/simulator/s1/live')).text(), 'video s1');
     assert.equal((await get('/simulator/s1/shot')).headers.get('content-type'), 'image/png');
+    assert.equal(await (await get('/simulator/s1.2/view')).text(), 'live s1.2', 'a device beside the session’s own');
     const film = await fetch(`${origin()}/simulator/s1/film`, { headers: { Cookie: COOKIE, Range: 'bytes=2-4' } });
     assert.deepEqual([film.status, film.headers.get('content-type'), await film.text()], [206, 'video/mp4', 'lm-']);
     for (const target of ['/simulator/s2/film', '/simulator/s2/shot', '/simulator/s1/exec', '/simulator/s1']) assert.equal((await get(target)).status, 404, target);
+  });
+
+  it('shows its video by a WebSocket, to the same pages, from the app origin', async () => {
+    const watch = (headers: Record<string, string>, from?: string, target = 's1.1/live') => new Promise<string>((resolve) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/simulator/${target}`, { origin: from, headers });
+      socket.on('message', (data: Buffer) => { socket.close(); resolve(data.toString()); });
+      socket.on('error', () => resolve('rejected'));
+    });
+    assert.equal(await watch({ Cookie: COOKIE }, origin()), 'video s1.1');
+    assert.equal(await watch({}, origin()), 'rejected');
+    assert.equal(await watch({ Cookie: COOKIE }, 'https://evil.example'), 'rejected');
+    assert.equal(await watch({ Cookie: COOKIE }, origin(), 's1/view'), 'rejected');
   });
 
   it('takes the files of an app from Open Space’s own page only', async () => {
@@ -516,7 +528,7 @@ describe('a phone linked under the Tailscale name', () => {
       policy, distDir: path.join(phoneBase, 'dist'), soundsDir: phoneBase, attachmentsDir: phoneBase, uploadsDir: phoneBase, dev: false, devPort: 5174, onConnection: () => {}, log: () => {},
       sessionFile: (sessionId, relative, fromDevice) => { explorers.push(fromDevice); return sessionId === 's1' ? resolveInside(path.join(phoneBase, 'dist'), relative) : null; },
       devicePermissions: () => permissions,
-      simulators: { watch: async () => {}, capture: async () => Buffer.from('png'), film: () => filmed, drop: async () => false },
+      simulators: { watch: async () => {}, stream: async () => {}, capture: async () => Buffer.from('png'), film: () => filmed, drop: async () => false },
       mcp: { key: (sessionId) => `key-of-${sessionId}`, known: (sessionId) => sessionId === 's1', external: () => 'k'.repeat(43), messenger: () => null, handle: async (caller) => ({ status: 200, json: { caller } }) },
       devices: {
         authenticate: (value, via) => devices.authenticate(value, via)?.id ?? null, challenge: (id) => devices.challenge(id), proofValid: (id, given) => devices.proofValid(id, given),

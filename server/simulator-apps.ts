@@ -9,7 +9,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type AppConfiguration, type AppFailure, type AppLog, type AppStep, BUNDLE_ID, type InstalledApp, type LogLevel, MAX_APP_LOGS, reloadsCode, type SimulatorApp, type SimulatorAppAction } from '../shared/simulator-app.ts';
+import { type AppConfiguration, type AppFailure, type BesideState, type AppLog, type AppStep, BUNDLE_ID, type InstalledApp, type LogLevel, MAX_APP_LOGS, reloadsCode, type SimulatorApp, type SimulatorAppAction } from '../shared/simulator-app.ts';
 import { type BuiltApp, buildErrors, builtApp, compiledFile, installedApps, logPredicate, metroLine, printedLine, runningApps, type Said, schemeFor, schemesOf, systemLine } from './ios-build.ts';
 import { findApps, type IosApp, projectIn, xcodeArguments } from './ios-apps.ts';
 import { freePort, metroAt, metroCommand, packageBin, real, reloadApps, runningMetro } from './metro.ts';
@@ -61,6 +61,9 @@ export function starter(environment: NodeJS.ProcessEnv): Start {
 /** A Metro of ours: one per folder, shared by the sessions that run it, gone with the last of them. */
 interface Metro { process: Started; port: number; root: string; users: Set<string>; said: string; ended: boolean }
 
+/** The app on a device beside: what it is, and its process once it is open. */
+interface Beside { bundleId: string; process: Started | null }
+
 interface Session {
   folder: string;
   found: IosApp[];
@@ -76,7 +79,8 @@ interface Session {
   /** the device the launch is for */
   udid: string | null;
   /** the app open: its process, and the log of its system */
-  open: { app: BuiltApp; id: string; configuration: AppConfiguration; process: Started; log: Started } | null;
+  open: { app: BuiltApp; script: boolean; expo: boolean; id: string; configuration: AppConfiguration; process: Started; log: Started } | null;
+  beside: Map<string, Beside>;
   logs: AppLog[];
   waiting: AppLog[];
   /** warnings Metro told before the system's log did, until when each is waited for */
@@ -97,6 +101,8 @@ export interface SimulatorAppsDeps {
   device: (sessionId: string) => Promise<string>;
   /** the device live in a session now */
   liveDevice: (sessionId: string) => string | null;
+  /** the devices live beside it */
+  beside: (sessionId: string) => string[];
   /** a folder's files as one text: another one means they changed */
   mark: (folder: string) => Promise<string>;
   onState: (sessionId: string, app: SimulatorApp | null) => void;
@@ -160,8 +166,8 @@ export class SimulatorApps {
       return known.state;
     }
     const session: Session = {
-      folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, logs: [], waiting: [], warnings: [], number: 0, mark: '', again: false,
-      state: { apps, chosen: apps[0]?.id ?? null, configuration: 'Debug', bundleId: null, relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: this.now(), took: 0, failure: null, errors: [], output: '', metro: null, warned: 0, failed: 0 },
+      folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, beside: new Map(), logs: [], waiting: [], warnings: [], number: 0, mark: '', again: false,
+      state: { apps, chosen: apps[0]?.id ?? null, configuration: 'Debug', bundleId: null, relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: this.now(), took: 0, failure: null, errors: [], output: '', metro: null, beside: {}, warned: 0, failed: 0 },
     };
     this.sessions.set(sessionId, session);
     this.deps.onState(sessionId, session.state);
@@ -224,6 +230,7 @@ export class SimulatorApps {
       if (reloads) await this.deps.run(XCRUN, ['simctl', 'spawn', udid, 'defaults', 'write', built.bundleId, 'RCT_jsLocation', `localhost:${session.port}`]);
       await this.open(sessionId, session, app, udid, built, configuration, reloads, current);
       if (current() && session.state.phase === 'launching') this.change(sessionId, session, { phase: 'running', step: null, since: this.now() });
+      if (current()) for (const each of this.deps.beside(sessionId)) void this.openBeside(sessionId, each);
     } catch (error) {
       if (error instanceof CalledOff || session.turn !== turn) return session.state;
       const failure = error instanceof LaunchError ? error.failure : session.state.step ?? 'tool';
@@ -327,7 +334,7 @@ export class SimulatorApps {
       if (!current()) throw new CalledOff();
       const bundle = path.join(results, 'build.xcresult');
       let output = '', shown = 0;
-      const process = this.deps.start(XCODEBUILD, [...what, '-resultBundlePath', bundle, 'build'], { cwd: app.native, onLine: (line) => {
+      const process = this.deps.start(XCODEBUILD, [...what, '-resultBundlePath', bundle, 'ENABLE_ONLY_ACTIVE_RESOURCES=NO', 'build'], { cwd: app.native, onLine: (line) => {
         output = `${output}${line}\n`.slice(-MAX_OUTPUT);
         const file = compiledFile(line);
         if (!file || !current() || this.now() - shown < LOG_EVERY_MS) return;
@@ -376,7 +383,7 @@ export class SimulatorApps {
       // a JavaScript app's own words come through its console: what else it prints is its libraries'
       if (said && (!script || said.level === 'error')) this.say(sessionId, session, said);
     } });
-    const open = { app: built, id: app.id, configuration, process, log };
+    const open = { app: built, script: reloads, expo: app.kind === 'expo', id: app.id, configuration, process, log };
     session.open = open;
     void process.done.then(async (code) => {
       if (session.open !== open) return;
@@ -386,6 +393,57 @@ export class SimulatorApps {
       this.change(sessionId, session, { phase: crashed ? 'crashed' : 'stopped', step: null, since: this.now(), outdated: false, output: crashed ? printed : '' });
     });
     if (reloads && app.kind === 'expo') await this.openDevClient(udid, built, session.port!);
+  }
+
+  /** The app just launched, on a device put beside the session's own: installed and opened as it is, followed until it ends, its log left aside. */
+  async openBeside(sessionId: string, udid: string) {
+    const session = this.sessions.get(sessionId), open = session?.open;
+    if (!session || !open || session.state.phase !== 'running' || udid === session.udid) return;
+    const slot: Beside = { bundleId: open.app.bundleId, process: null };
+    session.beside.get(udid)?.process?.stop();
+    session.beside.set(udid, slot);
+    const there = () => session.beside.get(udid) === slot;
+    const tell = (phase: BesideState) => { if (there()) this.change(sessionId, session, { beside: { ...session.state.beside, [udid]: phase } }); };
+    tell('installing');
+    try {
+      await this.must('install', XCRUN, ['simctl', 'install', udid, open.app.path]);
+      if (!there()) return;
+      if (open.script) await this.deps.run(XCRUN, ['simctl', 'spawn', udid, 'defaults', 'write', open.app.bundleId, 'RCT_jsLocation', `localhost:${session.port}`]);
+      if (!there()) return;
+      let opened = () => {};
+      const runs = new Promise<true>((resolve) => { opened = () => resolve(true); });
+      const process = this.deps.start(XCRUN, ['simctl', 'launch', '--console-pty', '--terminate-running-process', udid, open.app.bundleId], { onLine: () => opened() });
+      slot.process = process;
+      // its first line is simctl's, once the app is open
+      if (await Promise.race([runs, process.done]) !== true) throw new Error('simctl launch');
+      void process.done.then((code) => { tell(code === 0 ? 'stopped' : 'crashed'); if (there()) session.beside.delete(udid); });
+      if (open.script && open.expo && session.port !== null) await this.openDevClient(udid, open.app, session.port);
+      tell('running');
+    } catch (error) {
+      this.deps.log('cannot launch the app on the device beside', error);
+      tell('failed');
+    }
+  }
+
+  /** The app ends on the devices beside: all of them, or one; what is told of it goes too, or says it stopped. */
+  private closeBeside(session: Session, only?: string) {
+    for (const [udid, { process }] of session.beside) {
+      if (only !== undefined && udid !== only) continue;
+      session.beside.delete(udid);
+      process?.stop();
+    }
+    const { [only ?? '']: _one, ...others } = session.state.beside;
+    session.state = { ...session.state, beside: only === undefined ? {} : others };
+  }
+
+  /** A device beside the session's own came or left: the app running is launched there too. */
+  besideChanged(sessionId: string, simulator: Pick<SimulatorState, 'udid' | 'phase'> | null) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    const live = this.deps.beside(sessionId), gone = Object.keys(session.state.beside).filter((udid) => !live.includes(udid));
+    for (const udid of gone) this.closeBeside(session, udid);
+    if (gone.length) this.change(sessionId, session, {});
+    if (simulator?.phase === 'live' && !(simulator.udid in session.state.beside)) void this.openBeside(sessionId, simulator.udid);
   }
 
   /** An app with Expo's development client opens on a list of servers: it is sent to ours. */
@@ -468,6 +526,11 @@ export class SimulatorApps {
     const session = this.sessions.get(sessionId);
     // the app launched here ends by its own process: its state then says stopped, not crashed
     if (what !== 'open' && session?.open?.app.bundleId === bundleId) this.stop(sessionId);
+    if (what !== 'open') for (const [id, each] of this.sessions) {
+      if (each.beside.get(udid)?.bundleId !== bundleId) continue;
+      this.closeBeside(each, udid);
+      this.change(id, each, { beside: { ...each.state.beside, [udid]: 'stopped' } });
+    }
     const verb = what === 'open' ? 'launch' : what === 'close' ? 'terminate' : 'uninstall';
     const done = await this.deps.run(XCRUN, ['simctl', verb, udid, bundleId]);
     if (done.code && what !== 'close') throw new Error(done.stderr || `simctl ${verb}`);
@@ -508,6 +571,7 @@ export class SimulatorApps {
   }
 
   private close(session: Session) {
+    this.closeBeside(session);
     const { open } = session;
     if (!open) return;
     session.open = null;

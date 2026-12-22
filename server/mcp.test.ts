@@ -34,6 +34,7 @@ function fakeSimulator() {
       { udid: 'U1', name: 'iPhone 18 Pro', version: 'iOS 27.3', family: 'iphone', booted: false, sessionId: null, last: true },
     ],
     start: async (...args) => { asked.push(['start', ...args]); live = true; },
+    startBeside: async (...args) => { if (!live) return null; asked.push(['startBeside', ...args]); return 's1'; },
     stop: async () => { live = false; },
     touch: async (...args) => { asked.push(['touch', ...args]); },
     swipe: async (...args) => { asked.push(['swipe', ...args]); },
@@ -54,7 +55,7 @@ function fakeApps(broken = false) {
   const asked: string[] = [];
   const base: SimulatorApp = {
     apps: [{ id: '.:expo', name: 'Randos', kind: 'expo' }], chosen: '.:expo', configuration: 'Debug', bundleId: 'com.exemple.randos', relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: 0, took: 0,
-    failure: null, errors: [], output: '', metro: null, warned: 0, failed: 0,
+    failure: null, errors: [], output: '', metro: null, beside: {}, warned: 0, failed: 0,
   };
   let app = base;
   const start = (what: string) => async () => {
@@ -2145,6 +2146,23 @@ describe('the simulator tool', () => {
     for (const action of ['devices', 'screenshot', 'elements', 'wait']) assert.ok(!(await drive(planning, { action })).isError, action);
     for (const action of ['launch', 'reload', 'close']) assert.equal((await run(planning, { action })).isError, true, action);
     for (const action of ['log', 'state']) assert.ok(!(await run(planning, { action })).isError, action);
+    assert.deepEqual(asked, []);
+  });
+
+  it('works on the device it names among its own, and puts another one beside', async () => {
+    const { api, asked } = withSimulator();
+    assert.equal((await drive(api, { action: 'start', beside: true })).content[0].text, st.simulator.noPlace, 'none to put it beside');
+    await drive(api, { action: 'start' });
+    asked.length = 0;
+    await drive(api, { action: 'start', device: 'U1', beside: true });
+    assert.deepEqual(asked, [['startBeside', 's1', 'U1']]);
+    asked.length = 0;
+    assert.equal((await drive(api, { action: 'start', device: 'iPhone 18 Pro 2', beside: true })).content[0].text, st.simulator.noDevice);
+    asked.length = 0;
+    await drive(api, { action: 'touch', ref: '@e2', device: 'iphone 18 pro' });
+    assert.deepEqual(asked, [['touchElement', 's1', '@e2', false]]);
+    asked.length = 0;
+    assert.equal((await drive(api, { action: 'touch', ref: '@e2', device: 'iPhone 17' })).content[0].text, st.simulator.notYours, 'another session’s');
     assert.deepEqual(asked, []);
   });
 

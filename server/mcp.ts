@@ -19,7 +19,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
-import { MAX_SIMULATOR_TEXT } from '../shared/simulator.ts';
+import { MAX_SIMULATOR_TEXT, MAX_SIMULATORS, simulatorsOf, type SimulatorState } from '../shared/simulator.ts';
 import type { LogLevel, SimulatorApp } from '../shared/simulator-app.ts';
 import type { SimulatorApps } from './simulator-apps.ts';
 import { ElementError, type Simulators } from './simulators.ts';
@@ -503,7 +503,8 @@ export const TOOLS: Tool[] = [
       properties: {
         action: { type: 'string', enum: ['devices', 'start', 'stop', 'elements', 'screenshot', 'touch', 'swipe', 'type', 'wait', 'home', 'rotate'] },
         ref: { type: 'string', description: 'For touch: an element of elements, such as @e2' },
-        device: { type: 'string', description: 'For start: a udid or a name of devices (default: the last one used)' },
+        device: { type: 'string', description: 'A udid or a name: for start, the one to boot (default: the last one used); for the rest, which of your devices (default: your first)' },
+        beside: { type: 'boolean', description: `For start: puts it beside your device instead of in its place, ${MAX_SIMULATORS} at most. simulator_app then runs the app on all of them; each takes about 4 GB of memory, so stop those you no longer need; stopping your first device stops them all` },
         x: { type: 'number' }, y: { type: 'number' }, toX: { type: 'number' }, toY: { type: 'number' },
         ms: { type: 'number', description: 'How long a touch is held or a swipe lasts, 5000 at most' },
         text: { type: 'string', description: 'For type; a new line presses Return' },
@@ -537,6 +538,7 @@ export const TOOLS: Tool[] = [
         place: { type: 'string', description: `"latitude,longitude", a way it goes along (${ROUTES.join(', ')}), or "none"` },
         permissions: { type: 'object', description: `What iOS answers the app: ${PERMISSIONS.join(', ')}, each ${ANSWERS.join(', ')}` },
         url: { type: 'string', description: 'A web address or a link of the app to open' },
+        device: { type: 'string', description: 'Which of your devices, by name or udid (default: your first)' },
         notification: { type: 'object', properties: { title: { type: 'string' }, body: { type: 'string' } } },
       },
     },
@@ -955,7 +957,7 @@ const text = (value: unknown) => ({ content: [{ type: 'text', text: typeof value
 const failure = (message: string) => ({ ...text(message), isError: true });
 
 type SimulatorAppUse = Pick<SimulatorApps, 'look' | 'launch' | 'reload' | 'stop' | 'logs' | 'states'>;
-type SimulatorUse = Pick<Simulators, 'states' | 'devices' | 'start' | 'stop' | 'touch' | 'swipe' | 'write' | 'button' | 'look' | 'agentSize' | 'listElements' | 'touchElement' | 'settle'>;
+type SimulatorUse = Pick<Simulators, 'states' | 'devices' | 'start' | 'startBeside' | 'stop' | 'touch' | 'swipe' | 'write' | 'button' | 'look' | 'agentSize' | 'listElements' | 'touchElement' | 'settle'>;
 const MAX_TOUCH_MS = 5000;
 /** from how long a touch of an element is a long press */
 const LONG_TOUCH_MS = 500;
@@ -970,6 +972,7 @@ function toldApp(app: SimulatorApp, asked = false): Json {
   const told = {
     app: chosen?.name, kind: chosen?.kind, configuration: app.configuration, state: app.phase, ...(app.step ? { step: app.step } : {}),
     ...(app.warned || app.failed ? { log: `${app.failed} errors, ${app.warned} warnings: action "log"` } : {}),
+    ...(Object.keys(app.beside).length ? { otherDevices: app.beside } : {}),
     ...(app.failure ? { failed: app.failure } : {}), ...(app.errors.length ? { errors: app.errors } : app.output ? { output: app.output } : {}),
   };
   return app.phase === 'failed' && !asked ? failure(JSON.stringify(told, null, 2)) : text(told);
@@ -1000,6 +1003,12 @@ async function runAppTool({ apps }: OpenSpaceApi['simulators'], sessionId: strin
     }
     default: return failure(words.unknownAppAction);
   }
+}
+
+/** The devices of the session an agent may mean, its own by default: several when they have the same name. */
+function askedDevices(states: Record<string, SimulatorState>, owner: string, device: unknown): string[] {
+  const asked = asString(device).trim().toLowerCase();
+  return asked ? simulatorsOf(Object.keys(states), owner).filter((id) => [states[id].udid, states[id].name].some((each) => each.toLowerCase() === asked)) : [owner];
 }
 
 /** What simulator_settings was asked, as the page's own actions; a text when something in it is wrong. */
@@ -1036,10 +1045,13 @@ function askedSettings(args: Json, bundleId: string | null): SimulatorSettingsAc
 }
 
 /** The simulator_settings tool: in plan mode the settings are only read. */
-async function runSettingsTool({ settings, use, apps }: OpenSpaceApi['simulators'], sessionId: string, args: Json, planning: boolean): Promise<Json> {
+async function runSettingsTool({ settings, use, apps }: OpenSpaceApi['simulators'], owner: string, { device, ...args }: Json, planning: boolean): Promise<Json> {
   const words = st.simulator;
+  const placed = askedDevices(use.states(), owner, device);
+  if (placed.length !== 1) return failure(placed.length ? words.sameName : words.notYours);
+  const [sessionId] = placed;
   if (use.states()[sessionId]?.phase !== 'live') return failure(words.none);
-  const actions = askedSettings(args, apps.states()[sessionId]?.bundleId ?? null);
+  const actions = askedSettings(args, apps.states()[owner]?.bundleId ?? null);
   if (typeof actions === 'string') return failure(words.wrongSetting(actions));
   if (planning && actions.length) return failure(words.planning);
   const done: string[] = [];
@@ -1054,22 +1066,28 @@ async function runSettingsTool({ settings, use, apps }: OpenSpaceApi['simulators
 }
 
 /** The simulator tool: its touches are pixels of the picture the agent was given, fractions of the screen for the simulator. In plan mode it only looks. */
-async function runSimulatorTool({ use: simulators }: OpenSpaceApi['simulators'], sessionId: string, args: Json, planning: boolean): Promise<Json> {
+async function runSimulatorTool({ use: simulators }: OpenSpaceApi['simulators'], owner: string, args: Json, planning: boolean): Promise<Json> {
   const words = st.simulator;
+  const placed = args.action === 'start' ? [owner] : askedDevices(simulators.states(), owner, args.device);
+  if (placed.length !== 1) return failure(placed.length ? words.sameName : words.notYours);
+  const [sessionId] = placed;
   if (planning && !['devices', 'screenshot', 'elements', 'wait'].includes(asString(args.action))) return failure(words.planning);
   const shown = () => simulators.states()[sessionId];
-  if (args.action === 'devices') return text((await simulators.devices()).map(({ udid, name, version, booted, sessionId: holder, last }) => ({ udid, name, version, booted, ...(holder ? { usedBy: holder === sessionId ? 'you' : 'another session' } : {}), ...(last ? { last } : {}) })));
+  if (args.action === 'devices') return text((await simulators.devices()).map(({ udid, name, version, booted, sessionId: holder, last }) => ({ udid, name, version, booted, ...(holder ? { usedBy: holder === owner ? 'you' : 'another session' } : {}), ...(last ? { last } : {}) })));
   if (args.action === 'start') {
     const devices = await simulators.devices();
     const asked = asString(args.device).trim().toLowerCase();
-    const device = asked ? devices.find((each) => each.udid.toLowerCase() === asked) ?? devices.find((each) => each.name.toLowerCase() === asked && (!each.sessionId || each.sessionId === sessionId))
-      : devices.find((each) => each.sessionId === sessionId) ?? devices.find((each) => each.last && !each.sessionId) ?? devices.find((each) => !each.booted && !each.sessionId);
+    const beside = args.beside === true, own = shown()?.udid;
+    const device = asked ? devices.find((each) => each.udid.toLowerCase() === asked) ?? devices.find((each) => each.name.toLowerCase() === asked && (!each.sessionId || (!beside && each.udid === own)))
+      : (beside ? undefined : devices.find((each) => each.udid === own)) ?? devices.find((each) => each.last && !each.sessionId) ?? devices.find((each) => !each.booted && !each.sessionId);
     if (!device) return failure(words.noDevice);
-    if (device.sessionId && device.sessionId !== sessionId) return failure(words.taken(device.name));
-    await simulators.start(sessionId, device.udid);
-    const state = shown();
+    if (device.sessionId && device.sessionId !== owner) return failure(words.taken(device.name));
+    const at = beside ? await simulators.startBeside(owner, device.udid) : owner;
+    if (!at) return failure(words.noPlace);
+    if (!beside) await simulators.start(owner, device.udid);
+    const state = simulators.states()[at];
     if (state?.phase !== 'live') return failure(words.notStarted(device.name, state?.failure?.detail ?? ''));
-    return text({ udid: state.udid, name: state.name, version: state.version, picture: simulators.agentSize(sessionId) });
+    return text({ udid: state.udid, name: state.name, version: state.version, picture: simulators.agentSize(at) });
   }
   if (shown()?.phase !== 'live') return failure(words.none);
   const byName = async (read: () => Promise<string>) => {

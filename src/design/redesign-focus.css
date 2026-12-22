@@ -1623,3 +1623,20 @@ button.cp-sim__status:hover { background: var(--tint-2); }
 .cp-sim__player > .cp-icon-button { align-self: flex-end; flex: none; }
 .cp-sim__player > video { flex: 1 1 0; min-height: 0; max-width: 100%; border-radius: var(--radius-md); }
 @media (pointer: coarse) { .cp-sim__list > ul button { min-height: 2.75rem; } }
+
+/* a session's devices side by side (SimulatorDevices): each in a box of its own, the one the bars are about told by its name */
+.cp-sim__several > strong { flex: none; padding-left: 0.5rem; font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.cp-sim__row { flex: 1 1 0; min-height: 0; display: flex; gap: 0.25rem; margin: 0; padding: 0 0.25rem; overflow-x: auto; list-style: none; background: var(--float-canvas); }
+.cp-sim__row[data-alone] { padding: 0; }
+.cp-sim__row:not([data-alone]) .cp-sim__body { --edge: 0.75rem; }
+.cp-sim__row > li { flex: 1 0 9rem; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.cp-sim__row > li[data-family='ipad'] { flex-grow: 1.5; }
+.cp-sim__row > li > footer { flex: none; display: flex; align-items: center; justify-content: center; gap: 0.125rem; min-height: 2.5rem; padding: 0 0.25rem 0.375rem; }
+.cp-sim__name-tag { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 0.375rem; padding: 0.125rem 0.5rem; border: 0; border-radius: var(--radius-md); background: none; font-size: var(--text-xs); text-align: left; color: var(--color-text-muted); }
+.cp-sim__name-tag:hover { background: var(--tint-1); }
+.cp-sim__name-tag > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.cp-sim__name-tag > small { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xs); }
+.cp-sim__name-tag > small[data-failed] { color: var(--tone-error); }
+.cp-sim__name-tag > i { width: 6px; height: 6px; border-radius: 50%; background: var(--tint-4); }
+.cp-sim__name-tag[aria-pressed='true'] { color: var(--color-text); }
+.cp-sim__name-tag[aria-pressed='true'] > i { background: var(--color-text); }

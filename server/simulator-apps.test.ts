@@ -31,6 +31,7 @@ interface Fake { what: string; args: readonly string[]; stopped: boolean; say: (
 function engine(root: string | null, { code = 0, errors = [] as object[], hold = false } = {}) {
   const started: Fake[] = [], ran: string[] = [], logs: AppLog[] = [];
   let mark = 'a', udid: string | null = UDID;
+  const beside: string[] = [];
   const deps: SimulatorAppsDeps = {
     run: async (program, args) => {
       ran.push([path.basename(program), ...args].join(' '));
@@ -46,12 +47,14 @@ function engine(root: string | null, { code = 0, errors = [] as object[], hold =
       const fake: Fake = { what, args, stopped: false, say: onLine, end: (value) => { fake.stopped = true; end(value); } };
       started.push(fake);
       if (what === 'build' && !hold) end(code);
+      if (what === 'app') setTimeout(() => onLine('com.exemple.randos: 4242'), 0);
       if (what === 'log') setTimeout(() => onLine('Filtering the log data using "process"'), 0);
       return { child: {} as Started['child'], done, stop: () => { fake.stopped = true; end(143); } };
     },
     folderOf: () => root,
     device: async () => UDID,
     liveDevice: () => udid,
+    beside: () => beside,
     mark: async () => mark,
     onState: () => {},
     onLog: (_id, entries) => { logs.push(...entries.map((entry) => ({ ...entry }))); },
@@ -59,7 +62,7 @@ function engine(root: string | null, { code = 0, errors = [] as object[], hold =
   };
   const apps = new SimulatorApps(deps);
   after(() => apps.shutdown());
-  return { apps, deps, started, ran, logs, state: () => apps.states().s1, running: (what: string) => started.filter((each) => each.what === what && !each.stopped), edit: () => { mark += 'b'; }, off: () => { udid = null; } };
+  return { apps, deps, started, ran, logs, state: () => apps.states().s1, running: (what: string) => started.filter((each) => each.what === what && !each.stopped), edit: () => { mark += 'b'; }, off: () => { udid = null; }, beside };
 }
 const until = async (what: () => boolean) => { for (let turn = 0; turn < 200 && !what(); turn++) await new Promise((resolve) => setTimeout(resolve, 10)); assert.ok(what()); };
 
@@ -139,6 +142,54 @@ describe('an app launched again after changes', () => {
     edit();
     await apps.turnEnded('s1');
     assert.equal(builds(), 2, 'the user stopped it');
+  });
+});
+
+describe('an app on the devices beside', () => {
+  const OTHER = 'CCCCCCCC-0000-0000-0000-000000000000';
+
+  it('is opened there once it runs, on one that comes later too, and closed with it', async () => {
+    const { apps, started, state, beside } = engine(xcodeApp());
+    const there = () => started.filter((each) => each.args.includes(OTHER) && !each.stopped);
+    beside.push(OTHER);
+    await apps.launch('s1');
+    await until(() => state().beside[OTHER] === 'running');
+    assert.equal(there().length, 1);
+    beside.length = 0;
+    apps.besideChanged('s1', null);
+    assert.deepEqual([state().beside, there()], [{}, []]);
+    beside.push(OTHER);
+    apps.besideChanged('s1', { udid: OTHER, phase: 'live' });
+    await until(() => state().beside[OTHER] === 'running');
+    apps.stop('s1');
+    assert.deepEqual([state().beside, there()], [{}, []]);
+  });
+
+  it('is told when it ends there, and closed even once the session’s own has crashed', async () => {
+    const { apps, started, running, state, beside } = engine(xcodeApp());
+    beside.push(OTHER);
+    await apps.launch('s1');
+    await until(() => state().beside[OTHER] === 'running');
+    running('app').find((each) => !each.args.includes(OTHER))!.end(1);
+    await until(() => state().phase === 'crashed');
+    assert.equal(state().beside[OTHER], 'running', 'it goes on there');
+    apps.stop('s1');
+    assert.equal(started.filter((each) => each.args.includes(OTHER) && !each.stopped).length, 0);
+    await apps.launch('s1');
+    await until(() => state().beside[OTHER] === 'running');
+    running('app').find((each) => each.args.includes(OTHER))!.end(1);
+    await until(() => state().beside[OTHER] === 'crashed');
+    assert.equal(state().phase, 'running');
+  });
+
+  it('says where it does not install, without a word on the session’s own', async () => {
+    const { apps, deps, state, beside } = engine(xcodeApp());
+    const run = deps.run;
+    deps.run = async (program, args, options) => (args.includes('install') && args.includes(OTHER) ? { code: 1, stdout: Buffer.alloc(0), stderr: 'requires a newer iOS' } : run(program, args, options));
+    beside.push(OTHER);
+    await apps.launch('s1');
+    await until(() => state().beside[OTHER] === 'failed');
+    assert.equal(state().phase, 'running');
   });
 });
 

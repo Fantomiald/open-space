@@ -42,6 +42,8 @@ const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,99}$/;
 const boundedString = (value: unknown, max: number): string | null => (typeof value === 'string' && value.length <= max ? value : null);
 const INSPECT_VIEWS: ReadonlySet<InspectView> = new Set(['mcp', 'context', 'usage']);
 const MCP_ACTIONS: ReadonlySet<McpAction> = new Set(['reconnect', 'enable', 'disable', 'authenticate']);
+/** A session, or a device beside its own (shared/simulator.ts simulatorId). */
+const simulatorAt = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,100}(?:\.[12])?$/.test(value) ? value : null);
 const identifier = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : null);
 const MAX_NOTE_QUERY = 200;
 /** What follows an "@" in the message field: a path from the session's folder, as long as the explorer takes one. */
@@ -606,20 +608,24 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && input ? { t: 'browserInput', sessionId, lane: laneNumber(raw.lane), input } : null;
     }
     case 'simulator': {
+      const at = simulatorAt(raw.sessionId);
       const action = parseSimulatorAction(raw.action);
-      return sessionId && action ? { t: 'simulator', sessionId, action } : null;
+      return at && action ? { t: 'simulator', sessionId: at, action, ...(raw.all === true ? { all: true as const } : {}) } : null;
     }
     case 'simulatorInput': {
+      const at = simulatorAt(raw.sessionId);
       const input = parseSimulatorInput(raw.input);
-      return sessionId && input ? { t: 'simulatorInput', sessionId, input } : null;
+      return at && input ? { t: 'simulatorInput', sessionId: at, input, ...(raw.all === true ? { all: true as const } : {}) } : null;
     }
     case 'simulatorApp': {
+      const at = simulatorAt(raw.sessionId);
       const action = parseSimulatorAppAction(raw.action);
-      return sessionId && action ? { t: 'simulatorApp', sessionId, action } : null;
+      return at && action ? { t: 'simulatorApp', sessionId: at, action } : null;
     }
     case 'simulatorSettings': {
+      const at = simulatorAt(raw.sessionId);
       const action = parseSimulatorSettingsAction(raw.action);
-      return sessionId && action ? { t: 'simulatorSettings', sessionId, action } : null;
+      return at && action ? { t: 'simulatorSettings', sessionId: at, action } : null;
     }
     case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) ? { t: 'deviceOffer', via: raw.via as DeviceVia } : null;
     case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': return { t: raw.t };
@@ -702,7 +708,7 @@ const TOUCH_TYPES = new Set(['begin', 'move', 'end']);
 function parseSimulatorAction(value: unknown): SimulatorAction | null {
   if (!isJson(value)) return null;
   switch (value.kind) {
-    case 'start': case 'copy': return typeof value.udid === 'string' && SIMULATOR_UDID.test(value.udid) ? { kind: value.kind, udid: value.udid } : null;
+    case 'start': case 'copy': return typeof value.udid === 'string' && SIMULATOR_UDID.test(value.udid) ? { kind: value.kind, udid: value.udid, ...(value.beside === true ? { beside: true as const } : {}) } : null;
     case 'stop': case 'home': case 'rotate': case 'devices': case 'check': case 'elements': case 'film': case 'cut': case 'dropVideo': return { kind: value.kind };
     default: { const button = SIMULATOR_BUTTONS.find((each) => each === value.kind); return button ? { kind: button } : null; }
   }

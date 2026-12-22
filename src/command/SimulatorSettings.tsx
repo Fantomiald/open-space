@@ -1,6 +1,6 @@
 import { type ChangeEvent, type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { SIMULATOR_BUTTONS, type SimulatorButton, type SimulatorState } from '../../shared/simulator.ts';
+import { sessionOfSimulator, SIMULATOR_BUTTONS, type SimulatorButton, type SimulatorState } from '../../shared/simulator.ts';
 import { ANSWERS, CITIES, type City, isRoute, MAX_MEDIA, openableUrl, PERMISSIONS, placeOf, pushPayload, ROUTES, type SimulatorSettings, type SimulatorSettingsAction, TEXT_SIZES } from '../../shared/simulator-settings.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -26,8 +26,8 @@ function useSettingsAct(sessionId: string): Act {
 }
 
 /** The app the permissions and the notifications are for: the one chosen in the bar, once built. */
-function useTarget(sessionId: string) {
-  const app = useSessions((s) => s.simulatorApps[sessionId]);
+function useTarget(id: string) {
+  const app = useSessions((s) => s.simulatorApps[sessionOfSimulator(id)]);
   return { name: chosenApp(app)?.name ?? '', bundleId: app?.bundleId ?? null };
 }
 
@@ -286,7 +286,7 @@ export function NotificationForm({ session, onClose }: { session: SessionInfo; o
 const BUTTON_ICONS: Record<SimulatorButton, ReactNode> = { lock: <LockIcon />, appSwitcher: <OpenAppsIcon />, volumeUp: <SoundIcon muted={false} />, volumeDown: <QuieterIcon /> };
 
 /** What the bar has no room for: the device's other buttons, how to pinch, and turning it off. */
-export function MoreButtons({ session, off, onPip }: { session: SessionInfo; off: string; onPip?: () => void }) {
+export function MoreButtons({ session, off, together, onAdd, onPip }: { session: SessionInfo; off: string; together: boolean; onAdd?: () => void; onPip?: () => void }) {
   const words = t.session.simulator.settings;
   const send = useSessions((s) => s.send);
   const [open, setOpen] = useState(false);
@@ -299,13 +299,14 @@ export function MoreButtons({ session, off, onPip }: { session: SessionInfo; off
   }, []);
   useDismiss(open, box, close);
   useMenuBelow(open, button, menu);
-  const press = (kind: SimulatorButton | 'stop', stays = false) => { send({ t: 'simulator', sessionId: session.id, action: { kind } }); if (!stays) close(); };
+  const press = (kind: SimulatorButton | 'stop', stays = false) => { send({ t: 'simulator', sessionId: session.id, action: { kind }, ...(together && kind !== 'stop' ? { all: true } : {}) }); if (!stays) close(); };
   return (
     <div ref={box} className="cp-sim__more">
       <button ref={button} type="button" className="cp-icon-button" data-size="small" aria-haspopup="menu" aria-expanded={open} aria-label={words.more} title={words.more} onClick={() => setOpen(!open)}><MoreIcon /></button>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
           {SIMULATOR_BUTTONS.map((kind) => <button key={kind} type="button" role="menuitem" onClick={() => press(kind, kind === 'volumeUp' || kind === 'volumeDown')}>{BUTTON_ICONS[kind]}{words.buttons[kind]}</button>)}
+          {onAdd && <button type="button" role="menuitem" onClick={() => { close(); onAdd(); }}><PlusIcon />{t.session.simulator.several.add}</button>}
           {onPip && <button type="button" role="menuitem" className="cp-sim__pip-item" onClick={() => { close(); onPip(); }}><PipIcon />{t.session.simulator.pip}</button>}
           <button type="button" role="menuitem" onClick={() => press('stop')}><PowerIcon />{off}</button>
           <p className="cp-sim__hint">{words.pinch}</p>

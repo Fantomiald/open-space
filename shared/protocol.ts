@@ -1218,9 +1218,10 @@ export type ClientMessage =
   /** a click, a scroll or a key of the user over the picture of the session's browser */
   | { t: 'browserInput'; sessionId: string; lane: number; input: BrowserInput }
   /** the session's iOS simulator (shared/simulator.ts): a device started, stopped, its buttons, the devices to pick from */
-  | { t: 'simulator'; sessionId: string; action: SimulatorAction }
+  /** `sessionId`: a session, or one of the devices beside its own (simulatorId); `all`: every device of the session */
+  | { t: 'simulator'; sessionId: string; action: SimulatorAction; all?: true }
   /** a touch, a scroll, a key or text of the user over the picture of the session's simulator */
-  | { t: 'simulatorInput'; sessionId: string; input: SimulatorInput }
+  | { t: 'simulatorInput'; sessionId: string; input: SimulatorInput; all?: true }
   /** the app of the session's folder on its simulator (shared/simulator-app.ts): launched, reloaded, its log, the apps installed */
   | { t: 'simulatorApp'; sessionId: string; action: SimulatorAppAction }
   /** how the session's simulator is set to test an app (shared/simulator-settings.ts) */

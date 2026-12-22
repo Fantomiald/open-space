@@ -529,6 +529,16 @@ export const session: Dictionary['session'] = {
       title: 'Video of the screen', play: 'Play the video', close: 'Close the video', name: 'Simulator video',
       attach: 'Attach to the message', save: 'Save', drop: 'Throw the video away', failed: 'The video could not be read.',
     },
+    several: {
+      count: (count: number) => `${count} devices`,
+      add: 'Add a device beside', addShort: 'Add',
+      memory: (most: number) => `Each device that is on takes about 4 GB of memory. A session shows ${most} at most.`,
+      gestures: 'Which devices follow you', apart: 'One by one', together: 'All together',
+      remove: (name: string) => `Remove ${name}`,
+            off: (count: number) => `Turn the ${count} devices off`,
+      app: { installing: 'installing the app', running: 'app running', stopped: 'app stopped', crashed: 'app closed by itself', failed: 'app not opened' },
+      none: 'app not run',
+    },
     acts: { touch: 'Touches', swipe: 'Swipes', type: 'Types', home: 'Goes home', rotate: 'Rotates the device', screenshot: 'Looks at the screen', elements: 'Reads the screen', wait: 'Waits for the screen to be still' },
   },
   browser: {

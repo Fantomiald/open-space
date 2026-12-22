@@ -15,6 +15,9 @@ export interface BuildError { file: string; line: number; message: string; code:
 /** Why a launch failed: the compiler's errors, or the step that did not go through. */
 export type AppFailure = 'build' | 'modules' | 'tool' | AppStep;
 
+/** `failed`: it could not be installed, or opened */
+export type BesideState = 'installing' | 'running' | 'stopped' | 'crashed' | 'failed';
+
 export interface SimulatorApp {
   apps: FoundApp[];
   /** the one the button launches, null when the folder has none */
@@ -39,6 +42,8 @@ export interface SimulatorApp {
   output: string;
   /** the code's server is Open Space's, the user's own (never stopped), or none */
   metro: 'ours' | 'theirs' | null;
+  /** the same app on the devices put beside the session's own, by their udid */
+  beside: Record<string, BesideState>;
   /** what the log holds since the launch */
   warned: number;
   failed: number;

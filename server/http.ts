@@ -105,7 +105,9 @@ export interface WebServerOptions {
   };
   /** the sessions' iOS simulators (see simulators.ts): the live picture, and one of it for the user's message */
   simulators?: {
-    watch: (sessionId: string, res: http.ServerResponse, video?: boolean) => Promise<void>;
+    watch: (sessionId: string, res: http.ServerResponse) => Promise<void>;
+    /** the live screen as a video */
+    stream: (sessionId: string, socket: WebSocket) => Promise<void>;
     capture: (sessionId: string) => Promise<Buffer>;
     /** where the last film of its screen is */
     film: (sessionId: string) => string | null;
@@ -360,13 +362,13 @@ export function createWebServer(options: WebServerOptions) {
     res.writeHead(kept ? 204 : 400).end();
   }
 
-  /** /simulator/<session>/live: the live screen of a session's iOS simulator as a video, /view: as pictures, /shot: its screen now, to a page holding the session cookie; /film: its last film, to this computer's page or a device with full access. */
+  /** /simulator/<session>/view: the live screen of a session's iOS simulator as pictures (as a video by a WebSocket, /live: see the upgrades), /shot: its screen now, to a page holding the session cookie; /film: its last film, to this computer's page or a device with full access. */
   async function serveSimulator(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
-    const matched = /^\/simulator\/([\w-]{1,100})\/(view|live|shot|film)$/.exec(url.pathname);
+    const matched = /^\/simulator\/([\w-]{1,100}(?:\.\d)?)\/(view|shot|film)$/.exec(url.pathname);
     if (!options.simulators || req.method !== 'GET' || !matched) { res.writeHead(404).end(); return; }
     if (!authorised(req)) { res.writeHead(401).end(); return; }
     const [, sessionId, kind] = matched;
-    if (kind === 'view' || kind === 'live') { await options.simulators.watch(sessionId, res, kind === 'live'); return; }
+    if (kind === 'view') { await options.simulators.watch(sessionId, res); return; }
     if (kind === 'film') {
       const film = options.simulators.film(sessionId);
       if (!film || (principalOfRequest(req)?.kind !== 'master' && !options.devicePermissions?.().full)) { res.writeHead(404).end(); return; }
@@ -819,6 +821,12 @@ export function createWebServer(options: WebServerOptions) {
           .then((upstream) => own.browser.connect(client, upstream, own.sessionId, own.lane))
           .catch((error: unknown) => { log('cannot reach the browser', error); client.close(); });
       });
+      return;
+    }
+    const watched = /^\/simulator\/([\w-]{1,100}(?:\.\d)?)\/live$/.exec(url?.pathname ?? '');
+    if (watched && options.simulators && checkUpgrade(policy, req, deviceOf).decision === 'ok') {
+      const { simulators } = options;
+      relays.handleUpgrade(req, socket, head, (viewer) => { simulators.stream(watched[1], viewer).catch((error: unknown) => { log('cannot show the simulator', error); viewer.close(); }); });
       return;
     }
     const { decision, caller } = url?.pathname === '/ws' ? checkUpgrade(policy, req, deviceOf) : { decision: 'bad-host', caller: null };

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
+import { sessionOfSimulator } from '../../shared/simulator.ts';
 import { type AppLog, type FoundApp, type InstalledApp, reloadsCode, type SimulatorApp, type SimulatorAppAction } from '../../shared/simulator-app.ts';
 import { t } from '../i18n/index.ts';
 import { clockTime } from '../lib/format.ts';
@@ -279,7 +280,7 @@ export function InstalledApps({ session, onBack }: { session: SessionInfo; onBac
   const act = useAppAct(session.id);
   const live = useSessions((s) => s.connection === 'live');
   const apps = useSessions((s) => s.installedApps[session.id]);
-  const phase = useSessions((s) => s.simulatorApps[session.id]?.phase);
+  const phase = useSessions((s) => s.simulatorApps[sessionOfSimulator(session.id)]?.phase);
   useEffect(() => { if (live && phase !== 'launching') act({ kind: 'installed' }); }, [live, phase, act]);
   const own = apps?.filter((app) => app.own) ?? [], ios = apps?.filter((app) => !app.own) ?? [];
   return (
@@ -330,7 +331,7 @@ function Installed({ app, act }: { app: InstalledApp; act: (action: SimulatorApp
 }
 
 /** The device's screen, where an app (.app) dropped is installed; a picture dropped there still goes to the message. */
-export function AppDrop({ session, device, children }: { session: SessionInfo; device: string; children: ReactNode }) {
+export function AppDrop({ session, device, on, children }: { session: SessionInfo; device: string; on: boolean; children: ReactNode }) {
   const words = t.session.simulator.app;
   const act = useAppAct(session.id);
   const toast = useSessions((s) => s.toast);
@@ -339,7 +340,7 @@ export function AppDrop({ session, device, children }: { session: SessionInfo; d
   const depth = useRef(0);
   const leave = () => { depth.current = 0; setOver(false); };
   const held = (event: DragEvent) => {
-    if (!mayHoldApp(event.dataTransfer.items)) return false;
+    if (!on || !mayHoldApp(event.dataTransfer.items)) return false;
     event.preventDefault();
     event.stopPropagation();
     return true;

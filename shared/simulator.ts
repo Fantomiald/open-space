@@ -3,6 +3,15 @@
 /** The lane of a session's simulator among its floating pictures (src/command/BrowserPip.tsx): no browser of Open Space's. */
 export const SIMULATOR_LANE = 97;
 
+/** The devices a session may have side by side: each takes about 4 GB of memory (measured on iOS 27.3). */
+export const MAX_SIMULATORS = 3;
+/** Which device of a session: its own (0), which its app is launched on, or one put beside it. The key of the simulators, in the server and in the page. */
+export const simulatorId = (sessionId: string, place = 0) => (place ? `${sessionId}.${place}` : sessionId);
+export const sessionOfSimulator = (id: string) => id.split('.')[0];
+export const placeOfSimulator = (id: string) => Number(id.split('.')[1] ?? 0);
+/** The devices of a session among those running, its own first. */
+export const simulatorsOf = (ids: readonly string[], sessionId: string) => ids.filter((id) => sessionOfSimulator(id) === sessionId).sort((a, b) => placeOfSimulator(a) - placeOfSimulator(b));
+
 /** Whether this computer runs simulators: ready, Xcode to install, not a Mac, or a Mac without Apple Silicon (serve-sim is arm64 only). */
 export type SimulatorSupport = 'ready' | 'noXcode' | 'notMac' | 'intel';
 
@@ -71,8 +80,10 @@ export interface ScreenElement {
 }
 
 export type SimulatorAction =
-  | { kind: 'start' | 'copy'; udid: string }
-  | { kind: 'stop' | 'home' | 'rotate' | 'devices' | 'check' | 'elements' | 'film' | 'cut' | 'dropVideo' | SimulatorButton };
+  /** `beside`: next to the session's own device rather than in its place */
+  | { kind: 'start' | 'copy'; udid: string; beside?: true }
+  | { kind: 'rotate'; to?: SimulatorOrientation }
+  | { kind: 'stop' | 'home' | 'devices' | 'check' | 'elements' | 'film' | 'cut' | 'dropVideo' | SimulatorButton };
 
 /** The other buttons of the device, and its list of open apps. */
 export const SIMULATOR_BUTTONS = ['lock', 'appSwitcher', 'volumeUp', 'volumeDown'] as const;
@@ -91,6 +102,9 @@ export type SimulatorInput =
   | { kind: 'key'; key: SimulatorKey }
   | { kind: 'shortcut'; letter: string }
   | { kind: 'text'; text: string };
+
+/** The buttons that go to every device of a session at once, when its gestures do. */
+export const SHARED_BUTTONS = ['home', 'rotate', 'lock', 'appSwitcher', 'volumeUp', 'volumeDown'] as const;
 
 /** The longest text typed or pasted at once. */
 export const MAX_SIMULATOR_TEXT = 10_000;

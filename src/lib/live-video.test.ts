@@ -28,7 +28,7 @@ describe('a live video', () => {
   afterEach(() => mock.reset());
   /** A browser that decodes at once, and the answers given to the page, one a start. */
   function browser(...answers: (Uint8Array | 'refused')[]) {
-    const signals: AbortSignal[] = [], decoded: string[] = [], closed: string[] = [];
+    const sockets: { closed: boolean }[] = [], decoded: string[] = [], closed: string[] = [];
     let drawn = 0;
     class Decoder {
       state = 'unconfigured'; decodeQueueSize = 0;
@@ -39,45 +39,53 @@ describe('a live video', () => {
       close() { this.state = 'closed'; closed.push('decoder'); }
     }
     Object.assign(globalThis, { VideoDecoder: Decoder, EncodedVideoChunk: class { type: string; constructor({ type }: { type: string }) { this.type = type; } } });
-    mock.method(globalThis, 'fetch', async (_address: string, { signal }: { signal: AbortSignal }) => {
-      signals.push(signal);
-      const answer = answers.shift() ?? 'refused';
-      if (answer === 'refused') return new Response(null, { status: 502 });
-      return new Response(new ReadableStream({ start: (stream) => { stream.enqueue(answer); } }));
+    Object.assign(globalThis, {
+      location: { href: 'http://127.0.0.1:4848/' },
+      WebSocket: class {
+        closed = false;
+        onmessage?: (event: { data: ArrayBuffer }) => void;
+        onclose?: () => void;
+        constructor() {
+          sockets.push(this);
+          const answer = answers.shift() ?? 'refused';
+          setImmediate(() => { if (answer === 'refused') this.onclose?.(); else this.onmessage?.({ data: answer.slice().buffer }); });
+        }
+        close() { this.closed = true; }
+      },
     });
     const canvas = { width: 0, height: 0, clientWidth: 2, getContext: () => ({ drawImage: () => { drawn++; } }) } as unknown as HTMLCanvasElement;
-    return { canvas, signals, decoded, closed, drawn: () => drawn };
+    return { canvas, sockets, decoded, closed, drawn: () => drawn };
   }
   const turn = async () => { for (let count = 0; count < 20; count++) await new Promise((resolve) => setImmediate(resolve)); };
 
   it('is drawn at the size it shows, and let go of at once when it is no longer watched', async () => {
-    const { canvas, signals, decoded, closed, drawn } = browser(join(envelope(3, 1), envelope(1, ...AVCC), envelope(2, 1), envelope(3, 1)));
+    const { canvas, sockets, decoded, closed, drawn } = browser(join(envelope(3, 1), envelope(1, ...AVCC), envelope(2, 1), envelope(3, 1)));
     const stop = playLive(canvas, '/live', () => assert.fail('it plays'));
     await turn();
     assert.deepEqual([decoded, drawn(), canvas.width, canvas.height], [['avc1.640033', 'key', 'delta'], 2, 2, 4], 'nothing is decoded before it is known how');
     stop();
-    assert.deepEqual([signals[0].aborted, closed], [true, ['frame', 'decoder', 'frame']], 'no frame is kept');
+    assert.deepEqual([sockets[0].closed, closed], [true, ['frame', 'decoder', 'frame']], 'no frame is kept');
   });
 
   it('starts again, then gives up for pictures when nothing ever shows', async () => {
     mock.timers.enable({ apis: ['setTimeout'] });
-    const { canvas, signals } = browser();
+    const { canvas, sockets } = browser();
     let failed = 0;
     playLive(canvas, '/live', () => { failed++; });
     for (let count = 0; count < 6; count++) { await turn(); mock.timers.tick(1000); }
-    assert.deepEqual([signals.length, failed], [4, 1]);
+    assert.deepEqual([sockets.length, failed], [4, 1]);
   });
 
   it('gives up on a computer that sends no frame, and never after it was stopped', async () => {
     mock.timers.enable({ apis: ['setTimeout'] });
-    const silent = envelope(1, ...AVCC), { canvas, signals } = browser(silent, silent, silent, silent);
+    const silent = envelope(1, ...AVCC), { canvas, sockets } = browser(silent, silent, silent, silent);
     let failed = 0;
     const stop = playLive(canvas, '/live', () => { failed++; });
     await turn();
     mock.timers.tick(5000);
-    assert.equal(signals[0].aborted, true);
+    assert.equal(sockets[0].closed, true);
     stop();
     for (let count = 0; count < 6; count++) { await turn(); mock.timers.tick(6000); }
-    assert.deepEqual([signals.length, failed], [1, 0]);
+    assert.deepEqual([sockets.length, failed], [1, 0]);
   });
 });

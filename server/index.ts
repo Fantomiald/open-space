@@ -112,6 +112,7 @@ import { run, runDetached, runIn, simulatorHost, Simulators } from './simulators
 import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/browser.ts';
 import type { SimulatorAppAction } from '../shared/simulator-app.ts';
 import { MEDIA } from '../shared/simulator-settings.ts';
+import { placeOfSimulator, sessionOfSimulator, SHARED_BUTTONS } from '../shared/simulator.ts';
 import { maskKnown, redact } from '../shared/redact.ts';
 import { ServerLog } from './server-log.ts';
 
@@ -279,18 +280,22 @@ const simulators = new Simulators({
   run, runDetached,
   onState: (sessionId, simulator) => {
     broadcast({ t: 'simulator', sessionId, simulator });
-    simulatorApps.deviceChanged(sessionId, simulator);
+    if (placeOfSimulator(sessionId)) simulatorApps.besideChanged(sessionOfSimulator(sessionId), simulator);
+    else simulatorApps.deviceChanged(sessionId, simulator);
   },
   onSupport: (support) => broadcast({ t: 'simulatorSupport', support }),
   log,
 });
+/** The device live in a session, or beside its own. */
+const liveSimulator = (id: string) => { const shown = simulators.states()[id]; return shown?.phase === 'live' ? shown.udid : null; };
 /** what a build of a project may read: never the server's own environment */
 const codeEnvironment = { ...withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough)), EXPO_NO_TELEMETRY: '1' };
 const simulatorApps: SimulatorApps = new SimulatorApps({
   run: runIn(codeEnvironment), start: starter(codeEnvironment),
   folderOf: (sessionId) => (sessions.list().some((session) => session.id === sessionId && !isOver(session)) ? sessions.codeFolder(sessionId) : null),
   device: (sessionId) => simulators.ensure(sessionId),
-  liveDevice: (sessionId) => { const shown = simulators.states()[sessionId]; return shown?.phase === 'live' ? shown.udid : null; },
+  liveDevice: liveSimulator,
+  beside: (sessionId) => simulators.liveOf(sessionId).filter((id) => id !== sessionId).flatMap((id) => liveSimulator(id) ?? []),
   mark: sourceMark,
   onState: (sessionId, app) => broadcast({ t: 'simulatorApp', sessionId, app }),
   onLog: (sessionId, entries, cleared) => broadcast({ t: 'simulatorLog', sessionId, entries, cleared }),
@@ -299,8 +304,8 @@ const simulatorApps: SimulatorApps = new SimulatorApps({
 const droppedApps = new DroppedApps();
 const simulatorSettings = new SimulatorSettingsControl({
   run, devices: path.join(os.homedir(), 'Library', 'Developer', 'CoreSimulator', 'Devices'),
-  liveDevice: (sessionId) => { const shown = simulators.states()[sessionId]; return shown?.phase === 'live' ? shown.udid : null; },
-  appOf: (sessionId) => simulatorApps.states()[sessionId]?.bundleId ?? null,
+  liveDevice: liveSimulator,
+  appOf: (id) => simulatorApps.states()[sessionOfSimulator(id)]?.bundleId ?? null,
   media: (upload) => { const file = uploadPath(uploadsFolder(config.dataDir), upload); return file && MEDIA.test(file) ? file : null; },
   erase: (sessionId) => simulators.erase(sessionId),
   onState: (sessionId, settings) => broadcast({ t: 'simulatorSettings', sessionId, settings }),
@@ -318,7 +323,7 @@ function lookForIosFolders() {
 const mcpServers = userMcpServers(path.join(os.homedir(), '.claude.json'));
 /** A session at rest or ended: no simulator for it, nothing would shut it down. */
 const isOver = (session: SessionInfo) => session.state === 'closed' || session.resting === true;
-const stopSimulator = (sessionId: string) => { simulatorApps.leave(sessionId, true); simulators.stop(sessionId).catch((error: unknown) => log('cannot stop the simulator of a session', error)); };
+const stopSimulator = (sessionId: string) => { simulatorApps.leave(sessionId, true); simulators.stopAll(sessionId).catch((error: unknown) => log('cannot stop the simulator of a session', error)); };
 /** the key to the shared browser (server/shared-browser.ts), apart from the session's own: a restricted session never gets it */
 const sharedKey = (sessionId: string) => browserKey(secret, `shared:${sessionId}`);
 /**
@@ -1519,7 +1524,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
   browser: { watch: (sessionId, lane, res) => browsers.watch(browserId(sessionId, lane), res), version: (sessionId, lane) => browsers.version(sessionId, lane), key: (sessionId) => browserKey(secret, sessionId), known: (sessionId) => sessions.list().some((session) => session.id === sessionId),
     socket: (sessionId, lane) => browsers.socket(sessionId, lane), connect: (client, upstream, sessionId, lane) => browsers.connect(client, upstream, browserId(sessionId, lane)),
     shared: { key: sharedKey, version: () => browsers.sharedVersion(), socket: () => browsers.sharedSocket(), connect: (client, upstream, owner) => browsers.relay(client, upstream, owner) } },
-  simulators: { watch: (sessionId, res, video) => simulators.watch(sessionId, res, video), capture: (sessionId) => simulators.capture(sessionId), film: (sessionId) => simulators.film(sessionId), drop: (upload, name, bytes) => droppedApps.add(upload, name, bytes) },
+  simulators: { watch: (sessionId, res) => simulators.watch(sessionId, res), stream: (sessionId, socket) => simulators.stream(sessionId, socket), capture: (sessionId) => simulators.capture(sessionId), film: (sessionId) => simulators.film(sessionId), drop: (upload, name, bytes) => droppedApps.add(upload, name, bytes) },
   mods: { kitDir: MOD_KIT, port: config.modsPort, key: (id) => modKey(secret, id), file: (id, relative) => mods.file(id, relative) },
   secrets: {
     key: (sessionId) => secretsKey(secret, sessionId),
@@ -1773,9 +1778,13 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     // a click lost while a tab closes is not worth telling
     case 'browserInput': await browsers.input(browserId(message.sessionId, message.lane), message.input).catch(() => {}); break;
     case 'simulator':
-      if (!sessions.list().some((session) => session.id === message.sessionId && !isOver(session))) break;
+      if (!sessions.list().some((session) => session.id === sessionOfSimulator(message.sessionId) && !isOver(session))) break;
       try {
-        await simulators.act(message.sessionId, message.action);
+        const turned = simulators.states()[message.sessionId]?.orientation;
+        // all to the same side, wherever each one was
+        const action = message.all && message.action.kind === 'rotate' && turned ? { kind: 'rotate' as const, to: turned === 'portrait' ? 'landscape_left' as const : 'portrait' as const } : message.action;
+        const shared = message.all && (SHARED_BUTTONS as readonly string[]).includes(message.action.kind);
+        await Promise.all((shared ? simulators.liveOf(sessionOfSimulator(message.sessionId)) : [message.sessionId]).map((id) => simulators.act(id, action)));
         if (message.action.kind === 'elements') send({ t: 'simulatorElements', sessionId: message.sessionId, ...await simulators.elements(message.sessionId).catch(() => ({ udid: '', elements: null })) });
         if (message.action.kind === 'devices') send({ t: 'simulatorDevices', devices: await simulators.devices() });
       } catch (error) {
@@ -1784,7 +1793,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       }
       break;
     case 'simulatorApp':
-      if (!sessions.list().some((session) => session.id === message.sessionId && !isOver(session))) break;
+      if (!sessions.list().some((session) => session.id === sessionOfSimulator(message.sessionId) && !isOver(session))) break;
       try {
         await onSimulatorApp(message.sessionId, message.action);
         if (['installed', 'open', 'close', 'uninstall', 'install', 'pick'].includes(message.action.kind)) send({ t: 'installedApps', sessionId: message.sessionId, apps: await simulatorApps.installed(message.sessionId) });
@@ -1794,7 +1803,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       }
       break;
     case 'simulatorSettings':
-      if (!sessions.list().some((session) => session.id === message.sessionId && !isOver(session))) break;
+      if (!sessions.list().some((session) => session.id === sessionOfSimulator(message.sessionId) && !isOver(session))) break;
       try {
         await simulatorSettings.act(message.sessionId, message.action);
       } catch (error) {
@@ -1804,7 +1813,9 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       }
       break;
     // a touch lost while the simulator goes off is not worth telling
-    case 'simulatorInput': await simulators.input(message.sessionId, message.input).catch(() => {}); break;
+    case 'simulatorInput':
+      await Promise.all((message.all ? simulators.liveOf(sessionOfSimulator(message.sessionId)) : [message.sessionId]).map((id) => simulators.input(id, message.input).catch(() => {})));
+      break;
     case 'folderInfo': send({ t: 'folderInfo', cwd: message.cwd, repo: await sessions.folderInfo(message.cwd) }); break;
     case 'branch':
       switch (message.action) {

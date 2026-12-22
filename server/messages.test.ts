@@ -226,6 +226,14 @@ describe('the integrated terminal’s messages', () => {
   });
 });
 
+it('tells a device beside the session’s own, in the simulator’s messages only', () => {
+  const action = { kind: 'home' };
+  assert.deepEqual(parseClientMessage({ t: 'simulator', sessionId: 's1.2', action, all: true }), { t: 'simulator', sessionId: 's1.2', action, all: true });
+  assert.deepEqual(parseClientMessage({ t: 'simulatorInput', sessionId: 's1.1', input: { kind: 'key', key: 'Tab' }, all: 'yes' }), { t: 'simulatorInput', sessionId: 's1.1', input: { kind: 'key', key: 'Tab' } });
+  for (const sessionId of ['s1.3', 's1.0', 's1.1.1', '.1', 's1.']) assert.equal(parseClientMessage({ t: 'simulator', sessionId, action }), null, sessionId);
+  assert.equal(parseClientMessage({ t: 'changes', sessionId: 's1.1' }), null);
+});
+
 describe('the settings of the simulator', () => {
   const action = (value: unknown) => parseClientMessage({ t: 'simulatorSettings', sessionId: 's1', action: value });
   const payload = '{"aps":{"alert":"a"}}', bundleId = 'com.exemple.randos';

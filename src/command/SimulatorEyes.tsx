@@ -13,6 +13,8 @@ import { ListSkeleton } from './Skeleton.tsx';
 
 /** How long after an answer the screen is read again: a read asks iOS about each point of it. */
 const READ_AGAIN_MS = 1500;
+/** iOS tells nothing the first times it is asked: said to be so only after that long */
+const WAKING_MS = 6000;
 
 export const elementsButton = (sessionId: string) => `simulator-elements-${sessionId}`;
 export const filmButton = (sessionId: string) => `simulator-filming-${sessionId}`;
@@ -32,11 +34,12 @@ export function useElements(sessionId: string, on: boolean, simulator: Simulator
   useEffect(() => {
     if (!on || !live) return;
     let timer = 0;
+    const asked = Date.now();
     const ask = () => { send({ t: 'simulator', sessionId, action: { kind: 'elements' } }); };
     const stop = useSessions.subscribe((now, before) => {
       const answer = now.simulatorElements[sessionId];
       if (!answer || answer === before.simulatorElements[sessionId]) return;
-      if (!answer.udid || answer.udid === udid) setElements(answer.elements);
+      if ((!answer.udid || answer.udid === udid) && (answer.elements || Date.now() - asked > WAKING_MS)) setElements(answer.elements);
       window.clearTimeout(timer);
       timer = window.setTimeout(ask, READ_AGAIN_MS);
     });

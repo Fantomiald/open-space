@@ -42,6 +42,24 @@ export const codecOf = (description: Uint8Array) => `avc1.${[...description.suba
 /** Whether this browser decodes a video by itself; only on a secure page. */
 export const playsLive = typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined';
 
+const benches: OffscreenCanvas[] = [];
+
+/** A picture halved until it is less than twice as wide as it will show: reduced further at once, its letters lose their strokes. */
+function halved(picture: CanvasImageSource, width: number, height: number, wanted: number): CanvasImageSource {
+  if (typeof OffscreenCanvas === 'undefined') return picture;
+  let from = picture;
+  for (let step = 0; width >= wanted * 2; step++) {
+    width = Math.ceil(width / 2);
+    height = Math.ceil(height / 2);
+    benches[step] ??= new OffscreenCanvas(width, height);
+    const bench = benches[step];
+    if (bench.width !== width || bench.height !== height) { bench.width = width; bench.height = height; }
+    bench.getContext('2d', { alpha: false })?.drawImage(from, 0, 0, width, height);
+    from = bench;
+  }
+  return from;
+}
+
 /** Draws the video at `address` on a canvas until what it returns is called; `onFail` once it cannot be shown here. */
 export function playLive(canvas: HTMLCanvasElement, address: string, onFail: () => void): () => void {
   let over = false, failures = 0;
@@ -57,7 +75,7 @@ export function playLive(canvas: HTMLCanvasElement, address: string, onFail: () 
     const context = canvas.getContext('2d', { alpha: false });
     if (!context) return;
     context.imageSmoothingQuality = 'high';
-    context.drawImage(last.picture, 0, 0, width, height);
+    context.drawImage(halved(last.picture, last.width, last.height, width), 0, 0, width, height);
   };
   const draw = (picture: VideoFrame | ImageBitmap, width: number, height: number) => {
     last?.picture.close();
@@ -74,13 +92,16 @@ export function playLive(canvas: HTMLCanvasElement, address: string, onFail: () 
     timer = setTimeout(start, AGAIN_MS);
   };
   const start = () => {
-    const request = new AbortController();
+    const url = new URL(address, location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const stream = new WebSocket(url), take = envelopeReader();
+    stream.binaryType = 'arraybuffer';
     let decoder: VideoDecoder | null = null, frames = 0, current = true;
     stop = () => {
       if (!current) return;
       current = false;
       clearTimeout(first);
-      request.abort();
+      stream.close();
       if (decoder && decoder.state !== 'closed') decoder.close();
     };
     const failed = () => { if (current) again(); };
@@ -110,17 +131,11 @@ export function playLive(canvas: HTMLCanvasElement, address: string, onFail: () 
         if (decoder.decodeQueueSize > TOO_LATE) throw new Error('too late');
       }
     };
-    const read = async () => {
-      const answer = await fetch(address, { credentials: 'same-origin', signal: request.signal });
-      if (!answer.ok || !answer.body) throw new Error(String(answer.status));
-      const pieces = answer.body.getReader(), take = envelopeReader();
-      for (;;) {
-        const { done, value } = await pieces.read();
-        if (done) throw new Error('over');
-        for (const envelope of take(value)) show(envelope);
-      }
+    stream.onmessage = ({ data }) => {
+      if (!current) return;
+      try { for (const envelope of take(new Uint8Array(data as ArrayBuffer))) show(envelope); } catch { failed(); }
     };
-    read().catch(failed);
+    stream.onclose = failed;
   };
   start();
   return () => {

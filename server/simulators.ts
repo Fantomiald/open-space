@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { type Film, filmScreen, turnFile } from './simulator-film.ts';
 import { screenElements, toldChange, toldElements, toldTarget } from './simulator-elements.ts';
 import type { ScreenElement, SimulatorAct, SimulatorAction, SimulatorButton, SimulatorDevice, SimulatorFailure, SimulatorInput, SimulatorOrientation, SimulatorState, SimulatorSupport } from '../shared/simulator.ts';
-import { MAX_FILM_MS, SIMULATOR_UDID, uprightDelta, uprightPoint } from '../shared/simulator.ts';
+import { MAX_FILM_MS, MAX_SIMULATORS, placeOfSimulator, sessionOfSimulator, simulatorId, simulatorsOf, SIMULATOR_UDID, uprightDelta, uprightPoint } from '../shared/simulator.ts';
 import { appPort, hostEnvironment } from './app-port.ts';
 import { asArray, asJson, asString } from './json.ts';
 
@@ -49,6 +49,8 @@ const MAX_TOLD = 5_000_000;
 /** a film is given to the next message, whose files weigh 200 MB at most */
 const MAX_FILM_BYTES = 180 * 1024 * 1024;
 const WATCH_FILM_MS = 2000;
+/** what a page too slow for the video may be late by, in bytes: the host then skips frames rather than letting it fall behind */
+const MAX_UNSENT = 1024 * 1024;
 
 const TOUCH = 0x03, BUTTON = 0x04, PINCH = 0x05, KEY = 0x06, ORIENTATION = 0x07, SCROLL = 0x0b;
 const RUNTIME = /SimRuntime\.iOS-(\d+)-(\d+)/;
@@ -142,7 +144,7 @@ export function copyName(name: string, taken: readonly string[]): string {
 interface Live {
   state: SimulatorState;
   socket: WebSocket | null;
-  viewers: Set<http.ServerResponse>;
+  viewers: Set<{ destroy(): unknown }>;
   queue: Promise<void>;
   /** text typed and not sent yet, so that a burst of it goes at once */
   typed: string;
@@ -213,6 +215,8 @@ export class Simulators {
   private readonly turns = new Map<string, number>();
   /** the devices going down, which `simctl` still lists as on */
   private readonly goingOff = new Map<string, Promise<void>>();
+  /** the places beside a session's own that a device is on its way to */
+  private readonly joining = new Set<string>();
   private readonly now: () => number;
   private readonly pause: (ms: number) => Promise<void>;
   private saved: Saved;
@@ -264,18 +268,18 @@ export class Simulators {
     const all = await this.list();
     const holders = new Map([...this.live].map(([sessionId, live]) => [live.state.udid, sessionId]));
     return all.map(({ type: _type, runtime: _runtime, ...device }) => ({
-      ...device, booted: device.booted && !this.goingOff.has(device.udid), sessionId: holders.get(device.udid) ?? null, last: device.udid === this.saved.last,
+      ...device, booted: device.booted && !this.goingOff.has(device.udid), sessionId: holders.has(device.udid) ? sessionOfSimulator(holders.get(device.udid)!) : null, last: device.udid === this.saved.last,
     }));
   }
 
   /** The user's buttons, but the list of devices, answered apart. */
   async act(sessionId: string, action: SimulatorAction) {
     switch (action.kind) {
-      case 'start': return this.start(sessionId, action.udid);
-      case 'copy': return this.startCopy(sessionId, action.udid);
+      case 'start': if (action.beside) await this.startBeside(sessionId, action.udid); else await this.start(sessionId, action.udid); return;
+      case 'copy': if (action.beside) await this.startBeside(sessionId, action.udid, true); else await this.startCopy(sessionId, action.udid); return;
       case 'stop': return this.stop(sessionId);
       case 'home': return this.home(sessionId);
-      case 'rotate': return this.rotate(sessionId);
+      case 'rotate': return this.rotate(sessionId, action.to);
       case 'check': await this.check(); return;
       case 'devices': case 'elements': return;
       case 'film': return this.startFilm(sessionId);
@@ -292,12 +296,15 @@ export class Simulators {
    */
   async start(sessionId: string, udid: string): Promise<void> {
     if (this.supported !== 'ready') throw new Error(`no simulator here: ${this.supported}`);
+    const place = placeOfSimulator(sessionId);
+    if (!Number.isInteger(place) || place < 0 || place >= MAX_SIMULATORS) throw new Error('unknown device');
+    if (place && !this.live.has(sessionOfSimulator(sessionId))) throw new Error('this session has no device to put another one beside');
     const turn = this.nextTurn(sessionId);
     const device = (await this.list()).find((each) => each.udid === udid);
     if (this.turns.get(sessionId) !== turn) return;
     if (!device) throw new Error('unknown device');
     const holder = [...this.live].find(([, live]) => live.state.udid === udid)?.[0];
-    if (holder && holder !== sessionId) throw new Error('this device is used by another session');
+    if (holder && holder !== sessionId) throw new Error(sessionOfSimulator(holder) === sessionOfSimulator(sessionId) ? 'this device is already beside' : 'this device is used by another session');
     const before = this.live.get(sessionId);
     const again = before?.state.udid === udid;
     if (again && before.state.phase !== 'failed') return;
@@ -311,7 +318,7 @@ export class Simulators {
       socket: null, viewers: new Set(), queue: Promise.resolve(), typed: '', film: null, video: null, points: null,
     };
     this.live.set(sessionId, live);
-    this.save({ last: udid, ...(owned ? { owned: [...this.saved.owned.filter((each) => each.udid !== udid), { udid, at: this.now() }] } : {}) });
+    this.save({ ...(place ? {} : { last: udid }), ...(owned ? { owned: [...this.saved.owned.filter((each) => each.udid !== udid), { udid, at: this.now() }] } : {}) });
     this.tell(sessionId, live);
 
     if (!booted) {
@@ -352,8 +359,32 @@ export class Simulators {
     return state.udid;
   }
 
-  /** The device leaves the session, shut down if Open Space booted it; a start still under way is called off. */
+  /** A device put beside a session's own, in the first place free, held from now on; null when there is none. Resolves to which one it is. */
+  async startBeside(sessionId: string, udid: string, copy = false): Promise<string | null> {
+    const owner = sessionOfSimulator(sessionId);
+    const id = Array.from({ length: MAX_SIMULATORS - 1 }, (_, place) => simulatorId(owner, place + 1)).find((each) => !this.live.has(each) && !this.joining.has(each));
+    if (!id || !this.live.has(owner)) return null;
+    this.joining.add(id);
+    try { await (copy ? this.startCopy(id, udid) : this.start(id, udid)); } finally { this.joining.delete(id); }
+    return id;
+  }
+
+  /** The devices of a session that are live, its own first. */
+  liveOf(sessionId: string): string[] {
+    return simulatorsOf([...this.live.keys()], sessionId).filter((id) => this.live.get(id)?.state.phase === 'live');
+  }
+
+  /** Every device of a session leaves it. */
+  async stopAll(sessionId: string) {
+    await Promise.all([...new Set([sessionId, ...simulatorsOf([...this.live.keys(), ...this.turns.keys()], sessionId)])].map((id) => this.stopOne(id)));
+  }
+
+  /** The device leaves the session, shut down if Open Space booted it; a start still under way is called off. Those put beside it leave with the session's own. */
   async stop(sessionId: string) {
+    await (placeOfSimulator(sessionId) ? this.stopOne(sessionId) : this.stopAll(sessionId));
+  }
+
+  private async stopOne(sessionId: string) {
     this.nextTurn(sessionId);
     const live = this.live.get(sessionId);
     if (!live) return;
@@ -421,11 +452,36 @@ export class Simulators {
     for (const udid of owned) this.deps.runDetached('/usr/bin/xcrun', ['simctl', 'shutdown', udid]);
   }
 
-  /** The live screen, passed on from the host while the page watches: a video (H.264, see src/lib/live-video.ts), or pictures (MJPEG) for a browser that decodes none. */
-  async watch(sessionId: string, res: http.ServerResponse, video = false) {
+  /**
+   * The live screen as a video (H.264, see src/lib/live-video.ts), passed on from the host while the page watches. By a
+   * WebSocket: a browser opens six other connections at most to one address, which six screens would hold for good.
+   */
+  async stream(sessionId: string, socket: WebSocket) {
+    const live = this.live.get(sessionId);
+    if (live?.state.phase !== 'live') { socket.close(); return; }
+    const viewer = { destroy: () => socket.close() };
+    const request = http.get(`${await this.address()}/helper/${live.state.udid}/stream.avcc`, (video) => {
+      if (video.statusCode !== 200) { video.resume(); socket.close(); return; }
+      video.on('data', (piece: Buffer) => {
+        socket.send(piece, () => { if (video.isPaused() && socket.bufferedAmount < MAX_UNSENT) video.resume(); });
+        if (socket.bufferedAmount >= MAX_UNSENT) video.pause();
+      });
+      video.on('close', () => socket.close());
+      video.on('error', () => socket.close());
+    });
+    request.on('error', () => socket.close());
+    live.viewers.add(viewer);
+    const over = () => { live.viewers.delete(viewer); request.destroy(); };
+    socket.on('error', () => {});
+    if (socket.readyState === WebSocket.OPEN) socket.on('close', over);
+    else over();
+  }
+
+  /** The same as pictures (MJPEG), for a browser that decodes no video. */
+  async watch(sessionId: string, res: http.ServerResponse) {
     const live = this.live.get(sessionId);
     if (live?.state.phase !== 'live') { res.writeHead(404).end(); return; }
-    const request = http.get(`${await this.address()}/helper/${live.state.udid}/stream.${video ? 'avcc' : 'mjpeg'}`, (picture) => {
+    const request = http.get(`${await this.address()}/helper/${live.state.udid}/stream.mjpeg`, (picture) => {
       if (picture.statusCode !== 200) { picture.resume(); res.writeHead(502).end(); return; }
       res.writeHead(200, { 'Content-Type': picture.headers['content-type'] ?? 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       picture.pipe(res);
@@ -461,9 +517,11 @@ export class Simulators {
     this.sendTo(this.shown(sessionId), BUTTON, { button: 'home' });
   }
 
-  async rotate(sessionId: string) {
+  /** Turned to a side given, or to the other one. */
+  async rotate(sessionId: string, to?: SimulatorOrientation) {
     const live = this.shown(sessionId);
-    const orientation: SimulatorOrientation = live.state.orientation === 'portrait' ? 'landscape_left' : 'portrait';
+    if (to === live.state.orientation) return;
+    const orientation: SimulatorOrientation = to ?? (live.state.orientation === 'portrait' ? 'landscape_left' : 'portrait');
     this.sendTo(live, ORIENTATION, { orientation });
     if (live.film) this.countSideways(live, live.film);
     if (live.points) live.points = { width: live.points.height, height: live.points.width };

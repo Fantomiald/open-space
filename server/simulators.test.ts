@@ -471,6 +471,36 @@ describe('what is done in it', () => {
     assert.equal(shown.running(), 0);
   });
 
+  it('puts devices beside a session’s own, which all leave with it', async () => {
+    const { simulators, mac } = await setup();
+    await assert.rejects(simulators.start('s1.1', PLUS), /no device to put another one beside/);
+    await simulators.start('s1', PRO);
+    await simulators.start('s1.1', PLUS);
+    await assert.rejects(simulators.start('s1.2', PLUS), /already beside/);
+    await assert.rejects(simulators.start('s1.3', PAD), /unknown device/, 'three at most');
+    await simulators.start('s1.2', PAD);
+    assert.deepEqual(simulators.liveOf('s1'), ['s1', 's1.1', 's1.2']);
+    assert.ok((await simulators.devices()).every((each) => each.sessionId === 's1'));
+    await simulators.stop('s1.2');
+    assert.deepEqual(simulators.liveOf('s1'), ['s1', 's1.1'], 'one beside leaves alone');
+    assert.equal(await simulators.startBeside('s1', PAD), 's1.2');
+    assert.equal(await simulators.startBeside('s1', PAD), null, 'no place left');
+    await simulators.act('s1.1', { kind: 'rotate' });
+    for (const id of simulators.liveOf('s1')) await simulators.act(id, { kind: 'rotate', to: 'landscape_left' });
+    assert.deepEqual(simulators.liveOf('s1').map((id) => simulators.states()[id].orientation), ['landscape_left', 'landscape_left', 'landscape_left'], 'all to the same side');
+    assert.equal((await simulators.devices()).find((each) => each.last)?.udid, PRO, 'the one offered next is the session’s own');
+    await simulators.stop('s1');
+    assert.deepEqual([Object.keys(simulators.states()), [...mac.booted]], [[], []]);
+  });
+
+  it('gives two devices asked at once a place each', async () => {
+    const { simulators } = await setup();
+    await simulators.start('s1', PRO);
+    assert.deepEqual((await Promise.all([simulators.startBeside('s1', PLUS), simulators.startBeside('s1', PAD)])).sort(), ['s1.1', 's1.2']);
+    assert.deepEqual(simulators.liveOf('s1'), ['s1', 's1.1', 's1.2']);
+    await simulators.stop('s1');
+  });
+
   it('keeps a device being erased for its own session', async () => {
     const { simulators, mac } = await setup();
     await simulators.start('s1', PRO);
