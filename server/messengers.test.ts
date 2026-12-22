@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import { parseMessengerInput } from '../shared/messengers.ts';
 import type { LimitQuestion, LoggedEvent, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
-import type { Trigger } from '../shared/triggers.ts';
+import type { Trigger, TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { buildAgentArgs } from './messenger-agent.ts';
 import { matchByName, Messengers, type MessengersDeps, waitMessage } from './messengers.ts';
@@ -614,6 +614,27 @@ describe('keys given by replying to the bot', () => {
         await until(() => answers().length === 3);
         assert.equal(answers()[2]!.body.text, st.messengers.expired, 'its request is no longer the one waiting');
         assert.deepEqual(done, [], 'nothing answered');
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('says a trigger whose script runs first has started, and follows the session that comes after it', async () => {
+      const run: TriggerRun = { id: 'run1', triggerId: 't1', at: 0, source: 'manual', outcome: 'script' };
+      const trigger = { id: 't1', name: 'News', messengers: [], notifyDone: true } as unknown as Trigger;
+      const { fake, session, messengers, link } = setup('messengers-script.json', { triggers: () => [trigger], fire: async () => run });
+      try {
+        session.state = 'closed';
+        await link();
+        fake.message('/run news');
+        await until(() => fake.sent('sendMessage').some((each) => each.body.text === st.messengers.runStarted('News')));
+        await messengers.tick();
+        Object.assign(run, { outcome: 'started', sessionId: 's1' });
+        session.state = 'work';
+        await messengers.tick();
+        session.state = 'wait';
+        await messengers.tick();
+        assert.ok(fake.sent('sendMessage').some((each) => String(each.body.text).includes('All good.')), 'its end is told, as for a session /run starts at once');
       } finally {
         messengers.stop();
       }

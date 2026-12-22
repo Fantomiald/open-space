@@ -186,6 +186,8 @@ export class Messengers {
   private readonly seen = new Map<string, { seq: number; busy: boolean; state: SessionInfo['state'] }>();
   /** the sessions a bot started (by `/new` or its agent): it hears of them */
   private readonly started = new Set<string>();
+  /** the runs a bot asked for whose script still runs: their session, when one comes, is one it started */
+  private readonly scripted = new Map<TriggerRun, string>();
   /** the sessions a bot passed a reply or an answer to a question: it hears of them like those it started, their next answer included */
   private readonly replied = new Set<string>();
   /** the sessions a bot was told to follow (`/follow`) or to leave alone (`/unfollow`), whatever else says: never both for one session */
@@ -618,7 +620,9 @@ export class Messengers {
         if (!found) return reply(words.whichTrigger(this.deps.triggers().map((trigger) => trigger.name)));
         const run = await this.deps.fire(found.item.id, found.rest || null);
         if (run.sessionId) this.started.add(`${bot.id}|${run.sessionId}`);
-        return reply(run.outcome === 'started' ? words.runStarted(found.item.name) : run.outcome === 'queued' ? words.runQueued(found.item.name) : words.runFailed(found.item.name, run.error ?? run.outcome));
+        else if (run.outcome === 'script') this.scripted.set(run, bot.id);
+        if (run.outcome === 'started' || run.outcome === 'script') return reply(words.runStarted(found.item.name));
+        return reply(run.outcome === 'queued' ? words.runQueued(found.item.name) : words.runFailed(found.item.name, run.error ?? run.outcome));
       }
       case 'new': {
         const found = matchByName(this.deps.folders(), (folder) => path.basename(folder), rest);
@@ -783,6 +787,11 @@ export class Messengers {
     for (const key of [...this.awaited.keys()]) {
       const session = sessions.find((each) => key.endsWith(`|${each.id}`));
       if (!session || session.state === 'closed') this.awaited.delete(key);
+    }
+    for (const [run, botId] of this.scripted) {
+      if (run.outcome === 'script' || run.outcome === 'seat') continue;
+      if (run.sessionId) this.started.add(`${botId}|${run.sessionId}`);
+      this.scripted.delete(run);
     }
     const ids = new Set(sessions.map((session) => session.id));
     const gone = (key: string) => !ids.has(key.slice(key.indexOf('|') + 1));
