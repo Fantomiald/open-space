@@ -39,4 +39,4 @@ ATRIUM_PAIR='<the pair link>' prototype/rune/headless.sh --shot window.png --tre
 
 ## Web
 
-Both crates build for `wasm32-unknown-unknown` (`--no-default-features` leaves out `jspi`, which Safari and Firefox do not have). The page itself is not written yet.
+The same program runs in a browser, one screen at a time on a phone: [prototype/web](../web) says how to build, serve and measure it.
