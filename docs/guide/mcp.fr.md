@@ -8,7 +8,7 @@ Open Space sert un serveur MCP nommé `open-space` (Streamable HTTP). Par lui, u
 
 | Appelant | Adresse | Comment il l'obtient |
 |---|---|---|
-| Chaque session | `/mcp/<session>/<clé>` | Donnée d'office à chaque session. Une session dans un dossier que tu n'as pas approuvé ne l'a pas. Ses appels passent par les permissions de Claude Code comme n'importe quel outil. Elle liste un jeu court d'outils, voir [Ce qu'une session liste](#ce-quune-session-liste). |
+| Chaque session | `/mcp/<session>/<clé>` | Donnée d'office à chaque session. Une session dans un dossier que tu n'as pas approuvé ne l'a pas. Ses appels passent par les permissions de Claude Code comme n'importe quel outil. |
 | Un programme externe | `/mcp/external/<clé>` | Activé par toi, voir plus bas. |
 | L'agent d'un bot Telegram | `/mcp/messenger/<bot>/<clé>` | Donnée d'office à l'agent du bot. Voir [Bots Telegram](telegram.fr.md). |
 
@@ -27,40 +27,9 @@ Le serveur n'écoute que sur `127.0.0.1`. Un programme sur un autre ordinateur n
 
 La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 
-## Ce qu'une session liste
-
-Une session ne liste pas tout le catalogue ci-dessous comme des outils : cela coûterait environ 17 900 jetons de chaque conversation avant le premier message. Elle liste plutôt :
-
-- Les outils qu'elle utilise sans demander : `set_pending`, `tag_session`, `move_to_section`, `list_section`, `link_pull_request`, `watch_pull_request`, `unwatch_pull_request`, plus `rename_session` et `finish_run`.
-- `switch_browser` et `keep_signed_in`, que Claude Code te demande toujours.
-- Les outils que les règles (`allowedTools`) de son déclencheur ou de son pipeline autorisent par leur nom. Une règle pour tout le serveur `open-space` liste tous les outils, comme avant.
-- Trois outils qui atteignent tous les autres :
-
-| Outil | Ce qu'il fait |
-|---|---|
-| `find_operations` | Cherche les opérations par des mots de leur nom ou de leur description, ou donne celles nommées dans `names` : description et schéma d'entrée. Une recherche en liste 10 au plus, les meilleures. Pas de demande de permission. |
-| `read_operation` | Lance une opération en lecture seule par son `name`, avec ses `arguments` (`list_triggers`, `list_mods`...). Elle refuse une opération qui change quelque chose. |
-| `run_operation` | Lance toute autre opération par son `name`, avec ses `arguments`. Cela revient à appeler l'outil de l'opération lui-même. |
-
-Une session qui veut `create_trigger` appelle donc `find_operations` avec `{"query": "create trigger"}`, lit le schéma reçu, puis appelle `run_operation` avec `{"name": "create_trigger", "arguments": {...}}`. Le serveur le dit à la session dans ses instructions.
-
-Les permissions restent où elles étaient. `read_operation` et `run_operation` demandent comme n'importe quel outil, et la demande montre l'opération et ses arguments, pas l'enveloppe. `switch_browser` et `keep_signed_in` ne passent jamais par eux : ils y sont refusés et s'appellent directement, donc Claude Code te demande toujours ton accord. Aucun des trois outils ne peut en lancer un autre.
-
-Le programme externe et l'agent d'un bot Telegram gardent la liste complète des outils, comme le tableau plus bas la donne. Une session peut encore appeler une opération par son propre nom : `tools/call` accepte les anciens noms, listés ou non.
-
-Lance `node scripts/mcp-tools-size.ts` dans le dépôt pour afficher ces tailles. Un jeton vaut environ 3,5 caractères de JSON.
-
-| Appelant | Outils avant | Jetons avant | Outils maintenant | Jetons maintenant |
-|---|---|---|---|---|
-| Session | 58 | 17 855 | 14 | 3 099 |
-| Agent de pipeline | 58 | 17 855 | 21 | 4 177 |
-| Session avec workers (Codex) | 61 | 18 405 | 14 | 3 110 |
-| Programme externe | 46 | 15 566 | 46 | 15 566 |
-| Agent d'un bot Telegram | 15 | 2 696 | 15 | 2 696 |
-
 ## Les outils
 
-« Tous » veut dire les sessions, le programme externe et l'agent d'un bot. Une session atteint ceux qu'elle ne liste pas par `run_operation`.
+« Tous » veut dire les sessions, le programme externe et l'agent d'un bot.
 
 | Outil | Appelants | Ce qu'il fait |
 |---|---|---|

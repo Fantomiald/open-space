@@ -8,10 +8,9 @@ import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
 import type { Team, TeamRun } from '../shared/teams.ts';
 import type { DelegateRequest } from './workers/registry.ts';
-import { RUN_TOOLS } from './claude-process.ts';
 import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger, type TriggerAuthor } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
-import { ExternalKey, handleMcp, listedFor, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
+import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'mcp-'));
@@ -738,7 +737,7 @@ describe('the open-space MCP server', () => {
     assert.deepEqual((init.result!.serverInfo as { name: string }).name, 'open-space');
     assert.equal((await call(api, 'initialize', { protocolVersion: '1999-01-01' })).result?.protocolVersion, '2025-06-18');
     const list = await call(api, 'tools/list');
-    assert.deepEqual((list.result!.tools as { name: string }[]).map((each) => each.name), listedFor(S1, [], false, []).map((each) => each.name));
+    assert.deepEqual((list.result!.tools as { name: string }[]).map((each) => each.name), toolsFor(S1).map((each) => each.name));
     assert.deepEqual(await handleMcp(api, S1, JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), '1'), { status: 202, json: null });
     assert.equal((await call(api, 'resources/list')).error?.code, -32601);
     assert.equal((await handleMcp(api, S1, '{nope', '1')).status, 400);
@@ -1273,16 +1272,11 @@ describe('the workers a session delegates to over MCP', () => {
     assert.deepEqual(names(toolsFor(BOT, ['codex', 'gemini'])), []);
   });
 
-  it('reaches the worker operations over MCP from what is available, through find_operations', async () => {
+  it('lists the worker tools over MCP from what is available', async () => {
     const { api, hire } = fakeApi();
-    const operations = async () => (await call(api, 'tools/list')).result!.tools as { name: string; description: string }[];
-    const finding = async () => names(JSON.parse((await tool(api, 'find_operations', { names: WORKER_TOOLS })).text));
-    assert.deepEqual(names(await operations()), []);
-    assert.deepEqual(await finding(), []);
+    assert.deepEqual(names((await call(api, 'tools/list')).result!.tools as { name: string }[]), []);
     hire(['gemini']);
-    assert.deepEqual(names(await operations()), [], 'not tools of their own');
-    assert.deepEqual(await finding(), WORKER_TOOLS);
-    assert.match((await operations()).find((each) => each.name === 'find_operations')!.description, /delegate, list_workers, stop_worker/);
+    assert.deepEqual(names((await call(api, 'tools/list')).result!.tools as { name: string }[]), WORKER_TOOLS);
     assert.equal((await tool(api, 'list_workers', {}, EXTERNAL)).isError, true);
   });
 
@@ -1348,173 +1342,5 @@ describe('the workers a session delegates to over MCP', () => {
     await tool(api, 'set_status_rules', { delete: true });
     assert.equal(preferences().tagRules?.status, undefined);
     assert.equal((await tool(api, 'set_status_rules', { delete: true })).isError, true);
-  });
-});
-
-const names = (tools: { name: string }[]) => tools.map((each) => each.name);
-const listed = async (api: OpenSpaceApi, caller: Caller = S1) => names(((await call(api, 'tools/list', {}, caller)).result!.tools) as { name: string }[]);
-const OPEN_SPACE = 'mcp__open-space__';
-const direct = RUN_TOOLS.filter((rule) => rule.startsWith(OPEN_SPACE) && !rule.endsWith('find_operations')).map((rule) => rule.slice(OPEN_SPACE.length));
-const OPERATION_TOOLS = ['find_operations', 'read_operation', 'run_operation'];
-const asSession = (api: OpenSpaceApi, info: Partial<SessionInfo> = {}): OpenSpaceApi => ({ ...api, sessions: () => [{ id: 's1', name: 'Ada', cwd: '/work/app', state: 'wait', permissions: [], ...info } as unknown as SessionInfo] });
-
-describe('the compact tool list of a session', () => {
-  it('lists a plain session\'s direct tools, the two it is always asked about and the three operation tools', async () => {
-    const { api } = fakeApi();
-    const wanted = [...direct, 'switch_browser', 'keep_signed_in', ...OPERATION_TOOLS].sort();
-    assert.deepEqual((await listed(api)).sort(), wanted);
-    assert.deepEqual((await listed(asSession(api))).sort(), wanted);
-    const all = await listed(api);
-    for (const left of ['create_pipeline', 'update_trigger', 'notify', 'create_session', 'delegate']) assert.ok(!all.includes(left), left);
-  });
-
-  it('lists the pipeline tools of a pipeline agent and what its trigger allows, with their full schema', async () => {
-    const { api } = fakeApi();
-    const agent = asSession(api, { allowedTools: [`${OPEN_SPACE}pipeline_say`, `${OPEN_SPACE}pipeline_status`, `${OPEN_SPACE}create_session`, 'Bash(git push *)'] });
-    const tools = ((await call(agent, 'tools/list')).result!.tools) as { name: string; inputSchema: unknown }[];
-    for (const wanted of ['pipeline_say', 'pipeline_status', 'create_session']) assert.ok(names(tools).includes(wanted), wanted);
-    assert.deepEqual(tools.find((each) => each.name === 'create_session')!.inputSchema, TOOLS.find((each) => each.name === 'create_session')!.inputSchema);
-    assert.ok(!names(tools).includes('pipeline_verdict'), 'only the rules it has');
-    const whole = asSession(api, { allowedTools: ['mcp__open-space'] });
-    assert.deepEqual((await listed(whole)).sort(), [...names(toolsFor(S1)), ...OPERATION_TOOLS].sort(), 'a rule for the whole server lists everything');
-  });
-
-  it('leaves out switch_browser and keep_signed_in for a session on another agent', async () => {
-    const { api } = fakeApi();
-    const onCodex = asSession(api, { provider: 'codex' });
-    const tools = await listed(onCodex);
-    assert.ok(!tools.includes('switch_browser') && !tools.includes('keep_signed_in'));
-    assert.ok(tools.includes('set_pending') && tools.includes('run_operation'));
-  });
-
-  it('keeps the external program\'s and a bot\'s list as it was', async () => {
-    const { api } = fakeApi();
-    assert.deepEqual(await listed(api, EXTERNAL), names(toolsFor(EXTERNAL)));
-    assert.deepEqual(await listed(api, BOT), names(toolsFor(BOT)));
-    for (const caller of [EXTERNAL, BOT]) {
-      assert.deepEqual(listedFor(caller, [], false, []), toolsFor(caller));
-      for (const name of ['find_operations', 'read_operation', 'run_operation']) assert.equal((await tool(api, name, { name: 'list_triggers' }, caller)).isError, true, `${name} is for sessions`);
-    }
-  });
-
-  it('lets a session search the operations without a prompt, and run them only with one', () => {
-    assert.ok(RUN_TOOLS.includes(`${OPEN_SPACE}find_operations`));
-    assert.ok(!RUN_TOOLS.some((rule) => rule.endsWith('run_operation') || rule.endsWith('read_operation')));
-  });
-
-  it('is under a quarter of the full catalogue for a plain session', async () => {
-    const { api } = fakeApi();
-    const { result } = await call(api, 'tools/list');
-    assert.ok(JSON.stringify(result!.tools).length < JSON.stringify(toolsFor(S1)).length / 4);
-  });
-
-  it('tells a session about the operations it has no tool for, in the instructions and in find_operations', async () => {
-    const { api } = fakeApi();
-    const init = await call(api, 'initialize', { protocolVersion: '2025-06-18' });
-    assert.match(String(init.result!.instructions), /run_operation/);
-    assert.match(String(init.result!.instructions), /find_operations/);
-    const external = await call(api, 'initialize', { protocolVersion: '2025-06-18' }, EXTERNAL);
-    assert.doesNotMatch(String(external.result!.instructions), /run_operation/);
-    const find = ((await call(api, 'tools/list')).result!.tools as { name: string; description: string }[]).find((each) => each.name === 'find_operations')!;
-    for (const operation of ['notify', 'create_trigger', 'list_mods']) assert.ok(find.description.includes(operation), operation);
-    assert.ok(!find.description.includes('answer_permission'));
-  });
-});
-
-describe('find_operations', () => {
-  const found = async (api: OpenSpaceApi, args: Record<string, unknown>, caller: Caller = S1) => {
-    const reply = await tool(api, 'find_operations', args, caller);
-    assert.equal(reply.isError, false);
-    return JSON.parse(reply.text) as { name: string; description: string; inputSchema: unknown; readOnly: boolean }[];
-  };
-
-  it('finds the operations of a word, with their schema, at most ten', async () => {
-    const { api } = fakeApi();
-    const triggers = await found(api, { query: 'trigger' });
-    assert.deepEqual(names(triggers).slice(0, 5).sort(), ['create_trigger', 'delete_trigger', 'list_triggers', 'run_trigger', 'update_trigger'], 'the names that match come first');
-    assert.deepEqual(triggers.find((each) => each.name === 'create_trigger')!.inputSchema, TOOLS.find((each) => each.name === 'create_trigger')!.inputSchema);
-    assert.equal(triggers.find((each) => each.name === 'list_triggers')!.readOnly, true);
-    assert.equal(triggers.find((each) => each.name === 'create_trigger')!.readOnly, false);
-    assert.ok((await found(api, { query: 'a' })).length <= 10);
-  });
-
-  it('gives the schema of the names asked, and nothing for an unknown one', async () => {
-    const { api } = fakeApi();
-    const [notify] = await found(api, { names: ['notify'] });
-    assert.equal(notify.name, 'notify');
-    assert.deepEqual(notify.inputSchema, TOOLS.find((each) => each.name === 'notify')!.inputSchema);
-    assert.deepEqual(await found(api, { names: ['nope'] }), []);
-    assert.deepEqual(await found(api, { query: 'zzzqqq' }), []);
-  });
-
-  it('never returns what a session is not given, the always-asked tools nor itself', async () => {
-    const { api } = fakeApi();
-    const everything = names(await found(api, { names: TOOLS.map((each) => each.name) }));
-    for (const left of ['answer_permission', 'send_message', 'set_model', 'stop_session', 'switch_browser', 'keep_signed_in', 'find_operations', 'run_operation', 'read_operation']) assert.ok(!everything.includes(left), left);
-    assert.ok(everything.includes('notify') && everything.includes('create_trigger'));
-    assert.ok(!everything.includes('delegate'), 'no worker CLI there');
-  });
-
-  it('names the workers there are in delegate', async () => {
-    const { api, hire } = fakeApi();
-    hire(['codex']);
-    const [delegate] = await found(api, { names: ['delegate'] });
-    assert.match(delegate.description, /Codex \(codex\)/);
-  });
-});
-
-describe('run_operation and read_operation', () => {
-  it('runs an operation as the old tool did', async () => {
-    const { api, triggers } = fakeApi();
-    const created = await tool(api, 'run_operation', { name: 'create_trigger', arguments: { name: 'Domotique', prompt: 'Check the house.', kind: 'webhook' } });
-    assert.equal(created.isError, false);
-    assert.equal(triggers[0].cwd, '/work/app');
-    assert.ok(!created.text.includes('secret-token'));
-    const widened = { name: 'Push', prompt: 'Go', kind: 'cron', allowedTools: ['Bash(git push *)'] };
-    assert.equal((await tool(api, 'run_operation', { name: 'create_trigger', arguments: widened })).isError, true, 'the refusals of a session hold');
-    assert.equal(triggers.length, 1);
-  });
-
-  it('reads with a read-only operation and refuses the others, saying to use run_operation', async () => {
-    const { api, triggers } = fakeApi();
-    await tool(api, 'create_trigger', { name: 'Domotique', prompt: 'Check the house.', kind: 'webhook' });
-    const read = await tool(api, 'read_operation', { name: 'list_triggers' });
-    assert.equal(read.isError, false);
-    assert.match(read.text, /Domotique/);
-    const refused = await tool(api, 'read_operation', { name: 'delete_trigger', arguments: { id: triggers[0].id } });
-    assert.equal(refused.isError, true);
-    assert.match(refused.text, /run_operation/);
-    assert.equal(triggers.length, 1, 'nothing was deleted');
-  });
-
-  it('never runs switch_browser nor keep_signed_in, which Claude Code always asks about', async () => {
-    const { api, done } = fakeApi();
-    for (const name of ['read_operation', 'run_operation']) {
-      assert.equal((await tool(api, name, { name: 'switch_browser', arguments: { browser: 'shared' } })).isError, true, `${name} switch_browser`);
-      assert.equal((await tool(api, name, { name: 'keep_signed_in', arguments: { site: 'notion.so' } })).isError, true, `${name} keep_signed_in`);
-    }
-    assert.deepEqual(done, []);
-  });
-
-  it('refuses an operation the caller is not given, an unknown one and a nested one, running nothing', async () => {
-    const { api, done } = fakeApi();
-    for (const name of ['answer_permission', 'send_message', 'set_model', 'nope', 'run_operation', 'find_operations', 'read_operation', '']) {
-      assert.equal((await tool(api, 'run_operation', { name, arguments: { sessionId: 's5', requestId: 'r1', decision: 'allow', text: 'x' } })).isError, true, name);
-    }
-    assert.equal((await tool(api, 'read_operation', { name: 'answer_permission', arguments: {} })).isError, true);
-    assert.deepEqual(done, []);
-  });
-
-  it('still answers an old tool name that is not listed any more', async () => {
-    const { api } = fakeApi();
-    assert.ok(!(await listed(api)).includes('create_session'));
-    assert.equal((await tool(api, 'create_session', { prompt: 'Go', cwd: '/work/app' })).isError, false);
-  });
-
-  it('runs an operation of a session on another agent the same way, without the always-asked ones', async () => {
-    const { api } = fakeApi();
-    const onCodex = asSession(api, { provider: 'codex' });
-    assert.equal((await tool(onCodex, 'run_operation', { name: 'list_triggers', arguments: {} })).isError, false);
-    assert.equal((await tool(onCodex, 'run_operation', { name: 'switch_browser', arguments: {} })).isError, true);
   });
 });

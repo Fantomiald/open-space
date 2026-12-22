@@ -451,18 +451,3 @@ export const KEEP_SIGNED_IN = 'keep_signed_in';
 export const KEEP_SIGNED_IN_TOOL = `mcp__${MCP_SERVER_NAME}__${KEEP_SIGNED_IN}`;
 /** The open-space tools Claude Code always asks the user about, whatever the mode or the rules that allow them. */
 export const ALWAYS_ASKED_TOOLS: readonly string[] = [SWITCH_BROWSER_TOOL, KEEP_SIGNED_IN_TOOL];
-
-/**
- * The open-space operations every session is given as tools of their own, so that it says what it leaves pending, tags and
- * places itself and links its pull requests without a prompt (SESSION_TOOLS in server/claude-process.ts allows them), and
- * those a trigger's run adds to name itself and say it is done. The others are reached through the three operations below.
- */
-export const SESSION_OPERATIONS: readonly string[] = ['set_pending', 'tag_session', 'move_to_section', 'list_section', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'];
-export const RUN_OPERATIONS: readonly string[] = ['rename_session', 'finish_run', ...SESSION_OPERATIONS];
-/** The three tools a session lists in place of the operations it has no tool of its own for: search, run read-only, run any. */
-export const FIND_OPERATIONS = 'find_operations';
-export const READ_OPERATION = 'read_operation';
-export const RUN_OPERATION = 'run_operation';
-export const OPERATION_TOOLS: readonly string[] = [FIND_OPERATIONS, READ_OPERATION, RUN_OPERATION];
-/** The rule that allows a whole MCP server or its every tool, for the open-space one. */
-export const MCP_SERVER_RULES: readonly string[] = [`mcp__${MCP_SERVER_NAME}`, `mcp__${MCP_SERVER_NAME}__*`];
