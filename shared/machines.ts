@@ -1,0 +1,37 @@
+// The other computers running Atrium that this one drives ("machines"): what the page is told of each, and the only
+// kind of address one is reached at, its Tailscale name over https.
+import type { DeviceScope } from './devices.ts';
+import type { ServerMessage, SessionInfo } from './protocol.ts';
+
+/** How many machines at once. */
+export const MAX_MACHINES = 1;
+/** 8 characters this computer draws for a machine: the prefix of every id of its sessions and terminals. */
+export const MACHINE_ID = /^[a-z0-9]{8}$/;
+
+/** `older` / `newer`: its Atrium does not speak what this one does; `revoked`: it no longer knows this computer. */
+export type MachineState = 'connecting' | 'online' | 'offline' | 'older' | 'newer' | 'revoked';
+export interface MachineInfo { id: string; name: string; address: string; state: MachineState; version?: string; seenAt?: number }
+
+/** What a machine says of itself at each connection, and what it lets this computer do there (`device.scope`). */
+export type MachineHello = Pick<Extract<ServerMessage, { t: 'hello' }>, 'models' | 'commands' | 'folderCommands' | 'roots' | 'quota' | 'claude' | 'preferences' | 'workerStatus' | 'workerDetails' | 'browserAvailable' | 'browsers'> & { device: { scope: DeviceScope } };
+/** A machine's sessions, told anew at each connection to it. */
+export interface MachineSnapshot { t: 'machine'; id: string; sessions: SessionInfo[]; hello: MachineHello }
+
+/** a name under ts.net: no IP address, no other domain */
+const HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$/;
+
+/** `https://<name>.ts.net` as typed, or null: no port, user, path, query nor fragment. */
+export function machineAddress(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !URL.canParse(raw)) return null;
+  const url = new URL(raw);
+  return url.protocol === 'https:' && HOST.test(url.hostname) && !url.port && url.href === `${url.origin}/` ? url.origin : null;
+}
+
+/** The link a machine prints (`https://<name>.ts.net/computer#<id>.<code>`): its address and the offer, or null. */
+export function parseOfferLink(raw: unknown): { address: string; id: string; code: string } | null {
+  if (typeof raw !== 'string') return null;
+  const [page = '', offer = '', ...rest] = raw.trim().split('#');
+  const address = page.endsWith('/computer') ? machineAddress(page.slice(0, -'/computer'.length)) : null;
+  const [, id, code] = /^([\w-]{12})\.([\w-]{43})$/.exec(offer) ?? [];
+  return address && id && code && !rest.length ? { address, id, code } : null;
+}
