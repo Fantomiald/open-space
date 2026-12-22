@@ -5,7 +5,7 @@ Atrium pilote plusieurs sessions Claude Code depuis le navigateur (un ADE : plus
 ## Commandes
 
 - `npm run check` (types client + serveur, puis `npm run orphans` : composant jamais affiché, texte jamais lu, classe sans style ; exceptions dans `scripts/orphans-allow.json`, chacune avec sa raison), `npm run lint` (Biome, règles dans `biome.jsonc`), `npm test` (node:test, sans dépendance), `npm run build`. Les quatre doivent passer.
-- Avant d'ouvrir une PR : l'agent `pr-reviewer` (`.claude/agents/`), lancé trois fois en parallèle, un axe chacun (sécurité, design, correction), puis ses listes fusionnées. Les axes sécurité et design suivent les skills `reviewing-security` et `checking-design-system` (`.claude/skills/`).
+- Pour une grosse PR ou une PR sensible (sécurité, protocole, permissions), au choix : l'agent `pr-reviewer` (`.claude/agents/`), lancé trois fois en parallèle, un axe chacun (sécurité, design, correction), puis ses listes fusionnées. Les axes sécurité et design suivent les skills `reviewing-security` et `checking-design-system` (`.claude/skills/`).
 - `npm start` / `npm run dev`. Node 22.18+ exécute le TypeScript du serveur directement : dans `server/` et `shared/`, imports avec extension `.ts`, pas d'`enum`, de `namespace` ni de paramètres-propriétés.
 
 ## Règles
