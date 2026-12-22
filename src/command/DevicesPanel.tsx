@@ -94,7 +94,8 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
           {!pairing && <AddButtons add={add} />}
         </EmptyCard>
       )}
-      <p className="cp-keys__storage"><LockIcon />{words.may}</p>
+      {/* the card of a computer being linked says it already */}
+      {pairing?.kind !== 'computer' && <p className="cp-keys__storage"><LockIcon />{words.may}</p>}
       <p className="cp-keys__storage"><PhoneIcon />{words.expiry}</p>
 
       <PushDetailChoice detail={wanted.pushDetail} onChange={(pushDetail) => change({ pushDetail })} />
@@ -215,7 +216,7 @@ function Pairing({ pairing }: { pairing: PairingState }) {
       <div className="cp-prefs__card cp-devices__pairing">
         <div className="cp-devices__steps">
           <p>{words.paste}</p>
-          <Copyable text={pairing.url} />
+          <div className="cp-devices__link"><Copyable text={pairing.url} /></div>
           <p>{words.may}</p>
           {left}
           {cancel}

@@ -540,3 +540,5 @@
 .cp-machines__confirm { display: grid; justify-items: start; gap: var(--space-2); font-size: var(--text-sm); }
 .cp-machines__confirm p { margin: 0; }
 .cp-machines .cp-prefs__row code { overflow-wrap: anywhere; }
+.cp-machines .cp-prefs__row-text > :is(.cp-machines__state, .cp-machines__confirm, .cp-devices__rename) { margin-top: var(--space-2); }
+.cp-settings .cp-machines .cp-keys__storage .cp-icon { color: var(--color-text-muted); }
