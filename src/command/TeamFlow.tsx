@@ -1,5 +1,5 @@
 import { BaseEdge, type Connection, type Edge, type FinalConnectionState, type EdgeChangeset, type EdgeProps, EdgeLabelRenderer, getBezierPath, Handle, type Node, type NodeChangeset, type NodeProps, Panel, Position, ReactFlow, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
-import { type CSSProperties, createContext, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, createContext, Fragment, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryAgent } from '../../shared/agents.ts';
 import type { Script } from '../../shared/scripts.ts';
 import { asksUser, DEFAULT_KO, DEFAULT_TEAM, FINISHES, heldByKo, isDownstream, KO_POLICIES, koPolicyOf, koStarts, koTakers, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, type PullRequestEvent, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
@@ -15,8 +15,9 @@ import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, newScriptStep, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, PAUSE_PREFIX } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
-import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TerminalIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TerminalIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
+import { ScrollingName } from './ScrollingName.tsx';
 import { Segmented } from './Segmented.tsx';
 import { Fibre } from './Fibre.tsx';
 import { useNow } from '../lib/useNow.ts';
@@ -961,7 +962,7 @@ function LeadNode({ selected }: NodeProps) {
     <div className="cp-flow__node" data-lead="true" data-selected={selected || undefined} data-open={expanded || undefined} title={run ? words.flow.openOf(lead.name) : undefined}>
       <div className="cp-flow__card">
         {face(lead.name, undefined, run ? 'md' : 'lg')}
-        <span className="cp-flow__text"><b>{lead.name || words.flow.lead}</b><small>{lead.name ? words.flow.lead : words.flow.unnamed}</small></span>
+        <span className="cp-flow__text"><b title={run ? undefined : lead.name}><ScrollingName className="cp-flow__name">{lead.name || words.flow.lead}</ScrollingName></b><small>{lead.name ? words.flow.lead : words.flow.unnamed}</small></span>
       </div>
     </div>
   );
@@ -1002,10 +1003,11 @@ function AgentNode({ id, selected }: NodeProps) {
   const held = run && live ? heldByKo(run.crew ?? draft, run.members, id) : [];
   const ko = live?.step === 'done' && live.verdict === 'ko';
   const forwardKo = draft.members.some((each) => each.afterKo?.includes(id) && !isDownstream(draft.members, each.id, id));
-  const sendsBack = draft.members.filter((each) => each.afterKo?.includes(id) && isDownstream(draft.members, each.id, id)).map((each) => each.name).join(', ');
+  const sendsBack = draft.members.filter((each) => each.afterKo?.includes(id) && isDownstream(draft.members, each.id, id));
   const job = shownJob(member, agents);
-  const koPolicyNote = policy === 'halt' ? '' : words.flow.koMarks[policy];
-  const koNote = sendsBack ? words.flow.koReturns(sendsBack) : koPolicyNote;
+  const said = member.command ? `/${member.command}` : job || undefined;
+  const model = member.model || agentOf(agents, member.agent)?.model || '';
+  const marked = !!model || member.ultracode || member.fastMode || !!member.provider;
   return (
     <div className="cp-flow__node" data-ultracode={member.ultracode || undefined} data-outs={forwardKo ? 2 : 1} data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? openTitle(member) : undefined}>
       {member.wait && !gateOnLink(draft.members, member) ? <Gate member={member} wait={member.wait} live={live} /> : <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />}
@@ -1017,21 +1019,30 @@ function AgentNode({ id, selected }: NodeProps) {
       <div className="cp-flow__card">
         {face(member.name, member.agent, run ? 'md' : 'lg')}
         <span className="cp-flow__text">
-          <span className="cp-flow__title"><b title={run ? undefined : member.name}>{member.name}</b></span>
+          <b title={run ? undefined : member.name}><ScrollingName className="cp-flow__name">{member.name}</ScrollingName></b>
           {run && <RunFacts run={run} member={live} job={job} />}
           {!run && member.script && <CommandLine command={member.script.command} />}
-          {!run && !member.script && (
+          {!run && !member.script && (said || marked) && (
             <span className="cp-flow__role">
-              {member.command ? <code className="cp-flow__command" title={`/${member.command}`}>/{member.command}</code> : job && <small title={job}>{job}</small>}
-              <span className="cp-pipes__marks">
-                {member.ultracode && <span className="cp-pipes__mark" data-kind="ultracode" title={t.teams.pipes.ultracode}><UltracodeIcon /></span>}
-                {member.fastMode && <span className="cp-pipes__mark" data-kind="fast" title={t.teams.pipes.fast}><FastIcon /></span>}
-                {member.provider ? <ProviderBadge provider={member.provider} model={member.model} /> : <ModelBadge model={member.model || agentOf(agents, member.agent)?.model || ''} />}
-              </span>
+              {member.command ? <code className="cp-flow__command" title={said}>{said}</code> : job && <small title={job}>{job}</small>}
+              {marked && (
+                <span className="cp-pipes__marks">
+                  {member.ultracode && <span className="cp-pipes__mark" data-kind="ultracode" title={words.pipes.ultracode}><UltracodeIcon /></span>}
+                  {member.fastMode && <span className="cp-pipes__mark" data-kind="fast" title={words.pipes.fast}><FastIcon /></span>}
+                  {member.provider ? <ProviderBadge provider={member.provider} model={member.model} /> : model && <ModelBadge model={model} />}
+                </span>
+              )}
             </span>
           )}
-          {!run && anyMark && <small className="cp-flow__note" title={words.flow.any}><MergeIcon />{words.flow.any}</small>}
-          {!run && koNote && <small className="cp-flow__note" data-tone="ko" title={koNote}><TurnLeftIcon />{koNote}</small>}
+          {!run && anyMark && <span className="cp-flow__route"><MergeIcon /><span>{words.flow.any}</span></span>}
+          {!run && sendsBack.length > 0 && (
+            <span className="cp-flow__route" data-tone="ko" title={words.flow.koReturns(sendsBack.map((each) => each.name).join(', '))}>
+              <TurnLeftIcon /><span>{words.flow.ifKo}</span>
+              {sendsBack.map((each) => <Fragment key={each.id}>{face(each.name, each.agent, 'xs')}</Fragment>)}
+              {sendsBack.length === 1 && <b>{sendsBack[0].name}</b>}
+            </span>
+          )}
+          {!run && !sendsBack.length && policy !== 'halt' && <span className="cp-flow__route" data-tone="ko">{policy === 'lead' ? <LeadIcon /> : <NextIcon />}<span>{words.flow.koMarks[policy]}</span></span>}
         </span>
         {live && <RunStatus member={live} own={member} held={held.map((other) => draft.members.find((each) => each.id === other)?.name ?? other)} />}
       </div>

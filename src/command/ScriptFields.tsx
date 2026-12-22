@@ -21,9 +21,10 @@ export function ScriptFields<T extends Script>({ value, onChange }: { value: T; 
   return (
     <div className="cp-script">
       <label>
-        <span><TerminalIcon />{words.command}</span>
+        <span>{words.command}</span>
         <textarea rows={3} spellCheck={false} autoComplete="off" maxLength={MAX_SCRIPT_COMMAND} value={value.command} placeholder="npm test" onChange={(e) => onChange({ ...value, command: e.target.value })} />
       </label>
+      <p>{words.note}</p>
       <label>
         <span>{words.minutes}</span>
         <input type="number" autoComplete="off" min={1} max={MAX_SCRIPT_MINUTES} inputMode="numeric" value={typed ?? value.minutes} onChange={(e) => { setTyped(e.target.value); onChange({ ...value, minutes: minutesOf(e.target.value) }); }} onBlur={() => setTyped(null)} />
@@ -34,7 +35,6 @@ export function ScriptFields<T extends Script>({ value, onChange }: { value: T; 
       </div>
       {badKey && <p className="cp-script__error" role="alert">{words.badKey(badKey)}</p>}
       {new Set(value.keys).size > MAX_SCRIPT_KEYS && <p className="cp-script__error" role="alert">{words.tooManyKeys(MAX_SCRIPT_KEYS)}</p>}
-      <p>{words.note}</p>
     </div>
   );
 }
