@@ -1,0 +1,344 @@
+//! The wire to the server: the pair link, the cookie, and the WebSocket on a thread of its own.
+
+use std::io::{ErrorKind, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+use std::time::Duration;
+
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
+use serde_json::Value;
+use tungstenite::client::IntoClientRequest;
+use tungstenite::protocol::WebSocketConfig;
+use tungstenite::{Error, WebSocket};
+
+use crate::state::{self, Message};
+
+const VARIABLE: &str = "ATRIUM_PAIR";
+/// The port of the Atrium its owner works in: nothing is ever sent to it.
+const EVERYDAY_PORT: u16 = 4848;
+const WRONG: &str = "not a pair link: expected http://127.0.0.1:<port>/pair?secret=…";
+const TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a read waits before what is to be sent is looked at.
+const TICK: Duration = Duration::from_millis(30);
+const AGAIN: Duration = Duration::from_secs(2);
+/// A long conversation comes as one message.
+const LARGEST: usize = 256 << 20;
+
+/// A pair link of a server of this computer. No Debug: it holds the secret.
+pub struct Link {
+    host: &'static str,
+    port: u16,
+    path: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Trouble {
+    /// the server answered, and said no
+    Refused(String),
+    Unreachable,
+}
+
+/// What comes from the server.
+#[derive(Debug)]
+pub enum News {
+    Message(Box<Message>),
+    /// the connection is lost, or could not be made: it is tried again
+    Gone,
+}
+
+/// Sends to the server, while it is there.
+#[derive(Clone)]
+pub struct Outbox {
+    queue: Sender<String>,
+    up: Arc<AtomicBool>,
+}
+
+impl Outbox {
+    /// False when there is no server to send to: nothing is kept for later.
+    pub fn send(&self, message: &Value) -> bool {
+        self.up.load(Ordering::SeqCst) && self.queue.send(message.to_string()).is_ok()
+    }
+}
+
+impl Link {
+    pub fn from_env() -> Result<Self, String> {
+        Self::parse(std::env::var(VARIABLE).ok().as_deref())
+    }
+
+    pub fn parse(link: Option<&str>) -> Result<Self, String> {
+        let Some(link) = link.map(str::trim).filter(|link| !link.is_empty()) else {
+            return Err(format!("no pair link: set {VARIABLE} to the link the server prints"));
+        };
+        let wrong = || WRONG.to_owned();
+        let (authority, path) = link.strip_prefix("http://").and_then(|rest| rest.split_once('/')).ok_or_else(wrong)?;
+        let (host, port) = authority.rsplit_once(':').ok_or_else(wrong)?;
+        if port.contains('@') {
+            return Err(wrong());
+        }
+        let host = ["127.0.0.1", "localhost"].into_iter().find(|own| *own == host).ok_or("only a server of this computer is accepted: 127.0.0.1 or localhost")?;
+        let port: u16 = port.parse().ok().filter(|port| *port != 0).ok_or_else(wrong)?;
+        if port == EVERYDAY_PORT {
+            return Err(format!("port {EVERYDAY_PORT} is the everyday Atrium: the prototype only runs against a test server"));
+        }
+        let secret = path.strip_prefix("pair?secret=").ok_or_else(wrong)?;
+        if secret.is_empty() || !secret.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(wrong());
+        }
+        Ok(Self { host, port, path: format!("/{path}") })
+    }
+
+    /// The server listens on 127.0.0.1 only, whatever "localhost" resolves to.
+    fn dial(&self) -> std::io::Result<TcpStream> {
+        let stream = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, self.port)), TIMEOUT)?;
+        stream.set_read_timeout(Some(TIMEOUT))?;
+        stream.set_write_timeout(Some(TIMEOUT))?;
+        Ok(stream)
+    }
+
+    /// The cookie the pair link gives. Its redirect is not followed.
+    pub fn cookie(&self) -> Result<String, Trouble> {
+        let head = self.head().map_err(|_| Trouble::Unreachable)?;
+        let status = head.split_whitespace().nth(1).unwrap_or("nothing");
+        let cookie = head.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            if !name.eq_ignore_ascii_case("set-cookie") {
+                return None;
+            }
+            Some(value.split(';').next()?.trim().to_owned())
+        });
+        match (status, cookie) {
+            ("303", Some(cookie)) => Ok(cookie),
+            _ => Err(Trouble::Refused(format!("the server refused the pair link (HTTP {status})"))),
+        }
+    }
+
+    /// The head of the answer to the pair link.
+    fn head(&self) -> std::io::Result<String> {
+        let mut stream = self.dial()?;
+        // in one write: a `write!` to the stream would send it in pieces
+        stream.write_all(format!("GET {} HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\n\r\n", self.path, self.host, self.port).as_bytes())?;
+        let mut answer = Vec::new();
+        let mut chunk = [0; 1024];
+        while !answer.windows(4).any(|end| end == b"\r\n\r\n") && answer.len() < 16 << 10 {
+            let read = stream.read(&mut chunk)?;
+            if read == 0 {
+                break;
+            }
+            answer.extend_from_slice(&chunk[..read]);
+        }
+        Ok(String::from_utf8_lossy(&answer).into_owned())
+    }
+
+    fn socket(&self) -> Option<WebSocket<TcpStream>> {
+        let cookie = self.cookie().ok()?;
+        let mut request = format!("ws://{}:{}/ws", self.host, self.port).into_client_request().ok()?;
+        let headers = request.headers_mut();
+        headers.insert("Cookie", cookie.parse().ok()?);
+        headers.insert("Origin", format!("http://{}:{}", self.host, self.port).parse().ok()?);
+        let config = WebSocketConfig::default().max_message_size(Some(LARGEST)).max_frame_size(Some(LARGEST));
+        let (socket, _) = tungstenite::client::client_with_config(request, self.dial().ok()?, Some(config)).ok()?;
+        socket.get_ref().set_read_timeout(Some(TICK)).ok()?;
+        Some(socket)
+    }
+}
+
+/// Connects on a thread of its own, and again every 2 s once the server is gone.
+pub fn start(link: Link) -> (Outbox, UnboundedReceiver<News>) {
+    let (queue, outgoing) = std::sync::mpsc::channel();
+    let (news, heard) = futures::channel::mpsc::unbounded();
+    let outbox = Outbox { queue, up: Arc::default() };
+    let up = outbox.up.clone();
+    std::thread::spawn(move || {
+        let mut told = false;
+        while !news.is_closed() {
+            if let Some(mut socket) = link.socket() {
+                // what was meant for the connection before is not for this one
+                while outgoing.try_recv().is_ok() {}
+                up.store(true, Ordering::SeqCst);
+                talk(&mut socket, &outgoing, &news);
+                up.store(false, Ordering::SeqCst);
+                told = false;
+            }
+            if !told {
+                told = news.unbounded_send(News::Gone).is_ok();
+            }
+            std::thread::sleep(AGAIN);
+        }
+    });
+    (outbox, heard)
+}
+
+/// Passes messages both ways until the connection fails.
+// ponytail: one thread, so a message to send waits for the read to time out (30 ms at most); a thread per way if that shows
+fn talk(socket: &mut WebSocket<TcpStream>, outgoing: &Receiver<String>, news: &UnboundedSender<News>) {
+    loop {
+        match outgoing.try_recv() {
+            Ok(text) => {
+                if socket.send(tungstenite::Message::text(text)).is_err() {
+                    return;
+                }
+                continue;
+            }
+            Err(TryRecvError::Disconnected) if news.is_closed() => return,
+            Err(_) => {}
+        }
+        match socket.read() {
+            Ok(tungstenite::Message::Text(text)) => {
+                if let Some(message) = state::parse(&text)
+                    && news.unbounded_send(News::Message(Box::new(message))).is_err()
+                {
+                    return;
+                }
+            }
+            Ok(_) => {}
+            Err(Error::Io(error)) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                if news.is_closed() {
+                    return;
+                }
+            }
+            Err(_) => return,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Instant;
+    use tungstenite::handshake::server::{Request, Response};
+
+    fn refused(link: Option<&str>) -> String {
+        Link::parse(link).err().expect("refused")
+    }
+
+    #[test]
+    fn a_missing_link_is_refused() {
+        for link in [None, Some(""), Some("  ")] {
+            assert_eq!(refused(link), "no pair link: set ATRIUM_PAIR to the link the server prints");
+        }
+    }
+
+    #[test]
+    fn the_everyday_port_is_refused() {
+        for link in ["http://127.0.0.1:4848/pair?secret=abc", "http://localhost:4848/pair?secret=abc", "http://127.0.0.1:04848/pair?secret=abc"] {
+            assert_eq!(refused(Some(link)), "port 4848 is the everyday Atrium: the prototype only runs against a test server");
+        }
+    }
+
+    #[test]
+    fn another_host_is_refused() {
+        for link in
+            ["http://192.168.1.2:5000/pair?secret=abc", "http://evil.example:5000/pair?secret=abc", "http://[::1]:5000/pair?secret=abc", "http://a@127.0.0.1:5000/pair?secret=abc"]
+        {
+            assert_eq!(refused(Some(link)), "only a server of this computer is accepted: 127.0.0.1 or localhost", "{link}");
+        }
+    }
+
+    #[test]
+    fn what_is_not_a_pair_link_is_refused_without_repeating_it() {
+        for link in [
+            "abc",
+            "https://127.0.0.1:5000/pair?secret=abc",
+            "http://127.0.0.1/pair?secret=abc",
+            "http://127.0.0.1:5000@evil.example/pair?secret=abc",
+            "http://127.0.0.1:0/pair?secret=abc",
+            "http://127.0.0.1:5000/pair?secret=",
+            "http://127.0.0.1:5000/other?secret=abc",
+            "http://127.0.0.1:5000/pair?secret=a b",
+            "http://127.0.0.1:5000/pair?secret=a\r\nHost: x",
+        ] {
+            assert_eq!(refused(Some(link)), "not a pair link: expected http://127.0.0.1:<port>/pair?secret=…", "{link:?}");
+        }
+    }
+
+    #[test]
+    fn a_pair_link_is_read() {
+        assert!(Link::parse(Some("http://localhost:5000/pair?secret=a-b_c\n")).is_ok());
+    }
+
+    /// A server that pairs for the secret "good", then holds one WebSocket: what it was sent comes back on it.
+    fn fake(listener: &TcpListener, port: u16, round: usize) -> String {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut head = [0; 2048];
+        let read = stream.read(&mut head).unwrap();
+        let head = String::from_utf8_lossy(&head[..read]).into_owned();
+        assert!(head.starts_with("GET /pair?secret=good HTTP/1.1\r\n"), "{head}");
+        write!(stream, "HTTP/1.1 303 See Other\r\nset-cookie: poste_session=k{round}; HttpOnly; Path=/\r\nLocation: /\r\nContent-Length: 0\r\n\r\n").unwrap();
+        drop(stream);
+        let (stream, _) = listener.accept().unwrap();
+        // the callback's answer type is the library's
+        #[allow(clippy::result_large_err)]
+        let check = |request: &Request, response: Response| {
+            assert_eq!(request.uri().path(), "/ws");
+            assert_eq!(request.headers()["cookie"], format!("poste_session=k{round}").as_str());
+            assert_eq!(request.headers()["origin"], format!("http://127.0.0.1:{port}").as_str());
+            Ok(response)
+        };
+        let mut socket = tungstenite::accept_hdr(stream, check).unwrap();
+        socket.send(tungstenite::Message::text(format!(r#"{{"t":"forgotten","sessionId":"round{round}"}}"#))).unwrap();
+        socket.read().unwrap().to_string()
+    }
+
+    fn next(news: &mut UnboundedReceiver<News>) -> News {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Ok(one) = news.try_recv() {
+                return one;
+            }
+            assert!(Instant::now() < until, "nothing came");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn forgotten(news: News) -> String {
+        match news {
+            News::Message(message) => match *message {
+                Message::Forgotten { session_id } => session_id,
+                other => panic!("{other:?}"),
+            },
+            News::Gone => panic!("gone"),
+        }
+    }
+
+    #[test]
+    fn messages_go_both_ways_and_the_link_comes_back() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || [fake(&listener, port, 1), fake(&listener, port, 2)]);
+        let link = Link::parse(Some(&format!("http://127.0.0.1:{port}/pair?secret=good"))).unwrap();
+        let (outbox, mut news) = start(link);
+        assert_eq!(forgotten(next(&mut news)), "round1");
+        assert!(outbox.send(&serde_json::json!({ "t": "log", "after": 1 })));
+        // the server closes after reading
+        assert!(matches!(next(&mut news), News::Gone));
+        assert!(!outbox.send(&serde_json::json!({ "t": "lost" })));
+        assert_eq!(forgotten(next(&mut news)), "round2");
+        assert!(outbox.send(&serde_json::json!({ "t": "log", "after": 2 })));
+        let sent: Vec<Value> = server.join().unwrap().iter().map(|text| serde_json::from_str(text).unwrap()).collect();
+        assert_eq!(sent, [serde_json::json!({ "t": "log", "after": 1 }), serde_json::json!({ "t": "log", "after": 2 })]);
+    }
+
+    #[test]
+    fn a_wrong_secret_is_refused_by_the_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            assert!(stream.read(&mut [0; 2048]).unwrap() > 0);
+            write!(stream, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n").unwrap();
+        });
+        let link = Link::parse(Some(&format!("http://127.0.0.1:{port}/pair?secret=bad"))).unwrap();
+        assert_eq!(link.cookie(), Err(Trouble::Refused("the server refused the pair link (HTTP 403)".into())));
+    }
+
+    #[test]
+    fn a_server_that_is_not_there_is_not_a_refusal() {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let link = Link::parse(Some(&format!("http://127.0.0.1:{port}/pair?secret=a"))).unwrap();
+        assert_eq!(link.cookie(), Err(Trouble::Unreachable));
+    }
+}
