@@ -195,7 +195,7 @@ function PipelineRow({ team, current, onPick }: { team: Team; current: boolean; 
     <button type="button" className="cp-pipes__row" aria-current={current ? 'page' : undefined} onClick={onPick}>
       <span className="cp-pipes__row-title"><ScrollingName className="cp-pipes__row-name">{team.name}</ScrollingName>{counts.live > 0 && <span className="cp-pipes__live" data-state={counts.failed ? 'failed' : counts.asking ? 'asking' : 'working'}>{counts.failed ? words.pipes.failed : words.pipes.live}</span>}{last && <time className="cp-pipes__row-time" dateTime={new Date(last.at).toISOString()} title={formatAgo(now - last.at)}>{formatAge(now - last.at)}</time>}</span>
       {team.note && <small className="cp-pipes__row-note">{team.note}</small>}
-      <span className="cp-pipes__row-meta"><Heads team={team} /><small>{words.list.agents(team.members.length)}</small></span>
+      <span className="cp-pipes__row-meta"><Heads team={team} /><small>{words.list.agents(team.members.filter((member) => !member.script).length)}</small></span>
     </button>
   );
 }

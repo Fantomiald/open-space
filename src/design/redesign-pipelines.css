@@ -524,3 +524,11 @@
 .cp-chat__event-long > time { flex: none; }
 .cp-pipes__relay[data-kind='koTaken'] .cp-icon { color: var(--tone-error); }
 .cp-app[data-mode='focus'][data-view] .cp-detail .cp-salon__go.cp-permission[data-step='ko'] .cp-permission__reason { max-height: 10rem; }
+
+/* A script step: its command where an agent has its model, and its result where an agent has its session. */
+.cp-flow__role code.cp-flow__command { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-text-muted); }
+.cp-pipes__script { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; text-align: left; }
+.cp-pipes__script > p { margin: 0; }
+.cp-pipes__command { max-height: 8rem; margin: 0; overflow: auto; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; color: var(--color-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cp-chat__body > .cp-script { margin-top: var(--space-1); }
+.cp-pipes__gocard .cp-script pre { max-height: 10rem; }
