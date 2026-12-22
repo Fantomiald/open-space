@@ -782,7 +782,7 @@ const triggers = new Triggers({
   sessionEnds: () => new Map(sessions.list().flatMap((session) => (session.trigger ? [[session.id, { end: session.runEnd, state: session.state }] as const] : []))),
   onRunEnd: (trigger, run) => {
     const session = sessions.list().find((each) => each.id === run.sessionId);
-    const text = st.triggers.endNotice(trigger.name, st.triggers.ends[run.end ?? 'unfinished'], (session?.error ?? '').slice(0, 300));
+    const text = st.triggers.endNotice(trigger.name, st.triggers.ends[run.end ?? 'unfinished'], (session?.error ?? run.error ?? '').slice(0, 300));
     tellUser(trigger.name, text, run.sessionId);
   },
   onMissed: (trigger, at, caughtUp) => tellUser(trigger.name, st.triggers.missedNotice(trigger.name, clockOf(at), caughtUp)),

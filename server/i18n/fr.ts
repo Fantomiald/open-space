@@ -461,7 +461,7 @@ export const fr = {
     stillBusy: 'Ignoré: le run précédent travaille encore.',
     queueFull: 'Ignoré: déjà trop d’appels en attente.',
     lostInQueue: 'Perdu: Atrium s’est arrêté avant son tour.',
-    changedWhileWaiting: 'Pas lancé: le déclencheur a changé (dossier, droits, compte ou navigateur) pendant qu’il attendait une place. Le prochain run prendra ses nouveaux réglages.',
+    changedWhileWaiting: 'Pas lancé: le déclencheur a changé (dossier, droits, compte, navigateur ou script) avant que le run puisse démarrer. Le prochain run prendra ses nouveaux réglages.',
     noSeat: (minutes: number, places: number) => `Pas lancé: aucune place ne s’est libérée en ${minutes} min, les ${places} sessions vivantes étaient toutes prises (${places}/${places}). Mets-en en veille ou relève OFFICE_MAX_LIVE.`,
     paused: 'Pas lancé: les automates sont en pause.',
     disabled: 'Ce déclencheur est désactivé: seul Atrium peut le lancer.',

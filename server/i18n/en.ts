@@ -432,7 +432,7 @@ export const en: ServerDictionary = {
     stillBusy: 'Skipped: the previous run is still working.',
     queueFull: 'Skipped: too many calls already waiting.',
     lostInQueue: 'Lost: Atrium stopped before its turn.',
-    changedWhileWaiting: 'Not started: the trigger changed (folder, rights, account or browser) while it waited for a place. The next run takes its new settings.',
+    changedWhileWaiting: 'Not started: the trigger changed (folder, rights, account, browser or script) before the run could start. The next run takes its new settings.',
     noSeat: (minutes: number, places: number) => `Not started: no place freed up in ${minutes} min, the ${places} live sessions were all taken (${places}/${places}). Put some to sleep or raise OFFICE_MAX_LIVE.`,
     paused: 'Not started: the automatons are paused.',
     disabled: 'This trigger is turned off: only Atrium can start it.',
