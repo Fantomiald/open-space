@@ -33,6 +33,8 @@ const KEPT_REPLIES = 500;
 const TYPING_MS = 4000;
 /** Past this many messages, a text goes as a file. */
 const MAX_PARTS = 8;
+/** A text this long is a file wherever it is cut. Cutting all of a huge one to count its pieces blocks the server for seconds. */
+const surelyInFile = (text: string) => text.length > MAX_PARTS * telegram.PIECE;
 /** What a button's label is cut to; a question with a longer option lists them all in its text. */
 const MAX_LABEL = 60;
 const TICK = '✓ ';
@@ -1133,8 +1135,8 @@ export class Messengers {
         arrived(await send((chatId) => this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...body(text, draft.raw), ...keyboard })), text);
       };
       const title = draft.text.split('\n', 1)[0]!;
-      const parts = telegram.pieces(draft.text);
-      const inFile = parts.length > MAX_PARTS;
+      const parts = surelyInFile(draft.text) ? [] : telegram.pieces(draft.text);
+      const inFile = !parts.length || parts.length > MAX_PARTS;
       try {
         if (inFile) {
           arrived(await send((chatId) => this.api.sendText(bot.token, chatId, 'request.txt', draft.text)), '');
@@ -1254,14 +1256,15 @@ export class Messengers {
   /** A text, whole, within a turn: numbered messages when it is long, a file past MAX_PARTS of them. What went is added to `sent`. */
   private async sendWhole(bot: Stored, send: Send, source: string, sent: TelegramMessage[], replyTo?: number) {
     const text = withoutFormats(source);
-    const parts = telegram.pieces(text);
+    const parts = surelyInFile(text) ? [] : telegram.pieces(text);
     const message = async (part: string, first: boolean) => {
       const reply = first && replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {};
       sent.push(await send((chatId) => this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...telegram.formatted(part), ...reply })));
     };
-    if (parts.length > MAX_PARTS) {
-      // the first piece without its number, then all of it in the file
-      await message(`${parts[0]!.slice(parts[0]!.indexOf('\n') + 1)}\n\n${st.messengers.continuedInFile}`, true);
+    if (!parts.length || parts.length > MAX_PARTS) {
+      // what the first piece would hold, without its number, then all of it in the file
+      const [start] = telegram.split(text.slice(0, 2 * telegram.PIECE), telegram.PIECE - 8);
+      await message(`${start}\n\n${st.messengers.continuedInFile}`, true);
       sent.push(await send((chatId) => this.api.sendText(bot.token, chatId, 'message.txt', text)));
       return;
     }

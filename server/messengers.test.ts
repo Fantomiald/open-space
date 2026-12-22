@@ -1733,6 +1733,22 @@ describe('long messages, sent whole and in turn', () => {
       }
     });
 
+    it('takes a huge request to its file without cutting it all first', async () => {
+      // cutting all of this takes seconds, in which the server answers nothing
+      const text = '['.repeat(60_000);
+      const { fake, messengers, bot } = await waiting('request-huge.json', { whole: { text, whole: true } });
+      try {
+        const started = performance.now();
+        await messengers.tick();
+        await messengers.notify(bot, 's1', text);
+        assert.ok(performance.now() - started < 3000, `${Math.round(performance.now() - started)} ms`);
+        assert.deepEqual(fake.calls.map((each) => each.method), ['sendText', 'sendMessage', 'sendMessage', 'sendText']);
+        assert.equal(fake.calls[3]!.body.text, `JD : ${text}`);
+      } finally {
+        messengers.stop();
+      }
+    });
+
     it('offers no Allow when the file is refused', async () => {
       const { fake, messengers, texts } = await waiting('request-file-refused.json', { whole: { text: command(40_000), whole: true } });
       try {
