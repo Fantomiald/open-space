@@ -39,6 +39,7 @@ import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { keepDrafts, writeDraft } from './drafts.ts';
+import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
@@ -683,6 +684,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'hello': {
         const sessions = Object.fromEntries(message.sessions.map((session) => [session.id, session]));
         keepDrafts(Object.keys(sessions));
+        useLineComments.getState().keep(Object.keys(sessions));
         if (message.activeAt) resumeFrom(message.activeAt);
         const seenElsewhere = adoptSeen(s.seen, message.sessions);
         if (seenElsewhere !== s.seen) { writePreference('seen', seenElsewhere); set({ seen: seenElsewhere }); }

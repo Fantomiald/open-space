@@ -15,6 +15,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, WORKER_CLIS, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
@@ -23,8 +24,9 @@ import { MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, ty
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, sectionName, shiftSection, type ListSections } from '../shared/list-sections.ts';
+import { parseScript, parseTriggerScript, sameScript, type Script } from '../shared/scripts.ts';
 import { APPROVED_TOOLS, DEFAULT_TRIGGER, KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, WITH_APPROVAL, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
-import { asksUser, DEFAULT_TEAM, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
+import { asksUser, DEFAULT_TEAM, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, waitOf, type LaunchChoice, type Team, type TeamError, type TeamMember, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
@@ -309,8 +311,8 @@ const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 
 export const TOOLS: Tool[] = [
   { name: 'list_triggers', description: 'Lists Atrium triggers (scheduled or webhook-started sessions) and their latest runs. A trigger\'s mayStart: the ids of the triggers its runs may start with run_trigger.', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file). From a session, its runs never get a freer permission mode than the session\'s own, and the user is told.', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
-  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger\'s history, restorable from the Automatons panel. From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider) stay theirs. Never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
+  { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file). From a session, its runs never get a freer permission mode than the session\'s own, and the user is told. A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it.', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
+  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger\'s history, restorable from the Automatons panel. From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider, a script) stay theirs. Never from an automaton\'s run. A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
   { name: 'delete_trigger', description: 'Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton\'s run, only its own trigger (a one-off task done).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
   { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. A run: only one its trigger lists in mayStart. needsApproval: see with_approval. A webhook trigger running 3 queues it; a cron one still at work skips it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', enum: PROVIDER_CHOICES, description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
   {
@@ -467,8 +469,8 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { runId: { type: 'string' }, action: { type: 'string', enum: ['stop', 'halt', 'continue', 'reopen'] }, name: { type: 'string', description: 'The run\'s new name' } }, required: ['runId'] },
     annotations: { ...write, destructiveHint: true },
   },
-  { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline). From a session, it and its agents never get a freer permission mode than the session\'s own.', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
-  { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
+  { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline). From a session, it and its agents never get a freer permission mode than the session\'s own. Script steps (a command Atrium runs itself) are written and changed only in Atrium: give one back by its name as list_pipelines shows it, or leave it out when no step waits for it.', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
+  { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all). Script steps (a command Atrium runs itself) are written and changed only in Atrium: give one back by its name as list_pipelines shows it, or leave it out when no step waits for it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
   {
     name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, on one Claude account unless a member picks its own. needsApproval: see with_approval.',
     inputSchema: {
@@ -551,28 +553,92 @@ export const TOOLS: Tool[] = [
   { name: 'update_settings', description: `Changes some of these Atrium settings: ${MCP_SETTINGS.join(', ')}. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; automataPaused: pauses or resumes every automaton, never from an automaton's run.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
 ];
 
-/** A team as a tool gives it: agents named, "after" by first names; turned into ids for the server. */
-function teamFromTool(args: Json, folder: string, base?: Team): Json {
+/**
+ * Whether what a tool gives as a script is the one saved: left out, or the same. Only the user writes a command, from the
+ * computer, so a tool never brings a new one, changes one, nor removes one by saying null.
+ */
+function keepsScript(given: unknown, saved: Script | undefined, parse: (raw: unknown) => Script | null): boolean {
+  if (given === undefined) return true;
+  if (given === null) return !saved;
+  const parsed = parse(given);
+  return !!parsed && sameScript(parsed, saved);
+}
+
+/** The ids a script step is known by or waits by: none goes to a newcomer, or it would wait for another agent than the user chose. */
+const scriptIds = (member: TeamMember) => [member.id, ...member.after, ...(member.afterKo ?? []), ...(member.wait?.kind === 'pullRequest' ? [member.wait.from] : [])];
+
+/** Whether every field a tool gives for a script step says what is saved, names read as ids. */
+function asSaved(given: Json, own: TeamMember, idOf: (name: unknown) => string): boolean {
+  const waitGiven = (wait: unknown) => (isJson(wait) && wait.kind === 'pullRequest' ? { ...wait, from: wait.from ? idOf(wait.from) : '' } : wait);
+  return Object.entries(given).every(([key, value]) => {
+    if (key === 'name' || key === 'id' || key === 'script') return true;
+    if (key === 'after' || key === 'afterKo') return isDeepStrictEqual(asArray(value).map(idOf), own[key] ?? []);
+    if (key === 'wait') return isDeepStrictEqual(waitOf({ wait: waitGiven(value) }), own.wait);
+    return isDeepStrictEqual(value, own[key as keyof TeamMember]);
+  });
+}
+
+/** An agent as a tool gives it, over the one saved: what a session may not change is kept when left out. */
+function agentFromTool(member: Json, id: string, own: TeamMember | undefined): Json {
+  // the rules, the agent it works on, and the folder of an agent that has its own
+  const inherited = own ? Object.fromEntries((['allowedTools', 'cwd', 'permissionMode', 'fastMode', 'ultracode', 'uprightSpot', 'provider'] as const).filter((key) => own[key] !== undefined).map((key) => [key, own[key]])) : {};
+  return { ...inherited, ...member, id };
+}
+
+/** "after", "afterKo" and a wait's "from" by first names, turned into ids. */
+function withIds(member: Json, idOf: (name: unknown) => string): Json {
+  return {
+    ...member, after: asArray(member.after).map(idOf),
+    ...(member.afterKo === undefined ? {} : { afterKo: asArray(member.afterKo).map(idOf) }),
+    ...(isJson(member.wait) && member.wait.kind === 'pullRequest' ? { wait: { ...member.wait, from: member.wait.from ? idOf(member.wait.from) : '' } } : {}),
+  };
+}
+
+/** Why a tool's agents may not replace the saved ones, as far as the script steps go; null when they may. */
+function scriptStepRefusal(given: readonly Json[], members: readonly Json[], saved: (member: Json) => TeamMember | undefined, base: Team | undefined, idOf: (name: unknown) => string): string | null {
+  for (const member of given) {
+    const own = saved(member);
+    if (!keepsScript(member.script, own?.script, parseScript)) return st.triggers.mcp.scriptFromPage;
+    if (own?.script && !asSaved(member, own, idOf)) return st.teams.mcp.scriptStep(own.name);
+  }
+  const remaining = new Set(members.map((member) => member.id));
+  const waited = new Set(base?.members.flatMap((member) => [...member.after, ...(member.afterKo ?? [])]));
+  const taken = base?.members.find((member) => member.script && !remaining.has(member.id) && waited.has(member.id));
+  return taken ? st.teams.mcp.scriptWaited(taken.name) : null;
+}
+
+/**
+ * A team as a tool gives it: agents named, "after" by first names; turned into ids for the server. A script step is given
+ * back as saved, whatever the tool says of it: a session, a bot or another program changes nothing of one, and takes it
+ * out only when nothing waits for it.
+ */
+function teamFromTool(args: Json, folder: string, base?: Team): { team: Json } | { refusal: string } {
   const given = Array.isArray(args.members) ? args.members.filter(isJson) : null;
-  const kept = (member: Json) => base?.members.find((each) => each.name.toLowerCase() === asString(member.name).trim().toLowerCase())?.id;
-  const taken = given?.flatMap((member) => kept(member) ?? []) ?? [];
-  const members: Json[] = given ? given.map((member) => {
-    const id = kept(member) ?? newMemberId(taken);
+  const saved = (member: Json) => base?.members.find((each) => each.name.toLowerCase() === asString(member.name).trim().toLowerCase());
+  const steps = base?.members.filter((each) => each.script) ?? [];
+  const taken = [...new Set([...steps.flatMap(scriptIds), ...(given?.flatMap((member) => saved(member)?.id ?? []) ?? [])])];
+  const named: Json[] = given ? given.map((member) => {
+    const own = saved(member);
+    const id = own?.id ?? newMemberId(taken);
     if (!taken.includes(id)) taken.push(id);
-    // what a session may not change is kept when left out: the rules, the agent it works on, and the folder of an agent that has its own
-    const own = base?.members.find((each) => each.id === id);
-    const inherited = own ? Object.fromEntries((['allowedTools', 'cwd', 'permissionMode', 'fastMode', 'ultracode', 'uprightSpot', 'provider'] as const).filter((key) => own[key] !== undefined).map((key) => [key, own[key]])) : {};
-    return { ...inherited, ...member, id };
+    return own?.script ? { ...own } : agentFromTool(member, id, own);
   }) : base?.members.map((member) => ({ ...member })) ?? [];
   const idOf = (name: unknown) => {
     const wanted = asString(name).trim().toLowerCase();
-    return members.find((member) => asString(member.name).trim().toLowerCase() === wanted || member.id === wanted)?.id ?? `?${asString(name)}`;
+    return named.find((member) => asString(member.name).trim().toLowerCase() === wanted || member.id === wanted)?.id as string | undefined ?? `?${asString(name)}`;
   };
-  return {
-    ...(base ?? {}), ...args, cwd: asString(args.cwd) || base?.cwd || folder,
+  // a script step holds ids already, and no name of the others is read as one of them
+  const members = given ? named.map((member) => (member.script && steps.some((step) => step.id === member.id) ? member : withIds(member, idOf))) : named;
+  const refusal = given && scriptStepRefusal(given, members, saved, base, idOf);
+  if (refusal) return { refusal };
+  const cwd = asString(args.cwd) || base?.cwd || folder;
+  // a step without a folder of its own runs in the pipeline's: moving it moves the command
+  if (base && cwd !== base.cwd && members.some((member) => member.script && !member.cwd)) return { refusal: st.triggers.mcp.scriptFolder };
+  return { team: {
+    ...(base ?? {}), ...args, cwd,
     ...(isJson(args.lead) && base?.lead.uprightSpot ? { lead: { uprightSpot: base.lead.uprightSpot, ...args.lead } } : {}),
-    members: given ? members.map((member) => ({ ...member, after: asArray(member.after).map(idOf), ...(member.afterKo !== undefined ? { afterKo: asArray(member.afterKo).map(idOf) } : {}), ...(isJson(member.wait) && member.wait.kind === 'pullRequest' ? { wait: { ...member.wait, from: member.wait.from ? idOf(member.wait.from) : '' } } : {}) })) : members,
-  };
+    members,
+  } };
 }
 
 const percentText = (utilization: number) => `${Math.round(utilization * 100)} %`;
@@ -615,7 +681,7 @@ const REWRITTEN_FIELDS = ['prompt', 'cwd', 'team', 'permissionMode'] as const;
 const hasWidenedRights = (api: OpenSpaceApi, trigger: Trigger) => startsWithRights(api, trigger) || trigger.mayStart.length > 0 || trigger.launchChoices;
 
 const startsWithRights = (api: OpenSpaceApi, trigger: Trigger) => trigger.allowedTools.length > 0 || trigger.browser !== ''
-  || api.triggerHasKeys(trigger.id) || dropsUserRules(trigger.restrict) || trigger.provider !== undefined;
+  || api.triggerHasKeys(trigger.id) || dropsUserRules(trigger.restrict) || trigger.provider !== undefined || trigger.script !== undefined;
 
 /**
  * Why a session may not make this change to a trigger, null when it may: it would point rights the user gave for the
@@ -635,8 +701,16 @@ function rewriteRefusal(api: OpenSpaceApi, before: Trigger, fields: Record<strin
   return MODE_RANK[modeNext] > MODE_RANK[modeNow] ? st.triggers.mcp.modeUpFromApp : null;
 }
 
-/** Whether the user gave a pipeline's agents rights beyond its mode: rules, or their CLAUDE.md left out. */
-const hasWidenedTeam = (team: Team) => team.members.some((member) => (member.allowedTools?.length ?? 0) > 0 || dropsUserRules(member.restrict));
+/** Whether the user gave a pipeline's agents rights beyond its mode: rules, their CLAUDE.md left out, or a command to run. */
+const hasWidenedTeam = (team: Team) => team.members.some((member) => member.script !== undefined || (member.allowedTools?.length ?? 0) > 0 || dropsUserRules(member.restrict));
+
+/** Why a tool may not write these fields over a trigger's script: a command or its folder that is not the saved one. */
+function triggerScriptRefusal(before: Trigger | undefined, fields: Record<string, unknown>): string | null {
+  if (!keepsScript(fields.script, before?.script, parseTriggerScript)) return st.triggers.mcp.scriptFromPage;
+  // without a folder of its own the script runs in the trigger's
+  const moved = fields.cwd !== undefined && fields.cwd !== before?.cwd;
+  return before?.script && !before.script.cwd && moved ? st.triggers.mcp.scriptFolder : null;
+}
 
 /** Who changes a trigger through the MCP server, as the user's notification and the trigger's history name them. */
 /** The mode of a session another starts: as asked (empty: the default), but never above the caller's own. */
@@ -1095,6 +1169,11 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const { id: _id, ...given } = args;
       const fields: Record<string, unknown> = { ...given };
       const before = id ? api.triggers().find((trigger) => trigger.id === id) : undefined;
+      // every caller, the other program too: a command is written by the user at the computer
+      const scripted = triggerScriptRefusal(before, fields);
+      if (scripted) return failure(scripted);
+      // as it is, then: left out, it is kept
+      delete fields.script;
       if (!('external' in caller) && before) {
         const refusal = rewriteRefusal(api, before, fields);
         if (refusal) return failure(refusal);
@@ -1147,7 +1226,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const target = api.triggers().find((trigger) => trigger.id === id);
       if (target && !approved && triggerNeedsApproval(api, calling, target)) return needsApproval(target.name);
       const run = await api.runTrigger(id, tune);
-      return run.outcome === 'started' || run.outcome === 'queued' ? text(run) : failure(run.error ?? run.outcome);
+      return run.outcome === 'started' || run.outcome === 'queued' || run.outcome === 'script' ? text(run) : failure(run.error ?? run.outcome);
     }
     case 'list_accounts': {
       const { list, defaultId } = api.accounts();
@@ -1224,7 +1303,9 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       }
       const mode = capped ? { permissionMode: cappedMode(args.permissionMode, calling, DEFAULT_TEAM.permissionMode) } : {};
       const given = Array.isArray(args.members) ? { ...args, ...mode, members } : { ...args, ...mode };
-      const saved = await api.saveTeam(base?.id, { ...teamFromTool(given, folder(), base), ...(account ? { account: account.id } : {}) });
+      const made = teamFromTool(given, folder(), base);
+      if ('refusal' in made) return failure(made.refusal);
+      const saved = await api.saveTeam(base?.id, { ...made.team, ...(account ? { account: account.id } : {}) });
       if ('error' in saved) return failure(st.teams.errors[saved.error]);
       return text(shownTeam(saved.team, api.teamRuns()));
     }
@@ -1299,6 +1380,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const wanted = asString(args.name).trim().replace(/^@/, '').toLowerCase();
       const member = roster.find((each) => each.name.toLowerCase() === wanted);
       if (!member) return failure(st.teams.mcp.noTeammate(roster.map((each) => each.name)));
+      // a script runs again by itself after a KO: an agent sending it back would run it at will, past the user's go
+      if (member.script) return failure(st.teams.mcp.scriptSendBack(member.name));
       const sent = await api.teamSendBack(own.run.id, member.id, asString(args.note), own.member);
       return 'ok' in sent ? text(`sent back to ${member.name}`) : failure(st.teams.mcp.sendBack[sent.error]);
     }
@@ -1321,6 +1404,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (own.member !== LEAD) return failure(st.teams.mcp.leadOnly);
       if (!member) return failure(st.teams.mcp.noTeammate(roster.map((each) => each.name)));
       if (own.run.halted) return failure(st.teams.mcp.haltedStart);
+      const waitsForLead = member.wait?.kind === 'lead' && own.run.members.some((each) => each.memberId === member.id && each.step === 'ready');
+      if (member.script && !waitsForLead) return failure(st.teams.mcp.scriptStart(member.name));
       return (await api.startTeammate(own.run.id, member.id)) ? text('started') : failure(st.teams.mcp.cannotStart(member.name));
     }
     case 'list_mods': return text(api.mods().map(({ id, name, description, icon, folder, draft }) => ({ id, name, description, icon, folder, draft })));

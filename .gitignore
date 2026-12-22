@@ -45,7 +45,9 @@ __pycache__/
 .idea/
 *.swp
 *~
-.claude/
+.claude/*
+!.claude/skills/
+!.claude/agents/
 .playwright-mcp/
 playwright-report/
 test-results/
