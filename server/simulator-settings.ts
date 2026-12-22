@@ -2,6 +2,8 @@
 // too, and set through simctl. The user and the agent set the same ones.
 import path from 'node:path';
 import { type Answer, isRoute, openableUrl, type Permission, PERMISSIONS, placeOf, pushPayload, type SimulatorSettings, type SimulatorSettingsAction, TEXT_SIZES } from '../shared/simulator-settings.ts';
+import { isAndroid } from '../shared/simulator.ts';
+import { type Adb, readAndroid, setAndroid } from './android-settings.ts';
 import type { Run } from './simulators.ts';
 
 const XCRUN = '/usr/bin/xcrun';
@@ -19,6 +21,8 @@ export interface SimulatorSettingsDeps {
   /** where Xcode keeps the devices */
   devices: string;
   liveDevice: (sessionId: string) => string | null;
+  /** asks `adb` about an Android emulator live in a session */
+  adb?: (udid: string) => Adb;
   /** the app launched in the session, for whom no other is named */
   appOf: (sessionId: string) => string | null;
   /** a file sent by the page, null when it is unknown or no picture, video nor contact */
@@ -29,7 +33,7 @@ export interface SimulatorSettingsDeps {
 }
 
 /** What iOS answered to an app, as the device's database holds it ("kTCCServicePhotos|2" a line) and its location file. */
-export function answersOf(rows: string, location: string): Record<Permission, Answer> {
+export function answersOf(rows: string, location: string): Partial<Record<Permission, Answer>> {
   const answers = Object.fromEntries(PERMISSIONS.map((permission) => [permission, 'ask'])) as Record<Permission, Answer>;
   for (const row of rows.split('\n')) {
     const [service, value] = row.trim().split('|');
@@ -71,6 +75,12 @@ export class SimulatorSettingsControl {
   }
 
   private async set(udid: string, action: Exclude<SimulatorSettingsAction, { kind: 'erase' }>): Promise<void> {
+    if (isAndroid(udid)) {
+      if (action.kind === 'read') return;
+      await setAndroid(this.adb(udid), action, this.deps.media);
+      if (action.kind === 'place' && action.place !== null) this.places.set(udid, action.place);
+      return;
+    }
     switch (action.kind) {
       case 'read': return;
       case 'appearance': return this.simctl(['ui', udid, 'appearance', action.value]);
@@ -97,6 +107,11 @@ export class SimulatorSettingsControl {
     }
   }
 
+  private adb(udid: string): Adb {
+    if (!this.deps.adb) throw new Error('no Android here');
+    return this.deps.adb(udid);
+  }
+
   private async goTo(udid: string, place: string | null) {
     const point = place !== null && !isRoute(place) ? placeOf(place) : place;
     if (place !== null && !point) throw new Error('unknown place');
@@ -108,6 +123,7 @@ export class SimulatorSettingsControl {
   async read(sessionId: string, app?: string): Promise<SimulatorSettings> {
     const udid = this.device(sessionId);
     const bundleId = app ?? this.deps.appOf(sessionId);
+    if (isAndroid(udid)) return readAndroid(this.adb(udid), bundleId, this.places.get(udid) ?? null);
     const option = async (name: string) => (await this.deps.run(XCRUN, ['simctl', 'ui', udid, name])).stdout.toString().trim();
     const [appearance, contrast, size, permissions] = await Promise.all([option('appearance'), option('increase_contrast'), option('content_size'), bundleId ? this.answers(udid, bundleId) : null]);
     return {

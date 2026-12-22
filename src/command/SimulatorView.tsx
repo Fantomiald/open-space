@@ -9,19 +9,21 @@ import { displayName } from '../state/queue.ts';
 import { outKey } from '../state/out.ts';
 import { askedQuality, usePictureQuality } from '../state/picture-quality.ts';
 import { useSessions } from '../state/sessions.ts';
-import { deviceGroups, keyInput, proposedDevice, screenFraction } from '../state/simulator.ts';
-import { BackIcon, CaptureIcon, CheckIcon, ChevronDownIcon, CopyIcon, CursorIcon, DeskIcon, DownloadIcon, ElementsIcon, FailedIcon, FilmIcon, GlobeIcon, HomeIcon, PhoneIcon, PipIcon, PlayIcon, PopOutIcon, PowerIcon, RefreshIcon, RotateDeviceIcon, SearchIcon, StartingIcon, TabletIcon, TuneIcon } from './Icons.tsx';
+import { deviceGroups, keyInput, missingFor, type PhonePlatform, proposedDevice, screenFraction } from '../state/simulator.ts';
+import { AndroidBackIcon, BackIcon, CaptureIcon, CheckIcon, ChevronDownIcon, CopyIcon, CursorIcon, DeskIcon, DownloadIcon, ElementsIcon, FailedIcon, FilmIcon, GlobeIcon, HomeIcon, OpenAppsIcon, PhoneIcon, PipIcon, PlayIcon, PopOutIcon, PowerIcon, RefreshIcon, RotateDeviceIcon, SearchIcon, StartingIcon, TabletIcon, TuneIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { AppBar, AppDrop, AppLogView, AppTrouble, chosenApp, focusOn, InstalledApps, useApp, useAppAct } from './SimulatorApp.tsx';
 import { ElementList, ElementMarks, elementsButton, filmButton, FilmCard, Filming, FilmPlayer, playButton, useElements } from './SimulatorEyes.tsx';
 import { nameTag, SeveralBar, SideBySide } from './SimulatorDevices.tsx';
 import { QualityButton } from './SimulatorQuality.tsx';
+import { Segmented } from './Segmented.tsx';
 import { MoreButtons, NotificationForm, SettingsPanel } from './SimulatorSettings.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 import { useCan } from './useCan.ts';
 
 const settingsButton = (sessionId: string) => `simulator-settings-${sessionId}`;
 const XCODE = 'https://apps.apple.com/app/xcode/id497799835';
+const ANDROID_STUDIO = 'https://developer.android.com/studio';
 const MOVE_EVERY_MS = 16;
 
 /**
@@ -32,6 +34,7 @@ const MOVE_EVERY_MS = 16;
  */
 export function SimulatorView({ session: owner, onCapture, onAsk, onFiles }: { session: SessionInfo; onFiles?: () => void; onCapture?: (picture: File) => void; onAsk?: (text: string) => void }) {
   const support = useSessions((s) => s.simulatorSupport);
+  const androidSupport = useSessions((s) => s.androidSupport);
   const ids = useSessions((s) => simulatorsOf(Object.keys(s.simulators), owner.id).join(' ')).split(' ').filter(Boolean);
   const [chosen, setChosen] = useState(owner.id);
   const session = useDeviceSession(owner, ids.includes(chosen) ? chosen : owner.id);
@@ -51,6 +54,7 @@ export function SimulatorView({ session: owner, onCapture, onAsk, onFiles }: { s
   const drives = useCan('simulator');
   const app = useApp(owner);
   const shownApp = chosenApp(app) ? app : undefined;
+  const missing = simulator ? null : missingFor(chosenApp(app)?.kind, support, androidSupport);
   const live = simulator?.phase === 'live';
   const troubled = !!shownApp && (shownApp.phase === 'failed' || shownApp.phase === 'crashed');
   const trouble = { shown: troubled && closed !== shownApp.since, toggle: () => setClosed((since) => (since === shownApp?.since ? 0 : shownApp?.since ?? 0)) };
@@ -99,7 +103,7 @@ export function SimulatorView({ session: owner, onCapture, onAsk, onFiles }: { s
   );
   return (
     <section className="cp-panel-view cp-browser cp-sim" aria-label={words.label}>
-      {support !== 'ready' && drives ? <Missing sessionId={session.id} support={support} />
+      {missing && drives ? <Missing sessionId={session.id} missing={missing} />
         : adding ? <DevicePicker session={owner} beside onPick={add} onBack={() => setAdding(false)} />
         : picking ? <DevicePicker session={owner} onPick={pick} onBack={() => setPicking(false)} />
         : !simulator ? <NoSimulator session={owner} app={shownApp} onStart={(device) => pick(device, 'start')} onChoose={() => setPicking(true)} />
@@ -114,7 +118,7 @@ export function SimulatorView({ session: owner, onCapture, onAsk, onFiles }: { s
                 <SideBySide ids={ids} current={session.id} owner={owner.id} app={shownApp} drives={drives} onCurrent={setChosen} onRemoved={() => focusOn(ids.length > 2 ? nameTag(owner.id) : settingsButton(owner.id))}>{screenOf}</SideBySide>
                 {drives && simulator.video && <FilmCard session={session} video={simulator.video} onPlay={() => setPlaying(true)} onAttach={onCapture} />}
                 {sheet === 'notify' && live && <NotificationForm session={session} onClose={() => { setSheet(null); focusOn(settingsButton(session.id)); }} />}
-                {sheet === 'elements' && live && <ElementList session={session} app={chosenApp(app)?.name ?? ''} elements={elements} marked={marked} onMark={setMarked} onClose={() => { setSheet(null); focusOn(elementsButton(session.id)); }} onAsk={onAsk} />}
+                {sheet === 'elements' && live && <ElementList session={session} android={!!simulator?.platform} app={chosenApp(app)?.name ?? ''} elements={elements} marked={marked} onMark={setMarked} onClose={() => { setSheet(null); focusOn(elementsButton(session.id)); }} onAsk={onAsk} />}
                 {shownApp && covered && <AppTrouble key={shownApp.since} session={owner} app={shownApp} onClose={trouble.toggle} onAsk={onAsk} onFiles={onFiles} />}
                 {shownApp && sheet === 'log' && !covered && <AppLogView session={owner} app={shownApp} onClose={() => setSheet(null)} onAsk={onAsk} />}
               </>
@@ -184,11 +188,23 @@ function Elsewhere({ sessionId, where }: { sessionId: string; where: 'floating' 
   );
 }
 
-function Missing({ sessionId, support }: { sessionId: string; support: 'noXcode' | 'notMac' | 'intel' }) {
+function Missing({ sessionId, missing }: { sessionId: string; missing: NonNullable<ReturnType<typeof missingFor>> }) {
   const words = t.session.simulator;
   const showPanel = useSessions((s) => s.showPanel);
   const act = useAct(sessionId);
-  if (support === 'noXcode') {
+  if (missing === 'noSdk' || missing === 'noEmulator') {
+    return (
+      <Note>
+        <EmptyState icon={<DownloadIcon />} title={words.android[missing].title} text={words.android[missing].text}>
+          <div className="cp-sim__buttons">
+            {missing === 'noSdk' && <a className="cp-button" data-variant="primary" href={ANDROID_STUDIO} target="_blank" rel="noreferrer">{words.android.site}</a>}
+            <button type="button" className="cp-button" onClick={() => act({ kind: 'check' })}><RefreshIcon />{words.check}</button>
+          </div>
+        </EmptyState>
+      </Note>
+    );
+  }
+  if (missing === 'noXcode') {
     return (
       <Note>
         <EmptyState icon={<DownloadIcon />} title={words.noXcodeTitle} text={words.noXcodeText}>
@@ -202,7 +218,7 @@ function Missing({ sessionId, support }: { sessionId: string; support: 'noXcode'
   }
   return (
     <Note>
-      <EmptyState icon={<DeskIcon />} title={support === 'intel' ? words.intelTitle : words.notMacTitle} text={support === 'intel' ? words.intelText : words.notMacText}>
+      <EmptyState icon={<DeskIcon />} title={missing === 'intel' ? words.intelTitle : words.notMacTitle} text={missing === 'intel' ? words.intelText : words.notMacText}>
         <div className="cp-sim__buttons"><button type="button" className="cp-button" onClick={() => showPanel('browser')}><GlobeIcon />{words.openBrowser}</button></div>
       </EmptyState>
     </Note>
@@ -220,7 +236,7 @@ function useDevices(sessionId: string): SimulatorDevice[] | null {
 function NoSimulator({ session, app, onStart, onChoose }: { session: SessionInfo; app?: SimulatorApp; onStart: (device: SimulatorDevice) => void; onChoose: () => void }) {
   const devices = useDevices(session.id);
   const words = t.session.simulator;
-  const proposed = proposedDevice(devices ?? []);
+  const proposed = proposedDevice(devices ?? [], chosenApp(app)?.kind);
   const act = useAppAct(session.id);
   const name = chosenApp(app)?.name;
   if (name && proposed) {
@@ -251,10 +267,14 @@ function DevicePicker({ session, beside, onPick, onBack }: { session: SessionInf
   const devices = useDevices(session.id);
   const sessions = useSessions((s) => s.sessions);
   const [query, setQuery] = useState('');
+  const [platform, setPlatform] = useState<PhonePlatform | 'all'>('all');
+  const ios = useSessions((s) => s.simulatorSupport === 'ready');
+  const android = useSessions((s) => s.androidSupport === 'ready');
   const words = t.session.simulator;
   const act = useAct(session.id);
-  const groups = deviceGroups(devices ?? [], query);
+  const groups = deviceGroups(devices ?? [], query, platform);
   const noteOf = (device: SimulatorDevice) => {
+    if (device.broken) return words.broken;
     if (device.sessionId === session.id) return words.here;
     if (device.sessionId) return words.takenBy(sessions[device.sessionId] ? displayName(sessions[device.sessionId]) : '…');
     return device.booted ? words.outside : device.last ? words.last : '';
@@ -266,16 +286,17 @@ function DevicePicker({ session, beside, onPick, onBack }: { session: SessionInf
         <SearchIcon />
         <input type="search" autoFocus value={query} aria-label={words.search} placeholder={words.search} onChange={(event) => setQuery(event.target.value)} />
       </header>
+      {ios && android && <div className="cp-sim__platforms"><Segmented label={words.platforms.label} value={platform} onChange={setPlatform} items={(['all', 'ios', 'android'] as const).map((key) => ({ key, label: words.platforms[key] }))} /></div>}
       {beside && <p className="cp-sim__hint">{words.several.memory(MAX_SIMULATORS)}</p>}
       {!devices ? <div className="cp-sim__devices"><ListSkeleton label={words.looking} /></div>
         : !devices.length ? (
           <Note>
-            <EmptyState icon={<PhoneIcon />} title={words.noDevices} text={words.noDevicesText}>
+            <EmptyState icon={<PhoneIcon />} title={words.noDevices} text={ios && android ? `${words.noDevicesText} ${words.noEmulatorsText}` : ios ? words.noDevicesText : words.noEmulatorsText}>
               <div className="cp-sim__buttons"><button type="button" className="cp-button" onClick={() => act({ kind: 'devices' })}><RefreshIcon />{words.check}</button></div>
             </EmptyState>
           </Note>
         )
-        : !groups.length ? <Note><EmptyState icon={<SearchIcon />} title={words.noMatch} text={words.noMatchText(query)} /></Note>
+        : !groups.length ? <Note><EmptyState icon={<SearchIcon />} title={words.noMatch} text={query.trim() ? words.noMatchText(query) : platform === 'android' ? words.noEmulatorsText : words.noDevicesText}>{!query.trim() && <div className="cp-sim__buttons"><button type="button" className="cp-button" onClick={() => act({ kind: 'devices' })}><RefreshIcon />{words.check}</button></div>}</EmptyState></Note>
         : (
           <div className="cp-sim__devices">
             {groups.map((group) => (
@@ -284,14 +305,15 @@ function DevicePicker({ session, beside, onPick, onBack }: { session: SessionInf
                 <ul>
                   {group.devices.map((device) => {
                     const taken = !!device.sessionId && (!!beside || device.sessionId !== session.id);
+                    const [state, copies] = [noteOf(device), taken && !device.platform];
                     return (
                       <li key={device.udid}>
-                        <button type="button" className="cp-sim__device" disabled={taken} onClick={() => onPick(device, 'start')}>
+                        <button type="button" className="cp-sim__device" disabled={taken || device.broken} onClick={() => onPick(device, 'start')}>
                           {device.family === 'ipad' ? <TabletIcon /> : <PhoneIcon />}
                           <span className="cp-sim__name" title={device.name}>{device.name}{!group.version && <small>{device.version}</small>}</span>
-                          <span className="cp-sim__state" data-on={device.booted || !!device.sessionId} title={noteOf(device)}><span>{noteOf(device)}</span></span>
+                          <span className="cp-sim__state" data-on={device.booted || !!device.sessionId} title={device.broken ? words.brokenHint : state}><span>{state}</span></span>
                         </button>
-                        {taken && <button type="button" className="cp-button" data-size="small" onClick={() => onPick(device, 'copy')}><CopyIcon />{words.copy}</button>}
+                        {copies && <button type="button" className="cp-button" data-size="small" onClick={() => onPick(device, 'copy')}><CopyIcon />{words.copy}</button>}
                       </li>
                     );
                   })}
@@ -331,12 +353,14 @@ function SimulatorBar({ session, simulator, together, onAdd, onChoose, onCapture
   const off = placeOfSimulator(session.id) ? words.several.remove(simulator.name) : count > 1 ? words.several.off(count) : simulator.owned ? words.off : words.release;
   return (
     <header className="cp-panel-view__head cp-browser__bar">
-      {drives && simulator.phase !== 'starting' ? <button type="button" className="cp-sim__picked" title={words.chooseOther} onClick={onChoose}>{name}<ChevronDownIcon /></button> : <span className="cp-sim__picked">{name}</span>}
+      {drives && simulator.phase !== 'starting' ? <button type="button" className="cp-sim__picked" title={`${simulator.name}, ${simulator.version}. ${words.chooseOther}`} aria-label={`${simulator.name}, ${simulator.version}. ${words.chooseOther}`} onClick={onChoose}>{name}<ChevronDownIcon /></button> : <span className="cp-sim__picked">{name}</span>}
       <div className="cp-sim__tools">
         {drives && live && (
           <>
+            {simulator.platform && <button type="button" className="cp-icon-button cp-sim__back" data-size="small" aria-label={words.goBack} title={words.goBack} onClick={() => press({ kind: 'back' })}><AndroidBackIcon /></button>}
             <button type="button" className="cp-icon-button" data-size="small" aria-label={words.home} title={words.home} onClick={() => press({ kind: 'home' })}><HomeIcon /></button>
-            <button type="button" className="cp-icon-button" data-size="small" aria-label={words.rotate} title={words.rotate} onClick={() => press({ kind: 'rotate' })}><RotateDeviceIcon /></button>
+            {simulator.platform && <button type="button" className="cp-icon-button cp-sim__recents" data-size="small" aria-label={words.settings.buttons.appSwitcher} title={words.settings.buttons.appSwitcher} onClick={() => press({ kind: 'appSwitcher' })}><OpenAppsIcon /></button>}
+            <button type="button" className={simulator.platform ? 'cp-icon-button cp-sim__turn' : 'cp-icon-button'} data-size="small" aria-label={words.rotate} title={words.rotate} onClick={() => press({ kind: 'rotate' })}><RotateDeviceIcon /></button>
             {onCapture && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.capture} title={words.capture} disabled={capturing} onClick={() => { void capture(); }}><CaptureIcon /></button>}
             <button type="button" className="cp-icon-button" data-size="small" id={filmButton(session.id)} data-live={!!simulator.film} disabled={!!simulator.film && simulator.film.phase !== 'on'} aria-label={simulator.film ? words.film.stop : words.film.start} title={simulator.film ? words.film.stop : words.film.start} onClick={() => act({ kind: simulator.film ? 'cut' : 'film' })}><FilmIcon /></button>
             {elements && <button type="button" className="cp-icon-button" data-size="small" id={elementsButton(session.id)} aria-pressed={elements.shown} aria-label={words.elements.title} title={words.elements.title} onClick={elements.toggle}><ElementsIcon /></button>}
@@ -361,13 +385,13 @@ function Starting({ simulator, cancel, onCancel }: { simulator: SimulatorState; 
     return () => clearInterval(timer);
   }, []);
   const elapsed = words.seconds(Math.max(0, Math.round((now - simulator.since) / 1000)));
-  const booting = simulator.step === 'boot';
+  const booting = simulator.step === 'boot', android = simulator.platform && words.android;
   if (simulator.step === 'erase') return <Note><EmptyState icon={<StartingIcon />} title={words.settings.erasing(simulator.name)} text={words.settings.erasingText} /></Note>;
   return (
     <Note>
-      <EmptyState icon={<PhoneIcon />} title={words.startsTitle(simulator.name)} text={words.startsText}>
+      <EmptyState icon={<PhoneIcon />} title={words.startsTitle(simulator.name)} text={android ? android.startsText : words.startsText}>
         <ol className="cp-sim__steps">
-          <li data-now={booting || undefined}>{booting ? <StartingIcon /> : <CheckIcon />}<span>{words.steps.boot}</span>{booting && <time>{elapsed}</time>}</li>
+          <li data-now={booting || undefined}>{booting ? <StartingIcon /> : <CheckIcon />}<span>{android ? android.boot : words.steps.boot}</span>{booting && <time>{elapsed}</time>}</li>
           <li data-now={!booting || undefined}>{booting ? <span className="cp-sim__dot" /> : <StartingIcon />}<span>{words.steps.picture}</span>{!booting && <time>{elapsed}</time>}</li>
         </ol>
         {drives && <div className="cp-sim__buttons"><button type="button" className="cp-button" onClick={onCancel}>{cancel}</button></div>}
@@ -382,7 +406,7 @@ function Failed({ simulator, onRetry, onChoose }: { simulator: SimulatorState; o
   const { reason, detail } = simulator.failure ?? { reason: 'picture' as const, detail: '' };
   return (
     <Note>
-      <EmptyState icon={<FailedIcon />} title={words.failedTitle[reason](simulator.name)} text={words.failedText[reason]}>
+      <EmptyState icon={<FailedIcon />} title={words.failedTitle[reason](simulator.name)} text={(simulator.platform ? words.android.failedText : words.failedText)[reason]}>
         {detail && <pre className="cp-sim__detail">{detail}</pre>}
         {drives && (
           <div className="cp-sim__buttons">
@@ -488,7 +512,7 @@ function SimulatorScreen({ session, covered, together, elements, marked }: { ses
       onPaste={(event) => { const text = event.clipboardData.getData('text'); if (text) { event.preventDefault(); input({ kind: 'text', text }); } }}
     >
       <div
-        className="cp-sim__body" data-family={simulator.family} data-turned={turned} data-driven={!!act}
+        className="cp-sim__body" data-family={simulator.family} data-turned={turned} data-upright={!!simulator.platform} data-driven={!!act}
         style={{ '--ratio': ratio, '--driver': darkEnoughForWhite(tagColor(displayName(session))) } as CSSProperties}
       >
         <div

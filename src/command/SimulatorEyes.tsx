@@ -64,15 +64,16 @@ export function ElementMarks({ elements, marked }: { elements: readonly ScreenEl
   );
 }
 
-/** The elements by name; those VoiceOver has no name for are told, and the session asked to name them. */
-export function ElementList({ session, app, elements, marked, onMark, onClose, onAsk }: {
-  session: SessionInfo; app: string; elements: ScreenElement[] | null | undefined; marked: number | null; onMark: (at: number | null) => void; onClose: () => void; onAsk?: (text: string) => void;
+/** The elements by name; those a screen reader has no name for are told, and the session asked to name them. */
+export function ElementList({ session, android, app, elements, marked, onMark, onClose, onAsk }: {
+  session: SessionInfo; android: boolean; app: string; elements: ScreenElement[] | null | undefined; marked: number | null; onMark: (at: number | null) => void; onClose: () => void; onAsk?: (text: string) => void;
 }) {
   const words = t.session.simulator.elements;
+  const reader = android ? 'TalkBack' : 'VoiceOver';
   const roleOf = (element: ScreenElement) => words.roles[element.type] ?? element.role;
   const unnamed = elements?.filter((element) => !element.named) ?? [];
   useEffect(() => () => onMark(null), [onMark]);
-  const ask = () => onAsk?.(words.ask(app, unnamed.map((element) => words.place(roleOf(element), Math.round(element.x * 100), Math.round(element.y * 100))).join('\n')));
+  const ask = () => onAsk?.(words.ask(app, unnamed.map((element) => words.place(roleOf(element), Math.round(element.x * 100), Math.round(element.y * 100))).join('\n'), reader));
   return (
     <section className="cp-sim__list" aria-label={words.title} data-session={session.id}>
       <header><h3>{words.title}</h3><Tool label={words.hide} icon={<CloseIcon />} onClick={onClose} /></header>
@@ -87,7 +88,7 @@ export function ElementList({ session, app, elements, marked, onMark, onClose, o
           ))}
         </ul>
       )}
-      {unnamed.length > 0 && <footer><AlertIcon /><span>{words.warning(unnamed.length)}</span>{onAsk && <button type="button" className="cp-button" onClick={ask}><SendUpIcon />{words.askSession}</button>}</footer>}
+      {unnamed.length > 0 && <footer><AlertIcon /><span>{words.warning(unnamed.length, reader)}</span>{onAsk && <button type="button" className="cp-button" onClick={ask}><SendUpIcon />{words.askSession}</button>}</footer>}
     </section>
   );
 }

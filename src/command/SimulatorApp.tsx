@@ -5,7 +5,7 @@ import { type AppLog, type FoundApp, type InstalledApp, reloadsCode, type Simula
 import { t } from '../i18n/index.ts';
 import { clockTime } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
-import { type Dropped, filesOf, type LogFilter, mayHoldApp, shownLogs, troubleOf } from '../state/simulator-app.ts';
+import { type Dropped, filesOf, isAppType, type LogFilter, mayHoldApp, shownLogs, troubleOf } from '../state/simulator-app.ts';
 import { useFiles } from '../state/files.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, BackIcon, CheckIcon, ChevronDownIcon, CleanIcon, CloseIcon, DownloadIcon, LogsIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, RemoveIcon, SearchIcon, SendUpIcon, SquareStopIcon, StartingIcon, TidyIcon } from './Icons.tsx';
@@ -145,7 +145,7 @@ function AppMenu({ session, app }: { session: SessionInfo; app: SimulatorApp }) 
   useMenuBelow(open, button, menu, 'start');
   const chosen = chosenApp(app);
   const versions = [
-    { key: 'Debug' as const, note: chosen?.kind === 'xcode' ? words.debugXcode : words.debug },
+    { key: 'Debug' as const, note: chosen?.kind === 'xcode' || chosen?.kind === 'gradle' ? words.debugXcode : words.debug },
     { key: 'Release' as const, note: words.release },
   ];
   return (
@@ -289,24 +289,26 @@ export function InstalledApps({ session, onBack }: { session: SessionInfo; onBac
   const apps = useSessions((s) => s.installedApps[session.id]);
   const phase = useSessions((s) => s.simulatorApps[sessionOfSimulator(session.id)]?.phase);
   useEffect(() => { if (live && phase !== 'launching') act({ kind: 'installed' }); }, [live, phase, act]);
+  const android = useSessions((s) => !!s.simulators[session.id]?.platform);
+  const hint = android ? words.installHintAndroid : words.installHint;
   const own = apps?.filter((app) => app.own) ?? [], ios = apps?.filter((app) => !app.own) ?? [];
   return (
     <>
       <header className="cp-panel-view__head cp-browser__bar cp-sim__app">
         <Tool autoFocus label={words.backToScreen} icon={<BackIcon />} onClick={onBack} />
         <h3>{words.apps}</h3>
-        <div className="cp-sim__tools"><button type="button" className="cp-button" onClick={() => act({ kind: 'pick' })}><PlusIcon />{words.install}</button></div>
+        {!android && <div className="cp-sim__tools"><button type="button" className="cp-button" onClick={() => act({ kind: 'pick' })}><PlusIcon />{words.install}</button></div>}
       </header>
       {!apps ? <div className="cp-sim__devices"><ListSkeleton label={words.apps} /></div> : (
         <div className="cp-sim__devices cp-sim__installed">
           <section aria-label={words.yours}>
             <h3>{words.yours}</h3>
-            {own.length ? <ul>{own.map((app) => <Installed key={app.bundleId} app={app} act={act} />)}</ul> : <EmptyState icon={<TidyIcon />} title={words.noneYours} text={words.installHint} />}
+            {own.length ? <ul>{own.map((app) => <Installed key={app.bundleId} app={app} act={act} />)}</ul> : <EmptyState icon={<TidyIcon />} title={words.noneYours} text={hint} />}
           </section>
           <section aria-label={words.ios}><h3>{words.ios}</h3><ul>{ios.map((app) => <Installed key={app.bundleId} app={app} act={act} />)}</ul></section>
         </div>
       )}
-      <p className="cp-sim__hint">{words.installHint}</p>
+      <p className="cp-sim__hint">{hint}</p>
     </>
   );
 }
@@ -337,11 +339,12 @@ function Installed({ app, act }: { app: InstalledApp; act: (action: SimulatorApp
   );
 }
 
-/** The device's screen, where an app (.app) dropped is installed; a picture dropped there still goes to the message. */
+/** The device's screen, where an app (.app, .apk) dropped is installed; a picture dropped there still goes to the message. */
 export function AppDrop({ session, device, on, children }: { session: SessionInfo; device: string; on: boolean; children: ReactNode }) {
   const words = t.session.simulator.app;
   const act = useAppAct(session.id);
   const toast = useSessions((s) => s.toast);
+  const android = useSessions((s) => !!s.simulators[session.id]?.platform);
   const [over, setOver] = useState(false);
   const [sending, setSending] = useState('');
   const depth = useRef(0);
@@ -353,7 +356,7 @@ export function AppDrop({ session, device, on, children }: { session: SessionInf
     return true;
   };
   const install = async (entry: Dropped | null) => {
-    if (!entry?.isDirectory || !entry.name.endsWith('.app')) { toast('error', words.notApp); return; }
+    if (!entry || entry.isDirectory === android || !entry.name.endsWith(android ? '.apk' : '.app')) { toast('error', android ? words.notApk : words.notApp); return; }
     setSending(entry.name);
     try {
       act({ kind: 'install', upload: await sendApp(entry) });
@@ -372,7 +375,7 @@ export function AppDrop({ session, device, on, children }: { session: SessionInf
       onDrop={(event) => {
         if (!held(event)) return;
         leave();
-        const item = [...event.dataTransfer.items].find((each) => each.kind === 'file' && each.type === '');
+        const item = [...event.dataTransfer.items].find((each) => each.kind === 'file' && isAppType(each.type));
         void install(item?.webkitGetAsEntry() ?? null);
       }}
     >
@@ -381,7 +384,7 @@ export function AppDrop({ session, device, on, children }: { session: SessionInf
         <div className="cp-sim__dropzone" role="status">
           <span className="cp-empty__icon">{sending ? <StartingIcon /> : <DownloadIcon />}</span>
           <strong>{sending ? words.installing(sending) : words.dropTitle(device)}</strong>
-          {!sending && <p>{words.dropText}</p>}
+          {!sending && <p>{android ? words.dropTextAndroid : words.dropText}</p>}
         </div>
       )}
     </div>

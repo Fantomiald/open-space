@@ -1,6 +1,7 @@
 // The app of a session's folder, built and run on its simulator (server/simulator-apps.ts): what the page shows of it.
 
-export type AppKind = 'expo' | 'react-native' | 'xcode';
+/** `xcode` runs on iOS only, `gradle` on Android only, the others on both */
+export type AppKind = 'expo' | 'react-native' | 'xcode' | 'gradle';
 export type AppConfiguration = 'Debug' | 'Release';
 
 /** An app found in the session's folder. `id`: where it is, then its target: how the page names it. */
@@ -61,12 +62,12 @@ export type SimulatorAppAction =
   | { kind: 'open' | 'close' | 'uninstall'; bundleId: string }
   | { kind: 'install'; upload: string };
 
-/** An app's identifier: letters, digits, dots and dashes, never an option of a command. */
-export const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,254}$/;
+/** An app's identifier: letters, digits, dots, dashes and underscores, never an option of a command. */
+export const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/;
 /** An app dropped on the page: the folder its files were sent under (server/dropped-apps.ts). */
 export const APP_UPLOAD = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** The lines the page and the server keep. */
 export const MAX_APP_LOGS = 1000;
 /** Whether the code reloads without a build: a JavaScript app in Debug. */
-export const reloadsCode = (app: FoundApp | undefined, configuration: AppConfiguration) => !!app && app.kind !== 'xcode' && configuration === 'Debug';
+export const reloadsCode = (app: FoundApp | undefined, configuration: AppConfiguration) => !!app && app.kind !== 'xcode' && app.kind !== 'gradle' && configuration === 'Debug';

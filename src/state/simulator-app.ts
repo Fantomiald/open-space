@@ -35,7 +35,9 @@ export function troubleOf(app: Pick<SimulatorApp, 'phase' | 'errors' | 'output'>
 }
 
 /** Files are dragged over the page: whether one may be an app (a folder, which has no type), rather than a picture for the message. */
-export const mayHoldApp = (items: Iterable<{ kind: string; type: string }>) => [...items].some((item) => item.kind === 'file' && item.type === '');
+/** An app of the Mac is a folder, which has no type; an Android one has its own, where the browser knows it. */
+export const isAppType = (type: string) => type === '' || type === 'application/vnd.android.package-archive';
+export const mayHoldApp = (items: Iterable<{ kind: string; type: string }>) => [...items].some((item) => item.kind === 'file' && isAppType(item.type));
 
 export interface Dropped { isDirectory: boolean; isFile: boolean; name: string }
 interface DroppedFolder extends Dropped { createReader(): { readEntries(done: (entries: Dropped[]) => void, failed: (error: unknown) => void): void } }

@@ -57,16 +57,21 @@ export async function freePort(taken: ReadonlySet<number> = new Set(), first = F
 /** A program of the app's own packages, looked for up to the top of its repository (a monorepo keeps them there). */
 export function packageBin(root: string, name: string): string | null {
   for (let folder = path.resolve(root); ; folder = path.dirname(folder)) {
-    const file = path.join(folder, 'node_modules', '.bin', name);
+    const file = path.join(folder, 'node_modules', '.bin', process.platform === 'win32' ? `${name}.cmd` : name);
     if (existsSync(file)) return file;
     if (path.dirname(folder) === folder) return null;
   }
 }
 
+/** How to run such a program: Windows runs a .cmd by its shell only, given its path from the app's folder, which holds no space. */
+export function binCommand(root: string, bin: string, args: string[], platform = process.platform): [string, string[]] {
+  return platform === 'win32' ? ['cmd.exe', ['/d', '/c', path.relative(root, bin), ...args]] : [bin, args];
+}
+
 /** The command that serves an app's code on a port, to this computer only (both listen to the whole network otherwise), or null when its packages are not installed. */
 export function metroCommand(app: Pick<IosApp, 'kind' | 'root'>, port: number): [string, string[]] | null {
   const bin = packageBin(app.root, app.kind === 'expo' ? 'expo' : 'react-native');
-  return bin ? [bin, ['start', '--port', String(port), '--host', app.kind === 'expo' ? 'localhost' : '127.0.0.1']] : null;
+  return bin ? binCommand(app.root, bin, ['start', '--port', String(port), '--host', app.kind === 'expo' ? 'localhost' : '127.0.0.1']) : null;
 }
 
 /** Asks every app a Metro serves to read its code again. */

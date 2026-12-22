@@ -1,4 +1,4 @@
-// Which of the sessions' folders hold an iOS app: only those show the Simulator tab and get the simulator tool.
+// Which of the sessions' folders hold an app for a phone, iOS or Android: only those show the Simulator tab and get the simulator tool.
 import { closeSync, openSync, readdirSync, readSync, type Dirent } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,17 +8,19 @@ const MAX_DEPTH = 3;
 /** the folders read at most for one session: a huge tree is given up on, never walked */
 const MAX_FOLDERS = 200;
 const MAX_READ = 100_000;
+/** an Android app's module, or the project around it */
+const ANDROID_APP = /com\.android\.application|libs\.plugins\.android\.?[aA]pplication/;
 const SKIPPED = new Set(['node_modules', 'Pods', 'DerivedData', 'build', 'dist', 'out', 'vendor', 'target']);
 /** a folder is looked at again after this: an app may have been created there since */
 const FRESH_MS = 60_000;
 
 /** Only its start is read: a repository is not to be trusted with the server's time. */
-function isExpo(file: string): boolean {
+function says(file: string, what: RegExp): boolean {
   let opened: number | undefined;
   try {
     opened = openSync(file, 'r');
     const start = Buffer.alloc(MAX_READ);
-    return /"expo"\s*:/.test(start.toString('utf8', 0, readSync(opened, start, 0, MAX_READ, 0)));
+    return what.test(start.toString('utf8', 0, readSync(opened, start, 0, MAX_READ, 0)));
   } catch {
     return false;
   } finally {
@@ -27,7 +29,7 @@ function isExpo(file: string): boolean {
 }
 
 /**
- * Whether the folder holds an Xcode project, a Podfile, or an Expo app (which has no Xcode project of its own until
+ * Whether the folder holds an Xcode project, a Podfile, an Android app, or an Expo app (which has no Xcode project of its own until
  * built). Links are never followed: one could lead to an endless file, such as /dev/zero. Never the home folder: it is no project, and macOS asks the user before its Desktop and Documents are read.
  */
 export function isIosProject(folder: string): boolean {
@@ -46,7 +48,8 @@ export function isIosProject(folder: string): boolean {
           if (!entry.name.startsWith('.') && !SKIPPED.has(entry.name)) next.push(path.join(each, entry.name));
         } else if (!entry.isFile()) continue;
         else if (entry.name === 'Podfile') return true;
-        else if ((entry.name === 'app.json' || entry.name === 'package.json') && isExpo(path.join(each, entry.name))) return true;
+        else if ((entry.name === 'app.json' || entry.name === 'package.json') && says(path.join(each, entry.name), /"expo"\s*:/)) return true;
+        else if (/^build\.gradle(?:\.kts)?$/.test(entry.name) && says(path.join(each, entry.name), ANDROID_APP)) return true;
       }
     }
     level = next;

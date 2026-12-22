@@ -17,7 +17,7 @@ import { MAX_TAG, storedTags } from '../shared/tags.ts';
 import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
 import { APP_UPLOAD, BUNDLE_ID, type SimulatorAppAction } from '../shared/simulator-app.ts';
-import { ANSWERS, isRoute, MAX_MEDIA, openableUrl, PERMISSIONS, placeOf, pushPayload, type SimulatorSettingsAction, TEXT_SIZES } from '../shared/simulator-settings.ts';
+import { ALL_PERMISSIONS, ANSWERS, isRoute, MAX_MEDIA, openableUrl, placeOf, pushPayload, type SimulatorSettingsAction, TEXT_SIZES } from '../shared/simulator-settings.ts';
 import { MAX_SIMULATOR_TEXT, SIMULATOR_BUTTONS, SIMULATOR_FOLDS, SIMULATOR_KEYS, SIMULATOR_UDID, type SimulatorAction, type SimulatorInput } from '../shared/simulator.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
@@ -710,7 +710,7 @@ function parseSimulatorAction(value: unknown): SimulatorAction | null {
   switch (value.kind) {
     case 'start': case 'copy': return typeof value.udid === 'string' && SIMULATOR_UDID.test(value.udid) ? { kind: value.kind, udid: value.udid, ...(value.beside === true ? { beside: true as const } : {}) } : null;
     case 'fold': { const to = SIMULATOR_FOLDS.find((each) => each === value.to); return to ? { kind: 'fold', to } : null; }
-    case 'stop': case 'home': case 'rotate': case 'devices': case 'check': case 'elements': case 'film': case 'cut': case 'dropVideo': return { kind: value.kind };
+    case 'stop': case 'home': case 'back': case 'rotate': case 'devices': case 'check': case 'elements': case 'film': case 'cut': case 'dropVideo': return { kind: value.kind };
     default: { const button = SIMULATOR_BUTTONS.find((each) => each === value.kind); return button ? { kind: button } : null; }
   }
 }
@@ -744,7 +744,7 @@ function parseSimulatorSettingsAction(value: unknown): SimulatorSettingsAction |
       return place ? { kind: 'place', place } : null;
     }
     case 'permission': {
-      const permission = PERMISSIONS.find((each) => each === value.permission), answer = ANSWERS.find((each) => each === value.answer);
+      const permission = ALL_PERMISSIONS.find((each) => each === value.permission), answer = ANSWERS.find((each) => each === value.answer);
       return bundleId && permission && answer ? { kind: 'permission', bundleId, permission, answer } : null;
     }
     case 'askAgain': return bundleId ? { kind: 'askAgain', bundleId } : null;

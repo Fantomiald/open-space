@@ -20,7 +20,7 @@ function folder(files: Record<string, string>) {
 
 describe('the folders with an iOS app', () => {
   it('knows an Xcode project, a Podfile and an Expo app, a few folders down too', () => {
-    const projects: Record<string, string>[] = [{ 'App.xcodeproj/project.pbxproj': '' }, { 'ios/Podfile': '' }, { 'package.json': '{"dependencies":{"expo":"^57.0.0"}}' }, { 'apps/mobile/ios/App.xcworkspace/x': '' }];
+    const projects: Record<string, string>[] = [{ 'App.xcodeproj/project.pbxproj': '' }, { 'ios/Podfile': '' }, { 'app/build.gradle.kts': 'plugins { id("com.android.application") }' }, { 'package.json': '{"dependencies":{"expo":"^57.0.0"}}' }, { 'apps/mobile/ios/App.xcworkspace/x': '' }];
     for (const files of projects) {
       assert.equal(isIosProject(folder(files)), true, Object.keys(files)[0]);
     }

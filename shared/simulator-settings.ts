@@ -9,7 +9,10 @@ export type TextSize = (typeof TEXT_SIZES)[number];
 
 /** The permissions simctl can answer for an app; the camera is not among them. */
 export const PERMISSIONS = ['photos', 'location', 'contacts', 'calendar', 'reminders', 'microphone', 'motion', 'media-library'] as const;
-export type Permission = (typeof PERMISSIONS)[number];
+/** Those only an Android device answers for. */
+export const ANDROID_PERMISSIONS = ['camera', 'notifications'] as const;
+export const ALL_PERMISSIONS = [...PERMISSIONS, ...ANDROID_PERMISSIONS] as const;
+export type Permission = (typeof ALL_PERMISSIONS)[number];
 /** `ask`: iOS asks again the next time the app needs it */
 export const ANSWERS = ['ask', 'granted', 'denied'] as const;
 export type Answer = (typeof ANSWERS)[number];
@@ -24,11 +27,13 @@ export interface SimulatorSettings {
   appearance: 'light' | 'dark' | null;
   contrast: boolean | null;
   textSize: TextSize | null;
+  /** the sizes this device has, all of them when none is told */
+  sizes?: TextSize[];
   /** "lat,lon" or a route, null when none was set from here */
   place: string | null;
   /** the app the permissions and the notifications are for */
   bundleId: string | null;
-  permissions: Record<Permission, Answer> | null;
+  permissions: Partial<Record<Permission, Answer>> | null;
 }
 
 export type SimulatorSettingsAction =

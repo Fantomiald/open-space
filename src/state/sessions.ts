@@ -29,7 +29,7 @@ import { browserId, type BrowserState } from '../../shared/browser.ts';
 import type { AppLog, InstalledApp, SimulatorApp } from '../../shared/simulator-app.ts';
 import type { SimulatorSettings } from '../../shared/simulator-settings.ts';
 import { mergeLogs } from './simulator-app.ts';
-import { type ScreenElement, SIMULATOR_LANE, type SimulatorDevice, type SimulatorState, type SimulatorSupport } from '../../shared/simulator.ts';
+import { type ScreenElement, SIMULATOR_LANE, type SimulatorDevice, type SimulatorState, type AndroidSupport, type SimulatorSupport } from '../../shared/simulator.ts';
 import { isRunning } from './labels.ts';
 import { wentToPage } from './pip.ts';
 import type { ClaudeDefaults } from '../../shared/claude-settings.ts';
@@ -198,6 +198,7 @@ export interface CommandPostState {
   /** the sessions' iOS simulators (shared/simulator.ts), and whether this computer runs any */
   simulators: Record<string, SimulatorState>;
   simulatorSupport: SimulatorSupport;
+  androidSupport: AndroidSupport;
   /** the devices to pick from, null until asked for */
   simulatorDevices: SimulatorDevice[] | null;
   /** the app of each session's folder on its simulator, its log, and the apps its device holds (shared/simulator-app.ts) */
@@ -620,6 +621,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   browserAvailable: false,
   simulators: {},
   simulatorSupport: 'notMac',
+  androidSupport: 'noSdk',
   simulatorDevices: null,
   simulatorApps: {},
   simulatorLogs: {},
@@ -763,7 +765,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSettings: {}, simulatorElements: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, editors: message.editors ?? [],
+          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSettings: {}, simulatorElements: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', androidSupport: message.androidSupport ?? 'noSdk', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, editors: message.editors ?? [],
           awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, sessions),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -932,6 +934,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'installedApps': set({ installedApps: { ...s.installedApps, [message.sessionId]: message.apps } }); break;
       case 'simulatorDevices': set({ simulatorDevices: message.devices }); break;
       case 'simulatorSupport': set({ simulatorSupport: message.support }); break;
+      case 'androidSupport': set({ androidSupport: message.support }); break;
       case 'iosFolders': set({ iosFolders: message.folders }); break;
       case 'inspection': {
         const { inspection } = message;

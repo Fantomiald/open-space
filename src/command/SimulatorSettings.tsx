@@ -1,10 +1,10 @@
 import { type ChangeEvent, type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { sessionOfSimulator, SIMULATOR_BUTTONS, SIMULATOR_FOLDS, type SimulatorButton, type SimulatorState } from '../../shared/simulator.ts';
-import { ANSWERS, CITIES, type City, isRoute, MAX_MEDIA, openableUrl, PERMISSIONS, placeOf, pushPayload, ROUTES, type SimulatorSettings, type SimulatorSettingsAction, TEXT_SIZES } from '../../shared/simulator-settings.ts';
+import { ALL_PERMISSIONS, ANSWERS, CITIES, type City, isRoute, MAX_MEDIA, openableUrl, placeOf, pushPayload, ROUTES, type SimulatorSettings, type SimulatorSettingsAction, TEXT_SIZES } from '../../shared/simulator-settings.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AppearanceIcon, BackIcon, BellIcon, CheckIcon, ChevronDownIcon, CloseIcon, ContrastIcon, ImageIcon, LinkIcon, LockIcon, MoreIcon, OpenAppsIcon, PermissionIcon, PipIcon, PlaceIcon, PlusIcon, PowerIcon, QuieterIcon, RemoveIcon, SoundIcon, TextSizeIcon } from './Icons.tsx';
+import { AppearanceIcon, BackIcon, BellIcon, CheckIcon, ChevronDownIcon, CloseIcon, ContrastIcon, ImageIcon, LinkIcon, LockIcon, MoreIcon, OpenAppsIcon, PermissionIcon, PipIcon, PlaceIcon, PlusIcon, PowerIcon, QuieterIcon, RemoveIcon, RotateDeviceIcon, SoundIcon, TextSizeIcon } from './Icons.tsx';
 import { Segmented } from './Segmented.tsx';
 import { chosenApp, focusOn, Tool, useKeptFocus } from './SimulatorApp.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
@@ -15,7 +15,7 @@ import { useMenuBelow } from './useMenuBelow.ts';
 
 /** How long the text size is held on its slider before the device takes it: each step redraws the whole of iOS. */
 const SIZE_MS = 250;
-const MEDIA_TYPES = '.jpg,.jpeg,.png,.heic,.gif,.mp4,.mov,.m4v,.vcf';
+const MEDIA_TYPES = '.jpg,.jpeg,.png,.heic,.gif,.mp4,.mov,.m4v';
 const permissionsButton = (sessionId: string) => `simulator-permissions-${sessionId}`;
 
 type Act = (action: SimulatorSettingsAction) => void;
@@ -46,8 +46,8 @@ export function SettingsPanel({ session, simulator, onBack, onNotify }: { sessio
   useEffect(() => { if (live) act({ kind: 'read', ...(bundleId ? { bundleId } : {}) }); }, [live, bundleId, act]);
   if (!settings) return <><PanelHead title={words.title(simulator.name)} back={words.back} onBack={onBack} /><div className="cp-sim__settings"><ListSkeleton label={words.reading} /></div></>;
   const permissions = bundleId && settings.bundleId === bundleId ? settings.permissions : null;
-  if (asking && bundleId && permissions) return <Permissions app={app} bundleId={bundleId} permissions={permissions} act={act} onBack={() => { setAsking(false); focusOn(permissionsButton(session.id)); }} />;
-  const answers = Object.values(permissions ?? {});
+  if (asking && bundleId && permissions) return <Permissions app={app} bundleId={bundleId} permissions={permissions} android={!!simulator.platform} act={act} onBack={() => { setAsking(false); focusOn(permissionsButton(session.id)); }} />;
+  const answers = Object.values(permissions ?? {}), asksNone = !!permissions && !answers.length;
   return (
     <>
       <PanelHead title={words.title(simulator.name)} back={words.back} onBack={onBack} />
@@ -62,17 +62,19 @@ export function SettingsPanel({ session, simulator, onBack, onNotify }: { sessio
         </ul>
         <h3>{words.simulate}</h3>
         <ul>
-          <PlaceRow place={settings.place} act={act} />
-          <Setting icon={<BellIcon muted={false} />} name={words.notification} hint={bundleId ? words.sentTo(app) : words.noApp}>
-            <button type="button" className="cp-button" data-size="small" disabled={!bundleId} onClick={onNotify}>{words.compose}</button>
-          </Setting>
+          <PlaceRow place={settings.place} routes={!simulator.platform} act={act} />
+          {!simulator.platform && (
+            <Setting icon={<BellIcon muted={false} />} name={words.notification} hint={bundleId ? words.sentTo(app) : words.noApp}>
+              <button type="button" className="cp-button" data-size="small" disabled={!bundleId} onClick={onNotify}>{words.compose}</button>
+            </Setting>
+          )}
           <LinkRow act={act} />
-          <MediaRow act={act} />
+          <MediaRow contacts={!simulator.platform} act={act} />
         </ul>
         <h3>{words.data}</h3>
         <ul>
-            <Setting icon={<PermissionIcon />} name={words.permissions(app)} hint={!bundleId ? words.noApp : !permissions ? words.unavailable : words.permissionsSummary(answers.filter((each) => each === 'granted').length, answers.filter((each) => each === 'denied').length)}>
-              <button type="button" className="cp-button" data-size="small" id={permissionsButton(session.id)} disabled={!permissions} onClick={() => setAsking(true)}>{words.set}</button>
+            <Setting icon={<PermissionIcon />} name={words.permissions(app)} hint={!bundleId ? words.noApp : !permissions ? words.unavailable : asksNone ? words.asksNone : words.permissionsSummary(answers.filter((each) => each === 'granted').length, answers.filter((each) => each === 'denied').length)}>
+              <button type="button" className="cp-button" data-size="small" id={permissionsButton(session.id)} disabled={!permissions || asksNone} onClick={() => setAsking(true)}>{words.set}</button>
             </Setting>
           <EraseRow owned={simulator.owned} act={act} />
         </ul>
@@ -90,8 +92,9 @@ function TextSizeRow({ settings, act }: { settings: SimulatorSettings; act: Act 
   const words = t.session.simulator.settings;
   const [held, setHeld] = useState<number | null>(null);
   const waiting = useRef<{ timer: number; send: () => void } | null>(null);
-  const known = settings.textSize ? TEXT_SIZES.indexOf(settings.textSize) : -1;
-  const shown = held ?? known;
+  const sizes = settings.sizes ?? TEXT_SIZES;
+  const known = settings.textSize ? sizes.indexOf(settings.textSize) : -1;
+  const shown = held ?? known, name = words.sizes[TEXT_SIZES.indexOf(sizes[shown])];
   useEffect(() => { if (!waiting.current) setHeld(null); }, [settings]);
   useEffect(() => () => waiting.current?.send(), []);
   const change = (event: ChangeEvent<HTMLInputElement>) => {
@@ -99,15 +102,15 @@ function TextSizeRow({ settings, act }: { settings: SimulatorSettings; act: Act 
     const send = () => {
       window.clearTimeout(waiting.current?.timer);
       waiting.current = null;
-      act({ kind: 'textSize', value: TEXT_SIZES[next] });
+      act({ kind: 'textSize', value: sizes[next] });
     };
     window.clearTimeout(waiting.current?.timer);
     waiting.current = { timer: window.setTimeout(send, SIZE_MS), send };
     setHeld(next);
   };
   return (
-    <Setting icon={<TextSizeIcon />} name={words.textSize} hint={shown < 0 ? words.unavailable : words.sizes[shown]}>
-      <span className="cp-sim__size"><span aria-hidden="true">A</span><input type="range" min={0} max={TEXT_SIZES.length - 1} value={Math.max(0, shown)} disabled={shown < 0} aria-label={words.textSize} aria-valuetext={words.sizes[shown]} onChange={change} /><span aria-hidden="true">A</span></span>
+    <Setting icon={<TextSizeIcon />} name={words.textSize} hint={shown < 0 ? words.unavailable : name}>
+      <span className="cp-sim__size"><span aria-hidden="true">A</span><input type="range" min={0} max={sizes.length - 1} value={Math.max(0, shown)} disabled={shown < 0} aria-label={words.textSize} aria-valuetext={name} onChange={change} /><span aria-hidden="true">A</span></span>
     </Setting>
   );
 }
@@ -115,7 +118,7 @@ function TextSizeRow({ settings, act }: { settings: SimulatorSettings; act: Act 
 const cityAt = (place: string | null) => (Object.keys(CITIES) as City[]).find((city) => CITIES[city] === place);
 
 /** Where the device is: a city, a route, or a point written by hand. */
-function PlaceRow({ place, act }: { place: string | null; act: Act }) {
+function PlaceRow({ place, routes, act }: { place: string | null; routes: boolean; act: Act }) {
   const words = t.session.simulator.settings;
   const [open, setOpen] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -134,16 +137,16 @@ function PlaceRow({ place, act }: { place: string | null; act: Act }) {
   const item = (label: string, checked: boolean, onClick: () => void) => <button key={label} type="button" role="menuitemradio" aria-checked={checked} onClick={onClick}>{checked ? <CheckIcon /> : <span className="cp-sim__unchecked" />}{label}</button>;
   return (
     <Setting
-      icon={<PlaceIcon />} name={words.place} hint={words.placeHint}
+      icon={<PlaceIcon />} name={words.place} hint={routes ? words.placeHint : words.placeHintPlain}
       line={writing && <LineField label={words.pointHint} start={place && !city && !isRoute(place) ? place : ''} submit={words.go} wrong={words.pointWrong} read={placeOf} onDone={(point) => act({ kind: 'place', place: point })} onClose={() => { setWriting(false); button.current?.focus(); }} />}
     >
       <div ref={box} className="cp-sim__more">
         <button ref={button} type="button" className="cp-button" data-size="small" aria-haspopup="menu" aria-expanded={open} aria-label={`${words.place}: ${shown}`} onClick={() => setOpen(!open)}>{shown}<ChevronDownIcon /></button>
         {open && (
           <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.place}>
-            {item(words.noPlace, !place, () => pick(null))}
+            {(routes || !place) && item(words.noPlace, !place, () => pick(null))}
             {(Object.keys(CITIES) as City[]).map((each) => item(words.cities[each], each === city, () => pick(CITIES[each])))}
-            {ROUTES.map((route) => item(words.routes[route], route === place, () => pick(route)))}
+            {routes && ROUTES.map((route) => item(words.routes[route], route === place, () => pick(route)))}
             {item(words.point, !!place && !city && !isRoute(place), () => { close(); setWriting(true); })}
           </div>
         )}
@@ -185,7 +188,7 @@ function LinkRow({ act }: { act: Act }) {
   );
 }
 
-function MediaRow({ act }: { act: Act }) {
+function MediaRow({ contacts, act }: { contacts: boolean; act: Act }) {
   const words = t.session.simulator.settings;
   const toast = useSessions((s) => s.toast);
   const input = useRef<HTMLInputElement>(null);
@@ -204,7 +207,7 @@ function MediaRow({ act }: { act: Act }) {
   };
   return (
     <Setting icon={<ImageIcon />} name={words.media} hint={words.mediaHint}>
-      <input ref={input} type="file" multiple hidden accept={MEDIA_TYPES} onChange={(event) => { void add([...event.target.files ?? []]); event.target.value = ''; }} />
+      <input ref={input} type="file" multiple hidden accept={contacts ? `${MEDIA_TYPES},.vcf` : MEDIA_TYPES} onChange={(event) => { void add([...event.target.files ?? []]); event.target.value = ''; }} />
       <button type="button" className="cp-button" data-size="small" disabled={adding} onClick={() => input.current?.click()}><PlusIcon />{adding ? words.adding : words.add}</button>
     </Setting>
   );
@@ -227,18 +230,18 @@ function EraseRow({ owned, act }: { owned: boolean; act: Act }) {
   );
 }
 
-function Permissions({ app, bundleId, permissions, act, onBack }: { app: string; bundleId: string; permissions: NonNullable<SimulatorSettings['permissions']>; act: Act; onBack: () => void }) {
+function Permissions({ app, bundleId, permissions, android, act, onBack }: { app: string; bundleId: string; permissions: NonNullable<SimulatorSettings['permissions']>; android: boolean; act: Act; onBack: () => void }) {
   const words = t.session.simulator.settings;
   return (
     <>
       <PanelHead title={words.permissions(app)} back={words.backToSettings} onBack={onBack}><button type="button" className="cp-button" onClick={() => act({ kind: 'askAgain', bundleId })}>{words.askAll}</button></PanelHead>
-      <p className="cp-sim__hint">{words.permissionsNote}</p>
+      <p className="cp-sim__hint">{android ? words.permissionsNoteAndroid : words.permissionsNote}</p>
       <div className="cp-sim__settings">
         <ul>
-          {PERMISSIONS.map((permission) => (
+          {ALL_PERMISSIONS.filter((permission) => permissions[permission]).map((permission) => (
             <li key={permission} className="cp-sim__setting">
               <p>{words.names[permission]}</p>
-              <Segmented label={words.names[permission]} value={permissions[permission]} onChange={(answer) => act({ kind: 'permission', bundleId, permission, answer })} items={ANSWERS.map((key) => ({ key, label: words.answers[key] }))} />
+              <Segmented label={words.names[permission]} value={permissions[permission] ?? 'ask'} onChange={(answer) => act({ kind: 'permission', bundleId, permission, answer })} items={ANSWERS.map((key) => ({ key, label: words.answers[key] }))} />
             </li>
           ))}
         </ul>
@@ -300,13 +303,15 @@ export function MoreButtons({ session, off, together, onAdd, onPip }: { session:
   useDismiss(open, box, close);
   useMenuBelow(open, button, menu);
   const fold = useSessions((s) => s.simulators[session.id]?.fold);
+  const android = useSessions((s) => !!s.simulators[session.id]?.platform);
   const press = (kind: SimulatorButton | 'stop', stays = false) => { send({ t: 'simulator', sessionId: session.id, action: { kind }, ...(together && kind !== 'stop' ? { all: true } : {}) }); if (!stays) close(); };
   return (
     <div ref={box} className="cp-sim__more">
       <button ref={button} type="button" className="cp-icon-button" data-size="small" aria-haspopup="menu" aria-expanded={open} aria-label={words.more} title={words.more} onClick={() => setOpen(!open)}><MoreIcon /></button>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
-          {SIMULATOR_BUTTONS.map((kind) => <button key={kind} type="button" role="menuitem" onClick={() => press(kind, kind === 'volumeUp' || kind === 'volumeDown')}>{BUTTON_ICONS[kind]}{words.buttons[kind]}</button>)}
+          {android && <button type="button" role="menuitem" className="cp-sim__narrow-item" onClick={() => { send({ t: 'simulator', sessionId: session.id, action: { kind: 'rotate' }, ...(together ? { all: true } : {}) }); close(); }}><RotateDeviceIcon />{t.session.simulator.rotate}</button>}
+          {SIMULATOR_BUTTONS.map((kind) => <button key={kind} type="button" role="menuitem" className={android && kind === 'appSwitcher' ? 'cp-sim__narrow-item' : undefined} onClick={() => press(kind, kind === 'volumeUp' || kind === 'volumeDown')}>{BUTTON_ICONS[kind]}{words.buttons[kind]}</button>)}
           {fold && (
             <>
               <hr className="cp-list__menu-line" />
@@ -317,7 +322,7 @@ export function MoreButtons({ session, off, together, onAdd, onPip }: { session:
             </>
           )}
           {onAdd && <button type="button" role="menuitem" onClick={() => { close(); onAdd(); }}><PlusIcon />{t.session.simulator.several.add}</button>}
-          {onPip && <button type="button" role="menuitem" className="cp-sim__pip-item" onClick={() => { close(); onPip(); }}><PipIcon />{t.session.simulator.pip}</button>}
+          {onPip && <button type="button" role="menuitem" className="cp-sim__narrow-item" onClick={() => { close(); onPip(); }}><PipIcon />{t.session.simulator.pip}</button>}
           <button type="button" role="menuitem" onClick={() => press('stop')}><PowerIcon />{off}</button>
           <p className="cp-sim__hint">{words.pinch}</p>
         </div>

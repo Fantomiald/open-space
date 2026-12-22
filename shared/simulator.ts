@@ -29,15 +29,27 @@ export type PictureQuality = (typeof PICTURE_QUALITIES)[number];
 /** Closes the video of a page that falls behind, which then asks for the light one. */
 export const TOO_LATE_CODE = 4001;
 
-/** A device's identifier, as simctl gives it: the only form that ever becomes one of its arguments ("all" is one too). */
-export const SIMULATOR_UDID = /^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/;
+/** Before the name of an Android emulator, in the place of an iOS device's identifier. */
+export const AVD_PREFIX = 'avd:';
+/** A device's identifier, as simctl gives it, or an Android emulator's name: the only forms that ever become an argument of their commands ("all" is one of simctl's too). */
+export const SIMULATOR_UDID = /^(?:[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}|avd:[A-Za-z0-9][A-Za-z0-9._-]{0,99})$/;
+export const isAndroid = (udid: string) => udid.startsWith(AVD_PREFIX);
+
+/** Whether this computer runs Android emulators: ready, no SDK, or an SDK without its emulator. */
+export type AndroidSupport = 'ready' | 'noSdk' | 'noEmulator';
+
 
 export interface SimulatorDevice {
   udid: string;
   name: string;
-  /** "iOS 27.3" */
+  /** "iOS 27.3", "Android 16" */
   version: string;
+  /** none for an iOS device */
+  platform?: 'android';
+  /** a phone's shape, or a tablet's */
   family: 'iphone' | 'ipad';
+  /** it cannot start: its system image is gone */
+  broken?: true;
   booted: boolean;
   /** the session it belongs to, when one holds it */
   sessionId: string | null;
@@ -49,12 +61,13 @@ export interface SimulatorDevice {
 export type SimulatorFailure = 'timeout' | 'boot' | 'picture' | 'off';
 
 /** What the agent does in it, by its tool's action, shown next to its pointer. */
-export type SimulatorAct = 'touch' | 'swipe' | 'type' | 'home' | 'rotate' | 'fold' | 'screenshot' | 'elements' | 'wait';
+export type SimulatorAct = 'touch' | 'swipe' | 'type' | 'home' | 'back' | 'rotate' | 'fold' | 'screenshot' | 'elements' | 'wait';
 
 export interface SimulatorState {
   udid: string;
   name: string;
   version: string;
+  platform?: 'android';
   family: 'iphone' | 'ipad';
   phase: 'starting' | 'live' | 'failed';
   /** while it starts: made blank if asked, iOS booting, then its first picture */
@@ -98,7 +111,7 @@ export type SimulatorAction =
   | { kind: 'start' | 'copy'; udid: string; beside?: true }
   | { kind: 'rotate'; to?: SimulatorOrientation }
   | { kind: 'fold'; to: SimulatorFold }
-  | { kind: 'stop' | 'home' | 'devices' | 'check' | 'elements' | 'film' | 'cut' | 'dropVideo' | SimulatorButton };
+  | { kind: 'stop' | 'home' | 'back' | 'devices' | 'check' | 'elements' | 'film' | 'cut' | 'dropVideo' | SimulatorButton };
 
 /** The other buttons of the device, and its list of open apps. */
 export const SIMULATOR_BUTTONS = ['lock', 'appSwitcher', 'volumeUp', 'volumeDown'] as const;
@@ -119,7 +132,7 @@ export type SimulatorInput =
   | { kind: 'text'; text: string };
 
 /** The buttons that go to every device of a session at once, when its gestures do. */
-export const SHARED_BUTTONS = ['home', 'rotate', 'lock', 'appSwitcher', 'volumeUp', 'volumeDown'] as const;
+export const SHARED_BUTTONS = ['home', 'back', 'rotate', 'lock', 'appSwitcher', 'volumeUp', 'volumeDown'] as const;
 
 /** The longest text typed or pasted at once. */
 export const MAX_SIMULATOR_TEXT = 10_000;

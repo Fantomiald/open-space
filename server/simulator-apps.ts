@@ -10,9 +10,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { type AppConfiguration, type AppFailure, type BesideState, type AppLog, type AppStep, BUNDLE_ID, type InstalledApp, type LogLevel, MAX_APP_LOGS, reloadsCode, type SimulatorApp, type SimulatorAppAction } from '../shared/simulator-app.ts';
+import { isAndroid } from '../shared/simulator.ts';
+import { appModules, builtApk, closeAndroid, devClientLink, gradleCommand, gradleErrors, gradleTask, installAndroid, installedAndroid, logcatLine, openAndroid, openLink, processOf, reachMetro, uninstallAndroid } from './android-apps.ts';
+import type { Adb } from './android-settings.ts';
 import { type BuiltApp, buildErrors, builtApp, compiledFile, installedApps, logPredicate, metroLine, printedLine, runningApps, type Said, schemeFor, schemesOf, systemLine } from './ios-build.ts';
 import { findApps, type IosApp, projectIn, usesSwiftPackages, xcodeArguments } from './ios-apps.ts';
-import { freePort, metroAt, metroCommand, packageBin, real, reloadApps, runningMetro } from './metro.ts';
+import { signalTree } from './process-tree.ts';
+import { binCommand, freePort, metroAt, metroCommand, packageBin, real, reloadApps, runningMetro } from './metro.ts';
 import type { SimulatorState } from '../shared/simulator.ts';
 import type { Run } from './simulators.ts';
 
@@ -32,6 +36,8 @@ const MAX_OUTPUT = 6000;
 const MAX_SOURCE = 5 * 1024 * 1024;
 /** how far apart Metro and the system's log may tell the same line, whichever comes first */
 const SAME_LINE_MS = 4000;
+/** an Android app gone this soon after an error fell by it */
+const FELL_MS = 5000;
 const LANGUAGE = 'en_US.UTF-8';
 
 export interface Started { child: ChildProcess; stop(): void; done: Promise<number | null> }
@@ -41,7 +47,7 @@ export type Start = (program: string, args: readonly string[], options: { cwd?: 
 export function starter(environment: NodeJS.ProcessEnv): Start {
   return (program, args, { cwd, onLine }) => {
     // CocoaPods refuses to run without a UTF-8 language, which an app opened from the Dock has not
-    const child = spawn(program, args, { cwd, env: { ...environment, LANG: environment.LANG?.includes('UTF-8') ? environment.LANG : LANGUAGE }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    const child = spawn(program, args, { cwd, env: { ...environment, LANG: environment.LANG?.includes('UTF-8') ? environment.LANG : LANGUAGE }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
     for (const stream of [child.stdout, child.stderr]) {
       let rest = '';
       stream?.setEncoding('utf8').on('data', (text: string) => {
@@ -52,7 +58,7 @@ export function starter(environment: NodeJS.ProcessEnv): Start {
       });
       stream?.on('end', () => { if (rest) onLine(rest); });
     }
-    const signal = (name: NodeJS.Signals) => { try { if (child.pid) process.kill(-child.pid, name); } catch { /* gone */ } };
+    const signal = (name: NodeJS.Signals) => signalTree(child.pid, name);
     const done = new Promise<number | null>((resolve) => { child.once('error', () => resolve(-1)); child.once('close', resolve); });
     return { child, done, stop: () => { signal('SIGTERM'); setTimeout(() => signal('SIGKILL'), KILL_MS).unref(); } };
   };
@@ -97,8 +103,12 @@ export interface SimulatorAppsDeps {
   start: Start;
   /** the session's folder, null for one that may not run its code (not trusted, over, unknown) */
   folderOf: (sessionId: string) => string | null;
-  /** the device live in a session, started if it has none; throws why it cannot */
-  device: (sessionId: string) => Promise<string>;
+  /** the device live in a session, started if it has none, of the kind the app needs; throws why it cannot */
+  device: (sessionId: string, kind?: 'ios' | 'android') => Promise<string>;
+  /** asks `adb` about an Android emulator live in a session */
+  adb?: (udid: string) => Adb;
+  /** follows what `adb` prints about one */
+  followAdb?: (udid: string, args: readonly string[], onLine: (line: string) => void) => Started;
   /** the device live in a session now */
   liveDevice: (sessionId: string) => string | null;
   /** the devices live beside it */
@@ -118,6 +128,19 @@ class LaunchError extends Error {
 }
 /** The launch was stopped, or another one took its place: nothing to tell. */
 class CalledOff extends Error {}
+
+/** The system an app runs on, when it is one alone: Expo writes the project of either. */
+function neededBy(app: IosApp): 'ios' | 'android' | undefined {
+  if (app.kind === 'xcode') return 'ios';
+  if (app.kind === 'gradle') return 'android';
+  if (app.kind === 'expo') return undefined;
+  const ios = existsSync(path.join(app.root, 'ios')), android = existsSync(path.join(app.root, 'android'));
+  return ios === android ? undefined : ios ? 'ios' : 'android';
+}
+
+/** Whether Metro serves its code. */
+const isScript = (app: IosApp) => app.kind === 'expo' || app.kind === 'react-native';
+const androidFolder = (app: IosApp) => (isScript(app) ? path.join(app.root, 'android') : app.native);
 
 export class SimulatorApps {
   private readonly deps: SimulatorAppsDeps;
@@ -192,7 +215,7 @@ export class SimulatorApps {
     const session = this.look(sessionId) && this.sessions.get(sessionId);
     if (!session) throw new Error('this session may not run the code of its folder');
     const app = session.found.find((each) => each.id === session.state.chosen);
-    if (!app) throw new Error('no iOS app in this folder');
+    if (!app) throw new Error('no app for a phone in this folder');
     this.close(session);
     this.halt(session);
     session.udid = null;
@@ -207,10 +230,11 @@ export class SimulatorApps {
     try {
       await session.ending;
       step('device');
-      const udid = await this.deps.device(sessionId).catch((error: unknown) => { throw new LaunchError('device', error instanceof Error ? error.message : String(error)); });
+      const udid = await this.deps.device(sessionId, neededBy(app)).catch((error: unknown) => { throw new LaunchError('device', error instanceof Error ? error.message : String(error)); });
       session.udid = udid;
       const current = () => session.turn === turn;
-      if (app.kind !== 'xcode') await this.alone(app.native, () => this.prepare(session, app, step));
+      const android = isAndroid(udid), native = android ? androidFolder(app) : app.native;
+      if (isScript(app)) await this.alone(native, () => (android ? this.prepareAndroid(session, app, step) : this.prepare(session, app, step)));
       session.mark = await this.deps.mark(session.folder).catch(() => '');
       const reloads = reloadsCode(app, session.state.configuration);
       if (reloads) {
@@ -219,16 +243,17 @@ export class SimulatorApps {
       }
       step('compile');
       const configuration = session.state.configuration;
-      const built = await this.alone(app.native, () => {
+      const built = await this.alone(native, () => {
         if (!current()) throw new CalledOff();
-        return this.build(sessionId, session, app, udid, configuration, current);
+        return android ? this.buildAndroid(sessionId, session, app, udid, configuration, current) : this.build(sessionId, session, app, udid, configuration, current);
       });
       step('install');
       this.change(sessionId, session, { bundleId: built.bundleId });
-      await this.must('install', XCRUN, ['simctl', 'install', udid, built.path]);
+      await this.installOn(udid, built.path);
       step('open');
-      if (reloads) await this.deps.run(XCRUN, ['simctl', 'spawn', udid, 'defaults', 'write', built.bundleId, 'RCT_jsLocation', `localhost:${session.port}`]);
-      await this.open(sessionId, session, app, udid, built, configuration, reloads, current);
+      if (reloads && !android) await this.deps.run(XCRUN, ['simctl', 'spawn', udid, 'defaults', 'write', built.bundleId, 'RCT_jsLocation', `localhost:${session.port}`]);
+      if (android) await this.openOnAndroid(sessionId, session, app, udid, built, configuration, reloads, current);
+      else await this.open(sessionId, session, app, udid, built, configuration, reloads, current);
       if (current() && session.state.phase === 'launching') this.change(sessionId, session, { phase: 'running', step: null, since: this.now() });
       if (current()) for (const each of this.deps.beside(sessionId)) void this.openBeside(sessionId, each);
     } catch (error) {
@@ -239,6 +264,90 @@ export class SimulatorApps {
     }
     if (session.again) void this.turnEnded(sessionId).catch((error: unknown) => this.deps.log('cannot launch the app again', error));
     return session.state;
+  }
+
+  private adb(udid: string): Adb {
+    if (!this.deps.adb) throw new Error('no Android here');
+    return this.deps.adb(udid);
+  }
+
+  private async installOn(udid: string, app: string) {
+    if (!isAndroid(udid)) return this.must('install', XCRUN, ['simctl', 'install', udid, app]);
+    await installAndroid(this.adb(udid), app).catch((error: unknown) => { throw new LaunchError('install', error instanceof Error ? error.message : String(error)); });
+  }
+
+  /** The Android project of a JavaScript app, written when Expo has not yet; Gradle brings its libraries by itself. */
+  private async prepareAndroid(session: Session, app: IosApp, step: (next: AppStep) => void) {
+    if (!packageBin(app.root, app.kind === 'expo' ? 'expo' : 'react-native')) throw new LaunchError('modules');
+    if (app.kind !== 'expo' || existsSync(path.join(app.root, 'android'))) return;
+    step('project');
+    await this.work(session, 'project', ...binCommand(app.root, packageBin(app.root, 'expo')!, ['prebuild', '-p', 'android', '--no-install']), app.root);
+  }
+
+  private async buildAndroid(sessionId: string, session: Session, app: IosApp, udid: string, configuration: AppConfiguration, current: () => boolean): Promise<BuiltApp> {
+    const native = androidFolder(app), module = app.kind === 'gradle' ? app.target : appModules(native)[0];
+    if (module === undefined) throw new LaunchError('project');
+    const said = (await this.adb(udid)(['shell', 'getprop', 'ro.product.cpu.abi'])).stdout.toString().trim(), abi = /^[\w-]+$/.test(said) ? said : null;
+    const command = gradleCommand(native, module, configuration, isScript(app) ? abi : null);
+    if (!command) throw new LaunchError('tool', 'gradlew');
+    if (!current()) throw new CalledOff();
+    let output = '', printed = '', shown = 0;
+    const process = this.deps.start(command[0], command[1], { cwd: native, onLine: (line) => {
+      output = `${output}${line}\n`.slice(-MAX_OUTPUT);
+      if (printed.length < MAX_SOURCE && /error|^e: /i.test(line)) printed += `${line}\n`;
+      const file = gradleTask(line);
+      if (!file || !current() || this.now() - shown < LOG_EVERY_MS) return;
+      shown = this.now();
+      this.change(sessionId, session, { file });
+    } });
+    session.work = process;
+    const timer = setTimeout(() => process.stop(), BUILD_MS);
+    const code = await process.done;
+    clearTimeout(timer);
+    if (session.work === process) session.work = null;
+    if (!current()) throw new CalledOff();
+    if (code !== 0) {
+      this.change(sessionId, session, { errors: gradleErrors(printed, folderNames(session.folder), (file) => readSource(session.folder, file)) });
+      throw new LaunchError('build', output);
+    }
+    const built = builtApk(path.join(native, module), configuration, abi);
+    if (!built) throw new LaunchError('tool', output);
+    return built;
+  }
+
+  /** Opens the app on an emulator. Its log is that of its process, from its first line: Android keeps them. */
+  private async openOnAndroid(sessionId: string, session: Session, app: IosApp, udid: string, built: BuiltApp, configuration: AppConfiguration, reloads: boolean, current: () => boolean) {
+    const adb = this.adb(udid), script = isScript(app);
+    if (reloads) await reachMetro(adb, session.port!);
+    await openAndroid(adb, built.bundleId);
+    const link = reloads && app.kind === 'expo' ? devClientLink(androidFolder(app)) : null;
+    if (link) await openLink(adb, link);
+    const pid = await processOf(adb, built.bundleId);
+    if (!current()) { await closeAndroid(adb, built.bundleId); throw new CalledOff(); }
+    if (!pid) {
+      const last = (await adb(['logcat', '-d', '-t', '200', '-v', 'tag', 'AndroidRuntime:E', '*:S'])).stdout.toString();
+      const fell = last.split('\n').flatMap((line) => logcatLine(line, script) ?? []);
+      for (const each of fell) this.say(sessionId, session, each);
+      this.change(sessionId, session, { phase: 'crashed', step: null, since: this.now(), output: fell.map((each) => each.text).join('\n').slice(0, MAX_OUTPUT) });
+      return;
+    }
+    const log = this.deps.followAdb!(udid, ['logcat', '-v', 'tag', `--pid=${pid}`], (line) => { const said = logcatLine(line, script); if (said) this.say(sessionId, session, said); });
+    const process = this.whileOpen(udid, built.bundleId, pid);
+    const open = { app: built, script: reloads, expo: app.kind === 'expo', id: app.id, configuration, process, log };
+    session.open = open;
+    void process.done.then(() => {
+      if (session.open !== open) return;
+      session.open = null;
+      log.stop();
+      const fell = session.logs.filter((entry) => entry.level === 'error' && this.now() - entry.at < FELL_MS).map((entry) => entry.text);
+      this.change(sessionId, session, { phase: fell.length ? 'crashed' : 'stopped', step: null, since: this.now(), outdated: false, output: fell.join('\n').slice(-MAX_OUTPUT) });
+    });
+  }
+
+  /** An app's process on an emulator, over when it is; stopped, the app closes. */
+  private whileOpen(udid: string, bundleId: string, pid: string): Started {
+    const follow = this.deps.followAdb!(udid, ['shell', `while [ -d /proc/${pid} ]; do sleep 1; done`], () => {});
+    return { ...follow, stop: () => { void closeAndroid(this.adb(udid), bundleId).catch(() => {}); follow.stop(); } };
   }
 
   /** Runs what writes in a native project once nothing else of ours does. */
@@ -370,7 +479,7 @@ export class SimulatorApps {
 
   /** Opens the app, its lines followed until it ends. */
   private async open(sessionId: string, session: Session, app: IosApp, udid: string, built: BuiltApp, configuration: AppConfiguration, reloads: boolean, current: () => boolean) {
-    const script = app.kind !== 'xcode';
+    const script = isScript(app);
     let listens = () => {};
     const listening = new Promise<void>((resolve) => { listens = resolve; });
     const log = this.deps.start(XCRUN, ['simctl', 'spawn', udid, 'log', 'stream', '--style', 'ndjson', '--level', 'info', '--predicate', logPredicate(built.executable, script)], { onLine: (line) => {
@@ -403,7 +512,8 @@ export class SimulatorApps {
   /** The app just launched, on a device put beside the session's own: installed and opened as it is, followed until it ends, its log left aside. */
   async openBeside(sessionId: string, udid: string) {
     const session = this.sessions.get(sessionId), open = session?.open;
-    if (!session || !open || session.state.phase !== 'running' || udid === session.udid) return;
+    // what was built for one system does not run on the other
+    if (!session || !open || session.state.phase !== 'running' || udid === session.udid || isAndroid(udid) !== isAndroid(session.udid ?? '')) return;
     const slot: Beside = { bundleId: open.app.bundleId, process: null };
     session.beside.get(udid)?.process?.stop();
     session.beside.set(udid, slot);
@@ -411,8 +521,21 @@ export class SimulatorApps {
     const tell = (phase: BesideState) => { if (there()) this.change(sessionId, session, { beside: { ...session.state.beside, [udid]: phase } }); };
     tell('installing');
     try {
-      await this.must('install', XCRUN, ['simctl', 'install', udid, open.app.path]);
+      await this.installOn(udid, open.app.path);
       if (!there()) return;
+      if (isAndroid(udid)) {
+        const adb = this.adb(udid);
+        if (open.script && session.port !== null) await reachMetro(adb, session.port);
+        await openAndroid(adb, open.app.bundleId);
+        const pid = await processOf(adb, open.app.bundleId);
+        if (!there()) { await closeAndroid(adb, open.app.bundleId); return; }
+        if (!pid) throw new Error('the app closed at once');
+        const process = this.whileOpen(udid, open.app.bundleId, pid);
+        slot.process = process;
+        void process.done.then(() => { tell('stopped'); if (there()) session.beside.delete(udid); });
+        tell('running');
+        return;
+      }
       if (open.script) await this.deps.run(XCRUN, ['simctl', 'spawn', udid, 'defaults', 'write', open.app.bundleId, 'RCT_jsLocation', `localhost:${session.port}`]);
       if (!there()) return;
       let opened = () => {};
@@ -508,6 +631,7 @@ export class SimulatorApps {
 
   async installed(sessionId: string): Promise<InstalledApp[]> {
     const udid = this.needDevice(sessionId);
+    if (isAndroid(udid)) return installedAndroid(this.adb(udid));
     const [listed, running] = await Promise.all([this.deps.run(XCRUN, ['simctl', 'listapps', udid]), this.deps.run(XCRUN, ['simctl', 'spawn', udid, 'launchctl', 'list'])]);
     if (listed.code) throw new Error(listed.stderr || 'simctl does not answer');
     const json = await this.deps.run(PLUTIL, ['-convert', 'json', '-o', '-', '-'], { input: listed.stdout.toString() });
@@ -518,6 +642,8 @@ export class SimulatorApps {
   /** Installs an app built elsewhere, and opens it. */
   async install(sessionId: string, app: string) {
     const udid = this.needDevice(sessionId);
+    if (isAndroid(udid) !== app.endsWith('.apk')) throw new Error(isAndroid(udid) ? 'this is no Android app (.apk)' : 'this is no iOS app');
+    if (isAndroid(udid)) return this.installOn(udid, app);
     const read = await this.deps.run(PLUTIL, ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(app, 'Info.plist')]);
     const bundleId = read.stdout.toString().trim();
     if (read.code || !BUNDLE_ID.test(bundleId)) throw new Error('this is no iOS app');
@@ -536,6 +662,7 @@ export class SimulatorApps {
       this.closeBeside(each, udid);
       this.change(id, each, { beside: { ...each.state.beside, [udid]: 'stopped' } });
     }
+    if (isAndroid(udid)) { await { open: openAndroid, close: closeAndroid, uninstall: uninstallAndroid }[what](this.adb(udid), bundleId); return; }
     const verb = what === 'open' ? 'launch' : what === 'close' ? 'terminate' : 'uninstall';
     const done = await this.deps.run(XCRUN, ['simctl', verb, udid, bundleId]);
     if (done.code && what !== 'close') throw new Error(done.stderr || `simctl ${verb}`);

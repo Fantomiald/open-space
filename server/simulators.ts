@@ -70,7 +70,7 @@ export interface Ran { code: number; stdout: Buffer; stderr: string }
 export type Run = (program: string, args: readonly string[], options?: { input?: string; timeout?: number; env?: NodeJS.ProcessEnv }) => Promise<Ran>;
 
 export const run: Run = (program, args, { input, timeout = COMMAND_MS, env } = {}) => new Promise((resolve) => {
-  const child = execFile(program, args, { timeout, env, encoding: 'buffer', maxBuffer: MAX_OUTPUT }, (error, stdout, stderr) => {
+  const child = execFile(program, args, { timeout, env, encoding: 'buffer', maxBuffer: MAX_OUTPUT, windowsHide: true }, (error, stdout, stderr) => {
     const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
     resolve({ code, stdout, stderr: error?.killed ? 'timeout' : stderr.toString().trim() });
   });
@@ -231,6 +231,8 @@ export interface SimulatorDeps {
   /** the one of the light picture */
   lightHost?: SimulatorHost;
   run: Run;
+  /** the Android emulators have one under this name (server/phones.ts) */
+  held?: (sessionId: string) => boolean;
   runDetached: (program: string, args: readonly string[]) => void;
   film?: (udid: string, file: string, display: string | null) => Film;
   onState: (sessionId: string, state: SimulatorState | null) => void;
@@ -241,7 +243,7 @@ export interface SimulatorDeps {
 }
 
 /** What the agent's tool gets back: a line, and a picture of the screen as shown. */
-export interface SimulatorPicture { data: string; mediaType: 'image/jpeg'; width: number; height: number }
+export interface SimulatorPicture { data: string; mediaType: 'image/jpeg' | 'image/png'; width: number; height: number }
 
 export class Simulators {
   private readonly deps: SimulatorDeps;
@@ -273,6 +275,8 @@ export class Simulators {
   }
 
   get support(): SimulatorSupport { return this.supported; }
+
+  has(sessionId: string): boolean { return this.live.has(sessionId); }
 
   states(): Record<string, SimulatorState> {
     return Object.fromEntries([...this.live].map(([sessionId, live]) => [sessionId, live.state]));
@@ -316,6 +320,7 @@ export class Simulators {
       case 'copy': if (action.beside) await this.startBeside(sessionId, action.udid, true); else await this.startCopy(sessionId, action.udid); return;
       case 'stop': return this.stop(sessionId);
       case 'home': return this.home(sessionId);
+      case 'back': return;
       case 'rotate': return this.rotate(sessionId, action.to);
       case 'fold': return this.fold(sessionId, action.to);
       case 'check': await this.check(); return;
@@ -336,7 +341,7 @@ export class Simulators {
     if (this.supported !== 'ready') throw new Error(`no simulator here: ${this.supported}`);
     const place = placeOfSimulator(sessionId);
     if (!Number.isInteger(place) || place < 0 || place >= MAX_SIMULATORS) throw new Error('unknown device');
-    if (place && !this.live.has(sessionOfSimulator(sessionId))) throw new Error('this session has no device to put another one beside');
+    if (place && !this.holds(sessionOfSimulator(sessionId))) throw new Error('this session has no device to put another one beside');
     const turn = this.nextTurn(sessionId);
     const device = (await this.list()).find((each) => each.udid === udid);
     if (this.turns.get(sessionId) !== turn) return;
@@ -397,11 +402,16 @@ export class Simulators {
     return state.udid;
   }
 
+  /** Has a device under this name, or is about to. */
+  holding(sessionId: string) { return this.live.has(sessionId) || this.joining.has(sessionId); }
+
+  private holds(sessionId: string) { return this.live.has(sessionId) || !!this.deps.held?.(sessionId); }
+
   /** A device put beside a session's own, in the first place free, held from now on; null when there is none. Resolves to which one it is. */
   async startBeside(sessionId: string, udid: string, copy = false): Promise<string | null> {
     const owner = sessionOfSimulator(sessionId);
-    const id = Array.from({ length: MAX_SIMULATORS - 1 }, (_, place) => simulatorId(owner, place + 1)).find((each) => !this.live.has(each) && !this.joining.has(each));
-    if (!id || !this.live.has(owner)) return null;
+    const id = Array.from({ length: MAX_SIMULATORS - 1 }, (_, place) => simulatorId(owner, place + 1)).find((each) => !this.holds(each) && !this.joining.has(each));
+    if (!id || !this.holds(owner)) return null;
     this.joining.add(id);
     try { await (copy ? this.startCopy(id, udid) : this.start(id, udid)); } finally { this.joining.delete(id); }
     return id;
@@ -422,12 +432,13 @@ export class Simulators {
     await (placeOfSimulator(sessionId) ? this.stopOne(sessionId) : this.stopAll(sessionId));
   }
 
-  private async stopOne(sessionId: string) {
+  /** `quietly`: another device takes its place at once, whose state says so. */
+  async stopOne(sessionId: string, quietly = false) {
     this.nextTurn(sessionId);
     const live = this.live.get(sessionId);
     if (!live) return;
     this.release(sessionId, live, false);
-    this.deps.onState(sessionId, null);
+    if (!quietly) this.deps.onState(sessionId, null);
     if (!this.live.size) this.stopHost();
     await this.goingOff.get(live.state.udid);
   }

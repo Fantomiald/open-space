@@ -1,22 +1,35 @@
 // The devices a session's simulator is picked from (SimulatorView). Pure functions.
-import { SIMULATOR_KEYS, type SimulatorDevice, type SimulatorInput } from '../../shared/simulator.ts';
+import type { AppKind } from '../../shared/simulator-app.ts';
+import { type AndroidSupport, SIMULATOR_KEYS, type SimulatorDevice, type SimulatorInput, type SimulatorSupport } from '../../shared/simulator.ts';
+
+export type PhonePlatform = 'ios' | 'android';
+export const platformOf = ({ platform }: { platform?: 'android' }): PhonePlatform => platform ?? 'ios';
 
 export interface DeviceGroup { version: string | null; devices: SimulatorDevice[] }
 
-/** The devices whose name or iOS holds every word typed: those on first (`version` null), then the others by iOS, the newest first. */
-export function deviceGroups(devices: readonly SimulatorDevice[], query: string): DeviceGroup[] {
+/** The devices of a platform, or of both, whose name or version holds every word typed: those on first (`version` null), then the others by iOS, the newest first. */
+export function deviceGroups(devices: readonly SimulatorDevice[], query: string, platform: PhonePlatform | 'all' = 'all'): DeviceGroup[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = devices.filter((device) => words.every((word) => `${device.name} ${device.version}`.toLowerCase().includes(word)));
+  const found = devices.filter((device) => (platform === 'all' || platformOf(device) === platform) && words.every((word) => `${device.name} ${device.version}`.toLowerCase().includes(word)));
   const on = found.filter((device) => device.booted || device.sessionId);
   const off = found.filter((device) => !on.includes(device));
   const versions = [...new Set(off.map((device) => device.version))];
   return [...(on.length ? [{ version: null, devices: on }] : []), ...versions.map((version) => ({ version, devices: off.filter((device) => device.version === version) }))];
 }
 
-/** The device offered at once: the last one used, else the newest iPhone; never one that is another session's or was turned on elsewhere. */
-export function proposedDevice(devices: readonly SimulatorDevice[]): SimulatorDevice | null {
-  const free = devices.filter((device) => !device.sessionId && !device.booted);
+/** The device offered at once: the last one used, else the newest iPhone; never one that is another session's or was turned on elsewhere, nor one its app does not run on. */
+export function proposedDevice(devices: readonly SimulatorDevice[], kind?: AppKind): SimulatorDevice | null {
+  const needed = kind === 'xcode' ? 'ios' : kind === 'gradle' ? 'android' : null;
+  const free = devices.filter((device) => (!needed || platformOf(device) === needed) && !device.sessionId && !device.booted && !device.broken);
   return free.find((device) => device.last) ?? free.find((device) => device.family === 'iphone') ?? free[0] ?? null;
+}
+
+/** What to install before an app shows here: nothing once a system it runs on is ready; else the nearest one, Android's where Apple's cannot be. */
+export function missingFor(kind: AppKind | undefined, ios: SimulatorSupport, android: AndroidSupport): Exclude<SimulatorSupport | AndroidSupport, 'ready'> | null {
+  const onIos = kind !== 'gradle', onAndroid = kind !== 'xcode';
+  if ((onIos && ios === 'ready') || (onAndroid && android === 'ready')) return null;
+  if (onIos && ios !== 'ready' && (!onAndroid || ios === 'noXcode')) return ios;
+  return android === 'ready' ? null : android;
 }
 
 /** Where the pointer is on the screen as shown, held to its edges: a drag may end outside of it. */

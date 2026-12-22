@@ -1,7 +1,9 @@
-// The apps a session's folder can run on a simulator: its Expo and React Native apps, and the targets of its Xcode projects.
+// The apps a session's folder can run on a simulator or an emulator: its Expo and React Native apps, the targets of its
+// Xcode projects, the modules of its Gradle ones.
 import { existsSync, readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
 import path from 'node:path';
 import type { AppKind, FoundApp } from '../shared/simulator-app.ts';
+import { appModules } from './android-apps.ts';
 import { asJson, asString } from './json.ts';
 
 const MAX_DEPTH = 3;
@@ -15,7 +17,7 @@ export interface IosApp extends FoundApp {
   root: string;
   /** the folder of its Xcode project: `root`, or its `ios`, maybe not written yet (Expo) */
   native: string;
-  /** the target Xcode builds, '' until the project is written */
+  /** the target Xcode builds, or Gradle's module; '' until the project is written */
   target: string;
 }
 
@@ -71,7 +73,10 @@ export function findApps(folder: string): IosApp[] {
       const entries = entriesOf(root);
       const script = scriptApp(root, entries);
       if (script) apps.push({ ...script, id: idOf(root, script.kind) });
-      else for (const target of projectIn(root)?.targets ?? []) apps.push({ id: idOf(root, target), name: target, kind: 'xcode', root, native: root, target });
+      else {
+        for (const target of projectIn(root)?.targets ?? []) apps.push({ id: idOf(root, target), name: target, kind: 'xcode', root, native: root, target });
+        for (const module of appModules(root)) apps.push({ id: idOf(root, `gradle:${module}`), name: module && module !== 'app' ? module : path.basename(root), kind: 'gradle', root, native: root, target: module });
+      }
       for (const entry of entries) {
         if (entry.isDirectory() && !entry.name.startsWith('.') && !SKIPPED.has(entry.name) && !/\.(?:xcodeproj|xcworkspace)$/.test(entry.name) && !(script && ['ios', 'android'].includes(entry.name))) next.push(path.join(root, entry.name));
       }
@@ -88,7 +93,7 @@ function scriptApp(root: string, entries: readonly Dirent[]): Omit<IosApp, 'id'>
   const settings = asJson(parsed(readPlain(root, entries, 'app.json')));
   const configured = 'expo' in settings || entries.some((entry) => entry.isFile() && /^app\.config\.[cm]?[jt]s$/.test(entry.name));
   const native = path.join(root, 'ios');
-  const kind: AppKind | null = 'expo' in dependencies && configured ? 'expo' : 'react-native' in dependencies && (existsSync(path.join(native, 'Podfile')) || projectIn(native)?.targets.length) ? 'react-native' : null;
+  const kind: AppKind | null = 'expo' in dependencies && configured ? 'expo' : 'react-native' in dependencies && (existsSync(path.join(native, 'Podfile')) || projectIn(native)?.targets.length || appModules(path.join(root, 'android')).length) ? 'react-native' : null;
   if (!kind) return null;
   const target = projectIn(native)?.targets[0] ?? '';
   const name = asString(asJson(settings.expo).name) || asString(settings.displayName) || target || asString(manifest.name) || path.basename(root);

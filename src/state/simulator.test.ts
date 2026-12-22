@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { uprightDelta, uprightPoint, type SimulatorDevice } from '../../shared/simulator.ts';
-import { deviceGroups, keyInput, proposedDevice, screenFraction } from './simulator.ts';
+import { deviceGroups, keyInput, missingFor, proposedDevice, screenFraction } from './simulator.ts';
 
 const device = (name: string, more: Partial<SimulatorDevice> = {}): SimulatorDevice => ({ udid: name, name, version: 'iOS 27.3', family: 'iphone', booted: false, sessionId: null, last: false, ...more });
 
@@ -47,5 +47,27 @@ describe('the user’s hand on the screen', () => {
     assert.deepEqual(key('é'), { kind: 'text', text: 'é' });
     assert.deepEqual(key('a', { metaKey: true }), { kind: 'shortcut', letter: 'a' });
     for (const [name, held] of [['v', { metaKey: true }], ['Shift', {}], ['Dead', {}], ['c', { ctrlKey: true }], ['Tab', { shiftKey: true }]] as const) assert.equal(key(name, held), null, name);
+  });
+});
+
+describe('the devices of both systems', () => {
+  const device = (name: string, more: Partial<SimulatorDevice> = {}): SimulatorDevice => ({ udid: name, name, version: 'iOS 27.3', family: 'iphone', booted: false, sessionId: null, last: false, ...more });
+  const android = { platform: 'android', version: 'Android 16' } as const;
+  const all = [device('iPhone 18', { last: true }), device('Vide', { ...android, broken: true }), device('Pixel', android)];
+
+  it('are proposed for the app that runs on them, one that cannot start never is', () => {
+    assert.deepEqual([undefined, 'xcode', 'gradle', 'expo'].map((kind) => proposedDevice(all, kind as AppKind)?.name), ['iPhone 18', 'iPhone 18', 'Pixel', 'iPhone 18']);
+    assert.equal(proposedDevice(all.slice(0, 2), 'gradle'), null);
+  });
+
+  it('are asked for by what the app needs, and Android where Apple’s cannot be', () => {
+    assert.deepEqual([missingFor('gradle', 'ready', 'noSdk'), missingFor('gradle', 'notMac', 'noEmulator'), missingFor('gradle', 'notMac', 'ready')], ['noSdk', 'noEmulator', null]);
+    assert.deepEqual([missingFor('xcode', 'notMac', 'ready'), missingFor('xcode', 'ready', 'noSdk')], ['notMac', null]);
+    assert.deepEqual([missingFor('expo', 'notMac', 'noSdk'), missingFor('expo', 'noXcode', 'noSdk'), missingFor(undefined, 'intel', 'ready')], ['noSdk', 'noXcode', null]);
+  });
+
+  it('are shown together or one system at a time', () => {
+    const names = (platform?: 'ios' | 'android') => deviceGroups(all, '', platform).flatMap((group) => group.devices.map((each) => each.name));
+    assert.deepEqual([names(), names('ios'), names('android')], [['iPhone 18', 'Vide', 'Pixel'], ['iPhone 18'], ['Vide', 'Pixel']]);
   });
 });

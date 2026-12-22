@@ -14,11 +14,11 @@ const KEPT_MS = 10 * 60 * 1000;
 
 interface Dropped { folder: Promise<string>; at?: string; bytes: number; files: number; timer: NodeJS.Timeout }
 
-/** "Randos.app/Assets.car": names only, under one .app, never up nor absolute. */
+/** "Randos.app/Assets.car", "randos.apk": names only, under one .app or an .apk alone, never up nor absolute. */
 export function droppedPath(raw: string): string[] | null {
   const parts = raw.split('/');
   const plain = parts.every((part) => part !== '' && part !== '.' && part !== '..' && part.length <= 255 && !/[\\\0]/.test(part));
-  return plain && parts.length >= 2 && parts.length <= 40 && parts[0].endsWith('.app') ? parts : null;
+  return plain && (parts.length === 1 ? parts[0].endsWith('.apk') : parts.length <= 40 && parts[0].endsWith('.app')) ? parts : null;
 }
 
 export class DroppedApps {
@@ -54,7 +54,7 @@ export class DroppedApps {
     if (!folder) return null;
     const [name] = await readdir(folder);
     const app = name && path.join(folder, name);
-    return app && existsSync(path.join(app, 'Info.plist')) ? app : null;
+    return app && (app.endsWith('.apk') || existsSync(path.join(app, 'Info.plist'))) ? app : null;
   }
 
   async drop(upload: string) {
