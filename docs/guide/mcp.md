@@ -33,10 +33,13 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 
 | Tool | Callers | What it does |
 |---|---|---|
-| `list_triggers` | All | Lists the triggers and their latest runs, without their tokens. |
-| `create_trigger` | All | Creates a cron or webhook trigger. `name`, `prompt` and `kind` are required. The folder defaults to the caller's. |
-| `update_trigger` | All | Changes a trigger. Only the fields given change. |
+| `list_triggers` | All | Lists the triggers, without their tokens: a short row each, or whole ones with their prompt, settings and latest runs. Optional: `ids`, `name`, `cwd`, `enabled`. See [Short answers](#short-answers). |
+| `create_trigger` | All | Creates a cron or webhook trigger. `name`, `prompt` and `kind` are required. The folder defaults to the caller's. Answers the id, the name and what differs from the default. |
+| `update_trigger` | All | Changes a trigger. Only the fields given change. Answers the id, the name and what changed. |
 | `run_trigger` | All | Starts a trigger now. A webhook trigger that already runs 3 times queues it. A cron trigger whose previous run still works skips it (a run that only waits for the answer to its question does not count); only **Run now** and `/run` on Telegram start beside it. From a trigger's run, only a trigger listed in its trigger's `mayStart` (never in plan mode). |
+| `list_pipelines` | All | Lists the pipelines: a short row each, or whole ones with their lead, agents and last run. Optional: `ids`, `name`, `cwd`. See [Short answers](#short-answers). |
+| `create_pipeline` | Session, external | Creates a pipeline. `name`, `lead` and `members` are required. Answers the id, the name, the folder, the permission mode and the agents' names. Refused from a pipeline's own agents and a trigger's runs. |
+| `update_pipeline` | Session, external | Changes a pipeline. Only the fields given change; `members` given replace them all. Answers the id, the name and what changed. Refused like `create_pipeline`. |
 | `create_session` | All | Starts a session with a first message. `prompt` is required. Optional: `cwd`, `name`, `model`, `permissionMode`, `role`, `remote` (default `false`), `section` (an existing section of the list), `tags`, `effort`, `isolate` (a branch of its own), `resumeId` (go on with a conversation), `account` and `provider`. `provider` picks the agent: `claude` (default), `codex`, `gemini`, `kimi`, `opencode` or one you added, by id or name. An agent or account that is not ready is refused and nothing starts; a model the agent does not offer falls back on its default, and `notes` in the answer says so. The new session never has more rights than the one that starts it, so its mode may be lower than asked. `provider` is refused from a chat, an automaton's run, a pipeline agent and the sessions those start. Started by an automaton's run or a pipeline agent, the session follows the "Sessions it starts" setting of its trigger or pipeline: by default it goes to rest as soon as a turn of its ends with nothing left for you (`restsWhenDone` in the answer); hidden (`hidden`), it shows neither in the list nor in the room while it asks nothing. |
 | `list_accounts` | All | Lists the Claude accounts (signed in, default, usage), then the other agents `create_session` can start a session on (`kind: "agent"`): ready or why not, and their models once a session ran on them. |
 | `list_roles` | All | Lists the Claude Code roles (`.claude/agents`) a folder can use. |
@@ -50,7 +53,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `delete_dashboard` | All | Deletes a dashboard. Its mods stay. |
 | `get_settings` | All | Reads the settings listed below. |
 | `update_settings` | All | Changes some of those settings. Any other key refuses the whole request. |
-| `list_sessions` | All | Lists the sessions: state, what they wait for, what they said last. A session does not see the hidden ones that ask nothing. |
+| `list_sessions` | All | Lists the sessions: state and what kind of answer they wait for, and in whole ones what exactly they wait for and what they said last. A session does not see the hidden ones that ask nothing. Optional: `ids`, `name`, `cwd`, `state`. See [Short answers](#short-answers). |
 | `send_message` | External, bot | Sends a message to a session, as if typed in Atrium. It waits for the end of a turn under way. |
 | `stop_session` | External, bot | Interrupts what a session is doing, like Interrupt in Atrium. The session stays open and keeps its place. |
 | `rest_session` | All | Puts a session to rest, like Rest in Atrium: its process and browser stop, which frees its place. A turn under way is cut short, without asking. Its next message wakes it up. A session may only rest the ones it started itself with `create_session`; any other is refused. |
@@ -80,6 +83,35 @@ No tool switches a session off: do that from the interface. See [Sessions](sessi
 
 A session or a bot cannot set a trigger's rules (`allowedTools`) nor the triggers its runs may start (`mayStart`). Only the external program can.
 
+## Short answers
+
+A session and a bot's agent get short answers. The external program gets everything, indented, as its scripts expect.
+
+### Lists
+
+`list_triggers`, `list_pipelines` and `list_sessions` answer one short row per item, then a line that says how many are shown, what is left out and how to get it.
+
+| List | A row holds | Filters |
+|---|---|---|
+| `list_triggers` | `id`, `name`, `enabled`, `kind`, `cron` (a cron trigger), `mayStart` (if any), `needsApproval` (if it does) | `name`, `cwd`, `enabled` |
+| `list_pipelines` | `id`, `name`, `note` (if any), `needsApproval` (if it does) | `name`, `cwd` |
+| `list_sessions` | `id`, `name`, `address` (if it has one), `state`, `cwd`, `waitsFor` (the kinds, if it waits) | `name`, `cwd`, `state` |
+
+- `ids`: ids, or exact names in any case. Those are answered whole. Names that match nothing are listed, and it is an error when none matches.
+- `name`: a part of the name. `cwd`: that absolute folder or one below, through a symlink or not. `enabled`: `true` or `false`. `state`: `starting`, `work`, `perm` (waits for an answer), `wait` (turn done), `done` or `error`.
+- `full`: for the external program only, which gets whole rows by default: `false` gives it the short ones. A session and a bot's agent get whole rows with `ids` only, so that reading one item does not bring the whole list with it.
+
+### Changes
+
+`create_trigger`, `update_trigger`, `create_pipeline` and `update_pipeline` answer the `id`, the `name` and what changed, not the whole object:
+
+- A new trigger: `changed` holds what differs from the default, with its folder and permission mode.
+- A new pipeline: its folder, permission mode and agents' names.
+- An update: `changed` holds the new values. For a pipeline's `members` it says who was added, who was removed, which fields of whom changed and, when agents changed places, their new `order`.
+- A value of more than 200 characters is given by its length, such as `(1,500 characters)`.
+
+Before changing a value made of parts (a trigger's `restrict`, a pipeline's `members`), read the whole one with `ids`.
+
 ## A shorter list on OpenCode
 
 A session on OpenCode does not start with all the tools above. It has the ones every session uses, those its trigger or pipeline allows, and `find_tools`, which adds the others by name when the session needs them. `find_tools` runs without asking, as it only changes the list. Each tool it adds is then asked, allowed or denied under its own name. Every other caller gets the whole list.
@@ -90,7 +122,7 @@ Why: OpenCode sends the schema of every tool with each request. The first reques
 
 A [script](automations.md#scripts) is a command Atrium runs itself, with your user's rights and no permission prompt. No tool writes one: not a session's, not a bot's, not the external program's. Only you do, in Atrium.
 
-`list_triggers` and `list_pipelines` show the scripts there are. A tool may give one back exactly as shown, never another. A trigger's `script` left out is kept. A script step left out of a pipeline's `members` is removed, as long as no step waits for it.
+`list_triggers` and `list_pipelines`, asked for [whole](#short-answers), show the scripts there are. A tool may give one back exactly as shown, never another. A trigger's `script` left out is kept. A script step left out of a pipeline's `members` is removed, as long as no step waits for it.
 
 | Tool | What is refused |
 |---|---|
