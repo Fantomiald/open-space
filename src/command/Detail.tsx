@@ -12,7 +12,7 @@ import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { displayName, attentionKind, isPaused, isWorking } from '../state/queue.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { useTerminals } from '../state/terminals.ts';
-import { machineOf } from '../state/machines.ts';
+import { machineOf, windowAsks } from '../state/machines.ts';
 import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
@@ -48,7 +48,7 @@ import { useMenuBelow } from './useMenuBelow.ts';
 import { TagEditor } from './TagEditor.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
 import { FibreLine } from './Fibre.tsx';
-import { MachineAwayLine, MachineBadge } from './MachineBadge.tsx';
+import { MachineAwayLine, MachineBadge, useReach } from './MachineBadge.tsx';
 
 const NO_EVENTS: never[] = [];
 const COMPACT_CHIPS = '(max-width: 84.5rem)';
@@ -206,11 +206,14 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   // what it changed, asked again at the end of each of its turns and when a sub-agent comes or goes
   const turns = session?.turns, helpers = session?.subagents.length, isolated = !!session?.worktree;
   const branches = useCan('branch'), keys = useCan('secrets');
+  // a machine's is asked once it has spoken to this page, and again after each cut
+  const reach = useReach(session?.machine);
+  // a branch may change outside its turns too (a commit from the terminal): looked at again when the window opens;
+  // `helpers` asks again when a sub-agent comes or goes
   useEffect(() => {
-    if (live && turns !== undefined) send({ t: 'changes', sessionId });
-    // a branch may change outside its turns too (a commit from the terminal): looked at again when the window opens
-    if (live && isolated && branches) send({ t: 'branch', sessionId, action: 'refresh' });
-  }, [sessionId, live, turns, helpers, isolated, branches, send]);
+    if (!live) return;
+    for (const message of windowAsks(sessionId, { reach, turns, branch: isolated && branches })) send(message);
+  }, [sessionId, live, reach, turns, helpers, isolated, branches, send]);
   const openBranches = useSessions((s) => s.openBranches);
   const [editing, setEditing] = useState<'name' | null>(null);
   const { leave, dialog } = useLeaving(hide);

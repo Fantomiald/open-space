@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'window', { configurable: true, value: { inner
 
 const { commandsIn, outdatedSessions, useSessions } = await import('./sessions.ts');
 const { folderChoices } = await import('./triggers.ts');
-const { awaySince, fileUrl, homeOf, offlineName, placeOf, reachOf } = await import('./machines.ts');
+const { awaySince, fileUrl, homeOf, offlineName, placeOf, reachOf, windowAsks } = await import('./machines.ts');
 const { readDraft, writeDraft } = await import('./drafts.ts');
 const { useLineComments } = await import('./line-comments.ts');
 const { projectsOf } = await import('./projects.ts');
@@ -282,6 +282,22 @@ describe('which connection to a session’s computer this is', () => {
     useSessions.setState({ connection: 'live' });
     receive(hello([], [info('online')]));
     assert.equal(reachOf(state(), M), null, 'until the machine speaks to the new connection');
+  });
+});
+
+describe('what a session’s window asks on its own', () => {
+  beforeEach(() => { fresh(); useSessions.setState({ connection: 'live' }); });
+
+  it('waits for its machine to have spoken to the page: just reloaded, it would be refused and said so', () => {
+    receive(hello([], [info('online', [session(THERE)])]));
+    assert.deepEqual(windowAsks(THERE, { reach: reachOf(state(), M), turns: 1, branch: true }), []);
+    receive(snapshot([session(THERE)]));
+    assert.deepEqual(windowAsks(THERE, { reach: reachOf(state(), M), turns: 1, branch: true }), [{ t: 'changes', sessionId: THERE }, { t: 'branch', sessionId: THERE, action: 'refresh' }]);
+  });
+
+  it('is asked at once of this computer: the changes of a session with turns, the branch of an isolated one', () => {
+    assert.deepEqual(windowAsks('here', { reach: 0, turns: 0, branch: false }), [{ t: 'changes', sessionId: 'here' }]);
+    assert.deepEqual(windowAsks('here', { reach: 0, turns: undefined, branch: false }), []);
   });
 });
 

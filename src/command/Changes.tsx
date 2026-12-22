@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { FileChange, SessionChanges, SessionInfo } from '../../shared/protocol.ts';
 import { gitSummary } from '../state/pending.ts';
 import { usePendingLater } from '../state/pending-later.ts';
@@ -235,13 +235,6 @@ export function ChangesView({ session, changes, onRefresh }: { session: SessionI
   const sendText = useSessions((s) => s.sendText);
   const canSend = useCan('send', session);
   const reach = useReach(session.machine);
-  // a machine back after a cut: what was asked meanwhile got no answer
-  const reached = useRef(reach);
-  useEffect(() => {
-    if (!reach || reach === reached.current) return;
-    reached.current = reach;
-    onRefresh();
-  }, [reach, onRefresh]);
   const [editing, setEditing] = useState<{ sessionId: string; key: string } | null>(null);
   const byKey = useMemo(() => new Map(pending.map((comment) => [commentKey(comment), comment])), [pending]);
   const left = useMemo(() => {

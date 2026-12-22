@@ -58,6 +58,17 @@ export function reachOf({ connection, machines }: { connection: string; machines
   return connection === 'live' && found?.state === 'online' ? (found.heard ?? null) : null;
 }
 
+/**
+ * What a session's window asks on its own, as it opens, after each of its turns and once its machine is back: what it
+ * changed, and its branch when it is isolated (`branch`). Nothing while its machine has not spoken to this page (`reach`
+ * null, see reachOf): it would be refused, and said so, on every reload.
+ */
+export function windowAsks(sessionId: string, { reach, turns, branch }: { reach: number | null; turns: number | undefined; branch: boolean }): ClientMessage[] {
+  if (reach === null) return [];
+  const changes: ClientMessage[] = turns === undefined ? [] : [{ t: 'changes', sessionId }];
+  return branch ? [...changes, { t: 'branch', sessionId, action: 'refresh' }] : changes;
+}
+
 /** The machines as just listed, each keeping what it already said of itself. */
 export function listed(machines: readonly (Omit<MachineKnown, 'address' | 'sessions'> & { address?: string; sessions?: unknown })[], known: Machines): Record<string, Machine> {
   return Object.fromEntries(machines.map(({ sessions: _sessions, ...machine }) => [machine.id, { home: known[machine.id]?.home, scope: known[machine.id]?.scope, heard: known[machine.id]?.heard, ...machine }]));
