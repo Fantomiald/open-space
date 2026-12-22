@@ -75,6 +75,7 @@ function fakeApi() {
     keepSite: async (site) => { done.push(`keep ${site}`); preferences = { ...preferences, keptSites: [...preferences.keptSites, site] }; },
     callerFolder: (caller) => ('session' in caller && caller.session === 's1' ? '/work/app' : null),
     sessions: () => live,
+    address: (id) => (id === 's5' ? 'Jira 3' : undefined),
     lastWords: () => 'Plan ready.',
     send: (id, text) => { done.push(`send ${id} ${text}`); },
     answer: (id, requestId, decision) => { done.push(`answer ${id} ${requestId} ${decision}`); },
@@ -174,6 +175,7 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(listed[0].waitsFor.map((each: { kind: string }) => each.kind), ['permission', 'question', 'keys']);
     assert.equal(listed[0].lastWords, 'Plan ready.');
     assert.equal(listed[0].trigger, 'Jira');
+    assert.equal(listed[0].address, 'Jira 3', 'the name SendMessage reaches it by, when it is not its name');
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'always' }, EXTERNAL)).isError, true, 'no always without canAlways');
     await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' }, EXTERNAL);
     await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r2', answers: { 'Which?': 'A' } }, EXTERNAL);
