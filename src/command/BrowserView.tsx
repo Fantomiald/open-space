@@ -7,10 +7,12 @@ import { darkEnoughForWhite, tagColor } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
 import { IS_WINDOWS } from '../lib/platform.ts';
 import { accountsBrowserOfLane, accountsLanes, browserActionOf, browserLanes, browserTool, launchedByLooking, usedAccountsLane, modifiersOf, NO_ZOOM, pagePixels, pictureFraction, shownLane, testersAtWork, zoomAt, type Zoom } from '../state/browser.ts';
+import { fileUrl, homeOf } from '../state/machines.ts';
 import { formatClock } from '../lib/format.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, DeskIcon, GlobeIcon, PhoneIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
+import { AwayNote, useReach } from './MachineBadge.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 
 const BUTTONS = ['left', 'middle', 'right'] as const;
@@ -45,7 +47,7 @@ export function useDriver(session: SessionInfo, lane: number): Driver | null {
 export function useLanes(session: SessionInfo, liveOnly = false) {
   const lanes = useSessions((s) => lanesOf(Object.keys(s.browsers), session.id).join(','));
   const used = usedAccountsLane(useAccountsBrowser(session));
-  const accounts = accountsLanes(!!session.untrusted, useSessions((s) => s.browserAvailable)).filter((lane) => lane !== CHROME_LANE || (!liveOnly && providerCan(session.provider, 'chrome')));
+  const accounts = accountsLanes(!!session.untrusted, useSessions((s) => homeOf(s, session).browserAvailable)).filter((lane) => lane !== CHROME_LANE || (!liveOnly && providerCan(session.provider, 'chrome')));
   const running = lanes ? lanes.split(',').map(Number) : [];
   const atWork = testersAtWork(session.subagents);
   const words = t.session.browser;
@@ -60,7 +62,7 @@ export function useLanes(session: SessionInfo, liveOnly = false) {
 }
 
 /** The browser of the user's accounts the session uses: its own choice, else the setting's. */
-const useAccountsBrowser = (session: SessionInfo) => useSessions((s) => session.accountsBrowser ?? s.preferences.accountsBrowser);
+const useAccountsBrowser = (session: SessionInfo) => useSessions((s) => session.accountsBrowser ?? homeOf(s, session).preferences?.accountsBrowser ?? s.preferences.accountsBrowser);
 
 const tabTitle = (title: string) => (title && title !== 'about:blank' ? title : t.session.browser.untitled);
 
@@ -117,7 +119,7 @@ function AccountsSwitch({ session, lane }: { session: SessionInfo; lane: number 
   const send = useSessions((s) => s.send);
   const used = useAccountsBrowser(session);
   const shown = accountsBrowserOfLane(lane);
-  const switches = useCan('accountsBrowser');
+  const switches = useCan('accountsBrowser', session);
   const words = t.session.browser;
   if (!switches || !shown || shown === used) return null;
   return (
@@ -147,7 +149,7 @@ function ChromePane({ session, children }: { session: SessionInfo; children: Rea
       {children}
       <div className="cp-browser__screen">
         {picture
-          ? <img className="cp-browser__picture" src={`/attachments/${picture.name}`} alt={seen?.title ?? ''} draggable={false} />
+          ? <img className="cp-browser__picture" src={fileUrl(session.id, `/attachments/${picture.name}`)} alt={seen?.title ?? ''} draggable={false} />
           : <div className="cp-browser__note"><p>{seen ? words.chromeNoPicture : words.chromeEmpty}</p></div>}
       </div>
       <p className="cp-browser__caption">{picture && picture.url !== seen?.url ? words.chromeOlderPicture(picture.url, formatClock(picture.at)) : words.chromeCaption}</p>
@@ -159,7 +161,7 @@ function ChromePane({ session, children }: { session: SessionInfo; children: Rea
 function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: number; children: ReactNode }) {
   const send = useSessions((s) => s.send);
   const browser = useSessions((s) => s.browsers[browserId(session.id, lane)]);
-  const available = useSessions((s) => s.browserAvailable);
+  const available = useSessions((s) => homeOf(s, session).browserAvailable);
   const openPip = useSessions((s) => s.openPip);
   const words = t.session.browser;
   const tab = browser?.tabs.find((each) => each.id === browser.active);
@@ -168,7 +170,7 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
   useEffect(() => { if (!typing) setAddress(tab && tab.url !== 'about:blank' ? tab.url : ''); }, [tab, typing]);
   const act = (action: BrowserAction) => send({ t: 'browser', sessionId: session.id, lane, action });
   // a linked phone watches the page, it does not drive the browser (server/device-scope.ts)
-  const drives = useCan('browser');
+  const drives = useCan('browser', session);
 
   return (
     <section className="cp-panel-view cp-browser" aria-label={words.label}>
@@ -221,13 +223,17 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
   const cursorShown = useSessions((s) => s.preferences.agentCursor);
   const send = useSessions((s) => s.send);
   const browser = useSessions((s) => s.browsers[browserId(session.id, lane)]);
-  const available = useSessions((s) => s.browserAvailable);
+  const available = useSessions((s) => homeOf(s, session).browserAvailable);
   const words = t.session.browser;
   const tab = browser?.tabs.find((each) => each.id === browser.active);
   // a browser seen running then closed: its picture stream is over, it comes back on demand
   const [seen, setSeen] = useState(false);
   const [generation, setGeneration] = useState(0);
   useEffect(() => { if (browser) setSeen(true); }, [browser]);
+  // a machine's: its picture stream ends with the link, and is asked again once it is back
+  const reach = useReach(session.machine);
+  const machineName = useSessions((s) => (session.machine ? (s.machines[session.machine]?.name ?? session.machine) : null));
+  const stream = reach ? `${generation}.${reach}` : String(generation);
   // a tester's browser is only ever launched by the tester
   const closed = (seen || !launchedByLooking(lane)) && !browser;
   const picture = useRef<HTMLImageElement>(null);
@@ -243,7 +249,7 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
   const gesture = useRef<{ mode: 'tap' | 'scroll' | 'pinch' | 'done'; from: { x: number; y: number }; distance: number; zoom: Zoom; scroll: { x: number; y: number } }>({ mode: 'done', from: { x: 0, y: 0 }, distance: 1, zoom: NO_ZOOM, scroll: { x: 0, y: 0 } });
 
   // a linked phone's clicks and keys stay with it: it only watches
-  const drives = useCan('browserInput');
+  const drives = useCan('browserInput', session);
   const input = (event: BrowserInput) => { if (drives) send({ t: 'browserInput', sessionId: session.id, lane, input: event }); };
   const point = (event: { clientX: number; clientY: number }) => {
     const image = picture.current;
@@ -289,6 +295,18 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
     input({ kind: 'key', type, key: event.key, code: event.code, modifiers: modifiersOf(event) });
   };
   const reopen = () => { setSeen(false); setGeneration(generation + 1); };
+  // what stands in place of the page: the machine away, no Chrome on the session's computer, the browser closed
+  const note = ((): ReactNode => {
+    if (reach === null) return <AwayNote machine={session.machine} className="cp-browser__note" />;
+    if (!available) return <p className="cp-browser__note">{machineName === null ? words.missing : t.focus.machineNoChrome(machineName)}</p>;
+    if (!closed) return null;
+    return (
+      <div className="cp-browser__note">
+        <p>{words.closed}</p>
+        {lane === 0 && <button type="button" className="cp-button" onClick={reopen}>{words.reopen}</button>}
+      </div>
+    );
+  })();
 
   // a trackpad's pinch comes as a wheel with Ctrl: it zooms the view around the pointer instead of scrolling the page
   useEffect(() => {
@@ -354,13 +372,7 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
       onKeyDown={(event) => key(event, 'keyDown')} onKeyUp={(event) => key(event, 'keyUp')}
       onPaste={(event) => { const text = event.clipboardData.getData('text'); if (text) { event.preventDefault(); input({ kind: 'text', text }); } }}
     >
-      {!available ? <p className="cp-browser__note">{words.missing}</p>
-        : closed ? (
-          <div className="cp-browser__note">
-            <p>{words.closed}</p>
-            {lane === 0 && <button type="button" className="cp-button" onClick={reopen}>{words.reopen}</button>}
-          </div>
-        ) : (
+      {note ?? (
           <>
             <div
               className="cp-browser__zoom" style={{ '--zoom': zoom.scale, '--zoom-x': `${zoom.x}px`, '--zoom-y': `${zoom.y}px` } as CSSProperties}
@@ -387,7 +399,7 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
               onWheel={(event) => { if (event.ctrlKey) return; const at = point(event); if (at) input({ kind: 'wheel', ...at, dx: event.deltaX, dy: event.deltaY }); }}
               onContextMenu={(event) => event.preventDefault()}
             >
-              <img key={generation} ref={picture} className="cp-browser__picture" src={`/browser/${session.id}/view?lane=${lane}&v=${generation}`} alt={tab?.title ?? ''} draggable={false} />
+              <img key={stream} ref={picture} className="cp-browser__picture" src={fileUrl(session.id, `/browser/${session.id}/view?lane=${lane}&v=${stream}`)} alt={tab?.title ?? ''} draggable={false} />
               {driver && cursorShown && <DriverOverlay driver={driver} browser={browser} />}
             </div>
             {zoom.scale > 1 && <button type="button" className="cp-button cp-browser__unzoom" aria-label={words.resetZoom} title={words.resetZoom} onClick={() => setZoom(NO_ZOOM)}>{Math.round(zoom.scale * 100)} %</button>}
@@ -399,7 +411,7 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
             {!browser && <p className="cp-browser__note">{words.starting}</p>}
             {browser && (!tab || tab.url === 'about:blank') && <div className="cp-browser__blank"><EmptyState icon={<GlobeIcon />} title={words.blankTitle} text={words.blankText} /></div>}
           </>
-        )}
+      )}
     </div>
   );
 }

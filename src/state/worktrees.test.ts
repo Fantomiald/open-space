@@ -93,3 +93,15 @@ describe('the cleaning panel', () => {
     assert.equal(checkedByDefault([line]).size, 0);
   });
 });
+
+describe('the branches of one computer', () => {
+  const rows = [row('os/lina-pay', { folder: worktree().root })];
+  const here = session('here', 'work', { name: 'Here', worktree: worktree() });
+  const there = session('abcd1234_s1', 'work', { name: 'There', machine: 'abcd1234', worktree: worktree() });
+
+  it('are never matched with a session of the other, whose paths can be the same', () => {
+    assert.equal(branchLines(rows, [there, here])[0].name, 'Here');
+    assert.equal(branchLines(rows, [here, there], 'abcd1234')[0].name, 'There');
+    assert.equal(branchLines(rows, [there])[0].session, null);
+  });
+});

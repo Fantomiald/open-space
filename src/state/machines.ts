@@ -25,8 +25,8 @@ export interface Home {
   preferences: Preferences | null;
 }
 
-/** A machine; `home` and `scope` (what it lets this computer do) once it spoke to this page. */
-export interface Machine extends Omit<MachineInfo, 'address'> { address?: string; home?: Home; scope?: DeviceScope }
+/** A machine; `home` and `scope` (what it lets this computer do) once it spoke to this page, `heard` once it did on the connection open now. */
+export interface Machine extends Omit<MachineInfo, 'address'> { address?: string; home?: Home; scope?: DeviceScope; heard?: number }
 export type Machines = Readonly<Record<string, Machine>>;
 
 /** A machine not heard yet offers nothing: never what this computer offers. */
@@ -48,9 +48,19 @@ export function fileUrl(sessionId: string, path: string) {
   return machine ? `/machines/${machine}${path}` : path;
 }
 
+/**
+ * Which connection to a session's computer this is, for what has to be asked again after a cut: 0 for this computer
+ * (whose own connection says it), a new number each time a machine speaks, null while it is not reached.
+ */
+export function reachOf({ connection, machines }: { connection: string; machines: Machines }, machine: string | null | undefined): number | null {
+  if (!machine) return 0;
+  const found = machines[machine];
+  return connection === 'live' && found?.state === 'online' ? (found.heard ?? null) : null;
+}
+
 /** The machines as just listed, each keeping what it already said of itself. */
 export function listed(machines: readonly (Omit<MachineKnown, 'address' | 'sessions'> & { address?: string; sessions?: unknown })[], known: Machines): Record<string, Machine> {
-  return Object.fromEntries(machines.map(({ sessions: _sessions, ...machine }) => [machine.id, { home: known[machine.id]?.home, scope: known[machine.id]?.scope, ...machine }]));
+  return Object.fromEntries(machines.map(({ sessions: _sessions, ...machine }) => [machine.id, { home: known[machine.id]?.home, scope: known[machine.id]?.scope, heard: known[machine.id]?.heard, ...machine }]));
 }
 
 /** Whether nothing of this machine is shown: its Atrium does not speak what this one does, or it no longer knows this computer. */

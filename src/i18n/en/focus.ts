@@ -34,4 +34,8 @@ export const focus: Dictionary['focus'] = {
   reviews: { approved: 'Approved', changes_requested: 'Changes requested', commented: 'Commented', none: '' },
   fileStatus: { modified: 'modified', added: 'new', deleted: 'deleted', outside: 'outside the folder' },
   tabBar: 'Navigation',
+  machineAway: (name) => `${name} is not connected: what shows here is from before.`,
+  machineTyping: (name) => `${name} is not connected: nothing you type is sent.`,
+  machineNoChrome: (name) => `No Chrome found on ${name}: its browser cannot open there.`,
+  machineDropped: (name) => `${name} disconnected: what was waiting for its terminal is dropped.`,
 };

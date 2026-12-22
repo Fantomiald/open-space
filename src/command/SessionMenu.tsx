@@ -49,7 +49,8 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
   // a session of a machine: its folder and its Remote Control are over there
   const here = !session.machine;
   const remotes = useCan('remoteControl') && here, remoteBlocked = !providerCan(session.provider, 'remote') && !session.remote;
-  const terminal = useCan('openTerminal') && here, opens = useCan('openIn') && here;
+  // a machine's terminal is the built-in one, never a window of this computer
+  const terminal = useCan(here ? 'openTerminal' : 'terminalOpen', session), opens = useCan('openIn') && here;
   const words = t.session.detail;
   const asleep = session.resting === true || session.state === 'closed';
   const pinned = isPinned(sections, session);

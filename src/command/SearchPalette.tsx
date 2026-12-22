@@ -169,7 +169,7 @@ function PaletteContent() {
       // the project of the open session, else of the default folder
       case 'branches': {
         const open = s.selectedId ? s.sessions[s.selectedId] : undefined;
-        s.openBranches(open ? shownFolder(open) : defaultFolder(s.roots, s.preferences.defaultFolder));
+        s.openBranches(open ? shownFolder(open) : defaultFolder(s.roots, s.preferences.defaultFolder), open?.machine);
         break;
       }
       case 'sound': s.toggleSound(); break;

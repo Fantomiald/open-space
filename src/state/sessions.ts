@@ -214,11 +214,11 @@ export interface CommandPostState {
   /** what each folder asked for by the launcher is in git (null: not in a repository), by placeOf(machine, folder) */
   folderRepos: Record<string, FolderRepo | null>;
   /** the branches panel: the folder whose repository it shows (null: closed), and the branches of each folder asked for */
-  branchesFor: string | null;
+  branchesFor: { cwd: string; machine?: string } | null;
   branchLists: Record<string, { root: string; rows: BranchRow[]; failed?: string[] }>;
   /** the "ready to merge" cards put off with "Later", by session: the state of the branch then (kept in this browser) */
   branchSnoozes: Record<string, string>;
-  openBranches: (cwd: string | null) => void;
+  openBranches: (cwd: string | null, machine?: string) => void;
   snoozeBranch: (sessionId: string, signature: string) => void;
   sessions: Record<string, SessionInfo>;
   /** the machines this computer drives (machines.ts), and the link being made to one */
@@ -610,6 +610,9 @@ function letGo(gone: (id: string) => boolean, forever: boolean) {
   writeWindows(useSessions.getState());
 }
 
+/** counts the times a machine spoke (Machine.heard): no two connections share a number */
+let snapshots = 0;
+
 /** A machine told its sessions anew: they take the place of the ones it had here, and of no other. */
 function heardSnapshot({ id, sessions, hello }: MachineSnapshot) {
   const theirs = Object.fromEntries(sessions.map((session) => [session.id, session]));
@@ -631,7 +634,7 @@ function heardSnapshot({ id, sessions, hello }: MachineSnapshot) {
     partials: only(state.partials, (key) => !ofIt(key)),
     browsers: { ...only(state.browsers, (key) => !ofIt(key)), ...hello.browsers },
     // this page's link to it just spoke: what it missed must not be refused because the list of machines is behind
-    machines: { ...state.machines, [id]: { ...(state.machines[id] ?? { id, name: id }), state: 'online', home, scope: device.scope } },
+    machines: { ...state.machines, [id]: { ...(state.machines[id] ?? { id, name: id }), state: 'online', home, scope: device.scope, heard: ++snapshots } },
   });
   // what was missed while it was away
   for (const sessionId of followed) state.send({ t: 'log', sessionId, after: state.logs[sessionId].at(-1)?.seq ?? 0 });
@@ -830,6 +833,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     switch (message.t) {
       case 'hello': {
         const machines = listed(message.machines ?? [], s.machines);
+        // none has spoken to this connection yet
+        for (const machine of Object.values(machines)) delete machine.heard;
         // the sessions of each machine: as this computer's server last knew them, else as the page still has them
         const theirs = (message.machines ?? []).flatMap((machine) => {
           if (isShut(machine)) return [];
@@ -1520,9 +1525,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     set({ newSession: draft, ...(draft ? { newSessionSection: draft.section ?? null } : {}) });
   },
   closeLauncher: () => set({ launcherOpen: false }),
-  openBranches: (cwd) => {
-    set({ branchesFor: cwd });
-    if (cwd) get().send({ t: 'branches', cwd });
+  openBranches: (cwd, machine) => {
+    const where = cwd ? { cwd, ...(machine ? { machine } : {}) } : null;
+    set({ branchesFor: where });
+    if (where) get().send({ t: 'branches', ...where });
   },
   snoozeBranch: (sessionId, signature) => {
     const branchSnoozes = { ...get().branchSnoozes, [sessionId]: signature };

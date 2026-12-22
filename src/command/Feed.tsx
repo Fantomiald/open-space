@@ -14,6 +14,7 @@ import { Prose } from './Prose.tsx';
 import { ActionBlock } from './ActionBlock.tsx';
 import { DiffBlock } from './DiffBlock.tsx';
 import { actionName, currentTurn, pageCopy, threadOf, turnPhase, turnWord, type Feed as FeedData, type FeedItem, type ThreadEntry, type ToolRun } from '../state/feed.ts';
+import { fileUrl } from '../state/machines.ts';
 import { canNow } from './useCan.ts';
 import { AudioPlayer } from './AudioPlayer.tsx';
 import { useSessions } from '../state/sessions.ts';
@@ -107,10 +108,11 @@ function Tools({ run }: { run: ToolRun }) {
 const MAX_READ_BYTES = 5_000_000;
 
 /** A file a session sent: a picture or a text to open in large, any other file to download (its own name kept). */
-export function SentFileView({ file, onView, caption }: { file: SentFile; onView: (image: Viewed) => void; caption: string }) {
+/** `sessionId`: whose file it is, its machine's when it runs on one (none in a pipeline's room: those run here). */
+export function SentFileView({ file, onView, caption, sessionId = '' }: { file: SentFile; onView: (image: Viewed) => void; caption: string; sessionId?: string }) {
   const words = t.session.feed.files;
   if (!file.stored) return <span className="cp-file" data-missing="true" title={words.missing}><FileCard name={file.title} meta={words.missing} icon={<FileIcon />} /></span>;
-  const src = `/attachments/${file.stored}`;
+  const src = fileUrl(sessionId, `/attachments/${file.stored}`);
   // older threads have no `video` mark: their stored name tells
   if (file.video || /\.(mp4|m4v|webm|mov)$/.test(file.stored)) return <SentVideo src={src} download={`${src}?name=${encodeURIComponent(file.title)}`} title={file.title} size={file.size} caption={caption} onView={onView} />;
   if (file.page) {
@@ -171,9 +173,9 @@ function FileCard({ name, size, meta, icon, download }: { name: string; size?: n
 }
 
 /** A file the user sent with a message: a video with its first frame, a picture, a PDF, a sound or a text to open in large, any other file to download. */
-function UploadedFileView({ file, onView }: { file: UploadedFile; onView: (viewed: Viewed) => void }) {
+function UploadedFileView({ file, onView, sessionId }: { file: UploadedFile; onView: (viewed: Viewed) => void; sessionId: string }) {
   const words = t.session.feed.files;
-  const src = `/uploads/${file.id.split('/').map(encodeURIComponent).join('/')}`, download = `${src}?download`;
+  const src = fileUrl(sessionId, `/uploads/${file.id.split('/').map(encodeURIComponent).join('/')}`), download = `${src}?download`;
   const preview = previewOf(file.name);
   if (preview === 'video') return <SentVideo src={src} download={download} title={file.name} size={file.size} caption="" onView={onView} />;
   if (preview === 'audio') return <AudioPlayer src={src} download={download} title={file.name} size={file.size} />;
@@ -209,9 +211,9 @@ function PagePreview({ src, title, onOpen }: { src: string; title: string; onOpe
 }
 
 /** A page a session published on claude.ai: its preview (claude.ai cannot be framed elsewhere), and its address there. */
-function ArtifactCard({ item, speaker, onView }: { item: FeedItem & { kind: 'artifact' }; speaker: string; onView: (viewed: Viewed) => void }) {
+function ArtifactCard({ item, sessionId, speaker, onView }: { item: FeedItem & { kind: 'artifact' }; sessionId: string; speaker: string; onView: (viewed: Viewed) => void }) {
   const words = t.session.feed.artifact;
-  const src = pageCopy(item);
+  const src = pageCopy(item, sessionId);
   return (
     <li className="cp-feed__item" data-kind="artifact" data-named={item.author ? 'true' : undefined}>
       <span className="cp-feed__who">{item.author ?? speaker}</span>
@@ -267,23 +269,26 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
     case 'diff':
       return item.call.diff ? <DiffBlock diff={item.call.diff} /> : null;
     case 'action':
-      return <ActionBlock call={item.call} onView={onView} />;
+      return <ActionBlock call={item.call} sessionId={sessionId} onView={onView} />;
     case 'user':
       return (
         <li className="cp-feed__item" data-kind="user">
           <span className="cp-feed__who">{t.session.feed.you}<Stamp at={item.at} /></span>
           {item.images.length > 0 && (
             <div className="cp-feed__images">
-              {item.images.map((name) => (
-                <button key={name} type="button" title={t.session.feed.imageTitle} onClick={() => onView({ src: `/attachments/${name}`, alt: t.session.feed.imageAlt, kind: 'image' })}>
-                  <img src={`/attachments/${name}`} alt={t.session.feed.imageAlt} loading="lazy" />
-                </button>
-              ))}
+              {item.images.map((name) => {
+                const src = fileUrl(sessionId, `/attachments/${name}`);
+                return (
+                  <button key={name} type="button" title={t.session.feed.imageTitle} onClick={() => onView({ src, alt: t.session.feed.imageAlt, kind: 'image' })}>
+                    <img src={src} alt={t.session.feed.imageAlt} loading="lazy" />
+                  </button>
+                );
+              })}
             </div>
           )}
           {item.files.length > 0 && (
             <div className="cp-feed__files">
-              {item.files.map((file) => <UploadedFileView key={file.id} file={file} onView={onView} />)}
+              {item.files.map((file) => <UploadedFileView key={file.id} file={file} sessionId={sessionId} onView={onView} />)}
             </div>
           )}
           {item.text && <Prose className="cp-feed__text" text={item.text} />}
@@ -326,11 +331,11 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
         <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined}>
           <span className="cp-feed__who">{item.author ?? speaker}</span>
           {item.caption && <p className="cp-feed__caption">{item.caption}</p>}
-          <div className="cp-feed__files">{item.files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={item.caption} onView={onView} />)}</div>
+          <div className="cp-feed__files">{item.files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={item.caption} sessionId={sessionId} onView={onView} />)}</div>
         </li>
       );
     case 'artifact':
-      return <ArtifactCard item={item} speaker={speaker} onView={onView} />;
+      return <ArtifactCard item={item} sessionId={sessionId} speaker={speaker} onView={onView} />;
     case 'shell': {
       const words = t.session.feed.shell;
       const status = !item.done ? words.running : item.code === null ? (item.byUser ? words.stoppedByUser : words.stopped) : item.code === 0 ? formatDuration(item.ms) : words.exit(item.code);

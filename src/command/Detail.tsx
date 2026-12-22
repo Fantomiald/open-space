@@ -12,6 +12,7 @@ import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { displayName, attentionKind, isPaused, isWorking } from '../state/queue.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { useTerminals } from '../state/terminals.ts';
+import { machineOf } from '../state/machines.ts';
 import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
@@ -55,9 +56,10 @@ const isSideView = (view: PanelView, team: boolean) => view === 'changes' || vie
 
 const TerminalDrawer = lazy(() => import('./TerminalPanel.tsx').then((module) => ({ default: module.TerminalDrawer })));
 
-/** The session's integrated terminal, while its panel is open (src/state/terminals.ts) and the server has one. */
+/** The session's integrated terminal, while its panel is open (src/state/terminals.ts) and its computer has one. */
 function TerminalSlot({ sessionId }: { sessionId: string }) {
-  const shown = useTerminals((s) => s.shown[sessionId] === true && s.available);
+  // a machine has its own terminal, whatever this computer's server can do
+  const shown = useTerminals((s) => s.shown[sessionId] === true && (s.available || machineOf(sessionId) !== null));
   return shown ? <Suspense fallback={null}><TerminalDrawer sessionId={sessionId} /></Suspense> : null;
 }
 
@@ -162,7 +164,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const openSearch = useSessions((s) => s.openSearch);
   const seen = useSessions((s) => s.seen);
   const feed = useMemo(() => buildFeed(events), [events]);
-  const pages = useMemo(() => publishedPages(feed.items), [feed]);
+  const pages = useMemo(() => publishedPages(feed.items, sessionId), [feed, sessionId]);
   const agents = useMemo(() => feed.items.filter((item): item is Subagent => item.kind === 'subagent'), [feed]);
   // its agent is at work in its browser: the chip says so, and the view shows who drives
   const running = !!session && isRunning(session);
@@ -258,7 +260,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       <Composer key={session.id} session={session} attachments={attachments} />
     </>
   );
-  const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
+  const tabs = <SessionTabs machine={session.machine} view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
   const working = (isWorking(session) && !isPaused(session)) || undefined;
   const headItems = (close: () => void) => (
             <SessionHeadItems close={close} session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
@@ -308,7 +310,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
                 </button>
               ) : null,
               session.worktree ? (
-                <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd)}>
+                <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd, session.machine)}>
                   <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
                 </button>
               ) : null,
@@ -355,7 +357,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             {bottom}
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
-            <WorkTabs view={panelView} pages={pages.length} driving={driving} agents={agents} flow={team} changes={changes?.files.length ?? 0} onClose={closePanel} />
+            <WorkTabs machine={session.machine} view={panelView} pages={pages.length} driving={driving} agents={agents} flow={team} changes={changes?.files.length ?? 0} onClose={closePanel} />
             {sideContent}
           </section>
           <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={splitter.onMove} onEnd={splitter.onEnd} onReset={splitter.onReset} />

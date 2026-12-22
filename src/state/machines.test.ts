@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'window', { configurable: true, value: { inner
 
 const { commandsIn, outdatedSessions, useSessions } = await import('./sessions.ts');
 const { folderChoices } = await import('./triggers.ts');
-const { awaySince, fileUrl, homeOf, offlineName, placeOf } = await import('./machines.ts');
+const { awaySince, fileUrl, homeOf, offlineName, placeOf, reachOf } = await import('./machines.ts');
 const { readDraft, writeDraft } = await import('./drafts.ts');
 const { useLineComments } = await import('./line-comments.ts');
 const { projectsOf } = await import('./projects.ts');
@@ -257,6 +257,46 @@ describe('the address of a file', () => {
   it('goes through this computer for a session of a machine', () => {
     assert.equal(fileUrl('here', '/attachments/a.png'), '/attachments/a.png');
     assert.equal(fileUrl(THERE, '/attachments/a.png'), `/machines/${M}/attachments/a.png`);
+  });
+});
+
+describe('which connection to a session’s computer this is', () => {
+  beforeEach(() => { fresh(); useSessions.setState({ connection: 'live' }); });
+
+  it('is one more at each connection made again, and none while the machine is not reached', () => {
+    assert.equal(reachOf(state(), undefined), 0, 'this computer');
+    receive(hello([], [info('online')]));
+    assert.equal(reachOf(state(), M), null, 'the machine has not spoken to this page yet');
+    receive(snapshot([session(THERE)]));
+    const first = reachOf(state(), M);
+    assert.ok(first);
+    receive({ t: 'quota', quota: null, machine: M } as ServerMessage);
+    assert.equal(reachOf(state(), M), first);
+    receive({ t: 'machines', machines: [{ id: M, name: 'Studio', state: 'offline' }], linking: null } as ServerMessage);
+    assert.equal(reachOf(state(), M), null);
+    receive(snapshot([session(THERE)]));
+    assert.ok(reachOf(state(), M));
+    assert.notEqual(reachOf(state(), M), first);
+    useSessions.setState({ connection: 'stopped' });
+    assert.equal(reachOf(state(), M), null, 'this computer is not reached');
+    useSessions.setState({ connection: 'live' });
+    receive(hello([], [info('online')]));
+    assert.equal(reachOf(state(), M), null, 'until the machine speaks to the new connection');
+  });
+});
+
+describe('the branches of a folder of a machine', () => {
+  beforeEach(fresh);
+
+  it('are asked of that machine, and the panel knows whose they are', () => {
+    linked();
+    sent.length = 0;
+    state().openBranches('/work/app', M);
+    assert.deepEqual([state().branchesFor, sent], [{ cwd: '/work/app', machine: M }, [{ t: 'branches', cwd: '/work/app', machine: M }]]);
+    state().openBranches('/work/app');
+    assert.deepEqual([state().branchesFor, sent[1]], [{ cwd: '/work/app' }, { t: 'branches', cwd: '/work/app' }]);
+    state().openBranches(null);
+    assert.equal(state().branchesFor, null);
   });
 });
 

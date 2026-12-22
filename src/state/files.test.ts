@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
-import { EMPTY_EXPLORER, fileAfter, fileKind, movePaths, previewOf, previewUrl, treeRows, type OpenFile } from './files.ts';
+import { beforeEach, describe, it } from 'node:test';
+import type { ClientMessage } from '../../shared/protocol.ts';
+import { EMPTY_EXPLORER, fileAfter, fileKind, movePaths, previewOf, previewUrl, treeRows, useFiles, type OpenFile } from './files.ts';
+import { useSessions } from './sessions.ts';
 
 const opened = (over: Partial<OpenFile> = {}): OpenFile => ({ path: 'a.ts', text: 'one', version: 'v1', draft: null, conflict: null, loaded: 1, saving: false, loading: false, ...over });
 
@@ -37,5 +39,44 @@ describe('the file explorer', () => {
     const saved = fileAfter(opened({ draft: 'mine', saving: true }), { path: 'a.ts', text: 'mine', version: 'v3' }, 'saved');
     assert.deepEqual([saved?.draft, saved?.version, saved?.saving, saved?.loaded], [null, 'v3', false, 1]);
     assert.equal(fileAfter(opened(), { path: 'b.ts', text: 'x', version: 'v9' }, 'read')?.path, 'a.ts', 'another file’s answer changes nothing');
+  });
+});
+
+describe('the files of a session of a machine', () => {
+  const M = 'abcd1234', THERE = `${M}_s1`;
+  const sent: ClientMessage[] = [];
+  let takes = true;
+  const machine = (state: 'online' | 'offline') => useSessions.setState({ machines: { [M]: { id: M, name: 'Studio', state, heard: 1 } } });
+  const file = () => useFiles.getState().explorers[THERE]?.file;
+
+  beforeEach(() => {
+    sent.length = 0;
+    takes = true;
+    useSessions.setState({ connection: 'live', send: (message) => { sent.push(message); return takes; } });
+    useFiles.setState({ explorers: {} });
+    machine('online');
+  });
+
+  it('are previewed through this computer', () => {
+    assert.equal(previewUrl(THERE, 'a b.png', 2), `/machines/${M}/files/${THERE}/a%20b.png?v=2`);
+  });
+
+  it('are not shown as being read when nothing could be asked', () => {
+    takes = false;
+    useFiles.getState().open(THERE, 'a.ts');
+    assert.equal(file() ?? null, null);
+  });
+
+  it('are asked again when the answer of a read never came', () => {
+    useFiles.getState().open(THERE, 'a.ts');
+    sent.length = 0;
+    useFiles.getState().refresh(THERE);
+    assert.ok(sent.some((message) => message.t === 'readFile'));
+  });
+
+  it('can be saved again once the machine is lost in the middle of a save, the text kept', () => {
+    useFiles.setState({ explorers: { [THERE]: { ...EMPTY_EXPLORER, file: opened({ draft: 'mine', saving: true }) } } });
+    machine('offline');
+    assert.deepEqual([file()?.saving, file()?.draft], [false, 'mine']);
   });
 });
