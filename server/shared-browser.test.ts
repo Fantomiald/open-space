@@ -257,6 +257,58 @@ describe('the shared browser seen by one owner', () => {
     assert.ok(!refused({ id: 7, method: 'Network.deleteCookies', sessionId: 'S', params: { name: 'qa', url: 'http://127.0.0.1:8766/' } }));
   });
 
+  it('reaches the storage of the sites its own tabs visited only, never a kept site’s nor another owner’s', () => {
+    const tabs = new SharedTabs();
+    const filter = new SharedCdpFilter('s1', tabs);
+    const url = created(filter);
+    filter.fromUpstream(attached('S', 't', url));
+    tabs.visit('t', 'https://shop.example/cart');
+    tabs.visit('t', 'https://accounts.google.com/');
+    tabs.visitAs('s2', 'https://bank.example/');
+    const refused = (message: CdpMessage) => !filter.fromClient(message).upstream;
+    assert.ok(!refused({ id: 1, method: 'DOMStorage.getDOMStorageItems', sessionId: 'S', params: { storageId: { securityOrigin: 'https://shop.example', isLocalStorage: true } } }));
+    assert.ok(!refused({ id: 2, method: 'IndexedDB.requestDatabaseNames', sessionId: 'S', params: { storageKey: 'https://shop.example/' } }));
+    assert.ok(!refused({ id: 3, method: 'DOMStorage.enable', sessionId: 'S', params: {} }), 'naming no site');
+    assert.ok(refused({ id: 4, method: 'DOMStorage.getDOMStorageItems', sessionId: 'S', params: { storageId: { storageKey: 'https://accounts.google.com/', isLocalStorage: true } } }), 'a kept site');
+    assert.ok(refused({ id: 5, method: 'IndexedDB.requestData', sessionId: 'S', params: { securityOrigin: 'https://bank.example', databaseName: 'db', objectStoreName: 'o', indexName: '', skipCount: 0, pageSize: 10 } }), 'another owner’s site');
+    assert.ok(refused({ id: 6, method: 'CacheStorage.requestEntries', sessionId: 'S', params: { cacheId: 'https://bank.example/|v1', skipCount: 0, pageSize: 10 } }));
+    assert.ok(refused({ id: 7, method: 'Storage.getUsageAndQuota', params: { origin: 'https://www.youtube.com' } }));
+    assert.ok(refused({ id: 8, method: 'Storage.getStorageKey', params: { storageKey: 'chrome-extension://abc/' } }), 'no web origin');
+    assert.ok(refused({ id: 9, method: 'Storage.getSharedStorageEntries', params: { ownerOrigin: 'https://bank.example' } }), 'named in another field');
+    assert.ok(refused({ id: 10, method: 'Storage.runBounceTrackingMitigations', params: {} }), 'naming no site, and not one of those that reach none');
+    assert.ok(!refused({ id: 11, method: 'Storage.getStorageKey', sessionId: 'S', params: { frameId: 'f' } }), 'its own frame’s key');
+  });
+
+  it('attaches only in flat mode, where every message goes through the filter', () => {
+    const filter = new SharedCdpFilter('s1', new SharedTabs());
+    filter.fromUpstream(attached('S', 't', created(filter)));
+    const refused = (message: CdpMessage) => !filter.fromClient(message).upstream;
+    assert.ok(refused({ id: 1, method: 'Target.sendMessageToTarget', params: { sessionId: 'S', message: '{"id":1,"method":"Storage.getCookies"}' } }));
+    assert.ok(refused({ id: 2, method: 'Target.setAutoAttach', params: { autoAttach: true, waitForDebuggerOnStart: false, flatten: false } }));
+    assert.ok(!refused({ id: 3, method: 'Target.setAutoAttach', params: { autoAttach: true, waitForDebuggerOnStart: false, flatten: true } }));
+  });
+
+  it('passes the network events on without the cookies they carry', () => {
+    const filter = new SharedCdpFilter('s1', new SharedTabs());
+    filter.fromUpstream(attached('S', 't', created(filter)));
+    const sent = filter.fromUpstream({
+      method: 'Network.requestWillBeSentExtraInfo', sessionId: 'S',
+      params: { requestId: 'r1', headers: { Cookie: 'SID=secret', Accept: '*/*' }, associatedCookies: [{ blockedReasons: [], cookie: { name: 'SID', value: 'secret', domain: '.google.com' } }] },
+    }).client;
+    assert.deepEqual(sent?.params, { requestId: 'r1', headers: { Accept: '*/*' }, associatedCookies: [] });
+    const answered = filter.fromUpstream({
+      method: 'Network.responseReceivedExtraInfo', sessionId: 'S',
+      params: { requestId: 'r1', headers: { 'set-cookie': 'SID=secret; HttpOnly', 'content-type': 'text/html' }, headersText: 'HTTP/1.1 200 OK\r\nSet-Cookie: SID=secret\r\nContent-Type: text/html\r\n', blockedCookies: [] },
+    }).client;
+    assert.ok(!JSON.stringify(answered).includes('secret'));
+    assert.equal(asJson(answered?.params).headersText, 'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n');
+    const paused = filter.fromUpstream({ method: 'Fetch.requestPaused', sessionId: 'S', params: { requestId: 'f1', request: { url: 'https://a.example/', headers: { cookie: 'a=1' } }, responseHeaders: [{ name: 'Set-Cookie', value: 'b=2' }, { name: 'Content-Length', value: '0' }] } }).client;
+    assert.deepEqual(asJson(paused?.params).responseHeaders, [{ name: 'Content-Length', value: '0' }]);
+    assert.deepEqual(asJson(asJson(paused?.params).request).headers, {});
+    const other = { method: 'Page.frameNavigated', sessionId: 'S', params: { frame: { id: 'f' } } };
+    assert.equal(filter.fromUpstream(other).client, other);
+  });
+
   it('refuses changing the cookies of a site the user keeps, as Google’s', () => {
     const filter = new SharedCdpFilter('s1', new SharedTabs(() => ['example.org']));
     filter.fromUpstream(attached('S', 't', created(filter)));

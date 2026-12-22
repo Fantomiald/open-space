@@ -41,4 +41,4 @@ export function agentsInUse(details: Partial<Record<WorkerCli, WorkerDetails>>, 
 /** The window a ring shows for an agent: the shortest, the one that runs out first. */
 export const shortestLimit = (limits: readonly WorkerLimit[]): WorkerLimit | null => limits.reduce<WorkerLimit | null>((least, limit) => (!least || limit.windowMinutes < least.windowMinutes ? limit : least), null);
 
-export const agentTitle = (cli: WorkerCli, details: Pick<WorkerDetails, 'plan'> | undefined, preferences: Pick<Preferences, 'customName'>): string => t.common.quota.agent(agentName(cli, preferences), details?.plan ?? '');
+export const agentTitle = (cli: WorkerCli, details: Pick<WorkerDetails, 'plan'> | undefined, preferences: Pick<Preferences, 'agents'>): string => t.common.quota.agent(agentName(cli, preferences), details?.plan ?? '');

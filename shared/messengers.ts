@@ -25,14 +25,14 @@ export interface Messenger {
   markRelayed: boolean;
   /** the model of the agent answering plain words ('' : Haiku) */
   model: string;
-  /** why it cannot reach Telegram now: its token refused, another program reading the same bot, or no network */
+  /** why it cannot reach Telegram now: its token refused, another program reading the same bot, no network, or its chat refusing its messages (the bot blocked) */
   problem: MessengerProblem | null;
 }
 
 /** What the user gives to add a bot, or to change one (the token only when adding or replacing it). */
 export interface MessengerInput { name: string; token?: string; allSessions: boolean; markRelayed?: boolean; model: string }
 
-export type MessengerProblem = 'token' | 'elsewhere' | 'network';
+export type MessengerProblem = 'token' | 'elsewhere' | 'network' | 'chat';
 
 export const MESSENGER_ID = /^[a-z0-9]{8,32}$/;
 export const MAX_MESSENGERS = 10;

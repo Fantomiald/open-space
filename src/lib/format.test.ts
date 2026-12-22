@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { isAbsolutePath } from '../../shared/paths.ts';
-import { folderName, formatClock, homeRelative, plainText, setClockFormat, splitPath, withoutTrailingSeparator } from './format.ts';
+import { folderName, formatClock, formatShortCount, homeRelative, plainText, setClockFormat, splitPath, withoutTrailingSeparator } from './format.ts';
 import { setLanguage } from '../i18n/index.ts';
 import { matchFolders } from '../state/folders.ts';
 
@@ -44,4 +44,11 @@ it('shows a message preview without its markdown marks', () => {
   assert.equal(plainText('Fait : `leo.txt` contient **BONJOUR**'), 'Fait : leo.txt contient BONJOUR');
   assert.equal(plainText('## Bilan\n- [la PR](https://example.com) est ~~fermée~~ ouverte'), 'Bilan la PR est fermée ouverte');
   assert.equal(plainText('2 * 3 = 6'), '2 * 3 = 6');
+});
+
+it('shortens a count for a chip, cut and never rounded up', () => {
+  setLanguage('en');
+  assert.deepEqual([0, 999, 1000, 1999, 2027, 9999, 11_402, 999_999, 1_250_000].map(formatShortCount), ['0', '999', '1k', '1.9k', '2k', '9.9k', '11k', '999k', '1.2M']);
+  setLanguage('fr');
+  assert.equal(formatShortCount(1402), '1,4k');
 });

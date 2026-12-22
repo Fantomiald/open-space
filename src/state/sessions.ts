@@ -4,7 +4,7 @@ import type { Absence } from '../../shared/absence.ts';
 import { justReturned, resumeFrom, userHere } from '../lib/touch.ts';
 import { recapOf, worthOpening } from './recap.ts';
 import type { AccountColor } from '../../shared/account-colors.ts';
-import { ALL_PROVIDERS } from '../../shared/providers.ts';
+import { providerOrder } from '../../shared/providers.ts';
 import { placeSession } from '../../shared/list-sections.ts';
 import type { AccountApi } from '../../shared/api-accounts.ts';
 import { NO_AUTOMATA, type AgentRole, type AutomataState } from '../../shared/automata.ts';
@@ -39,6 +39,7 @@ import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { keepDrafts, writeDraft } from './drafts.ts';
+import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
@@ -253,6 +254,8 @@ export interface CommandPostState {
   /** the folders are set by OFFICE_ROOTS: the page cannot change them */
   rootsLocked: boolean;
   workerStatus: Partial<Record<WorkerCli, WorkerSignIn>>;
+  /** the catalog's agents whose program is on the computer, by id (shared/agent-catalog-data.ts) */
+  catalogFound: string[];
   workerDetails: Partial<Record<WorkerCli, WorkerDetails>>;
   /** the questions of Claude's usage limit still open (server/limit-question.ts) */
   limitQuestions: LimitQuestion[];
@@ -529,6 +532,19 @@ function languageState(preferences: Preferences): { language: Language } {
 }
 
 // the server's messages come in batches (net/connection.ts): the screen is told once per batch
+/**
+ * What a reconnection keeps of what was held by session: only that of the sessions the server still has. A session
+ * removed while the page was away (from another screen) never sends `forgotten` to this page.
+ */
+function keptAcrossReconnection(state: CommandPostState, sessions: Readonly<Record<string, SessionInfo>>) {
+  const kept = <T>(record: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(record).filter(([id]) => id in sessions)) as Record<string, T>;
+  return {
+    logs: kept(state.logs), logLoaded: kept(state.logLoaded), closedLogIds: state.closedLogIds.filter((id) => id in sessions),
+    changes: kept(state.changes), inspections: kept(state.inspections), asides: kept(state.asides),
+    teamWriters: Object.fromEntries(Object.entries(state.teamWriters).filter(([, writer]) => writer.sessionId === null || writer.sessionId in sessions)),
+  };
+}
+
 export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   connection: 'connecting',
   claude: null,
@@ -611,11 +627,12 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   project: readPreference('project', ''),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: [...ALL_PROVIDERS], ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: providerOrder({}), imageAgent: 'off', imageRelay: true, ...CACHE_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
   workerStatus: {},
+  catalogFound: [],
   workerDetails: {},
   limitQuestions: [],
   claudeDefaults: { current: {}, outputStyles: [] },
@@ -670,6 +687,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'hello': {
         const sessions = Object.fromEntries(message.sessions.map((session) => [session.id, session]));
         keepDrafts(Object.keys(sessions));
+        useLineComments.getState().keep(Object.keys(sessions));
         if (message.activeAt) resumeFrom(message.activeAt);
         const seenElsewhere = adoptSeen(s.seen, message.sessions);
         if (seenElsewhere !== s.seen) { writePreference('seen', seenElsewhere); set({ seen: seenElsewhere }); }
@@ -682,8 +700,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           ...languageState(message.preferences),
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
-          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
+          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
           browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
+          awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, sessions),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
         const kept = s.selectedId && sessions[s.selectedId] ? { columns: s.columns, selectedId: s.selectedId } : s.selectedId ? null : readLayout();
@@ -734,7 +753,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (s.sound && previous[message.session.id] && previous[message.session.id].state !== 'error' && message.session.state === 'error') errorChime();
         break;
       }
-      case 'workerStatus': set({ workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}) }); break;
+      case 'workerStatus': set({ workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}), ...(message.catalogFound ? { catalogFound: message.catalogFound } : {}) }); break;
       case 'limitQuestions': set({ limitQuestions: message.questions }); break;
       case 'absence': {
         set({ absence: message.absence });
@@ -892,7 +911,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'modStore': heardModStore(message.id, message.name, message.value); break;
       case 'toast':
         s.toast(message.kind, message.text, true);
-        if (message.kind === 'error') set({ teamWriters: withoutPending(s.teamWriters) });
+        if (message.kind === 'error') set({ awaitingNew: false, teamWriters: withoutPending(s.teamWriters) });
         break;
       // emptied from a page (this one or another): this page's own toasts go too
       case 'logs': set({ serverLogs: message.entries, ...(message.cleared ? { shownToasts: [] } : {}) }); break;
@@ -1232,7 +1251,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   openPalette: (open, query = '') => set({ paletteOpen: open, paletteQuery: query }),
   openUsage: (open) => set({ usageOpen: open }),
   openSearch: (open, seed = '') => set({ searchOpen: open, searchSeed: seed }),
-  searchThreads: (query) => { get().send({ t: 'search', id: ++searchId, query }); },
+  searchThreads: (query) => {
+    const id = ++searchId;
+    if (!get().send({ t: 'search', id, query })) set({ searchResults: { id, query, hits: [] } });
+  },
   loadCosts: (fresh) => { get().send({ t: 'costs', ...(fresh ? { fresh } : {}) }); },
   openShowcase: (showcase) => set({ showcase }),
   updateClaude: () => { get().send({ t: 'updateClaude' }); },
@@ -1352,7 +1374,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   openTerminal: (sessionId) => get().send(sessionId ? { t: 'openTerminal', sessionId } : { t: 'openTerminal' }),
-  duplicateSession: (sessionId) => { set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null }); get().send({ t: 'duplicate', sessionId }); },
+  duplicateSession: (sessionId) => { if (get().send({ t: 'duplicate', sessionId })) set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null }); },
   createSession: (options) => {
     if (!get().send({ t: 'create', options })) return false;
     if (!options.background) set({ awaitingNew: true });
@@ -1391,6 +1413,11 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
 /** Sessions waiting for the user and not seen yet, for the tab title. */
 export const selectAttentionCount = (state: CommandPostState) => userQueue(Object.values(state.sessions), state.teams.runs, state.seen).length;
+
+export const selectSessionsCovered = (state: Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen' | 'recapOpen'>) => state.view === 'dashboards' || state.automataOpen || state.teamsOpen || state.recapOpen;
+
+/** Whether Escape is the selected session's (interrupt it, close a side view, close it): not while Settings or a page lies over it. */
+export const escapeReachesSessions = (state: Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen' | 'recapOpen' | 'settingsOpen'>) => !state.settingsOpen && !selectSessionsCovered(state);
 
 /** The commands offered in a session folder (the ones of no folder until it was probed), or with no folder. */
 export const commandsIn = (state: Pick<CommandPostState, 'commands' | 'folderCommands'>, cwd?: string): SlashCommand[] => (cwd && state.folderCommands[cwd]) || state.commands;

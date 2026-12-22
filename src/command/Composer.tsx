@@ -25,7 +25,7 @@ import type { Attachments } from './useAttachments.ts';
 import { WindowCompactContext } from './useWindowDrag.ts';
 import { usePhone } from '../lib/phone.ts';
 import { agentName } from '../state/agent-name.ts';
-import { ProviderLogo } from './ProviderChip.tsx';
+import { ProviderLogo } from './AgentBadge.tsx';
 import { useRelays } from './useRelays.ts';
 
 const NO_COMMANDS: readonly SlashCommand[] = [];
@@ -55,7 +55,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const stopped = session.state === 'closed' || session.state === 'done' || session.state === 'error';
   const busy = session.state === 'starting' || session.state === 'work' || session.state === 'perm';
   const interruptible = isRunning(session);
-  const queued = session.queued ?? [];
+  const queued = (session.queued ?? []).filter((message) => !message.quiet);
   const paused = isPaused(session);
   const own = attachments.items.length ? null : ownCommand(text, session.provider);
   // during a turn a message waits for its end in the queue, unless it is one of Open Space's own commands (Session.send)
@@ -139,7 +139,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
       {queued.length > 0 && (
         <section className="cp-queue" aria-label={words.queueLabel}>
           <div className="cp-queue__head">
-            <span>{words.queued(queued.length)}{paused ? words.leaveAtResume(queued.length) : busy ? words.leaveAtTurnEnd : ''}</span>
+            <span>{words.queued(queued.length)}{paused ? words.leaveAtResume(queued.length) : busy ? words.leaveAtTurnEnd(queued.length) : ''}</span>
             {!paused && (
               <button
                 type="button" className="cp-button" data-variant="primary" onClick={() => send({ t: 'sendNow', sessionId: session.id })}
@@ -221,12 +221,12 @@ function PauseBanner({ session, until }: { session: SessionInfo; until: number }
 /** A switch of agent asked during a turn waits for its end: says so, and lets the user keep the current agent instead. */
 function PendingSwitchBanner({ session, to }: { session: SessionInfo; to: WorkerCli | 'claude' }) {
   const send = useSessions((s) => s.send);
-  const customName = useSessions((s) => s.preferences.customName);
+  const agents = useSessions((s) => s.preferences.agents);
   const words = t.composer.composer;
   return (
     <div className="cp-compact-hint" data-level="provider" role="status">
       <ProviderLogo provider={to} />
-      <span>{words.pendingSwitch(agentName(to, { customName }))}</span>
+      <span>{words.pendingSwitch(agentName(to, { agents }))}</span>
       <button type="button" className="cp-button" data-size="small" title={words.cancelSwitchTitle} onClick={() => send({ t: 'switchProvider', sessionId: session.id, to: session.provider ?? 'claude' })}>
         {words.cancelSwitch}
       </button>

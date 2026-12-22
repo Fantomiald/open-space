@@ -2,7 +2,7 @@
 
 [Français](mcp.fr.md) · [Guide index](README.md)
 
-Open Space serves an MCP server named `open-space` (Streamable HTTP). Through it an agent can manage triggers, start sessions, add someone to the crew, make mods and dashboards, and change a few display settings. It never reaches keys, secrets, the allowed folders, security settings or folder trust.
+Atrium serves an MCP server named `open-space` (Streamable HTTP). Through it an agent can manage triggers, start sessions, add someone to the crew, make mods and dashboards, and change a few display settings. It never reaches keys, secrets, the allowed folders, security settings or folder trust, and never writes a [script](#scripts).
 
 ## Who uses it
 
@@ -37,7 +37,8 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `create_trigger` | All | Creates a cron or webhook trigger. `name`, `prompt` and `kind` are required. The folder defaults to the caller's. |
 | `update_trigger` | All | Changes a trigger. Only the fields given change. |
 | `run_trigger` | All | Starts a trigger now. A webhook trigger that already runs 3 times queues it. A cron trigger whose previous run still works skips it (a run that only waits for the answer to its question does not count); only **Run now** and `/run` on Telegram start beside it. From a trigger's run, only a trigger listed in its trigger's `mayStart` (never in plan mode). |
-| `create_session` | All | Starts a session with a first message. `prompt` is required. Optional: `cwd`, `name`, `model`, `permissionMode`, `role`, `remote` (default `false`), `section` (an existing section of the list), `tags`, `effort`, `isolate` (a branch of its own) and `resumeId` (go on with a conversation). Started by an automaton's run or a pipeline agent, the session follows the "Sessions it starts" setting of its trigger or pipeline: by default it goes to rest as soon as a turn of its ends with nothing left for you (`restsWhenDone` in the answer); hidden (`hidden`), it shows neither in the list nor in the room while it asks nothing. |
+| `create_session` | All | Starts a session with a first message. `prompt` is required. Optional: `cwd`, `name`, `model`, `permissionMode`, `role`, `remote` (default `false`), `section` (an existing section of the list), `tags`, `effort`, `isolate` (a branch of its own), `resumeId` (go on with a conversation), `account` and `provider`. `provider` picks the agent: `claude` (default), `codex`, `gemini`, `kimi`, `opencode` or one you added, by id or name. An agent or account that is not ready is refused and nothing starts; a model the agent does not offer falls back on its default, and `notes` in the answer says so. The new session never has more rights than the one that starts it, so its mode may be lower than asked. `provider` is refused from a chat, an automaton's run, a pipeline agent and the sessions those start. Started by an automaton's run or a pipeline agent, the session follows the "Sessions it starts" setting of its trigger or pipeline: by default it goes to rest as soon as a turn of its ends with nothing left for you (`restsWhenDone` in the answer); hidden (`hidden`), it shows neither in the list nor in the room while it asks nothing. |
+| `list_accounts` | All | Lists the Claude accounts (signed in, default, usage), then the other agents `create_session` can start a session on (`kind: "agent"`): ready or why not, and their models once a session ran on them. |
 | `list_roles` | All | Lists the Claude Code roles (`.claude/agents`) a folder can use. |
 | `create_agent` | All | Adds someone to the crew, with optional jobs among `cyber`, `devops`, `tech`, `product`, `design`, `data`, `marketing`, `hr`. |
 | `list_mods` | All | Lists the mods with their id, name and folder. |
@@ -50,9 +51,9 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `get_settings` | All | Reads the settings listed below. |
 | `update_settings` | All | Changes some of those settings. Any other key refuses the whole request. |
 | `list_sessions` | All | Lists the sessions: state, what they wait for, what they said last. A session does not see the hidden ones that ask nothing. |
-| `send_message` | External, bot | Sends a message to a session, as if typed in Open Space. It waits for the end of a turn under way. |
-| `stop_session` | External, bot | Interrupts what a session is doing, like Interrupt in Open Space. The session stays open and keeps its place. |
-| `rest_session` | All | Puts a session to rest, like Rest in Open Space: its process and browser stop, which frees its place. A turn under way is cut short, without asking. Its next message wakes it up. A session may only rest the ones it started itself with `create_session`; any other is refused. |
+| `send_message` | External, bot | Sends a message to a session, as if typed in Atrium. It waits for the end of a turn under way. |
+| `stop_session` | External, bot | Interrupts what a session is doing, like Interrupt in Atrium. The session stays open and keeps its place. |
+| `rest_session` | All | Puts a session to rest, like Rest in Atrium: its process and browser stop, which frees its place. A turn under way is cut short, without asking. Its next message wakes it up. A session may only rest the ones it started itself with `create_session`; any other is refused. |
 | `set_remote` | External, bot | Turns Remote Control on or off for a session. |
 | `tag_session` | Session, external | Puts a tag on the calling session, or takes it off with `remove: true`. `sessionId` tags another one: from a session, only one it started with `create_session`; from outside, any. `dismissSuggested: true` drops the suggested tag. |
 | `list_tag_rules` | Session, external | Lists the rules of Settings > Tags and sections (the PR status group and the others, in order), the repositories already seen with their sessions and working copies, your tags and sections. |
@@ -67,16 +68,40 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `manage_section` | All | Renames (`rename`), moves (`move`: `up` or `down`) or deletes (`delete: true`) a section of the list, found by name. Its sessions go back to "To sort". |
 | `pipeline_run` | All but a pipeline's own agents | Acts on a pipeline run: `action` is `stop`, `halt`, `continue` or `reopen`; `name` renames it. |
 | `configure_mod` | All | Changes a mod's `name`, `icon`, `refresh` (seconds) or `refreshTrigger`. Its variables are never touched from here. |
-| `answer_permission` | External | Answers what a session waits for: a permission with `allow`, `deny` or `always` (when offered), or a question with its answers. A request for keys can only be answered in Open Space. |
+| `answer_permission` | External | Answers what a session waits for: a permission with `allow`, `deny` or `always` (when offered), or a question with its answers. A request for keys can only be answered in Atrium. |
 | `send_file` | Session, bot | Sends a file to your Telegram chat by its absolute path, with an optional caption. The bot is optional when you have only one. |
 | `rename_session` | All | Renames a session (`sessionId`, else the caller's own) or a pipeline run (`runId`). |
 | `set_pending` | Session | Sets what the calling session leaves pending, one short line per item (8 at most), replacing the previous list: a PR to open, a key to provide. An empty list clears it. The lines show in the Status panel, under « Left pending ». |
 | `finish_run` | Session | For a trigger's run only: says the task is done. The session closes at the end of the turn, and its conversation stays in Resume. Optional `quiet: true`: nothing for the user, the bots are not told this run finished (its files and an error still are). Anywhere else it returns an error. |
-| `switch_browser` | Session | Switches the session to "My Chrome" (your real Chrome, the default) or to the shared browser, only when you asked for it. Claude Code always asks for your yes, whatever the mode: in Open Space, on Telegram, or in the Claude app with Remote Control. Once approved, the session is relaunched with that browser at the end of its turn and goes on by itself. |
+| `with_approval` | Session | Runs `run_trigger`, `launch_pipeline` or `create_trigger` for a trigger or a pipeline that has rights you gave it (permission rules, your Chrome, keys, another agent) or a freer permission mode than the session's. Atrium asks for your yes each time, with its name and the arguments, whatever the mode. In an automaton's run, no answer within the delay of the settings counts as a no. |
+| `switch_browser` | Session | Switches the session to "My Chrome" (your real Chrome, the default) or to the shared browser, only when you asked for it. Claude Code always asks for your yes, whatever the mode: in Atrium, on Telegram, or in the Claude app with Remote Control. Once approved, the session is relaunched with that browser at the end of its turn and goes on by itself. |
 
 No tool switches a session off: do that from the interface. See [Sessions](sessions.md).
 
 A session or a bot cannot set a trigger's rules (`allowedTools`) nor the triggers its runs may start (`mayStart`). Only the external program can.
+
+## A shorter list on OpenCode
+
+A session on OpenCode does not start with all the tools above. It has the ones every session uses, those its trigger or pipeline allows, and `find_tools`, which adds the others by name when the session needs them. `find_tools` runs without asking, as it only changes the list. Each tool it adds is then asked, allowed or denied under its own name. Every other caller gets the whole list.
+
+Why: OpenCode sends the schema of every tool with each request. The first request is about 22,200 tokens with the whole list and 9,800 with the short one (estimated on OpenCode 1.19.6, without the browser tools).
+
+## Scripts
+
+A [script](automations.md#scripts) is a command Atrium runs itself, with your user's rights and no permission prompt. No tool writes one: not a session's, not a bot's, not the external program's. Only you do, in Atrium.
+
+`list_triggers` and `list_pipelines` show the scripts there are. A tool may give one back exactly as shown, never another. A trigger's `script` left out is kept. A script step left out of a pipeline's `members` is removed, as long as no step waits for it.
+
+| Tool | What is refused |
+|---|---|
+| `create_trigger` | Any `script`. |
+| `update_trigger` | A new, changed or removed (`null`) script. Another folder for a trigger whose script has no folder of its own, as that would move the command. From a session or a bot, a trigger that has a script also keeps its message, folder, pipeline and permission mode, and a trigger cannot be changed to launch a pipeline that has a script step. |
+| `create_pipeline` | Any script step. |
+| `update_pipeline` | A new or changed script step, or any other field of one: give it back by its name, as shown. Leaving out a script step that another step waits for. Another folder for a pipeline with a script step that has no folder of its own. |
+| `pipeline_send_back` | Sending a script step back: it runs again by itself after a KO, or you run it again. |
+| `start_pipeline_agent` | Starting a script step, unless it waits for the lead. |
+
+Scripts you wrote still run: `run_trigger` and `launch_pipeline` start them like anything else.
 
 ## Settings reachable over MCP
 

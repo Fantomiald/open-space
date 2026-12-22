@@ -11,7 +11,7 @@ import type { CodeRepo, TagRules } from './tag-rules.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
 import type { RunEnd, TriggerInput, TriggerRestrict, TriggersState, TriggerTag } from './triggers.ts';
 import type { Agent, LibraryAgent } from './agents.ts';
-import { type WorkerCli, WORKER_CLIS as WORKER_CLI_LIST } from './providers.ts';
+import { type AddedAgent, addedAgent, type BuiltInCli, BUILT_IN_CLIS, type ImageAgentChoice, isBuiltIn, type Relay, type WorkerCli } from './providers.ts';
 import type { TeamInput, TeamsState, TeamTag } from './teams.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
 import type { MessengerInput } from './messengers.ts';
@@ -42,11 +42,12 @@ export interface PlanItem { text: string; status: 'pending' | 'in_progress' | 'c
 export type OfficeEvent =
   /** a message was sent to the session */
   /** a message from the user; `images`: the pictures sent with it, by name under /attachments/; `files`: the other files */
-  | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[]; /** the handoff to another provider, not the user's words */ handoff?: true }
+  | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[]; /** the handoff to another provider, not the user's words */ handoff?: true; /** an external agent's report the thread shows otherwise (an image's): not the user's words either */ quiet?: true }
   | { k: 'init'; model: string }
   | { k: 'think'; who: string }
   /** `provider`: said by an agent, in a session that runs on it (absent: Claude) */
-  | { k: 'say'; who: string; text: string; provider?: WorkerCli }
+  /** `renamed`: what `who` is called from there on, another external agent having taken its work over (an image run) */
+  | { k: 'say'; who: string; text: string; provider?: WorkerCli; renamed?: string; relay?: { to: WorkerCli; failure: ImageFailure } }
   | { k: 'plan'; items: PlanItem[] }
   /** `workflow`: the workflow it works in, by its description (Claude Code's Workflow tool), absent for an Agent call */
   | { k: 'hire'; id: string; type: string; name: string; task: string; prompt: string; workflow?: string; worker?: WorkerCli }
@@ -59,7 +60,7 @@ export type OfficeEvent =
   /** the report a sub-agent hands back to the main agent */
   | { k: 'report'; who: string; text: string; provider?: WorkerCli }
   /** a sub-agent finished its work */
-  | { k: 'leave'; who: string; ok: boolean; tokens: number; tools: number; ms: number }
+  | { k: 'leave'; who: string; ok: boolean; tokens: number; tools: number; ms: number; failure?: ImageFailure }
   /** questions = an AskUserQuestion call, answered with a reply instead of yes/no */
   | { k: 'ask'; who: string; requestId: string; tool: string; detail: string; canAlways: boolean; callId?: string; always?: string[]; questions?: Question[]; secrets?: string[]; keys?: KeysCard; declinable?: boolean; diff?: FileDiff; reason?: string; cause?: string }
   | { k: 'ask_done'; requestId: string; allow: boolean; cancelled?: boolean }
@@ -80,7 +81,8 @@ export type OfficeEvent =
   /** `code` null: stopped, by the user (`byUser`) or after two minutes */
   | { k: 'shell_done'; id: string; code: number | null; output: string; ms: number; byUser?: true }
   /** files a session's Claude (or one of its sub-agents) sent the user with its SendUserFile tool, and what it said of them */
-  | { k: 'files'; who: string; caption?: string; files: SentFile[] }
+  /** `generated`: a picture an agent made for the session (the generate_image tool): who made it, from what, its size in pixels */
+  | { k: 'files'; who: string; caption?: string; files: SentFile[]; generated?: GeneratedPicture }
   /** a page Claude published on claude.ai with its Artifact tool: its address there, and `stored` the copy of its HTML under /attachments/ (null when it could not be kept) */
   | { k: 'artifact'; who: string; title: string; url: string; stored: string | null; /** the page with the files it loads, served under /pages/ */ bundle?: string }
   /** the conversation was summarized to free its context (/compact, or automatically when full): its size before and after, in tokens */
@@ -112,6 +114,11 @@ export type OfficeEvent =
 /** Sent files read in the viewer (Markdown rendered), served as plain text so they never run in the page. */
 export const TEXT_EXTENSIONS: ReadonlySet<string> = new Set(['md', 'markdown', 'txt', 'log', 'csv', 'tsv', 'json', 'yaml', 'yml', 'toml']);
 
+/** A picture an agent made with the generate_image tool (server/workers/registry.ts). */
+export interface GeneratedPicture { by: WorkerCli; prompt: string; width?: number; height?: number; run?: string }
+
+export interface ImageFailure { by: WorkerCli; cause: 'limit' | 'signedOut' | 'noImage' | 'error'; reason: string }
+
 export interface SentFile { title: string; stored: string | null; image: boolean; page?: true; video?: true; size: number }
 
 export interface ClaudeInfo { found: boolean; version?: string; path?: string }
@@ -133,7 +140,7 @@ export const ACCOUNT_ID = /^[a-z0-9-]{0,24}$/;
  * A Claude account the sessions can run on: the main one (id MAIN_ACCOUNT), or one added in Open Space, signed in in a
  * Claude Code config folder of its own whose other files are the main one's (server/accounts.ts). `quota`: its last usage.
  */
-export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; pinnedEmail?: string; color?: AccountColor }
+export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; /** models this month's `spent` misses, for want of a price */ uncounted?: string[]; pinnedEmail?: string; color?: AccountColor }
 
 export function accountMoved(account: Pick<AccountInfo, 'loggedIn' | 'email' | 'pinnedEmail'>): boolean {
   return account.loggedIn && !!account.email && !!account.pinnedEmail && account.email.toLowerCase() !== account.pinnedEmail.toLowerCase();
@@ -208,18 +215,29 @@ export const isPermissionMode = (value: unknown): value is PermissionMode => PER
 
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
 export interface SubagentInfo { id: string; name: string; type: string; task?: string }
-export { isWorkerCli, PROVIDER_NAMES, providerCan, providerName, WORKER_CLIS, type ProviderCapability, type WorkerCli } from './providers.ts';
+export { type AddedAgent, agentClis, IMAGE_AGENTS, type ImageAgentChoice, imageOrder, isWorkerCli, providerCan, providerName, type ProviderCapability, type WorkerCli } from './providers.ts';
 /**
- * Each agent of shared/providers.ts in the settings: `<cli>Worker`, whether sessions may hand it work or run on it, when its
+ * Each built-in agent of shared/providers.ts in the settings: `<cli>Worker`, whether sessions may hand it work or run on it, when its
  * CLI is found; `<cli>Model`, the model it runs on when the session names none ('' for the CLI's own).
  */
-export type WorkerPreferences = { [Cli in WorkerCli as `${Cli}Worker`]: boolean } & { [Cli in WorkerCli as `${Cli}Model`]: string };
-export const workerKey = (cli: WorkerCli) => `${cli}Worker` as const;
-export const workerModelKey = (cli: WorkerCli) => `${cli}Model` as const;
+export type WorkerPreferences = { [Cli in BuiltInCli as `${Cli}Worker`]: boolean } & { [Cli in BuiltInCli as `${Cli}Model`]: string };
+export const workerKey = (cli: BuiltInCli) => `${cli}Worker` as const;
+export const workerModelKey = (cli: BuiltInCli) => `${cli}Model` as const;
 /** Every agent on, on its own model. */
-export const DEFAULT_WORKER_PREFERENCES = Object.fromEntries(WORKER_CLI_LIST.flatMap((cli) => [[workerKey(cli), true], [workerModelKey(cli), '']])) as WorkerPreferences;
+export const DEFAULT_WORKER_PREFERENCES = Object.fromEntries(BUILT_IN_CLIS.flatMap((cli) => [[workerKey(cli), true], [workerModelKey(cli), '']])) as WorkerPreferences;
+type AgentPreferences = Partial<WorkerPreferences> & { agents?: AddedAgent[] };
+/** Whether sessions may use an agent; an added one no longer in the settings is off. */
+export const agentOn = (cli: WorkerCli, preferences: AgentPreferences): boolean => (isBuiltIn(cli) ? preferences[workerKey(cli)] !== false : addedAgent(preferences, cli)?.on ?? false);
+/** The model an agent runs on when nothing else names one ('' for its own). */
+export const agentModel = (cli: WorkerCli, preferences: AgentPreferences): string => (isBuiltIn(cli) ? preferences[workerModelKey(cli)] : addedAgent(preferences, cli)?.model) ?? '';
+/** The settings to change for an agent to be on or off, or on another model. */
+export function agentChange(cli: WorkerCli, preferences: AgentPreferences, change: { on?: boolean; model?: string }): Partial<Preferences> {
+  if (!isBuiltIn(cli)) return { agents: (preferences.agents ?? []).map((agent) => (agent.id === cli ? { ...agent, ...change } : agent)) };
+  return { ...(change.on !== undefined ? { [workerKey(cli)]: change.on } : {}), ...(change.model !== undefined ? { [workerModelKey(cli)]: change.model } : {}) };
+}
 /** A review reads and answers; a task may change files. */
-export type WorkerKind = 'review' | 'task';
+/** `image`: a picture generated from a description, shown in the thread; nothing written in the folder. */
+export type WorkerKind = 'review' | 'task' | 'image';
 export type WorkerSignIn = 'ready' | 'signedOut';
 export interface WorkerModel { id: string; name: string }
 export interface WorkerLimit { percent: number; windowMinutes: number; resetsAt: number }
@@ -248,7 +266,7 @@ export type LimitChoice = WorkerCli | 'claude' | 'wait' | 'stay' | `account:${st
  */
 export interface LimitQuestion { id: string; account: string; direction: 'away' | 'back'; resetsAt: number | null; sessions: string[]; answer?: LimitChoice; /** the agent that hit its limit, or that is back; absent: Claude */ agent?: WorkerCli }
 
-export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/handoff.ts): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null } }
+export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/handoff.ts): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true }
 
 /** A file of any kind the user sent with a message: `id` as uploaded (POST /upload, see server/uploads.ts) */
 export interface UploadedFile { id: string; name: string; size: number }
@@ -451,6 +469,10 @@ export interface SessionInfo {
   spawned?: true;
   /** the session that started it with create_session: the only one that may put it to rest (rest_session) */
   spawnedBy?: string;
+  /** started by an automaton's run or a pipeline, or by a session one of them started: it chooses no agent for the sessions it starts */
+  fromRun?: true;
+  /** started by another session on an agent: that agent's own modes are never trusted (AcpLaunch.strictModes), until the user moves it by hand */
+  strictModes?: true;
   /** put to rest once a turn ends done with nothing left for the user (an automaton's or a pipeline's, SpawnedPolicy) */
   restWhenDone?: true;
   /** kept out of the list and the room unless it asks something (SpawnedPolicy `hide`); writing to it shows it again */
@@ -516,6 +538,7 @@ export interface SessionInfo {
   commands?: SlashCommand[];
   /** the agent a usage limit made it leave, and when that limit resets (epoch ms, absent once it did): it is offered to go back there */
   limitOrigin?: { agent: 'claude' | WorkerCli; backAt?: number };
+  agentLimits?: Partial<Record<WorkerCli, number>>;
   /** switched by hand, or a handoff whose turn failed: the thread goes, from `since`, with the next message to the provider now running it, until a turn carrying it succeeds */
   pendingHandoff?: { from: 'claude' | WorkerCli; since: number | null };
   /** a switch of agent asked while it could not happen (a turn, sub-agents, a process stopping): done as soon as it can */
@@ -809,14 +832,16 @@ export interface Preferences extends WorkerPreferences {
   runPermissionMinutes: number;
   /** when an agent hits its usage limit, the sessions it stopped go on with another one, and back, without asking */
   providerFallback: boolean;
-  /** who takes over at a usage limit, Claude included, first one first; the default agent always goes before them (relayOrder) */
-  providerFallbackOrder: ('claude' | WorkerCli)[];
+  /** who takes over at a usage limit, Claude included, first one first; the default one always goes before them (relayList) */
+  providerFallbackOrder: Relay[];
+  /** the agent that draws the pictures Claude is asked for (the generate_image tool), or 'auto': the first that draws in providerFallbackOrder */
+  imageAgent: ImageAgentChoice;
+  /** with a chosen imageAgent: when it makes no picture, the next agent that draws tries (always so in automatic) */
+  imageRelay: boolean;
   /** the agent a new session starts on when the page does not say ('claude' when absent); never a run's, a pipeline's nor create_session's */
   defaultProvider?: WorkerCli | 'claude';
-  /** what the custom agent is called wherever a provider shows a name; never changed from a linked device nor by the MCP server */
-  customName?: string;
-  /** the custom agent's launch line (server/custom-command.ts): a command, so never changed from a linked device nor by the MCP server */
-  customCommand?: string;
+  /** the agents the user added: each carries a launch line, so never changed from a linked device nor by the MCP server */
+  agents?: AddedAgent[];
   /** the keyboard shortcuts the user changed, by action (shared/shortcuts.ts); absent or left out: the defaults */
   shortcuts?: Partial<Record<ShortcutAction, string>>;
   /** each session shows when the prompt cache of its conversation expires and what its next message costs (shared/cache.ts); off by default */
@@ -870,6 +895,10 @@ export interface PullRequestLink {
   head?: string;
   checks: ChecksState;
   review: ReviewState;
+  /** the head commit its checks are of (GitHub): a new one that fails is news even when the previous one failed too */
+  headSha?: string;
+  /** when the latest review asking for changes was given: a new one is news even when changes were asked already */
+  changesAt?: string;
   /** the server polls it and wakes the session when its checks fail or changes are requested (the rest only updates it) */
   watched: boolean;
   /** epoch ms of the last read from the forge */
@@ -1103,6 +1132,7 @@ export type ClientMessage =
   | { t: 'stopShell'; sessionId: string; shellId: string }
   /** stops one of the session's background tasks (SessionInfo.background), through Claude Code's stop_task */
   | { t: 'stopTask'; sessionId: string; taskId: string }
+  | { t: 'stopWorker'; sessionId: string; workerId: string }
   /** asks a session's Claude Code for one of the panel's views (its process starts if needed) */
   | { t: 'inspect'; sessionId: string; view: InspectView }
   /** reconnects, turns on or off, or signs in to one of a session's MCP servers; the MCP view follows */
@@ -1219,8 +1249,8 @@ export type ClientMessage =
   | { t: 'terminalClose'; terminalId: string };
 
 export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
-  | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>> }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[] }
   /** the questions Claude's usage limit asks now (server/limit-question.ts), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
   | { t: 'absence'; absence: Absence }

@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BRANCH_PREFIX, workSlug } from '../../shared/worktrees.ts';
-import { providerCan, type Effort, type PermissionMode, type TuneChange, WORKER_CLIS, type WorkerCli } from '../../shared/protocol.ts';
+import { providerCan, type Effort, type PermissionMode, type TuneChange, agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
 import { newSessionProvider } from '../../shared/providers.ts';
 import { useDefaultAccount } from './Accounts.tsx';
 import { defaultFolder, folderName, formatAge, homeRelative } from '../lib/format.ts';
 import { useProjects } from '../state/useProjects.ts';
 import { useSessions } from '../state/sessions.ts';
-import { agentOn } from '../state/queue.ts';
 import { agentName } from '../state/agent-name.ts';
 import { can, isLimited } from '../state/scope.ts';
 import { LAUNCHER_DRAFT, readDraft, writeDraft } from '../state/drafts.ts';
@@ -66,7 +65,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const workerStatus = useSessions((s) => s.workerStatus);
   const claudeFound = useSessions((s) => s.claude?.found !== false);
   const limited = useSessions((s) => isLimited(s.scope));
-  const readyAgents = limited ? [] : WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences));
+  const readyAgents = limited ? [] : agentClis(preferences).filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences));
   const startsOn = newSessionProvider(preferences, readyAgents, claudeFound);
   const [chosenProvider, setChosenProvider] = useState<WorkerCli | 'claude' | null>(null);
   const provider = chosenProvider === 'claude' || (chosenProvider && readyAgents.includes(chosenProvider)) ? chosenProvider : startsOn;

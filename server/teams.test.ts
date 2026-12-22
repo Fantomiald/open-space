@@ -740,6 +740,14 @@ describe('teams', () => {
     assert.equal(going.teams.run(going.run.id)!.feed!.find((post) => post.kind === 'ko')?.text, 'lint warnings');
   });
 
+  it('refuses a KO once the agent\'s part is done, which would route nothing', async () => {
+    const { teams, run, started } = await launched({ members: [member('m2', 'Malo'), member('m3', 'Léo', { after: ['m2'] })] });
+    await teams.turnEnded('s2', 'done');
+    assert.equal(started.at(-1)?.name, 'Léo');
+    assert.deepEqual(await teams.verdict('s2', false, 'found a bug'), { error: 'done' });
+    assert.equal(teams.run(run.id)!.members[0].verdict, undefined);
+  });
+
   it('counts an agent ending without a verdict OK, refuses one from the lead, and frees the chain once a KO turns OK', async () => {
     const { teams, started } = await launched({ members: [member('m2', 'Malo', { onKo: 'lead' }), member('m3', 'Léo', { after: ['m2'] }), member('m5', 'Iris', { after: ['m3'] })] });
     assert.deepEqual(await teams.verdict('s1', true, 'fine'), { error: 'lead' });
@@ -1026,6 +1034,58 @@ describe('an automaton\'s run', () => {
     assert.equal(await followed.teams.userSays(followed.run.id, 'and the docs?'), true);
     await followed.teams.turnEnded('s1', 'done');
     assert.equal(followed.later(600), false);
+  });
+
+  it('works while somebody does or waits for their time, not when left open on a failure, a KO, an interruption or a stop', async () => {
+    const ran = await automated();
+    const { teams, run, states, paused, rest } = ran;
+    assert.equal(teams.isWorking(run.id), true);
+    rest('s1');
+    assert.equal(teams.isWorking(run.id), true, 'the first agent');
+    await teams.turnEnded('s2', 'done');
+    rest('s2');
+    assert.equal(teams.isWorking(run.id), true, 'the next one');
+    rest('s3');
+    paused.add('s3');
+    assert.equal(teams.isWorking(run.id), true, 'paused by the usage limit: it goes on by itself');
+    paused.clear();
+    await teams.turnEnded('s3', 'failed');
+    assert.equal(ran.later(600), false);
+    assert.equal(teams.isWorking(run.id), false, 'failed: the run stays open, nothing goes on');
+    states.set('s1', 'work');
+    assert.equal(teams.isWorking(run.id), true, 'the lead takes it up');
+    await teams.halt(run.id);
+    assert.equal(teams.isWorking(run.id), false, 'stopped by the user');
+    assert.equal(teams.isWorking('gone'), false);
+
+    const waits = await launched();
+    await waits.teams.turnEnded('s2', 'done');
+    for (const id of waits.states.keys()) waits.states.set(id, 'wait');
+    assert.equal(waits.teams.run(waits.run.id)!.members.find((each) => each.memberId === 'm4')!.step, 'ready');
+    assert.equal(waits.teams.isWorking(waits.run.id), true, 'an agent waits for its go');
+
+    const restarted = await automated();
+    const again = setup({}, {}, restarted.file);
+    await again.teams.load();
+    assert.equal(again.teams.isWorking(restarted.run.id), false, 'interrupted by a restart');
+  });
+
+  it('closes when all went well though an agent after a KO never started, its branch not taken', async () => {
+    let now = 1_000_000;
+    const rested: string[][] = [];
+    const made = setup({}, { now: () => now, rest: (ids) => rested.push(ids) });
+    const saved = await made.teams.save(undefined, input({ members: [member('m1', 'QA'), member('m2', 'Fix', { afterKo: ['m1'] })] }));
+    assert.ok('team' in saved);
+    const run = await made.teams.launch(saved.team.id, 'Check it', undefined, [], true);
+    assert.ok('teamId' in run);
+    await made.teams.verdict('s2', true, 'all green');
+    await made.teams.turnEnded('s2', 'done');
+    for (const id of ['s1', 's2']) made.states.set(id, 'wait');
+    now += 70_000;
+    (made.teams as unknown as { sweep(): void }).sweep();
+    assert.equal(made.teams.run(run.id)!.members[1].step, 'waiting');
+    assert.equal(made.teams.run(run.id)!.ended, true);
+    assert.deepEqual(rested, [['s1', 's2']]);
   });
 
   it('is told from one the user launched, also after a restart', async () => {

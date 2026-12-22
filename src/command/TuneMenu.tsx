@@ -1,6 +1,6 @@
 import { type RefObject, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { runsClaude } from '../../shared/api-accounts.ts';
-import { accountMoved, EFFORTS, PERMISSION_MODES, providerCan, WORKER_CLIS, workerModelKey, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli, type WorkerLimit } from '../../shared/protocol.ts';
+import { accountMoved, EFFORTS, PERMISSION_MODES, providerCan, agentClis, agentOn, agentModel, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli, type WorkerLimit } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { usageLevel } from '../lib/format.ts';
@@ -9,11 +9,11 @@ import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { BackIcon, BranchIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FastIcon, PlusIcon, SearchIcon, TuneIcon, UltracodeIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
-import { AccountBadge, accountName, keyModels, spentText, useDefaultAccount, usageOf } from './Accounts.tsx';
-import { AgentBadge } from './AgentAccounts.tsx';
+import { amountText, uncountedMark } from '../state/account-spend.ts';
+import { AccountBadge, accountName, keyModels, useDefaultAccount, usageOf } from './Accounts.tsx';
+import { AgentBadge } from './AgentBadge.tsx';
 import { workerLimit } from '../state/agent-accounts.ts';
 import { usePanelAbove } from './usePanelAbove.ts';
-import { agentOn } from '../state/queue.ts';
 import { agentName } from '../state/agent-name.ts';
 import { limitWindowShort, shortestLimit } from '../state/agent-usage.ts';
 import { Fibre } from './Fibre.tsx';
@@ -40,13 +40,13 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const workerStatus = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
   const who = provider?.value;
-  const agents = provider ? WORKER_CLIS.filter((cli) => (workerStatus[cli] && agentOn(cli, preferences)) || cli === who) : [];
+  const agents = provider ? agentClis(preferences).filter((cli) => (workerStatus[cli] && agentOn(cli, preferences)) || cli === who) : [];
   const catalog = useSessions((s) => s.models);
   const accounts = useSessions((s) => s.accounts);
   const sheeted = useMedia(SMALL_SCREEN);
   const agent = who && who !== 'claude' ? who : null;
   const agentModels = useSessions((s) => (agent ? s.workerDetails[agent]?.models : undefined)) ?? NO_MODELS;
-  const settingModel = useSessions((s) => (agent ? s.preferences[workerModelKey(agent)] : ''));
+  const settingModel = useSessions((s) => (agent ? agentModel(agent, s.preferences) : ''));
   const several = !!account && accounts.length + agents.length > 1;
   const accountShown = account && !agent && accounts.length > 1 ? accounts.find((each) => each.id === account.id) : undefined;
   const ownAccount = account ? accounts.find((each) => each.id === account.id) : undefined;
@@ -122,16 +122,19 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
       <div ref={sideBox} className="cp-tune__accounts cp-tune__models" role="radiogroup" aria-label={words.model}>
         {back && <button type="button" className="cp-tune__back" onClick={back}><BackIcon />{words.back}</button>}
         <div className="cp-tune__account-list">
-          {options.map((choice) => (
-            <button
-              key={choice.value} type="button" role="radio" aria-checked={choice.value === chosen} className="cp-tune__model"
-              onClick={() => { onChange({ model: choice.value === 'default' ? '' : choice.value }); setSide(null); }}
-            >
-              <span className="cp-tune__model-name">{shortModelName(choice)}</span>
-              {modelHint(choice) && <span className="cp-tune__model-hint">{modelHint(choice)}</span>}
-              {choice.value === chosen && <CheckIcon />}
-            </button>
-          ))}
+          {options.map((choice) => {
+            const hint = modelHint(choice);
+            return (
+              <button
+                key={choice.value} type="button" role="radio" aria-checked={choice.value === chosen} className="cp-tune__model" data-hint={hint ? true : undefined}
+                onClick={() => { onChange({ model: choice.value === 'default' ? '' : choice.value }); setSide(null); }}
+              >
+                <span className="cp-tune__model-name">{shortModelName(choice)}</span>
+                {hint && <span className="cp-tune__model-hint">{hint}</span>}
+                {choice.value === chosen && <CheckIcon />}
+              </button>
+            );
+          })}
         </div>
       </div>
     ) : null;
@@ -144,7 +147,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           <p className="cp-tune__heading">{words.account}</p>
           <button ref={accountRow} type="button" className="cp-tune__account" aria-expanded={side === 'account'} onPointerEnter={(e) => { if (e.pointerType === 'mouse') setSide('account'); }} onClick={() => setSide(side === 'account' ? null : 'account')}>
             {agent ? <AgentBadge cli={agent} missing={!workerStatus[agent]} /> : <AccountBadge account={ownAccount} />}
-            <span className="cp-tune__account-name">{agent ? agentName(agent, preferences) : accountName(ownAccount)}</span>
+            <span className="cp-tune__account-name">{agent ? agentName(agent, preferences) : accountName(ownAccount)}{!agent && uncountedMark(ownAccount) && <small>{uncountedMark(ownAccount)}</small>}</span>
             <span className="cp-tune__account-usage">{agent ? agentUsage : shortUsage(ownAccount)}</span>
             <ChevronRightIcon />
           </button>
@@ -279,33 +282,37 @@ function AccountList({ box, current, allowed, onChoose, agents, agent, blocked, 
         <input type="search" value={query} placeholder={words.findAccount} aria-label={words.findAccount} autoComplete="off" spellCheck={false} autoFocus onChange={(e) => setQuery(e.target.value)} />
       </label>
       <div className="cp-tune__account-list">
-        {shown.map((each) => {
-          const usage = usageOf(each);
-          const level = usage?.fiveHour ?? usage?.week ?? null;
-          return (
-            <button
-              key={each.id} type="button" role="radio" aria-checked={each.id === current} className="cp-tune__account-row"
-              disabled={!each.loggedIn || !allowed(each)} title={each.email ?? undefined} onClick={() => onChoose(each.id)}
-            >
-              <AccountBadge account={each} />
-              <span className="cp-tune__account-name">{accountName(each)}{accountMoved(each) && <small>{t.common.accounts.movedShort}</small>}</span>
-              {each.api ? <span className="cp-tune__account-usage">{spentText(each)}</span> : !each.loggedIn ? <span className="cp-tune__account-usage">{t.common.accounts.signedOut}</span> : (
-                level === null ? <span className="cp-tune__account-usage">-</span> : (
-                  <>
-                    <progress className="cp-meter" data-level={usageLevel(level / 100)} value={level} max={100} />
-                    <span className="cp-tune__account-usage">{t.common.percent(level)}</span>
-                  </>
-                )
-              )}
-            </button>
-          );
-        })}
+        {shown.map((each) => (
+          <button
+            key={each.id} type="button" role="radio" aria-checked={each.id === current} className="cp-tune__account-row"
+            disabled={!each.loggedIn || !allowed(each)} title={each.email ?? undefined} onClick={() => onChoose(each.id)}
+          >
+            <AccountBadge account={each} />
+            <span className="cp-tune__account-name">{accountName(each)}{accountMoved(each) && <small>{t.common.accounts.movedShort}</small>}{uncountedMark(each) && <small>{uncountedMark(each)}</small>}</span>
+            <AccountUsage account={each} />
+          </button>
+        ))}
         {shownAgents.map((cli) => <AgentRow key={cli} cli={cli} checked={cli === agent} blocked={blocked} switches={switches} onChoose={() => onChooseAgent(cli)} />)}
         {!shown.length && !shownAgents.length && <p className="cp-tune__empty">{words.noAccount}</p>}
       </div>
       {blocked && shownAgents.length > 0 && <p className="cp-tune__note">{blocked}</p>}
       <button type="button" className="cp-tune__add" onClick={add}><PlusIcon />{t.common.accounts.add}</button>
     </div>
+  );
+}
+
+/** The end of an account's row: what a key spent, else how full its plan is. */
+function AccountUsage({ account }: { account: AccountInfo }) {
+  if (account.api) return <span className="cp-tune__account-usage">{amountText(account)}</span>;
+  if (!account.loggedIn) return <span className="cp-tune__account-usage">{t.common.accounts.signedOut}</span>;
+  const usage = usageOf(account);
+  const level = usage?.fiveHour ?? usage?.week ?? null;
+  if (level === null) return <span className="cp-tune__account-usage">-</span>;
+  return (
+    <>
+      <progress className="cp-meter" data-level={usageLevel(level / 100)} value={level} max={100} />
+      <span className="cp-tune__account-usage">{t.common.percent(level)}</span>
+    </>
   );
 }
 
@@ -329,7 +336,7 @@ function AgentRow({ cli, checked, blocked, switches, onChoose }: { cli: WorkerCl
 }
 
 const shortUsage = (account: AccountInfo) => {
-  if (account.api) return spentText(account);
+  if (account.api) return amountText(account);
   const usage = usageOf(account);
   if (!usage) return '';
   return usage.fiveHour !== null ? `5 h · ${t.common.percent(usage.fiveHour)}` : t.common.percent(usage.week ?? 0);

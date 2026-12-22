@@ -3,6 +3,7 @@
 // (a Pro or Max plan pays a flat price). Shared because the page prices and adds up the rows the server sends.
 
 import type { AgentBucket } from './agent-usage.ts';
+import { MODEL_PRICES } from './model-prices-data.ts';
 
 /** The tokens of one or more answers, by kind: cache writes are split by how long they are kept (5 min or 1 h). */
 export interface Tokens { input: number; output: number; cacheWrite5m: number; cacheWrite1h: number; cacheRead: number }
@@ -55,6 +56,8 @@ interface Price { input: number; output: number; cacheRead: number; peak?: 'deep
  * Other providers that Claude Code can reach through an Anthropic-compatible endpoint (ANTHROPIC_BASE_URL) follow.
  */
 const PRICES: readonly (readonly [string, Price])[] = [
+  ['claude-fable-5-2', { input: 8, output: 40, cacheRead: 0.2 }],
+  ['claude-mythos-5-2', { input: 8, output: 40, cacheRead: 0.2 }],
   ['claude-fable-5-1', { input: 10, output: 50, cacheRead: 0.25 }],
   ['claude-mythos-5-1', { input: 10, output: 50, cacheRead: 0.25 }],
   ['claude-fable-5', { input: 10, output: 50, cacheRead: 1 }],
@@ -67,6 +70,8 @@ const PRICES: readonly (readonly [string, Price])[] = [
   ['claude-opus-4-6', { input: 5, output: 25, cacheRead: 0.5 }],
   ['claude-opus-4-5', { input: 5, output: 25, cacheRead: 0.5 }],
   ['claude-opus-4', { input: 15, output: 75, cacheRead: 1.5 }],
+  ['claude-sonnet-5-6', { input: 2, output: 10, cacheRead: 0.1 }],
+  ['claude-sonnet-5-5', { input: 2, output: 10, cacheRead: 0.1 }],
   ['claude-sonnet-5', { input: 2, output: 10, cacheRead: 0.2 }],
   ['claude-sonnet-4', { input: 3, output: 15, cacheRead: 0.3 }],
   ['claude-3-7-sonnet', { input: 3, output: 15, cacheRead: 0.3 }],
@@ -77,6 +82,10 @@ const PRICES: readonly (readonly [string, Price])[] = [
   ['deepseek-v4-pro', { input: 0.66, output: 1.98, cacheRead: 0.022, peak: 'deepseek' }],
   ['deepseek-v4-flash', { input: 0.15, output: 0.6, cacheRead: 0.003, peak: 'deepseek' }],
   ['deepseek-flash', { input: 0.15, output: 0.6, cacheRead: 0.003, peak: 'deepseek' }],
+  // OpenRouter (openrouter.ai/api/v1/models/mistralai/mistral-5-flash/endpoints, as of 2026-12-22): the price before the
+  // 50 % discount of the day, at the dearer of its two routes.
+  ['mistral-5-flash', { input: 0.21, output: 0.6, cacheRead: 0.025 }],
+  ['mistral-5-nano', { input: 0.105, output: 0.3, cacheRead: 0.0125 }],
 ];
 
 export function modelKey(model: string): string {
@@ -85,9 +94,24 @@ export function modelKey(model: string): string {
 
 export const isClaudeModel = (model: string) => modelKey(model).startsWith('claude-');
 
+const FREE: Price = { input: 0, output: 0, cacheRead: 0 };
+const VARIANT = /\[\w+\]$|:[\w-]+$/;
+const DATED = /-20\d{6}$/;
+const EFFORT = /-(?:minimal|low|medium|high|xhigh)$/;
+
+function listedPrice(key: string): Price | undefined {
+  const plain = key.replace(VARIANT, '');
+  const undated = plain.replace(DATED, '');
+  const name = [plain, undated, undated.replace(EFFORT, '')].find((each) => Object.hasOwn(MODEL_PRICES, each));
+  if (!name) return undefined;
+  const [input, output, cacheRead] = MODEL_PRICES[name];
+  return { input, output, cacheRead };
+}
+
 const priceOf = (model: string) => {
   const key = modelKey(model);
-  return PRICES.find(([prefix]) => key.startsWith(prefix))?.[1];
+  if (key.endsWith(':free')) return FREE;
+  return PRICES.find(([prefix]) => key.startsWith(prefix))?.[1] ?? listedPrice(key);
 };
 
 export const isPriced = (model: string) => priceOf(model) !== undefined;

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { announceOut, tellSeen } from '../net/out.ts';
 import type { OutTarget } from '../state/out.ts';
 import { isRunning } from '../state/labels.ts';
+import { runningDrawings } from '../state/feed.ts';
 import { useSessions } from '../state/sessions.ts';
 import { keyForShell } from '../state/terminals.ts';
 import { OutBrowser } from './BrowserPip.tsx';
@@ -50,6 +51,12 @@ export function OutApp({ target }: { target: OutTarget }) {
       if (!current) return;
       if (state.asides[current.id]) { e.preventDefault(); state.send({ t: 'asideClose', sessionId: current.id }); return; }
       if (state.panelView !== 'thread' && !(e.target instanceof Element && e.target.closest('.cp-files'))) { e.preventDefault(); state.showPanel('thread'); return; }
+      const drawings = runningDrawings(current);
+      if (drawings.length) {
+        e.preventDefault();
+        for (const workerId of drawings) state.send({ t: 'stopWorker', sessionId: current.id, workerId });
+        return;
+      }
       if (isRunning(current) && current.state !== 'starting') { e.preventDefault(); state.send({ t: 'interrupt', sessionId: current.id }); }
     };
     window.addEventListener('keydown', onKey);

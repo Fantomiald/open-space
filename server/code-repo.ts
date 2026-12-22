@@ -38,7 +38,14 @@ export function commandFolders(command: string, home: string = homedir()): strin
   return [...new Set(folders.filter((folder) => path.isAbsolute(folder)))];
 }
 
-export const codeRepoOf = (file: string): CodeRepo | null => (path.isAbsolute(file) ? repoAround(path.dirname(real(path.resolve(file)))) : null);
+const isFolder = (target: string) => { try { return statSync(target).isDirectory(); } catch { return false; } };
+
+/** The repository of a file, or of a folder itself (where an agent runs a command). */
+export function codeRepoOf(file: string): CodeRepo | null {
+  if (!path.isAbsolute(file)) return null;
+  const target = real(path.resolve(file));
+  return repoAround(isFolder(target) ? target : path.dirname(target));
+}
 
 export function codeRepoOfCommand(command: string): CodeRepo | null {
   for (const folder of commandFolders(command)) {

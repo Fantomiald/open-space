@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { LoggedEvent, OfficeEvent } from '../shared/protocol.ts';
 import { HANDOFF_MAX, handoffText, relayed } from './handoff.ts';
 import { st } from './i18n/index.ts';
-import { setCustomName } from './workers/registry.ts';
+import { setAddedAgents } from './workers/registry.ts';
 
 const log = (events: OfficeEvent[], from = 1): LoggedEvent[] => events.map((ev, index) => ({ seq: from + index, at: 1000 + index, ev }));
 
@@ -21,6 +21,16 @@ const conversation = log([
 ]);
 
 describe('the handoff text', () => {
+  it('an external agent\'s quiet report is signed by it, never by the user, and is not the last instruction', () => {
+    const text = handoffText(log([
+      { k: 'start', text: 'Draw a fox' },
+      { k: 'start', text: `Report from Codex (image):\n${'x'.repeat(9000)}`, quiet: true },
+    ]), { since: null, from: 'claude', to: 'codex' });
+    assert.ok(text.includes(`${st.handoff.external} : Report from Codex`));
+    assert.ok(!text.includes(`${st.handoff.user} : Report from Codex`));
+    assert.ok(!text.includes('x'.repeat(9000)), 'clipped like any line, not kept whole as the last ask');
+  });
+
   it('since null gives the whole conversation', () => {
     const text = handoffText(conversation, { since: null, from: 'claude', to: 'codex' });
     assert.ok(text.startsWith(st.handoff.fresh('Claude')));
@@ -113,15 +123,38 @@ describe('the handoff text', () => {
     assert.equal(text.includes('�'), false);
     assert.equal(HANDOFF_MAX, 60_000);
   });
+
+  it('tells nothing from before the last /clear, which a released log keeps in memory', () => {
+    const cleared = log([
+      { k: 'start', text: 'Topic A' },
+      { k: 'say', who: 'chef', text: 'about A' },
+      { k: 'start', text: '/clear' },
+      { k: 'cleared' },
+      { k: 'start', text: 'Topic B' },
+      { k: 'say', who: 'chef', text: 'about B' },
+    ]);
+    const text = handoffText(cleared, { since: null, from: 'claude', to: 'codex' });
+    assert.match(text, /Utilisateur : Topic B[\s\S]*Claude : about B/);
+    assert.doesNotMatch(text, /Topic A|about A|\/clear/);
+    assert.doesNotMatch(handoffText(cleared, { since: 1, from: 'claude', to: 'codex' }), /about A/);
+    assert.equal(relayed({ k: 'cleared' }), true);
+  });
+
+  it('says when older events it should tell are no longer in memory, and only then', () => {
+    const recent = log([{ k: 'start', text: 'late question' }, { k: 'say', who: 'chef', text: 'late answer' }], 5001);
+    assert.ok(handoffText(recent, { since: null, from: 'codex', to: 'claude', lost: 5000 }).includes(`${st.handoff.lost}\nUtilisateur : late question`));
+    assert.ok(handoffText(recent, { since: 4000, from: 'codex', to: 'claude', lost: 5000 }).includes(st.handoff.lost));
+    assert.equal(handoffText(recent, { since: 5000, from: 'codex', to: 'claude', lost: 5000 }).includes(st.handoff.lost), false, 'it had seen all of them');
+  });
 });
 
 describe('the handoff of the custom agent', () => {
   it('names it as its owner did, not Custom', () => {
-    setCustomName('Fake agent');
+    setAddedAgents([{ id: 'custom', name: 'Fake agent', on: true, model: '' }]);
     try {
       const text = handoffText(log([{ k: 'start', text: 'Fix the login form' }, { k: 'say', who: 'chef', text: 'I will look at the form.', provider: 'custom' }]), { since: null, from: 'custom', to: 'claude' });
       assert.ok(text.startsWith(st.handoff.fresh('Fake agent')));
       assert.match(text, /Fake agent : I will look at the form\./);
-    } finally { setCustomName(''); }
+    } finally { setAddedAgents([]); }
   });
 });

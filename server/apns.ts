@@ -81,13 +81,16 @@ export function apnsBody(payload: PushPayload) {
   };
 }
 
-/** sent; gone: Apple no longer knows the token (410, or a bad token), drop it; failed: anything else. */
+/**
+ * sent; gone: Apple no longer knows the token (410, or a bad token), drop it; failed: anything else, a token for another
+ * app (DeviceTokenNotForTopic: the bundle id of apns.json is wrong, every token would say so) included.
+ */
 export type ApnsOutcome = { kind: 'sent' | 'gone' | 'failed'; status?: number; reason?: string };
 
 /** One HTTP/2 request to Apple: the host, the path, the headers and the body; the status and Apple's reason back. */
 export type ApnsTransport = (host: string, request: { path: string; headers: Record<string, string>; body: string }) => Promise<{ status: number; reason?: string }>;
 
-const GONE_REASONS = new Set(['BadDeviceToken', 'Unregistered', 'DeviceTokenNotForTopic']);
+const GONE_REASONS = new Set(['BadDeviceToken', 'Unregistered']);
 
 /** At most 64 bytes: the session's id, hashed, so a newer notification of the same session replaces the one shown. */
 const collapseId = (sessionId: string) => createHash('sha256').update(sessionId).digest('base64url').slice(0, 32);
@@ -126,33 +129,42 @@ export async function sendApns(registration: ApnsRegistration, payload: PushPayl
   }
 }
 
-/** The provider token, made again once it is JWT_REUSE_S old. */
+/** The provider token, made again once it is JWT_REUSE_S old, or at once for another key or team (apns.json changed). */
 export class ApnsTokens {
-  private made: { jwt: string; at: number } | null = null;
+  private made: { jwt: string; at: number; signer: string } | null = null;
   token(config: ApnsConfig, nowMs: number): string {
     const now = Math.floor(nowMs / 1000);
-    if (!this.made || now - this.made.at >= JWT_REUSE_S) this.made = { jwt: apnsJwt(config, now), at: now };
+    const signer = `${config.keyId}|${config.teamId}`;
+    if (!this.made || this.made.signer !== signer || now - this.made.at >= JWT_REUSE_S) this.made = { jwt: apnsJwt(config, now), at: now, signer };
     return this.made.jwt;
   }
 }
 
-/** The real transport: one HTTP/2 connection per host, opened on the first send and kept (Apple asks for that). */
-export function http2Transport(): ApnsTransport {
+/**
+ * The real transport: one HTTP/2 connection per host, opened on the first send and kept (Apple asks for that). A request
+ * that fails or times out ends its connection (one that died while the Mac slept answers nothing): the next opens anew.
+ * `open` and `timeoutMs`: for the tests.
+ */
+export function http2Transport(open: (host: string) => ClientHttp2Session = (host) => connect(`https://${host}`), timeoutMs = SEND_TIMEOUT_MS): ApnsTransport {
   const sessions = new Map<string, ClientHttp2Session>();
+  const forget = (host: string, session: ClientHttp2Session) => { if (sessions.get(host) === session) sessions.delete(host); };
   const sessionTo = (host: string) => {
-    const open = sessions.get(host);
-    if (open && !open.closed && !open.destroyed) return open;
-    const session = connect(`https://${host}`);
-    session.on('error', () => sessions.delete(host));
-    session.on('close', () => sessions.delete(host));
+    const kept = sessions.get(host);
+    if (kept && !kept.closed && !kept.destroyed) return kept;
+    const session = open(host);
+    session.on('error', () => forget(host, session));
+    session.on('close', () => forget(host, session));
+    session.on('goaway', () => forget(host, session));
     session.unref();
     sessions.set(host, session);
     return session;
   };
+  const drop = (host: string, session: ClientHttp2Session) => { forget(host, session); session.destroy(); };
   return (host, { path, headers, body }) => new Promise((resolve, reject) => {
     if (host !== APNS_HOSTS.production && host !== APNS_HOSTS.sandbox) { reject(new Error('not an APNs host')); return; }
-    const stream = sessionTo(host).request({ ':method': 'POST', ':path': path, ...headers, 'content-type': 'application/json' });
-    stream.setTimeout(SEND_TIMEOUT_MS, () => { stream.close(); reject(new Error('timeout')); });
+    const session = sessionTo(host);
+    const stream = session.request({ ':method': 'POST', ':path': path, ...headers, 'content-type': 'application/json' });
+    stream.setTimeout(timeoutMs, () => { stream.close(); drop(host, session); reject(new Error('timeout')); });
     let status = 0;
     let text = '';
     stream.on('response', (head) => { status = Number(head[':status']); });
@@ -161,7 +173,7 @@ export function http2Transport(): ApnsTransport {
       const reason = reasonOf(text);
       resolve({ status, ...(reason ? { reason } : {}) });
     });
-    stream.on('error', reject);
+    stream.on('error', (error) => { drop(host, session); reject(error); });
     stream.end(body);
   });
 }

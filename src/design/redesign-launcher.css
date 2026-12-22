@@ -32,14 +32,14 @@
 .cp-tune__account-row[aria-checked='true'] .cp-tune__account-name { font-weight: var(--weight-medium); }
 .cp-tune__account-row:disabled { opacity: 0.45; cursor: not-allowed; }
 .cp-tune__account-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cp-tune__account-name small { display: block; font-size: var(--text-xs); color: var(--tone-permission); }
+.cp-tune__account-name small { display: block; white-space: normal; font-size: var(--text-xs); color: var(--tone-permission); }
 .cp-tune__account-usage { flex: none; font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .cp-tune__account-row .cp-tune__account-usage { min-width: 2.6rem; text-align: end; }
 .cp-tune__account > .cp-icon { color: var(--color-text-muted); width: 0.875rem; height: 0.875rem; }
 .cp-tune__model-name { flex: none; }
 .cp-tune__model-hint { flex: 1; min-width: 0; text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-tune__model > .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; color: var(--color-accent); }
-.cp-tune__model:not(:has(.cp-tune__model-hint)) > .cp-icon { margin-left: auto; }
+.cp-tune__model:not([data-hint]) > .cp-icon { margin-left: auto; }
 
 .cp-tune__section.cp-effort { gap: var(--space-2); }
 .cp-tune__section.cp-effort input[type='range'] { margin: 0 var(--space-2); }
@@ -435,6 +435,9 @@
 .cp-app[data-mode][data-view] .cp-list .cp-list__meta { align-items: center; gap: 0.375rem; overflow: hidden; line-height: 1.25rem; }
 .cp-app[data-mode][data-view] .cp-list .cp-list__meta > :not(.cp-list__tags) { flex: none; }
 .cp-app[data-mode][data-view] .cp-list .cp-list__meta > .cp-list__tags { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.cp-app[data-mode][data-view] .cp-list .cp-list__meta > .cp-branch-mark[data-named] { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 0.25rem; min-width: 0; }
+.cp-app[data-mode][data-view] .cp-list .cp-list__meta .cp-branch-mark[data-named] > .cp-icon { flex: none; }
+.cp-branch-mark__name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 500 0.6875rem / 1.125rem var(--font-mono); color: var(--color-text-muted); }
 .cp-list__subagent-dot { flex: none; width: 0.375rem; height: 0.375rem; margin-inline: 0.3125rem; border-radius: 50%; background: var(--tone-work); }
 
 .cp-detail__title h2 > .cp-pin { margin-right: 0.25rem; }
@@ -486,7 +489,7 @@
 .cp-title__track { display: inline-block; }
 .cp-title[data-overflow] { text-overflow: clip; mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent); transition: mask-position 200ms var(--easing); }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduced']) :is(.cp-list__item:hover, .cp-detail__name:hover, .cp-pipes__row:hover, .cp-pr-menu__link:is(:hover, :focus-visible)) .cp-title[data-overflow] .cp-title__track { animation: cp-title-scroll var(--scroll) cubic-bezier(0.45, 0, 0.55, 1) 350ms both; }
+  :root:not([data-motion='reduced']) :is(.cp-list__item:hover, .cp-detail__name:hover, .cp-pipes__row:hover, .cp-flow__node:hover, .cp-pr-menu__link:is(:hover, :focus-visible)) .cp-title[data-overflow] .cp-title__track { animation: cp-title-scroll var(--scroll) cubic-bezier(0.45, 0, 0.55, 1) 350ms both; }
 }
 @keyframes cp-title-scroll { 0% { transform: translateX(0); } 35%, 65% { transform: translateX(calc(var(--shift) - 1.5rem)); } 100% { transform: translateX(0); } }
 

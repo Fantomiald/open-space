@@ -250,6 +250,52 @@ describe('a local model account', () => {
   });
 });
 
+describe('the models an account spent on without a price', () => {
+  it('keeps their names with the month, once each, ten at most', async () => {
+    const home = fakeHome();
+    const dataDir = path.join(base, `data-uncounted-${homes}`);
+    const accounts = new Accounts({ dataDir, env: {}, home, keyOf: () => 'sk-1' });
+    await accounts.load();
+    const added = await accounts.add('OpenRouter', parseAccountApi({ provider: 'openrouter', budget: 10 }) as AccountApi);
+    const december = Date.UTC(2026, 11, 18);
+    const january = Date.UTC(2027, 0, 2);
+    await accounts.spend(added.id, 0, december, 'acme/unknown');
+    await accounts.spend(added.id, 2, december, 'acme/unknown');
+    assert.deepEqual([accounts.uncountedOf(added.id, december), accounts.spentOf(added.id, december)], [['acme/unknown'], 2]);
+    const saved = () => readFileSync(path.join(dataDir, 'accounts.json'), 'utf8');
+    rmSync(path.join(dataDir, 'accounts.json'));
+    await accounts.spend(added.id, 0, december, 'acme/unknown');
+    await accounts.spend(added.id, 0, december);
+    assert.equal(existsSync(path.join(dataDir, 'accounts.json')), false, 'nothing new, nothing written');
+    for (let n = 0; n < 12; n++) await accounts.spend(added.id, 0, december, `acme/model-${n}`);
+    assert.equal(accounts.uncountedOf(added.id, december).length, 10);
+    const again = new Accounts({ dataDir, env: {}, home });
+    await again.load();
+    assert.deepEqual(again.uncountedOf(added.id, december), accounts.uncountedOf(added.id, december));
+    assert.equal(again.spentOf(added.id, december), 2);
+    assert.deepEqual(again.uncountedOf(added.id, january), []);
+    await again.spend(added.id, 1, january);
+    assert.equal(saved().includes('uncounted'), false, 'gone with its month');
+  });
+
+  it('reads an old file, and drops what is not a name', () => {
+    const api = { provider: 'openrouter' };
+    const [old] = parseAccounts({ accounts: [{ id: 'a', name: 'A', api, spent: { month: '2026-12', dollars: 1 } }] });
+    assert.deepEqual(old.spent, { month: '2026-12', dollars: 1 });
+    const [bad] = parseAccounts({ accounts: [{ id: 'a', name: 'A', api, spent: { month: '2026-12', dollars: 1, uncounted: ['x', 'x', 3, ''] } }] });
+    assert.deepEqual(bad.spent?.uncounted, ['x']);
+  });
+
+  it('never names one on a local model', async () => {
+    const home = fakeHome();
+    const accounts = new Accounts({ dataDir: path.join(base, `data-local-uncounted-${homes}`), env: {}, home, keyOf: () => 'ollama' });
+    await accounts.load();
+    const added = await accounts.add('Ollama', parseAccountApi({ provider: 'ollama', models: { opus: 'qwen3-coder' } }) as AccountApi);
+    await accounts.spend(added.id, 0, Date.UTC(2026, 11, 18), 'qwen3-coder');
+    assert.deepEqual(accounts.uncountedOf(added.id, Date.UTC(2026, 11, 18)), []);
+  });
+});
+
 describe('account settings', () => {
   it('keeps a trigger\'s account and the automatons\' one only when valid', async () => {
     const { parseTriggerInput } = await import('../shared/triggers.ts');

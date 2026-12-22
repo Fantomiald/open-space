@@ -9,7 +9,8 @@ export function useRoomy(panel: RefObject<HTMLElement | null>, watching: boolean
   useEffect(() => {
     const element = panel.current;
     if (!element || !watching) return;
-    const observer = new ResizeObserver(() => setRoomy(element.clientWidth >= SPLIT_WIDTH));
+    // a width of 0 is a window hidden (Settings, the dashboards), not a narrow one: the split stays
+    const observer = new ResizeObserver(() => { if (element.clientWidth) setRoomy(element.clientWidth >= SPLIT_WIDTH); });
     observer.observe(element);
     return () => observer.disconnect();
   }, [panel, watching, known]);

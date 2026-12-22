@@ -1,5 +1,47 @@
 # Versions
 
+## 2.5.1
+
+- « Qui prend le relais » liste chaque compte Claude, chaque agent et tes clés API, dans l'ordre que tu veux: par exemple Claude, puis Codex, puis ton deuxième Claude. Entre plusieurs comptes, Atrium suit cet ordre au lieu de prendre le moins utilisé.
+- Une clé API ne prend le relais que si tu l'allumes dans cette liste, et jamais toute seule pour un automate ou un pipeline.
+- À la limite, la question d'Atrium propose aussi tes autres abonnements Claude.
+- Le coût est compté pour plus de 300 modèles de plus (Mistral, GPT, Gemini, Kimi, GLM, Grok, Qwen...), sur OpenRouter, DeepSeek et une adresse personnalisée, sous-agents compris. Un modèle sans prix connu est signalé sur le compte.
+- Une session sur Codex ou Gemini montre un coût estimé au prix public, et le plafond en dollars d'un automate s'applique aussi à elle.
+- Prix de Fable 5.2, Mythos 5.2, Sonnet 5.5 et Sonnet 5.6 corrigés: ils étaient comptés trop cher.
+- L'app reste fluide avec beaucoup de sessions et de pipelines: la frappe suit, les Réglages s'ouvrent et se ferment tout de suite, et chaque conversation garde sa position.
+- Une session peut en lancer une autre sur l'agent, le compte et le modèle de son choix, sans jamais dépasser ses propres droits.
+- Les sessions sur un autre agent reçoivent un titre et se rangent par dépôt, comme celles de Claude.
+- Dans les messages: schémas Mermaid, encadrés, sections repliables et pastilles de couleur.
+- Merci à JbPons.
+
+## 2.5.0
+
+- Une quarantaine d'agents de plus à ajouter depuis Réglages > Comptes: Cursor, GitHub Copilot, Goose, Grok Build, Qwen Code, Cline, Droid, Kiro, Mistral Vibe, et tout le catalogue ACP. Un agent déjà installé s'ajoute en un clic, sinon Atrium donne sa commande d'installation ou son site.
+- Tu peux ajouter autant d'agents que tu veux, y compris avec ta propre commande ACP. Avant, il n'y avait qu'une seule place. Ton agent perso est gardé tel quel.
+- La fenêtre « Ajouter » est refaite: tes comptes Claude, tes clés API et les agents au même endroit, avec une recherche.
+- La liste des comptes ne montre plus que les agents installés ou ajoutés, les prêts en premier.
+- L'onboarding propose aussi les autres agents trouvés sur l'ordinateur.
+- Le menu « @ » reste ouvert après un espace: « @pull req » trouve la session « Pull requests en attente ».
+- Les fenêtres sont moins hautes, leur titre et leur croix restent visibles quand on défile.
+- Un agent écrit pour Node tourne sur un Node récent, même quand celui du terminal est trop vieux.
+
+## 2.4.0
+
+- Scripts dans les pipelines et les automates: une étape peut être une commande qu'Atrium lance lui-même, sans agent ni tokens (tes tests, un push). Si elle échoue, sa sortie part à l'agent relié, et elle repasse quand il a corrigé.
+- Un automate peut lancer un script d'abord et ne démarrer que s'il a quelque chose à faire, ou ne lancer que le script. Si le script plante, tu es prévenu une fois. Toi seul écris ces commandes, jamais une session ni un bot.
+- Récap « Pendant ton absence »: après 2 h sans toi, Atrium s'ouvre sur ce qui t'attend, ce qui a raté et ce qui est fini. Se coupe dans les Réglages.
+- Commentaires de ligne sur le diff: clique sur une ligne modifiée, écris ta remarque, et envoie-les toutes à la session en un seul message.
+- Images: Claude peut faire dessiner Codex, Gemini ou OpenCode, et l'image s'affiche dans la conversation. Éteint par défaut, à allumer dans Réglages > Comptes.
+- Cartes des pipelines refaites: plus d'espace vide, un nom trop long glisse au survol, et chaque carte montre l'agent qui reprend si l'étape échoue.
+- Dans un nouveau pipeline, « Ajouter un agent » ouvre de nouveau la liste des agents.
+- Les longs textes d'aide des réglages tiennent maintenant en une ou deux phrases.
+- 63 correctifs après une revue complète: messages en attente gardés au redémarrage, un seul run à la fois pour les automates qui lancent un pipeline, changements d'heure, notifications des téléphones, réglages qui ne s'annulent plus entre eux.
+- Sécurité: une session ne peut plus lancer, sans ton accord, un automate ou un pipeline qui a plus de droits qu'elle, et les fichiers de clés d'Atrium sont fermés aux sessions.
+- Une session sur OpenCode démarre avec une liste d'outils plus courte: environ 12 000 tokens de moins à chaque requête (estimation).
+- L'app est bien plus légère pendant que Claude écrit: elle ne recalcule plus toute la page à chaque mot.
+- Le prix d'Opus 5.6 est compté dans le suivi des coûts.
+- Merci à gcazin, JbPons et mouhradBendjillali.
+
 ## 2.3.1
 
 - Atrium ne suppose plus que tu as Claude. L'onboarding montre les agents trouvés sur l'ordinateur, donne la commande pour installer ou connecter ceux qui manquent, et demande lequel utiliser par défaut.

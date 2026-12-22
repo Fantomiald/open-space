@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { t } from '../i18n/index.ts';
 import { copyCodeOnClick } from './copyCode.ts';
 import { copyWithLinks } from './copyLinks.ts';
@@ -107,7 +107,7 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
       data-zoomed={zoomed}
       data-dragging={drag?.moved === true}
       draggable={false}
-      style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
+      style={{ '--view-x': `${view.x}px`, '--view-y': `${view.y}px`, '--view-scale': view.scale } as CSSProperties}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);

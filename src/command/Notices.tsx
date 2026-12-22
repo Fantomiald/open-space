@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { WORKER_CLIS } from '../../shared/protocol.ts';
+import { agentClis, agentOn } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { agentOn, displayName, attentionQueue } from '../state/queue.ts';
+import { displayName, attentionQueue } from '../state/queue.ts';
 import { onPhoneAddress } from '../net/connection.ts';
 import { useSessions } from '../state/sessions.ts';
 import { notHidden } from '../state/teams.ts';
@@ -31,7 +31,7 @@ function ConnectionNotice() {
   const onboarded = useSessions((s) => s.onboarded);
   if (connection === 'live') {
     if (!claude || claude.found || !onboarded || agentDefault(preferences, workerStatus)) return null;
-    const ready = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences)).map((cli) => agentName(cli, preferences));
+    const ready = agentClis(preferences).filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences)).map((cli) => agentName(cli, preferences));
     return ready.length ? <Notice tone="work" text={t.common.notices.claudeMissingAgents(ready.join(', '))}/> : <Notice tone="error" text={t.common.notices.claudeMissing}/>;
   }
   // opened through Tailscale (the phone): the authorisation link is in the computer's settings, not in a terminal, and
