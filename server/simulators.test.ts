@@ -343,6 +343,54 @@ describe('what is done in it', () => {
     await simulators.stop('s1');
   });
 
+  it('pinches with a second finger that mirrors the first, turned or not, and presses the other buttons', async () => {
+    const { simulators, shown } = await setup();
+    await simulators.start('s1', PRO);
+    await simulators.input('s1', { kind: 'pinch', type: 'begin', x: 0.25, y: 0.5 });
+    await simulators.act('s1', { kind: 'lock' });
+    await simulators.act('s1', { kind: 'volumeUp' });
+    await simulators.act('s1', { kind: 'rotate' });
+    await simulators.input('s1', { kind: 'pinch', type: 'move', x: 0.25, y: 0.5 });
+    await settle(() => shown.sent.length === 5);
+    assert.deepEqual(shown.sent.filter((each) => each.tag !== 7), [
+      { tag: 5, body: { type: 'begin', x1: 0.25, y1: 0.5, x2: 0.75, y2: 0.5 } },
+      { tag: 4, body: { button: 'lock' } },
+      { tag: 4, body: { page: 12, usage: 233 } },
+      { tag: 5, body: { type: 'move', x1: 0.5, y1: 0.75, x2: 0.5, y2: 0.25 } },
+    ]);
+    await simulators.stop('s1');
+  });
+
+  it('erases its own device once off, then starts it again, and never one turned on elsewhere', async () => {
+    const { simulators, mac } = await setup();
+    await simulators.start('s1', PRO);
+    await simulators.erase('s1');
+    assert.deepEqual([simulators.states().s1.phase, simulators.states().s1.owned], ['live', true]);
+    const at = (verb: string) => mac.asked.findLastIndex((each) => each.includes(`${verb} ${PRO}`));
+    assert.ok(at('shutdown') >= 0 && at('shutdown') < at('erase'), 'a device that is on cannot be erased');
+    await simulators.stop('s1');
+    mac.booted.add(PLUS);
+    await simulators.start('s2', PLUS);
+    await assert.rejects(simulators.erase('s2'), /elsewhere/);
+    assert.ok(!mac.asked.some((each) => each.includes(`erase ${PLUS}`)));
+    await simulators.stop('s2');
+  });
+
+  it('keeps a device being erased for its own session', async () => {
+    const { simulators, mac } = await setup();
+    await simulators.start('s1', PRO);
+    mac.slow.erase = 60;
+    const erased = simulators.erase('s1');
+    assert.deepEqual([simulators.states().s1.phase, simulators.states().s1.step], ['starting', 'erase']);
+    assert.equal((await simulators.devices()).find((each) => each.udid === PRO)?.sessionId, 's1');
+    await assert.rejects(simulators.start('s2', PRO), /another session/);
+    assert.notEqual(await simulators.ensure('s2'), PRO);
+    await erased;
+    assert.equal(simulators.states().s1.phase, 'live');
+    await simulators.stop('s1');
+    await simulators.stop('s2');
+  });
+
   it('types a US keyboard’s text as keys, and pastes the rest', async () => {
     const { simulators, shown, mac } = await setup();
     await simulators.start('s1', PRO);

@@ -7,6 +7,7 @@ import type { LibraryAgent } from '../shared/agents.ts';
 import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
 import type { SimulatorApp } from '../shared/simulator-app.ts';
+import type { SimulatorSettings, SimulatorSettingsAction } from '../shared/simulator-settings.ts';
 import type { SimulatorState } from '../shared/simulator.ts';
 import { parseTeamInput, type Team, type TeamRun } from '../shared/teams.ts';
 import type { DelegateRequest } from './workers/registry.ts';
@@ -48,7 +49,7 @@ const noSimulator = fakeSimulator().use;
 function fakeApps(broken = false) {
   const asked: string[] = [];
   const base: SimulatorApp = {
-    apps: [{ id: '.:expo', name: 'Randos', kind: 'expo' }], chosen: '.:expo', configuration: 'Debug', relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: 0, took: 0,
+    apps: [{ id: '.:expo', name: 'Randos', kind: 'expo' }], chosen: '.:expo', configuration: 'Debug', bundleId: 'com.exemple.randos', relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: 0, took: 0,
     failure: null, errors: [], output: '', metro: null, warned: 0, failed: 0,
   };
   let app = base;
@@ -62,6 +63,14 @@ function fakeApps(broken = false) {
     logs: () => [{ n: 1, at: 0, level: 'info', text: 'ready' }, { n: 2, at: 0, level: 'error', text: 'no rando' }],
   };
   return { apps, asked };
+}
+
+/** The settings of a simulator: what was set, in order. */
+function fakeSettings() {
+  const set: SimulatorSettingsAction[] = [];
+  const state: SimulatorSettings = { appearance: 'light', contrast: false, textSize: 'large', place: null, bundleId: 'com.exemple.randos', permissions: null };
+  const settings: OpenSpaceApi['simulators']['settings'] = { act: async (_id, action) => { set.push(action); return state; }, read: async () => state };
+  return { settings, set };
 }
 
 function fakeApi() {
@@ -174,7 +183,7 @@ function fakeApi() {
     linkPullRequest: async (id, asked, watch) => { done.push(`link ${id} ${JSON.stringify(asked)} ${watch}`); return { url: 'url' in asked ? asked.url : '', watched: watch } as PullRequestLink; },
     // only #12 is linked
     watchPullRequest: (id, url, watched) => { done.push(`watch ${id} ${url} ${watched}`); return url.endsWith('/pull/12') ? { url, watched } as PullRequestLink : null; },
-    simulators: { offeredTo: () => false, use: noSimulator, apps: fakeApps().apps },
+    simulators: { offeredTo: () => false, use: noSimulator, apps: fakeApps().apps, settings: fakeSettings().settings },
     workers: {
       available: () => available,
       imageWorkers: () => (['opencode', 'gemini', 'codex'] as WorkerCli[]).filter((cli) => available.includes(cli)),
@@ -221,7 +230,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 24, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers, its simulator and generate_image included');
+    assert.equal(external.length, TOOLS.length - 25, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers, its simulator and generate_image included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -2062,11 +2071,11 @@ describe('the simulator tool', () => {
   const run = (api: OpenSpaceApi, args: Record<string, unknown>) => callTool(api, S1, 'simulator_app', args) as ReturnType<typeof drive>;
   const withSimulator = () => {
     const { use, asked } = fakeSimulator();
-    return { api: { ...fakeApi().api, simulators: { offeredTo: (id: string) => id === 's1', use, apps: fakeApps().apps } } satisfies OpenSpaceApi, asked };
+    return { api: { ...fakeApi().api, simulators: { offeredTo: (id: string) => id === 's1', use, apps: fakeApps().apps, settings: fakeSettings().settings } } satisfies OpenSpaceApi, asked };
   };
 
   it('launches the app, tells why it does not run, and reads its log', async () => {
-    const at = (apps: OpenSpaceApi['simulators']['apps']) => ({ ...fakeApi().api, simulators: { offeredTo: () => true, use: noSimulator, apps } }) satisfies OpenSpaceApi;
+    const at = (apps: OpenSpaceApi['simulators']['apps']) => ({ ...fakeApi().api, simulators: { offeredTo: () => true, use: noSimulator, apps, settings: fakeSettings().settings } }) satisfies OpenSpaceApi;
     const good = fakeApps(), ran = await run(at(good.apps), { action: 'launch' });
     assert.ok(!ran.isError);
     assert.match(ran.content[0].text!, /"state": "running"/);
@@ -2081,9 +2090,32 @@ describe('the simulator tool', () => {
     assert.deepEqual(good.asked, ['launch', 'stop']);
   });
 
+  it('sets the device for a test, all at once, and nothing when one value is wrong', async () => {
+    const { api } = withSimulator(), { settings, set } = fakeSettings();
+    const at = { ...api, simulators: { ...api.simulators, settings } } satisfies OpenSpaceApi;
+    const tune = (args: Record<string, unknown>, on: OpenSpaceApi = at) => callTool(on, S1, 'simulator_settings', args) as ReturnType<typeof drive>;
+    assert.equal((await tune({})).isError, true, 'no simulator is on');
+    await drive(at, { action: 'start' });
+    assert.match((await tune({})).content[0].text!, /"textSize": "large"/);
+    await tune({ appearance: 'dark', textSize: 'accessibility-large', place: '45.18, 5.72', permissions: { photos: 'denied' }, url: 'randos://1', notification: { title: 'a', body: 'b' } });
+    assert.deepEqual(set.map((each) => each.kind), ['appearance', 'textSize', 'place', 'permission', 'open', 'notify']);
+    set.length = 0;
+    for (const wrong of [{ appearance: 'dark', textSize: 'huge' }, { place: 'Grenoble' }, { permissions: { camera: 'granted' } }, { url: 'file:///etc/passwd' }, { url: '--help' }, { erase: true }, { permissions: 'photos' }, { notification: 'salut' }, { appearance: 'dark', notification: {} }]) assert.equal((await tune(wrong)).isError, true, JSON.stringify(wrong));
+    const planning = { ...at, sessions: () => [{ id: 's1', permissionMode: 'plan' }] as unknown as SessionInfo[] };
+    assert.equal((await tune({ appearance: 'dark' }, planning)).isError, true);
+    assert.ok(!(await tune({}, planning)).isError);
+    assert.deepEqual(set, []);
+    const refusing = { ...at, simulators: { ...at.simulators, settings: { ...settings, act: async (id: string, action: SimulatorSettingsAction) => { if (action.kind === 'notify') throw new Error('Source is not authorized.'); return settings.act(id, action); } } } } satisfies OpenSpaceApi;
+    const half = await tune({ appearance: 'dark', notification: { title: 'a' } }, refusing);
+    assert.equal(half.isError, true);
+    assert.ok(half.content[0].text!.includes('appearance') && half.content[0].text!.includes(st.simulator.pushRefused), 'told what was done, and why the rest was not');
+  });
+
   it('is given to the sessions with an iOS app only', async () => {
     assert.ok(!toolsFor(S1).some((each) => each.name.startsWith('simulator')));
-    assert.ok(toolsFor(S1, [], false, [], true).some((each) => each.name.startsWith('simulator')));
+    const given = toolsFor(S1, [], false, [], true).filter((each) => each.name.startsWith('simulator'));
+    assert.equal(given.length, 3);
+    for (const each of given) assert.equal((each.annotations as { openWorldHint: boolean }).openWorldHint, true, `${each.name} may reach the web`);
     for (const caller of [EXTERNAL, BOT]) assert.ok(!toolsFor(caller, [], false, [], true).some((each) => each.name.startsWith('simulator')));
     const { api } = withSimulator();
     assert.equal((await drive(api, { action: 'devices' }, EXTERNAL)).isError, true);

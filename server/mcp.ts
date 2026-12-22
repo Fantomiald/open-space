@@ -23,6 +23,8 @@ import { MAX_SIMULATOR_TEXT } from '../shared/simulator.ts';
 import type { LogLevel, SimulatorApp } from '../shared/simulator-app.ts';
 import type { SimulatorApps } from './simulator-apps.ts';
 import type { Simulators } from './simulators.ts';
+import type { SimulatorSettingsControl } from './simulator-settings.ts';
+import { ANSWERS, isRoute, openableUrl, PERMISSIONS, placeOf, pushPayload, ROUTES, type SimulatorSettingsAction, TEXT_SIZES } from '../shared/simulator-settings.ts';
 import { BUILT_IN_CLIS, isBuiltIn } from '../shared/providers.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
@@ -188,7 +190,7 @@ export interface OpenSpaceApi {
   /** watches a pull request linked to the session, or stops; null when it is not linked */
   watchPullRequest: (sessionId: string, url: string, watched: boolean) => PullRequestLink | null;
   /** the iOS simulator of a session (server/simulators.ts), offered where its folder holds an iOS app */
-  simulators: { offeredTo: (sessionId: string) => boolean; use: SimulatorUse; apps: SimulatorAppUse };
+  simulators: { offeredTo: (sessionId: string) => boolean; use: SimulatorUse; apps: SimulatorAppUse; settings: Pick<SimulatorSettingsControl, 'act' | 'read'> };
   /** the Codex and Gemini workers a session delegates to (server/workers/registry.ts) */
   workers: {
     available(): WorkerCli[];
@@ -230,6 +232,7 @@ const GENERATE_IMAGE = 'generate_image';
 const SIMULATOR = 'simulator';
 /** apart from the simulator's touches: it runs the project's code, so allowing one never allows the other */
 const SIMULATOR_APP = 'simulator_app';
+const SIMULATOR_SETTINGS = 'simulator_settings';
 const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session', 'list_pipelines', 'launch_pipeline']);
 
 const restrictField: Json = {
@@ -335,6 +338,8 @@ const listFields: Json = {
 const forgeRead = { readOnlyHint: true, openWorldHint: true };
 const prUrl = { type: 'string', description: 'The address of the pull request, e.g. https://github.com/OWNER/REPO/pull/12 or https://gitea.example.com/OWNER/REPO/pulls/12' };
 const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+/** the same, for what may reach the web: the simulator opens any address, and runs the project's tools */
+const writeOut = { ...write, openWorldHint: true };
 
 export const TOOLS: Tool[] = [
   { name: 'list_triggers', description: 'Lists Atrium triggers (scheduled or webhook-started sessions), one short row each. To read one (prompt, rules, restrict, latest runs), call it with ids: ["its name"]. mayStart: the ids of the triggers its runs may start with run_trigger.', inputSchema: { type: 'object', properties: { ...listFields, enabled: { type: 'boolean', description: 'Turned on or off' } } }, annotations: read },
@@ -504,7 +509,7 @@ export const TOOLS: Tool[] = [
       },
       required: ['action'],
     },
-    annotations: write,
+    annotations: writeOut,
   },
   {
     name: SIMULATOR_APP, for: ['session'], needs: 'simulator',
@@ -517,7 +522,24 @@ export const TOOLS: Tool[] = [
       },
       required: ['action'],
     },
-    annotations: write,
+    annotations: writeOut,
+  },
+  {
+    name: SIMULATOR_SETTINGS, for: ['session'], needs: 'simulator',
+    description: 'Sets your session\'s simulator to test the app: give only what changes, all at once; with nothing, it answers with the settings as they are. Permissions and notifications are for the app launched by simulator_app. A notification only shows once the app was allowed to send some. Changing a permission may close the app.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        appearance: { type: 'string', enum: ['light', 'dark'] },
+        textSize: { type: 'string', enum: [...TEXT_SIZES], description: 'iOS\'s own is large' },
+        contrast: { type: 'boolean', description: 'Increase Contrast' },
+        place: { type: 'string', description: `"latitude,longitude", a way it goes along (${ROUTES.join(', ')}), or "none"` },
+        permissions: { type: 'object', description: `What iOS answers the app: ${PERMISSIONS.join(', ')}, each ${ANSWERS.join(', ')}` },
+        url: { type: 'string', description: 'A web address or a link of the app to open' },
+        notification: { type: 'object', properties: { title: { type: 'string' }, body: { type: 'string' } } },
+      },
+    },
+    annotations: writeOut,
   },
   { name: 'list_workers', for: ['session'], needs: 'workers', description: 'Lists the external agents of your session still at work: id, name, agent, review or task, since when.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'stop_worker', for: ['session'], needs: 'workers', description: 'Stops one of your session\'s external agents (list_workers); its report then never comes.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: write },
@@ -977,6 +999,57 @@ async function runAppTool({ apps }: OpenSpaceApi['simulators'], sessionId: strin
   }
 }
 
+/** What simulator_settings was asked, as the page's own actions; a text when something in it is wrong. */
+function askedSettings(args: Json, bundleId: string | null): SimulatorSettingsAction[] | string {
+  const actions: SimulatorSettingsAction[] = [];
+  const known = ['appearance', 'textSize', 'contrast', 'place', 'permissions', 'url', 'notification'];
+  const wrong = Object.keys(args).find((key) => !known.includes(key));
+  if (wrong) return wrong;
+  if (args.appearance !== undefined) { if (args.appearance !== 'light' && args.appearance !== 'dark') return 'appearance'; actions.push({ kind: 'appearance', value: args.appearance }); }
+  if (args.textSize !== undefined) { const value = TEXT_SIZES.find((each) => each === args.textSize); if (!value) return 'textSize'; actions.push({ kind: 'textSize', value }); }
+  if (args.contrast !== undefined) { if (typeof args.contrast !== 'boolean') return 'contrast'; actions.push({ kind: 'contrast', on: args.contrast }); }
+  if (args.place !== undefined) {
+    const asked = asString(args.place), place = asked === 'none' ? null : isRoute(asked) ? asked : placeOf(asked);
+    if (asked !== 'none' && !place) return 'place';
+    actions.push({ kind: 'place', place });
+  }
+  if (args.permissions !== undefined && !isJson(args.permissions)) return 'permissions';
+  if (args.notification !== undefined && !isJson(args.notification)) return 'notification';
+  const answers = Object.entries(asJson(args.permissions)), notification = args.notification === undefined ? null : asJson(args.notification);
+  if ((answers.length || notification) && !bundleId) return st.simulator.launchFirst;
+  for (const [name, given] of answers) {
+    const permission = PERMISSIONS.find((each) => each === name), answer = ANSWERS.find((each) => each === given);
+    if (!permission || !answer) return `permissions.${name}`;
+    actions.push({ kind: 'permission', bundleId: bundleId!, permission, answer });
+  }
+  if (args.url !== undefined) { const url = openableUrl(asString(args.url)); if (!url) return 'url'; actions.push({ kind: 'open', url }); }
+  if (notification) {
+    const title = asString(notification.title), body = asString(notification.body);
+    const payload = title || body ? pushPayload(JSON.stringify({ aps: { alert: { title, body }, sound: 'default' } })) : null;
+    if (!payload) return 'notification';
+    actions.push({ kind: 'notify', bundleId: bundleId!, payload });
+  }
+  return actions;
+}
+
+/** The simulator_settings tool: in plan mode the settings are only read. */
+async function runSettingsTool({ settings, use, apps }: OpenSpaceApi['simulators'], sessionId: string, args: Json, planning: boolean): Promise<Json> {
+  const words = st.simulator;
+  if (use.states()[sessionId]?.phase !== 'live') return failure(words.none);
+  const actions = askedSettings(args, apps.states()[sessionId]?.bundleId ?? null);
+  if (typeof actions === 'string') return failure(words.wrongSetting(actions));
+  if (planning && actions.length) return failure(words.planning);
+  const done: string[] = [];
+  for (const action of actions) {
+    try { await settings.act(sessionId, action); } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      return failure(words.halfSet(done, action.kind, /not authorized/i.test(why) ? words.pushRefused : why));
+    }
+    done.push(action.kind);
+  }
+  return text(await settings.read(sessionId));
+}
+
 /** The simulator tool: its touches are pixels of the picture the agent was given, fractions of the screen for the simulator. In plan mode it only looks. */
 async function runSimulatorTool({ use: simulators }: OpenSpaceApi['simulators'], sessionId: string, args: Json, planning: boolean): Promise<Json> {
   const words = st.simulator;
@@ -1192,6 +1265,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const given = api.workers.delegate(caller.session, { worker, kind: 'image', task: prompt, ...(model ? { model } : {}), scope: { uncommitted: true } });
       return 'error' in given ? failure(given.error) : text(given);
     }
+    case SIMULATOR_SETTINGS: return 'session' in caller ? runSettingsTool(api.simulators, caller.session, args, calling?.permissionMode === 'plan') : failure(st.triggers.mcp.unknownTool(name));
     case SIMULATOR_APP: return 'session' in caller ? runAppTool(api.simulators, caller.session, args, calling?.permissionMode === 'plan') : failure(st.triggers.mcp.unknownTool(name));
     case SIMULATOR: return 'session' in caller ? runSimulatorTool(api.simulators, caller.session, args, calling?.permissionMode === 'plan') : failure(st.triggers.mcp.unknownTool(name));
     case DELEGATE: case 'list_workers': case 'stop_worker': {

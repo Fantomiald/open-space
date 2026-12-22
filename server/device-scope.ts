@@ -135,7 +135,7 @@ const DEVICE_SEES = {
   // the answer to `simulator`, which a device does not send: it only watches
   simulatorDevices: 'deny',
   // the build and the log of an app: the computer's paths, and whatever the app prints
-  simulatorApp: 'deny', simulatorLog: 'deny', installedApps: 'deny',
+  simulatorApp: 'deny', simulatorLog: 'deny', installedApps: 'deny', simulatorSettings: 'deny',
   // the answers to automatonLog, saveTrigger and updateClaude, never a device's (a failed update's text may name Claude Code's path)
   automatonLog: 'deny', triggerError: 'deny', claudeUpdate: 'deny',
   agentRoles: 'deny',

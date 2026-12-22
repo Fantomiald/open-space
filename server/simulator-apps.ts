@@ -161,7 +161,7 @@ export class SimulatorApps {
     }
     const session: Session = {
       folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, logs: [], waiting: [], warnings: [], number: 0, mark: '', again: false,
-      state: { apps, chosen: apps[0]?.id ?? null, configuration: 'Debug', relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: this.now(), took: 0, failure: null, errors: [], output: '', metro: null, warned: 0, failed: 0 },
+      state: { apps, chosen: apps[0]?.id ?? null, configuration: 'Debug', bundleId: null, relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: this.now(), took: 0, failure: null, errors: [], output: '', metro: null, warned: 0, failed: 0 },
     };
     this.sessions.set(sessionId, session);
     this.deps.onState(sessionId, session.state);
@@ -172,7 +172,7 @@ export class SimulatorApps {
     const session = this.sessions.get(sessionId);
     if (!session) return;
     this.change(sessionId, session, {
-      ...(app !== undefined && session.found.some((each) => each.id === app) ? { chosen: app } : {}),
+      ...(app !== undefined && session.found.some((each) => each.id === app) ? { chosen: app, ...(app === session.state.chosen ? {} : { bundleId: null }) } : {}),
       ...(configuration ? { configuration } : {}), ...(relaunch === undefined ? {} : { relaunch }),
     });
     this.change(sessionId, session, { outdated: !!session.open && !this.isOpen(session) });
@@ -218,6 +218,7 @@ export class SimulatorApps {
         return this.build(sessionId, session, app, udid, configuration, current);
       });
       step('install');
+      this.change(sessionId, session, { bundleId: built.bundleId });
       await this.must('install', XCRUN, ['simctl', 'install', udid, built.path]);
       step('open');
       if (reloads) await this.deps.run(XCRUN, ['simctl', 'spawn', udid, 'defaults', 'write', built.bundleId, 'RCT_jsLocation', `localhost:${session.port}`]);
@@ -421,7 +422,7 @@ export class SimulatorApps {
     this.release(sessionId, session);
     session.port = null;
     session.udid = null;
-    if (!forget) { this.change(sessionId, session, { metro: null }); return; }
+    if (!forget) { this.change(sessionId, session, { metro: null, bundleId: null }); return; }
     clearTimeout(session.sending);
     this.sessions.delete(sessionId);
     this.deps.onState(sessionId, null);
@@ -503,7 +504,7 @@ export class SimulatorApps {
     if (!session) return;
     const waiting = session.state.phase === 'launching' && session.udid === null;
     if (simulator && waiting) return;
-    if (!simulator || simulator.phase === 'failed' || (session.udid !== null && simulator.udid !== session.udid)) this.leave(sessionId);
+    if (simulator?.phase !== 'live' || (session.udid !== null && simulator.udid !== session.udid)) this.leave(sessionId);
   }
 
   private close(session: Session) {

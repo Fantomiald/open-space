@@ -36,8 +36,8 @@ export interface SimulatorState {
   version: string;
   family: 'iphone' | 'ipad';
   phase: 'starting' | 'live' | 'failed';
-  /** while it starts: iOS booting, then its first picture */
-  step: 'boot' | 'picture';
+  /** while it starts: made blank if asked, iOS booting, then its first picture */
+  step: 'erase' | 'boot' | 'picture';
   since: number;
   /** booted by Open Space, which shuts it down when the session rests; one already on is left on */
   owned: boolean;
@@ -53,7 +53,11 @@ export interface SimulatorState {
 
 export type SimulatorAction =
   | { kind: 'start' | 'copy'; udid: string }
-  | { kind: 'stop' | 'home' | 'rotate' | 'devices' | 'check' };
+  | { kind: 'stop' | 'home' | 'rotate' | 'devices' | 'check' | SimulatorButton };
+
+/** The other buttons of the device, and its list of open apps. */
+export const SIMULATOR_BUTTONS = ['lock', 'appSwitcher', 'volumeUp', 'volumeDown'] as const;
+export type SimulatorButton = (typeof SIMULATOR_BUTTONS)[number];
 
 /** The keys sent by name; any other text goes as text, whatever the keyboard it was typed on. */
 export const SIMULATOR_KEYS = ['Enter', 'Escape', 'Backspace', 'Delete', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] as const;
@@ -62,6 +66,8 @@ export type SimulatorKey = (typeof SIMULATOR_KEYS)[number];
 /** What the user does over the picture: x and y as fractions of the screen as shown (turned or not). */
 export type SimulatorInput =
   | { kind: 'touch'; type: 'begin' | 'move' | 'end'; x: number; y: number }
+  /** two fingers, the second one mirrored about the middle of the screen */
+  | { kind: 'pinch'; type: 'begin' | 'move' | 'end'; x: number; y: number }
   | { kind: 'wheel'; x: number; y: number; dx: number; dy: number }
   | { kind: 'key'; key: SimulatorKey }
   | { kind: 'shortcut'; letter: string }

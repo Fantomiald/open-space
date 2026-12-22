@@ -45,10 +45,10 @@ export function useApp(session: SessionInfo): SimulatorApp | undefined {
 
 const logButton = (sessionId: string) => `simulator-log-${sessionId}`;
 const statusButton = (sessionId: string) => `simulator-status-${sessionId}`;
-const focusOn = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
+export const focusOn = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 
 /** Keeps the keyboard in `box` when the button in focus gives way to another as `what` changes. */
-function useKeptFocus(box: RefObject<HTMLElement | null>, what: string) {
+export function useKeptFocus(box: RefObject<HTMLElement | null>, what: string) {
   const held = useRef(false);
   useEffect(() => {
     const element = box.current;
@@ -62,8 +62,8 @@ function useKeptFocus(box: RefObject<HTMLElement | null>, what: string) {
   useLayoutEffect(() => { if (held.current && document.activeElement === document.body) box.current?.querySelector('button')?.focus(); }, [box, what]);
 }
 
-function Tool({ id, label, icon, on, danger, onClick }: { id?: string; label: string; icon: ReactNode; on?: boolean; danger?: boolean; onClick: () => void }) {
-  return <button type="button" id={id} data-tone={danger ? 'danger' : undefined} className="cp-icon-button" data-size="small" aria-label={label} title={label} aria-pressed={on} onClick={onClick}>{icon}</button>;
+export function Tool({ id, label, icon, on, danger, autoFocus, onClick }: { id?: string; label: string; icon: ReactNode; on?: boolean; danger?: boolean; autoFocus?: boolean; onClick: () => void }) {
+  return <button type="button" id={id} autoFocus={autoFocus} data-tone={danger ? 'danger' : undefined} className="cp-icon-button" data-size="small" aria-label={label} title={label} aria-pressed={on} onClick={onClick}>{icon}</button>;
 }
 
 /** The bar of the app: which one, what it is doing, and its buttons. */
@@ -285,7 +285,7 @@ export function InstalledApps({ session, onBack }: { session: SessionInfo; onBac
   return (
     <>
       <header className="cp-panel-view__head cp-browser__bar cp-sim__app">
-        <Tool label={words.backToScreen} icon={<BackIcon />} onClick={onBack} />
+        <Tool autoFocus label={words.backToScreen} icon={<BackIcon />} onClick={onBack} />
         <h3>{words.apps}</h3>
         <div className="cp-sim__tools"><button type="button" className="cp-button" onClick={() => act({ kind: 'pick' })}><PlusIcon />{words.install}</button></div>
       </header>

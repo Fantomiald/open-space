@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
-import type { SimulatorAct, SimulatorAction, SimulatorDevice, SimulatorFailure, SimulatorInput, SimulatorOrientation, SimulatorState, SimulatorSupport } from '../shared/simulator.ts';
+import type { SimulatorAct, SimulatorAction, SimulatorButton, SimulatorDevice, SimulatorFailure, SimulatorInput, SimulatorOrientation, SimulatorState, SimulatorSupport } from '../shared/simulator.ts';
 import { SIMULATOR_UDID, uprightDelta, uprightPoint } from '../shared/simulator.ts';
 import { appPort, hostEnvironment } from './app-port.ts';
 import { asArray, asJson, asString } from './json.ts';
@@ -35,8 +35,11 @@ const LEFT_EDGE = 1;
 const AGENT_PICTURE = 1000;
 const MAX_OUTPUT = 40 * 1024 * 1024;
 
-const TOUCH = 0x03, BUTTON = 0x04, KEY = 0x06, ORIENTATION = 0x07, SCROLL = 0x0b;
+const TOUCH = 0x03, BUTTON = 0x04, PINCH = 0x05, KEY = 0x06, ORIENTATION = 0x07, SCROLL = 0x0b;
 const RUNTIME = /SimRuntime\.iOS-(\d+)-(\d+)/;
+
+/** serve-sim's names of the buttons, or their codes on a keyboard (HID, the consumer page) */
+const BUTTONS: Record<SimulatorButton, object> = { lock: { button: 'lock' }, appSwitcher: { button: 'app_switcher' }, volumeUp: { page: 0x0c, usage: 0xe9 }, volumeDown: { page: 0x0c, usage: 0xea } };
 
 export interface Ran { code: number; stdout: Buffer; stderr: string }
 export type Run = (program: string, args: readonly string[], options?: { input?: string; timeout?: number; env?: NodeJS.ProcessEnv }) => Promise<Ran>;
@@ -219,6 +222,7 @@ export class Simulators {
       case 'rotate': return this.rotate(sessionId);
       case 'check': await this.check(); return;
       case 'devices': return;
+      default: this.sendTo(this.shown(sessionId), BUTTON, BUTTONS[action.kind]);
     }
   }
 
@@ -300,6 +304,22 @@ export class Simulators {
     await this.goingOff.get(live.state.udid);
   }
 
+  /** The session's device made blank, then started again; only one Open Space turned on, which it may turn off. It stays the session's meanwhile. */
+  async erase(sessionId: string) {
+    const live = this.shown(sessionId);
+    const { udid, owned } = live.state;
+    if (!owned) throw new Error('this device was turned on elsewhere');
+    this.nextTurn(sessionId);
+    this.close(live);
+    this.change(sessionId, live, { phase: 'starting', step: 'erase', since: this.now(), size: null, pointer: null, act: null });
+    await this.simctl('shutdown', udid);
+    const erased = this.live.get(sessionId) === live ? await this.simctl('erase', udid) : null;
+    if (this.live.get(sessionId) !== live || !erased) return;
+    live.state = { ...live.state, phase: 'failed' };
+    await this.start(sessionId, udid);
+    if (erased.code) throw new Error(erased.stderr || 'simctl erase');
+  }
+
   private nextTurn(sessionId: string): number {
     const turn = (this.turns.get(sessionId) ?? 0) + 1;
     this.turns.set(sessionId, turn);
@@ -362,6 +382,11 @@ export class Simulators {
     const live = this.shown(sessionId);
     switch (input.kind) {
       case 'touch': this.touchAt(live, input.type, input.x, input.y); return;
+      case 'pinch': {
+        const { orientation } = live.state, finger = uprightPoint(orientation, input.x, input.y), other = uprightPoint(orientation, 1 - input.x, 1 - input.y);
+        this.sendTo(live, PINCH, { type: input.type, x1: finger.x, y1: finger.y, x2: other.x, y2: other.y });
+        return;
+      }
       case 'wheel': {
         const at = uprightPoint(live.state.orientation, input.x, input.y);
         this.sendTo(live, SCROLL, { ...at, ...uprightDelta(live.state.orientation, input.dx, input.dy) });

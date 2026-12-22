@@ -27,6 +27,7 @@ import { create } from 'zustand';
 import { floatsOutOfSight } from './browser.ts';
 import { browserId, type BrowserState } from '../../shared/browser.ts';
 import type { AppLog, InstalledApp, SimulatorApp } from '../../shared/simulator-app.ts';
+import type { SimulatorSettings } from '../../shared/simulator-settings.ts';
 import { mergeLogs } from './simulator-app.ts';
 import { SIMULATOR_LANE, type SimulatorDevice, type SimulatorState, type SimulatorSupport } from '../../shared/simulator.ts';
 import { isRunning } from './labels.ts';
@@ -203,6 +204,8 @@ export interface CommandPostState {
   simulatorApps: Record<string, SimulatorApp>;
   simulatorLogs: Record<string, AppLog[]>;
   installedApps: Record<string, InstalledApp[]>;
+  /** how each session's simulator is set, once asked */
+  simulatorSettings: Record<string, SimulatorSettings>;
   /** how many times a draft was filled from outside its field, by session: the field reads it again */
   filledDrafts: Record<string, number>;
   /** the sessions' folders that hold an iOS app */
@@ -619,6 +622,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   simulatorApps: {},
   simulatorLogs: {},
   installedApps: {},
+  simulatorSettings: {},
   filledDrafts: {},
   iosFolders: [],
   editors: [],
@@ -756,7 +760,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, editors: message.editors ?? [],
+          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSettings: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, editors: message.editors ?? [],
           awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, sessions),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -903,6 +907,11 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'simulator': {
         const { [message.sessionId]: _gone, ...simulators } = s.simulators;
         set({ simulators: message.simulator ? { ...simulators, [message.sessionId]: message.simulator } : simulators });
+        // another device, or the same one made blank: its settings are asked again
+        if (message.simulator?.phase !== 'live') {
+          const { [message.sessionId]: _set, ...simulatorSettings } = s.simulatorSettings;
+          set({ simulatorSettings });
+        }
         if (!message.simulator && s.pip?.sessionId === message.sessionId && s.pip.lane === SIMULATOR_LANE) get().closePip();
         break;
       }
@@ -915,6 +924,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         break;
       }
       case 'simulatorLog': set({ simulatorLogs: { ...s.simulatorLogs, [message.sessionId]: mergeLogs(message.cleared ? [] : s.simulatorLogs[message.sessionId] ?? [], message.entries) } }); break;
+      case 'simulatorSettings': set({ simulatorSettings: { ...s.simulatorSettings, [message.sessionId]: message.settings } }); break;
       case 'installedApps': set({ installedApps: { ...s.installedApps, [message.sessionId]: message.apps } }); break;
       case 'simulatorDevices': set({ simulatorDevices: message.devices }); break;
       case 'simulatorSupport': set({ simulatorSupport: message.support }); break;

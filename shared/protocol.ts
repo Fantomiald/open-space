@@ -18,6 +18,7 @@ import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts'
 import type { MessengerInput } from './messengers.ts';
 import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
 import type { AppLog, InstalledApp, SimulatorApp, SimulatorAppAction } from './simulator-app.ts';
+import type { SimulatorSettings, SimulatorSettingsAction } from './simulator-settings.ts';
 import type { SimulatorAction, SimulatorDevice, SimulatorInput, SimulatorState, SimulatorSupport } from './simulator.ts';
 import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
@@ -1222,6 +1223,8 @@ export type ClientMessage =
   | { t: 'simulatorInput'; sessionId: string; input: SimulatorInput }
   /** the app of the session's folder on its simulator (shared/simulator-app.ts): launched, reloaded, its log, the apps installed */
   | { t: 'simulatorApp'; sessionId: string; action: SimulatorAppAction }
+  /** how the session's simulator is set to test an app (shared/simulator-settings.ts) */
+  | { t: 'simulatorSettings'; sessionId: string; action: SimulatorSettingsAction }
   /**
    * Settings > Devices (shared/devices.ts), from a browser of this computer only (never a device, server/device-scope.ts):
    * a new offer for the QR code, through one access (it replaces the one shown), the offer put away, the yes or no to a
@@ -1355,6 +1358,8 @@ export type ServerMessage =
   | { t: 'simulatorSupport'; support: SimulatorSupport }
   /** the app of a session's folder as it builds and runs; null once the session is over */
   | { t: 'simulatorApp'; sessionId: string; app: SimulatorApp | null }
+  /** the settings of its device, after each change and each time they are asked */
+  | { t: 'simulatorSettings'; sessionId: string; settings: SimulatorSettings }
   /** lines of its log, one sent again when its level is known better; `cleared`: they replace those the page has */
   | { t: 'simulatorLog'; sessionId: string; entries: AppLog[]; cleared: boolean }
   /** the apps on the session's device, to the page that asked */

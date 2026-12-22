@@ -8,12 +8,14 @@ import { displayName } from '../state/queue.ts';
 import { outKey } from '../state/out.ts';
 import { useSessions } from '../state/sessions.ts';
 import { deviceGroups, keyInput, proposedDevice, screenFraction } from '../state/simulator.ts';
-import { BackIcon, CaptureIcon, CheckIcon, ChevronDownIcon, CopyIcon, CursorIcon, DeskIcon, DownloadIcon, FailedIcon, GlobeIcon, HomeIcon, PhoneIcon, PipIcon, PlayIcon, PopOutIcon, PowerIcon, RefreshIcon, RotateDeviceIcon, SearchIcon, StartingIcon, TabletIcon } from './Icons.tsx';
+import { BackIcon, CaptureIcon, CheckIcon, ChevronDownIcon, CopyIcon, CursorIcon, DeskIcon, DownloadIcon, FailedIcon, GlobeIcon, HomeIcon, PhoneIcon, PipIcon, PlayIcon, PopOutIcon, PowerIcon, RefreshIcon, RotateDeviceIcon, SearchIcon, StartingIcon, TabletIcon, TuneIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
-import { AppBar, AppDrop, AppLogView, AppTrouble, chosenApp, InstalledApps, useApp, useAppAct } from './SimulatorApp.tsx';
+import { AppBar, AppDrop, AppLogView, AppTrouble, chosenApp, focusOn, InstalledApps, useApp, useAppAct } from './SimulatorApp.tsx';
+import { MoreButtons, NotificationForm, SettingsPanel } from './SimulatorSettings.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 import { useCan } from './useCan.ts';
 
+const settingsButton = (sessionId: string) => `simulator-settings-${sessionId}`;
 const XCODE = 'https://apps.apple.com/app/xcode/id497799835';
 const MOVE_EVERY_MS = 16;
 
@@ -27,7 +29,8 @@ export function SimulatorView({ session, onCapture, onAsk }: { session: SessionI
   const simulator = useSessions((s) => s.simulators[session.id]);
   const elsewhere = useElsewhere(session.id);
   const [picking, setPicking] = useState(false);
-  const [listing, setListing] = useState(false);
+  const [panel, setPanel] = useState<'screen' | 'apps' | 'settings'>('screen');
+  const [notifying, setNotifying] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [closed, setClosed] = useState(0);
   const words = t.session.simulator;
@@ -38,11 +41,17 @@ export function SimulatorView({ session, onCapture, onAsk }: { session: SessionI
   const live = simulator?.phase === 'live';
   const troubled = !!shownApp && (shownApp.phase === 'failed' || shownApp.phase === 'crashed');
   const trouble = { shown: troubled && closed !== shownApp.since, toggle: () => setClosed((since) => (since === shownApp?.since ? 0 : shownApp?.since ?? 0)) };
+  const showTrouble = () => {
+    if (!notifying || !trouble.shown) trouble.toggle();
+    setNotifying(false);
+  };
   const toggleLog = () => {
     if (trouble.shown) trouble.toggle();
-    setLogOpen(trouble.shown || !logOpen);
+    setLogOpen(notifying || trouble.shown || !logOpen);
+    setNotifying(false);
   };
-  useEffect(() => { if (!live) setListing(false); }, [live]);
+  useEffect(() => { if (troubled) setNotifying(false); }, [troubled]);
+  useEffect(() => { if (!live) { setPanel('screen'); setNotifying(false); } }, [live]);
   useEffect(() => { if (simulator?.phase !== 'failed') setPicking(false); }, [simulator?.udid, simulator?.phase]);
   const pick = (device: SimulatorDevice, kind: 'start' | 'copy') => {
     setPicking(false);
@@ -55,15 +64,17 @@ export function SimulatorView({ session, onCapture, onAsk }: { session: SessionI
         : !simulator ? <NoSimulator session={session} app={shownApp} onStart={(device) => pick(device, 'start')} onChoose={() => setPicking(true)} />
         : (
           <>
-            <SimulatorBar session={session} simulator={simulator} onChoose={() => setPicking(true)} onCapture={onCapture} />
-            {listing && live ? <InstalledApps session={session} onBack={() => setListing(false)} /> : (
+            <SimulatorBar session={session} simulator={simulator} onChoose={() => setPicking(true)} onCapture={onCapture} settings={{ shown: panel === 'settings', toggle: () => setPanel(panel === 'settings' ? 'screen' : 'settings') }} />
+            {panel === 'apps' && live ? <InstalledApps session={session} onBack={() => setPanel('screen')} />
+            : panel === 'settings' && live ? <SettingsPanel session={session} simulator={simulator} onBack={() => { setPanel('screen'); focusOn(settingsButton(session.id)); }} onNotify={() => { setPanel('screen'); setNotifying(true); }} /> : (
               <>
-                {shownApp && <AppBar session={session} app={shownApp} logOpen={logOpen && !trouble.shown} onLog={toggleLog} onApps={live ? () => setListing(true) : undefined} trouble={trouble} />}
+                {shownApp && <AppBar session={session} app={shownApp} logOpen={logOpen && !trouble.shown && !notifying} onLog={toggleLog} onApps={live ? () => setPanel('apps') : undefined} trouble={{ shown: trouble.shown && !notifying, toggle: showTrouble }} />}
                 <Screen session={session} simulator={simulator} drops={drives && live && !elsewhere}>
                   {elsewhere ? <Elsewhere sessionId={session.id} where={elsewhere} /> : <SimulatorStage session={session} onChoose={() => setPicking(true)} />}
                 </Screen>
-                {shownApp && trouble.shown && <AppTrouble key={shownApp.since} session={session} app={shownApp} onClose={trouble.toggle} onAsk={onAsk} />}
-                {shownApp && logOpen && !trouble.shown && <AppLogView session={session} app={shownApp} onClose={() => setLogOpen(false)} onAsk={onAsk} />}
+                {notifying && live && <NotificationForm session={session} onClose={() => { setNotifying(false); focusOn(settingsButton(session.id)); }} />}
+                {shownApp && trouble.shown && !notifying && <AppTrouble key={shownApp.since} session={session} app={shownApp} onClose={trouble.toggle} onAsk={onAsk} />}
+                {shownApp && logOpen && !trouble.shown && !notifying && <AppLogView session={session} app={shownApp} onClose={() => setLogOpen(false)} onAsk={onAsk} />}
               </>
             )}
           </>
@@ -229,7 +240,7 @@ function DevicePicker({ session, onPick, onBack }: { session: SessionInfo; onPic
   );
 }
 
-function SimulatorBar({ session, simulator, onChoose, onCapture }: { session: SessionInfo; simulator: SimulatorState; onChoose: () => void; onCapture?: (picture: File) => void }) {
+function SimulatorBar({ session, simulator, onChoose, onCapture, settings }: { session: SessionInfo; simulator: SimulatorState; onChoose: () => void; onCapture?: (picture: File) => void; settings: { shown: boolean; toggle: () => void } }) {
   const words = t.session.simulator;
   const act = useAct(session.id);
   const drives = useCan('simulator');
@@ -261,10 +272,12 @@ function SimulatorBar({ session, simulator, onChoose, onCapture }: { session: Se
             <button type="button" className="cp-icon-button" data-size="small" aria-label={words.home} title={words.home} onClick={() => act({ kind: 'home' })}><HomeIcon /></button>
             <button type="button" className="cp-icon-button" data-size="small" aria-label={words.rotate} title={words.rotate} onClick={() => act({ kind: 'rotate' })}><RotateDeviceIcon /></button>
             {onCapture && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.capture} title={words.capture} disabled={capturing} onClick={() => { void capture(); }}><CaptureIcon /></button>}
+            <button type="button" className="cp-icon-button" data-size="small" id={settingsButton(session.id)} aria-pressed={settings.shown} aria-label={words.settings.open} title={words.settings.open} onClick={settings.toggle}><TuneIcon /></button>
           </>
         )}
         {live && !elsewhere && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pip} title={words.pip} onClick={() => openPip({ sessionId: session.id, lane: SIMULATOR_LANE })}><PipIcon /></button>}
-        {drives && simulator.phase !== 'starting' && <button type="button" className="cp-icon-button" data-size="small" aria-label={off} title={off} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
+        {drives && live && <MoreButtons session={session} off={off} />}
+        {drives && simulator.phase === 'failed' && <button type="button" className="cp-icon-button" data-size="small" aria-label={off} title={off} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
       </div>
     </header>
   );
@@ -280,6 +293,7 @@ function Starting({ simulator, onCancel }: { simulator: SimulatorState; onCancel
   }, []);
   const elapsed = words.seconds(Math.max(0, Math.round((now - simulator.since) / 1000)));
   const booting = simulator.step === 'boot';
+  if (simulator.step === 'erase') return <Note><EmptyState icon={<StartingIcon />} title={words.settings.erasing(simulator.name)} text={words.settings.erasingText} /></Note>;
   return (
     <Note>
       <EmptyState icon={<PhoneIcon />} title={words.startsTitle(simulator.name)} text={words.startsText}>
@@ -330,7 +344,8 @@ function SimulatorScreen({ session }: { session: SessionInfo }) {
   const drives = useCan('simulatorInput');
   const cursorShown = useSessions((s) => s.preferences.agentCursor);
   const stage = useRef<HTMLDivElement>(null);
-  const touching = useRef(false);
+  const touching = useRef<'touch' | 'pinch' | null>(null);
+  const [fingers, setFingers] = useState<{ x: number; y: number } | null>(null);
   const lastMove = useRef(0);
   const words = t.session.simulator;
   if (simulator?.phase !== 'live' || !simulator.size) return null;
@@ -340,12 +355,15 @@ function SimulatorScreen({ session }: { session: SessionInfo }) {
   const ratio = turned ? size.height / size.width : size.width / size.height;
   const input = (event: SimulatorInput) => { if (drives) send({ t: 'simulatorInput', sessionId: session.id, input: event }); };
   const touch = (event: PointerEvent, type: 'begin' | 'move' | 'end') => {
-    if (stage.current) input({ kind: 'touch', type, ...screenFraction(stage.current.getBoundingClientRect(), event) });
+    if (!stage.current || !touching.current) return;
+    const at = screenFraction(stage.current.getBoundingClientRect(), event);
+    if (touching.current === 'pinch') setFingers(type === 'end' ? null : at);
+    input({ kind: touching.current, type, ...at });
   };
   const release = (event: PointerEvent) => {
     if (!touching.current) return;
-    touching.current = false;
     touch(event, 'end');
+    touching.current = null;
   };
   const key = (event: KeyboardEvent) => {
     const typed = !drives || event.nativeEvent.isComposing ? null : keyInput(event);
@@ -370,7 +388,7 @@ function SimulatorScreen({ session }: { session: SessionInfo }) {
             event.preventDefault();
             event.currentTarget.closest<HTMLElement>('.cp-sim__screen')?.focus();
             event.currentTarget.setPointerCapture(event.pointerId);
-            touching.current = true;
+            touching.current = event.altKey ? 'pinch' : 'touch';
             touch(event, 'begin');
           }}
           onPointerMove={(event) => {
@@ -387,6 +405,7 @@ function SimulatorScreen({ session }: { session: SessionInfo }) {
         >
           <img className="cp-sim__picture" src={`/simulator/${session.id}/view?v=${simulator.udid}-${simulator.since}`} alt={simulator.name} draggable={false} />
         </div>
+        {fingers && [fingers, { x: 1 - fingers.x, y: 1 - fingers.y }].map((at, finger) => <span key={finger ? 'other' : 'own'} className="cp-sim__finger" style={{ '--pointer-x': `${at.x * 100}%`, '--pointer-y': `${at.y * 100}%` } as CSSProperties} aria-hidden="true" />)}
         {act && (
           <div className="cp-sim__driver" aria-hidden="true">
             <div className="cp-browser__cursor" style={{ '--pointer-x': `${(pointer?.x ?? 0.5) * 100}%`, '--pointer-y': `${(pointer?.y ?? 0.5) * 100}%` } as CSSProperties}>

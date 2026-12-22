@@ -72,7 +72,7 @@ import { UsageLedger } from './usage.ts';
 import { AgentUsage } from './agent-usage.ts';
 import { prepareSounds, soundsFolder } from './sounds.ts';
 import { attachmentsFolder, saveAttachment } from './attachments.ts';
-import { saveUpload, uploadsFolder } from './uploads.ts';
+import { saveUpload, uploadPath, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
 import { createTranscriber } from './voice.ts';
 import { Forges, PULL_REQUEST_POLL_MS, PullRequests, runCli } from './forges.ts';
@@ -105,11 +105,13 @@ import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets
 import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, openUserChrome, testerAgents, testerLane, userMcpServers } from './browser.ts';
 import { IosProjects } from './ios-projects.ts';
 import { DroppedApps } from './dropped-apps.ts';
+import { SimulatorSettingsControl } from './simulator-settings.ts';
 import { SimulatorApps, starter } from './simulator-apps.ts';
 import { sourceMark } from './source-mark.ts';
 import { run, runDetached, runIn, simulatorHost, Simulators } from './simulators.ts';
 import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/browser.ts';
 import type { SimulatorAppAction } from '../shared/simulator-app.ts';
+import { MEDIA } from '../shared/simulator-settings.ts';
 import { maskKnown, redact } from '../shared/redact.ts';
 import { ServerLog } from './server-log.ts';
 
@@ -295,6 +297,14 @@ const simulatorApps: SimulatorApps = new SimulatorApps({
   log,
 });
 const droppedApps = new DroppedApps();
+const simulatorSettings = new SimulatorSettingsControl({
+  run, devices: path.join(os.homedir(), 'Library', 'Developer', 'CoreSimulator', 'Devices'),
+  liveDevice: (sessionId) => { const shown = simulators.states()[sessionId]; return shown?.phase === 'live' ? shown.udid : null; },
+  appOf: (sessionId) => simulatorApps.states()[sessionId]?.bundleId ?? null,
+  media: (upload) => { const file = uploadPath(uploadsFolder(config.dataDir), upload); return file && MEDIA.test(file) ? file : null; },
+  erase: (sessionId) => simulators.erase(sessionId),
+  onState: (sessionId, settings) => broadcast({ t: 'simulatorSettings', sessionId, settings }),
+});
 simulators.init().catch((error: unknown) => log('cannot look for the simulators', error));
 /** the sessions' folders with an iOS app: their windows show the Simulator tab */
 const iosProjects = new IosProjects();
@@ -1319,7 +1329,7 @@ const mcpApi: OpenSpaceApi = {
   rest: async (sessionId) => { await sessions.rest(sessionId); await browsers.stopSession(sessionId); },
   simulators: {
     offeredTo: (sessionId) => simulators.support === 'ready' && sessions.list().some((session) => session.id === sessionId && (iosProjects.has(session.cwd) || simulators.states()[sessionId])),
-    use: simulators, apps: simulatorApps,
+    use: simulators, apps: simulatorApps, settings: simulatorSettings,
   },
   remote: (sessionId, enabled) => { void sessions.remoteControl(sessionId, enabled); },
   rename: (sessionId, name) => sessions.rename(sessionId, name),
@@ -1780,6 +1790,16 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       } catch (error) {
         log('simulator app', error);
         send({ t: 'toast', kind: 'error', text: st.simulator.failed(error instanceof Error ? error.message : String(error)) });
+      }
+      break;
+    case 'simulatorSettings':
+      if (!sessions.list().some((session) => session.id === message.sessionId && !isOver(session))) break;
+      try {
+        await simulatorSettings.act(message.sessionId, message.action);
+      } catch (error) {
+        log('simulator settings', error);
+        const why = error instanceof Error ? error.message : String(error);
+        send({ t: 'toast', kind: 'error', text: /not authorized/i.test(why) ? st.simulator.pushRefused : st.simulator.failed(why) });
       }
       break;
     // a touch lost while the simulator goes off is not worth telling

@@ -226,6 +226,20 @@ describe('the integrated terminal’s messages', () => {
   });
 });
 
+describe('the settings of the simulator', () => {
+  const action = (value: unknown) => parseClientMessage({ t: 'simulatorSettings', sessionId: 's1', action: value });
+  const payload = '{"aps":{"alert":"a"}}', bundleId = 'com.exemple.randos';
+
+  it('keeps what is known, and drops the rest', () => {
+    for (const kept of [{ kind: 'appearance', value: 'dark' }, { kind: 'textSize', value: 'large' }, { kind: 'place', place: 'City Run' }, { kind: 'place', place: null }, { kind: 'permission', bundleId, permission: 'photos', answer: 'ask' }, { kind: 'notify', bundleId, payload }, { kind: 'open', url: 'randos://1' }, { kind: 'media', uploads: ['a/b.png'] }]) assert.deepEqual(action({ ...kept, extra: 1 }), { t: 'simulatorSettings', sessionId: 's1', action: kept });
+    assert.deepEqual(action({ kind: 'place', place: ' 45.18 , 5.72 ' }), { t: 'simulatorSettings', sessionId: 's1', action: { kind: 'place', place: '45.18,5.72' } });
+  });
+
+  it('refuses what a command could take for something else', () => {
+    for (const bad of [{ kind: 'appearance', value: 'blue' }, { kind: 'place', place: '--x,1' }, { kind: 'place', place: '95,1' }, { kind: 'permission', bundleId: '-all', permission: 'photos', answer: 'ask' }, { kind: 'permission', bundleId, permission: 'all', answer: 'granted' }, { kind: 'notify', bundleId, payload: '{}' }, { kind: 'notify', bundleId, payload: 'x' }, { kind: 'open', url: 'file:///etc' }, { kind: 'open', url: '-h' }, { kind: 'media', uploads: [] }]) assert.equal(action(bad), null, JSON.stringify(bad));
+  });
+});
+
 describe('the messages of the simulator’s app', () => {
   const action = (value: unknown) => parseClientMessage({ t: 'simulatorApp', sessionId: 's1', action: value });
   const upload = '11111111-2222-3333-4444-555555555555';

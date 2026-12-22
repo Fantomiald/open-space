@@ -20,6 +20,8 @@ export interface SimulatorApp {
   /** the one the button launches, null when the folder has none */
   chosen: string | null;
   configuration: AppConfiguration;
+  /** its identifier, once built */
+  bundleId: string | null;
   /** launched again once a turn of the session changed its files */
   relaunch: boolean;
   /** the app open is not the one chosen, or not in this version: only a launch shows the choice */
