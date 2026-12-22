@@ -1750,6 +1750,21 @@ describe('a normal turn', () => {
     await manager.shutdown();
   });
 
+  it('keeps the whole caption of the files Claude sends', async () => {
+    const { manager, processes, messages } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'show me' });
+    const file = path.join(projectA(), 'captioned.txt');
+    writeFileSync(file, 'x');
+    const caption = `${'c'.repeat(3000)} end`;
+    processes[0].handlers.onMessage({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'f1', name: 'SendUserFile', input: { files: [file] } }] } });
+    processes[0].handlers.onMessage({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'f1', content: 'sent' }] }, tool_use_result: { caption, attachments: [{ path: file, size: 1, isImage: false, pathValidated: true }] } });
+    const captions = () => messages.flatMap((m) => (m.t === 'ev' && m.sessionId === id && m.ev.k === 'files' ? [m.ev.caption] : []));
+    await until(() => captions().length === 1);
+    assert.deepEqual(captions(), [caption]);
+    await manager.shutdown();
+  });
+
   it('goes on with the new conversation Claude Code starts on /clear, says so, and resumes it after a release', async () => {
     const { manager, processes, messages, find } = setup({ idleMs: 30 });
     await manager.init();
@@ -2283,6 +2298,109 @@ describe('MCP elicitations', () => {
     manager.answer(id, 'e1', 'deny');
     assert.deepEqual(fake.elicitations, [{ requestId: 'e1', answer: { action: 'decline' } }]);
     await manager.shutdown();
+  });
+});
+
+describe('the whole text of a request', () => {
+  async function asking(tool: string, input: Record<string, unknown>) {
+    const context = setup();
+    await context.manager.init();
+    const { id } = await context.manager.create({ cwd: projectA(), text: 'go' });
+    const fake = context.processes[0];
+    fake.handlers.onMessage({ type: 'control_request', request_id: 'r1', request: { subtype: 'can_use_tool', tool_name: tool, input, tool_use_id: 't1' } });
+    return { ...context, id, fake };
+  }
+
+  async function wholeOf(tool: string, input: Record<string, unknown>) {
+    const { manager, id } = await asking(tool, input);
+    const whole = manager.wholeRequest(id, 'r1');
+    await manager.shutdown();
+    return whole;
+  }
+
+  const added = (lines: string[]) => lines.map((line) => `+${line}`).join('\n');
+
+  it('gives an MCP tool\'s input whole while the prompt stays short', async () => {
+    const { manager, id, find } = await asking('mcp__mail__send', { body: 'x'.repeat(3000) });
+    assert.deepEqual(manager.wholeRequest(id, 'r1'), { text: JSON.stringify({ body: 'x'.repeat(3000) }, null, 2), whole: true });
+    assert.equal(find(id).permissions[0].detail.length, 1500);
+    await manager.shutdown();
+  });
+
+  it('gives a long command whole', async () => {
+    const command = `echo ${'x'.repeat(20_000)}`;
+    assert.deepEqual(await wholeOf('Bash', { command }), { text: command, whole: true });
+  });
+
+  it('gives a command and an input as they were asked, never rewritten for reading', async () => {
+    const folder = projectA();
+    for (const command of ['rm -rf ./', './deploy.sh', `cd /tmp && rm -rf ${folder}/build`, `cd ${folder} && printf "a${' '.repeat(30)}b"`]) {
+      assert.deepEqual(await wholeOf('Bash', { command }), { text: command, whole: true });
+    }
+    const input = { path: './', root: folder };
+    assert.deepEqual(await wholeOf('mcp__files__remove', input), { text: JSON.stringify(input, null, 2), whole: true });
+  });
+
+  it('gives every line of a new file, after its path', async () => {
+    const file = path.join(projectA(), 'new-long.txt');
+    const lines = Array.from({ length: 1000 }, (_, index) => (index === 700 ? 'y'.repeat(900) : `line ${index}`));
+    assert.deepEqual(await wholeOf('Write', { file_path: file, content: `${lines.join('\n')}\n` }), { text: `${file}\n\n${added(lines)}`, whole: true });
+  });
+
+  it('gives what a Write over a file changes', async () => {
+    const file = path.join(projectA(), 'over.txt');
+    writeFileSync(file, 'one\ntwo\n');
+    assert.deepEqual(await wholeOf('Write', { file_path: file, content: 'one\nTWO\n' }), { text: `${file}\n\n one\n-two\n+TWO`, whole: true });
+  });
+
+  it('says that an Edit replaces them all', async () => {
+    const file = path.join(projectA(), 'all.txt');
+    writeFileSync(file, 'a\nfoo\nb\nfoo\n');
+    assert.deepEqual(await wholeOf('Edit', { file_path: file, old_string: 'foo', new_string: 'bar', replace_all: true }), { text: `${file}\n\nreplace_all: true\n-foo\n+bar`, whole: true });
+  });
+
+  it('marks where each further hunk starts', async () => {
+    const file = path.join(projectA(), 'hunks.txt');
+    writeFileSync(file, 'one\ntwo\nthree\n');
+    const edits = [{ old_string: 'one', new_string: '1' }, { old_string: 'three', new_string: '3' }];
+    assert.deepEqual(await wholeOf('MultiEdit', { file_path: file, edits }), { text: `${file}\n\n-one\n+1\n@@ line 3 @@\n-three\n+3`, whole: true });
+  });
+
+  it('gives the input of a change it has no diff of', async () => {
+    const file = path.join(projectA(), 'book.ipynb');
+    const rest = { cell_id: 'c1', new_source: `print("${'z'.repeat(3000)}")` };
+    assert.deepEqual(await wholeOf('NotebookEdit', { notebook_path: file, ...rest }), { text: `${file}\n\n${JSON.stringify(rest, null, 2)}`, whole: true });
+  });
+
+  it('says it has not the whole of an edit that gives only a path', async () => {
+    const file = path.join(projectA(), 'gone.txt');
+    assert.deepEqual(await wholeOf('Edit', { file_path: file }), { text: file, whole: false });
+  });
+
+  it('gives each file of an external agent\'s edit', async () => {
+    const [made, changed] = ['made.txt', 'changed.txt'].map((name) => path.join(projectA(), name));
+    writeFileSync(changed, 'a\nb\n');
+    const input = { file_path: made, content: 'hi\n', others: [{ file_path: changed, old_string: 'a\nb\n', new_string: 'a\nc\n' }, { file_path: `${made}.2`, content: 'yo\n' }] };
+    assert.deepEqual(await wholeOf('Write', input), { text: `${made}\n\n+hi\n\n${changed}\n\n a\n-b\n+c\n \n\n${made}.2\n\n+yo`, whole: true });
+  });
+
+  it('has nothing for an answered request, an unknown one or an unknown session', async () => {
+    const { manager, id } = await asking('Bash', { command: 'ls' });
+    assert.equal(manager.wholeRequest(id, 'nope'), null);
+    assert.equal(manager.wholeRequest('nobody', 'r1'), null);
+    manager.answer(id, 'r1', 'allow');
+    assert.equal(manager.wholeRequest(id, 'r1'), null);
+    await manager.shutdown();
+  });
+
+  it('leaves a question and an elicitation to their prompt, which is never cut', async () => {
+    const { manager, id } = await asking('AskUserQuestion', { questions: [{ question: 'Which?', header: 'h', options: [{ label: 'a', description: '' }] }] });
+    assert.equal(manager.wholeRequest(id, 'r1'), null);
+    await manager.shutdown();
+    const other = await asking('Bash', { command: 'ls' });
+    other.fake.handlers.onMessage({ type: 'control_request', request_id: 'e1', request: { subtype: 'elicitation', mcp_server_name: 'docker', message: 'Sure?' } });
+    assert.equal(other.manager.wholeRequest(other.id, 'e1'), null);
+    await other.manager.shutdown();
   });
 });
 

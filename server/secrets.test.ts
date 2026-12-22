@@ -97,6 +97,14 @@ function deps(store: SecretStore, roots: string[], given: Record<string, string>
 describe('what os-secret asks for', () => {
   const form = (fields: Record<string, string>) => new URLSearchParams(fields);
 
+  it('asks with the whole reason, however long', async () => {
+    const why = `${'because '.repeat(200)}end`;
+    const reasons: string[] = [];
+    const api = { ...deps(new SecretStore(() => {}), [base], null), ask: async (_: string, __: string[], given: string) => { reasons.push(given); return null; } };
+    await answerSecrets({ sessionId: 's', action: 'ask', form: form({ names: 'NEW', why }) }, api);
+    assert.deepEqual(reasons, [why]);
+  });
+
   it('asks the user only for the keys missing, and says when they refuse', async () => {
     const store = new SecretStore(() => {});
     store.set('s', [{ name: 'HELD', value: 'h' }]);

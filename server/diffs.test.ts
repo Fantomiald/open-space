@@ -68,6 +68,15 @@ describe('the diff of a change waiting for permission', () => {
     assert.deepEqual([created?.created, created?.hunks], [true, [{ oldStart: 0, newStart: 1, lines: ['+hello'] }]]);
   });
 
+  it('keeps every line, however long, when the whole diff is asked for', () => {
+    const lines = Array.from({ length: MAX_DIFF_LINES + 600 }, (_, index) => (index === 500 ? 'y'.repeat(900) : `line ${index}`));
+    const input = { file_path: path.join(folder, 'long.txt'), content: lines.join('\n') };
+    const whole = requestDiff('Write', input, folder, true);
+    assert.deepEqual(whole?.hunks[0].lines, lines.map((line) => `+${line}`));
+    assert.equal(whole?.truncated, undefined);
+    assert.equal(requestDiff('Write', input, folder)?.truncated, true);
+  });
+
   it('says nothing of a change that changes nothing, nor of another tool', () => {
     assert.equal(requestDiff('Edit', { file_path: file, old_string: 'one', new_string: 'one' }, folder), null);
     assert.equal(requestDiff('Bash', { command: 'ls' }, folder), null);

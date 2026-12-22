@@ -630,7 +630,7 @@ export const fr = {
     limitStay: 'Rester',
     expired: 'Demande expirée.',
     go: {
-      ask: (team: string, name: string, last: { from: string; text: string } | null) => `${team}: ${name} attend ton go pour démarrer.${last ? `\n\n${last.from}: ${last.text.slice(0, 600)}` : ''}`,
+      ask: (team: string, name: string, last: { from: string; text: string } | null) => [`${team}: ${name} attend ton go pour démarrer.`, last && `${last.from}: ${last.text}`].filter(Boolean).join('\n\n'),
       orReply: 'Réponds à ce message pour ajouter tes mots, ils sont gardés avec ta réponse.',
       yes: 'Go', no: 'Non',
       noted: 'Noté, ils partent avec ton Go ou ton Non.',
@@ -638,6 +638,9 @@ export const fr = {
       refused: (words: string) => `Non, depuis Telegram: le chef est prévenu.${words ? ` Tes mots: ${words}` : ''}`,
     },
     continuedInFile: 'La suite est dans le fichier ci-dessous.',
+    inFileAbove: 'La demande entière est dans le fichier ci-dessus.',
+    notWhole: 'Telegram n’a pas pris toute la demande: réponds dans Atrium.',
+    changeNotGiven: 'La modification elle-même n’a pas été donnée: tu peux l’autoriser dans Atrium.',
     done: (name: string, said: string) => `${name} a fini.${said ? `\n\n${said}` : ''}`,
     mentioned: (team: string, name: string, said: string) => `${team} · ${name} te mentionne:\n\n${said}`,
     failed: (name: string) => `${name} s’est arrêté sur une erreur. Regarde dans Atrium.`,

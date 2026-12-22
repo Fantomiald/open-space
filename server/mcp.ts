@@ -1355,7 +1355,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'send_file': {
       const bot = 'messenger' in caller ? { id: caller.messenger } : chosenBot(api, args.bot);
       if ('error' in bot) return failure(bot.error);
-      await api.sendFile(bot.id, asString(args.path), asString(args.caption).slice(0, 1000));
+      await api.sendFile(bot.id, asString(args.path), asString(args.caption));
       return text('sent');
     }
     case 'notify': {

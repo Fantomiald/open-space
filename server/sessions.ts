@@ -1900,6 +1900,7 @@ export class SessionManager {
   }
 
   answer(id: string, requestId: string, decision: PermissionDecision) { this.session(id).answer(requestId, decision); }
+  wholeRequest(id: string, requestId: string) { return this.sessions.get(id)?.wholeRequest(requestId) ?? null; }
   reply(id: string, requestId: string, answers: Record<string, string>) { this.session(id).reply(requestId, answers); }
   askSecrets(id: string, names: string[], why: string, keys?: KeysCard) { return this.session(id).askSecrets(names, why, keys); }
 

@@ -336,7 +336,7 @@ export async function answerSecrets({ sessionId, action, form }: SecretsRequest,
     case 'ask': {
       const names = [...new Set((form.get('names') ?? '').split(NAMES_SEPARATOR).filter(Boolean))];
       if (!names.length || !names.every(isSecretName)) return { status: 400, text: 'Give the names of the keys, as environment variables (GEMINI_API_KEY).' };
-      const why = (form.get('why') ?? '').slice(0, 500);
+      const why = form.get('why') ?? '';
       const again = form.get('again') === '1';
       const place = store.placeOf(sessionId);
       const canSave = place && !place.trigger && store.lasting ? true : undefined;

@@ -728,6 +728,7 @@ const messengers = new Messengers({
   lastWords: (sessionId) => mcpApi.lastWords(sessionId),
   quiet: (sessionId) => sessions.finishesQuietly(sessionId),
   triggers: () => triggers.list(),
+  wholeRequest: (sessionId, requestId) => sessions.wholeRequest(sessionId, requestId),
   answer: (sessionId, requestId, decision) => sessions.answer(sessionId, requestId, decision),
   reply: (sessionId, requestId, answers) => sessions.reply(sessionId, requestId, answers),
   send: (sessionId, text, files) => sessions.send(sessionId, text, [], files),

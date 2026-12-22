@@ -29,6 +29,8 @@ Atrium regarde les sessions toutes les 2 secondes et prévient chaque bot relié
 - une session qui s'arrête sur une erreur ;
 - une session qui finit son tour, avec ses derniers mots. Pas un run qui s'est fini par `finish_run` avec `quiet` : il n'a rien pour toi.
 
+Rien n'est coupé. Un texte trop long pour un message Telegram arrive en plusieurs, numérotés 1/3, 2/3, 3/3, environ un par seconde. Une permission montre tout, tel quel : la commande entière, ou les lignes que change l'écriture ou la modification d'un fichier. Ses boutons sont sous le dernier message, envoyé seulement une fois les autres arrivés. Si l'un d'eux n'arrive pas, il n'y a pas d'**Autoriser** : réponds dans Atrium. Un texte qui prendrait plus de 8 messages arrive en fichier, avec les boutons dans le message en dessous. Quand l'agent ne donne pas la modification qu'il demande, le bot le dit et ne propose que **Refuser**.
+
 Un lien qu'une session écrit `[libellé](https://…)` s'affiche comme son libellé, qu'on touche pour l'ouvrir.
 
 Quand tu réponds dans Atrium, les boutons disparaissent de Telegram.

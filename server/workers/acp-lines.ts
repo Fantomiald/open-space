@@ -21,14 +21,18 @@ export function askedTool(tool: string, call: Pick<ToolCallUpdate, 'content'>): 
   return tool === 'Edit' && first && first.oldText === null ? 'Write' : tool;
 }
 
+/** A change as the input of Claude's Write (a new file) or Edit. */
+const changeInput = ({ path, oldText, newText }: FileChange) => (oldText === null ? { file_path: path, content: newText } : { file_path: path, old_string: oldText, new_string: newText });
+
 /** A call's input as Claude's tool of that name takes it: an MCP tool's arguments, a command, a file and its change. */
 export function inputOf(call: ToolCallUpdate, tool = ''): Record<string, unknown> {
   if (tool.startsWith('mcp__') || isMcpCall(call.rawInput)) return mcpArguments(call.rawInput);
   const raw = asJson(call.rawInput);
   const command = Array.isArray(raw.command) ? raw.command.join(' ') : typeof raw.command === 'string' ? raw.command : typeof raw.CommandLine === 'string' ? raw.CommandLine : '';
   if (call.kind === 'execute') return { command: unwrapShell(command || call.title || '') };
-  const [change] = changesOf(call);
-  if (change) return change.oldText === null ? { file_path: change.path, content: change.newText } : { file_path: change.path, old_string: change.oldText, new_string: change.newText };
+  const [change, ...others] = changesOf(call);
+  // the page shows the first change; the others are told so that a request's whole text has them all
+  if (change) return { ...changeInput(change), ...(others.length ? { others: others.map(changeInput) } : {}) };
   const file = callPaths(call)[0];
   return file ? { file_path: file } : { description: call.title ?? '' };
 }
