@@ -805,7 +805,7 @@ function GroupComposer({ run, people, sessions }: { run: TeamRun; people: Person
   const composer = t.composer.composer;
   const mentionable = useMemo<Mentionable[]>(() => people.flatMap((person) => {
     const own = person.sessionId ? sessions[person.sessionId] : undefined;
-    return own ? [{ name: person.name, session: own, detail: person.job }] : [];
+    return own ? [{ name: person.name, session: { ...own, name: person.name, title: person.name, tags: [] }, detail: person.job }] : [];
   }), [people, sessions]);
   const ready = text.trim() !== '' && !attachments.preparing;
   const submit = () => {
