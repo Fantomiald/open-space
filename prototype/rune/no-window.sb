@@ -1,0 +1,4 @@
+; the window server is out of reach, so nothing can open on the screen; the GPU still draws
+(version 1)
+(allow default)
+(deny mach-lookup (global-name "com.apple.windowserver.active") (global-name "com.apple.windowserver") (global-name "com.apple.windowserver.session"))
