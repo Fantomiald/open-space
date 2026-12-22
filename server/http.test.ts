@@ -854,3 +854,57 @@ describe('the log of a request that failed', () => {
     }
   });
 });
+
+describe('the computer server’s addresses', () => {
+  let computerPort: number;
+  let computerServer: ReturnType<typeof createWebServer>['server'];
+  const calls: [string, string][] = [];
+  const watched: string[] = [];
+  const key = (sessionId: string) => `computer-${sessionId}`;
+
+  before(async () => {
+    computerPort = await freePort();
+    const policy = loopbackPolicy([computerPort], SECRET);
+    allowPhone(policy, 'box.example.ts.net');
+    computerServer = createWebServer({
+      policy, distDir: path.join(base, 'dist'), soundsDir: path.join(base, 'sounds'), attachmentsDir: path.join(base, 'attachments'), uploadsDir: path.join(base, 'uploads'), dev: false, devPort: 5174,
+      onConnection: () => {}, log: () => {},
+      computer: {
+        key,
+        on: (sessionId) => sessionId === 's1',
+        handle: async (sessionId, body) => { calls.push([sessionId, body]); return body === 'note' ? { status: 202, json: null } : { status: 200, json: { ok: true } }; },
+        watch: (sessionId, res) => { watched.push(sessionId); res.writeHead(200).end(); },
+      },
+    }).server;
+    await new Promise<void>((resolve) => computerServer.listen(computerPort, '127.0.0.1', resolve));
+  });
+
+  after(() => { computerServer.close(); computerServer.closeAllConnections(); });
+
+  const post = (target: string, body = '{}', headers: Record<string, string> = {}, host = `127.0.0.1:${computerPort}`) => rawPost(target, body, headers, host, computerPort);
+
+  it('answers a session that has it on, with its key', async () => {
+    assert.deepEqual(await post(`/computer/s1/${key('s1')}`, 'call'), { status: 200, body: '{"ok":true}' });
+    assert.equal((await post(`/computer/s1/${key('s1')}`, 'note')).status, 202);
+    assert.deepEqual(calls, [['s1', 'call'], ['s1', 'note']]);
+  });
+
+  it('does not exist for a wrong key, a session that has it off, a page or a phone’s name', async () => {
+    calls.length = 0;
+    assert.equal((await post(`/computer/s1/${key('s2')}`)).status, 404);
+    assert.equal((await post(`/computer/s2/${key('s2')}`)).status, 404);
+    assert.equal((await post(`/computer/s1/${key('s1')}/more`)).status, 404);
+    assert.equal((await post(`/computer/s1/${key('s1')}`, '{}', { Origin: `http://127.0.0.1:${computerPort}` })).status, 404);
+    assert.equal((await post(`/computer/s1/${key('s1')}`, '{}', {}, 'box.example.ts.net')).status, 404);
+    assert.equal((await rawRequest(`/computer/s1/${key('s1')}`, `127.0.0.1:${computerPort}`, computerPort)).status, 405);
+    assert.deepEqual(calls, []);
+  });
+
+  it('shows the picture to a page holding the cookie only', async () => {
+    const view = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${computerPort}/computer/s1/view`, { headers });
+    assert.equal((await view({})).status, 401);
+    assert.deepEqual(watched, []);
+    assert.equal((await view({ Cookie: COOKIE })).status, 200);
+    assert.deepEqual(watched, ['s1']);
+  });
+});
