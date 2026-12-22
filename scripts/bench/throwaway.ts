@@ -1,5 +1,5 @@
 // A folder under the temporary one and the programs started for it: nothing of either stays, however the run ends.
-import { type ChildProcess, spawn, type SpawnOptions } from 'node:child_process';
+import { type ChildProcess, spawn, type SpawnOptions, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -28,7 +28,11 @@ export function throwaway() {
   const erase = () => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   // the last resort, for an error nobody caught: nothing can be awaited here
   process.on('exit', () => {
-    for (const child of running) signalTree(child.pid, 'SIGKILL');
+    for (const child of running) {
+      // Windows: waited for, since what Node starts is killed as it ends, a taskkill still at work included
+      if (process.platform === 'win32') spawnSync(path.join(process.env.SystemRoot ?? String.raw`C:\Windows`, 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+      else signalTree(child.pid, 'SIGKILL');
+    }
     erase();
   });
 
