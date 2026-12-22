@@ -26,6 +26,7 @@ import { Snippet } from './Snippet.tsx';
 import { AUTO, type Who, WhoPicker } from './PersonPicker.tsx';
 import { TuneMenu } from './TuneMenu.tsx';
 import { ResumeSkeleton } from './Skeleton.tsx';
+import { Fibre } from './Fibre.tsx';
 import { SPLIT_HOME, useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 
 const RESUME_SHOWN = 6;
@@ -248,7 +249,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       <form className="cp-launcher__page" onSubmit={(e) => { e.preventDefault(); start(); }}>
         {!folded && (
           <div className="cp-launcher__intro">
-            <span className="cp-launcher__mark" aria-hidden="true"><BrandMark /></span>
+            <span className="cp-launcher__mark" aria-hidden="true"><BrandMark /><Fibre /></span>
             <h2>{words.title}</h2>
             {replacing && <p>{words.replaces(replacing)}</p>}
           </div>

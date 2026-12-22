@@ -115,6 +115,8 @@ export interface OpenSpaceApi {
   /** the folder of the calling session, for what is created without one */
   callerFolder: (caller: Caller) => string | null;
   sessions: () => SessionInfo[];
+  /** the name SendMessage reaches the session by, when it is not its `name` */
+  address: (sessionId: string) => string | undefined;
   /** what the session said last, '' when nothing yet */
   lastWords: (sessionId: string) => string;
   /** these throw when the session is unknown */
@@ -163,7 +165,8 @@ export interface OpenSpaceApi {
   sendFile: (botId: string, file: string, caption: string) => Promise<void>;
   /** the model a bot's agent answers with from its next message on, its conversation kept */
   setBotModel: (botId: string, model: string) => void;
-  notify: (botId: string, sessionId: string, text: string) => Promise<void>;
+  /** `sessionId`: the session that writes, whose name leads the text and whose reply comes back to it; null from the external program: plain text, no session to answer */
+  notify: (botId: string, sessionId: string | null, text: string) => Promise<void>;
   follow: (botId: string, sessionId: string, mode: FollowMode) => void;
   /** reads a pull request from its forge and links it to the session, or updates it (server/forges.ts); throws why not */
   linkPullRequest: (sessionId: string, asked: { url: string } | { number: number }, watch: boolean) => Promise<PullRequestLink>;
@@ -289,6 +292,7 @@ const triggerFields: Json = {
   account: { type: 'string', description: 'The Claude account its runs use: an id from list_accounts ("main" for the main one), or "" for the default account' },
   browser: { type: 'string', enum: ['', ...ACCOUNTS_BROWSERS], description: 'The browser of the user\'s accounts its runs use: "chrome" (their own Chrome), "shared", or "" for the setting\'s. Only the external program sets it, never a session.' },
   allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its runs use without asking, e.g. "Bash(git push *)". Only the external program sets them, never a session.' },
+  launchChoices: { type: 'boolean', description: 'For a trigger that starts a pipeline: a webhook call may pick the model, effort and account of some of its agents, with a members list in its JSON body ({"members": [{"name": "Developer", "model": "sonnet", "effort": "xhigh", "account": "main"}]}). Off by default. Only the external program sets it, never a session.' },
   team: { type: 'string', description: 'Id of a pipeline (list_pipelines) its runs start instead of a session; its prompt becomes the pipeline\'s task, and cwd, model and the session settings are not used. Empty: a session.' },
   mayStart: { type: 'array', items: { type: 'string' }, description: 'Ids of the other triggers its runs may start with run_trigger, e.g. a coordinator\'s workers; an id that is not another trigger\'s is dropped. Only the external program sets them, never a session.' },
   messengers: { type: 'array', items: { type: 'string' }, description: 'Bots told what its runs wait for and the files they send, by name or @username (the user\'s bots, Connections page in Atrium); [] for none' },
@@ -342,7 +346,7 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { name: { type: 'string' }, role: { type: 'string', description: 'Their job in a pipeline, e.g. Designer' }, prompt: { type: 'string', description: 'How they work: their rules and habits, written to them' }, model: { type: 'string' }, skills: { type: 'array', items: { type: 'string' }, description: 'Skills or commands they use, e.g. kit:design' } }, required: ['name'] },
     annotations: write,
   },
-  { name: 'list_sessions', for: ['session', 'external', 'messenger'], description: 'Lists the Atrium sessions: state (work, perm = waits for an answer, wait = done with its turn), what they wait for (permissions and questions, with their requestId) and what they said last. Poll it to relay permissions.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_sessions', for: ['session', 'external', 'messenger'], description: 'Lists the Atrium sessions: state (work, perm = waits for an answer, wait = turn done), what they wait for (permissions and questions, with their requestId) and what they said last; `address`, when given, replaces `name` in SendMessage "to". Poll it to relay permissions.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'send_message', for: FOLLOWERS, description: 'Sends a message to a session, as if typed in Atrium (it waits for the end of a turn under way).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, text: { type: 'string' } }, required: ['sessionId', 'text'] }, annotations: write },
   {
     name: 'answer_permission', for: ['external'],
@@ -417,8 +421,8 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   {
-    name: 'notify', for: ['session'],
-    description: 'Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. Their reply to it comes back to you as a message. Not for what Atrium already tells them (your permissions, the end of your turn).',
+    name: 'notify', for: ['session', 'external'],
+    description: 'Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. From a session, their reply to it comes back to you as a message; from the external program it does not, the text is plain. Not for what Atrium already tells them (your permissions, the end of your turn).',
     inputSchema: { type: 'object', properties: { text: { type: 'string' }, bot: { type: 'string', description: 'The bot, by name or @username; optional when there is only one' } }, required: ['text'] },
     annotations: write,
   },
@@ -477,13 +481,13 @@ export const TOOLS: Tool[] = [
   { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline).', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
   { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
   {
-    name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, all on one Claude account.',
+    name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, on one Claude account unless a member of members picks its own.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'string' }, task: { type: 'string', description: 'What the pipeline works on' },
         account: { type: 'string', description: 'The Claude account of this run: its name, email or id (list_accounts), "main" for the main one; the pipeline\'s own when left out' },
-        members: { type: 'array', description: 'This run\'s own model or effort for some of them, by first name (the pipeline stays as it is)', items: { type: 'object', properties: { name: { type: 'string', description: 'First name of the lead or an agent' }, model: { type: 'string' }, effort: { type: 'string', enum: ['', ...EFFORTS] } }, required: ['name'] } },
+        members: { type: 'array', description: 'This run\'s own model, effort or account for some of them, by first name (the pipeline stays as it is)', items: { type: 'object', properties: { name: { type: 'string', description: 'First name of the lead or an agent' }, model: { type: 'string' }, effort: { type: 'string', enum: ['', ...EFFORTS] }, account: { type: 'string', description: 'Its own Claude account, as the run\'s account' } }, required: ['name'] } },
       },
       required: ['id', 'task'],
     },
@@ -620,7 +624,7 @@ const REWRITTEN_FIELDS = ['prompt', 'cwd', 'team', 'permissionMode'] as const;
 
 /** Whether the user gave a trigger rights beyond its mode: rules, their Chrome, triggers to start, keys, their CLAUDE.md left out, another agent. */
 const hasWidenedRights = (api: OpenSpaceApi, trigger: Trigger) => trigger.allowedTools.length > 0 || trigger.browser !== '' || trigger.mayStart.length > 0
-  || api.triggerHasKeys(trigger.id) || dropsUserRules(trigger.restrict) || trigger.provider !== undefined;
+  || api.triggerHasKeys(trigger.id) || dropsUserRules(trigger.restrict) || trigger.provider !== undefined || trigger.launchChoices;
 
 /**
  * Why a session may not make this change to a trigger, null when it may: it would point rights the user gave for the
@@ -773,7 +777,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   };
   switch (name) {
     case 'list_sessions': return text(api.sessions().filter((each) => each.state !== 'closed' && (!('session' in caller) || !each.hidden || each.state === 'perm' || each.state === 'error')).map((each) => ({
-      id: each.id, name: each.name, cwd: each.cwd, state: each.state, since: new Date(each.stateSince).toISOString(),
+      id: each.id, name: each.name, address: api.address(each.id), cwd: each.cwd, state: each.state, since: new Date(each.stateSince).toISOString(),
       ...(each.trigger ? { trigger: each.trigger.name } : {}), remote: Boolean(each.remoteSession), account: each.account || 'main',
       waitsFor: each.permissions.map(shownWait), lastWords: api.lastWords(each.id).slice(0, 2000),
     })));
@@ -1037,11 +1041,15 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       return text('sent');
     }
     case 'notify': {
-      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      if (!('session' in caller) && !('external' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       const words = asString(args.text).trim();
       if (!words) return failure(st.triggers.mcp.noText);
       const bot = chosenBot(api, args.bot);
       if ('error' in bot) return failure(bot.error);
+      if (!('session' in caller)) {
+        await api.notify(bot.id, null, words);
+        return text('sent');
+      }
       await api.notify(bot.id, caller.session, words);
       return text('sent: their reply comes back to you as a message');
     }
@@ -1075,6 +1083,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (!('external' in caller) && fields.allowedTools !== undefined) return failure(st.triggers.mcp.rulesFromPage);
       // nor reach the user's Chrome without the yes switch_browser asks for; its restrictions only take away, so a session may set them
       if (!('external' in caller) && fields.browser !== undefined) return failure(st.triggers.mcp.browserFromPage);
+      // nor let a webhook call move a run onto another account or model
+      if (!('external' in caller) && fields.launchChoices !== undefined) return failure(st.triggers.mcp.launchChoicesFromPage);
       // nor move it to another agent, which reaches the folder's key files without asking
       if (!('external' in caller) && fields.provider !== undefined) return failure(st.triggers.mcp.providerFromPage);
       // nor let runs start triggers the user did not chain
@@ -1204,7 +1214,12 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (fromTeam) return failure(st.teams.mcp.notFromTeam);
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
-      const choices: LaunchChoice[] = asArray(args.members).filter(isJson).map((each) => ({ name: asString(each.name), ...(each.model !== undefined ? { model: asString(each.model) } : {}), ...(each.effort !== undefined ? { effort: asString(each.effort) as LaunchChoice['effort'] } : {}) }));
+      const choices: LaunchChoice[] = [];
+      for (const each of asArray(args.members).filter(isJson)) {
+        const own = toolAccount(api.accounts().list, each.account);
+        if (own && 'error' in own) return failure(own.error);
+        choices.push({ name: asString(each.name), ...(each.model !== undefined ? { model: asString(each.model) } : {}), ...(each.effort !== undefined ? { effort: asString(each.effort) as LaunchChoice['effort'] } : {}), ...(own && own.id !== '' ? { account: own.id } : {}) });
+      }
       const run = await api.launchTeam(asString(args.id), asString(args.task) && relayed(asString(args.task)), account && account.id !== '' ? account.id : undefined, choices, fromRun);
       if (!('teamId' in run)) return failure(run.error);
       return run.error ? failure(run.error) : text({ runId: run.id, leadSessionId: run.leadSessionId ?? null });

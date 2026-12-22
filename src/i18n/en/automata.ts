@@ -110,6 +110,7 @@ export const automata: Dictionary['automata'] = {
       keysHint: 'Given to every run through os-secret, without exposing their value. Once saved they cannot be read again, only replaced: prefer keys with limited rights.',
       rulesHint: 'What it does without asking, on top of its mode: one rule per line in Claude Code’s format, or a shortcut. Anything else waits for your go. A test uses none.',
       mayStart: 'May start', mayStartHint: 'The triggers its runs may start (a coordinator and its workers). A run starts no other, never creates nor changes a trigger, and only deletes its own. A test starts none.',
+      launchChoices: 'Let calls choose', launchChoicesHint: 'A call may pick the model, effort and account of some agents of the pipeline for its run, with a "members" list in its JSON body, e.g. {"task": "...", "members": [{"name": "Developer", "model": "sonnet", "effort": "xhigh", "account": "main"}]}. A name or account that does not exist refuses the call. Off: the body is only data.',
       remote: 'Remote Control', remoteHint: 'Follow the session and approve from the Claude app on your phone.',
       messengers: 'Tell', messengersHint: 'These bots get what its runs wait for and the files they send.',
       notifyDone: 'Tell when done', notifyDoneHint: 'Also sends the last answer of each run.',

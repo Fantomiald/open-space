@@ -29,7 +29,7 @@ export function SessionTabs({ view, pages, driving, agents, agent, setAgent, flo
         <button type="button" role="tab" aria-selected={view === 'thread' && !shownAgent} aria-label={t.focus.tabs.thread} title={words.conversation} onClick={() => show('thread')}><MessageIcon /><span>{t.focus.tabs.thread}</span></button>
         <button type="button" role="tab" aria-selected={view === 'changes'} aria-label={t.focus.tabs.changes} title={t.focus.tabs.changes} onClick={() => show('changes')}><DiffIcon /><span>{t.focus.tabs.changes}</span>{changes > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{changes}</span>}</button>
         {browsesFiles && <button type="button" role="tab" aria-selected={view === 'files'} aria-label={words.filesTab} title={words.filesTab} onClick={() => show('files')}><FolderIcon /><span>{words.filesTab}</span></button>}
-        {browserAvailable && <button type="button" role="tab" aria-selected={view === 'browser'} data-live={driving} aria-label={words.browserTab} title={driving ? words.browserLive : words.browserTab} onClick={() => show('browser')}><GlobeIcon /><span>{words.browserTab}</span></button>}
+        {browserAvailable && <button type="button" role="tab" aria-selected={view === 'browser'} data-live={driving} aria-label={words.browserTab} title={driving ? words.browserLive : words.browserTab} onClick={() => show('browser')}>{driving ? <span className="cp-tabs__pulse"><GlobeIcon /></span> : <GlobeIcon />}<span>{words.browserTab}</span></button>}
         {(pages > 0 || !!window.openSpaceDesktop) && <button type="button" role="tab" aria-selected={view === 'pages'} aria-label={words.pagesTab} title={words.pagesTab} onClick={() => show('pages')}><PagesIcon /><span>{words.pagesTab}</span>{pages > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{pages}</span>}</button>}
         {flow && <button type="button" role="tab" aria-selected={view === 'flow'} aria-label={words.flowTab} title={words.flowTab} onClick={() => show('flow')}><PipelineIcon /><span>{words.flowTab}</span></button>}
       </div>
@@ -97,7 +97,7 @@ export function WorkTabs({ view, pages, driving, agents, flow, changes, onClose 
   const working = agents.filter((each) => each.status === 'working').length;
   const tab = (target: PanelView, label: string, icon: ReactNode, count = 0, live = false) => (
     <button key={target} type="button" role="tab" aria-selected={view === target} data-live={live || undefined} title={label} onClick={() => showPanel(target)}>
-      {icon}<span className="cp-work__label">{label}</span>{count > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{count}</span>}
+      {live ? <span className="cp-tabs__pulse">{icon}</span> : icon}<span className="cp-work__label">{label}</span>{count > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{count}</span>}
     </button>
   );
   return (

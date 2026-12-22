@@ -1090,6 +1090,9 @@ export class SessionManager {
     return await this.logs.get(id)?.read(after, this.now()) ?? { events: [], truncated: false };
   }
 
+  /** The name other Claude Code sessions reach a session by (SendMessage "to"), when it is not its `name`: its title, or the name its live process was launched under. */
+  address(id: string): string | undefined { return this.sessions.get(id)?.otherAddress; }
+
   lastSaid(id: string): string {
     const said = this.logs.get(id)?.inMemory.findLast(({ ev }) => ev.k === 'say');
     return said?.ev.k === 'say' ? said.ev.text : '';

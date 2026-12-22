@@ -31,6 +31,7 @@ import { SaveNote } from './SaveNote.tsx';
 import { useAutosave, type SaveStatus } from './useAutosave.ts';
 import { useCan } from './useCan.ts';
 import { useUndo } from './useUndo.ts';
+import { Fibre } from './Fibre.tsx';
 
 type Shown = string | 'new' | null;
 
@@ -413,6 +414,7 @@ function DescribeField({ value, writer, onChange, onSend }: { value: string; wri
       {asking && <button type="button" className="cp-button cp-describe__see" onClick={follow}>{words.asking}</button>}
       {answered && <button type="button" className="cp-button cp-describe__see" onClick={follow}>{words.see}</button>}
       {!writing && value.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.send} title={words.send} onClick={onSend}><SendUpIcon /></button>}
+      {busy && <Fibre />}
     </div>
   );
 }

@@ -806,6 +806,29 @@ describe('teams', () => {
     assert.ok('input' in parsed && parsed.input.account === undefined);
   });
 
+  it('runs an agent on the account a launch chose for it, over the run\'s and the agent\'s own', async () => {
+    const made = setup();
+    const saved = await made.teams.save(undefined, input({ account: 'work', members: [member('m1', 'Zoé', { account: 'deepseek' }), member('m2', 'Malo'), member('m3', 'Léo', { after: ['m2'] })] }));
+    assert.ok('team' in saved);
+    const run = await made.teams.launch(saved.team.id, 'Ship it', 'perso', [{ name: 'zoé', account: 'other', model: 'sonnet', effort: 'xhigh' }, { name: 'Nora', account: 'main' }, { name: 'Léo', account: 'third' }]);
+    assert.ok('teamId' in run);
+    const accountOf = (name: string) => made.started.find((asked) => asked.name === name)?.account;
+    assert.equal(accountOf('Nora'), 'main', 'the lead');
+    assert.equal(accountOf('Zoé'), 'other', 'over the agent\'s own');
+    assert.equal(accountOf('Malo'), undefined, 'an agent with no choice and no account of its own follows the run');
+    assert.equal(made.started.find((asked) => asked.name === 'Zoé')?.model, 'sonnet');
+    assert.equal(made.started.find((asked) => asked.name === 'Zoé')?.effort, 'xhigh');
+    assert.equal(run.account, 'perso');
+    assert.equal(saved.team.members[0].account, 'deepseek', 'the pipeline itself stays as it is');
+    assert.equal(made.teams.get(saved.team.id)?.lead.account, undefined);
+    const wrongName = await made.teams.launch(saved.team.id, 'Again', undefined, [{ name: 'Nobody', account: 'main' }]);
+    assert.ok('error' in wrongName && !('teamId' in wrongName));
+    const wrongAccount = await made.teams.launch(saved.team.id, 'Again', undefined, [{ name: 'Malo', account: '../x' }]);
+    assert.ok('error' in wrongAccount && !('teamId' in wrongAccount));
+    assert.equal(made.teams.checkChoices(saved.team.id, [{ name: 'Malo', account: 'main' }]), null);
+    assert.ok(made.teams.checkChoices(saved.team.id, [{ name: 'Nobody' }]));
+  });
+
   it('takes the stop, continue and launch account messages from the page', () => {
     assert.deepEqual(parseClientMessage({ t: 'haltTeamRun', runId: 'abcdef1234567890' }), { t: 'haltTeamRun', runId: 'abcdef1234567890' });
     assert.deepEqual(parseClientMessage({ t: 'continueTeamRun', runId: 'abcdef1234567890' }), { t: 'continueTeamRun', runId: 'abcdef1234567890' });

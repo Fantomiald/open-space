@@ -4,6 +4,7 @@ import { sessionStatus, type Status } from '../state/status.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
 import { FailedIcon, PauseIcon, QuestionIcon, ReadyIcon, StartingIcon, PermissionIcon } from './Icons.tsx';
+import { Fibre } from './Fibre.tsx';
 
 export interface TeamFace { name: string; agent?: string; job?: string; command?: string }
 const NO_FACES: readonly TeamFace[] = [];
@@ -24,6 +25,7 @@ export function StatusPin({ status, resting = false, label, tile = false }: { st
   return (
     <span className="cp-pin" data-status={status ?? 'idle'} data-resting={resting} data-tile={tile || undefined} title={label}>
       {icon ? <span key={status ?? 'idle'} className="cp-pin__icon">{icon()}</span> : <span key={status ?? 'idle'} className="cp-pin__dot" />}
+      {tile && (status === 'working' || status === 'compacting') && <Fibre />}
     </span>
   );
 }

@@ -13,6 +13,7 @@ import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher, useSeveralAccounts } from './Accounts.tsx';
 import { isPaused, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
 import { useShortcutText } from './useShortcut.ts';
+import { Fibre } from './Fibre.tsx';
 import { isDevice, isLimited } from '../state/scope.ts';
 import { usePhone } from '../lib/phone.ts';
 
@@ -107,7 +108,7 @@ function Tab({ label, title, aria, pressed, count = 0, hot, signal, news, onClic
   const settingsOpen = useSessions((s) => s.settingsOpen);
   const button = (
     <button type="button" className="cp-header__tab" aria-pressed={pressed && !settingsOpen} aria-label={aria ?? label} data-news={news || undefined} onClick={onClick}>
-      {children}<span className="cp-header__tab-label">{label}</span>{count > 0 && <span className="cp-header__room-count" data-hot={hot || undefined} data-signal={signal ?? undefined} aria-hidden="true">{signal === 'ask' ? '!' : count}</span>}
+      {children}<span className="cp-header__tab-label">{label}</span>{count > 0 && <span className="cp-header__room-count" data-hot={hot || undefined} data-signal={signal ?? undefined} aria-hidden="true">{signal === 'ask' ? '!' : count}{signal === 'working' && <Fibre />}</span>}
     </button>
   );
   return <Tooltip text={title ?? label}>{button}</Tooltip>;

@@ -60,6 +60,12 @@ export interface TriggerInput {
    * never by a session (it would let a run start what the user did not chain).
    */
   mayStart: string[];
+  /**
+   * Whether a webhook call may pick, for its run, the model, effort and account of some agents of its pipeline (a `members`
+   * list in the JSON body). Set from the page or the external program, never by a session: a call could otherwise move a
+   * run onto another account or a costlier model. Off by default; a trigger saved before: off.
+   */
+  launchChoices: boolean;
   team: string;
   /** the bots (shared/messengers.ts) told what its runs wait for, the files they send, and with `notifyDone` when they finish */
   messengers: string[];
@@ -287,7 +293,7 @@ export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT)
 }
 
 export const DEFAULT_TRIGGER: TriggerInput = {
-  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, once: false, spawned: DEFAULT_SPAWNED, restrict: NO_RESTRICT,
+  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], launchChoices: false, team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, once: false, spawned: DEFAULT_SPAWNED, restrict: NO_RESTRICT,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -347,6 +353,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     account: typeof raw.account === 'string' && (raw.account === 'main' || ACCOUNT_ID.test(raw.account)) ? raw.account : base.account ?? '',
     allowedTools,
     mayStart,
+    launchChoices: flag('launchChoices', base.launchChoices ?? false),
     team,
     messengers,
     notifyDone: flag('notifyDone', base.notifyDone),
