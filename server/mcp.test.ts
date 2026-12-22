@@ -2015,6 +2015,16 @@ describe('the simulator tool', () => {
     assert.deepEqual(asked, [['start', 's1', 'U1']]);
   });
 
+  it('only looks in plan mode', async () => {
+    const { api, asked } = withSimulator();
+    const planning = { ...api, sessions: () => [{ id: 's1', permissionMode: 'plan' }] as unknown as SessionInfo[] };
+    await drive(api, { action: 'start' });
+    asked.length = 0;
+    for (const args of [{ action: 'start' }, { action: 'stop' }, { action: 'touch', x: 1, y: 1 }, { action: 'type', text: 'a' }, { action: 'home' }]) assert.equal((await drive(planning, args)).isError, true, args.action);
+    for (const action of ['devices', 'screenshot']) assert.ok(!(await drive(planning, { action })).isError, action);
+    assert.deepEqual(asked, []);
+  });
+
   it('takes its touches in the pixels of the picture it gives, inside it only', async () => {
     const { api, asked } = withSimulator();
     await drive(api, { action: 'start' });

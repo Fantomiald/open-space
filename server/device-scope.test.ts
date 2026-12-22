@@ -375,7 +375,9 @@ describe('the iOS simulator on a linked device', () => {
       assert.equal(deviceMay(message, FULL), true, message.t);
     }
     const seen: ServerMessage = { t: 'simulator', sessionId: 's1', simulator: null };
-    assert.equal(forDevice(seen, NONE), seen);
+    assert.deepEqual(forDevice(seen, NONE), seen);
+    const failed = { t: 'simulator', sessionId: 's1', simulator: { name: 'iPhone', phase: 'failed', failure: { reason: 'boot', detail: '/Users/me/Library' } } } as unknown as ServerMessage;
+    assert.ok(!JSON.stringify(forDevice(failed, ALL)).includes('/Users/me'), 'what simctl printed stays on the computer');
     assert.equal(forDevice({ t: 'simulatorDevices', devices: [] }, ALL), null);
   });
 });

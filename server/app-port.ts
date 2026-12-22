@@ -19,8 +19,8 @@ export type AppMessage =
   | { t: 'check' }
   | { t: 'seal'; id: number; text: string }
   | { t: 'open'; id: number; sealed: string[] }
-  /** starts or stops the process that shows the iOS simulators (server/simulator-host.ts) */
-  | { t: 'simulatorHost'; on: boolean };
+  /** starts or stops the process that shows the iOS simulators (server/simulator-host.ts); `id`: which start, given back in what is told of it */
+  | { t: 'simulatorHost'; id: number; on: boolean };
 
 /** From the app to the bridge: `sealed` in base64, null when sealing failed; `texts` null where a value could not be opened. */
 export type AppNews =
@@ -29,7 +29,7 @@ export type AppNews =
   | { t: 'sealed'; id: number; sealed: string | null }
   | { t: 'opened'; id: number; texts: (string | null)[] }
   /** where that process listens; null once it stopped on its own */
-  | { t: 'simulatorHost'; address: string | null };
+  | { t: 'simulatorHost'; id: number; address: string | null };
 
 interface ParentPort {
   postMessage(message: AppMessage): void;

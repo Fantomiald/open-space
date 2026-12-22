@@ -730,6 +730,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (message.activeAt) resumeFrom(message.activeAt);
         const seenElsewhere = adoptSeen(s.seen, message.sessions);
         if (seenElsewhere !== s.seen) { writePreference('seen', seenElsewhere); set({ seen: seenElsewhere }); }
+        // a simulator does not outlive Atrium: the window it floated in goes with it
+        if (s.pip?.lane === SIMULATOR_LANE && !message.simulators?.[s.pip.sessionId]) get().closePip();
         // the browser's language becomes the setting until the user picks one: the server speaks it too (a device may not set it)
         if (!message.preferences.language && !message.device) s.send({ t: 'preferences', preferences: { language: languageOf(navigator.languages) } });
         set({

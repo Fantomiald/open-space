@@ -8,6 +8,9 @@ export type SimulatorSupport = 'ready' | 'noXcode' | 'notMac' | 'intel';
 
 export type SimulatorOrientation = 'portrait' | 'landscape_left';
 
+/** A device's identifier, as simctl gives it: the only form that ever becomes one of its arguments ("all" is one too). */
+export const SIMULATOR_UDID = /^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/;
+
 export interface SimulatorDevice {
   udid: string;
   name: string;

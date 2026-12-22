@@ -291,7 +291,7 @@ export const settings: Dictionary['settings'] = {
       accountsBrowser: { title: 'Browser for your accounts', hint: '“My Chrome”: your real Chrome, signed in everywhere, through the Claude in Chrome extension. Trusted folders only, from the next launch.', options: { shared: 'Shared browser', chrome: 'My Chrome' } },
       keptSites: { title: 'Sites kept signed in', hint: 'The shared browser stays signed in there, subdomains included. One site per line, Google and YouTube already are.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Automatic mini window', hint: 'A tester’s browser opens in a mini window when you leave the Browser view.' },
-      agentCursor: { title: 'Agent’s cursor', hint: 'When an agent works in a browser, its cursor and an outline in its colour show where it acts.' },
+      agentCursor: { title: 'Agent’s cursor', hint: 'When an agent works in a browser or a simulator, its cursor and an outline in its colour show where it acts.' },
       roots: { title: 'Allowed folders', hint: 'Check the ones where you keep your projects.' },
       defaultFolder: { title: 'Default folder', hint: 'Shift+N starts a session in it.' },
       automata: { title: 'Your automatons', hint: 'Their triggers (set time, webhook) and their last runs.', action: 'Open automatons' },

@@ -104,7 +104,7 @@ import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
 import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, openUserChrome, testerAgents, testerLane, userMcpServers } from './browser.ts';
 import { IosProjects } from './ios-projects.ts';
-import { run, simulatorHost, Simulators } from './simulators.ts';
+import { run, runDetached, simulatorHost, Simulators } from './simulators.ts';
 import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/browser.ts';
 import { maskKnown, redact } from '../shared/redact.ts';
 import { ServerLog } from './server-log.ts';
@@ -270,7 +270,7 @@ const simulators = new Simulators({
   platform: process.platform, arch: process.arch,
   file: path.join(config.dataDir, 'simulators.json'),
   host: simulatorHost(path.join(import.meta.dirname, 'simulator-host.ts')),
-  run,
+  run, runDetached,
   onState: (sessionId, simulator) => broadcast({ t: 'simulator', sessionId, simulator }),
   onSupport: (support) => broadcast({ t: 'simulatorSupport', support }),
   log,
@@ -280,12 +280,14 @@ simulators.init().catch((error: unknown) => log('cannot look for the simulators'
 const iosProjects = new IosProjects();
 let iosFolders: string[] = [];
 function lookForIosFolders() {
-  const found = iosProjects.among(sessions.list().filter((session) => session.state !== 'closed').map((session) => session.cwd));
+  const found = iosProjects.among(sessions.list().filter((session) => !isOver(session)).map((session) => session.cwd));
   if (found.join('\n') === iosFolders.join('\n')) return;
   iosFolders = found;
   broadcast({ t: 'iosFolders', folders: found });
 }
 const mcpServers = userMcpServers(path.join(os.homedir(), '.claude.json'));
+/** A session at rest or ended: no simulator for it, nothing would shut it down. */
+const isOver = (session: SessionInfo) => session.state === 'closed' || session.resting === true;
 const stopSimulator = (sessionId: string) => { simulators.stop(sessionId).catch((error: unknown) => log('cannot stop the simulator of a session', error)); };
 /** the key to the shared browser (server/shared-browser.ts), apart from the session's own: a restricted session never gets it */
 const sharedKey = (sessionId: string) => browserKey(secret, `shared:${sessionId}`);
@@ -494,9 +496,12 @@ const sessions = new SessionManager({
   // a forgotten session's tabs go with it, whatever forgot it (a merge, a failed first message)...
   broadcast: (message) => {
     if (message.t === 'session') tagRuleRunner?.consider(message.session);
+    // however it ends (rest, end, a run capped, a branch merged), its simulator goes with it
+    if (message.t === 'session' && isOver(message.session)) stopSimulator(message.session.id);
     if (message.t === 'forgotten') {
       tagRuleRunner?.forget(message.sessionId);
       terminals.closeSession(message.sessionId);
+      stopSimulator(message.sessionId);
       dropClosedFromSections().catch((error: unknown) => log('cannot update the list sections', error));
     }
     broadcast(message);
@@ -519,10 +524,7 @@ const sessions = new SessionManager({
     void teamsLater?.turnEnded(sessionId, how);
     refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
   },
-  onRestedAlone: (sessionId) => {
-    browsers.stopSession(sessionId).catch((error: unknown) => log('cannot stop the browser of a session at rest', error));
-    stopSimulator(sessionId);
-  },
+  onRestedAlone: (sessionId) => { browsers.stopSession(sessionId).catch((error: unknown) => log('cannot stop the browser of a session at rest', error)); },
   onSubagentLeft: (sessionId, type) => {
     const lane = testerLane(type);
     if (lane) browsers.stop(browserId(sessionId, lane));
@@ -929,10 +931,10 @@ const teams = new Teams({
 });
 const teamsMessage = (): ServerMessage => ({ t: 'teams', state: teams.state() });
 async function restTeamSessions(ids: readonly string[]) {
-  for (const id of ids) { await sessions.rest(id).catch(() => {}); stopSimulator(id); await browsers.stopSession(id); }
+  for (const id of ids) { await sessions.rest(id).catch(() => {}); await browsers.stopSession(id); }
 }
 async function forgetTeamSessions(ids: readonly string[]) {
-  for (const id of ids) { await sessions.forget(id).catch(() => {}); stopSimulator(id); await browsers.forget(id); }
+  for (const id of ids) { await sessions.forget(id).catch(() => {}); await browsers.forget(id); }
 }
 await teams.load();
 await teams.relinkAgents(adoptedAgents);
@@ -1292,7 +1294,7 @@ const mcpApi: OpenSpaceApi = {
   answer: (sessionId, requestId, decision) => sessions.answer(sessionId, requestId, decision),
   reply: (sessionId, requestId, answers) => sessions.reply(sessionId, requestId, answers),
   interrupt: (sessionId) => sessions.interrupt(sessionId),
-  rest: async (sessionId) => { await sessions.rest(sessionId); stopSimulator(sessionId); await browsers.stopSession(sessionId); },
+  rest: async (sessionId) => { await sessions.rest(sessionId); await browsers.stopSession(sessionId); },
   simulators: {
     offeredTo: (sessionId) => simulators.support === 'ready' && sessions.list().some((session) => session.id === sessionId && (iosProjects.has(session.cwd) || simulators.states()[sessionId])),
     use: simulators,
@@ -1731,15 +1733,15 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
     case 'wake': sessions.callBack(message.sessionId); break;
-    case 'rest': await sessions.rest(message.sessionId); stopSimulator(message.sessionId); browsers.stopSession(message.sessionId); break;
-    case 'forget': await sessions.forget(message.sessionId, message.branch); stopSimulator(message.sessionId); await browsers.forget(message.sessionId); break;
+    case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
+    case 'forget': await sessions.forget(message.sessionId, message.branch); await browsers.forget(message.sessionId); break;
     case 'browser':
       if (sessions.list().some((session) => session.id === message.sessionId)) await browsers.act(browserId(message.sessionId, message.lane), message.action).catch((error: unknown) => log('browser', error));
       break;
     // a click lost while a tab closes is not worth telling
     case 'browserInput': await browsers.input(browserId(message.sessionId, message.lane), message.input).catch(() => {}); break;
     case 'simulator':
-      if (!sessions.list().some((session) => session.id === message.sessionId)) break;
+      if (!sessions.list().some((session) => session.id === message.sessionId && !isOver(session))) break;
       try {
         await simulators.act(message.sessionId, message.action);
         if (message.action.kind === 'devices') send({ t: 'simulatorDevices', devices: await simulators.devices() });

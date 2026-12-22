@@ -25,9 +25,9 @@ export function screenFraction(box: { left: number; top: number; width: number; 
   return { x: within((pointer.clientX - box.left) / box.width), y: within((pointer.clientY - box.top) / box.height) };
 }
 
-/** What a key pressed over the screen sends, or null: ⌘V comes as a paste, with the text of the computer's clipboard. */
-export function keyInput(event: { key: string; metaKey: boolean; ctrlKey: boolean }): SimulatorInput | null {
-  if (event.ctrlKey) return null;
+/** What a key pressed over the screen sends, or null: Shift+Tab leaves the screen, as nothing else does from the keyboard, and ⌘V comes as a paste, with the text of the computer's clipboard. */
+export function keyInput(event: { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }): SimulatorInput | null {
+  if (event.ctrlKey || (event.shiftKey && event.key === 'Tab')) return null;
   const letter = event.key.toLowerCase();
   if (event.metaKey) return /^[a-z]$/.test(letter) && letter !== 'v' ? { kind: 'shortcut', letter } : null;
   const key = SIMULATOR_KEYS.find((each) => each === event.key);

@@ -16,7 +16,7 @@ import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type Secret
 import { MAX_TAG, storedTags } from '../shared/tags.ts';
 import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
-import { MAX_SIMULATOR_TEXT, SIMULATOR_KEYS, type SimulatorAction, type SimulatorInput } from '../shared/simulator.ts';
+import { MAX_SIMULATOR_TEXT, SIMULATOR_KEYS, SIMULATOR_UDID, type SimulatorAction, type SimulatorInput } from '../shared/simulator.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
@@ -687,7 +687,6 @@ function parseBrowserInput(value: unknown): BrowserInput | null {
   }
 }
 
-const SIMULATOR_UDID = /^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/;
 const TOUCH_TYPES = new Set(['begin', 'move', 'end']);
 
 function parseSimulatorAction(value: unknown): SimulatorAction | null {

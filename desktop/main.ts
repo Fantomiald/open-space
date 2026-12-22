@@ -109,16 +109,16 @@ async function answerVault(child: UtilityProcess, message: Extract<AppMessage, {
 let simulatorHost: UtilityProcess | null = null;
 
 /** The process that shows the iOS simulators (server/simulator-host.ts), for the bridge: the app cannot run as plain Node. */
-function runSimulatorHost(child: UtilityProcess, on: boolean) {
+function runSimulatorHost(child: UtilityProcess, id: number, on: boolean) {
   simulatorHost?.kill();
   simulatorHost = null;
   if (!on) return;
   const host = utilityProcess.fork(path.join(OUT, 'server', 'simulator-host.js'), [], { env: hostEnvironment(process.env), stdio: 'pipe', serviceName: 'Atrium Simulator' });
   simulatorHost = host;
-  const tellBridge = (address: string | null) => { if (bridge === child) child.postMessage({ t: 'simulatorHost', address } satisfies AppNews); };
+  const tellBridge = (address: string | null) => { if (bridge === child) child.postMessage({ t: 'simulatorHost', id, address } satisfies AppNews); };
   host.stdout?.on('data', () => {});
   host.stderr?.on('data', (chunk: Buffer) => log(chunk.toString().trimEnd()));
-  host.once('message', (message: { address: string }) => tellBridge(message.address));
+  host.once('message', (message: { address: string }) => { if (simulatorHost === host) tellBridge(message.address); });
   host.once('exit', () => { if (simulatorHost === host) { simulatorHost = null; tellBridge(null); } });
 }
 
@@ -136,11 +136,11 @@ function startBridge(environment: NodeJS.ProcessEnv): Promise<string> {
       else if (message.t === 'restart' && update?.state === 'ready') { installing = true; quitting = true; stopBridge(child); }
       else if (message.t === 'check') checkNow();
       else if (message.t === 'seal' || message.t === 'open') void answerVault(child, message);
-      else if (message.t === 'simulatorHost') runSimulatorHost(child, message.on);
+      else if (message.t === 'simulatorHost') runSimulatorHost(child, message.id, message.on);
     });
     child.once('exit', (code) => {
       bridge = null;
-      runSimulatorHost(child, false);
+      runSimulatorHost(child, 0, false);
       // the sessions are saved: Squirrel (Mac) or the silent NSIS installer (Windows) replaces the app and opens the new one
       if (installing) { electronUpdater.autoUpdater.quitAndInstall(true, true); return; }
       if (quitting) { app.quit(); return; }

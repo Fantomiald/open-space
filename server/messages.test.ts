@@ -227,7 +227,7 @@ describe('the integrated terminal’s messages', () => {
 });
 
 describe('the simulator’s messages', () => {
-  const udid = '63F13C38-35F0-47CA-8C5B-272A9AEEFB1F';
+  const udid = 'AAAAAAAA-0000-0000-0000-000000000001';
   const action = (value: unknown) => parseClientMessage({ t: 'simulator', sessionId: 's1', action: value });
   const input = (value: unknown) => parseClientMessage({ t: 'simulatorInput', sessionId: 's1', input: value });
 

@@ -768,6 +768,7 @@ export const fr = {
     taken: (name: string) => `${name} est pris par une autre session: choisis un autre appareil.`,
     notStarted: (name: string, detail: string) => `${name} n’a pas démarré.${detail ? ` ${detail}` : ''}`,
     outside: (width: number, height: number) => `Donne des points de l’image: x de 0 à ${width}, y de 0 à ${height}.`,
+    planning: 'En mode plan, le simulateur se regarde seulement: devices ou screenshot.',
     unknownAction: 'Action inconnue: devices, start, stop, screenshot, touch, swipe, type, home ou rotate.',
   },
   workers: {

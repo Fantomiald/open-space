@@ -733,6 +733,7 @@ export const en: ServerDictionary = {
     taken: (name: string) => `${name} is used by another session: pick another device.`,
     notStarted: (name: string, detail: string) => `${name} did not start.${detail ? ` ${detail}` : ''}`,
     outside: (width: number, height: number) => `Give points of the picture: x from 0 to ${width}, y from 0 to ${height}.`,
+    planning: 'In plan mode the simulator is only looked at: devices or screenshot.',
     unknownAction: 'Unknown action: devices, start, stop, screenshot, touch, swipe, type, home or rotate.',
   },
   workers: {

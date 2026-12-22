@@ -41,10 +41,11 @@ describe('the user’s hand on the screen', () => {
   });
 
   it('sends keys by name, text as it reads, and leaves ⌘V to the paste', () => {
-    const key = (name: string, held = {}) => keyInput({ key: name, metaKey: false, ctrlKey: false, ...held });
+    const key = (name: string, held = {}) => keyInput({ key: name, metaKey: false, ctrlKey: false, shiftKey: false, ...held });
     assert.deepEqual(key('Enter'), { kind: 'key', key: 'Enter' });
+    assert.deepEqual(key('Tab'), { kind: 'key', key: 'Tab' });
     assert.deepEqual(key('é'), { kind: 'text', text: 'é' });
     assert.deepEqual(key('a', { metaKey: true }), { kind: 'shortcut', letter: 'a' });
-    for (const [name, held] of [['v', { metaKey: true }], ['Shift', {}], ['Dead', {}], ['c', { ctrlKey: true }]] as const) assert.equal(key(name, held), null, name);
+    for (const [name, held] of [['v', { metaKey: true }], ['Shift', {}], ['Dead', {}], ['c', { ctrlKey: true }], ['Tab', { shiftKey: true }]] as const) assert.equal(key(name, held), null, name);
   });
 });

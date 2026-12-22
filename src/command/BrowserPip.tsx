@@ -10,7 +10,7 @@ import type { Edge } from '../state/windows.ts';
 import { BrowserScreen, FormatSwitch, LanePicker, useLanes } from './BrowserView.tsx';
 import { boxVariables, floatingSurface } from './boxes.ts';
 import { SIMULATOR_LANE } from '../../shared/simulator.ts';
-import { SimulatorScreen } from './SimulatorView.tsx';
+import { SimulatorStage } from './SimulatorView.tsx';
 import { FreeHandles } from './FreeHandles.tsx';
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, PopOutIcon, PutBackIcon } from './Icons.tsx';
 import { OutControls } from './OutControls.tsx';
@@ -109,12 +109,12 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
 
   return (
     <section
-      className="cp-pip" aria-label={words.pipLabel(displayName(session))} data-folded={placement.folded} data-moving={moving}
+      className="cp-pip" aria-label={simulator ? t.session.simulator.pipLabel(displayName(session)) : words.pipLabel(displayName(session))} data-folded={placement.folded} data-moving={moving}
       style={boxVariables(box)}
       onPointerMove={drag} onPointerUp={drop} onPointerCancel={drop}
     >
       <header className="cp-pip__head" onPointerDown={(event) => grab(null, event)} onDoubleClick={(event) => { if (!(event.target as HTMLElement).closest(INTERACTIVE)) place({ ...placement, folded: !placement.folded }); }}>
-        <div className="cp-browser__lanes cp-pip__lanes" role="tablist" aria-label={words.lanes}>
+        <div className="cp-browser__lanes cp-pip__lanes" role="tablist" aria-label={words.pipLanes}>
           {shownSessions.split(',').map((id, at) => (
             <SessionLanes key={id} sessionId={id} first={at === 0} shown={id === session.id ? lane : null} onPick={(each) => openPip({ sessionId: id, lane: each })} />
           ))}
@@ -127,7 +127,7 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.dock} title={words.dock} onClick={dockPip}><PutBackIcon /></button>
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pipClose} title={words.pipClose} onClick={dismissPip}><CloseIcon /></button>
       </header>
-      {!placement.folded && (simulator ? <SimulatorScreen session={session} /> : <BrowserScreen key={browserId(session.id, lane)} session={session} lane={lane} />)}
+      {!placement.folded && (simulator ? <SimulatorStage session={session} /> : <BrowserScreen key={browserId(session.id, lane)} session={session} lane={lane} />)}
       {!placement.folded && <FreeHandles onPull={grab} />}
     </section>
   );
@@ -139,13 +139,13 @@ export function OutBrowser({ session, lane }: { session: SessionInfo; lane: numb
   const simulator = lane === SIMULATOR_LANE;
   const format = browser ? shownFormat(browser) : 'desktop';
   return (
-    <section className="cp-pip" data-detached="true" aria-label={t.session.browser.pipLabel(displayName(session))}>
+    <section className="cp-pip" data-detached="true" aria-label={(simulator ? t.session.simulator : t.session.browser).pipLabel(displayName(session))}>
       <header className="cp-pip__head">
         <span className="cp-pip__name">{displayName(session)}</span>
         {!simulator && <FormatSwitch session={session} lane={lane} format={browser && format} />}
         <OutControls target={{ kind: 'browser', sessionId: session.id, lane }} variant="small" />
       </header>
-      {simulator ? <SimulatorScreen session={session} /> : <BrowserScreen key={browserId(session.id, lane)} session={session} lane={lane} />}
+      {simulator ? <SimulatorStage session={session} /> : <BrowserScreen key={browserId(session.id, lane)} session={session} lane={lane} />}
     </section>
   );
 }
@@ -157,12 +157,15 @@ function SessionLanes({ sessionId, first, shown, onPick }: { sessionId: string; 
   return <>{!first && <span className="cp-pip__divider" aria-hidden="true" />}<Lanes session={session} shown={shown} onPick={onPick} /></>;
 }
 
+/** The names scroll in a narrow window: the one shown comes into sight. */
+const showTab = (tab: HTMLButtonElement | null) => { if (tab?.ariaSelected === 'true') tab.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
+
 function Lanes({ session, shown, onPick }: { session: SessionInfo; shown: number | null; onPick: (lane: number) => void }) {
   const simulator = useSessions((s) => s.simulators[session.id]);
   return (
     <>
       <LanePicker lanes={useLanes(session, true)} shown={shown} onPick={onPick} />
-      {simulator && <button type="button" role="tab" aria-selected={shown === SIMULATOR_LANE} data-live={!!simulator.act} title={simulator.name} onClick={() => onPick(SIMULATOR_LANE)}>{t.focus.tabs.simulator}</button>}
+      {simulator && <button ref={showTab} type="button" role="tab" aria-selected={shown === SIMULATOR_LANE} data-live={!!simulator.act} title={simulator.name} onClick={() => onPick(SIMULATOR_LANE)}>{t.focus.tabs.simulator}</button>}
     </>
   );
 }

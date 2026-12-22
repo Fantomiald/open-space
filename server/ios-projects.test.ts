@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -30,6 +30,18 @@ describe('the folders with an iOS app', () => {
     assert.equal(isIosProject(folder({ 'package.json': '{"dependencies":{"react":"19"}}', 'src/index.ts': '' })), false);
     assert.equal(isIosProject(folder({ 'node_modules/lib/ios/Podfile': '', '.cache/Podfile': '' })), false);
     assert.equal(isIosProject(path.join(base, 'missing')), false);
+  });
+
+  it('takes neither an Angular nor a Nuxt app for one, nor the home folder', () => {
+    assert.equal(isIosProject(folder({ 'src/app/app.config.ts': '' })), false);
+    assert.equal(isIosProject(folder({ 'app.config.ts': '' })), false);
+    assert.equal(isIosProject(os.homedir()), false);
+  });
+
+  it('never follows a link, which could lead to an endless file', { skip: process.platform === 'win32', timeout: 5000 }, () => {
+    const root = folder({ 'src/index.ts': '' });
+    for (const name of ['package.json', 'app.json', 'Podfile']) symlinkSync('/dev/zero', path.join(root, name));
+    assert.equal(isIosProject(root), false);
   });
 
   it('gives up on a huge tree', () => {

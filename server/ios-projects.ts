@@ -1,21 +1,37 @@
 // Which of the sessions' folders hold an iOS app: only those show the Simulator tab and get the simulator tool.
-import { readdirSync, readFileSync, type Dirent } from 'node:fs';
+import { closeSync, openSync, readdirSync, readSync, type Dirent } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 /** how deep a project is looked for under the session's folder (a monorepo's apps/mobile/ios) */
 const MAX_DEPTH = 3;
 /** the folders read at most for one session: a huge tree is given up on, never walked */
 const MAX_FOLDERS = 200;
+const MAX_READ = 100_000;
 const SKIPPED = new Set(['node_modules', 'Pods', 'DerivedData', 'build', 'dist', 'out', 'vendor', 'target']);
 /** a folder is looked at again after this: an app may have been created there since */
 const FRESH_MS = 60_000;
 
-const isExpo = (file: string) => {
-  try { return /"expo"\s*:/.test(readFileSync(file, 'utf8').slice(0, 100_000)); } catch { return false; }
-};
+/** Only its start is read: a repository is not to be trusted with the server's time. */
+function isExpo(file: string): boolean {
+  let opened: number | undefined;
+  try {
+    opened = openSync(file, 'r');
+    const start = Buffer.alloc(MAX_READ);
+    return /"expo"\s*:/.test(start.toString('utf8', 0, readSync(opened, start, 0, MAX_READ, 0)));
+  } catch {
+    return false;
+  } finally {
+    if (opened !== undefined) closeSync(opened);
+  }
+}
 
-/** Whether the folder holds an Xcode project, a Podfile, or an Expo app (which has no Xcode project of its own until built). */
+/**
+ * Whether the folder holds an Xcode project, a Podfile, or an Expo app (which has no Xcode project of its own until
+ * built). Links are never followed: one could lead to an endless file, such as /dev/zero. Never the home folder: it is no project, and macOS asks the user before its Desktop and Documents are read.
+ */
 export function isIosProject(folder: string): boolean {
+  if (path.resolve(folder) === os.homedir()) return false;
   let level = [folder];
   let read = 0;
   for (let depth = 0; depth <= MAX_DEPTH && level.length; depth++) {
@@ -28,7 +44,8 @@ export function isIosProject(folder: string): boolean {
         if (entry.isDirectory()) {
           if (/\.(?:xcodeproj|xcworkspace)$/.test(entry.name)) return true;
           if (!entry.name.startsWith('.') && !SKIPPED.has(entry.name)) next.push(path.join(each, entry.name));
-        } else if (entry.name === 'Podfile' || /^app\.config\.[cm]?[jt]s$/.test(entry.name)) return true;
+        } else if (!entry.isFile()) continue;
+        else if (entry.name === 'Podfile') return true;
         else if ((entry.name === 'app.json' || entry.name === 'package.json') && isExpo(path.join(each, entry.name))) return true;
       }
     }

@@ -13,9 +13,13 @@
 import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope, MASTER_ONLY_PREFERENCES } from '../shared/devices.ts';
 import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import type { Script } from '../shared/scripts.ts';
+import type { SimulatorState } from '../shared/simulator.ts';
 import type { TeamLead, TeamMember } from '../shared/teams.ts';
 
 type MessageType = ClientMessage['t'];
+
+/** A simulator without what simctl printed when it failed, which may name a path of the computer. */
+const withoutDetail = (simulator: SimulatorState): SimulatorState => (simulator.failure ? { ...simulator, failure: { reason: simulator.failure.reason, detail: '' } } : simulator);
 
 /** The messages a device may always send; the page also sends `presence` (handled before) and nothing else on its own at load. */
 const ALWAYS: readonly MessageType[] = [
@@ -116,7 +120,7 @@ const DEVICE_SEES = {
   // the sessions, their threads and what the page needs to show and drive them
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
-  paths: 'send', changes: 'send', branches: 'send', browser: 'send', simulator: 'send', simulatorSupport: 'send', iosFolders: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
+  paths: 'send', changes: 'send', branches: 'send', browser: 'send', simulator: 'redact', simulatorSupport: 'send', iosFolders: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
   appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send', limitQuestions: 'send', absence: 'send',
   deviceScope: 'send',
   // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
@@ -164,7 +168,8 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
         },
       };
     }
-    case 'hello': return { ...message, claude: withoutPath(message.claude), preferences: withoutCommand(message.preferences) };
+    case 'simulator': return { ...message, simulator: message.simulator && withoutDetail(message.simulator) };
+    case 'hello': return { ...message, ...(message.simulators ? { simulators: Object.fromEntries(Object.entries(message.simulators).map(([id, simulator]) => [id, withoutDetail(simulator)])) } : {}), claude: withoutPath(message.claude), preferences: withoutCommand(message.preferences) };
     case 'preferences': return { ...message, preferences: withoutCommand(message.preferences) };
     case 'claude': return { t: 'claude', claude: withoutPath(message.claude) };
     case 'claudeAccount': {

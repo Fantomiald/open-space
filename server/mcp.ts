@@ -910,9 +910,10 @@ const failure = (message: string) => ({ ...text(message), isError: true });
 type SimulatorUse = Pick<Simulators, 'states' | 'devices' | 'start' | 'stop' | 'touch' | 'swipe' | 'write' | 'button' | 'look' | 'agentSize'>;
 const MAX_TOUCH_MS = 5000;
 
-/** The simulator tool: its touches are pixels of the picture the agent was given, fractions of the screen for the simulator. */
-async function runSimulatorTool(simulators: SimulatorUse, sessionId: string, args: Json): Promise<Json> {
+/** The simulator tool: its touches are pixels of the picture the agent was given, fractions of the screen for the simulator. In plan mode it only looks. */
+async function runSimulatorTool(simulators: SimulatorUse, sessionId: string, args: Json, planning: boolean): Promise<Json> {
   const words = st.simulator;
+  if (planning && args.action !== 'devices' && args.action !== 'screenshot') return failure(words.planning);
   const shown = () => simulators.states()[sessionId];
   if (args.action === 'devices') return text((await simulators.devices()).map(({ udid, name, version, booted, sessionId: holder, last }) => ({ udid, name, version, booted, ...(holder ? { usedBy: holder === sessionId ? 'you' : 'another session' } : {}), ...(last ? { last } : {}) })));
   if (args.action === 'start') {
@@ -1075,7 +1076,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const given = api.workers.delegate(caller.session, { worker, kind: 'image', task: prompt, ...(model ? { model } : {}), scope: { uncommitted: true } });
       return 'error' in given ? failure(given.error) : text(given);
     }
-    case SIMULATOR: return 'session' in caller ? runSimulatorTool(api.simulators.use, caller.session, args) : failure(st.triggers.mcp.unknownTool(name));
+    case SIMULATOR: return 'session' in caller ? runSimulatorTool(api.simulators.use, caller.session, args, calling?.permissionMode === 'plan') : failure(st.triggers.mcp.unknownTool(name));
     case DELEGATE: case 'list_workers': case 'stop_worker': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       if (name === 'list_workers') return text(api.workers.list(caller.session));

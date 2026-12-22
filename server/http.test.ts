@@ -124,6 +124,7 @@ before(async () => {
   hooksPort = await freePort();
   modsPort = await freePort();
   const created = createWebServer({
+    simulators: { watch: async (id, res) => { res.writeHead(200).end(`live ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); } },
     policy: loopbackPolicy([port], SECRET), distDir, soundsDir: path.join(base, 'sounds'), attachmentsDir: path.join(base, 'attachments'), uploadsDir: path.join(base, 'uploads'), dev: false, devPort: 5174,
     onConnection: () => { connections++; }, log: () => {},
     transcribe: async (bytes, locale) => {
@@ -401,6 +402,14 @@ describe('pairing a browser', () => {
 
 describe('WebSocket upgrade', () => {
   const origin = () => `http://127.0.0.1:${port}`;
+
+  it('shows a session’s simulator to a page with the cookie only', async () => {
+    for (const kind of ['view', 'shot']) assert.equal((await fetch(`${origin()}/simulator/s1/${kind}`)).status, 401, kind);
+    const get = (target: string) => fetch(origin() + target, { headers: { Cookie: COOKIE } });
+    assert.equal(await (await get('/simulator/s1/view')).text(), 'live s1');
+    assert.equal((await get('/simulator/s1/shot')).headers.get('content-type'), 'image/png');
+    for (const target of ['/simulator/s2/shot', '/simulator/s1/exec', '/simulator/s1']) assert.equal((await get(target)).status, 404, target);
+  });
 
   it('accepts the session cookie from the app origin', async () => {
     assert.equal(await openSocket({ cookie: COOKIE, origin: origin() }), 'open');

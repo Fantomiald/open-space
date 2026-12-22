@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import type { SimulatorAct, SimulatorAction, SimulatorDevice, SimulatorFailure, SimulatorInput, SimulatorOrientation, SimulatorState, SimulatorSupport } from '../shared/simulator.ts';
-import { uprightDelta, uprightPoint } from '../shared/simulator.ts';
+import { SIMULATOR_UDID, uprightDelta, uprightPoint } from '../shared/simulator.ts';
 import { appPort, hostEnvironment } from './app-port.ts';
 import { asArray, asJson, asString } from './json.ts';
 import { type KeyEvent, namedEvents, shortcutEvents, textEvents } from './simulator-keys.ts';
@@ -50,6 +50,11 @@ export const run: Run = (program, args, { input, timeout = COMMAND_MS } = {}) =>
   child.stdin?.end(input ?? '');
 });
 
+/** Runs a program that outlives Open Space, which does not wait for it. */
+export function runDetached(program: string, args: readonly string[]) {
+  spawn(program, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+}
+
 /** The process that shows the devices: its address once it listens; `onGone` when it stops on its own. */
 export interface SimulatorHost {
   start(onGone: () => void): Promise<string>;
@@ -59,29 +64,29 @@ export interface SimulatorHost {
 /** The host run by Node, or by the app's main process when Open Space runs in the app. */
 export function simulatorHost(script: string): SimulatorHost {
   let stopHost = () => {};
+  let last = 0;
+  let heard: ((id: number, address: string | null) => void) | undefined;
+  const stopped = () => new Error('the simulator host stopped');
   return {
     start: (onGone) => new Promise((resolve, reject) => {
-      let stopped = false;
+      let current = true;
+      const over = (error: Error) => { current = false; clearTimeout(timer); reject(error); };
+      const gone = () => { if (!current) return; over(stopped()); onGone(); };
+      const listening = (address: string) => { if (!current) return; clearTimeout(timer); resolve(address); };
       const timer = setTimeout(() => { stopHost(); reject(new Error('the simulator host did not start')); }, HOST_MS);
-      const gone = () => { clearTimeout(timer); reject(new Error('the simulator host stopped')); if (!stopped) onGone(); };
-      const listening = (address: string) => { clearTimeout(timer); resolve(address); };
       if (appPort) {
-        const port = appPort;
-        let current = true;
-        port.on('message', ({ data }) => {
-          if (!current || data.t !== 'simulatorHost') return;
-          if (data.address) listening(data.address);
-          else { current = false; gone(); }
-        });
-        stopHost = () => { stopped = true; current = false; clearTimeout(timer); port.postMessage({ t: 'simulatorHost', on: false }); };
-        port.postMessage({ t: 'simulatorHost', on: true });
+        const port = appPort, id = ++last;
+        if (!heard) port.on('message', ({ data }) => { if (data.t === 'simulatorHost') heard?.(data.id, data.address); });
+        heard = (from, address) => { if (from !== id) return; if (address) listening(address); else gone(); };
+        stopHost = () => { if (!current) return; over(stopped()); port.postMessage({ t: 'simulatorHost', id, on: false }); };
+        port.postMessage({ t: 'simulatorHost', id, on: true });
         return;
       }
       const child = fork(script, [], { env: hostEnvironment(process.env), stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
       child.once('message', (message) => listening(asString(asJson(message).address)));
       child.once('error', gone);
       child.once('exit', gone);
-      stopHost = () => { stopped = true; clearTimeout(timer); child.kill(); };
+      stopHost = () => { if (!current) return; over(stopped()); child.kill(); };
     }),
     stop: () => stopHost(),
   };
@@ -132,6 +137,7 @@ export interface SimulatorDeps {
   file: string;
   host: SimulatorHost;
   run: Run;
+  runDetached: (program: string, args: readonly string[]) => void;
   onState: (sessionId: string, state: SimulatorState | null) => void;
   onSupport: (support: SimulatorSupport) => void;
   log: (message: string, error?: unknown) => void;
@@ -145,6 +151,10 @@ export interface SimulatorPicture { data: string; mediaType: 'image/jpeg'; width
 export class Simulators {
   private readonly deps: SimulatorDeps;
   private readonly live = new Map<string, Live>();
+  /** what each session was last asked, a start or a stop: an older start still under way gives up */
+  private readonly turns = new Map<string, number>();
+  /** the devices going down, which `simctl` still lists as on */
+  private readonly goingOff = new Map<string, Promise<void>>();
   private readonly now: () => number;
   private readonly pause: (ms: number) => Promise<void>;
   private saved: Saved;
@@ -172,7 +182,7 @@ export class Simulators {
     const started = this.now() - os.uptime() * 1000;
     const left = this.saved.owned.filter((each) => each.at > started);
     this.save({ owned: [] });
-    await Promise.all(left.map(({ udid }) => this.simctl('shutdown', udid)));
+    await Promise.all(left.map(({ udid }) => this.turnOff(udid)));
   }
 
   /**
@@ -189,15 +199,18 @@ export class Simulators {
   }
 
   async devices(): Promise<SimulatorDevice[]> {
+    const all = await this.list();
     const holders = new Map([...this.live].map(([sessionId, live]) => [live.state.udid, sessionId]));
-    return (await this.list()).map(({ type: _type, runtime: _runtime, ...device }) => ({ ...device, sessionId: holders.get(device.udid) ?? null, last: device.udid === this.saved.last }));
+    return all.map(({ type: _type, runtime: _runtime, ...device }) => ({
+      ...device, booted: device.booted && !this.goingOff.has(device.udid), sessionId: holders.get(device.udid) ?? null, last: device.udid === this.saved.last,
+    }));
   }
 
   /** The user's buttons, but the list of devices, answered apart. */
   async act(sessionId: string, action: SimulatorAction) {
     switch (action.kind) {
       case 'start': return this.start(sessionId, action.udid);
-      case 'copy': return this.start(sessionId, await this.copy(action.udid));
+      case 'copy': return this.startCopy(sessionId, action.udid);
       case 'stop': return this.stop(sessionId);
       case 'home': return this.home(sessionId);
       case 'rotate': return this.rotate(sessionId);
@@ -208,30 +221,42 @@ export class Simulators {
 
   /**
    * Shows a device in a session, booted if it is off; the one it had goes first. Resolves once it is live or has failed,
-   * the session's state saying which. Refused when another session holds the device.
+   * the session's state saying which, or once a later start or stop of the session took its place. Refused when another
+   * session holds the device: from the check to the reservation nothing waits, so two sessions never get the same one.
    */
   async start(sessionId: string, udid: string): Promise<void> {
     if (this.supported !== 'ready') throw new Error(`no simulator here: ${this.supported}`);
+    const turn = this.nextTurn(sessionId);
     const device = (await this.list()).find((each) => each.udid === udid);
+    if (this.turns.get(sessionId) !== turn) return;
     if (!device) throw new Error('unknown device');
     const holder = [...this.live].find(([, live]) => live.state.udid === udid)?.[0];
     if (holder && holder !== sessionId) throw new Error('this device is used by another session');
     const before = this.live.get(sessionId);
-    if (before && holder === sessionId && before.state.phase !== 'failed') return;
-    const owned = holder === sessionId && before?.state.owned ? true : !device.booted;
-    if (before) await this.stop(sessionId, holder === sessionId);
+    const again = before?.state.udid === udid;
+    if (again && before.state.phase !== 'failed') return;
+    const goingOff = this.goingOff.get(udid);
+    const booted = device.booted && !goingOff;
+    const owned = (again && before.state.owned) || !booted;
+    if (before) this.release(sessionId, before, again);
 
     const live: Live = {
-      state: { udid, name: device.name, version: device.version, family: device.family, phase: 'starting', step: device.booted ? 'picture' : 'boot', since: this.now(), owned, orientation: 'portrait', size: null, pointer: null, act: null },
+      state: { udid, name: device.name, version: device.version, family: device.family, phase: 'starting', step: booted ? 'picture' : 'boot', since: this.now(), owned, orientation: 'portrait', size: null, pointer: null, act: null },
       socket: null, viewers: new Set(), queue: Promise.resolve(), typed: '',
     };
     this.live.set(sessionId, live);
     this.save({ last: udid, ...(owned ? { owned: [...this.saved.owned.filter((each) => each.udid !== udid), { udid, at: this.now() }] } : {}) });
     this.tell(sessionId, live);
 
-    if (!device.booted) {
-      const failed = await this.boot(udid);
+    if (!booted) {
+      await goingOff;
       if (this.live.get(sessionId) !== live) return;
+      const failed = await this.boot(udid);
+      if (this.live.get(sessionId) !== live) {
+        // stopped before simctl had begun to boot it: its shutdown came too early
+        if (![...this.live.values()].some((each) => each.state.udid === udid)) await this.turnOff(udid);
+        return;
+      }
       if (failed) { this.fail(sessionId, live, failed.reason, failed.detail); return; }
       this.change(sessionId, live, { step: 'picture' });
     }
@@ -245,33 +270,63 @@ export class Simulators {
     }
   }
 
-  /** The device leaves the session, shut down if Open Space booted it (`keepOn`: it is about to be shown again). */
-  async stop(sessionId: string, keepOn = false) {
+  /** The device leaves the session, shut down if Open Space booted it; a start still under way is called off. */
+  async stop(sessionId: string) {
+    this.nextTurn(sessionId);
     const live = this.live.get(sessionId);
     if (!live) return;
-    this.live.delete(sessionId);
-    this.close(live);
+    this.release(sessionId, live, false);
     this.deps.onState(sessionId, null);
     if (!this.live.size) this.stopHost();
-    if (!live.state.owned || keepOn) return;
-    const { udid } = live.state;
-    await this.simctl('shutdown', udid);
-    if (![...this.live.values()].some((each) => each.state.udid === udid)) this.save({ owned: this.saved.owned.filter((each) => each.udid !== udid) });
+    await this.goingOff.get(live.state.udid);
+  }
+
+  private nextTurn(sessionId: string): number {
+    const turn = (this.turns.get(sessionId) ?? 0) + 1;
+    this.turns.set(sessionId, turn);
+    return turn;
+  }
+
+  /** At once, without waiting: the session no longer has the device, which starts going down if it was ours (`keepOn`: it is shown again). */
+  private release(sessionId: string, live: Live, keepOn: boolean) {
+    this.live.delete(sessionId);
+    this.close(live);
+    if (live.state.owned && !keepOn) void this.turnOff(live.state.udid);
+  }
+
+  private turnOff(udid: string): Promise<void> {
+    const off: Promise<void> = this.simctl('shutdown', udid).then(() => {
+      if (this.goingOff.get(udid) !== off) return;
+      this.goingOff.delete(udid);
+      if (![...this.live.values()].some((each) => each.state.udid === udid)) this.save({ owned: this.saved.owned.filter((each) => each.udid !== udid) });
+    });
+    this.goingOff.set(udid, off);
+    return off;
+  }
+
+  /** A blank device of the same model, for the session; deleted if the session was stopped while it was made. */
+  private async startCopy(sessionId: string, udid: string) {
+    const turn = this.nextTurn(sessionId);
+    const made = await this.copy(udid);
+    if (this.turns.get(sessionId) === turn) await this.start(sessionId, made);
+    else await this.simctl('delete', made);
   }
 
   /** Open Space stops: the devices it booted go down on their own, without making it wait. */
   shutdown() {
-    const owned = [...this.live.values()].filter((live) => live.state.owned).map((live) => live.state.udid);
+    const owned = this.saved.owned.map((each) => each.udid);
+    // written down as gone: the user may turn one on themselves before the next launch, which must then leave it alone
+    this.save({ owned: [] });
     for (const live of this.live.values()) this.close(live);
     this.live.clear();
     this.stopHost();
-    for (const udid of owned) spawn('/usr/bin/xcrun', ['simctl', 'shutdown', udid], { stdio: 'ignore', detached: true }).unref();
+    for (const udid of owned) this.deps.runDetached('/usr/bin/xcrun', ['simctl', 'shutdown', udid]);
   }
 
   /** The live picture (MJPEG), passed on from the host while the page watches. */
   async watch(sessionId: string, res: http.ServerResponse) {
     const live = this.live.get(sessionId);
-    if (!live || live.state.phase !== 'live') { res.writeHead(404).end(); return; }
+    if (live?.state.phase !== 'live') { res.writeHead(404).end(); return; }
     const request = http.get(`${await this.address()}/helper/${live.state.udid}/stream.mjpeg`, (picture) => {
       if (picture.statusCode !== 200) { picture.resume(); res.writeHead(502).end(); return; }
       res.writeHead(200, { 'Content-Type': picture.headers['content-type'] ?? 'multipart/x-mixed-replace; boundary=frame', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -462,7 +517,8 @@ export class Simulators {
 
   /** The device's input, and its size with its first picture. */
   private async connect(sessionId: string, live: Live): Promise<{ width: number; height: number }> {
-    const address = `${await this.address()}/helper/${live.state.udid}`;
+    const host = await this.address();
+    const address = `${host}/helper/${live.state.udid}`;
     const deadline = this.now() + PICTURE_MS;
     let size: { width: number; height: number } | null = null;
     while (!size) {
@@ -471,7 +527,7 @@ export class Simulators {
       if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) size = { width: Math.min(width, height), height: Math.max(width, height) };
       else if (this.now() > deadline) throw new Error('no picture of the simulator');
       else await this.pause(250);
-      if (this.live.get(sessionId) !== live) throw new Error('stopped');
+      if (this.live.get(sessionId) !== live || !this.host) throw new Error('serve-sim');
     }
     const socket = new WebSocket(`${address.replace('http', 'ws')}/ws`);
     live.socket = socket;
@@ -482,11 +538,13 @@ export class Simulators {
   }
 
   private address(): Promise<string> {
-    this.host ??= this.deps.host.start(() => {
-      this.host = null;
+    if (this.host) return this.host;
+    const host: Promise<string> = this.deps.host.start(() => {
+      if (this.host === host) this.host = null;
       for (const [sessionId, live] of this.live) if (live.state.phase === 'live') this.fail(sessionId, live, 'picture', 'serve-sim');
-    }).catch((error: unknown) => { this.host = null; throw error; });
-    return this.host;
+    }).catch((error: unknown) => { if (this.host === host) this.host = null; throw error; });
+    this.host = host;
+    return host;
   }
 
   private stopHost() {
@@ -504,10 +562,11 @@ export class Simulators {
 
   /** The live devices that are no longer on, shut down from Xcode or by a command, say so. */
   async lookForOff() {
+    const before = [...this.live].filter(([, live]) => live.state.phase === 'live');
     const all = await this.list().catch(() => null);
     if (!all) return;
-    for (const [sessionId, live] of this.live) {
-      if (live.state.phase === 'live' && !all.some((each) => each.udid === live.state.udid && each.booted)) this.fail(sessionId, live, 'off', '');
+    for (const [sessionId, live] of before) {
+      if (this.live.get(sessionId) === live && live.state.phase === 'live' && !all.some((each) => each.udid === live.state.udid && each.booted)) this.fail(sessionId, live, 'off', '');
     }
   }
 
@@ -537,7 +596,7 @@ export class Simulators {
   private read(): Saved {
     try {
       const saved = asJson(JSON.parse(readFileSync(this.deps.file, 'utf8')));
-      const owned = asArray(saved.owned).map(asJson).flatMap(({ udid, at }) => (typeof udid === 'string' && typeof at === 'number' ? [{ udid, at }] : []));
+      const owned = asArray(saved.owned).map(asJson).flatMap(({ udid, at }) => (typeof udid === 'string' && SIMULATOR_UDID.test(udid) && typeof at === 'number' ? [{ udid, at }] : []));
       return { owned, last: asString(saved.last) || null };
     } catch {
       return { owned: [], last: null };
