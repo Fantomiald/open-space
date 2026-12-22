@@ -229,6 +229,51 @@ try {
     check(`${kind}: back gives the list again`, await within(10, async () => Boolean(await named(PAGES[kind].rowRole, SESSION))));
   }
 
+  const address = () => chrome.evaluate<string>('location.href');
+  const headed = (name: string) => within(10, async () => Boolean(await named('heading', name)));
+  const listed = () => within(10, async () => Boolean(await named('option', SESSION)));
+
+  /** The phone's back gesture, a reload, and a link straight to a conversation. Starts and ends on the list. */
+  async function comingBack(url: string) {
+    const origin = new URL(url).origin;
+    const open = async () => {
+      await tap(await reach('option', SESSION));
+      await seen('textbox', PAGES.rune.box);
+    };
+    const close = async () => {
+      await tap(await seen('button', PAGES.rune.back));
+      await seen('option', SESSION);
+    };
+    await open();
+    await close();
+    const steps = () => chrome.evaluate<number>('history.length');
+    const once = await steps();
+    await open();
+    await close();
+    await open();
+    await close();
+    check(`rune: opening and closing adds nothing to the history (${once} steps, then ${await steps()})`, await steps() === once);
+
+    await open();
+    const there = await address();
+    await cdp('Page.reload');
+    await sleep(1000);
+    check('rune: a reload while reading shows the same session', await headed(SESSION));
+    // put off, so that the answer comes before the page goes
+    const gesture = () => cdp('Runtime.evaluate', { expression: 'setTimeout(() => history.back())' });
+    await gesture();
+    check('rune: and the back gesture then gives the list', await listed());
+    await gesture();
+    // no answer while the page changes: asked again
+    check('rune: from the list the back gesture leaves the page', await within(10, () => address().then((now) => !now.startsWith(origin), () => false)));
+
+    // as a link or a bookmark opens it
+    await cdp('Page.navigate', { url: there.replace(/^.*#/, `${origin}/#`) });
+    check('rune: a link to a conversation shows it', await headed(SESSION));
+    await tap(await seen('button', PAGES.rune.back));
+    check('rune: and the button back gives the list, in the page', await listed() && (await address()).startsWith(origin));
+  }
+
   /** The connection is lost, the page is put to sleep, and both come back. */
   async function interrupted(folder: string, served: Awaited<ReturnType<typeof front>>) {
     const box = await seen('textbox', PAGES.rune.box);
@@ -264,6 +309,7 @@ try {
     await collect();
     if (kind === 'rune') served = await interrupted(page.folder, served);
     await back(kind);
+    if (kind === 'rune') await comingBack(served.url);
     const all = sizes(page.folder, present(page.folder));
     results[kind] = { millisecondsToList: listed, downloadedToList: total(first), downloadedInAll: total(all), files: all, ...found };
     served.cut();
