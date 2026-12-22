@@ -30,4 +30,11 @@ describe('loadConfig', () => {
     assert.equal(loadConfig({ OFFICE_SEAT_WAIT_MINUTES: '30' }, '/h').seatWaitMs, 30 * 60_000);
   });
 
+  it('locks the number of live sessions when OFFICE_MAX_LIVE is a positive whole number', () => {
+    assert.deepEqual([loadConfig({ OFFICE_MAX_LIVE: '8' }, '/h'), loadConfig({ OFFICE_MAX_LIVE: '60' }, '/h')].map((config) => [config.maxLive, config.maxLiveLocked]), [[8, true], [60, true]]);
+    for (const raw of [undefined, '', 'abc', '-3', '0', '1.5']) {
+      const config = loadConfig({ OFFICE_MAX_LIVE: raw }, '/h');
+      assert.deepEqual([config.maxLive, config.maxLiveLocked], [12, false], String(raw));
+    }
+  });
 });

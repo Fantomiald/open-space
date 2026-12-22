@@ -8,6 +8,7 @@ import { RUN_ID } from '../shared/automata.ts';
 import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
 import { MAX_TEAM_TASK, MEMBER_ID, parseTeamInput, TEAM_ID } from '../shared/teams.ts';
 import { AGENT_ID, parseAgent } from '../shared/agents.ts';
+import { choiceChanges, storedChoices } from '../shared/agent-options.ts';
 import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type ServerMessage, type SessionOptions } from '../shared/protocol.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
@@ -115,6 +116,10 @@ function parseOptions(raw: unknown): SessionOptions | null {
   if (options.providerModel !== undefined) {
     if (typeof options.providerModel !== 'string' || (options.providerModel !== '' && !MODEL_PATTERN.test(options.providerModel))) return null;
     result.providerModel = options.providerModel;
+  }
+  if (options.providerOptions !== undefined) {
+    const choices = storedChoices(options.providerOptions);
+    if (choices) result.providerOptions = choices;
   }
   if (options.effort !== undefined) {
     if (!(EFFORTS as readonly unknown[]).includes(options.effort)) return null;
@@ -445,11 +450,12 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const ultracode = raw.ultracode === undefined || typeof raw.ultracode === 'boolean' ? raw.ultracode : null;
       const fastMode = raw.fastMode === undefined || typeof raw.fastMode === 'boolean' ? raw.fastMode : null;
       const permissionMode = raw.permissionMode === undefined || isPermissionMode(raw.permissionMode) ? raw.permissionMode : null;
-      if (model === null || effort === null || ultracode === null || fastMode === null || permissionMode === null) return null;
-      if (model === undefined && effort === undefined && ultracode === undefined && fastMode === undefined && permissionMode === undefined) return null;
+      const options = choiceChanges(raw.options);
+      if (model === null || effort === null || ultracode === null || fastMode === null || permissionMode === null || options === null) return null;
+      if (model === undefined && effort === undefined && ultracode === undefined && fastMode === undefined && permissionMode === undefined && options === undefined) return null;
       return {
         t: 'tune', sessionId, ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(ultracode !== undefined ? { ultracode } : {}),
-        ...(fastMode !== undefined ? { fastMode } : {}), ...(permissionMode !== undefined ? { permissionMode } : {}),
+        ...(fastMode !== undefined ? { fastMode } : {}), ...(permissionMode !== undefined ? { permissionMode } : {}), ...(options ? { options } : {}),
       };
     }
     case 'remoteControl': return sessionId && typeof raw.enabled === 'boolean' ? { t: 'remoteControl', sessionId, enabled: raw.enabled } : null;

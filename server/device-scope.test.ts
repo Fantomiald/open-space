@@ -231,6 +231,12 @@ describe('what a linked device is sent', () => {
     assert.equal(forDevice(file, NONE), null);
   });
 
+  it('is told what takes the places only with full access', () => {
+    const places: ServerMessage = { t: 'places', live: 3, max: 12, shared: 10, locked: false, memory: 1, waiting: [{ title: 'nightly', since: 0 }] };
+    assert.equal(forDevice(places, ALL), null);
+    assert.equal(forDevice(places, FULL), places);
+  });
+
   it('gets nothing of a message type nobody decided for it', () => {
     assert.equal(forDevice({ t: 'machineSecrets', token: 'x' } as unknown as ServerMessage, ALL), null);
   });

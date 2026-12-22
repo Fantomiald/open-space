@@ -6,7 +6,8 @@ import {
   type ContentBlock, type CreateElicitationRequest, type CreateElicitationResponse, type McpServer, type NewSessionResponse, type RequestPermissionRequest, type ToolKind,
   type RequestPermissionResponse, RequestError, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, type UsageUpdate,
 } from '@agentclientprotocol/sdk';
-import { type ImageUpload, isPermissionMode, type PermissionMode, type WorkerCli, type WorkerLimit, type WorkerModel } from '../../shared/protocol.ts';
+import { type ImageUpload, isPermissionMode, type PermissionMode, type WorkerCli, type WorkerLimit, type WorkerModel, type WorkerOption } from '../../shared/protocol.ts';
+import { effortOption, governsPermissions, speedOption, switchOf } from '../../shared/agent-options.ts';
 import { ALWAYS_ASKED_TOOLS, MCP_SERVER_NAME } from '../../shared/triggers.ts';
 import { type ElicitationAnswer, type LaunchOptions, type PermissionAnswer, type ProcessHandle, type ProcessHandlers, RUN_TOOLS, SESSION_TOOLS } from '../claude-process.ts';
 import { DIFF_TOOLS } from '../diffs.ts';
@@ -14,7 +15,7 @@ import { isHiddenPath } from '../hidden-files.ts';
 import { st } from '../i18n/index.ts';
 import { asJson, asNumber, asString, type Json } from '../json.ts';
 import { agentLabel } from './registry.ts';
-import { AcpAgent, type AcpActivity, type AcpCall, type AcpTransport, callPaths, currentMode, currentModel, isMcpCall, modelChoices, offeredModes, pickMode, spawnTransport, WRITES } from './acp.ts';
+import { AcpAgent, type AcpActivity, type AcpCall, type AcpTransport, callPaths, currentMode, currentModel, isMcpCall, modelChoices, offeredModes, optionChoices, pickMode, spawnTransport, WRITES } from './acp.ts';
 import { totalTokens } from '../../shared/usage.ts';
 import { acpMcpServers, askedTool, changesOf, choose, commandsOf, editResult, inputOf, planInput, turnTokens } from './acp-lines.ts';
 import { allowedByRules } from './acp-rules.ts';
@@ -61,6 +62,8 @@ export interface AcpLaunch extends LaunchOptions {
   onConversation: (id: string) => void;
   systemPrompt: string;
   openSpaceMcpUrl?: string;
+  /** what was chosen for the agent's own options (effort, speed…), by option id; a run's effort and fast mode go to the options of those categories */
+  options?: Record<string, string>;
   /** started by another session: an agent offering none of the known modes runs nothing, instead of keeping its own default */
   strictModes?: true;
   /** the whole thread as a handoff, sent first when the agent lost its conversation (session/load failed) */
@@ -74,6 +77,8 @@ export interface AcpProcessDeps {
   transport?: (cwd: string, launch: AgentLaunch) => AcpTransport;
   /** the models an agent offers its sessions (its `model` option), each time a session opens or the list changes */
   onModels?: (provider: WorkerCli, models: WorkerModel[]) => void;
+  /** what an agent's sessions can be set to besides the model (its other options), as a session last heard them */
+  onOptions?: (provider: WorkerCli, options: WorkerOption[]) => void;
   /** the usage windows an agent says in its ACP traffic (`quota/status_update`), when it does; read again after each turn */
   onLimits?: (provider: WorkerCli, limits: WorkerLimit[]) => void;
 }
@@ -133,6 +138,7 @@ class AcpProcess implements ProcessHandle {
   private costSeen: number | null = null;
   private metered = false;
   private modelsTold = '';
+  private optionsTold = '';
   private readonly touched = new Set<string>();
   /** where a picture its agent names may be read from (AgentSpec.images); none for an agent that draws nothing */
   private readonly pictureFolders: string[];
@@ -217,9 +223,10 @@ class AcpProcess implements ProcessHandle {
     else if (this.queue.length) this.cancelNext = true;
   }
 
-  /** The model (its `model` option) and the permission mode (AgentSpec.sessionModes) at once; anything else is Claude Code's. */
+  /** The model (its `model` option), its other options (set_options) and the permission mode (AgentSpec.sessionModes) at once; anything else is Claude Code's. */
   async control(request: Json): Promise<Json> {
     if (request.subtype === 'set_model') return this.setModel(asString(request.model));
+    if (request.subtype === 'set_options') return this.setOptions(asJson(request.options));
     if (request.subtype === 'set_permission_mode' && isPermissionMode(request.mode)) return this.setPermissionMode(request.mode);
     throw new Error(st.sessions.agentRefused);
   }
@@ -252,7 +259,9 @@ class AcpProcess implements ProcessHandle {
         const options = await this.agent.setModel(session, this.launch.model).catch(() => null);
         if (options) this.configure(options);
       }
+      await this.applyChoices();
       this.tellModels();
+      this.tellOptions();
       void this.agent.readQuota();
       this.handlers.onMessage({ type: 'system', subtype: 'init', session_id: this.launch.sessionId, model: this.model(), slash_commands: [] });
       return true;
@@ -321,7 +330,57 @@ class AcpProcess implements ProcessHandle {
     const options = await this.agent.setModel(session, model);
     if (!options) throw new Error(st.sessions.agentModel(model));
     this.configure(options);
+    await this.applyChoices();
     return { model: this.model() };
+  }
+
+  /** The agent's own options a session may be set to: never one that governs what it may do without asking, nor a value that says it never asks. */
+  private offered(): WorkerOption[] {
+    const spec = specOf(this.launch.provider);
+    return optionChoices(this.session?.configOptions ?? []).filter((option) => !governsPermissions(option))
+      .map((option) => ({ ...option, values: option.values.filter((value) => !forbiddenMode(spec, value)) }))
+      .filter((option) => option.values.length > 1);
+  }
+
+  /** What the session wants of the agent's options: a run's effort and fast mode for the options of those categories, then what was chosen by id. */
+  private wanted(offered: readonly WorkerOption[]): Record<string, string> {
+    const effort = effortOption(offered), speed = speedOption(offered);
+    const fast = speed ? switchOf(speed)?.on : undefined;
+    return {
+      ...(effort && this.launch.effort ? { [effort.id]: this.launch.effort } : {}),
+      ...(speed && fast && this.launch.fastMode ? { [speed.id]: fast } : {}),
+      ...this.launch.options,
+    };
+  }
+
+  /**
+   * Sets the options chosen for the session that the agent offers and is not on yet, one at a time: setting one may
+   * change the others (a model that takes other efforts). A choice the agent does not offer now is kept for later.
+   */
+  private async applyChoices() {
+    const session = this.session;
+    if (!session) return;
+    const tried = new Set<string>();
+    for (;;) {
+      const offered = this.offered();
+      const wanted = this.wanted(offered);
+      const next = offered.find((option) => !tried.has(option.id) && wanted[option.id] && wanted[option.id] !== option.current && option.values.some((value) => value.id === wanted[option.id]));
+      if (!next || !this.session) return;
+      tried.add(next.id);
+      const options = await this.agent.setOption(this.session, next.id, wanted[next.id]).catch(() => null);
+      if (options) this.configure(options);
+    }
+  }
+
+  private async setOptions(changes: Json): Promise<Json> {
+    const kept = { ...this.launch.options };
+    for (const [id, value] of Object.entries(changes)) {
+      if (value) kept[id] = asString(value);
+      else delete kept[id];
+    }
+    this.launch = { ...this.launch, options: kept };
+    if (await this.opened()) await this.applyChoices();
+    return {};
   }
 
   /**
@@ -350,7 +409,17 @@ class AcpProcess implements ProcessHandle {
     this.session = { ...this.session, configOptions: options };
     this.mode = currentMode(this.session) ?? this.mode;
     this.tellModels();
+    this.tellOptions();
     this.watchMode();
+  }
+
+  private tellOptions() {
+    const options = this.offered();
+    const told = JSON.stringify(options);
+    if (told === this.optionsTold) return;
+    this.optionsTold = told;
+    this.handlers.onMessage({ type: 'system', subtype: 'options_changed', options });
+    if (options.length) this.deps.onOptions?.(this.launch.provider, options);
   }
 
   private tellModels() {

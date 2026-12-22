@@ -242,6 +242,8 @@ Garde l'adresse pour toi tant qu'elle est valable : celui qui s'en sert en premi
 
 Dans une nouvelle session, un choix à côté du dossier propose **Cet ordinateur** ou la machine. Sur la machine, les dossiers, dossiers récents, conversations, branches, modèles, modes et agents proposés sont ceux de la machine.
 
+La machine a sa propre [limite de sessions actives](sessions.fr.md#la-limite-de-sessions-actives), 12 par défaut, et celles que tu lances depuis ton ordinateur y comptent. Elle se règle sur la machine : **Réglages > Nouvelles sessions > Sessions en vie** là où l'app est installée, sinon `OFFICE_MAX_LIVE` ([Les variables d'environnement](settings.fr.md)).
+
 Ses sessions sont dans ta liste avec un badge. Le fil, le terminal, le diff, les fichiers, les branches et le navigateur des agents marchent comme d'habitude, sur la machine : les fichiers que tu joins y sont envoyés. Le navigateur demande Chrome ou Chromium sur la machine (sur Debian, `sudo apt-get install -y chromium` ; sur Ubuntu, prends [Google Chrome](https://www.google.com/chrome/), son `chromium` est un snap).
 
 **Quand la connexion coupe**, les sessions continuent là-bas. Atrium dit que la machine est hors ligne, et ce que tu tapes reste dans le champ. Quand elle revient, le fil se rattrape, sans rien de manquant ni de doublé. Si la machine a redémarré entre-temps et qu'un message n'y est pas arrivé à coup sûr, Atrium le dit au lieu de l'envoyer deux fois.

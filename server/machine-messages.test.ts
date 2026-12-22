@@ -32,7 +32,7 @@ const FULL: SessionInfo = session('s1', {
   scheduled: 1, pausedUntil: 2, pausedCrons: 1, lastWords: 'bye', result: { text: 'ok', turn: 1 }, error: 'e', turnFailed: true, seenSeq: 1, conversationId: 'c1', context: { used: 1, max: 2 }, agentCostUsd: 0.5,
   cache: { requests: [{ at: 1, model: 'm', fast: true, read: 1, write: 1, uncached: 1, output: 1, ttl: '5m', rebuild: 'idle', rebuildUsd: 0.1 }], totals: { requests: 1, read: 1, write: 1, uncached: 1, output: 1, rebuilds: 1, rebuildUsd: 0.1 } },
   remote: { url: '', state: 'connecting' }, chrome: { url: 'https://example.com', title: 't', at: 1, picture: { name: HASH, url: 'https://example.com', at: 1 } }, suggestion: 'go', accountsBrowser: 'shared', account: 'work',
-  provider: 'codex', providerConversations: { codex: 'c' }, providerSeen: { claude: 1, codex: 2 }, providerModels: { codex: 'm' }, commands: [{ name: 'x', description: 'd', argumentHint: 'a', aliases: ['y'] }],
+  provider: 'codex', providerConversations: { codex: 'c' }, providerSeen: { claude: 1, codex: 2 }, providerModels: { codex: 'm' }, providerOptions: { codex: { effort: 'high' } }, agentOptions: [{ id: 'effort', name: 'Effort', category: 'thought_level', current: 'high', values: [{ id: 'low', name: 'Low', description: 'd' }, { id: 'high', name: 'High' }] }], commands: [{ name: 'x', description: 'd', argumentHint: 'a', aliases: ['y'] }],
   limitOrigin: { agent: 'claude', backAt: 1 }, agentLimits: { codex: 1 }, pendingHandoff: { from: 'claude', since: null }, pendingSwitch: { to: 'codex', reason: 'limit' }, accountChosen: true,
   worktree: { branch: 'b', base: 'main', root: '/r/w', mainRoot: '/r', home: '/r', status: { ahead: 1, behind: 0, files: 1, dirty: 0, head: 'abc' }, canPr: true, borrowed: true, merge: { step: 'failed', problem: { kind: 'git', text: 'no' }, thenOff: true } },
   checkout: '/r', toldPlace: '/r', toldSharedBrowser: true, toldChrome: true, toldSecrets: true, toldWorkers: true, agent: 'x', runEnd: 'succeeded', role: 'dev', allowedTools: ['Read'],
@@ -75,6 +75,15 @@ describe('what a machine sends the laptop', () => {
       { t: 'ev', sessionId: 's1', seq: 'one', at: 1, ev: { k: 'cleared' } }, { t: 'ev', sessionId: 's1', seq: 1, at: 1, ev: { k: 'say', who: 'chef', text: {} } }, { t: 'ev', sessionId: 's1', seq: 1, at: 1, ev: { k: 'constructor' } },
       { t: 'toast', kind: 'error', text: ['a'] }, { t: 'browser', sessionId: 's1', lane: -1, browser: null },
     ]) assert.equal(fromMachine(M, message), null, JSON.stringify(message));
+  });
+
+  it('tells what an agent there can be set to, and drops what is not one of its options', () => {
+    const effort = { id: 'effort', name: 'Effort', current: 'low', values: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] };
+    const details = (options: unknown) => (through({ t: 'workerStatus', workers: { codex: 'ready' }, details: { codex: { models: [], limits: [], options } } })!.details as { codex: { options?: unknown } }).codex.options;
+    assert.deepEqual(details([effort, { id: 'broken' }, 'none', { ...effort, id: 'speed', values: 'all' }]), [effort]);
+    assert.equal(details('all'), undefined);
+    const kept = through({ t: 'session', session: { ...session('s1'), providerOptions: { codex: { effort: 'high', odd: 4 } } } })!.session as SessionInfo;
+    assert.deepEqual(kept.providerOptions, { codex: { effort: 'high' } });
   });
 
   it('keeps the good of a list and drops the bad, and of a session’s optional fields', () => {
@@ -223,6 +232,9 @@ describe('what the laptop sends a machine', () => {
     assert.deepEqual(toMachine(M, { t: 'terminalInput', terminalId: `${M}_t1`, data: 'x' }), { t: 'terminalInput', terminalId: 't1', data: 'x' });
     assert.deepEqual(toMachine(M, { t: 'limitAnswer', questionId: `${M}_q`, choice: 'wait', sessions: [own] }), { t: 'limitAnswer', questionId: 'q', choice: 'wait', sessions: ['s1'] });
     assert.deepEqual(toMachine(M, { t: 'create', options: { cwd: '/a' }, machine: M } as ClientMessage), { t: 'create', options: { cwd: '/a' } });
+    assert.deepEqual(toMachine(M, { t: 'tune', sessionId: own, options: { effort: 'high' } }), { t: 'tune', sessionId: 's1', options: { effort: 'high' } });
+    const asked = { cwd: '/a', provider: 'codex' as const, providerOptions: { effort: 'high' } };
+    assert.deepEqual(toMachine(M, { t: 'create', options: asked, machine: M } as ClientMessage), { t: 'create', options: asked });
   });
 
   it('refuses an id of another machine, or of this computer', () => {

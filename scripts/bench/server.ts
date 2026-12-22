@@ -25,14 +25,15 @@ async function ask(server: ChildProcess, message: 'bench:start' | 'bench:read') 
   return (await answer)[0] as unknown;
 }
 
-export async function startServer(here: Throwaway, project: string, data: Seeded) {
+/** `maxLive`: the server's OFFICE_MAX_LIVE; null leaves it out, so the limit of the settings counts. */
+export async function startServer(here: Throwaway, project: string, data: Seeded, maxLive: string | null = '20') {
   const [port, hooks, mods] = [await freePort(), await freePort(), await freePort()];
   // nothing of the caller's environment, so nothing of theirs is read, and no real agent on the PATH is started
   const env = {
     PATH: [path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
     HOME: path.join(here.root, 'home'), TMPDIR: path.join(here.root, 'tmp'),
     PORT: String(port), OFFICE_HOOKS_PORT: String(hooks), OFFICE_MODS_PORT: String(mods),
-    OFFICE_DIR: data.office, OFFICE_ROOTS: data.roots, OFFICE_MAX_LIVE: '20',
+    OFFICE_DIR: data.office, OFFICE_ROOTS: data.roots, ...(maxLive === null ? {} : { OFFICE_MAX_LIVE: maxLive }),
     CLAUDE_BIN: path.join(import.meta.dirname, 'fake-claude.ts'),
   };
   const server = here.run(process.execPath, ['--import', pathToFileURL(path.join(import.meta.dirname, 'probe.ts')).href, 'server/index.ts'], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });

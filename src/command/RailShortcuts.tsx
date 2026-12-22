@@ -55,7 +55,7 @@ function useShortcutName(shortcut: RailShortcut) {
   });
 }
 
-function runShortcut({ kind, id }: RailShortcut, name: string) {
+function runShortcut({ kind, id }: RailShortcut, name: string, alone: boolean) {
   const s = useSessions.getState();
   switch (kind) {
     case 'pipeline': s.askTeamLaunch(id); break;
@@ -65,7 +65,7 @@ function runShortcut({ kind, id }: RailShortcut, name: string) {
       s.createSession({ cwd: defaultFolder(s.roots, s.preferences.defaultFolder), model, ...(effort ? { effort } : {}), permissionMode, text: `/${id}` });
       break;
     }
-    case 'session': s.show(id); break;
+    case 'session': if (alone) s.showAlone(id); else s.show(id); break;
   }
 }
 
@@ -83,19 +83,19 @@ function ShortcutButton({ shortcut }: { shortcut: RailShortcut }) {
   const words = t.mods.shortcuts;
   const label = words.labels[shortcut.kind](name);
   const Icon = shortcut.kind === 'session' ? SessionsIcon : markIcon(name) ?? KIND_ICONS[shortcut.kind];
-  const run = () => runShortcut(shortcut, name);
+  const run = (alone = false) => runShortcut(shortcut, name, alone);
   const remove = () => {
     const { preferences, setPreferences } = useSessions.getState();
     setPreferences({ railShortcuts: (preferences.railShortcuts ?? []).filter((each) => !sameShortcut(each, shortcut)) });
   };
   const items: MenuItem[] = [
-    { label: shortcut.kind === 'session' ? words.open : words.run, icon: shortcut.kind === 'session' ? <SessionsIcon /> : <PlayIcon />, run },
+    { label: shortcut.kind === 'session' ? words.open : words.run, icon: shortcut.kind === 'session' ? <SessionsIcon /> : <PlayIcon />, run: () => run() },
     ...(edits ? [{ label: t.mods.unpin, icon: <UnpinIcon />, run: remove, apart: true }] : []),
   ];
   return (
     <span className="cp-header__pin" {...triggers('shortcut', true)}>
       <Tooltip text={label}>
-        <button type="button" className="cp-header__tab" aria-pressed={shown} aria-label={label} onClick={run}><Icon /></button>
+        <button type="button" className="cp-header__tab" aria-pressed={shown} aria-label={label} onClick={(event) => run(event.shiftKey)}><Icon /></button>
       </Tooltip>
       {menu && <ContextMenu key={menu.id} menu={menu} label={name} onClose={close}><MenuItems items={items} close={close} /></ContextMenu>}
     </span>

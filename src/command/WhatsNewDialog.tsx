@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, ExternalLinkIcon, MaximizeIcon, MoreIcon, PinIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, ClockIcon, CloseIcon, CrewIcon, ExternalLinkIcon, PinIcon, WebhookIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -11,16 +11,16 @@ import { REPOSITORY } from './SettingsDialog.tsx';
 export const SEEN_KEY = 'whats-new';
 export const markNewsSeen = () => writePreference(SEEN_KEY, __APP_VERSION__);
 
-type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'connections';
+type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'connections' | 'liveSessions';
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '2.6': {
+  '2.7': {
     items: [
-      { id: 'page', icon: MaximizeIcon, action: 'mods' },
-      { id: 'rail', icon: PinIcon },
-      { id: 'menus', icon: MoreIcon },
-      { id: 'windows', icon: ColumnsIcon },
+      { id: 'live', icon: CrewIcon, action: 'liveSessions' },
+      { id: 'kept', icon: PinIcon },
+      { id: 'webhooks', icon: WebhookIcon, action: 'automata' },
+      { id: 'wakes', icon: ClockIcon },
     ],
   },
 };
@@ -37,6 +37,7 @@ function act(action: Action) {
   else if (action === 'look') store.openSettings(true, 'office', 'windowStyle');
   else if (action === 'pipelines') store.openTeams(true);
   else if (action === 'connections') store.openSettings(true, 'connections');
+  else if (action === 'liveSessions') store.openSettings(true, 'sessions', 'maxLive');
   else store.openSettings(true, 'tags', 'tagRules');
 }
 

@@ -242,6 +242,8 @@ Keep the address to yourself while it is good: whoever uses it first asks to be 
 
 In a new session, a choice beside the folder offers **This computer** or the machine. On the machine, the folders, recent folders, conversations, branches, models, modes and agents offered are the machine's.
 
+The machine has its own [limit of live sessions](sessions.md#the-limit-on-active-sessions), 12 by default, and those you start from your computer count in it. It is set on the machine: **Settings > New sessions > Live sessions** where it has the app, else `OFFICE_MAX_LIVE` ([Environment variables](settings.md)).
+
 Its sessions are in your list with a badge. The thread, terminal, diff, files, branches and agents' browser work as usual, on the machine: files you attach are sent there. The browser needs Chrome or Chromium on the machine (on Debian, `sudo apt-get install -y chromium`; on Ubuntu, take [Google Chrome](https://www.google.com/chrome/), its own `chromium` is a snap).
 
 **When the connection drops**, the sessions go on over there. Atrium says the machine is offline, and what you type stays in the field. When it is back, the thread catches up, with nothing missing nor doubled. If the machine restarted meanwhile and a message had not reached it for sure, Atrium says so instead of sending it twice.

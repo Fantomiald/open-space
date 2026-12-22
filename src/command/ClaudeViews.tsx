@@ -10,6 +10,7 @@ import { limitWindowName, liveLimits } from '../state/agent-usage.ts';
 import { useNow } from '../lib/useNow.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
+import { homeOf } from '../state/machines.ts';
 import { LineCounts } from './Changes.tsx';
 import { PanelFrame } from './PanelFrame.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -148,7 +149,7 @@ export function ContextMeter({ sessionId, context }: { sessionId: string; contex
   // a session on an agent: what Open Space knows, the bridge's meter and what the agent said it spent, never Claude Code asked
   const asks = useSessions((s) => providerCan(s.sessions[sessionId]?.provider, 'views'));
   const spent = useSessions((s) => s.sessions[sessionId]?.agentCostUsd);
-  const limits = useSessions((s) => { const provider = s.sessions[sessionId]?.provider; return provider ? s.workerDetails[provider]?.limits : undefined; });
+  const limits = useSessions((s) => { const session = s.sessions[sessionId]; return session?.provider ? homeOf(s, session).workerDetails[session.provider]?.limits : undefined; });
   const now = useNow(60_000);
   const level = contextLevel(context) ?? 'calm';
   const words = t.session.context;

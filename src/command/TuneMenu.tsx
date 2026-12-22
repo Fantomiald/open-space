@@ -1,6 +1,7 @@
 import { type RefObject, createContext, use, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { runsClaude } from '../../shared/api-accounts.ts';
-import { accountMoved, EFFORTS, PERMISSION_MODES, providerCan, agentClis, agentOn, agentModel, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli, type WorkerLimit } from '../../shared/protocol.ts';
+import { accountMoved, EFFORTS, PERMISSION_MODES, providerCan, agentClis, agentOn, agentModel, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli, type WorkerLimit, type WorkerOption } from '../../shared/protocol.ts';
+import { isEffortOption, isSpeedOption, switchOf } from '../../shared/agent-options.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { usageLevel } from '../lib/format.ts';
@@ -20,7 +21,13 @@ import { limitWindowShort, shortestLimit } from '../state/agent-usage.ts';
 import { Fibre } from './Fibre.tsx';
 
 /** What the menu shows: a session's own settings, or those a new session will start with. */
-export interface Tuning { model: string; effort?: Effort; ultracode?: boolean; fastMode?: boolean; fastModeBlocked?: string; permissionMode: PermissionMode }
+export interface Tuning {
+  model: string; effort?: Effort; ultracode?: boolean; fastMode?: boolean; fastModeBlocked?: string; permissionMode: PermissionMode;
+  /** on an agent: its own options as its session has them now, and what was chosen for those it has not said yet */
+  agentOptions?: WorkerOption[]; chosen?: Record<string, string>;
+  /** the model the session is really on, when it said so */
+  activeModel?: string;
+}
 
 /** The launcher's choice of a branch of its own for the new session (a folder in a git repository only). */
 export interface Isolation { isolated: boolean; onChange: (isolated: boolean) => void }
@@ -40,6 +47,11 @@ const NO_MODELS: readonly { id: string; name: string }[] = [];
 const NO_ACCOUNTS: readonly AccountInfo[] = [];
 /** The machine of the session the menu is for (none: this computer): its models and agents, and no account. */
 export const TuneMachine = createContext<string | undefined>(undefined);
+const NO_OPTIONS: readonly WorkerOption[] = [];
+/** how many values an option shows side by side; more open a list */
+const INLINE_VALUES = 6;
+const INLINE_NAME = 9;
+type Side = 'account' | 'model' | `option:${string}`;
 export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, account, provider, title }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation; account?: AccountChoice; provider?: ProviderChoice; title?: string }) {
   const machine = use(TuneMachine);
   const workerStatus = useSessions((s) => homeOf(s, { machine }).workerStatus);
@@ -52,6 +64,17 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const agent = who && who !== 'claude' ? who : null;
   const agentModels = useSessions((s) => (agent ? homeOf(s, { machine }).workerDetails[agent]?.models : undefined)) ?? NO_MODELS;
   const settingModel = useSessions((s) => (agent ? agentModel(agent, homeOf(s, { machine }).preferences ?? s.preferences) : ''));
+  const knownOptions = useSessions((s) => (agent ? homeOf(s, { machine }).workerDetails[agent]?.options : undefined)) ?? NO_OPTIONS;
+  const agentOptions = agent ? tuning.agentOptions ?? knownOptions : NO_OPTIONS;
+  const currentOf = (option: WorkerOption) => {
+    const chosen = tuning.agentOptions ? undefined : tuning.chosen?.[option.id];
+    return chosen && option.values.some((value) => value.id === chosen) ? chosen : option.current;
+  };
+  const agentEffort = agentOptions.find(isEffortOption);
+  const agentSwitches = agentOptions.flatMap((option) => { const values = option === agentEffort ? null : switchOf(option); return values ? [{ option, ...values }] : []; });
+  const agentChoices = agentOptions.filter((option) => option !== agentEffort && !agentSwitches.some((each) => each.option === option));
+  const inline = (option: WorkerOption) => option.values.length <= INLINE_VALUES && option.values.every((value) => value.name.length <= INLINE_NAME);
+  const choose = (option: WorkerOption, value: string) => { if (value !== currentOf(option)) onChange({ options: { [option.id]: value } }); };
   const several = !!account && accounts.length + agents.length > 1;
   const accountShown = account && !agent && accounts.length > 1 ? accounts.find((each) => each.id === account.id) : undefined;
   const ownAccount = account ? accounts.find((each) => each.id === account.id) : undefined;
@@ -61,7 +84,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const effortHint = useSessions((s) => commandsIn(s, cwd, machine).find((command) => command.name === 'effort')?.argumentHint);
   const ultracodeOffered = !!tuning.ultracode || effortHint === undefined || effortHint.includes('ultracode');
   const [open, setOpen] = useState(false);
-  const [side, setSide] = useState<'account' | 'model' | null>(null);
+  const [side, setSide] = useState<Side | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const close = useCallback(() => { setOpen(false); setSide(null); }, []);
@@ -70,9 +93,10 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const sheet = useRef<HTMLDivElement>(null);
   const accountRow = useRef<HTMLButtonElement>(null);
   const modelRow = useRef<HTMLButtonElement>(null);
+  const optionRow = useRef<HTMLButtonElement | null>(null);
   const sideBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const list = sideBox.current, row = (side === 'model' ? modelRow : accountRow).current, frame = panel.current;
+    const list = sideBox.current, row = (side === 'model' ? modelRow : side === 'account' ? accountRow : optionRow).current, frame = panel.current;
     if (!side || sheeted || !list || !row || !frame) return;
     const place = () => {
       const gap = 8, screen = document.documentElement;
@@ -93,7 +117,8 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const chipId = `${panelId}-chip`;
   const words = t.composer.tune;
   const agentChosen = tuning.model || settingModel;
-  const chosen = agent ? agentChosen : tuning.model || 'default';
+  const agentActive = agent && !agentChosen && tuning.activeModel && agentModels.some((each) => each.id === tuning.activeModel) ? tuning.activeModel : '';
+  const chosen = agent ? agentChosen || agentActive : tuning.model || 'default';
   const choices: { value: string; label: string; description?: string; efforts: readonly Effort[]; fast?: boolean }[] = agent
     ? [{ value: '', label: words.agentDefault, efforts: [] }, ...agentModels.map((each) => ({ value: each.id, label: each.name, efforts: [] }))]
     : ownModels
@@ -115,8 +140,11 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const agentUsage = agentLimit ? `${limitWindowShort(agentLimit.windowMinutes)} · ${t.common.percent(limitPercent(agentLimit))}` : '';
   const mode = words.modes[tuning.permissionMode].toLowerCase();
   const efforts = providerCan(who, 'effort'), fastModes = providerCan(who, 'fastMode'), ultracodes = providerCan(who, 'ultracode');
-  const agentLabel = agent ? [agentName(agent, preferences), agentChosen && (agentModels.find((each) => each.id === agentChosen)?.name ?? agentChosen)].filter(Boolean).join(' · ') : '';
-  const summary = [accountShown && accountName(accountShown), agent ? agentLabel : shortModelName(model), efforts && model.efforts.length > 0 && effortName(effort), mode, ultracodes && tuning.ultracode && words.ultracode, fastModes && tuning.fastMode && words.fast].filter(Boolean).join(' · ');
+  const agentLabel = agent ? [agentName(agent, preferences), chosen && (agentModels.find((each) => each.id === chosen)?.name ?? chosen)].filter(Boolean).join(' · ') : '';
+  const agentLevel = agentEffort ? currentOf(agentEffort) : '';
+  const agentFast = agentSwitches.some((each) => isSpeedOption(each.option) && currentOf(each.option) === each.on);
+  const sideOption = side?.startsWith('option:') ? agentChoices.find((option) => `option:${option.id}` === side) : undefined;
+  const summary = [accountShown && accountName(accountShown), agent ? agentLabel : shortModelName(model), efforts && model.efforts.length > 0 && effortName(effort), agentLevel, mode, agentFast && words.fast, ultracodes && tuning.ultracode && words.ultracode, fastModes && tuning.fastMode && words.fast].filter(Boolean).join(' · ');
   const allowed = (each: AccountInfo) => !account?.started || each.id === account.id || runsClaude(each.api) === runsClaude(ownAccount?.api);
   const chooseAccount = (id: string) => { if (agent) provider?.onChange('claude'); if (id !== account?.id) account?.onChange(id); setSide(null); };
   const chooseAgent = (each: WorkerCli) => { if (provider && !provider.blocked && provider.value !== each) provider.onChange(each); setSide(null); };
@@ -140,6 +168,22 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
               </button>
             );
           })}
+        </div>
+      </div>
+    ) : sideOption ? (
+      <div ref={sideBox} className="cp-tune__accounts cp-tune__models" role="radiogroup" aria-label={sideOption.name}>
+        {back && <button type="button" className="cp-tune__back" onClick={back}><BackIcon />{words.back}</button>}
+        <div className="cp-tune__account-list">
+          {sideOption.values.map((value) => (
+            <button
+              key={value.id} type="button" role="radio" aria-checked={value.id === currentOf(sideOption)} className="cp-tune__model" data-hint={value.description ? true : undefined}
+              onClick={() => { choose(sideOption, value.id); setSide(null); }}
+            >
+              <span className="cp-tune__model-name">{value.name}</span>
+              {value.description && <span className="cp-tune__model-hint">{value.description}</span>}
+              {value.id === currentOf(sideOption) && <CheckIcon />}
+            </button>
+          ))}
         </div>
       </div>
     ) : null;
@@ -189,6 +233,33 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           </div>
         </section>
       )}
+      {agentEffort && (
+        <section className="cp-tune__section">
+          <p className="cp-tune__heading" id={`${panelId}-effort`}>{words.effort}</p>
+          <div className="cp-tune__modes cp-tune__efforts" role="radiogroup" aria-labelledby={`${panelId}-effort`}>
+            {agentEffort.values.map((value) => (
+              <button key={value.id} type="button" role="radio" aria-checked={value.id === agentLevel} title={value.description ?? value.name} onClick={() => choose(agentEffort, value.id)}>{levelName(value.id)}</button>
+            ))}
+          </div>
+        </section>
+      )}
+      {agentChoices.map((option) => (
+        <section className="cp-tune__section" key={option.id}>
+          <p className="cp-tune__heading" id={`${panelId}-${option.id}`}>{option.name}</p>
+          {inline(option) ? (
+            <div className="cp-tune__modes cp-tune__options" role="radiogroup" aria-labelledby={`${panelId}-${option.id}`}>
+              {option.values.map((value) => (
+                <button key={value.id} type="button" role="radio" aria-checked={value.id === currentOf(option)} title={value.description ?? value.name} onClick={() => choose(option, value.id)}>{value.name}</button>
+              ))}
+            </div>
+          ) : (
+            <button ref={side === `option:${option.id}` ? optionRow : undefined} type="button" className="cp-tune__account" aria-expanded={side === `option:${option.id}`} onClick={() => setSide(side === `option:${option.id}` ? null : `option:${option.id}`)}>
+              <span className="cp-tune__account-name">{option.values.find((value) => value.id === currentOf(option))?.name ?? currentOf(option)}</span>
+              <ChevronRightIcon />
+            </button>
+          )}
+        </section>
+      ))}
       <section className="cp-tune__section">
         <p className="cp-tune__heading" id={`${panelId}-modes`}>{words.permissions}</p>
         <div className="cp-tune__modes" role="radiogroup" aria-labelledby={`${panelId}-modes`}>
@@ -206,6 +277,12 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
             <input type="checkbox" role="switch" checked={isolation.isolated} aria-checked={isolation.isolated} onChange={(e) => isolation.onChange(e.target.checked)} />
           </label>
         )}
+        {agentSwitches.map(({ option, on, off }) => (
+          <label key={option.id} className={isSpeedOption(option) ? 'cp-tune__switch cp-fast' : 'cp-tune__switch'} data-on={currentOf(option) === on || undefined}>
+            <span>{isSpeedOption(option) && <FastIcon />}<strong>{isSpeedOption(option) ? capitalized(words.fast) : option.name}</strong></span>
+            <input type="checkbox" role="switch" checked={currentOf(option) === on} aria-checked={currentOf(option) === on} onChange={(e) => choose(option, e.target.checked ? on : off)} />
+          </label>
+        ))}
         {fastModes && fastOffered && (
           <label className="cp-tune__switch cp-fast" data-on={tuning.fastMode || undefined}>
             <span><FastIcon /><strong>{capitalized(words.fast)}</strong></span>
@@ -224,7 +301,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   );
 
   return (
-    <div className="cp-tune" ref={box} data-effort={effort || 'auto'} data-ultracode={tuning.ultracode || undefined}>
+    <div className="cp-tune" ref={box} data-effort={(agent ? agentLevel : effort) || 'auto'} data-ultracode={tuning.ultracode || undefined}>
       {compact ? (
         <Tooltip text={summary}>
           <button
@@ -236,10 +313,11 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
         <button type="button" id={chipId} className="cp-button cp-tune__chip" data-agent={agent ?? undefined} aria-expanded={open} aria-controls={panelId} aria-label={summary} title={summary} onClick={() => (open ? close() : setOpen(true))}>
           {agent ? <AgentBadge cli={agent} missing={false} /> : accountShown && <AccountBadge account={accountShown} />}
           {ultracodes && tuning.ultracode && <span className="cp-tune__ultracode"><UltracodeIcon /></span>}
-          {fastModes && tuning.fastMode && <span className="cp-tune__fast"><FastIcon /></span>}
+          {((fastModes && tuning.fastMode) || agentFast) && <span className="cp-tune__fast"><FastIcon /></span>}
           <span className="cp-tune__summary">
             {agent ? agentLabel : shortModelName(model)}
             {efforts && model.efforts.length > 0 && effort && <span className="cp-muted"> · <span className="cp-tune__level">{effortName(effort)}</span></span>}
+            {agentLevel && <span className="cp-muted"> · <span className="cp-tune__level">{agentLevel}</span></span>}
             <span className="cp-tune__mode"> · {mode}</span>
           </span>
           <ChevronDownIcon />
@@ -390,4 +468,7 @@ const fastNote = (blocked: string) => {
 };
 
 /** "Opus 5.5", and Open Space's short name for Claude Code's default: its own ("Default (recommended)") is long for a chip. */
+/** An agent's effort step, worded as Claude's when it is one of them. */
+const levelName = (id: string) => ((EFFORTS as readonly string[]).includes(id) ? t.composer.tune.effortSteps[id as Effort] : id);
+
 const shortModelName = (choice: { value: string; label: string }) => (choice.value === 'default' ? t.session.models.default : choice.label.replace(/\s*\(.*\)$/, ''));

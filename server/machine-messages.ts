@@ -2,13 +2,14 @@
 // here. Coming in: a type not listed is nothing, what is kept is rebuilt field by field, and every id gets the machine's
 // prefix, so a machine only ever names its own sessions. Going out: the prefix comes off, another's id is refused.
 import { z } from 'zod';
+import { OPTION_ID, storedOptions } from '../shared/agent-options.ts';
 import type { MachineSnapshot } from '../shared/machines.ts';
 import {
   ACCOUNTS_BROWSERS, EFFORTS, FORGES, isWorkerCli, PERMISSION_MODES,
   type Aside, type BackgroundTask, type BranchRow, type BranchStatus, type CacheRequest, type ChromeView, type ClientMessage, type Conversation, type FileChange, type FileDiff, type FolderRepo,
   type GeneratedPicture, type GitPending, type ImageFailure, type LimitChoice, type LimitQuestion, type LoggedEvent, type MergeProblem, type ModelChoice, type OfficeEvent, type PendingItem, type PermissionPrompt,
   type PullRequestLink, type Question, type QueuedMessage, type Quota, type SentFile, type ServerMessage, type SessionCache, type SessionInfo, type SlashCommand, type SubagentInfo, type UploadedFile,
-  type WorkerCli, type WorkerDetails, type WorkerInfo, type WorktreeInfo,
+  type WorkerCli, type WorkerDetails, type WorkerInfo, type WorkerOption, type WorktreeInfo,
 } from '../shared/protocol.ts';
 import { RUN_ENDS, type TriggerRestrict } from '../shared/triggers.ts';
 import { ATTACHMENT_NAME } from './attachments.ts';
@@ -124,8 +125,13 @@ const quota = z.object({
   fiveHour: num.nullable(), resetsAt: num.nullable(), seenAt: may(num),
   windows: array(z.object({ name: str, utilization: num, resetsAt: num.nullable() })),
 } satisfies Shape<Quota>);
+/** an agent's own options (effort, speed…), bounded as those a local agent says */
+const agentOptions = list(z.object({
+  id: str, name: str, category: may(str), current: str, values: list(z.object({ id: str, name: str, description: may(str) })),
+} satisfies Shape<WorkerOption>)).transform(storedOptions);
+const optionId = str.regex(OPTION_ID);
 const workerDetails = z.object({
-  models: array(z.object({ id: str, name: str })), limits: array(z.object({ percent: num, windowMinutes: num, resetsAt: num })), plan: may(str),
+  models: array(z.object({ id: str, name: str })), limits: array(z.object({ percent: num, windowMinutes: num, resetsAt: num })), plan: may(str), options: may(agentOptions),
 } satisfies Shape<WorkerDetails>);
 const signIns = perCli(z.enum(['ready', 'signedOut']));
 const claude = z.object({ found: bool, version: may(str) });
@@ -195,7 +201,7 @@ function shapes(machine: string) {
     remote: may(z.object({ url: z.union([z.literal(''), url]), state: z.enum(['connecting', 'connected', 'failed']) })),
     chrome: may(z.object({ url, title: str, at: num, picture: may(z.object({ name: stored, url: str, at: num })) } satisfies Shape<ChromeView>)),
     suggestion: may(str), accountsBrowser: may(z.enum(ACCOUNTS_BROWSERS)), account: may(str), provider: may(cli), providerConversations: may(perCli(str)),
-    providerSeen: may(perCli(num) as unknown as z.ZodType<NonNullable<SessionInfo['providerSeen']>>), providerModels: may(perCli(str)), commands: may(list(command)),
+    providerSeen: may(perCli(num) as unknown as z.ZodType<NonNullable<SessionInfo['providerSeen']>>), providerModels: may(perCli(str)), providerOptions: may(perCli(entries(optionId, optionId))), agentOptions: may(agentOptions), commands: may(list(command)),
     limitOrigin: may(z.object({ agent, backAt: may(num) })), agentLimits: may(perCli(num)), pendingHandoff: may(z.object({ from: agent, since: num.nullable() })), pendingSwitch: may(z.object({ to: agent, reason: z.enum(['limit', 'user']) })),
     accountChosen: may(yes), worktree: may(worktree), checkout: may(str), toldPlace: may(str), toldSharedBrowser: may(yes), toldChrome: may(yes), toldSecrets: may(yes), toldWorkers: may(yes), agent: may(str), runEnd: may(z.enum(RUN_ENDS)), role: may(str), allowedTools: may(strs),
     restrict: may(z.object({ plugins: strs, mcpServers: strs, claudeMd: strs, skills: strs, autoMemoryOff: bool } satisfies Shape<TriggerRestrict>)),

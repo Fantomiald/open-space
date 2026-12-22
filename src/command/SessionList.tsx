@@ -169,7 +169,7 @@ export function SessionList() {
   const open = (id: string, alone = false) => {
     const session = sessions[id];
     if (session && id !== selectedId) setKept({ id, rank: listRank(session, seen, statuses) });
-    if (alone) useSessions.getState().select(id);
+    if (alone) useSessions.getState().showAlone(id);
     else show(id);
   };
   // the times go on by the second while someone works, by the minute otherwise
@@ -229,7 +229,7 @@ export function SessionList() {
         </button>
         <QuickAnswers session={session} />
         {agentsShown && session.subagents.length > 0 && (
-          <ul className="cp-list__subagents" onClick={() => open(session.id)}>
+          <ul className="cp-list__subagents" onClick={(event) => open(session.id, event.shiftKey)}>
             {(unfolded.has(session.id) ? session.subagents : session.subagents.slice(0, AGENTS_SHOWN)).map((agent) => (
               <li key={agent.id} className="cp-list__subagent">
                 <span className="cp-list__subagent-dot" />
@@ -313,7 +313,7 @@ export function SessionList() {
                 ? <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>
                 : (
                   <li key={session.id} className="cp-list__entry" {...triggers({ kind: 'session', id: session.id })}>
-                    <button type="button" className="cp-list__item" data-status="idle" data-resting="true" data-active={session.id === selectedId} data-away={away(session)} aria-current={openIds.includes(session.id)} onClick={() => open(session.id)}>
+                    <button type="button" className="cp-list__item" data-status="idle" data-resting="true" data-active={session.id === selectedId} data-away={away(session)} aria-current={openIds.includes(session.id)} onClick={(event) => open(session.id, event.shiftKey)}>
                       <SessionTitle session={session} className="cp-list__name" />
                       <MachineBadge session={session} since={false} />
                       <span className="cp-list__time">{formatAge(now - session.stateSince)}</span>
@@ -451,7 +451,7 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen, pin }: {
     <button
       type="button" className="cp-list__item" data-status={status ?? 'idle'}
       data-active={own.some((session) => session.id === selectedId)} aria-current={own.some((session) => openIds.includes(session.id))}
-      onClick={(event) => { if (run) useSessions.getState().teamTab(run.id, target.id, null, target.id); else onOpen(target.id, event.shiftKey); }}
+      onClick={(event) => { if (run && !event.shiftKey) useSessions.getState().teamTab(run.id, target.id, null, target.id); else onOpen(target.id, event.shiftKey); }}
     >
       <StatusPin status={status} label={state} tile />
       <span className="cp-list__text">

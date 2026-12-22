@@ -54,6 +54,8 @@ const COMPUTER_SEES = {
   mods: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', notes: 'deny', note: 'deny', noteMatches: 'deny',
   searchResults: 'deny', costs: 'deny', claudeUpdate: 'deny', appUpdate: 'deny', rootSuggestions: 'deny', setup: 'deny', forges: 'deny', terminals: 'deny',
   absence: 'deny', crew: 'deny', agents: 'deny', machines: 'deny', machine: 'deny',
+  // its places and what waits for one (titles of its runs): the limit is this computer's setting
+  places: 'deny',
 } as const satisfies Record<ServerMessage['t'], 'send' | 'redact' | 'deny'>;
 
 /** A message as a linked computer gets it; null when it gets nothing of it (any type not listed above). */

@@ -6,6 +6,7 @@ import { actDetail, isSubagentHandback, permissionDetail, cut } from '../shared/
 import { cacheRequest } from '../shared/cache.ts';
 import { type BackgroundTask, type CacheRequest, type GeneratedPicture, type ImageType, type ImageUpload, isWorkerCli, type OfficeEvent, type PlanItem, type Question, type Quota, quotaOf, type SlashCommand } from '../shared/protocol.ts';
 import { ALWAYS_ASKED_TOOLS } from '../shared/triggers.ts';
+import { storedOptions, type WorkerOption } from '../shared/agent-options.ts';
 import { toolOutput } from './actions.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { DIFF_TOOLS, fileDiff, requestDiff } from './diffs.ts';
@@ -123,6 +124,8 @@ export interface NormalizerOptions {
   onCommand?: (command: string) => void;
   onInit: (info: InitInfo) => void;
   onCommands: (commands: SlashCommand[]) => void;
+  /** the options an agent offers the session now (ACP configOptions, server/workers/acp-session.ts) */
+  onOptions?: (options: WorkerOption[]) => void;
   onQuota: (quota: Quota) => void;
   /**
    * what an answer cost in dollars, once per answer (sub-agents' too), and the model that gave it; `uncounted`: the
@@ -451,6 +454,9 @@ export class Normalizer {
         break;
       case 'agent_touched':
         for (const touched of asArray(message.paths)) this.options.onFile?.(asString(touched));
+        break;
+      case 'options_changed':
+        this.options.onOptions?.(storedOptions(message.options));
         break;
       case 'commands_changed':
         this.options.onCommands(asArray(message.commands).map(asJson).filter((c) => asString(c.name)).map((c) => ({

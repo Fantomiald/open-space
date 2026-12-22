@@ -78,6 +78,9 @@ export interface TeamsOptions {
   pullRequests?: (sessionId: string) => PullRequestLink[];
   watchPullRequests?: (sessionId: string, repo?: string) => void;
   interrupt?: (sessionId: string) => void;
+  /** the user stopped the run, or let it go on: what waits to wake this session leaves the line, or takes its turn again (server/wakes.ts) */
+  unline?: (sessionId: string) => void;
+  reline?: (sessionId: string) => void;
   allowedFolder: (cwd: string) => string | null;
   user: () => string;
   news?: () => boolean;
@@ -410,6 +413,26 @@ export class Teams {
     });
   }
 
+  /** A message for this session waits for a place among the live ones (server/wakes.ts): the room says it. */
+  waitsForSeat(sessionId: string, places: number) {
+    const found = this.runOf(sessionId);
+    if (!found || found.run.ended) return;
+    this.post(found.run, { kind: 'seat', from: found.member, text: String(places) });
+    void this.store();
+  }
+
+  /** Atrium stops with messages of these sessions still waiting for a place: they are not kept, so their agents show as interrupted, to relaunch. */
+  async cutOff(sessionIds: readonly string[]) {
+    for (const sessionId of sessionIds) {
+      const found = this.runOf(sessionId);
+      const member = found?.run.members.find((each) => each.memberId === found.member);
+      if (!found || found.run.ended || member?.step !== 'started') continue;
+      member.step = 'interrupted';
+      this.post(found.run, { kind: 'interrupted', members: [member.memberId] });
+    }
+    await this.store();
+  }
+
   private resolveAgents(members: readonly TeamMember[]): Record<string, TeamRunAgent> {
     const agents: Record<string, TeamRunAgent> = {};
     for (const member of members) {
@@ -621,6 +644,8 @@ export class Teams {
     if (run.feed?.at(-1)?.kind === 'continued') run.feed.pop();
     this.post(run, { kind: 'halted' });
     for (const each of cut) this.cutTurn(each.sessionId);
+    // one done its part, that a message was about to wake, stays asleep too
+    for (const id of this.sessionsOf(run)) this.options.unline?.(id);
     await this.store();
     return true;
   }
@@ -632,6 +657,7 @@ export class Teams {
     const cut = run.cut ?? [];
     delete run.halted;
     delete run.cut;
+    for (const id of this.sessionsOf(run)) this.options.reline?.(id);
     run.chatter = 0;
     if (run.feed?.at(-1)?.kind === 'halted') run.feed.pop();
     else this.post(run, { kind: 'continued' });

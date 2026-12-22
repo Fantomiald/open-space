@@ -73,6 +73,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const [model, setModel] = useState(preferences.model);
   const [effort, setEffort] = useState<Effort | undefined>(preferences.effort || undefined);
   const [ultracode, setUltracode] = useState(false);
+  const [agentChoices, setAgentChoices] = useState<Partial<Record<WorkerCli, Record<string, string>>>>({});
   const [fastMode, setFastMode] = useState(false);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(preferences.permissionMode);
   const defaultAccount = useDefaultAccount();
@@ -139,7 +140,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const chooseMachine = useCallback((id: string) => {
     writePreference('launch-machine', id);
     setPicked(id);
-    setResumeId(null); setAsked(AUTO); setChosenProvider(null); setAgentPick(null); setQuery(''); setAllShown(false);
+    setResumeId(null); setAsked(AUTO); setChosenProvider(null); setAgentPick(null); setAgentChoices({}); setQuery(''); setAllShown(false);
   }, []);
 
   // a request for a new session (N, the palette, the room) lands here: the field takes the focus and the command asked for
@@ -167,6 +168,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (change.ultracode !== undefined && providerCan(provider, 'ultracode')) setUltracode(change.ultracode);
     if (change.fastMode !== undefined && providerCan(provider, 'fastMode')) setFastMode(change.fastMode);
     if (change.permissionMode !== undefined) setPermissionMode(change.permissionMode);
+    if (change.options && provider !== 'claude') setAgentChoices({ ...agentChoices, [provider]: { ...agentChoices[provider], ...change.options } });
   };
 
   const message = text.trim();
@@ -191,7 +193,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     const isolate = isolated ? { isolate: startBase && startBase !== repo?.branch ? { base: startBase } : {} } : {};
     const name = agent ? { agent: agent.id } : {};
     // the text and the pictures stay when they could not leave (too long, not connected)
-    if (!createSession({ cwd, model, ...(effort && providerCan(provider, 'effort') ? { effort } : {}), ...(ultracode && providerCan(provider, 'ultracode') ? { ultracode } : {}), ...(fastMode && providerCan(provider, 'fastMode') ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...isolate, ...(machine ? {} : { account: account ?? defaultAccount }), ...(!resuming ? { provider, ...(onAgent && agentModel ? { providerModel: agentModel } : {}) } : {}) }, machine, machine ? clearSent() : undefined)) return;
+    if (!createSession({ cwd, model, ...(effort && providerCan(provider, 'effort') ? { effort } : {}), ...(ultracode && providerCan(provider, 'ultracode') ? { ultracode } : {}), ...(fastMode && providerCan(provider, 'fastMode') ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...isolate, ...(machine ? {} : { account: account ?? defaultAccount }), ...(!resuming ? { provider, ...(onAgent && agentModel ? { providerModel: agentModel } : {}), ...(provider !== 'claude' && agentChoices[provider] ? { providerOptions: agentChoices[provider] } : {}) } : {}) }, machine, machine ? clearSent() : undefined)) return;
     if (!machine) done();
   };
   /** For a machine, once the session shows there: takes away what left with it, and nothing written or attached since. */
@@ -326,7 +328,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
               {!machine && (agents.length > 0 || teams.length > 0) && <WhoPicker agents={agents} teams={teams} chosen={who} onChoose={chooseWho} />}
               {!team && (
                 <TuneMachine value={machine}><TuneMenu
-                  tuning={onAgent ? { model: agentModel, permissionMode } : { model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune}
+                  tuning={onAgent ? { model: agentModel, permissionMode, chosen: agentChoices[provider] } : { model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune}
                   isolation={canIsolate && !(repo && (offer.shown || isolated)) ? { isolated, onChange: chooseIsolated } : undefined} account={machine ? undefined : { id: account ?? defaultAccount, onChange: setAccount }}
                   provider={resuming || limited ? undefined : { value: provider, onChange: chooseProvider }}
                 /></TuneMachine>

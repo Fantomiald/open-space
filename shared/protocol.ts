@@ -211,6 +211,8 @@ export const isPermissionMode = (value: unknown): value is PermissionMode => PER
 
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
 export interface SubagentInfo { id: string; name: string; type: string; task?: string }
+import type { WorkerOption } from './agent-options.ts';
+export type { WorkerOption, WorkerOptionValue } from './agent-options.ts';
 export { type AddedAgent, agentClis, IMAGE_AGENTS, type ImageAgentChoice, imageOrder, isWorkerCli, providerCan, providerName, type ProviderCapability, type WorkerCli } from './providers.ts';
 /**
  * Each built-in agent of shared/providers.ts in the settings: `<cli>Worker`, whether sessions may hand it work or run on it, when its
@@ -237,7 +239,8 @@ export type WorkerKind = 'review' | 'task' | 'image';
 export type WorkerSignIn = 'ready' | 'signedOut';
 export interface WorkerModel { id: string; name: string }
 export interface WorkerLimit { percent: number; windowMinutes: number; resetsAt: number }
-export interface WorkerDetails { models: WorkerModel[]; limits: WorkerLimit[]; plan?: string }
+/** `options`: what its sessions can be set to besides the model, as it last said (shared/agent-options.ts) */
+export interface WorkerDetails { models: WorkerModel[]; limits: WorkerLimit[]; plan?: string; options?: WorkerOption[] }
 /** A helper another CLI runs for a session (server/workers/registry.ts); `since`: when it started, in ms. */
 export interface WorkerInfo { id: string; name: string; worker: WorkerCli; kind: WorkerKind; since: number }
 /**
@@ -534,6 +537,10 @@ export interface SessionInfo {
   providerSeen?: Partial<Record<'claude' | WorkerCli, number>>;
   /** the model chosen in this session for each agent */
   providerModels?: Partial<Record<WorkerCli, string>>;
+  /** what was chosen in this session for each agent's own options (effort, speed…), by option id */
+  providerOptions?: Partial<Record<WorkerCli, Record<string, string>>>;
+  /** the options the agent it runs on offers this session now, with their current values (ACP configOptions); kept, so the menu has them before the agent starts again */
+  agentOptions?: WorkerOption[];
   /** the slash commands of the agent it runs on (ACP available_commands_update), offered by "/" instead of Claude Code's; not kept */
   commands?: SlashCommand[];
   /** the agent a usage limit made it leave, and when that limit resets (epoch ms, absent once it did): it is offered to go back there */
@@ -674,7 +681,8 @@ export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
 
 /** What the session's model panel changes ('' : the default); what is left out stays as it is. */
-export interface TuneChange { model?: string; effort?: Effort | ''; ultracode?: boolean; fastMode?: boolean; permissionMode?: PermissionMode }
+/** `options`: an agent's own options, by id (shared/agent-options.ts); they apply to a session on an agent only */
+export interface TuneChange { model?: string; effort?: Effort | ''; ultracode?: boolean; fastMode?: boolean; permissionMode?: PermissionMode; options?: Record<string, string> }
 
 /** A model Claude Code offers (from its initialize answer): `value` is what --model takes ('default' : its default). */
 /** A model Claude Code offers: `fast` when it takes fast mode. */
@@ -717,6 +725,8 @@ export interface SessionOptions {
   providerModel?: string;
   /** a page's own id for this request, told back on the session and on what refuses it: how it knows which one it asked for */
   ref?: string;
+  /** that agent's own options for this session, by id (effort, speed…) */
+  providerOptions?: Record<string, string>;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
@@ -735,6 +745,8 @@ export interface Preferences extends WorkerPreferences {
   notifications: boolean;
   /** the folders sessions may run in (OFFICE_ROOTS, when set, wins over them) */
   roots: string[];
+  /** how many sessions may be alive at once (shared/places.ts; OFFICE_MAX_LIVE, when set, wins): absent means the default */
+  maxLive?: number;
   /** where a session starts when no folder is given ('' : the first root) */
   defaultFolder: string;
   /** the model and permission mode a new session starts with ('' : Claude Code's default model) */
@@ -1369,7 +1381,12 @@ type OwnMessage =
   /** a session's browser changed tabs or address; null once it is closed */
   | { t: 'browser'; sessionId: string; lane: number; browser: BrowserState | null }
   /** the linked devices and the pairing under way (Settings > Devices): to the browsers of this computer only */
-  | { t: 'devices'; state: DevicesState };
+  | { t: 'devices'; state: DevicesState }
+  /**
+   * The places of the live sessions: `live` taken out of `max`, `shared` of which runs and pipeline agents may take,
+   * `locked` by OFFICE_MAX_LIVE, the computer's `memory` in bytes, and who waits for a place, oldest first
+   */
+  | { t: 'places'; live: number; max: number; shared: number; locked: boolean; memory: number; waiting: { title: string; since: number }[] };
 
 /** A side question (/btw) and its answer. */
 export interface AsideExchange { question: string; answer: string }

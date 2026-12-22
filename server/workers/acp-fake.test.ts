@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
-import type { OfficeEvent, SlashCommand, WorkerModel } from '../../shared/protocol.ts';
+import type { OfficeEvent, SlashCommand, WorkerModel, WorkerOption } from '../../shared/protocol.ts';
 import type { ProcessHandle } from '../claude-process.ts';
 import type { Json } from '../json.ts';
 import { Normalizer, type ElicitationRequest, type ToolRequest } from '../normalizer.ts';
@@ -115,6 +115,37 @@ describe('a session on a real ACP agent (fake-acp-agent.mjs through AcpProcess)'
     assert.ok(agent.models.at(-1)?.some((model) => model.id === 'fake-large' && model.name === 'Fake Large'));
     await agent.handle.stop(0);
     await mcp.close();
+  });
+
+  it('offers its own options, takes those chosen at its start and at once, and keeps a choice through a change of model', async () => {
+    const cwd = folder();
+    const agent = run(cwd, { options: { reasoning: 'high', speed: 'fast', approval_policy: 'never' } });
+    const offered = () => (agent.seen.lines.findLast((line) => line.subtype === 'options_changed')?.options ?? []) as WorkerOption[];
+    agent.handle.send('Hello.');
+    await agent.until(() => agent.seen.results.length === 1);
+    assert.match(agent.seen.results[0].text, /^fake-small high fast did nothing\.$/, 'set before its first turn; the option that governs what it asks is never set');
+    assert.deepEqual(offered().map((option) => [option.id, option.category ?? '', option.current, option.values.map((value) => value.id).join(' ')]), [
+      ['reasoning', 'thought_level', 'high', 'low medium high'], ['speed', 'speed', 'fast', 'off fast'], ['web_search', '', 'off', 'off on'],
+    ], 'neither its model, its mode, nor what governs its permissions');
+    await agent.handle.control({ subtype: 'set_options', options: { web_search: 'on', speed: '' } });
+    assert.equal(offered().find((option) => option.id === 'web_search')?.current, 'on', 'a boolean option, set as one');
+    assert.deepEqual(await agent.handle.control({ subtype: 'set_model', model: 'fake-large' }), { model: 'fake-large' });
+    assert.deepEqual(offered().find((option) => option.id === 'reasoning'), { id: 'reasoning', name: 'Reasoning', category: 'thought_level', current: 'high', values: [{ id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }, { id: 'high', name: 'High' }, { id: 'max', name: 'Max' }] }, 'the new model put it back to medium: the choice is set again');
+    await agent.handle.control({ subtype: 'set_options', options: { reasoning: 'max' } });
+    assert.deepEqual(await agent.handle.control({ subtype: 'set_model', model: 'fake-small' }), { model: 'fake-small' });
+    assert.equal(offered().find((option) => option.id === 'reasoning')?.current, 'medium', 'a value the model does not take is left alone');
+    agent.handle.send('Hello.');
+    await agent.until(() => agent.seen.results.length === 2);
+    assert.match(agent.seen.results[1].text, /^fake-small fast web did nothing\.$/);
+    await agent.handle.stop(0);
+  });
+
+  it('gives a run\'s effort and fast mode to the options of those categories', async () => {
+    const agent = run(folder(), { effort: 'low', fastMode: true });
+    agent.handle.send('Hello.');
+    await agent.until(() => agent.seen.results.length === 1);
+    assert.match(agent.seen.results[0].text, /^fake-small low fast did nothing\.$/);
+    await agent.handle.stop(0);
   });
 
   it('takes a model at once, asks the user a question, and loads its conversation in a new process', async () => {

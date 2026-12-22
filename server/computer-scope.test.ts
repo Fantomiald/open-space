@@ -86,7 +86,7 @@ const SEES: Record<ServerMessage['t'], 'send' | 'redact' | 'deny'> = {
   claudeUpdate: 'deny', claudeAccount: 'deny', accounts: 'deny', appUpdate: 'deny', notes: 'deny', note: 'deny', noteMatches: 'deny',
   automata: 'deny', automatonLog: 'deny', automatonEvents: 'deny', triggers: 'deny', teams: 'deny', teamError: 'deny', keys: 'deny', triggerError: 'deny', agentRoles: 'deny',
   searchResults: 'deny', costs: 'deny', mods: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', logs: 'deny', logEntry: 'deny', devices: 'deny',
-  machines: 'deny', machine: 'deny',
+  machines: 'deny', machine: 'deny', places: 'deny',
 };
 
 const agent = { id: 'acp-goose', name: 'Goose', on: true, model: '' } as const;
