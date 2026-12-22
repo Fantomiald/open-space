@@ -70,7 +70,7 @@ export const fr = {
     /** another session named by "@" in the user's message */
     mentionPipeline: (mention: string, pipeline: string, lead: string, address: string) => `@${mention}: le pipeline « ${pipeline} » d’Atrium, mené par sa session « ${lead} ». Pour lui écrire: SendMessage avec to: "${address}", son chef transmet à ses agents.`,
     mention: (mention: string, name: string, folder: string, address: string, tagged: boolean) => `@${mention}: la session « ${name} » d’Atrium${!tagged ? '' : `, taguée « ${mention} »`} (dossier ${folder}). Pour lui écrire: SendMessage avec to: "${address}".`,
-    mentionAsleep: (mention: string, name: string) => `@${mention}: la session « ${name} » d’Atrium dort, et trop de sessions travaillent pour la réveiller: un SendMessage ne lui parviendrait pas. Dis-le à l’utilisateur, ou réessaie quand une session aura fini.`,
+    mentionAsleep: (mention: string, name: string) => `@${mention}: la session « ${name} » d’Atrium dort, et trop de sessions travaillent pour la réveiller: un SendMessage ne lui parviendrait pas.`,
     attached: (paths: readonly string[]) => (paths.length === 1 ? `Fichier joint: ${paths[0]}` : `Fichiers joints :\n${paths.map((file) => `- ${file}`).join('\n')}`),
     rename: (name: string) => `(Note d'Atrium: tu t'appelles désormais « ${name} ». Garde ce nom.)\n\n`,
     /** told once to a conversation started before it had the shared browser */
@@ -510,10 +510,10 @@ export const fr = {
       modeUpFromApp: 'Depuis une session, le mode de permission d’un déclencheur ne fait que baisser (plan, manual, acceptEdits, auto): le monter se fait dans Atrium (panneau Automates).',
       noName: 'Donne un nom.',
       notYours: 'Une session ne change que celles qu’elle a lancées elle-même avec create_session.',
-      aboveOwnMode: 'Depuis une session, un automate ne tourne jamais dans un mode de permission plus libre que celui de la session: le mode de ce pipeline est au-dessus du tien. L’utilisateur crée ce déclencheur dans Atrium (panneau Automates).',
-      widenedPipeline: 'Ce pipeline a des droits que l’utilisateur a donnés à ses agents (règles allowedTools, ses CLAUDE.md écartés): une session ne le lance pas et ne lui fait pas de déclencheur. L’utilisateur le fait, dans Atrium, ou liste son déclencheur dans le mayStart du déclencheur dont le run le lance.',
-      widenedTrigger: 'Ce déclencheur a des droits que l’utilisateur lui a donnés (règles allowedTools, son Chrome, mayStart, des clés, ses CLAUDE.md écartés, un autre agent, ou un tel pipeline): une session ne le lance pas. L’utilisateur le fait, dans Atrium, ou le liste dans le mayStart du déclencheur dont le run le lance.',
-      pipelineFromRun: 'Un run d’automate ne lance que le pipeline de son propre déclencheur, ou d’un déclencheur que le sien liste dans mayStart (réglé dans Atrium); jamais en mode plan.',
+      needsApproval: (name: string) => `« ${name} » a des droits que l’utilisateur a donnés (règles allowedTools, son Chrome, des clés, ses CLAUDE.md écartés, un autre agent) ou un mode de permission plus libre que celui de ta session: with_approval le lance ou crée son déclencheur une fois l’accord de l’utilisateur donné.`,
+      approvalInApp: (name: string) => `« ${name} » a des droits que l’utilisateur a donnés (règles allowedTools, son Chrome, des clés, ses CLAUDE.md écartés, un autre agent) ou un mode de permission plus libre que celui de ta session: une session sur cet agent ne peut pas le lancer ni lui faire de déclencheur, l’utilisateur le fait dans Atrium.`,
+      approvalFields: 'with_approval attend tool (run_trigger, launch_pipeline ou create_trigger), arguments (ceux de cet outil) et name, le nom exact du déclencheur ou du pipeline que ces arguments visent.',
+      pipelineFromPlanRun: 'Un run d’automate en mode plan ne lance pas de pipeline.',
       noTagNames: 'Donne `from` et `to`, deux tags différents.',
       badMove: 'move vaut "up" ou "down".',
       noSectionChange: 'Donne rename, delete ou move.',
@@ -552,6 +552,7 @@ export const fr = {
     permission: (who: string, tool: string, detail: string) => `${who} demande: ${tool}${detail ? `\n${detail}` : ''}`,
     switchBrowser: 'changer de navigateur',
     keepSignedIn: 'garder un site connecté dans le navigateur partagé',
+    withApproval: 'lancer un automate ou un pipeline qui a plus de droits que la session',
     question: (who: string, question: string) => `${who} demande :\n${question}`,
     keys: (who: string, names: readonly string[], why: string) => (names.length > 1
       ? `${who} attend des clés: ${names.join(', ')}${why ? `\n${why}` : ''}\n\nRéponds à ce message avec leurs valeurs, une par ligne, dans cet ordre: ton message est effacé aussitôt, l’agent ne les voit jamais, et elles ne sont gardées que pour cette session. Ou donne-les dans Atrium.`

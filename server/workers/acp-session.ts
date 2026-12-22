@@ -60,6 +60,7 @@ export interface AcpLaunch extends LaunchOptions {
 export interface AcpProcessDeps {
   launches: Partial<Record<WorkerCli, AgentLaunch>>;
   client: { name: string; version: string };
+  keyFiles?: readonly string[];
   transport?: (cwd: string, launch: AgentLaunch) => AcpTransport;
   /** the models an agent offers its sessions (its `model` option), each time a session opens or the list changes */
   onModels?: (provider: WorkerCli, models: WorkerModel[]) => void;
@@ -73,7 +74,7 @@ const READ_ONLY_KINDS: readonly (ToolKind | undefined)[] = ['read', 'search', 'f
 const TOOL_INPUT: Record<string, string> = { Bash: 'command', Read: 'file_path', Edit: 'file_path', Grep: 'pattern', WebFetch: 'url' };
 
 export function createAcpProcessFactory(deps: AcpProcessDeps): AcpProcessFactory {
-  return (launch, handlers) => new AcpProcess(deps, launch, handlers);
+  return (launch, handlers) => new AcpProcess(deps, deps.keyFiles ? { ...launch, hidden: deps.keyFiles } : launch, handlers);
 }
 
 interface Asked { resolve: (response: RequestPermissionResponse) => void; options: RequestPermissionRequest['options'] }

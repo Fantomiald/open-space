@@ -1,7 +1,3 @@
-// What of Atrium's own folder (OFFICE_DIR) no session's file tools reach (claude-process.ts hiddenRules, the ACP bridge's
-// touchesKeyFile, a bot's send_file), nor a device's file explorer (files.ts): all of it but the folders sessions are given
-// to read. A list of paths rather than one rule for the folder: Claude Code's deny rules win over --add-dir, so the folder
-// is closed entry by entry, the open ones left out. A folder's path ends with the separator and stands for all it holds.
 import { readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { isWithin } from './paths.ts';
@@ -15,10 +11,14 @@ export const OPEN_FOLDERS: readonly string[] = ['uploads', 'mods', 'attachments'
  */
 const ACCOUNTS = 'accounts';
 
+const KEY_FILES: readonly string[] = [
+  'secret', 'mcp-key', 'settings.json', 'apns.json', 'triggers.json', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json', 'push-vapid.json', 'devices.json', 'vault-keys.json',
+];
+const ACCOUNT_KEY_FILES: readonly string[] = ['accounts/*/.credentials.json*', 'accounts/*/.claude.json*', 'accounts/*/backups/.claude.json*'];
+
 /** What Atrium writes in OFFICE_DIR at any time, hidden before it exists: a session started earlier must not reach it either. A `*` stands for any part of one name. */
 const WRITTEN: readonly string[] = [
-  'secret', 'mcp-key', 'settings.json', 'apns.json', 'triggers.json', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json',
-  'push-vapid.json', 'devices.json', 'vault-keys.json', 'accounts/*/.credentials.json*', 'accounts/*/.claude.json*', 'accounts/*/backups/.claude.json*', 'browsers/', 'logs/', 'messenger-agent/', 'bin/',
+  ...KEY_FILES, ...ACCOUNT_KEY_FILES, 'browsers/', 'logs/', 'messenger-agent/', 'bin/',
 ];
 
 /** The entries of a folder, a folder's name ending with "/"; none when it cannot be read. */
@@ -31,11 +31,17 @@ function realFolder(folder: string): string {
   try { return realpathSync(folder); } catch { return folder; }
 }
 
+const bothPaths = (dataDir: string) => [...new Set([path.resolve(dataDir), realFolder(dataDir)])];
+
 /** Every entry of `dataDir` but OPEN_FOLDERS (and, of ACCOUNTS, only what WRITTEN names), those found now and those Atrium writes later, under its path as given and its real one. */
 export function hiddenPaths(dataDir: string): string[] {
   const names = [...new Set([...WRITTEN, ...entriesOf(dataDir)])].filter((name) => ![...OPEN_FOLDERS, ACCOUNTS].includes(name.replace(/\/$/, '')));
-  const folders = [...new Set([path.resolve(dataDir), realFolder(dataDir)])];
-  return folders.flatMap((folder) => names.map((name) => (name.endsWith('/') ? `${path.join(folder, name.slice(0, -1))}${path.sep}` : path.join(folder, name))));
+  return bothPaths(dataDir).flatMap((folder) => names.map((name) => (name.endsWith('/') ? `${path.join(folder, name.slice(0, -1))}${path.sep}` : path.join(folder, name))));
+}
+
+export function keyPaths(dataDir: string): string[] {
+  const names = [...KEY_FILES.flatMap((name) => [name, `${name}.*`]), ...ACCOUNT_KEY_FILES];
+  return bothPaths(dataDir).flatMap((folder) => names.map((name) => path.join(folder, name)));
 }
 
 /** Whether a path is the one an entry names, its `*` as in Claude Code's rules (any part of one name). */
@@ -59,3 +65,5 @@ export function inDataDir(real: string, dataDir: string, caseless = process.plat
   const folder = caseless ? dataDir.toLowerCase() : dataDir;
   return isWithin(folder, target) && !OPEN_FOLDERS.some((open) => isWithin(path.join(folder, open), target));
 }
+
+export const closedToExplorer = (dataDir: string, keyFiles: readonly string[], fromDevice: boolean) => (real: string): boolean => (fromDevice ? inDataDir(real, dataDir) : isHiddenPath(real, keyFiles));

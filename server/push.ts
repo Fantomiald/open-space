@@ -146,6 +146,7 @@ export function encryptPayload(plaintext: Buffer, subscription: Pick<PushSubscri
  * computer made new keys), drop it; failed: anything else; refused: not an address of the allowlist, never called.
  */
 export type PushOutcome = { kind: 'sent' | 'gone' | 'failed' | 'refused'; status?: number };
+const OTHER_KEY = /VapidPkHashMismatch|do not correspond to the credentials|public key mismatch/i;
 type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 /**
@@ -173,8 +174,9 @@ export async function sendPush(subscription: PushSubscription, payload: PushPayl
       },
       body,
     });
-    await response.body?.cancel().catch(() => {});
-    if (response.status === 403 || response.status === 404 || response.status === 410) return { kind: 'gone', status: response.status };
+    const otherKey = response.status === 403 && OTHER_KEY.test((await response.text().catch(() => '')).slice(0, 2000));
+    if (response.status !== 403) await response.body?.cancel().catch(() => {});
+    if (otherKey || response.status === 404 || response.status === 410) return { kind: 'gone', status: response.status };
     return response.status >= 200 && response.status < 300 ? { kind: 'sent', status: response.status } : { kind: 'failed', status: response.status };
   } catch {
     return { kind: 'failed' };

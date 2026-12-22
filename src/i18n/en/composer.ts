@@ -199,6 +199,7 @@ export const composer: Dictionary['composer'] = {
     label: (tool: string) => `Permission requested for ${tool}`,
     switchBrowser: 'Switch browser',
     keepSignedIn: 'Keep a site signed in',
+    withApproval: 'Start with more rights than the session',
     morePending: (count: number) => `and ${count} more waiting`,
     yes: 'Allow',
     no: 'Deny',

@@ -235,8 +235,6 @@ export class SessionManager {
   private switchingBrowsers = new Set<string>();
   /** the sessions switch_browser switches: they go on by themselves once relaunched (see switchBrowserOnRequest) */
   private browserRequests = new Map<string, AccountsBrowser>();
-  /** the agents a usage limit stopped, until when (epoch ms): kept apart from the sessions, which a later limit moves on and agentsAtLimit then no longer sees */
-  private agentLimits = new Map<WorkerCli, number>();
   /** the Codex and Gemini workers the sessions delegated to (attachWorkers): stopped with their session */
   private workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'> | null = null;
 
@@ -326,7 +324,7 @@ export class SessionManager {
   /** Who could take a stopped session over now, first one first: never the agent it is on, nor one at its own limit. */
   private relaysFor(info: SessionInfo): Provider[] {
     const now = this.now();
-    const limited = [...agentsAtLimit(this.list(), now), ...[...this.agentLimits].filter(([, until]) => until > now).map(([cli]) => cli)];
+    const limited = agentsAtLimit(this.list(), now);
     const ready = (info.untrusted || !this.deps.spawnAcpProcess ? [] : this.deps.agentsReady?.() ?? []).filter((cli) => cli !== info.provider && !limited.includes(cli));
     const claude = !!info.provider && this.claudeCanResume(info);
     return relayOrder(this.deps.providerFallbackOrder?.() ?? ALL_PROVIDERS, this.deps.defaultProvider?.()).filter((each) => (each === 'claude' ? claude : ready.includes(each)));
@@ -340,7 +338,6 @@ export class SessionManager {
   private offerAgents(id: string) {
     const info = this.session(id).snapshot();
     const limited = info.provider;
-    if (limited && info.pausedUntil !== undefined) this.agentLimits.set(limited, Math.max(this.agentLimits.get(limited) ?? 0, info.pausedUntil));
     if (info.trigger || info.team) return;
     const relays = this.relaysFor(info);
     if (!relays.length && (limited || !this.keyAccounts().length)) return;
@@ -399,6 +396,7 @@ export class SessionManager {
     const open = this.limitQuestions.open().find((each) => each.id === questionId);
     if (!open) return false;
     if (choice === 'claude' && !this.claudeFor(open)) return false;
+    if (open.direction === 'away' && isWorkerCli(choice) && agentsAtLimit(this.list(), this.now()).includes(choice)) return false;
     if (open.direction === 'back' && choice !== 'stay' && choice !== (open.agent ?? 'claude')) return false;
     const going = open.sessions.filter((id) => this.sessions.has(id) && (!chosen || chosen.includes(id)) && this.stillAsked(open, this.session(id).snapshot()));
     if (chosen && !going.length) return false;
@@ -2131,6 +2129,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     providerSeen: storedByCli(raw.providerSeen, ['claude', ...WORKER_CLIS], (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
     providerModels: storedByCli(raw.providerModels, WORKER_CLIS, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
     limitOrigin: parseLimitOrigin(raw),
+    agentLimits: storedByCli(raw.agentLimits, WORKER_CLIS, (value) => (typeof value === 'number' && value > 0 ? value : undefined)),
     pendingHandoff: parseRelay(raw.pendingHandoff),
     pendingSwitch: isJson(raw.pendingSwitch) && (raw.pendingSwitch.to === 'claude' || isWorkerCli(raw.pendingSwitch.to)) && (raw.pendingSwitch.reason === 'limit' || raw.pendingSwitch.reason === 'user')
       ? { to: raw.pendingSwitch.to, reason: raw.pendingSwitch.reason }

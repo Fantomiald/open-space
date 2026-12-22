@@ -436,6 +436,7 @@ describe('a phone linked under the Tailscale name', () => {
   let phonePort: number;
   let phoneServer: ReturnType<typeof createWebServer>['server'];
   let phoneBase: string;
+  const explorers: boolean[] = [];
   /** what Settings > Devices lets phones do, changed by a test as the desktop would */
   let permissions: DevicePermissions = { ...DEFAULT_DEVICE_PERMISSIONS };
   /** the sessions "Refuser" may answer (index.ts denyFromDevice), and the requests it denied */
@@ -482,7 +483,7 @@ describe('a phone linked under the Tailscale name', () => {
     phonePort = await freePort();
     phoneServer = createWebServer({
       policy, distDir: path.join(phoneBase, 'dist'), soundsDir: phoneBase, attachmentsDir: phoneBase, uploadsDir: phoneBase, dev: false, devPort: 5174, onConnection: () => {}, log: () => {},
-      sessionFile: (sessionId, relative) => (sessionId === 's1' ? resolveInside(path.join(phoneBase, 'dist'), relative) : null),
+      sessionFile: (sessionId, relative, fromDevice) => { explorers.push(fromDevice); return sessionId === 's1' ? resolveInside(path.join(phoneBase, 'dist'), relative) : null; },
       devicePermissions: () => permissions,
       mcp: { key: (sessionId) => `key-of-${sessionId}`, known: (sessionId) => sessionId === 's1', external: () => 'k'.repeat(43), messenger: () => null, handle: async (caller) => ({ status: 200, json: { caller } }) },
       devices: {
@@ -557,6 +558,7 @@ describe('a phone linked under the Tailscale name', () => {
     assert.equal((await photo()).status, 404, 'switched off again: the next request is refused');
     permissions = { ...permissions, full: true };
     assert.equal((await photo()).status, 200, 'full access reads them too');
+    assert.deepEqual(explorers, [true, false], 'its explorer is the computer’s with full access only');
     permissions = { ...permissions, full: false };
   });
 

@@ -3,7 +3,7 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { connect, createServer, type ServerHttp2Stream } from 'node:http2';
+import { connect, createServer, type ServerHttp2Session, type ServerHttp2Stream } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import { after, describe, it } from 'node:test';
 import type { PushPayload } from '../shared/push.ts';
@@ -188,7 +188,8 @@ describe('the native app after a change or a failure', () => {
     const server = createServer();
     let connections = 0;
     let streams = 0;
-    server.on('session', () => { connections += 1; });
+    const open = new Set<ServerHttp2Session>();
+    server.on('session', (session: ServerHttp2Session) => { connections += 1; open.add(session); });
     server.on('stream', (stream: ServerHttp2Stream) => {
       streams += 1;
       if (streams === 1) return;
@@ -203,6 +204,7 @@ describe('the native app after a change or a failure', () => {
       assert.deepEqual(await send(APNS_HOSTS.production, { path: `/3/device/${token}`, headers: {}, body: '{}' }), { status: 200 });
       assert.equal(connections, 2);
     } finally {
+      for (const session of open) session.destroy();
       await new Promise((resolve) => server.close(resolve));
     }
   });

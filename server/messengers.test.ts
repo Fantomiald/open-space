@@ -1143,6 +1143,9 @@ describe('the bots when something goes wrong', () => {
       assert.ok(open.sent('sendMessage').some((each) => String(each.body.text).includes('git push')), 'the second bot is told');
       assert.equal(messengers.list()[0]!.problem, 'chat');
       assert.equal(messengers.list()[1]!.problem, null);
+      messengers.relink(first!.id);
+      assert.equal(messengers.list()[0]!.problem, null, 'another phone can be linked: the new code is shown');
+      assert.ok(messengers.list()[0]!.linkCode);
     } finally {
       messengers.stop();
     }

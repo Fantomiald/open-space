@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import { hiddenRules } from './claude-process.ts';
 import { pathFinder } from './file-mentions.ts';
 import { changeFiles, fileAt, listFolder, readSessionFile } from './files.ts';
-import { hiddenPaths, inDataDir, isHiddenPath } from './hidden-files.ts';
+import { closedToExplorer, hiddenPaths, inDataDir, isHiddenPath, keyPaths } from './hidden-files.ts';
 import { touchesKeyFile } from './workers/acp-session.ts';
 
 describe('Atrium’s own folder, out of the sessions’ reach', () => {
@@ -67,6 +67,23 @@ describe('Atrium’s own folder, out of the sessions’ reach', () => {
     assert.equal(touchesKeyFile({ kind: 'read', locations: [{ path: path.join(office, 'apns.json') }] }, hidden, '/work'), true);
     assert.equal(touchesKeyFile({ kind: 'execute', rawInput: { command: 'cat ~/.open-space/accounts/a1/.credentials.json' } }, hidden, '/work', home), true);
     assert.equal(touchesKeyFile({ kind: 'read', locations: [{ path: path.join(office, 'uploads', 'photo.png') }] }, hidden, '/work'), false);
+  });
+
+  it('lets an agent run os-secret, read the sessions and the logs, and still stops it at a key file', () => {
+    const keys = keyPaths(office);
+    const touches = (command: string) => touchesKeyFile({ kind: 'execute', rawInput: { command } }, keys, '/work', home);
+    for (const command of ['~/.open-space/bin/os-secret ask NAME', 'cat ~/.open-space/sessions.json', 'tail ~/.open-space/logs/s1.jsonl', 'ls ~/.open-space']) assert.equal(touches(command), false, command);
+    for (const file of ['secret', 'mcp-key', 'settings.json', 'settings.json.corrupt-1', 'apns.json', 'triggers.json', 'vault-keys.json', 'accounts/a1/.credentials.json', 'accounts/a1/.claude.json.backup']) assert.equal(touches(`cat ~/.open-space/${file}`), true, file);
+  });
+
+  it('shows the computer’s explorer OFFICE_DIR without its keys, and a device none of it', async () => {
+    const keys = keyPaths(office);
+    const names = async (fromDevice: boolean) => (await listFolder(office, '', closedToExplorer(office, keys, fromDevice)))?.map((entry) => entry.name) ?? null;
+    assert.deepEqual(await names(false), ['accounts', 'attachments', 'logs', 'mods', 'uploads', 'old.json.before-reorg']);
+    assert.equal(await names(true), null);
+    const desk = closedToExplorer(office, keys, false);
+    assert.equal(fileAt(office, 'accounts/a1/.credentials.json', desk), null);
+    assert.equal((await readSessionFile(office, 'secret', desk)).unreadable, 'missing');
   });
 
   it('knows a path of OFFICE_DIR written in other letters, as the disk of a Mac reads it', () => {

@@ -44,7 +44,7 @@ import { WORKER_CLIS, type WorkerCli, type WorkerDetails, type WorkerLimit, type
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { mobileUpdatesFolder } from './mobile-updates.ts';
-import { hiddenPaths, inDataDir, isHiddenPath } from './hidden-files.ts';
+import { closedToExplorer, hiddenPaths, isHiddenPath, keyPaths } from './hidden-files.ts';
 import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
 import { Devices } from './devices.ts';
@@ -321,8 +321,8 @@ function secretsEnv(sessionId: string): Record<string, string> {
   };
 }
 
-/** OFFICE_DIR but the folders sessions read, and the vault: no session's file tools reach them (hidden-files.ts, claude-process.ts hiddenRules, acp-session.ts touchesKeyFile) */
 const HIDDEN_FILES = [...hiddenPaths(config.dataDir), ...(vaultAt ? [vaultAt.file] : [])];
+const KEY_FILES = [...keyPaths(config.dataDir), ...(vaultAt ? [vaultAt.file] : [])];
 
 const crew = new Crew(path.join(config.dataDir, 'crew.json'));
 await crew.load();
@@ -535,7 +535,7 @@ await readWorkerDetails().catch(() => {});
 /** a turn on Codex (or a worker run of it) just ended: its usage windows moved, not worth waiting for the timer */
 const refreshUsageOf = createUsageRefresher({ codex: readWorkerDetails });
 setInterval(() => { readWorkerDetails().catch(() => {}); }, WORKER_DETAILS_EVERY_MS).unref();
-const makeWorkerDriver = (cli: WorkerCli, launch: AgentLaunch) => createAcpDriver({ spec: AGENTS[cli], launch, client: workerClient, hidden: HIDDEN_FILES, onSignIn: (state) => setWorkerStatus(cli, state) });
+const makeWorkerDriver = (cli: WorkerCli, launch: AgentLaunch) => createAcpDriver({ spec: AGENTS[cli], launch, client: workerClient, hidden: KEY_FILES, onSignIn: (state) => setWorkerStatus(cli, state) });
 const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = Object.fromEntries(Object.entries(workerLaunches).map(([cli, launch]) => [cli, makeWorkerDriver(cli as WorkerCli, launch)]));
 const workersFound = () => Object.keys(workerDrivers) as WorkerCli[];
 /** The custom agent is its command line (Preferences.customCommand): found again when the line changes, so sessions started afterwards take the new launch. */
@@ -586,7 +586,7 @@ const workers = new Workers({
   onFinished: refreshUsageOf,
 });
 sessions.attachWorkers(workers);
-const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
+const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, keyFiles: KEY_FILES, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
 agentsReady = () => workersFound().filter((cli) => workerStatus[cli] === 'ready' && workerChosen(cli).on !== false);
 agentsFound = () => workersFound();
 sessions.attachAgents(spawnAgent, (cli) => workerChosen(cli).model);
@@ -1352,7 +1352,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
     resubscribe: (deviceId, subscription) => { devices.setPush(deviceId, subscription); pushChanged(deviceId); },
   },
   devicePermissions,
-  sessionFile: (sessionId, relative) => { try { return fileAt(filesRoot(sessionId), relative, inOfficeDir); } catch { return null; } },
+  sessionFile: (sessionId, relative, fromDevice) => { try { return fileAt(filesRoot(sessionId), relative, closedTo(fromDevice)); } catch { return null; } },
   browser: { watch: (sessionId, lane, res) => browsers.watch(browserId(sessionId, lane), res), version: (sessionId, lane) => browsers.version(sessionId, lane), key: (sessionId) => browserKey(secret, sessionId), known: (sessionId) => sessions.list().some((session) => session.id === sessionId),
     socket: (sessionId, lane) => browsers.socket(sessionId, lane), connect: (client, upstream, sessionId, lane) => browsers.connect(client, upstream, browserId(sessionId, lane)),
     shared: { key: sharedKey, version: () => browsers.sharedVersion(), socket: () => browsers.sharedSocket(), connect: (client, upstream, owner) => browsers.relay(client, upstream, owner) } },
@@ -1499,8 +1499,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
 /** The files and folders "@" offers in the message field, its folder's list kept for the keystrokes that follow. */
 const findPaths = pathFinder();
 const officeDirReal = realpathSync(config.dataDir);
-/** Atrium's own folder, but the folders sessions read: never listed, read nor changed by the explorer, even under a root that holds it (hidden-files.ts). */
-const inOfficeDir = (real: string) => inDataDir(real, officeDirReal);
+const closedTo = (fromDevice: boolean) => closedToExplorer(officeDirReal, KEY_FILES, fromDevice);
 
 /**
  * Where "@" looks for paths: a session's folder (filesRoot), or a folder of the launcher inside the allowed ones; null
@@ -1522,6 +1521,7 @@ function filesRoot(sessionId: string): string {
 
 /** `fromDevice`: sent by a linked phone without full access, already let through by its scope (device-scope.ts). */
 async function handle(message: ClientMessage, send: (message: ServerMessage) => void, terminalListener: TerminalListener, fromDevice = false) {
+  const closed = closedTo(fromDevice);
   switch (message.t) {
     case 'create': {
       const asked = fromDevice ? deviceSession(message.options, (account) => !!accounts.apiOf(account), !!claude) : message.options;
@@ -1716,8 +1716,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'restartApp': if (appUpdate?.state === 'ready') appPort?.postMessage({ t: 'restart' }); break;
     case 'checkApp': if (appUpdate?.state !== 'downloading' && appUpdate?.state !== 'ready') appPort?.postMessage({ t: 'check' }); break;
     case 'changes': send({ t: 'changes', sessionId: message.sessionId, changes: await sessions.changes(message.sessionId) }); break;
-    case 'listFolder': send({ t: 'folder', sessionId: message.sessionId, folder: message.folder, entries: await listFolder(filesRoot(message.sessionId), message.folder, inOfficeDir) }); break;
-    case 'revealFile': revealFile(filesRoot(message.sessionId), message.path, inOfficeDir); break;
+    case 'listFolder': send({ t: 'folder', sessionId: message.sessionId, folder: message.folder, entries: await listFolder(filesRoot(message.sessionId), message.folder, closed) }); break;
+    case 'revealFile': revealFile(filesRoot(message.sessionId), message.path, closed); break;
     // the session's own folder, as the server knows it, never one from the page
     case 'openIn': {
       const folder = sessions.folderOf(message.sessionId);
@@ -1728,21 +1728,21 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'findPaths': {
       const root = mentionRoot(message);
-      send({ t: 'paths', id: message.id, query: message.query, paths: root ? await findPaths(root, message.query, inOfficeDir) : [] });
+      send({ t: 'paths', id: message.id, query: message.query, paths: root ? await findPaths(root, message.query, closed) : [] });
       break;
     }
-    case 'readFile': send({ t: 'file', sessionId: message.sessionId, file: await readSessionFile(filesRoot(message.sessionId), message.path, inOfficeDir), outcome: 'read' }); break;
+    case 'readFile': send({ t: 'file', sessionId: message.sessionId, file: await readSessionFile(filesRoot(message.sessionId), message.path, closed), outcome: 'read' }); break;
     case 'writeFile': {
-      const { saved, file } = await writeSessionFile(filesRoot(message.sessionId), message.path, message.text, message.version, inOfficeDir);
+      const { saved, file } = await writeSessionFile(filesRoot(message.sessionId), message.path, message.text, message.version, closed);
       send({ t: 'file', sessionId: message.sessionId, file, outcome: saved ? 'saved' : 'conflict' });
       break;
     }
     case 'fileAction': {
       const root = filesRoot(message.sessionId);
       const { action } = message;
-      for (const folder of await changeFiles(root, action, undefined, inOfficeDir)) send({ t: 'folder', sessionId: message.sessionId, folder, entries: await listFolder(root, folder, inOfficeDir) });
+      for (const folder of await changeFiles(root, action, undefined, closed)) send({ t: 'folder', sessionId: message.sessionId, folder, entries: await listFolder(root, folder, closed) });
       // the page opens a new file at once: it is read here, once made (a read of its own could arrive first)
-      if (action.kind === 'newFile') send({ t: 'file', sessionId: message.sessionId, file: await readSessionFile(root, action.folder ? `${action.folder}/${action.name}` : action.name, inOfficeDir), outcome: 'read' });
+      if (action.kind === 'newFile') send({ t: 'file', sessionId: message.sessionId, file: await readSessionFile(root, action.folder ? `${action.folder}/${action.name}` : action.name, closed), outcome: 'read' });
       break;
     }
     case 'saveAgent':

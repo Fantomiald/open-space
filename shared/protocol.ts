@@ -508,6 +508,7 @@ export interface SessionInfo {
   commands?: SlashCommand[];
   /** the agent a usage limit made it leave, and when that limit resets (epoch ms, absent once it did): it is offered to go back there */
   limitOrigin?: { agent: 'claude' | WorkerCli; backAt?: number };
+  agentLimits?: Partial<Record<WorkerCli, number>>;
   /** switched by hand, or a handoff whose turn failed: the thread goes, from `since`, with the next message to the provider now running it, until a turn carrying it succeeds */
   pendingHandoff?: { from: 'claude' | WorkerCli; since: number | null };
   /** a switch of agent asked while it could not happen (a turn, sub-agents, a process stopping): done as soon as it can */

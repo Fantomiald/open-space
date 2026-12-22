@@ -71,7 +71,7 @@ export interface WebServerOptions {
     resubscribe: (deviceId: string, subscription: PushSubscription | null) => void;
   };
   /** the real path of a file of a session's folder (see files.ts), previewed by its explorer under /files/ */
-  sessionFile?: (sessionId: string, relative: string) => string | null;
+  sessionFile?: (sessionId: string, relative: string, fromDevice: boolean) => string | null;
   /** what Settings > Devices lets the phones do now (Preferences.devicePermissions): a device reads /files/ only with `files` or `full` */
   devicePermissions?: () => DevicePermissions;
   log: (message: string, error?: unknown) => void;
@@ -666,7 +666,7 @@ export function createWebServer(options: WebServerOptions) {
         relative = relativePath(names.join('/'));
       } catch { /* a bad escape: not found */ }
       const type = relative ? PREVIEW_TYPES[path.extname(relative).slice(1).toLowerCase()] : undefined;
-      const file = relative && type ? options.sessionFile?.(sessionId, relative) : null;
+      const file = relative && type ? options.sessionFile?.(sessionId, relative, caller.kind === 'device' && !permissions?.full) : null;
       if (!file || !type) { res.writeHead(404).end(); return; }
       // the file changes as the session works: asked again each time; an SVG never runs anything (see SVG_CSP)
       serveRanges(file, req, res, { 'Content-Type': type, 'Cache-Control': 'no-cache', ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) });

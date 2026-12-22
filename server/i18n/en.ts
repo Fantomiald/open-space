@@ -60,7 +60,7 @@ export const en: ServerDictionary = {
     /** another session named by "@" in the user's message */
     mentionPipeline: (mention: string, pipeline: string, lead: string, address: string) => `@${mention}: the Atrium pipeline "${pipeline}", led by its session "${lead}". To write to it: SendMessage with to: "${address}", its lead passes it on to its agents.`,
     mention: (mention: string, name: string, folder: string, address: string, tagged: boolean) => `@${mention}: the Atrium session "${name}"${!tagged ? '' : `, tagged "${mention}"`} (folder ${folder}). To write to it: SendMessage with to: "${address}".`,
-    mentionAsleep: (mention: string, name: string) => `@${mention}: the Atrium session "${name}" is asleep, and too many sessions are at work to wake it: a SendMessage would not reach it. Tell the user, or try again once a session is done.`,
+    mentionAsleep: (mention: string, name: string) => `@${mention}: the Atrium session "${name}" is asleep, and too many sessions are at work to wake it: a SendMessage would not reach it.`,
     attached: (paths: readonly string[]) => (paths.length === 1 ? `Attached file: ${paths[0]}` : `Attached files:\n${paths.map((file) => `- ${file}`).join('\n')}`),
     rename: (name: string) => `(Note from Atrium: your name is now "${name}". Keep this name.)\n\n`,
     sharedBrowserNote: (user: string) => `(Note from Atrium: you now have a shared browser. ${en.prompt.sharedBrowser(user || 'the user')})\n\n`,
@@ -481,10 +481,10 @@ export const en: ServerDictionary = {
       modeUpFromApp: 'From a session, a trigger\'s permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium (Automatons panel).',
       noName: 'Give a name.',
       notYours: 'A session only changes those it started itself with create_session.',
-      aboveOwnMode: 'From a session, an automaton never runs in a freer permission mode than the session\'s own: this pipeline\'s mode is above yours. The user creates this trigger in Atrium (Automatons panel).',
-      widenedPipeline: 'This pipeline has rights the user gave its agents (allowedTools rules, their CLAUDE.md left out): a session neither launches it nor makes a trigger for it. The user does, in Atrium, or lists its trigger in the mayStart of the trigger whose run launches it.',
-      widenedTrigger: 'This trigger has rights the user gave it (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent, or such a pipeline): a session does not start it. The user does, in Atrium, or lists it in the mayStart of the trigger whose run starts it.',
-      pipelineFromRun: 'An automaton\'s run launches only the pipeline of its own trigger, or of a trigger its own trigger lists in mayStart (set in Atrium); never in plan mode.',
+      needsApproval: (name: string) => `"${name}" has rights the user gave (allowedTools rules, their Chrome, keys, their CLAUDE.md left out, another agent) or a freer permission mode than your session's: with_approval starts it, or creates its trigger, once the user says yes.`,
+      approvalInApp: (name: string) => `"${name}" has rights the user gave (allowedTools rules, their Chrome, keys, their CLAUDE.md left out, another agent) or a freer permission mode than your session's: a session on this agent cannot start it nor make a trigger for it, the user does in Atrium.`,
+      approvalFields: 'with_approval takes tool (run_trigger, launch_pipeline or create_trigger), arguments (that tool\'s own) and name, the exact name of the trigger or pipeline those arguments are for.',
+      pipelineFromPlanRun: 'An automaton\'s run in plan mode launches no pipeline.',
       noTagNames: 'Give `from` and `to`, two different tags.',
       badMove: 'move is "up" or "down".',
       noSectionChange: 'Give rename, delete or move.',
@@ -523,6 +523,7 @@ export const en: ServerDictionary = {
     permission: (who: string, tool: string, detail: string) => `${who} asks: ${tool}${detail ? `\n${detail}` : ''}`,
     switchBrowser: 'to switch browser',
     keepSignedIn: 'to keep a site signed in, in the shared browser',
+    withApproval: 'to start an automaton or a pipeline with more rights than the session',
     question: (who: string, question: string) => `${who} asks:\n${question}`,
     keys: (who: string, names: readonly string[], why: string) => (names.length > 1
       ? `${who} waits for keys: ${names.join(', ')}${why ? `\n${why}` : ''}\n\nReply to this message with their values, one per line, in this order: your message is deleted at once, the agent never sees them, and they are kept for this session only. Or give them in Atrium.`

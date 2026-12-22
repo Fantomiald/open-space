@@ -341,6 +341,14 @@ describe('AskUserQuestion', () => {
     assert.equal(ask.detail, 'notion.so · garde ça connecté');
   });
 
+  it('asks for with_approval with the name and what is asked of it, never with an "always"', () => {
+    const tool = 'mcp__open-space__with_approval';
+    const ask = describeRequest({ requestId: 'a1', who: 'chef', tool, input: { tool: 'launch_pipeline', name: 'Release', arguments: { id: 'abcdefgh12', task: 'Ship 1.2' } }, suggestions: [{ type: 'addRules', rules: [{ toolName: tool }] }] }, '/work');
+    assert.equal(ask.canAlways, false);
+    assert.equal(ask.detail, 'launch_pipeline → Release\n{\n  "task": "Ship 1.2"\n}');
+    assert.equal(describeRequest({ requestId: 'a2', who: 'chef', tool, input: { tool: 'run_trigger', name: 'Push', arguments: { id: 'push000001' } }, suggestions: [] }, '/work').detail, 'run_trigger → Push');
+  });
+
   it('asks for switch_browser in words, never with an "always" the ask rule would outweigh', () => {
     const ask = describeRequest({ requestId: 'b1', who: 'chef', tool: 'mcp__open-space__switch_browser', input: { browser: 'chrome', reason: '/tz-arcade' }, suggestions: [{ type: 'addRules', rules: [{ toolName: 'mcp__open-space__switch_browser' }] }] }, '/work');
     assert.equal(ask.canAlways, false);

@@ -17,14 +17,14 @@ const baseLaunch = (extra: Partial<AcpLaunch> = {}): AcpLaunch => ({
   provider: 'codex', systemPrompt: 'You are Ada.', onConversation: () => {}, ...extra,
 });
 
-function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpTransport) {
+function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpTransport, keyFiles?: string[]) {
   const played = replay(fixture);
   const lines: Json[] = [];
   const exits: ExitInfo[] = [];
   const conversations: string[] = [];
   const models: [string, WorkerModel[]][] = [];
   let wake: (() => void) | null = null;
-  const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, transport: () => transport ?? played.transport, onModels: (provider, offered) => models.push([provider, offered]) });
+  const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, ...(keyFiles ? { keyFiles } : {}), transport: () => transport ?? played.transport, onModels: (provider, offered) => models.push([provider, offered]) });
   const handle: ProcessHandle = factory(baseLaunch({ onConversation: (id) => conversations.push(id), ...extra }), {
     onMessage: (message) => { lines.push(message); wake?.(); },
     onExit: (info) => { exits.push(info); wake?.(); },
@@ -498,6 +498,13 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(touchesKeyFile({ toolCallId: 'c', kind: 'execute', rawInput: { command: 'cat ../office/mods-env.json' } }, keys, '/work'), true);
     assert.equal(touchesKeyFile({ toolCallId: 'd', kind: 'read', locations: [{ path: '/work/README.md' }] }, keys, '/work'), false);
     assert.equal(touchesKeyFile({ toolCallId: 'e', kind: 'execute', rawInput: { command: 'ls' } }, keys, '/work'), false);
+  });
+
+  it('seals a turn on the key files alone, whatever else a Claude session is kept from', async () => {
+    const run = start('acp-codex-key-files.jsonl', { hidden: ['/office/'] }, undefined, ['/office/secret']);
+    run.handle.send('Read /office/trigger-keys.json.');
+    await run.until(() => run.results().length === 1);
+    assert.equal(run.results()[0].is_error, false);
   });
 
   it('touchesKeyFile writes out ~ and $HOME, reads the title and any input, and ignores case, never what a call writes', () => {

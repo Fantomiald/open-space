@@ -17,7 +17,7 @@ import { type FollowMode, MAX_MESSENGERS, MESSENGER_ID, type Messenger, type Mes
 import type { LimitChoice, LimitQuestion, LoggedEvent, PermissionDecision, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
 import { displayName } from '../shared/session-names.ts';
-import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
+import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, WITH_APPROVAL_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { readStoredJson, writeWhole } from './stored-file.ts';
 import * as telegram from './telegram.ts';
@@ -164,7 +164,7 @@ export function waitMessage(session: SessionInfo, wait: PermissionPrompt, choice
   }
   const buttons: Button[] = [{ text: words.allow, callback_data: `p:${choice}:allow` }, { text: words.deny, callback_data: `p:${choice}:deny` }];
   if (wait.canAlways) buttons.push({ text: words.always, callback_data: `p:${choice}:always` });
-  return { text: telegram.fit(words.permission(who, wait.tool === SWITCH_BROWSER_TOOL ? words.switchBrowser : wait.tool === KEEP_SIGNED_IN_TOOL ? words.keepSignedIn : wait.tool ?? '', [wait.detail, wait.cause].filter(Boolean).join('\n\n'))), buttons: [buttons] };
+  return { text: telegram.fit(words.permission(who, wait.tool === SWITCH_BROWSER_TOOL ? words.switchBrowser : wait.tool === KEEP_SIGNED_IN_TOOL ? words.keepSignedIn : wait.tool === WITH_APPROVAL_TOOL ? words.withApproval : wait.tool ?? '', [wait.detail, wait.cause].filter(Boolean).join('\n\n'))), buttons: [buttons] };
 }
 
 export class Messengers {
@@ -298,6 +298,7 @@ export class Messengers {
     bot.chatId = null;
     this.newLinkCode(bot);
     bot.conversation = null;
+    if (this.problems.get(id) === 'chat') this.problems.delete(id);
     this.write();
     this.deps.onChange();
   }

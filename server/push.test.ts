@@ -190,7 +190,7 @@ describe('sending to the subscribed phones', () => {
 });
 
 describe('a notification that did not reach a phone', () => {
-  function phones(statuses: number[], pages: PageState[] = []) {
+  function phones(statuses: number[], pages: PageState[] = [], answer: string | null = null) {
     const calls: string[] = [];
     const dropped: string[] = [];
     let current = session();
@@ -203,20 +203,23 @@ describe('a notification that did not reach a phone', () => {
       detail: () => 'name',
       drop: (deviceId) => dropped.push(deviceId),
       log: () => {},
-      fetcher: async (_url, init) => { calls.push(String(new Headers(init.headers).get('Urgency'))); return new Response(null, { status: statuses[calls.length - 1] ?? 201 }); },
+      fetcher: async (_url, init) => { calls.push(String(new Headers(init.headers).get('Urgency'))); return new Response(answer, { status: statuses[calls.length - 1] ?? 201 }); },
     });
     return { push, calls, dropped, shown, waitsNoMore: () => { current = session({ state: 'wait', permissions: [] }); } };
   }
   const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-  it('drops a subscription its push service refuses for another key (403)', async (t) => {
+  it('drops a subscription its push service refuses for another key (403), never for a wrong clock or no given cause', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const { push, dropped } = phones([403]);
-    push.attention('permission', session());
-    t.mock.timers.tick(PUSH_DEBOUNCE_MS);
-    await settled();
-    await settled();
-    assert.deepEqual(dropped, ['d1']);
+    const droppedAfter = async (answer: string | null) => {
+      const { push, dropped } = phones([403, 403, 403, 403], [], answer);
+      push.attention('permission', session());
+      t.mock.timers.tick(PUSH_DEBOUNCE_MS);
+      for (let turn = 0; turn < 6; turn += 1) await settled();
+      return dropped;
+    };
+    for (const answer of ['{"reason":"VapidPkHashMismatch"}', 'the VAPID credentials in the authorization header do not correspond to the credentials used to create the subscriptions.']) assert.deepEqual(await droppedAfter(answer), ['d1'], answer);
+    for (const answer of ['{"reason":"BadJwtToken"}', '{"reason":"ExpiredJwtToken"}', null]) assert.deepEqual(await droppedAfter(answer), [], String(answer));
   });
 
   it('sends a permission again while it waits, after a failure', async (t) => {

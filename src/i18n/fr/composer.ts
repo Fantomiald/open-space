@@ -201,6 +201,7 @@ export const composer = {
     label: (tool: string) => `Autorisation demandée pour ${tool}`,
     switchBrowser: 'Changer de navigateur',
     keepSignedIn: 'Garder un site connecté',
+    withApproval: 'Lancer avec plus de droits que la session',
     morePending: (count: number) => `et ${plural(count, 'autre', 'autres')} en attente`,
     yes: 'Autoriser',
     no: 'Refuser',

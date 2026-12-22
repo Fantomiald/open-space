@@ -1,6 +1,7 @@
 import type { AgentTurn } from '../shared/agent-usage.ts';
 import type { AsideRunner } from './aside.ts';
 import assert from 'node:assert/strict';
+import { agentsAtLimit } from '../shared/providers.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -1436,6 +1437,7 @@ describe('mentions', () => {
     manager.send(iris.id, 'demande à @PL');
     assert.equal(processes.length, 3, 'PL stays asleep');
     assert.equal(processes[1].sent.at(-1), `demande à @PL\n\n${st.prompt.mentionAsleep('PL', 'PL')}`);
+    assert.match(st.prompt.mentionAsleep('PL', 'PL'), /ne lui parviendrait pas\.$/, 'the fact alone, not what to do about it');
     await manager.shutdown();
   });
 
@@ -4434,6 +4436,24 @@ describe('a relay that keeps the thread (#99)', () => {
     await manager.shutdown();
   });
 
+  it('a limit answer naming an agent at its own limit is refused, and works again once its session goes on', async () => {
+    const { agents, deps } = relayDeps(['codex', 'gemini']);
+    const { manager, messages, processes, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const onCodex = await manager.create({ cwd: projectA(), text: 'go', provider: 'codex' });
+    await until(() => agents.length === 1);
+    atLimit(agents[0], onCodex.id);
+    await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    const question = questions(messages).find((each) => !each.agent)!;
+    assert.equal(manager.limitAnswer(question.id, 'codex'), false);
+    assert.deepEqual(manager.openLimitQuestions().some((each) => each.id === question.id), true, 'still open');
+    manager.resumeNow(onCodex.id);
+    assert.deepEqual(agentsAtLimit([find(onCodex.id)], NOW), []);
+    assert.equal(manager.limitAnswer(question.id, 'codex'), true);
+    await manager.shutdown();
+  });
+
   it('a limit answer naming an agent that is not ready, or Claude when Claude Code is missing, is refused', async () => {
     let ready: WorkerCli[] = ['codex', 'gemini'];
     const { agents, deps } = relayDeps(undefined, { spawnProcess: null });
@@ -4508,6 +4528,7 @@ describe('a relay that keeps the thread (#99)', () => {
     assert.equal(processes.length, 1, 'nor has Claude');
     assert.equal(find(id).provider, 'gemini');
     assert.ok(find(id).pausedUntil);
+    assert.deepEqual(agentsAtLimit([find(id)], NOW).sort(), ['codex', 'gemini'], 'the page sees both from the session');
     await manager.shutdown();
   });
 

@@ -163,7 +163,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 21, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team and its workers included');
+    assert.equal(external.length, TOOLS.length - 22, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team and its workers included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -372,7 +372,7 @@ describe('the open-space MCP server', () => {
   it('offers neither switch_browser nor keep_signed_in to a session on another agent, and refuses them', async () => {
     const { api, done } = fakeApi();
     const onCodex: OpenSpaceApi = { ...api, sessions: () => [{ id: 's1', name: 'Ada', cwd: '/work/app', provider: 'codex' } as SessionInfo] };
-    assert.ok(!toolsFor(S1, [], true).some((each) => ['switch_browser', 'keep_signed_in'].includes(each.name)));
+    assert.ok(!toolsFor(S1, [], true).some((each) => ['switch_browser', 'keep_signed_in', 'with_approval'].includes(each.name)));
     assert.ok(toolsFor(S1, [], true).some((each) => each.name === 'set_pending'));
     const list = await handleMcp(onCodex, S1, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), '1');
     const names = ((list.json as { result: { tools: { name: string }[] } }).result.tools).map((each) => each.name);
@@ -1097,12 +1097,11 @@ describe('the Claude accounts over MCP', () => {
       }
     }
     assert.deepEqual([saved, launched, sessions], [[], [], []]);
-    assert.equal((await tool(teamsApi, 'launch_pipeline', { id: team.id, task: 'go' }, { session: 's5' } as Caller)).text, st.triggers.mcp.pipelineFromRun, 'not a mission its trigger chains');
     const parsed = parseTriggerInput({ name: 'Jira', cwd: '', team: team.id, prompt: 'Go', kind: 'webhook' });
     assert.ok('input' in parsed);
     api.triggers().push({ ...parsed.input, id: 'abcdef1234', token: 'secret-token-'.repeat(4), createdAt: 1 });
     await tool(teamsApi, 'launch_pipeline', { id: team.id, task: 'go' }, { session: 's5' } as Caller);
-    assert.deepEqual(launched, [team.id], 'an automaton run may launch the mission of its trigger');
+    assert.deepEqual(launched, [team.id], 'an automaton run may launch a mission');
     assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, permissionMode: 'acceptEdits' })).text, st.teams.mcp.locked);
     assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, cwd: '/work/other' })).text, st.teams.mcp.locked);
     assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, cwd: '/work/app', name: 'Y' })).isError, false);
@@ -1377,10 +1376,14 @@ describe('what a session makes and starts stays within its own rights', () => {
 
   it('makes no trigger for a pipeline above its mode or whose agents have rights the user gave', async () => {
     const free = within('manual', [team()]);
-    assert.equal((await tool(free.api, 'create_trigger', { name: 'A', prompt: 'Go', kind: 'cron', team: 'abcdefgh12' })).text, st.triggers.mcp.aboveOwnMode);
+    assert.equal((await tool(free.api, 'create_trigger', { name: 'A', prompt: 'Go', kind: 'cron', team: 'abcdefgh12' })).text, st.triggers.mcp.needsApproval('App'));
     const widened = within('auto', [team({ members: [{ id: 'm1', name: 'Dev', job: '', command: '', prompt: '', model: '', effort: '', after: [], allowedTools: ['Bash(git push *)'] }] })]);
-    assert.equal((await tool(widened.api, 'create_trigger', { name: 'A', prompt: 'Go', kind: 'cron', team: 'abcdefgh12' })).text, st.triggers.mcp.widenedPipeline);
+    assert.equal((await tool(widened.api, 'create_trigger', { name: 'A', prompt: 'Go', kind: 'cron', team: 'abcdefgh12' })).text, st.triggers.mcp.needsApproval('App'));
     assert.equal(free.triggers.length + widened.triggers.length, 0);
+    for (const made of [free, widened]) {
+      assert.equal((await tool(made.api, 'with_approval', { tool: 'create_trigger', name: 'App', arguments: { name: 'A', prompt: 'Go', kind: 'cron', team: 'abcdefgh12' } })).isError, false);
+      assert.equal(made.triggers.length, 1);
+    }
   });
 
   it('gives a pipeline it creates, and its agents, no freer mode than its own', async () => {
@@ -1392,17 +1395,75 @@ describe('what a session makes and starts stays within its own rights', () => {
     assert.equal(saved[1].permissionMode, 'auto');
   });
 
-  it('starts no trigger and launches no pipeline with rights the user gave, unless its own trigger chains it', async () => {
-    const widenedTeam = team({ members: [{ id: 'm1', name: 'Dev', job: '', command: '', prompt: '', model: '', effort: '', after: [], allowedTools: ['Bash(git push *)'] }] });
-    const { api, triggers, runs, launched } = within('auto', [widenedTeam]);
-    const parsed = parseTriggerInput({ name: 'Push', cwd: '/work/app', prompt: 'Go', kind: 'webhook', allowedTools: ['Bash(git push *)'] });
+  const RULES = ['Bash(git push *)'];
+  const member = (fields: Partial<Team['members'][number]> = {}) => ({ id: 'm1', name: 'Dev', job: '', command: '', prompt: '', model: '', effort: '', after: [], ...fields }) as Team['members'][number];
+  const automaton = (id: string, name: string, fields: Record<string, unknown> = {}) => {
+    const parsed = parseTriggerInput({ name, cwd: '/work/app', prompt: 'Go', kind: 'webhook', ...fields });
     assert.ok('input' in parsed);
-    triggers.push({ ...parsed.input, id: 'push000001', token: 'secret-token-'.repeat(4), createdAt: 1 });
-    assert.equal((await tool(api, 'run_trigger', { id: 'push000001' })).text, st.triggers.mcp.widenedTrigger);
-    assert.equal((await tool(api, 'launch_pipeline', { id: 'abcdefgh12', task: 'go' })).text, st.triggers.mcp.widenedPipeline);
+    return { ...parsed.input, id, token: 'secret-token-'.repeat(4), createdAt: 1 };
+  };
+
+  it('starts a trigger or a pipeline with rights the user gave only through with_approval, under its exact name', async () => {
+    const { api, triggers, runs, launched } = within('auto', [team({ members: [member({ allowedTools: RULES })] })]);
+    triggers.push(automaton('push000001', 'Push', { allowedTools: RULES }));
+    assert.equal((await tool(api, 'run_trigger', { id: 'push000001' })).text, st.triggers.mcp.needsApproval('Push'));
+    assert.equal((await tool(api, 'launch_pipeline', { id: 'abcdefgh12', task: 'go' })).text, st.triggers.mcp.needsApproval('App'));
+    assert.equal((await tool(api, 'with_approval', { tool: 'run_trigger', name: 'Lint', arguments: { id: 'push000001' } })).text, st.triggers.mcp.approvalFields, 'the user would say yes to another name');
+    assert.equal((await tool(api, 'with_approval', { tool: 'delete_trigger', name: 'Push', arguments: { id: 'push000001' } })).text, st.triggers.mcp.approvalFields);
+    assert.deepEqual([runs.length, launched], [0, []]);
+    assert.equal((await tool(api, 'with_approval', { tool: 'run_trigger', name: 'Push', arguments: { id: 'push000001' } })).isError, false);
+    assert.equal((await tool(api, 'with_approval', { tool: 'launch_pipeline', name: 'App', arguments: { id: 'abcdefgh12', task: 'go' } })).isError, false);
     assert.equal((await tool(api, 'run_trigger', { id: 'push000001' }, EXTERNAL)).isError, false);
     assert.equal((await tool(api, 'launch_pipeline', { id: 'abcdefgh12', task: 'go' }, BOT)).isError, false, 'the user\'s own chat');
-    assert.deepEqual([runs.length, launched], [1, ['abcdefgh12']]);
+    assert.deepEqual([runs.length, launched], [2, ['abcdefgh12', 'abcdefgh12']]);
+    assert.equal((await tool(api, 'with_approval', { tool: 'run_trigger', name: 'Push', arguments: { id: 'push000001' } }, EXTERNAL)).isError, true);
+  });
+
+  it('starts from an auto session, without asking, a plain trigger, one that only chains others, and a plain pipeline', async () => {
+    const { api, triggers, runs, launched } = within('auto', [team()]);
+    triggers.push(automaton('plain00001', 'Plain'), automaton('chain00001', 'Chain', { mayStart: ['plain00001'] }));
+    for (const id of ['plain00001', 'chain00001']) assert.equal((await tool(api, 'run_trigger', { id })).isError, false, id);
+    assert.equal((await tool(api, 'launch_pipeline', { id: 'abcdefgh12', task: 'go' })).isError, false);
+    assert.deepEqual([runs.length, launched], [2, ['abcdefgh12']]);
+    assert.doesNotMatch((await tool(api, 'list_triggers', {})).text, /needsApproval/);
+  });
+
+  it('asks from a manual session for a trigger or a pipeline in a freer mode, its agents\' included', async () => {
+    const { api, triggers, runs, launched } = within('manual', [team(), team({ id: 'agentauto1', name: 'Agents', permissionMode: 'manual', members: [member({ permissionMode: 'auto' })] }), team({ id: 'manual0001', name: 'Manual', permissionMode: 'manual' })]);
+    triggers.push(automaton('auto000001', 'Auto', { permissionMode: 'auto' }), automaton('manual0002', 'Careful', { permissionMode: 'manual' }));
+    assert.equal((await tool(api, 'run_trigger', { id: 'auto000001' })).text, st.triggers.mcp.needsApproval('Auto'));
+    for (const [id, name] of [['abcdefgh12', 'App'], ['agentauto1', 'Agents']]) assert.equal((await tool(api, 'launch_pipeline', { id, task: 'go' })).text, st.triggers.mcp.needsApproval(name!));
+    assert.equal((await tool(api, 'run_trigger', { id: 'manual0002' })).isError, false);
+    assert.equal((await tool(api, 'launch_pipeline', { id: 'manual0001', task: 'go' })).isError, false);
+    assert.deepEqual(JSON.parse((await tool(api, 'list_triggers', {})).text).map((each: { needsApproval?: boolean }) => each.needsApproval), [true, undefined]);
+    assert.deepEqual(JSON.parse((await tool(api, 'list_pipelines', {})).text).map((each: { needsApproval?: boolean }) => each.needsApproval), [true, true, undefined]);
+    assert.equal((await tool(api, 'with_approval', { tool: 'run_trigger', name: 'Auto', arguments: { id: 'auto000001' } })).isError, false);
+    assert.deepEqual([runs.length, launched], [2, ['manual0001']]);
+  });
+
+  it('lets an automaton\'s run launch a plain pipeline, asks for one with rights its trigger does not chain, and none in plan mode', async () => {
+    const wide = team({ id: 'widened001', name: 'Wide', members: [member({ allowedTools: RULES })] });
+    const { api, triggers, launched } = within('auto', [team(), wide]);
+    const caller = api.sessions().find((each) => each.id === 's1')!;
+    caller.trigger = { id: 'own0000001', name: 'Own' } as SessionInfo['trigger'];
+    triggers.push(automaton('own0000001', 'Own'), automaton('push000001', 'Push', { team: wide.id }));
+    assert.equal((await tool(api, 'launch_pipeline', { id: 'abcdefgh12', task: 'go' })).isError, false);
+    assert.equal((await tool(api, 'launch_pipeline', { id: wide.id, task: 'go' })).text, st.triggers.mcp.needsApproval('Wide'));
+    triggers[0]!.mayStart = ['push000001'];
+    assert.equal((await tool(api, 'launch_pipeline', { id: wide.id, task: 'go' })).isError, false, 'the user chained it');
+    assert.equal((await tool(api, 'run_trigger', { id: 'push000001' })).isError, false);
+    caller.permissionMode = 'plan';
+    assert.equal((await tool(api, 'launch_pipeline', { id: 'abcdefgh12', task: 'go' })).text, st.triggers.mcp.pipelineFromPlanRun);
+    assert.deepEqual(launched, ['abcdefgh12', wide.id]);
+  });
+
+  it('leaves a session on another agent without the rights, which nobody would be asked about', async () => {
+    const { api, triggers, runs } = within('auto');
+    api.sessions().find((each) => each.id === 's1')!.provider = 'codex';
+    triggers.push(automaton('push000001', 'Push', { allowedTools: RULES }));
+    assert.equal((await tool(api, 'run_trigger', { id: 'push000001' })).text, st.triggers.mcp.approvalInApp('Push'));
+    assert.equal((await tool(api, 'with_approval', { tool: 'run_trigger', name: 'Push', arguments: { id: 'push000001' } })).isError, true);
+    assert.equal(runs.length, 0);
   });
 });
 

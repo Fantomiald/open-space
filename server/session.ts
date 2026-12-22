@@ -375,6 +375,7 @@ export class Session {
       this.stopCapClock();
     }
     this.info.pausedUntil = Math.max(this.info.pausedUntil ?? 0, until);
+    if (this.info.provider) this.info.agentLimits = { ...this.info.agentLimits, [this.info.provider]: this.info.pausedUntil };
     this.publish();
     this.deps.onPauseChanged?.();
   }
@@ -399,6 +400,7 @@ export class Session {
     const crons = this.info.pausedCrons;
     // a process alive all along still has its wake-ups: only those of a process gone need making again
     const lost = this.process?.alive ? 0 : crons ?? 0;
+    if (this.info.provider) this.info.agentLimits = { ...this.info.agentLimits, [this.info.provider]: undefined };
     this.liftPause();
     if (this.context.state === 'closed') { this.publish(); return; }
     const resume = { id: randomUUID(), text: st.limit.resume(lost) };

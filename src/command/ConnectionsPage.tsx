@@ -166,6 +166,14 @@ function BotCard({ bot }: { bot: Messenger }) {
         <button type="button" className="cp-icon-button cp-connections__remove" data-size="small" aria-label={words.remove} title={words.remove} onClick={() => setConfirming(true)}><RemoveIcon /></button>
       </div>
       {bot.problem === 'token' ? <ReplaceToken bot={bot} replace={(token) => change({ token })} />
+        : bot.problem === 'chat' ? (
+          <div className="cp-connections__step" data-state="problem">
+            <p role="alert">{words.problems.chat}</p>
+            <div className="cp-connections__actions">
+              <button type="button" className="cp-button" data-size="small" onClick={() => send({ t: 'relinkMessenger', id: bot.id })}>{words.relink}</button>
+            </div>
+          </div>
+        )
         : bot.problem ? <p className="cp-trigger__error" role="alert">{words.problems[bot.problem]}</p>
         : !bot.linked && bot.linkCode ? <LinkPhone bot={bot} code={bot.linkCode} />
         : bot.linked && (
