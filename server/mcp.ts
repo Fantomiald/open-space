@@ -1,5 +1,6 @@
 // The open-space MCP server: lets an agent (or another program of this computer) drive Open Space. Served by Open Space
-// itself over MCP's Streamable HTTP transport (JSON-RPC in a POST, the answer as JSON: no stream is needed), at
+// itself over MCP's Streamable HTTP transport (JSON-RPC in a POST, the answer as JSON, or as an event stream when there
+// is something to tell first: find_tools), at
 // /mcp/<session>/<key> for each session (given in its --mcp-config, like the browser's Playwright: the key, an HMAC of
 // the secret, lets it in without a cookie) and at /mcp/external/<key> for another program, once the user turned that
 // access on in the Automates panel (a random key kept in OFFICE_DIR/mcp-key, replaced when regenerated).
@@ -15,16 +16,19 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, WORKER_CLIS, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
+import { BUILT_IN_CLIS, isBuiltIn } from '../shared/providers.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, sectionName, shiftSection, type ListSections } from '../shared/list-sections.ts';
-import { KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
-import { asksUser, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
+import { parseScript, parseTriggerScript, sameScript, type Script } from '../shared/scripts.ts';
+import { APPROVED_TOOLS, DEFAULT_TRIGGER, KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, WITH_APPROVAL, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
+import { asksUser, DEFAULT_TEAM, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, waitOf, type LaunchChoice, type Team, type TeamError, type TeamMember, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
@@ -33,8 +37,11 @@ import { homeRelativePath, MAX_RULES, NO_RULES, parseRule, RULE_PR_STATES, RULE_
 import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 import { restRefusal, spawnedPolicy } from './spawned.ts';
+import { agentModelPick, claudeModelPick, findSessionAgent, fromAutomation, listedModels, modeNote, readyAgents, type SessionAgent } from './session-agent.ts';
 import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
-import { CLI_LABEL, parseDelegate, type DelegateRequest } from './workers/registry.ts';
+import { agentLabel, isModelName, parseDelegate, type DelegateRequest } from './workers/registry.ts';
+import { RUN_TOOLS } from './claude-process.ts';
+import { FIND_TOOLS, modeFromSession, specOf } from './workers/agents.ts';
 
 /** The protocol versions known; another asked for gets the newest. */
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -101,9 +108,13 @@ export interface OpenSpaceApi {
   triggerHasKeys: (id: string) => boolean;
   /** starts a session like the page (crew name, trust rules); `remote`: Remote Control on */
   /** `spawnedBy`: the session that asks; `afterwards`: what becomes of the new session once done (server/spawned.ts) */
-  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; effort?: Effort; isolate?: boolean; resumeId?: string; permissionMode?: string; role?: string; remote: boolean; account?: string; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli }) => Promise<SessionInfo>;
+  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; effort?: Effort; isolate?: boolean; resumeId?: string; permissionMode?: string; role?: string; remote: boolean; account?: string; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli; fromRun?: boolean }) => Promise<SessionInfo>;
   /** the Claude accounts the sessions can run on, the main one first, and the default one's id */
   accounts: () => { list: AccountInfo[]; defaultId: string };
+  /** the agents a session may run on besides Claude, each with why it cannot start one now */
+  sessionAgents: () => SessionAgent[];
+  /** the models Claude Code lists, empty until it did */
+  claudeModels: () => string[];
   /** the session goes on on another account (its next message starts on it); throws when the session is unknown */
   setAccount: (sessionId: string, account: string) => boolean;
   agents: () => LibraryAgent[];
@@ -174,6 +185,8 @@ export interface OpenSpaceApi {
   /** the Codex and Gemini workers a session delegates to (server/workers/registry.ts) */
   workers: {
     available(): WorkerCli[];
+    /** the available agents that draw, first one first */
+    imageWorkers(): WorkerCli[];
     delegate(sessionId: string, request: DelegateRequest): { id: string; name: string } | { error: string };
     list(sessionId: string): WorkerInfo[];
     /** false when the session has no such worker */
@@ -199,14 +212,14 @@ export interface OpenSpaceApi {
   continueTeamRun: (runId: string) => Promise<boolean>;
   reopenTeamRun: (runId: string) => Promise<{ ok: true } | { error: string }>;
   renameTeamRun: (runId: string, name: string) => Promise<void>;
-  teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' }>;
+  teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' | 'done' }>;
 }
 
-/** `for`: who is given it (everyone when absent); `needs: 'workers'`: only while a worker's CLI is there. */
-interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' }
+interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' | 'images' }
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
 const DELEGATE = 'delegate';
+const GENERATE_IMAGE = 'generate_image';
 const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session', 'list_pipelines', 'launch_pipeline']);
 
 const restrictField: Json = {
@@ -226,11 +239,11 @@ const spawnedField: Json = {
   description: 'What becomes of the sessions its runs or agents start with create_session: "close" (default) puts them to rest once a turn ends with nothing left for the user, freeing their place (a message wakes them); "hide" does the same and keeps them out of the list unless they ask something; "keep" leaves them as any session. Only the external program sets it, never a session',
 };
 
-/** The agent a run or a pipeline's agent works on, among the registry's. */
-const PROVIDER_CHOICES = ['', 'claude', ...WORKER_CLIS];
+const OTHER_AGENTS = `${BUILT_IN_CLIS.join(', ')}, or acp-<name> for one the user added in Settings > Accounts`;
+/** The agent a run or a pipeline's agent works on. */
 const providerField: Json = {
-  type: 'string', enum: PROVIDER_CHOICES,
-  description: 'The agent it works on: "" or "claude" for Claude Code (default), else another agent, installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user\'s Chrome do not apply. Only the external program sets it, never a session; left out, it is kept',
+  type: 'string',
+  description: `The agent it works on: "" or "claude" for Claude Code (default), else another agent (${OTHER_AGENTS}), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept`,
 };
 
 const teamMemberFields: Json = {
@@ -285,7 +298,7 @@ const triggerFields: Json = {
   effort: { type: 'string', enum: ['', ...EFFORTS], description: 'How hard its runs think, given as --effort; "" for the effort of the user\'s Claude Code settings, else the model\'s own (the default)' },
   permissionMode: { type: 'string', enum: ['auto', 'acceptEdits', 'manual', 'plan'] },
   remote: { type: 'boolean', description: 'Remote Control on for each run (default true)' },
-  account: { type: 'string', description: 'The Claude account its runs use: an id from list_accounts ("main" for the main one), or "" for the default account' },
+  account: { type: 'string', description: 'The Claude account its runs use: its name, email or id (list_accounts), "main" for the main one, or "" for the default account; refused when unknown or not signed in' },
   browser: { type: 'string', enum: ['', ...ACCOUNTS_BROWSERS], description: 'The browser of the user\'s accounts its runs use: "chrome" (their own Chrome), "shared", or "" for the setting\'s. Only the external program sets it, never a session.' },
   allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its runs use without asking, e.g. "Bash(git push *)". Only the external program sets them, never a session.' },
   launchChoices: { type: 'boolean', description: 'For a trigger that starts a pipeline: a webhook call may pick the model, effort and account of some of its agents, with a members list in its JSON body ({"members": [{"name": "Developer", "model": "sonnet", "effort": "xhigh", "account": "main"}]}). Off by default. Only the external program sets it, never a session.' },
@@ -309,15 +322,16 @@ const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 
 export const TOOLS: Tool[] = [
   { name: 'list_triggers', description: 'Lists Atrium triggers (scheduled or webhook-started sessions) and their latest runs. A trigger\'s mayStart: the ids of the triggers its runs may start with run_trigger.', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
-  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger\'s history, restorable from the Automatons panel. From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider) stay theirs. Never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
+  { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file). From a session, its runs never get a freer permission mode than the session\'s own, and the user is told. A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it.', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
+  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger\'s history, restorable from the Automatons panel. From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider, a script) stay theirs. Never from an automaton\'s run. A trigger\'s script (a command Atrium runs itself) is written and changed only in Atrium: leave script out, or give it back as list_triggers shows it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
   { name: 'delete_trigger', description: 'Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton\'s run, only its own trigger (a one-off task done).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
-  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model, effort and provider change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', enum: PROVIDER_CHOICES, description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
+  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. A run: only one its trigger lists in mayStart. needsApproval: see with_approval. A webhook trigger running 3 queues it; a cron one still at work skips it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
   {
-    name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message. From a session, its permission mode never goes above the caller\'s own (plan, manual, acceptEdits, auto).',
+    name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message. Tell the user the answer\'s `notes`: what differs from what was asked. From a session, its permission mode never goes above the caller\'s own (plan, manual, acceptEdits, auto).',
     inputSchema: { type: 'object', properties: {
       cwd: triggerFields.cwd, prompt: { type: 'string', description: 'First message' }, name: { type: 'string', description: 'Crew member or name (optional)' },
-      model: triggerFields.model, permissionMode: triggerFields.permissionMode, role: triggerFields.role,
+      model: { type: 'string', description: 'Model alias or name (list_accounts); the default when left out or not offered' },
+      permissionMode: triggerFields.permissionMode, role: triggerFields.role,
       remote: { type: 'boolean', description: 'Remote Control on, to follow and answer it from the Claude app (default false)' },
       account: { type: 'string', description: 'The Claude account it runs on: its name, email or id (list_accounts); the default account when left out' },
       section: { type: 'string', description: 'One of the user\'s sections of the session list, by name like move_to_section (never made here); the new session is filed in it' },
@@ -325,13 +339,13 @@ export const TOOLS: Tool[] = [
       effort: triggerFields.effort,
       isolate: { type: 'boolean', description: 'true: on a branch of its own, in a worktree of the folder\'s repository' },
       resumeId: { type: 'string', description: 'A Claude Code conversation of the folder to go on with, instead of a new one' },
-      provider: { type: 'string', enum: [...WORKER_CLIS], description: 'Start it on another agent instead of Claude, when that agent is signed in and turned on (else it starts on Claude). Only the external program sets it, never a session nor a chat' },
+      provider: { type: 'string', description: `The agent it runs on, by id or name: claude (default), ${OTHER_AGENTS}. One not ready (list_accounts) is refused. Not from a run, pipeline or chat` },
     }, required: ['prompt'] },
     annotations: write,
   },
-  { name: 'list_accounts', description: 'Lists the Claude accounts Atrium sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage (no five hours on a plan without them).', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_accounts', description: 'Lists the Claude accounts Atrium sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage. Then the other agents for create_session (kind "agent"): ready or why not, models.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
-    name: 'switch_account', description: 'Moves a session to another Claude account: its process restarts on it at its next message (after the turn under way), the conversation goes on.',
+    name: 'switch_account', description: 'Moves a session to another Claude account: its process restarts on it at its next message, the conversation goes on. A session: itself or one it started.',
     inputSchema: { type: 'object', properties: { sessionId: { type: 'string', description: 'The session; from a session, your own when left out' }, account: { type: 'string', description: 'Its name, email or id (list_accounts)' } }, required: ['account'] },
     annotations: write,
   },
@@ -397,6 +411,12 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   {
+    name: WITH_APPROVAL, for: ['session'],
+    description: 'Runs run_trigger, launch_pipeline or create_trigger once the user says yes, for a trigger or a pipeline with rights the user gave it or a freer permission mode than your session\'s (needsApproval in list_triggers and list_pipelines). The user sees its name and the arguments, and answers in Atrium, Telegram or the Claude app.',
+    inputSchema: { type: 'object', properties: { tool: { type: 'string', enum: [...APPROVED_TOOLS] }, name: { type: 'string', description: 'The exact name of the trigger (run_trigger) or pipeline (launch_pipeline, create_trigger) the arguments are for' }, arguments: { type: 'object', description: 'The arguments of that tool' } }, required: ['tool', 'name', 'arguments'] },
+    annotations: write,
+  },
+  {
     name: 'finish_run', for: ['session'],
     description: 'For an automaton\'s run only: says your task is done and nothing waits for the user; your session closes at the end of this turn (its conversation stays in Resume).',
     inputSchema: { type: 'object', properties: { quiet: { type: 'boolean', description: 'Nothing for the user: the bots are not told this run finished (the files you sent and an error still are). Default false' } } },
@@ -428,7 +448,7 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        worker: { type: 'string', enum: [...WORKER_CLIS] },
+        worker: { type: 'string', description: 'The id of one of the external agents available, given above' },
         kind: { type: 'string', enum: ['review', 'task'] },
         task: { type: 'string', description: 'What to do or what to look at, in full: the external agent knows nothing of your conversation' },
         model: { type: 'string', description: 'The external agent\'s model (optional; default: the one of the settings, else its own)' },
@@ -438,6 +458,19 @@ export const TOOLS: Tool[] = [
         },
       },
       required: ['worker', 'kind', 'task'],
+    },
+    annotations: write,
+  },
+  {
+    name: GENERATE_IMAGE, for: ['session'], needs: 'images',
+    description: 'Generates an image from a description and shows it in the thread, drawn by an external agent: for when the user asks for a picture (an illustration, a logo, a photo, a bitmap mockup). It returns at once; the report, with the path of the image, comes as a message when it is ready. Nothing is written in the folder. It makes no video, SVG, HTML or chart.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'The image in full (subject, style, framing, size or ratio, text in it): the external agent knows nothing of your conversation' },
+        model: { type: 'string', description: 'The external agent\'s model (optional; default: the one of the settings, else its own)' },
+      },
+      required: ['prompt'],
     },
     annotations: write,
   },
@@ -461,10 +494,10 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { runId: { type: 'string' }, action: { type: 'string', enum: ['stop', 'halt', 'continue', 'reopen'] }, name: { type: 'string', description: 'The run\'s new name' } }, required: ['runId'] },
     annotations: { ...write, destructiveHint: true },
   },
-  { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline).', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
-  { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
+  { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline). From a session, it and its agents never get a freer permission mode than the session\'s own. Script steps (a command Atrium runs itself) are written and changed only in Atrium: give one back by its name as list_pipelines shows it, or leave it out when no step waits for it.', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
+  { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all). Script steps (a command Atrium runs itself) are written and changed only in Atrium: give one back by its name as list_pipelines shows it, or leave it out when no step waits for it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
   {
-    name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, on one Claude account unless a member of members picks its own.',
+    name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, on one Claude account unless a member picks its own. needsApproval: see with_approval.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -480,7 +513,7 @@ export const TOOLS: Tool[] = [
   { name: 'pipeline_say', for: ['session'], description: 'Speaks in your pipeline\'s room, the chat the user and the whole pipeline read. Short, like a chat message. Tag @Name to talk to someone (they get it as a message; one not started yet gets it when it starts); with no tag, it goes to the lead. Use it when it helps another: what is ready for them, what you need from them. With news: true and no tag, it is a progress update for the room: shown, sent to nobody, the lead is not woken.', inputSchema: { type: 'object', properties: { text: { type: 'string' }, news: { type: 'boolean', description: 'A progress update (what you are tackling, a step reached): shown in the room, sent to nobody' } }, required: ['text'] }, annotations: write },
   { name: 'pipeline_rename', for: ['session'], description: 'Lead only: renames your pipeline\'s run, as the user does by hand, so the list tells it apart (e.g. "Ticket PROJ-1371"). Short: the pipeline and what it handles.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, annotations: write },
   { name: 'pipeline_tag', for: ['session'], description: `Puts a tag on your pipeline's run, as the user does by hand: what it is about, such as a ticket key or a project ("PROJ-1371", "Acme"). Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: write },
-  { name: 'pipeline_verdict', for: ['session'], description: 'Agents of a pipeline: your step\'s outcome, given right before ending your part. ok=false when it fails (red tests, QA KO, red CI, a check KO): those waiting for you then wait as your "if KO" setting says; ok=true otherwise. Without it, your part counts as OK.', inputSchema: { type: 'object', properties: { ok: { type: 'boolean' }, reason: { type: 'string', description: 'Why, in one short line' } }, required: ['ok', 'reason'] }, annotations: write },
+  { name: 'pipeline_verdict', for: ['session'], description: 'Agents of a pipeline: your step\'s outcome, given right before ending your part (a KO once your part is done is refused: tell the lead with pipeline_say). ok=false when it fails (red tests, QA KO, red CI, a check KO): those waiting for you then wait as your "if KO" setting says; ok=true otherwise. Without it, your part counts as OK.', inputSchema: { type: 'object', properties: { ok: { type: 'boolean' }, reason: { type: 'string', description: 'Why, in one short line' } }, required: ['ok', 'reason'] }, annotations: write },
   { name: 'start_pipeline_agent', for: ['session'], description: 'Lead only: starts an agent of your pipeline that still waits, now.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' } }, required: ['name'] }, annotations: write },
   { name: 'pipeline_send_back', for: ['session'], description: 'Gives an agent of your pipeline who is done (or failed) their part back to rework, with a note: they start on it again, and once done their work comes back to you (an agent who sent it starts again on it). Not counted in the room\'s messages; at most 10 times per agent and run.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' }, note: { type: 'string', description: 'What to rework, and why, said to them as a colleague in the chat: short plain sentences, the main points first, no numbered list nor code dump (they read the details in your session)' } }, required: ['name', 'note'] }, annotations: write },
   { name: 'list_mods', description: 'Lists the Atrium mods: small windows the user\'s agents make (a page in a folder), with their id, name and folder.', inputSchema: { type: 'object', properties: {} }, annotations: read },
@@ -545,28 +578,92 @@ export const TOOLS: Tool[] = [
   { name: 'update_settings', description: `Changes some of these Atrium settings: ${MCP_SETTINGS.join(', ')}. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; automataPaused: pauses or resumes every automaton, never from an automaton's run.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
 ];
 
-/** A team as a tool gives it: agents named, "after" by first names; turned into ids for the server. */
-function teamFromTool(args: Json, folder: string, base?: Team): Json {
+/**
+ * Whether what a tool gives as a script is the one saved: left out, or the same. Only the user writes a command, from the
+ * computer, so a tool never brings a new one, changes one, nor removes one by saying null.
+ */
+function keepsScript(given: unknown, saved: Script | undefined, parse: (raw: unknown) => Script | null): boolean {
+  if (given === undefined) return true;
+  if (given === null) return !saved;
+  const parsed = parse(given);
+  return !!parsed && sameScript(parsed, saved);
+}
+
+/** The ids a script step is known by or waits by: none goes to a newcomer, or it would wait for another agent than the user chose. */
+const scriptIds = (member: TeamMember) => [member.id, ...member.after, ...(member.afterKo ?? []), ...(member.wait?.kind === 'pullRequest' ? [member.wait.from] : [])];
+
+/** Whether every field a tool gives for a script step says what is saved, names read as ids. */
+function asSaved(given: Json, own: TeamMember, idOf: (name: unknown) => string): boolean {
+  const waitGiven = (wait: unknown) => (isJson(wait) && wait.kind === 'pullRequest' ? { ...wait, from: wait.from ? idOf(wait.from) : '' } : wait);
+  return Object.entries(given).every(([key, value]) => {
+    if (key === 'name' || key === 'id' || key === 'script') return true;
+    if (key === 'after' || key === 'afterKo') return isDeepStrictEqual(asArray(value).map(idOf), own[key] ?? []);
+    if (key === 'wait') return isDeepStrictEqual(waitOf({ wait: waitGiven(value) }), own.wait);
+    return isDeepStrictEqual(value, own[key as keyof TeamMember]);
+  });
+}
+
+/** An agent as a tool gives it, over the one saved: what a session may not change is kept when left out. */
+function agentFromTool(member: Json, id: string, own: TeamMember | undefined): Json {
+  // the rules, the agent it works on, and the folder of an agent that has its own
+  const inherited = own ? Object.fromEntries((['allowedTools', 'cwd', 'permissionMode', 'fastMode', 'ultracode', 'uprightSpot', 'provider'] as const).filter((key) => own[key] !== undefined).map((key) => [key, own[key]])) : {};
+  return { ...inherited, ...member, id };
+}
+
+/** "after", "afterKo" and a wait's "from" by first names, turned into ids. */
+function withIds(member: Json, idOf: (name: unknown) => string): Json {
+  return {
+    ...member, after: asArray(member.after).map(idOf),
+    ...(member.afterKo === undefined ? {} : { afterKo: asArray(member.afterKo).map(idOf) }),
+    ...(isJson(member.wait) && member.wait.kind === 'pullRequest' ? { wait: { ...member.wait, from: member.wait.from ? idOf(member.wait.from) : '' } } : {}),
+  };
+}
+
+/** Why a tool's agents may not replace the saved ones, as far as the script steps go; null when they may. */
+function scriptStepRefusal(given: readonly Json[], members: readonly Json[], saved: (member: Json) => TeamMember | undefined, base: Team | undefined, idOf: (name: unknown) => string): string | null {
+  for (const member of given) {
+    const own = saved(member);
+    if (!keepsScript(member.script, own?.script, parseScript)) return st.triggers.mcp.scriptFromPage;
+    if (own?.script && !asSaved(member, own, idOf)) return st.teams.mcp.scriptStep(own.name);
+  }
+  const remaining = new Set(members.map((member) => member.id));
+  const waited = new Set(base?.members.flatMap((member) => [...member.after, ...(member.afterKo ?? [])]));
+  const taken = base?.members.find((member) => member.script && !remaining.has(member.id) && waited.has(member.id));
+  return taken ? st.teams.mcp.scriptWaited(taken.name) : null;
+}
+
+/**
+ * A team as a tool gives it: agents named, "after" by first names; turned into ids for the server. A script step is given
+ * back as saved, whatever the tool says of it: a session, a bot or another program changes nothing of one, and takes it
+ * out only when nothing waits for it.
+ */
+function teamFromTool(args: Json, folder: string, base?: Team): { team: Json } | { refusal: string } {
   const given = Array.isArray(args.members) ? args.members.filter(isJson) : null;
-  const kept = (member: Json) => base?.members.find((each) => each.name.toLowerCase() === asString(member.name).trim().toLowerCase())?.id;
-  const taken = given?.flatMap((member) => kept(member) ?? []) ?? [];
-  const members: Json[] = given ? given.map((member) => {
-    const id = kept(member) ?? newMemberId(taken);
+  const saved = (member: Json) => base?.members.find((each) => each.name.toLowerCase() === asString(member.name).trim().toLowerCase());
+  const steps = base?.members.filter((each) => each.script) ?? [];
+  const taken = [...new Set([...steps.flatMap(scriptIds), ...(given?.flatMap((member) => saved(member)?.id ?? []) ?? [])])];
+  const named: Json[] = given ? given.map((member) => {
+    const own = saved(member);
+    const id = own?.id ?? newMemberId(taken);
     if (!taken.includes(id)) taken.push(id);
-    // what a session may not change is kept when left out: the rules, the agent it works on, and the folder of an agent that has its own
-    const own = base?.members.find((each) => each.id === id);
-    const inherited = own ? Object.fromEntries((['allowedTools', 'cwd', 'permissionMode', 'fastMode', 'ultracode', 'uprightSpot', 'provider'] as const).filter((key) => own[key] !== undefined).map((key) => [key, own[key]])) : {};
-    return { ...inherited, ...member, id };
+    return own?.script ? { ...own } : agentFromTool(member, id, own);
   }) : base?.members.map((member) => ({ ...member })) ?? [];
   const idOf = (name: unknown) => {
     const wanted = asString(name).trim().toLowerCase();
-    return members.find((member) => asString(member.name).trim().toLowerCase() === wanted || member.id === wanted)?.id ?? `?${asString(name)}`;
+    return named.find((member) => asString(member.name).trim().toLowerCase() === wanted || member.id === wanted)?.id as string | undefined ?? `?${asString(name)}`;
   };
-  return {
-    ...(base ?? {}), ...args, cwd: asString(args.cwd) || base?.cwd || folder,
+  // a script step holds ids already, and no name of the others is read as one of them
+  const members = given ? named.map((member) => (member.script && steps.some((step) => step.id === member.id) ? member : withIds(member, idOf))) : named;
+  const refusal = given && scriptStepRefusal(given, members, saved, base, idOf);
+  if (refusal) return { refusal };
+  const cwd = asString(args.cwd) || base?.cwd || folder;
+  // a step without a folder of its own runs in the pipeline's: moving it moves the command
+  if (base && cwd !== base.cwd && members.some((member) => member.script && !member.cwd)) return { refusal: st.triggers.mcp.scriptFolder };
+  return { team: {
+    ...(base ?? {}), ...args, cwd,
     ...(isJson(args.lead) && base?.lead.uprightSpot ? { lead: { uprightSpot: base.lead.uprightSpot, ...args.lead } } : {}),
-    members: given ? members.map((member) => ({ ...member, after: asArray(member.after).map(idOf), ...(member.afterKo !== undefined ? { afterKo: asArray(member.afterKo).map(idOf) } : {}), ...(isJson(member.wait) && member.wait.kind === 'pullRequest' ? { wait: { ...member.wait, from: member.wait.from ? idOf(member.wait.from) : '' } } : {}) })) : members,
-  };
+    members,
+  } };
 }
 
 const percentText = (utilization: number) => `${Math.round(utilization * 100)} %`;
@@ -606,8 +703,10 @@ const MODE_RANK: Record<PermissionMode, number> = { plan: 0, manual: 1, acceptEd
 const REWRITTEN_FIELDS = ['prompt', 'cwd', 'team', 'permissionMode'] as const;
 
 /** Whether the user gave a trigger rights beyond its mode: rules, their Chrome, triggers to start, keys, their CLAUDE.md left out, another agent. */
-const hasWidenedRights = (api: OpenSpaceApi, trigger: Trigger) => trigger.allowedTools.length > 0 || trigger.browser !== '' || trigger.mayStart.length > 0
-  || api.triggerHasKeys(trigger.id) || dropsUserRules(trigger.restrict) || trigger.provider !== undefined || trigger.launchChoices;
+const hasWidenedRights = (api: OpenSpaceApi, trigger: Trigger) => startsWithRights(api, trigger) || trigger.mayStart.length > 0 || trigger.launchChoices;
+
+const startsWithRights = (api: OpenSpaceApi, trigger: Trigger) => trigger.allowedTools.length > 0 || trigger.browser !== ''
+  || api.triggerHasKeys(trigger.id) || dropsUserRules(trigger.restrict) || trigger.provider !== undefined || trigger.script !== undefined;
 
 /**
  * Why a session may not make this change to a trigger, null when it may: it would point rights the user gave for the
@@ -627,8 +726,16 @@ function rewriteRefusal(api: OpenSpaceApi, before: Trigger, fields: Record<strin
   return MODE_RANK[modeNext] > MODE_RANK[modeNow] ? st.triggers.mcp.modeUpFromApp : null;
 }
 
-/** Whether the user gave a pipeline's agents rights beyond its mode: rules, or their CLAUDE.md left out. */
-const hasWidenedTeam = (team: Team) => team.members.some((member) => (member.allowedTools?.length ?? 0) > 0 || dropsUserRules(member.restrict));
+/** Whether the user gave a pipeline's agents rights beyond its mode: rules, their CLAUDE.md left out, or a command to run. */
+const hasWidenedTeam = (team: Team) => team.members.some((member) => member.script !== undefined || (member.allowedTools?.length ?? 0) > 0 || dropsUserRules(member.restrict));
+
+/** Why a tool may not write these fields over a trigger's script: a command or its folder that is not the saved one. */
+function triggerScriptRefusal(before: Trigger | undefined, fields: Record<string, unknown>): string | null {
+  if (!keepsScript(fields.script, before?.script, parseTriggerScript)) return st.triggers.mcp.scriptFromPage;
+  // without a folder of its own the script runs in the trigger's
+  const moved = fields.cwd !== undefined && fields.cwd !== before?.cwd;
+  return before?.script && !before.script.cwd && moved ? st.triggers.mcp.scriptFolder : null;
+}
 
 /** Who changes a trigger through the MCP server, as the user's notification and the trigger's history name them. */
 /** The mode of a session another starts: as asked (empty: the default), but never above the caller's own. */
@@ -636,6 +743,12 @@ function spawnedMode(asked: string, calling: Pick<SessionInfo, 'permissionMode'>
   if (!calling || (asked && !isPermissionMode(asked))) return asked;
   const wanted = isPermissionMode(asked) ? asked : fallback;
   return MODE_RANK[wanted] > MODE_RANK[calling.permissionMode] ? calling.permissionMode : asked;
+}
+
+/** An agent of list_accounts, whose models are known once a session ran on it. */
+function shownSessionAgent({ cli, name, refusal, models, model }: SessionAgent) {
+  const listed = listedModels(models);
+  return { kind: 'agent', id: cli, name, ready: !refusal, ...(refusal ? { why: refusal } : { defaultModel: model || null, models: listed, ...(models.length > listed.length ? { moreModels: models.length - listed.length } : {}) }) };
 }
 
 function authorOf(api: OpenSpaceApi, caller: Caller, calling: SessionInfo | undefined): TriggerAuthor {
@@ -689,27 +802,70 @@ function chosenBot(api: OpenSpaceApi, name: unknown): { id: string } | { error: 
   return 'unknown' in found ? { error: st.triggers.mcp.unknownBot(found.unknown, known) } : { id: (found.ids as string[])[0] };
 }
 
-const ALWAYS_ASKED = new Set([SWITCH_BROWSER, KEEP_SIGNED_IN]);
+const ALWAYS_ASKED = new Set([SWITCH_BROWSER, KEEP_SIGNED_IN, WITH_APPROVAL]);
+
+const callingSession = (api: OpenSpaceApi, caller: Caller) => ('session' in caller ? api.sessions().find((each) => each.id === caller.session) : undefined);
 
 /** Whether the caller is a session running on another agent than Claude (SessionInfo.provider). */
-const onAgent = (api: OpenSpaceApi, caller: Caller) => 'session' in caller && !!api.sessions().find((each) => each.id === caller.session)?.provider;
+const onAgent = (api: OpenSpaceApi, caller: Caller) => !!callingSession(api, caller)?.provider;
 
-const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = []) => {
+const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = [], images: readonly WorkerCli[] = []) => {
   const audience = audienceOf(caller);
-  return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name)) && (tool.needs !== 'workers' || workers.length > 0);
+  const needed = tool.needs === 'images' ? images : tool.needs === 'workers' ? workers : [null];
+  return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name)) && needed.length > 0;
 };
 
 /** delegate names the workers there are, and only those. */
-const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name === DELEGATE ? `${tool.description} External agents available: ${workers.map((cli) => `${CLI_LABEL[cli]} (${cli})`).join(', ')}.` : tool.description);
+const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name === DELEGATE ? `${tool.description} External agents available: ${workers.map((cli) => `${agentLabel(cli)} (${cli})`).join(', ')}.` : tool.description);
 
 /**
  * The tools a caller is given: a session never gets those that follow or answer the sessions, nor the worker tools without
  * a worker. A session on another agent than Claude (`onAgent`) has no switch_browser nor keep_signed_in: Claude Code always
  * asks the user before they run, by a rule of its settings that an agent does not read.
  */
-export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false) => TOOLS
-  .filter((each) => givenTo(each, caller, workers) && !(onAgent && ALWAYS_ASKED.has(each.name)))
+export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false, images: readonly WorkerCli[] = []) => TOOLS
+  .filter((each) => givenTo(each, caller, workers, images) && !(onAgent && ALWAYS_ASKED.has(each.name)))
   .map(({ for: _for, needs: _needs, ...each }) => ({ ...each, description: describedFor(each, workers) }));
+
+/** How long find_tools waits for the agent to read its list again before it answers all the same. */
+const RELIST_WAIT = 2000;
+/**
+ * And once that list is sent, before it answers: the agent still has to take it in (OpenCode swaps its tools once it has
+ * read the whole answer), and nothing tells us when. An answer that arrives first gets a next step without the tools.
+ */
+const RELIST_SETTLE = 500;
+
+/** What a session on a short list added with find_tools, and the answers waiting for it to read its list again. */
+interface ShortList { added: Set<string>; waiting: (() => void)[] }
+/** Kept in memory: after a restart the agent asks find_tools again. */
+const shortLists = new WeakMap<OpenSpaceApi, Map<string, ShortList>>();
+
+/** The caller's short list when it has one (AgentSpec.shortToolList), else null: it is given the whole list. */
+function shortListOf(api: OpenSpaceApi, caller: Caller) {
+  const session = callingSession(api, caller);
+  if (!session?.provider || !specOf(session.provider).shortToolList) return null;
+  const lists = shortLists.get(api) ?? new Map<string, ShortList>();
+  shortLists.set(api, lists);
+  const list = lists.get(session.id) ?? { added: new Set<string>(), waiting: [] };
+  lists.set(session.id, list);
+  const given = toolsFor(caller, api.workers.available(), true, api.workers.imageWorkers());
+  // listed from the start: what every session uses, and what its trigger or pipeline allows
+  const rules = new Set([...RUN_TOOLS, ...(session.allowedTools ?? [])]);
+  const has = (name: string) => rules.has(`mcp__${MCP_SERVER}__${name}`) || list.added.has(name);
+  return { list, given, has };
+}
+type Short = NonNullable<ReturnType<typeof shortListOf>>;
+
+/** The tools a short list shows: those it has, and find_tools, which names the others. */
+function shortTools({ given, has }: Short) {
+  const others = given.filter((each) => !has(each.name)).map((each) => each.name);
+  return [...given.filter((each) => has(each.name)), {
+    name: FIND_TOOLS,
+    description: `Adds other Atrium tools to your tools, by name; then call them directly. The others: ${others.join(', ')}.`,
+    inputSchema: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' }, description: 'The names of the tools to add' } }, required: ['names'] },
+    annotations: read,
+  }];
+}
 
 /** A wait as the external program sees it; a request for keys only says so, it is answered from the page. */
 const shownWait = ({ requestId, tool, detail, canAlways, questions, secrets, cause }: PermissionPrompt) => (secrets
@@ -739,19 +895,52 @@ function runMayStart(api: OpenSpaceApi, sessionId: string, id: string): boolean 
   return api.triggers().find((trigger) => trigger.id === own)?.mayStart.includes(id) ?? false;
 }
 
+/** Whether a trigger's run may launch this pipeline: its own trigger is for it, or lists in mayStart a trigger that is (never a test). */
+function runMayLaunch(api: OpenSpaceApi, sessionId: string, teamId: string): boolean {
+  const run = api.sessions().find((each) => each.id === sessionId);
+  if (!run?.trigger || run.permissionMode === 'plan') return false;
+  const triggers = api.triggers();
+  const own = triggers.find((trigger) => trigger.id === run.trigger!.id);
+  return !!teamId && !!own && (own.team === teamId || own.mayStart.some((id) => triggers.find((trigger) => trigger.id === id)?.team === teamId));
+}
+
+const freestMode = (team: Team) => Math.max(MODE_RANK[team.permissionMode], ...team.members.map((member) => MODE_RANK[member.permissionMode ?? team.permissionMode]));
+
+function teamNeedsApproval(calling: SessionInfo | undefined, team: Team): boolean {
+  return !!calling && (hasWidenedTeam(team) || freestMode(team) > (MODE_RANK[calling.permissionMode] ?? MODE_RANK.auto));
+}
+
+function triggerNeedsApproval(api: OpenSpaceApi, calling: SessionInfo | undefined, trigger: Trigger): boolean {
+  if (!calling || runMayStart(api, calling.id, trigger.id)) return false;
+  const team = trigger.team ? api.teams().find((each) => each.id === trigger.team) : undefined;
+  return startsWithRights(api, trigger) || (team ? teamNeedsApproval(calling, team) : MODE_RANK[trigger.permissionMode] > (MODE_RANK[calling.permissionMode] ?? MODE_RANK.auto));
+}
+
+function approvalTarget(api: OpenSpaceApi, tool: (typeof APPROVED_TOOLS)[number], args: Json): Trigger | Team | undefined {
+  if (tool === 'run_trigger') return api.triggers().find((trigger) => trigger.id === args.id);
+  return api.teams().find((team) => team.id === (tool === 'create_trigger' ? args.team : args.id));
+}
+
+/** A permission mode a session gives what it creates, capped at its own; undefined when left to the default within it. */
+function cappedMode(asked: unknown, calling: SessionInfo | undefined, fallback: PermissionMode): unknown {
+  if (asked !== undefined && typeof asked !== 'string') return asked;
+  return spawnedMode(asked ?? '', calling, fallback) || undefined;
+}
+
 const foldName = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const findSection = (current: ListSections, wanted: string) => (wanted ? current.sections.find((each) => foldName(each.name) === foldName(wanted)) : undefined);
 
 /** Runs a tool. Errors a tool meets are answered as a tool result with isError, as MCP wants. */
-export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, args: Json): Promise<Json> {
+export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, args: Json, approved = false): Promise<Json> {
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
   const relayed = (words: string) => ('messenger' in caller && api.relay ? api.relay(caller.messenger, words) : words);
   const tool = TOOLS.find((each) => each.name === name);
-  if (!tool || !givenTo(tool, caller, api.workers.available())) return failure(st.triggers.mcp.unknownTool(name));
+  if (!tool || !givenTo(tool, caller, api.workers.available(), api.workers.imageWorkers())) return failure(st.triggers.mcp.unknownTool(name));
   const sessionId = asString(args.sessionId);
-  const calling = 'session' in caller ? api.sessions().find((each) => each.id === caller.session) : undefined;
+  const calling = callingSession(api, caller);
   const fromRun = !!calling?.trigger;
   const fromTeam = !!calling?.team;
+  const needsApproval = (target: string) => failure(onAgent(api, caller) ? st.triggers.mcp.approvalInApp(target) : st.triggers.mcp.needsApproval(target));
   const session = () => {
     const found = api.sessions().find((each) => each.id === sessionId);
     if (!found) throw new Error(st.triggers.mcp.noSession(sessionId));
@@ -760,7 +949,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   switch (name) {
     case 'list_sessions': return text(api.sessions().filter((each) => each.state !== 'closed' && (!('session' in caller) || !each.hidden || each.state === 'perm' || each.state === 'error')).map((each) => ({
       id: each.id, name: each.name, address: api.address(each.id), cwd: each.cwd, state: each.state, since: new Date(each.stateSince).toISOString(),
-      ...(each.trigger ? { trigger: each.trigger.name } : {}), remote: Boolean(each.remoteSession), account: each.account || 'main',
+      ...(each.trigger ? { trigger: each.trigger.name } : {}), remote: Boolean(each.remoteSession), account: each.account || 'main', ...(each.provider ? { provider: each.provider } : {}), ...(each.activeModel ? { model: each.activeModel } : {}),
       waitsFor: each.permissions.map(shownWait), lastWords: api.lastWords(each.id).slice(0, 2000),
     })));
     case 'send_message': {
@@ -798,6 +987,17 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (enabled === null) return failure(st.triggers.mcp.noEnabled);
       api.remote(session().id, enabled);
       return text(enabled ? 'on' : 'off');
+    }
+    case GENERATE_IMAGE: {
+      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const [worker] = api.workers.imageWorkers();
+      if (!worker) return failure(st.workers.refuse.noImageAgent);
+      const prompt = asString(args.prompt).trim();
+      if (!prompt) return failure(st.workers.refuse.prompt);
+      const model = asString(args.model).trim();
+      if (model && !isModelName(model)) return failure(st.workers.refuse.model);
+      const given = api.workers.delegate(caller.session, { worker, kind: 'image', task: prompt, ...(model ? { model } : {}), scope: { uncommitted: true } });
+      return 'error' in given ? failure(given.error) : text(given);
     }
     case DELEGATE: case 'list_workers': case 'stop_worker': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
@@ -989,6 +1189,14 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       await api.keepSite(site);
       return text(st.triggers.mcp.siteKept(site));
     }
+    case WITH_APPROVAL: {
+      if (!('session' in caller) || onAgent(api, caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const wanted = APPROVED_TOOLS.find((known) => known === args.tool);
+      const given = asJson(args.arguments);
+      const target = wanted && approvalTarget(api, wanted, given);
+      if (!target || target.name !== args.name) return failure(st.triggers.mcp.approvalFields);
+      return callTool(api, caller, wanted, given, true);
+    }
     case 'link_pull_request': case 'watch_pull_request': case 'unwatch_pull_request': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       const url = asString(args.url).trim();
@@ -1038,7 +1246,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       api.setBotModel(caller.messenger, model);
       return text(`${model} from the next message on`);
     }
-    case 'list_triggers': return text(api.triggers().map((trigger) => shown(api, trigger, api.lastRuns())));
+    case 'list_triggers': return text(api.triggers().map((trigger) => ({ ...shown(api, trigger, api.lastRuns()), ...(triggerNeedsApproval(api, calling, trigger) ? { needsApproval: true } : {}) })));
     case 'create_trigger': case 'update_trigger': {
       if (fromRun) return failure(st.triggers.mcp.notFromRun);
       if (fromTeam && args.team) return failure(st.teams.mcp.notFromTeam);
@@ -1046,9 +1254,24 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const { id: _id, ...given } = args;
       const fields: Record<string, unknown> = { ...given };
       const before = id ? api.triggers().find((trigger) => trigger.id === id) : undefined;
+      // every caller, the other program too: a command is written by the user at the computer
+      const scripted = triggerScriptRefusal(before, fields);
+      if (scripted) return failure(scripted);
+      // as it is, then: left out, it is kept
+      delete fields.script;
       if (!('external' in caller) && before) {
         const refusal = rewriteRefusal(api, before, fields);
         if (refusal) return failure(refusal);
+      }
+      if (id === undefined && 'session' in caller) {
+        const team = typeof fields.team === 'string' && fields.team ? api.teams().find((each) => each.id === fields.team) : undefined;
+        if (team && !approved && teamNeedsApproval(calling, team)) return needsApproval(team.name);
+        fields.permissionMode = cappedMode(fields.permissionMode, calling, DEFAULT_TRIGGER.permissionMode);
+      }
+      if (fields.account !== undefined) {
+        const account = toolAccount(api.accounts().list, fields.account);
+        if (account && 'error' in account) return failure(account.error);
+        fields.account = account?.id;
       }
       // an agent would widen its own rights through a trigger it starts
       if (!('external' in caller) && fields.allowedTools !== undefined) return failure(st.triggers.mcp.rulesFromPage);
@@ -1069,7 +1292,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         if ('unknown' in bots) return failure(st.triggers.mcp.unknownBot(bots.unknown, api.bots().map((bot) => bot.name)));
         fields.messengers = bots.ids;
       }
-      const saved = id === undefined ? await api.saveTrigger(id, { ...fields, cwd: folder() }) : await api.saveTrigger(id, fields, authorOf(api, caller, calling));
+      const saved = await api.saveTrigger(id, id === undefined ? { ...fields, cwd: folder() } : fields, authorOf(api, caller, calling));
       return 'error' in saved ? failure(st.triggers.errors[saved.error]) : text(shown(api, saved.trigger, []));
     }
     case 'delete_trigger': {
@@ -1085,22 +1308,27 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const tune = parseRunTune(args);
       if (typeof tune === 'string') return failure(st.triggers.errors[tune]);
       if (!('external' in caller) && tune.provider !== undefined) return failure(st.triggers.mcp.providerFromPage);
+      const target = api.triggers().find((trigger) => trigger.id === id);
+      if (target && !approved && triggerNeedsApproval(api, calling, target)) return needsApproval(target.name);
       const run = await api.runTrigger(id, tune);
-      return run.outcome === 'started' || run.outcome === 'queued' ? text(run) : failure(run.error ?? run.outcome);
+      return run.outcome === 'started' || run.outcome === 'queued' || run.outcome === 'script' ? text(run) : failure(run.error ?? run.outcome);
     }
     case 'list_accounts': {
       const { list, defaultId } = api.accounts();
-      return text(list.map((each) => ({
+      const agents = 'external' in caller || (calling && !fromAutomation(calling)) ? api.sessionAgents() : [];
+      return text([...list.map((each) => ({
         id: each.id || 'main', name: each.name || 'main', email: each.email ?? null, plan: each.plan ?? null, signedIn: each.loggedIn,
         default: each.id === defaultId, ...usageOf(each.quota ?? null),
         ...(each.api ? { provider: each.api.provider, models: each.api.models, spentThisMonth: each.spent ?? 0, monthlyBudget: each.api.budget || null } : {}),
-      })));
+      })), ...agents.map(shownSessionAgent)]);
     }
     case 'switch_account': {
       const account = findAccount(api.accounts().list, args.account);
       if ('error' in account) return failure(account.error);
       const id = sessionId || ('session' in caller ? caller.session : '');
-      if (!api.sessions().some((each) => each.id === id)) return failure(st.triggers.mcp.noSession(id));
+      const target = api.sessions().find((each) => each.id === id);
+      if (!target) return failure(st.triggers.mcp.noSession(id));
+      if ('session' in caller && target.id !== caller.session && target.spawnedBy !== caller.session) return failure(st.triggers.mcp.notYours);
       if (!api.setAccount(id, account.id)) return failure(st.sessions.otherModels);
       return text(`switching to ${account.label}: the next message starts on it`);
     }
@@ -1111,23 +1339,41 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (wantedSection && !filedIn) return failure(st.triggers.mcp.noSuchSection(wantedSection, listed.sections.map((each) => each.name)));
       const effort = args.effort === undefined || args.effort === '' ? undefined : EFFORTS.find((known) => known === args.effort);
       if (args.effort !== undefined && args.effort !== '' && !effort) return failure(st.triggers.mcp.badEffort);
-      const chosen = args.account === undefined || args.account === '' ? null : findAccount(api.accounts().list, args.account);
+      const named = args.provider !== undefined && args.provider !== '';
+      if (named && ('messenger' in caller || fromAutomation(calling))) return failure(st.triggers.mcp.sessionProviderFromPage);
+      const agent = named ? findSessionAgent(api.sessionAgents(), String(args.provider)) : null;
+      if (agent && 'error' in agent) return failure(agent.error);
+      if (agent?.refusal) return failure(st.triggers.mcp.agentNotReady(agent.refusal, readyAgents(api.sessionAgents())));
+      if (agent && asString(args.resumeId)) return failure(st.triggers.mcp.agentNoResume(agent.name));
+      const accounts = api.accounts();
+      const chosen = agent || args.account === undefined || args.account === '' ? null : findAccount(accounts.list, args.account);
       if (chosen && 'error' in chosen) return failure(chosen.error);
-      if (!('external' in caller) && args.provider !== undefined && args.provider !== '') return failure(st.triggers.mcp.sessionProviderFromPage);
-      const provider = isWorkerCli(args.provider) ? args.provider : undefined;
-      const permissionMode = spawnedMode(asString(args.permissionMode), calling, api.settings().permissionMode);
+      const askedModel = asString(args.model).trim();
+      const pick = agent ? agentModelPick(agent, askedModel)
+        : 'session' in caller ? claudeModelPick(askedModel, api.claudeModels(), accounts.list.find((each) => each.id === (chosen?.id ?? accounts.defaultId))) : { model: askedModel };
+      const askedMode = asString(args.permissionMode);
+      const within = spawnedMode(askedMode, calling, api.settings().permissionMode);
+      const mode = within || api.settings().permissionMode;
+      const permissionMode = agent && calling && isPermissionMode(mode) ? modeFromSession(agent.cli, mode) : within;
+      const claudeOnly = agent ? (['account', 'effort', 'remote'] as const).filter((key) => args[key] !== undefined && args[key] !== '' && args[key] !== false) : [];
       const session = await api.startSession({
-        ...(chosen ? { account: chosen.id } : {}), ...(provider ? { provider } : {}),
+        ...(chosen ? { account: chosen.id } : {}), ...(agent ? { provider: agent.cli } : {}), ...(fromAutomation(calling) ? { fromRun: true } : {}),
         cwd: folder(), prompt: relayed(asString(args.prompt)), remote: asBoolean(args.remote) === true,
         ...(calling ? { spawnedBy: calling.id, afterwards: spawnedPolicy(calling, { trigger: (id) => api.triggers().find((each) => each.id === id)?.spawned, run: (id) => api.teamRuns().find((each) => each.id === id)?.spawned }) } : {}),
-        ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(asString(args.model) ? { model: asString(args.model) } : {}),
+        ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(pick.model ? { model: pick.model } : {}),
         ...(permissionMode ? { permissionMode } : {}), ...(asString(args.role) ? { role: asString(args.role) } : {}),
         ...(effort ? { effort } : {}), ...(args.isolate === true ? { isolate: true } : {}), ...(asString(args.resumeId) ? { resumeId: asString(args.resumeId) } : {}),
       });
       const tags = withTags([], asArray(args.tags).filter((each): each is string => typeof each === 'string').map((each) => each.replace(/\s*,\s*/g, ' ')).join(','));
       if (tags.length) api.setTags(session.id, tags);
       if (filedIn) await api.saveListSections(placeSession(listed, session.id, filedIn.id));
-      return text({ id: session.id, name: session.name, cwd: session.cwd, permissionMode: session.permissionMode, account: session.account || 'main', ...(tags.length ? { tags } : {}), ...(filedIn ? { section: filedIn.name } : {}), ...(session.restWhenDone ? { restsWhenDone: true } : {}), ...(session.hidden ? { hidden: true } : {}) });
+      const notes = [
+        pick.note, modeNote(askedMode || (agent && calling ? mode : ''), session.permissionMode),
+        claudeOnly.length && agent ? st.triggers.mcp.agentIgnored(agent.name, claudeOnly) : null,
+        agent && calling && !isBuiltIn(agent.cli) ? st.triggers.mcp.agentMayRefuse(agent.name) : null,
+      ].filter((note) => !!note);
+      const model = session.provider ? session.providerModels?.[session.provider] || agent?.model : session.model;
+      return text({ id: session.id, name: session.name, cwd: session.cwd, provider: session.provider ?? 'claude', model: model || 'default', permissionMode: session.permissionMode, ...(session.provider ? {} : { account: session.account || 'main' }), ...(notes.length ? { notes } : {}), ...(tags.length ? { tags } : {}), ...(filedIn ? { section: filedIn.name } : {}), ...(session.restWhenDone ? { restsWhenDone: true } : {}), ...(session.hidden ? { hidden: true } : {}) });
     }
     case 'list_roles': return text(await api.roles(folder()));
     case 'list_agents': return text(api.agents().map(shownAgent));
@@ -1138,7 +1384,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const made = await api.createAgent(fields);
       return made ? text(shownAgent(made)) : failure(st.agents.tooMany);
     }
-    case 'list_pipelines': return text(api.teams().map((team) => shownTeam(team, api.teamRuns())));
+    case 'list_pipelines': return text(api.teams().map((team) => ({ ...shownTeam(team, api.teamRuns()), ...(teamNeedsApproval(calling, team) && !(calling && runMayLaunch(api, calling.id, team.id)) ? { needsApproval: true } : {}) })));
     case 'create_pipeline': case 'update_pipeline': {
       if (fromRun || fromTeam) return failure(st.teams.mcp.notFromTeam);
       if (!('external' in caller) && args.spawned !== undefined) return failure(st.triggers.mcp.spawnedFromPage);
@@ -1151,14 +1397,19 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       }
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
+      const capped = !base && 'session' in caller;
       const members: Json[] = [];
       for (const member of Array.isArray(args.members) ? args.members.filter(isJson) : []) {
         const own = toolAccount(api.accounts().list, member.account);
         if (own && 'error' in own) return failure(own.error);
-        members.push(own ? { ...member, account: own.id } : member);
+        const mode = capped && member.permissionMode !== undefined ? { permissionMode: cappedMode(member.permissionMode, calling, DEFAULT_TEAM.permissionMode) } : {};
+        members.push({ ...member, ...(own ? { account: own.id } : {}), ...mode });
       }
-      const given = Array.isArray(args.members) ? { ...args, members } : args;
-      const saved = await api.saveTeam(base?.id, { ...teamFromTool(given, folder(), base), ...(account ? { account: account.id } : {}) });
+      const mode = capped ? { permissionMode: cappedMode(args.permissionMode, calling, DEFAULT_TEAM.permissionMode) } : {};
+      const given = Array.isArray(args.members) ? { ...args, ...mode, members } : { ...args, ...mode };
+      const made = teamFromTool(given, folder(), base);
+      if ('refusal' in made) return failure(made.refusal);
+      const saved = await api.saveTeam(base?.id, { ...made.team, ...(account ? { account: account.id } : {}) });
       if ('error' in saved) return failure(st.teams.errors[saved.error]);
       return text(shownTeam(saved.team, api.teamRuns()));
     }
@@ -1183,6 +1434,10 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     }
     case 'launch_pipeline': {
       if (fromTeam) return failure(st.teams.mcp.notFromTeam);
+      const teamId = asString(args.id);
+      if (fromRun && calling.permissionMode === 'plan') return failure(st.triggers.mcp.pipelineFromPlanRun);
+      const launched = api.teams().find((each) => each.id === teamId);
+      if (launched && !approved && teamNeedsApproval(calling, launched) && !(calling && runMayLaunch(api, calling.id, teamId))) return needsApproval(launched.name);
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
       const choices: LaunchChoice[] = [];
@@ -1200,7 +1455,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const ok = args.ok === true;
       const given = await api.teamVerdict(caller.session, ok, asString(args.reason));
       if ('ok' in given) return text(ok ? 'ok' : 'ko');
-      return failure(given.error === 'lead' ? st.teams.mcp.verdictLead : given.error === 'ended' ? st.teams.mcp.ended : st.teams.mcp.notInTeam);
+      return failure(given.error === 'lead' ? st.teams.mcp.verdictLead : given.error === 'done' ? st.teams.mcp.verdictAfterDone : given.error === 'ended' ? st.teams.mcp.ended : st.teams.mcp.notInTeam);
     }
     case 'pipeline_rename': {
       const own = 'session' in caller ? api.teamOf(caller.session) : null;
@@ -1229,6 +1484,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const wanted = asString(args.name).trim().replace(/^@/, '').toLowerCase();
       const member = roster.find((each) => each.name.toLowerCase() === wanted);
       if (!member) return failure(st.teams.mcp.noTeammate(roster.map((each) => each.name)));
+      // a script runs again by itself after a KO: an agent sending it back would run it at will, past the user's go
+      if (member.script) return failure(st.teams.mcp.scriptSendBack(member.name));
       const sent = await api.teamSendBack(own.run.id, member.id, asString(args.note), own.member);
       return 'ok' in sent ? text(`sent back to ${member.name}`) : failure(st.teams.mcp.sendBack[sent.error]);
     }
@@ -1251,6 +1508,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (own.member !== LEAD) return failure(st.teams.mcp.leadOnly);
       if (!member) return failure(st.teams.mcp.noTeammate(roster.map((each) => each.name)));
       if (own.run.halted) return failure(st.teams.mcp.haltedStart);
+      const waitsForLead = member.wait?.kind === 'lead' && own.run.members.some((each) => each.memberId === member.id && each.step === 'ready');
+      if (member.script && !waitsForLead) return failure(st.teams.mcp.scriptStart(member.name));
       return (await api.startTeammate(own.run.id, member.id)) ? text('started') : failure(st.teams.mcp.cannotStart(member.name));
     }
     case 'list_mods': return text(api.mods().map(({ id, name, description, icon, folder, draft }) => ({ id, name, description, icon, folder, draft })));
@@ -1394,44 +1653,90 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
 const result = (id: unknown, value: Json) => ({ jsonrpc: '2.0', id, result: value });
 const error = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
+/** A JSON-RPC answer, and what the HTTP side does around it (server/http.ts). */
+export interface McpReply {
+  status: number;
+  json: unknown;
+  /** sent first: the answer then goes as an event stream */
+  notification?: Json;
+  /** what the answer waits for, once the notification is sent */
+  ready?: Promise<void>;
+  /** called once the answer is sent */
+  sent?: () => void;
+}
+type Answer = Omit<McpReply, 'status'>;
+
+function listTools(api: OpenSpaceApi, caller: Caller, id: unknown): Answer {
+  const short = shortListOf(api, caller);
+  if (!short) return { json: result(id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller), api.workers.imageWorkers()) }) };
+  // only those already waiting: an answer made before a tool was added does not show it
+  const waiting = short.list.waiting.splice(0);
+  return { json: result(id, { tools: shortTools(short) }), ...(waiting.length ? { sent: () => { for (const done of waiting) done(); } } : {}) };
+}
+
+/**
+ * find_tools: adds the tools named to the short list, only those the caller is given. When one is new, the agent is told its
+ * list changed and the answer waits until it has read it: else its next step comes without the tool.
+ */
+function addTools({ list, given, has }: Short, id: unknown, args: Json): Answer {
+  const names = [...new Set(asArray(args.names).filter((each): each is string => typeof each === 'string'))];
+  if (!names.length) return { json: result(id, failure(st.triggers.mcp.noToolName)) };
+  const known = new Set(given.map((each) => each.name));
+  const added = names.filter((name) => known.has(name) && !has(name));
+  const json = result(id, text(st.triggers.mcp.toolsFound(added, names.filter(has), names.filter((name) => !known.has(name) && !has(name)))));
+  if (!added.length) return { json };
+  for (const name of added) list.added.add(name);
+  const ready = new Promise<void>((resolve) => {
+    const late = setTimeout(resolve, RELIST_WAIT);
+    list.waiting.push(() => { clearTimeout(late); setTimeout(resolve, RELIST_SETTLE); });
+  });
+  return { json, notification: { jsonrpc: '2.0', method: 'notifications/tools/list_changed' }, ready };
+}
+
+async function callAnswer(api: OpenSpaceApi, caller: Caller, id: unknown, params: Json): Promise<Answer> {
+  const name = asString(params.name);
+  try {
+    const short = name === FIND_TOOLS ? shortListOf(api, caller) : null;
+    if (short) return addTools(short, id, asJson(params.arguments));
+    return { json: result(id, await callTool(api, caller, name, asJson(params.arguments))) };
+  } catch (problem) {
+    return { json: result(id, failure(problem instanceof Error ? problem.message : String(problem))) };
+  }
+}
+
 /** One JSON-RPC message; null for a notification (nothing to answer). */
-async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, version: string): Promise<Json | null> {
-  if (!isJson(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return error(isJson(message) ? message.id : null, -32600, 'Invalid request');
+async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, version: string): Promise<Answer | null> {
+  if (!isJson(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return { json: error(isJson(message) ? message.id : null, -32600, 'Invalid request') };
   if (message.id === undefined) return null;
   const params = asJson(message.params);
   switch (message.method) {
     case 'initialize': {
       const asked = asString(params.protocolVersion);
-      return result(message.id, {
+      return { json: result(message.id, {
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: !!shortListOf(api, caller) } },
         serverInfo: { name: MCP_SERVER, version },
         instructions: 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.',
-      });
+      }) };
     }
-    case 'ping': return result(message.id, {});
-    case 'tools/list': return result(message.id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller)) });
-    case 'tools/call': {
-      try {
-        return result(message.id, await callTool(api, caller, asString(params.name), asJson(params.arguments)));
-      } catch (problem) {
-        return result(message.id, failure(problem instanceof Error ? problem.message : String(problem)));
-      }
-    }
-    default: return error(message.id, -32601, `Method not found: ${message.method}`);
+    case 'ping': return { json: result(message.id, {}) };
+    case 'tools/list': return listTools(api, caller, message.id);
+    case 'tools/call': return callAnswer(api, caller, message.id, params);
+    default: return { json: error(message.id, -32601, `Method not found: ${message.method}`) };
   }
 }
 
 /** A POST to the MCP address: the JSON-RPC answer, or null when there is nothing to answer (202). */
-export async function handleMcp(api: OpenSpaceApi, caller: Caller, body: string, version: string): Promise<{ status: number; json: unknown }> {
+export async function handleMcp(api: OpenSpaceApi, caller: Caller, body: string, version: string): Promise<McpReply> {
   let parsed: unknown;
   try { parsed = JSON.parse(body); } catch { return { status: 400, json: error(null, -32700, 'Parse error') }; }
   if (Array.isArray(parsed)) {
-    const answers = (await Promise.all(parsed.map((message) => answer(api, caller, message, version)))).filter((each) => each !== null);
+    // a batch is answered at once, as JSON: the protocol's latest version has none
+    const answers = (await Promise.all(parsed.map((message) => answer(api, caller, message, version)))).flatMap((each) => (each ? [each.json] : []));
     return answers.length ? { status: 200, json: answers } : { status: 202, json: null };
   }
   const one = await answer(api, caller, parsed, version);
-  return one ? { status: 200, json: one } : { status: 202, json: null };
+  return one ? { status: 200, ...one } : { status: 202, json: null };
 }
 
 /**

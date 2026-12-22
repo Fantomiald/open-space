@@ -4,6 +4,7 @@
 import { CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER } from './browser.ts';
 import { isCron } from './cron.ts';
 import { parseMessengerIds, type Messenger } from './messengers.ts';
+import { parseTriggerScript, type ScriptOutcome, type TriggerScript } from './scripts.ts';
 import { TEAM_ID } from './teams.ts';
 import { ACCOUNT_ID, ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountsBrowser, type Effort, type PermissionMode, type WorkerCli } from './protocol.ts';
 
@@ -89,6 +90,11 @@ export interface TriggerInput {
    * role's file is read as text, and effort, restrict, remote and the user's Chrome do not apply.
    */
   provider?: WorkerCli;
+  /**
+   * a command Atrium runs when it fires (shared/scripts.ts): a condition of the run, or with `only` the whole run.
+   * Written by the user from the computer, never by a session, a bot or another program.
+   */
+  script?: TriggerScript;
 }
 
 /**
@@ -121,9 +127,9 @@ export type TriggerRunSource = (typeof RUN_SOURCES)[number];
 /**
  * Whether a firing started a session, waits its turn (a webhook trigger's runs all busy), was cancelled while waiting,
  * was skipped (a cron trigger's previous run still works, or the queue is full), or failed (the reason in `error`).
- * `seat`: it waits for a place among the live sessions, all taken (server/seats.ts).
+ * `seat`: it waits for a place among the live sessions, all taken (server/seats.ts). `script`: its script runs.
  */
-export const RUN_OUTCOMES = ['started', 'queued', 'seat', 'cancelled', 'skipped', 'failed', 'missed'] as const;
+export const RUN_OUTCOMES = ['started', 'queued', 'seat', 'script', 'cancelled', 'skipped', 'failed', 'missed'] as const;
 export type TriggerRunOutcome = (typeof RUN_OUTCOMES)[number];
 
 export const RUN_ENDS = ['succeeded', 'errored', 'limited', 'capped', 'unfinished'] as const;
@@ -143,6 +149,10 @@ export interface TriggerRun {
   told?: boolean;
   /** while it waits for a place (`seat`): how many live sessions there may be, all taken */
   places?: number;
+  /** what the run of a script-only trigger gave */
+  script?: ScriptOutcome;
+  /** how many firings in a row this one stands for, each with nothing to do */
+  times?: number;
 }
 
 /**
@@ -162,7 +172,7 @@ export const KEPT_VERSIONS = 10;
 export const KEPT_DELETED = 10;
 
 /** The fields a trigger may leave out (absent: the default), compared like the others. */
-const OPTIONAL_FIELDS: (keyof TriggerInput)[] = ['provider'];
+const OPTIONAL_FIELDS: (keyof TriggerInput)[] = ['provider', 'script'];
 
 /** The fields of two versions that differ, `enabled` aside (turning a trigger on or off is no new version). */
 export function changedFields(before: TriggerInput, after: TriggerInput): (keyof TriggerInput)[] {
@@ -337,6 +347,8 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   if (typeof restrict === 'string') return { error: restrict };
   const provider = raw.provider === undefined ? base.provider : providerOf(raw.provider);
   if (provider === null) return { error: 'invalid' };
+  const script = scriptOf(raw.script, base.script);
+  if (script === null) return { error: 'script' };
   const input: TriggerInput = {
     name: text('name', base.name, MAX_TRIGGER_NAME),
     cwd: text('cwd', base.cwd, 1000),
@@ -364,14 +376,23 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     spawned: spawnedPolicyOf(raw.spawned) ?? base.spawned ?? DEFAULT_SPAWNED,
     restrict,
     ...(provider ? { provider } : {}),
+    ...(script ? { script } : {}),
   };
   if (!input.name) return { error: 'name' };
   if (!input.cwd && !input.team) return { error: 'folder' };
-  if (!input.prompt.trim()) return { error: 'prompt' };
+  // a script run alone starts no agent: it needs no first message, and a pipeline would be one
+  if (input.script?.only && input.team) return { error: 'script' };
+  if (!input.prompt.trim() && !input.script?.only) return { error: 'prompt' };
   if (input.kind === 'cron' && !isCron(input.cron)) return { error: 'cron' };
   if (input.role && !ROLE_NAME.test(input.role)) return { error: 'role' };
   if (input.model && !(input.provider ? AGENT_MODEL_NAME : MODEL_NAME).test(input.model)) return { error: 'model' };
   return { input };
+}
+
+/** A trigger's script from outside: left out, `kept`; null removes it; null back when it does not fit. */
+function scriptOf(raw: unknown, kept: TriggerScript | undefined): TriggerScript | undefined | null {
+  if (raw === undefined) return kept;
+  return raw === null ? undefined : parseTriggerScript(raw);
 }
 
 /**
@@ -412,7 +433,7 @@ export function tunedTrigger<T extends TriggerInput>(trigger: T, tune: RunTune):
   return provider ? { ...tuned, provider } : tuned;
 }
 
-export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'effort' | 'mode' | 'rules' | 'mayStart' | 'team' | 'restrict' | 'ownServer' | 'unknown' | 'tooMany';
+export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'effort' | 'mode' | 'rules' | 'mayStart' | 'team' | 'restrict' | 'ownServer' | 'script' | 'unknown' | 'tooMany';
 
 /** The input part of a trigger (to edit it). */
 export const inputOf = ({ id: _id, token: _token, createdAt: _createdAt, ...input }: Trigger): TriggerInput => input;
@@ -449,5 +470,8 @@ export const SWITCH_BROWSER_TOOL = `mcp__${MCP_SERVER_NAME}__${SWITCH_BROWSER}`;
 /** The open-space tool a session adds a site to the shared browser's kept ones with (Preferences.keptSites): asked like switch_browser. */
 export const KEEP_SIGNED_IN = 'keep_signed_in';
 export const KEEP_SIGNED_IN_TOOL = `mcp__${MCP_SERVER_NAME}__${KEEP_SIGNED_IN}`;
+export const WITH_APPROVAL = 'with_approval';
+export const WITH_APPROVAL_TOOL = `mcp__${MCP_SERVER_NAME}__${WITH_APPROVAL}`;
+export const APPROVED_TOOLS = ['run_trigger', 'launch_pipeline', 'create_trigger'] as const;
 /** The open-space tools Claude Code always asks the user about, whatever the mode or the rules that allow them. */
-export const ALWAYS_ASKED_TOOLS: readonly string[] = [SWITCH_BROWSER_TOOL, KEEP_SIGNED_IN_TOOL];
+export const ALWAYS_ASKED_TOOLS: readonly string[] = [SWITCH_BROWSER_TOOL, KEEP_SIGNED_IN_TOOL, WITH_APPROVAL_TOOL];

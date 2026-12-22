@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -7,6 +7,18 @@ import { DEFAULT_PREFERENCES, Settings, parsePreferences } from './settings.ts';
 
 const folder = mkdtempSync(path.join(os.tmpdir(), 'office-settings-'));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
+
+describe('the image settings', () => {
+  it('default to automatic with the relay on, keep an agent that draws, drop any other', () => {
+    assert.equal(DEFAULT_PREFERENCES.imageAgent, 'off', 'no picture until the user chooses who draws');
+    assert.deepEqual(parsePreferences({ imageAgent: 'off' }), { imageAgent: 'off' });
+    assert.deepEqual(parsePreferences({ imageAgent: 'auto' }), { imageAgent: 'auto' });
+    assert.equal(DEFAULT_PREFERENCES.imageRelay, true);
+    assert.deepEqual(parsePreferences({ imageAgent: 'gemini', imageRelay: false }), { imageAgent: 'gemini', imageRelay: false });
+    assert.deepEqual(parsePreferences({ imageAgent: 'kimi' }), {}, 'Kimi draws nothing');
+    assert.deepEqual(parsePreferences({ imageAgent: 'claude', imageRelay: 'yes' }), {});
+  });
+});
 
 describe('settings', () => {
   it('keeps only what is valid from the page: absolute folders, known modes, a short note', () => {
@@ -51,6 +63,19 @@ describe('settings', () => {
     }, 'only the keys Atrium offers, with known values');
   });
 
+  it('moves an unreadable settings file aside rather than writing over it', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const file = path.join(folder, 'corrupt.json');
+    writeFileSync(file, '{"onboarded": true, "model": "op');
+    const settings = new Settings(file);
+    await settings.load();
+    assert.equal(settings.onboarded, false);
+    await settings.update({ model: 'sonnet' });
+    const aside = readdirSync(folder).filter((name) => name.startsWith('corrupt.json.corrupt-'));
+    assert.equal(aside.length, 1);
+    assert.equal(readFileSync(path.join(folder, aside[0]!), 'utf8'), '{"onboarded": true, "model": "op');
+  });
+
   it('a settings file from before worktrees offers to isolate when the folder is taken', async () => {
     const file = path.join(folder, 'older.json');
     writeFileSync(file, JSON.stringify({ onboarded: true, model: 'opus', idleCompact: 30 }));
@@ -76,7 +101,7 @@ describe('settings', () => {
     const settings = new Settings(file);
     await settings.load();
     const { providerFallback, providerFallbackOrder } = settings.preferences;
-    assert.deepEqual({ providerFallback, providerFallbackOrder }, { providerFallback: false, providerFallbackOrder: ['claude', 'codex', 'gemini', 'kimi', 'opencode', 'custom'] });
+    assert.deepEqual({ providerFallback, providerFallbackOrder }, { providerFallback: false, providerFallbackOrder: ['claude', 'codex', 'gemini', 'kimi', 'opencode'] });
   });
 
   it('a settings file from before an agent was added gets it on, last in the order', async () => {
@@ -85,12 +110,13 @@ describe('settings', () => {
     const settings = new Settings(file);
     await settings.load();
     const { geminiWorker, geminiModel, kimiWorker, kimiModel, providerFallbackOrder } = settings.preferences;
-    assert.deepEqual({ geminiWorker, geminiModel, kimiWorker, kimiModel, providerFallbackOrder }, { geminiWorker: false, geminiModel: 'gemini-3', kimiWorker: true, kimiModel: '', providerFallbackOrder: ['claude', 'gemini', 'codex', 'kimi', 'opencode', 'custom'] });
+    assert.deepEqual({ geminiWorker, geminiModel, kimiWorker, kimiModel, providerFallbackOrder }, { geminiWorker: false, geminiModel: 'gemini-3', kimiWorker: true, kimiModel: '', providerFallbackOrder: ['claude', 'gemini', 'codex', 'kimi', 'opencode'] });
   });
 
   it('keeps the provider fallback on and its order, without unknown or repeated agents, the missing ones last', () => {
-    assert.deepEqual(parsePreferences({ providerFallback: true, providerFallbackOrder: ['gemini', 'codex'] }), { providerFallback: true, providerFallbackOrder: ['claude', 'gemini', 'codex', 'kimi', 'opencode', 'custom'] });
-    assert.deepEqual(parsePreferences({ providerFallback: 'yes', providerFallbackOrder: ['gemini', 'gemini', 'claude', 3] }), { providerFallbackOrder: ['gemini', 'claude', 'codex', 'kimi', 'opencode', 'custom'] });
+    assert.deepEqual(parsePreferences({ providerFallback: true, providerFallbackOrder: ['gemini', 'codex'] }), { providerFallback: true, providerFallbackOrder: ['claude', 'gemini', 'codex', 'kimi', 'opencode'] });
+    assert.deepEqual(parsePreferences({ providerFallback: 'yes', providerFallbackOrder: ['gemini', 'gemini', 'claude', 3] }), { providerFallbackOrder: ['gemini', 'claude', 'codex', 'kimi', 'opencode'] });
+    assert.deepEqual(parsePreferences({ providerFallbackOrder: ['claude', 'codex', 'account:second', 'account:', 'account:A b'] }), { providerFallbackOrder: ['claude', 'codex', 'account:second', 'gemini', 'kimi', 'opencode'] });
     assert.deepEqual(parsePreferences({ providerFallbackOrder: 'codex' }), {});
   });
 
@@ -99,16 +125,41 @@ describe('settings', () => {
     writeFileSync(file, JSON.stringify({ onboarded: true, kimiWorker: false }));
     const settings = new Settings(file);
     await settings.load();
-    const { opencodeWorker, opencodeModel, customWorker, customCommand, customName, defaultProvider } = settings.preferences;
-    assert.deepEqual({ opencodeWorker, opencodeModel, customWorker, customCommand, customName, defaultProvider }, { opencodeWorker: true, opencodeModel: '', customWorker: true, customCommand: '', customName: '', defaultProvider: 'claude' });
+    const { opencodeWorker, opencodeModel, agents, defaultProvider } = settings.preferences;
+    assert.deepEqual({ opencodeWorker, opencodeModel, agents, defaultProvider }, { opencodeWorker: true, opencodeModel: '', agents: undefined, defaultProvider: 'claude' });
   });
 
-  it('keeps the default agent among Claude and the registry, the custom agent’s name on one short line and its command trimmed', () => {
-    assert.deepEqual(parsePreferences({ defaultProvider: 'opencode', customName: '  My\nagent  ', customCommand: '  goose acp ' }), { defaultProvider: 'opencode', customName: 'My agent', customCommand: 'goose acp' });
-    assert.deepEqual(parsePreferences({ defaultProvider: 'claude' }), { defaultProvider: 'claude' });
-    assert.deepEqual(parsePreferences({ defaultProvider: 'gpt', customName: 3, customCommand: ['a'] }), {});
-    assert.equal(parsePreferences({ customName: 'n'.repeat(80) }).customName?.length, 30);
-    assert.equal(parsePreferences({ customCommand: 'c'.repeat(1001) }).customCommand, undefined);
+  it('keeps the one custom agent of a file from before there could be several, under the id its sessions know', async () => {
+    const file = path.join(folder, 'one-custom-agent.json');
+    writeFileSync(file, JSON.stringify({ onboarded: true, customName: 'Goose', customCommand: 'goose acp', customWorker: false, customModel: 'big', defaultProvider: 'custom' }));
+    const settings = new Settings(file);
+    await settings.load();
+    assert.deepEqual(settings.preferences.agents, [{ id: 'custom', name: 'Goose', command: 'goose acp', on: false, model: 'big' }]);
+    assert.equal(settings.preferences.defaultProvider, 'custom');
+    await settings.update({ agents: [] });
+    const again = new Settings(file);
+    await again.load();
+    assert.deepEqual(again.preferences.agents, [], 'removed, it does not come back');
+  });
+
+  it('keeps the default agent among those a session may run on', () => {
+    for (const defaultProvider of ['claude', 'opencode', 'custom', 'acp-goose'] as const) assert.deepEqual(parsePreferences({ defaultProvider }), { defaultProvider });
+    for (const defaultProvider of ['gpt', 'acp-', 'acp-../x', 'acp-Goose']) assert.deepEqual(parsePreferences({ defaultProvider }), {});
+  });
+
+  it('keeps of the added agents a known id once, a name on one short line and a command', () => {
+    const { agents } = parsePreferences({ agents: [
+      { id: 'acp-goose', name: '  My\nagent  ', command: ' goose acp ', on: true, model: ' big ', other: 1 },
+      { id: 'acp-goose', name: 'Twice', command: 'goose acp' },
+      { id: 'codex', name: 'Codex', command: 'codex' },
+      { id: 'acp-empty', name: 'Empty', command: '  ' },
+      { id: 'acp-long', name: 'Long', command: 'c'.repeat(1001) },
+      { id: 'acp-name', name: 'n'.repeat(80), command: 'x' },
+      'acp-text',
+    ] });
+    assert.deepEqual(agents?.map((agent) => agent.id), ['acp-goose', 'acp-name']);
+    assert.deepEqual(agents?.[0], { id: 'acp-goose', name: 'My agent', command: 'goose acp', on: true, model: 'big' });
+    assert.equal(agents?.[1].name.length, 30);
   });
 
   it('keeps a worker turned off, and a model trimmed to 100 characters', () => {

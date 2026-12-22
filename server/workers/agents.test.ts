@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ASK_MODES, WORKER_CLIS, type AskMode } from '../../shared/providers.ts';
+import { ASK_MODES, BUILT_IN_CLIS, type AskMode } from '../../shared/providers.ts';
 import { AGENTS } from './agents.ts';
 
 describe('the permission modes offered for an agent', () => {
   it('are the ones it runs differently', () => {
-    for (const cli of WORKER_CLIS.filter((each) => each !== 'custom')) {
+    for (const cli of BUILT_IN_CLIS) {
       const { sessionModes, modeEnv } = AGENTS[cli];
       const run = (mode: AskMode) => JSON.stringify([sessionModes[mode], modeEnv?.(mode)]);
       const offered = ASK_MODES[cli].map(run);

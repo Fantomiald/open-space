@@ -25,6 +25,6 @@ export function createRereader(read: () => Promise<void>): () => void {
 
 /** What to call when a turn on an agent (or a worker run of it) ends: the agents that have a way to read their usage are read again, the others ignored. */
 export function createUsageRefresher(readers: Partial<Record<WorkerCli, () => Promise<void>>>): (provider: WorkerCli | undefined) => void {
-  const rereaders = new Map(Object.entries(readers).map(([cli, read]) => [cli, createRereader(read)]));
+  const rereaders = new Map(Object.entries(readers).flatMap(([cli, read]) => (read ? [[cli, createRereader(read)] as const] : [])));
   return (provider) => { if (provider) rereaders.get(provider)?.(); };
 }

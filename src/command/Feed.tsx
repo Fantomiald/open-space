@@ -22,6 +22,7 @@ import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
 import { PilotRow } from './PilotRow.tsx';
 import { pageTitle } from './PagesView.tsx';
 import { FeedSkeleton } from './Skeleton.tsx';
+import { PictureGallery, SentPictures } from './Pictures.tsx';
 
 export type Subagent = FeedItem & { kind: 'subagent' };
 
@@ -296,6 +297,8 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
           <Prose className="cp-feed__text" text={item.text} />
         </li>
       );
+    case 'pictures':
+      return <PictureGallery runs={item.runs} sessionId={sessionId} openAgent={openAgent} onView={onView} />;
     case 'subagent':
       return <SubagentLine item={item} openAgent={openAgent} />;
     case 'permission':
@@ -321,6 +324,7 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
     case 'pilot':
       return <PilotRow item={item} />;
     case 'files':
+      if (item.generated) return <SentPictures files={item.files} generated={item.generated} sessionId={sessionId} onView={onView} />;
       return (
         <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined}>
           <span className="cp-feed__who">{item.author ?? speaker}</span>
@@ -411,7 +415,7 @@ function draftOutgrew(thread: HTMLElement): boolean {
 /** this much of the thread hidden below, and the button to go down shows */
 const BELOW_PX = 120;
 /** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
-const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'notice', 'files', 'artifact', 'branch', 'pilot']);
+const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'pictures', 'notice', 'files', 'artifact', 'branch', 'pilot']);
 
 /** "Brewed for 10 s · done 22:53": how long the turn took and when it ended, like Claude Code's own line. */
 function turnLine(item: FeedItem & { kind: 'turn' }) {
@@ -486,7 +490,14 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   const [awayFrom, setAwayFrom] = useState<number | null>(null);
   const count = useRef(entries.length);
   count.current = entries.length;
-  useEffect(() => { setAwayFrom(null); stuck.current = true; }, [agent]);
+  // effects run again when a hidden conversation is shown again (Activity): only another thread goes back to the bottom
+  const shownAgentId = useRef(agent);
+  useEffect(() => {
+    if (shownAgentId.current === agent) return;
+    shownAgentId.current = agent;
+    setAwayFrom(null);
+    stuck.current = true;
+  }, [agent]);
   // the thread has more below what is shown: a button brings the user down, with what came since when there is any
   const [below, setBelow] = useState(false);
   const measureBelow = useCallback((el: HTMLDivElement) => setBelow(el.scrollHeight - el.scrollTop - el.clientHeight > BELOW_PX), []);

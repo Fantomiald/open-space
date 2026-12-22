@@ -9,7 +9,7 @@ import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, WORKER_CLIS, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, agentClis, agentOn, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars, homeRelative } from '../lib/format.ts';
@@ -24,6 +24,7 @@ import {
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
 import { AppUpdateAction, CheckButton } from './AppUpdateAction.tsx';
+import { BUILT_IN_CLIS } from '../../shared/providers.ts';
 import { AccountDialog } from './AccountDialog.tsx';
 import { FoldersPicker, LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { SaveNote } from './SaveNote.tsx';
@@ -42,7 +43,6 @@ import { TagRules } from './TagRules.tsx';
 import { NO_RULES } from '../../shared/tag-rules.ts';
 import { markStarred } from './StarPrompt.tsx';
 import { agentName } from '../state/agent-name.ts';
-import { agentOn } from '../state/queue.ts';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
@@ -52,7 +52,7 @@ export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 export const IN_APP = /Electron/.test(navigator.userAgent);
 
 /** The rows of the agents, kept in Settings > Accounts itself: a search finds them and opens that section. */
-const ACCOUNT_ROWS: ReadonlySet<string> = new Set([...WORKER_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)]), 'customName', 'customCommand', 'defaultProvider', 'providerFallback', 'providerFallbackOrder']);
+const ACCOUNT_ROWS: ReadonlySet<string> = new Set([...BUILT_IN_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)]), 'agents', 'defaultProvider', 'providerFallback', 'providerFallbackOrder', 'imageAgent', 'imageRelay']);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
   general: SettingsIcon, sessions: TuneIcon, review: DiffIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
@@ -182,7 +182,10 @@ function withSetting<K extends keyof ClaudeSettings>(settings: ClaudeSettings, k
   return value === undefined || value === inherited ? rest : { ...rest, [key]: value };
 }
 
-/** The settings, in sections: changes are saved as they are made. */
+/** The draft as the server takes it: the kept sites as a list of sites rather than the lines typed. */
+const sendable = (draft: Preferences): Preferences => ({ ...draft, keptSites: keptSitesOf(draft.keptSites ?? []) });
+
+/** The settings, in sections: changes are saved as they are made, and only the settings changed here are sent. */
 function SettingsEditor() {
   const preferences = useSessions((s) => s.preferences);
   const rootsLocked = useSessions((s) => s.rootsLocked);
@@ -213,7 +216,7 @@ function SettingsEditor() {
   const [step, setStep] = useState<'menu' | 'section'>(() => (section !== 'general' || flashRow ? 'section' : 'menu'));
   const content = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const accountCount = useSessions((s) => s.accounts.length);
+  const accountCount = useSessions((s) => s.accounts.length + Object.keys(s.workerStatus).length);
   const keyCount = useSessions((s) => s.keys.keys.length);
   const deviceCount = useSessions((s) => s.devices.devices.length);
   const outdated = useSessions(selectOutdatedCount);
@@ -223,6 +226,7 @@ function SettingsEditor() {
   const [draft, setDraft] = useState<Preferences>(() => ({
     ...preferences, roots: rootsLocked ? roots : preferences.roots, journalFolder: homeRelative(preferences.journalFolder), automataFolder: homeRelative(preferences.automataFolder),
   }));
+  const sent = useRef(draft);
   const terminal = draft.terminal ?? 'cmd';
   const change = (changes: Partial<Preferences>) => setDraft((current) => ({ ...current, ...changes }));
 
@@ -273,10 +277,11 @@ function SettingsEditor() {
     // the kept sites as typed, one per line (none from a server older than this page): a wrong one is shown, never dropped without a word
     const wrongSite = (next.keptSites ?? []).find((site) => site.trim() && !keptSiteOf(site));
     if (wrongSite !== undefined) return t.settings.dialog.keptSiteInvalid(wrongSite.trim());
-    // a phone sends only what it changed of the settings it may change: the server refuses a message with any other
-    const changes = changedSettings(scope, preferences, { ...next, keptSites: keptSitesOf(next.keptSites ?? []), listSections: preferences.listSections });
+    const changes = changedSettings(scope, sendable(sent.current), sendable(next));
     if (!Object.keys(changes).length) return null;
-    return store().setPreferences(changes) ? null : t.settings.noServer;
+    if (!store().setPreferences(changes)) return t.settings.noServer;
+    sent.current = next;
+    return null;
   });
 
   // a row picked in the search palette comes into view, lit for a moment
@@ -816,7 +821,7 @@ function ClaudeMissing() {
   const workerStatus = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
   const words = t.settings.prefs.rows.claude;
-  const ready = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences)).map((cli) => agentName(cli, preferences));
+  const ready = agentClis(preferences).filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences)).map((cli) => agentName(cli, preferences));
   if (!ready.length) return <>{words.missing}</>;
   const [lead, run, end] = words.missingAgents(ready.join(', '));
   return <>{lead}<code>npm install -g @anthropic-ai/claude-code</code>{run}<code>claude</code>{end}</>;

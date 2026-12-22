@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { Messenger } from '../shared/messengers.ts';
 import { NO_TRIGGERS, type Trigger } from '../shared/triggers.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
-import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
+import { deviceMay, deviceMaySwitch, deviceScope, deviceSession, forDevice } from './device-scope.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, DEVICE_PERMISSIONS, NO_DEVICES, parseDevicePermissions, type DevicePermission, type DevicePermissions } from '../shared/devices.ts';
 import { parseClientMessage } from './messages.ts';
 
@@ -62,6 +62,9 @@ const refused: ClientMessage[] = [
   { t: 'shell', sessionId: 's1', command: 'ls' },
   { t: 'openTerminal' },
   { t: 'saveTrigger', trigger: {} as never },
+  // what writes a command, or brings an older one back
+  { t: 'saveTeam', team: {} as never },
+  { t: 'restoreTrigger', id: 'abcdef1234', at: 1 },
   { t: 'remoteControl', sessionId: 's1', enabled: true },
 ];
 
@@ -113,6 +116,24 @@ describe('what a linked device may send', () => {
     assert.equal(deviceMay(onAgent, { ...ALL, full: true }), true);
   });
 
+  it('starts its sessions on Claude whatever the default agent, never on an API-key account', () => {
+    const onKey = (account: string) => account === 'router';
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual' }, onKey, true), { cwd: '/work/app', permissionMode: 'manual', provider: 'claude' });
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'perso' }, onKey, true)?.provider, 'claude');
+    assert.equal(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'router' }, onKey, true), null);
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual', provider: 'claude' }, onKey, false), { cwd: '/work/app', permissionMode: 'manual' }, 'without Claude Code, the agent of the settings');
+    assert.equal(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'router' }, onKey, false), null);
+  });
+
+  it('moves a session onto another agent only while Claude’s limit holds it, and back to Claude at any time', () => {
+    assert.equal(deviceMaySwitch('codex', { provider: undefined }), false);
+    assert.equal(deviceMaySwitch('gemini', { provider: 'codex' }), false);
+    assert.equal(deviceMaySwitch('codex', { provider: undefined, pausedUntil: 1 }), true);
+    assert.equal(deviceMaySwitch('claude', { provider: 'codex' }), true);
+    assert.equal(deviceMaySwitch('codex', { provider: 'codex' }), true, 'a pending switch called off');
+    assert.equal(deviceMaySwitch('claude', undefined), false, 'a session gone');
+  });
+
   it('is refused a message type nobody listed for it', () => {
     assert.equal(deviceMay({ t: 'machineAdd', name: 'nas' } as unknown as ClientMessage, ALL), false);
   });
@@ -145,8 +166,8 @@ describe('the settings a linked device may change', () => {
     }
   });
 
-  it('never changes the custom agent’s command nor its name, with any permission on, full access included', () => {
-    for (const preferences of [{ customCommand: 'agent --acp' }, { customName: 'Mine' }, { customCommand: '', customName: '', threadFont: 'mono' }]) {
+  it('never adds, changes nor removes an agent of the user’s, with any permission on, full access included', () => {
+    for (const preferences of [{ agents: [{ id: 'acp-goose', name: 'Goose', command: 'goose acp', on: true, model: '' }] }, { agents: [], threadFont: 'mono' }]) {
       assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
       assert.equal(deviceMay(preferencesMessage(preferences), FULL), false, JSON.stringify(preferences));
     }
@@ -236,8 +257,9 @@ describe('what a linked device is sent', () => {
     }
   });
 
-  it('never gets the custom agent’s command, whose NAME=value words may be keys, unless it has full access', () => {
-    const preferences = { customCommand: 'OPENAI_API_KEY=sk-live-1 goose acp', customName: 'Goose', timeFormat: '24h' } as const;
+  it('never gets the added agents’ commands, whose NAME=value words may be keys, unless it has full access', () => {
+    const agent = { id: 'acp-goose', name: 'Goose', on: true, model: '' } as const;
+    const preferences = { agents: [{ ...agent, command: 'OPENAI_API_KEY=sk-live-1 goose acp' }], timeFormat: '24h' } as const;
     const messages: ServerMessage[] = [
       { t: 'preferences', preferences, roots: [], onboarded: true, claudeDefaults: {} } as unknown as ServerMessage,
       { t: 'hello', claude: { found: false }, sessions: [], preferences } as unknown as ServerMessage,
@@ -247,7 +269,7 @@ describe('what a linked device is sent', () => {
         const shown = forDevice(message, permissions);
         assert.ok(shown && 'preferences' in shown, message.t);
         assert.ok(!JSON.stringify(shown).includes('sk-live-1'), message.t);
-        assert.equal(shown.preferences.customName, 'Goose', 'its name is no secret');
+        assert.deepEqual(shown.preferences.agents, [agent], 'its name is no secret');
         assert.equal(shown.preferences.timeFormat, '24h');
       }
       assert.equal(forDevice(message, FULL), message, 'full access gets it as the computer does');
@@ -260,6 +282,25 @@ describe('what a linked device is sent', () => {
     assert.equal(shown?.t === 'triggers' && shown.state.externalMcp, null);
     assert.equal(shown?.t === 'triggers' && shown.state.triggers[0]?.token, '');
     assert.equal(shown?.t === 'triggers' && shown.state.triggers[0]?.name, 'Jira');
+  });
+
+  it('gets the scripts without their commands nor their key names, in pipelines, in the runs\' crews and in triggers', () => {
+    const script = { command: 'deploy --token', minutes: 5, keys: ['DEPLOY_TOKEN'] };
+    const push = { id: 'm1', name: 'Push', job: '', command: '', prompt: '', model: '', effort: '' as const, after: [], script };
+    const lead = { name: 'Nora', prompt: '', model: '', effort: '' as const };
+    const team = { id: 'abcdefgh12', createdAt: 1, name: 'Ship', note: '', cwd: '/work/app', permissionMode: 'auto' as const, lead, members: [push] };
+    const run = { id: 'run00001', teamId: team.id, teamName: 'Ship', at: 1, task: '', members: [], crew: { cwd: '/work/app', permissionMode: 'auto' as const, language: 'en' as const, lead, members: [push], agents: {} } };
+    const trigger = { id: 'abcdef1234', token: 'secret-token', name: 'News', script: { ...script, cwd: '/work/app', only: true as const } } as unknown as Trigger;
+    const messages: ServerMessage[] = [{ t: 'teams', state: { teams: [team], runs: [run] } }, { t: 'triggers', state: { ...NO_TRIGGERS, triggers: [trigger] } }];
+    for (const message of messages) {
+      for (const permissions of [NONE, ALL]) {
+        const shown = JSON.stringify(forDevice(message, permissions));
+        assert.ok(!shown.includes('deploy --token') && !shown.includes('DEPLOY_TOKEN'), shown);
+        assert.match(shown, /"command":"","minutes":5,"keys":\[\]/, 'still a script, with nothing in it');
+      }
+      assert.equal(forDevice(message, FULL), message);
+    }
+    assert.equal(push.script.command, 'deploy --token', 'the computer keeps its own');
   });
 
   it('gets the messengers without their link codes: linking a chat to a bot is the computer’s decision', () => {

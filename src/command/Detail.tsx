@@ -39,7 +39,6 @@ import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
 import { SessionMenuItems, useLeaving, type Leaving } from './SessionMenu.tsx';
-import { ProviderChip } from './ProviderChip.tsx';
 import { useAttachments } from './useAttachments.ts';
 import { useCan } from './useCan.ts';
 import { usePhone } from '../lib/phone.ts';
@@ -280,17 +279,16 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
               {session.untrusted && <span className="cp-detail__untrusted" role="img" aria-label={t.session.detail.untrusted} title={t.session.detail.untrustedTitle}><ShieldOffIcon /></span>}
             </h2>
           )}
-          <ProviderChip session={session} />
           <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} suggested={session.suggestedTag} onDropSuggested={() => send({ t: 'dismissSuggestedTag', sessionId: session.id })} /></span>
           <ChipLine compact={several || narrowScreen}>
             {[
               session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,
               changes && changes.added + changes.removed > 0 ? (
                 <button
-                  key="changes" type="button" className="cp-changes-chip" aria-pressed={panelView === 'changes'} title={t.session.detail.changesTitle}
+                  key="changes" type="button" className="cp-changes-chip" aria-pressed={panelView === 'changes'} title={`${t.session.changes.lineCounts(changes.added, changes.removed)}. ${t.session.detail.changesTitle}`}
                   onClick={() => showPanel(panelView === 'changes' ? 'thread' : 'changes')}
                 >
-                  <span className="cp-detail__chip-label"><DiffIcon />{t.focus.tabs.changes}</span><LineCounts added={changes.added} removed={changes.removed} />
+                  <span className="cp-detail__chip-label"><DiffIcon />{t.focus.tabs.changes}</span><LineCounts short added={changes.added} removed={changes.removed} />
                 </button>
               ) : null,
               session.worktree ? (

@@ -2,6 +2,7 @@
 // without a DOM.
 import { nextCronRun, parseCron } from '../../shared/cron.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
+import { DEFAULT_SCRIPT_MINUTES, type TriggerScript } from '../../shared/scripts.ts';
 import { changedFields, MCP_SERVER_NAME, type RunEnd, type TriggerInput, type TriggerRun, type TriggerRunOutcome } from '../../shared/triggers.ts';
 import { isWorking } from './queue.ts';
 
@@ -12,24 +13,66 @@ export function nextStart(input: Pick<TriggerInput, 'kind' | 'cron'>, now: numbe
   return cron ? nextCronRun(cron, now) : undefined;
 }
 
-/** The last firings of one trigger, newest first. */
-/** What became of a run: one that started a session is at work, waits for a go, or is over (its session closed or done). */
-export type RunStatus = Exclude<TriggerRunOutcome, 'started'> | 'working' | 'asking' | 'done' | RunEnd;
+/**
+ * What became of a run: one that started a session is at work, waits for a go, or is over (its session closed or done).
+ * `nothing`: its script found nothing to do, the only skipped run the server counts (`times`).
+ */
+export type RunStatus = Exclude<TriggerRunOutcome, 'started'> | 'working' | 'asking' | 'done' | 'nothing' | RunEnd;
 export function runStatus(run: TriggerRun, session: SessionInfo | undefined): RunStatus {
+  if (run.outcome === 'skipped' && run.times) return 'nothing';
   if (run.outcome !== 'started') return run.outcome;
   if (session?.state === 'perm') return 'asking';
   if (session && isWorking(session)) return 'working';
   return session?.runEnd ?? run.end ?? 'done';
 }
 
+/**
+ * The button a run's row ends with, if any: it cancels a queued start, stops a running script, opens the session, or shows
+ * what a script wrote. `cancels`: whether this device may cancel a run.
+ */
+export function runAction(run: TriggerRun, session: SessionInfo | undefined, cancels: boolean): 'cancelQueued' | 'stop' | 'open' | 'output' | undefined {
+  if (cancels && run.outcome === 'queued') return 'cancelQueued';
+  if (cancels && run.outcome === 'script') return 'stop';
+  if (session) return 'open';
+  return run.script ? 'output' : undefined;
+}
+
+/** The last firings of one trigger, newest first. */
 export const runsOf = (runs: readonly TriggerRun[], triggerId: string, max = 8) => runs.filter((run) => run.triggerId === triggerId).slice(0, max);
+
+/** The choice of what a trigger starts that stands for a script run alone; the others are '' (a session) and pipeline ids. */
+export const SCRIPT_ONLY = ':script';
+
+const newScript = (): TriggerScript => ({ command: '', minutes: DEFAULT_SCRIPT_MINUTES, keys: [], cwd: '' });
+
+/**
+ * What changes in a trigger when the user picks what it starts. `folder`: the one to propose where none is set. A script
+ * run alone runs in the trigger's folder; picked away from, it stays as the condition of the run, so no command is lost.
+ */
+export function startsChanged({ cwd, script }: TriggerInput, choice: string, folder: string): Partial<TriggerInput> {
+  const next = { ...(script ?? newScript()) };
+  if (choice === SCRIPT_ONLY) {
+    delete next.give;
+    return { team: '', cwd: cwd || next.cwd || folder, script: { ...next, cwd: '', only: true } };
+  }
+  delete next.only;
+  if (!choice) return { team: '', cwd: cwd || folder, script: script && next };
+  // a pipeline's trigger has no folder to give its condition
+  return { team: choice, script: script && { ...next, cwd: next.cwd || cwd || folder } };
+}
+
+/** The script of a trigger whose condition is turned on (a new, empty one) or off. */
+export function withCondition({ cwd, team }: TriggerInput, on: boolean, folder: string): TriggerScript | undefined {
+  if (!on) return undefined;
+  return { ...newScript(), cwd: team ? cwd || folder : '' };
+}
 
 /** The folders a trigger is likely to be made for: those of the sessions, then the allowed roots, each once. */
 export function folderChoices(sessions: readonly Pick<SessionInfo, 'cwd' | 'worktree'>[], roots: readonly string[]): string[] {
   return [...new Set([...sessions.filter((session) => !session.worktree).map((session) => session.cwd), ...roots])].sort((a, b) => a.localeCompare(b));
 }
 
-const NAMED_FIELDS = ['name', 'cwd', 'prompt', 'kind', 'cron', 'permissionMode', 'team', 'model', 'effort', 'role', 'once'] as const;
+const NAMED_FIELDS = ['name', 'cwd', 'prompt', 'kind', 'cron', 'permissionMode', 'team', 'model', 'effort', 'role', 'once', 'script'] as const;
 /** A field of a trigger as the history names it; the others together as `other`. */
 export type NamedField = (typeof NAMED_FIELDS)[number] | 'other';
 

@@ -31,11 +31,11 @@ import { NoticeCards } from './command/NoticeCards.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
-import { runningShells } from './state/feed.ts';
+import { runningDrawings, runningShells } from './state/feed.ts';
 import { runSessions } from './state/teams.ts';
 import { can, isLimited } from './state/scope.ts';
 import { isRunning } from './state/labels.ts';
-import { selectAttentionCount, useSessions } from './state/sessions.ts';
+import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
 import { tabTitle } from './state/queue.ts';
 import { usePhone } from './lib/phone.ts';
@@ -75,7 +75,7 @@ export function App() {
   const teamsPage = useSessions((s) => s.teamsOpen && s.view === 'focus');
   const recapPage = useSessions((s) => s.recapOpen && s.view === 'focus');
   const page = automataPage || teamsPage || recapPage;
-  const covered = view === 'dashboards' || page;
+  const covered = useSessions(selectSessionsCovered);
   usePageStyle();
   useCacheAlerts();
 
@@ -194,7 +194,7 @@ export function App() {
       // Escape, as in Claude Code: interrupts the open session while it works and stops its "!" commands (even from the
       // message field); otherwise, outside a field, it hides the panel. A dialog, or the command suggestions of a field,
       // take it first.
-      if (e.key === 'Escape' && !e.isComposing && !document.querySelector('dialog[open]')) {
+      if (e.key === 'Escape' && !e.isComposing && !document.querySelector('dialog[open]') && escapeReachesSessions(state)) {
         // the launcher open beside the sessions (focus mode) closes first
         if (state.launcherOpen) { e.preventDefault(); state.closeLauncher(); return; }
         const session = state.selectedId ? state.sessions[state.selectedId] : undefined;
@@ -202,6 +202,12 @@ export function App() {
         if (session && state.asides[session.id]) { e.preventDefault(); state.send({ t: 'asideClose', sessionId: session.id }); return; }
         // in the files, Escape belongs to the editor (its search) and the tree's fields
         if (session && state.panelView !== 'thread' && !(e.target instanceof Element && e.target.closest('.cp-files'))) { e.preventDefault(); state.showPanel('thread'); return; }
+        const drawings = runningDrawings(session);
+        if (session && drawings.length) {
+          e.preventDefault();
+          for (const workerId of drawings) state.send({ t: 'stopWorker', sessionId: session.id, workerId });
+          return;
+        }
         const group = session?.team && (state.teamView[session.team.runId] ?? 'salon') === 'salon' ? state.teams.runs.find((run) => run.id === session.team!.runId) : undefined;
         if (group && !group.ended && !group.halted && runSessions(group, state.sessions).some((each) => isRunning(each) && each.state !== 'starting')) {
           e.preventDefault();

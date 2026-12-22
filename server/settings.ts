@@ -1,6 +1,6 @@
 // The user's settings, kept in OFFICE_DIR/settings.json: chosen at the first start (the onboarding, see `onboarded`)
 // and changed later in the page. Before the onboarding, the file only holds the notifications, or does not exist.
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { keptSitesOf } from '../shared/browser.ts';
@@ -21,9 +21,10 @@ import { parseShortcuts } from '../shared/shortcuts.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
 import { DEFAULT_PILOT_PREFERENCES, parsePilotPreferences } from '../shared/pilot.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, WORKER_CLIS, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
-import { ALL_PROVIDERS, type Provider } from '../shared/providers.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, IMAGE_AGENTS, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
+import { type AddedAgent, BUILT_IN_CLIS, isAddedCli, providerOrder, type Relay } from '../shared/providers.ts';
 import { asArray, isJson } from './json.ts';
+import { readStoredJson } from './stored-file.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
 import { TERMINAL_MODES, TERMINALS, type TerminalKind, type TerminalMode } from '../shared/terminal.ts';
 
@@ -75,10 +76,10 @@ export const DEFAULT_PREFERENCES: Preferences = {
   runPermissionMinutes: 10,
   ...DEFAULT_WORKER_PREFERENCES,
   providerFallback: false,
-  providerFallbackOrder: [...ALL_PROVIDERS],
+  providerFallbackOrder: providerOrder({}),
+  imageAgent: 'off',
+  imageRelay: true,
   defaultProvider: 'claude',
-  customName: '',
-  customCommand: '',
   ...CACHE_PREFERENCES,
   // a settings file from before the pull request pilot has none: these
   pilot: DEFAULT_PILOT_PREFERENCES,
@@ -92,6 +93,29 @@ const MAX_ROOTS = 20;
 const MAX_FAVORITE_NOTES = 200;
 
 /** The settings found in untrusted JSON: what is valid is kept, the rest left out. Folders must be absolute (the journal's and the numbers file's may start with "~"). */
+const MAX_ADDED_AGENTS = 60;
+
+/** The agents the user added. One line, no control characters: the name shows in labels, the command is parsed at launch (shared/custom-command.ts). */
+function parseAgents(raw: readonly unknown[]): AddedAgent[] {
+  const seen = new Set<string>();
+  return raw.flatMap((each): AddedAgent[] => {
+    if (!isJson(each) || !isAddedCli(each.id) || seen.has(each.id)) return [];
+    if (typeof each.command !== 'string' || !each.command.trim() || each.command.length > MAX_CUSTOM_COMMAND) return [];
+    seen.add(each.id);
+    return [{
+      id: each.id,
+      name: typeof each.name === 'string' ? each.name.replace(/\p{Cc}/gu, ' ').trim().slice(0, MAX_CUSTOM_NAME) : '',
+      command: each.command.trim(),
+      on: each.on !== false,
+      model: typeof each.model === 'string' ? each.model.trim().slice(0, MAX_WORKER_MODEL) : '',
+    }];
+  }).slice(0, MAX_ADDED_AGENTS);
+}
+
+/** A settings file from before several agents could be added holds one, in fields of its own. */
+export const withSingleAgent = (raw: unknown): unknown => (isJson(raw) && !raw.agents && typeof raw.customCommand === 'string' && raw.customCommand.trim()
+  ? { ...raw, agents: [{ id: 'custom', name: raw.customName, command: raw.customCommand, on: raw.customWorker, model: raw.customModel }] } : raw);
+
 export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Preferences> {
   if (!isJson(raw)) return {};
   const found: Partial<Preferences> = {};
@@ -141,22 +165,22 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (savedTags) found.savedTags = savedTags;
   if (TAG_FALLBACKS.some((fallback) => fallback === raw.autoTagFallback)) found.autoTagFallback = raw.autoTagFallback as Preferences['autoTagFallback'];
   if (typeof raw.autoTagRule === 'string') found.autoTagRule = raw.autoTagRule.trim().slice(0, MAX_TAG_RULE);
-  for (const cli of WORKER_CLIS) {
+  for (const cli of BUILT_IN_CLIS) {
     const on = raw[workerKey(cli)];
     const model = raw[workerModelKey(cli)];
     if (typeof on === 'boolean') found[workerKey(cli)] = on;
     if (typeof model === 'string') found[workerModelKey(cli)] = model.trim().slice(0, MAX_WORKER_MODEL);
   }
   if (raw.defaultProvider === 'claude' || isWorkerCli(raw.defaultProvider)) found.defaultProvider = raw.defaultProvider;
-  // one line, no control characters: the name shows in labels, the command is parsed at launch (shared/custom-command.ts)
-  if (typeof raw.customName === 'string') found.customName = raw.customName.replace(/\p{Cc}/gu, ' ').trim().slice(0, MAX_CUSTOM_NAME);
-  if (typeof raw.customCommand === 'string' && raw.customCommand.length <= MAX_CUSTOM_COMMAND) found.customCommand = raw.customCommand.trim();
+  if (Array.isArray(raw.agents)) found.agents = parseAgents(raw.agents);
   if (typeof raw.providerFallback === 'boolean') found.providerFallback = raw.providerFallback;
   if (Array.isArray(raw.providerFallbackOrder)) {
-    const order = raw.providerFallbackOrder.filter((each): each is Provider => each === 'claude' || isWorkerCli(each));
+    const order = raw.providerFallbackOrder.filter((each): each is Relay => each === 'claude' || isWorkerCli(each) || (typeof each === 'string' && /^account:[a-z0-9-]{1,24}$/.test(each)));
     // an order saved before Claude was in it
-    found.providerFallbackOrder = [...new Set([...(order.includes('claude') ? order : ['claude' as const, ...order]), ...WORKER_CLIS])];
+    found.providerFallbackOrder = [...new Set([...(order.includes('claude') ? order : ['claude' as const, ...order]), ...BUILT_IN_CLIS])];
   }
+  if (raw.imageAgent === 'auto' || raw.imageAgent === 'off' || IMAGE_AGENTS.some((cli) => cli === raw.imageAgent)) found.imageAgent = raw.imageAgent as Preferences['imageAgent'];
+  if (typeof raw.imageRelay === 'boolean') found.imageRelay = raw.imageRelay;
   if (isLanguage(raw.language)) found.language = raw.language;
   if (typeof raw.journalFolder === 'string' && isFullPath(raw.journalFolder.trim())) {
     const folder = expandHomePath(raw.journalFolder.trim(), home);
@@ -189,13 +213,13 @@ export class Settings {
     this.file = file;
   }
 
+  /** The settings of the file; none (missing, or unreadable and moved aside): the defaults, and the onboarding. */
   async load() {
-    try {
-      const raw: unknown = JSON.parse(await readFile(this.file, 'utf8'));
-      this.preferences = { ...DEFAULT_PREFERENCES, ...parsePreferences(raw) };
-      this.returning = isJson(raw) && raw.onboarded === true;
-      this.onboarded = this.returning && isJson(raw) && raw.onboarding === ONBOARDING;
-    } catch { /* missing or unreadable: the defaults, and the onboarding */ }
+    const raw = readStoredJson(this.file, isJson, (message) => console.error(`Atrium: ${message}`));
+    if (!isJson(raw)) return;
+    this.preferences = { ...DEFAULT_PREFERENCES, ...parsePreferences(withSingleAgent(raw)) };
+    this.returning = raw.onboarded === true;
+    this.onboarded = this.returning && raw.onboarding === ONBOARDING;
   }
 
   get notifications() { return this.preferences.notifications; }

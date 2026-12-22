@@ -215,7 +215,7 @@ export function SessionList() {
               <span className="cp-list__line cp-list__meta">
                 {session.tags?.length ? <FitTags tags={session.tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
                 {!session.tags?.length && session.suggestedTag ? <span className="cp-list__suggested" title={t.session.detail.suggestedTitle}><SparklesIcon />{session.suggestedTag}</span> : null}
-                {session.worktree && <BranchMark branch={session.worktree.branch} />}
+                {session.worktree && <BranchMark branch={session.worktree.branch} named={!session.tags?.length && !session.suggestedTag && !session.pullRequests?.length} />}
                 <PullRequestMark pullRequests={session.pullRequests} />
                 {!agentsShown && session.subagents.length > 0 && <span className="cp-list__agents" title={words.subagents(session.subagents.length)}>+{session.subagents.length}</span>}
               </span>
@@ -354,7 +354,7 @@ function FoldButton({ group, title, closed, controls, onFold, onRename }: { grou
   const words = t.session.list;
   return (
     <button
-      type="button" aria-expanded={!closed} aria-controls={controls} title={onRename ? words.sectionTitle : words.collapse(title)} onClick={onFold}
+      type="button" className="cp-list__fold" data-section={group.section ? true : undefined} aria-expanded={!closed} aria-controls={controls} title={onRename ? words.sectionTitle : words.collapse(title)} onClick={onFold}
       onDoubleClick={onRename && ((event) => { event.preventDefault(); onRename(); })}
     >
       <ChevronDownIcon /> <span className="cp-list__label">{title}</span>

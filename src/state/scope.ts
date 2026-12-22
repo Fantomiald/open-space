@@ -22,15 +22,11 @@ export function canSet(scope: DeviceScope | null, key: keyof Preferences): boole
 }
 
 /**
- * The settings changed between `before` and `after` that this page may send: on a linked phone only those it may change,
- * the others being its own copy (it never sends them back); everything changed without a scope; everything but the
- * devices' permissions with full access.
+ * The settings changed between `before` and `after` that this page may send, and only those: what was not changed is
+ * never sent back, so a setting changed elsewhere meanwhile (another panel, another device) keeps its new value. On a
+ * linked phone only the settings it may change; everything but the devices' permissions with full access.
  */
 export function changedSettings(scope: DeviceScope | null, before: Preferences, after: Preferences): Partial<Preferences> {
-  if (scope === null) return after;
-  if (scope.full) {
-    return Object.fromEntries(Object.entries(after).filter(([key]) => !(MASTER_ONLY_PREFERENCES as readonly string[]).includes(key))) as Partial<Preferences>;
-  }
   const changed = (Object.keys(after) as (keyof Preferences)[]).filter((key) => canSet(scope, key) && JSON.stringify(after[key]) !== JSON.stringify(before[key]));
   return Object.fromEntries(changed.map((key) => [key, after[key]])) as Partial<Preferences>;
 }

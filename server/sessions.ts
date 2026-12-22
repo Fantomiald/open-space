@@ -7,10 +7,10 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, providerCan, quotaPeak, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
+import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, providerCan, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
-import { agentsAtLimit, ALL_PROVIDERS, PROVIDERS, relayOrder } from '../shared/providers.ts';
+import { accountRelay, agentsAtLimit, isProvider, type Relay, relayAccount, relayList, relayOrder, savedRelays, signInCommand } from '../shared/providers.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type SpawnedPolicy, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
 import { roleText } from './agent-roles.ts';
 import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
@@ -48,6 +48,7 @@ import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import type { Finish } from './pilot.ts';
 import { draftTitle, pickSessionName } from './names.ts';
+import type { Titler } from './auto-title.ts';
 import { loggedFiles, sessionChanges } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
@@ -60,7 +61,7 @@ import {
   borrowedPlace, branchStatus, canOpenPullRequest, checkOnBranch, commitWork, copyIncluded, createWorktree, deleteBranch, dropBranch, folderRepo, keptBranchOf, landBranch,
   listBranches, moveConversation, projectOf, recreateWorktree, removeWorktree, setBranchNote,
 } from './worktrees.ts';
-import { CLI_LABEL, isModelName, orphanWorkerIds, type WorkerHost, type Workers } from './workers/registry.ts';
+import { agentLabel, isModelName, orphanWorkerIds, type WorkerHost, type Workers } from './workers/registry.ts';
 
 const codeOf = (folder: string) => { const { hooks, mcpServers, settings } = folderCode(folder); return JSON.stringify({ hooks, mcpServers, settings }); };
 
@@ -124,6 +125,8 @@ export interface SessionManagerDeps {
   /** names a new session's subject from its first message (Preferences.autoTag); null when Claude Code is not installed */
   tagger?: Tagger | null;
   resultWriter?: ResultWriter | null;
+  /** titles the sessions on another agent than Claude (server/auto-title.ts); null when Claude Code is not installed */
+  titler?: Titler | null;
   autoTag?: () => boolean;
   /** Preferences.autoTagRule */
   tagRule?: () => string;
@@ -147,7 +150,9 @@ export interface SessionManagerDeps {
   /** the Claude accounts (server/accounts.ts): the variables of the one a session runs on, and its name */
   accounts?: {
     env: (id: string | undefined) => Record<string, string>; has: (id: string) => boolean; nameOf: (id: string) => string; ids: () => string[]; signedIn: (id: string) => boolean;
-    onKey?: (id: string) => boolean; runsClaude?: (id: string) => boolean; overBudget?: (id: string) => boolean; free?: (id: string) => boolean; moved?: (id: string) => { was: string; now: string } | undefined; spend?: (id: string, dollars: number) => void;
+    onKey?: (id: string) => boolean; runsClaude?: (id: string) => boolean; overBudget?: (id: string) => boolean; free?: (id: string) => boolean; moved?: (id: string) => { was: string; now: string } | undefined; spend?: (id: string, dollars: number, uncounted?: string) => void;
+    /** its answers say what they used only once finished (server/normalizer.ts) */
+    settles?: (id: string) => boolean;
   };
   /** Preferences.accountFallback */
   accountFallback?: () => boolean;
@@ -164,7 +169,7 @@ export interface SessionManagerDeps {
   /** Preferences.providerFallback: at a usage limit, go on with another agent and back without asking */
   providerFallback?: () => boolean;
   /** Preferences.providerFallbackOrder */
-  providerFallbackOrder?: () => Provider[];
+  providerFallbackOrder?: () => Relay[];
   /** Preferences.defaultProvider: the first to take over at a usage limit */
   defaultProvider?: () => Provider;
   /** the agents found and signed in, that a session may go on with */
@@ -242,7 +247,7 @@ export class SessionManager {
   /** the sessions switch_browser switches: they go on by themselves once relaunched (see switchBrowserOnRequest) */
   private browserRequests = new Map<string, AccountsBrowser>();
   /** the Codex and Gemini workers the sessions delegated to (attachWorkers): stopped with their session */
-  private workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'> | null = null;
+  private workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available' | 'imageWorkers'> | null = null;
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps;
@@ -272,6 +277,7 @@ export class SessionManager {
       const log = await this.openLog(info.id);
       const session = this.createSession(info, log);
       session.markInterrupted();
+      session.dropLostAttachments();
       if (session.snapshot().state === 'closed') log.release();
       this.logs.set(info.id, log);
       this.sessions.set(info.id, session);
@@ -326,38 +332,76 @@ export class SessionManager {
     this.limitQuestionsChanged();
   }
 
+  private savedOrder(): Relay[] { return this.deps.providerFallbackOrder?.() ?? savedRelays({}); }
+
+  private providersInOrder(): Provider[] { return relayOrder(this.savedOrder().filter(isProvider), this.deps.defaultProvider?.()); }
+
+  private relaysInOrder(): Relay[] {
+    const { accounts, defaultAccount, defaultProvider } = this.deps;
+    const agent = defaultProvider?.() ?? 'claude';
+    return relayList(this.savedOrder(), (accounts?.ids() ?? []).map((id) => ({ id, paid: !!accounts?.onKey?.(id) })), agent === 'claude' ? accountRelay(defaultAccount?.() ?? MAIN_ACCOUNT) : agent);
+  }
+
+  /** Who a stopped session goes on with without asking, first one first (Preferences.accountFallback, providerFallback). */
+  private automaticRelays(info: SessionInfo): Relay[] {
+    const unattended = !!(info.trigger || info.team);
+    const toAgents = !!this.deps.providerFallback?.() && !unattended;
+    const agents = toAgents ? this.relaysFor(info) : [];
+    const toAccounts = (info.provider ? toAgents && !!this.deps.spawnProcess : !!this.deps.accountFallback?.()) && !info.accountChosen;
+    const current = this.accountOf(info.id);
+    const list = this.relaysInOrder();
+    if (info.provider && !list.includes(accountRelay(current))) list.push(accountRelay(current));
+    return list.filter((each) => {
+      const account = relayAccount(each);
+      if (account === null) return agents.includes(each as Provider);
+      if (account === current) return agents.includes('claude');
+      if (!toAccounts || !this.deps.accounts?.signedIn(account)) return false;
+      return this.deps.accounts.onKey?.(account) ? !unattended && !info.fromRun && !this.deps.accounts.overBudget?.(account) : !this.full(account);
+    });
+  }
+
   /** Who could take a stopped session over now, first one first: never the agent it is on, nor one at its own limit. */
   private relaysFor(info: SessionInfo): Provider[] {
-    const limited = agentsAtLimit(this.list(), this.now());
+    const now = this.now();
+    const limited = agentsAtLimit(this.list(), now);
     const ready = (info.untrusted || !this.deps.spawnAcpProcess ? [] : this.deps.agentsReady?.() ?? []).filter((cli) => cli !== info.provider && !limited.includes(cli));
     const claude = !!info.provider && this.claudeCanResume(info);
-    return relayOrder(this.deps.providerFallbackOrder?.() ?? ALL_PROVIDERS, this.deps.defaultProvider?.()).filter((each) => (each === 'claude' ? claude : ready.includes(each)));
+    return this.providersInOrder().filter((each) => (each === 'claude' ? claude : ready.includes(each)));
   }
 
   /**
-   * A usage limit stopped a session and no other Claude account took it: it goes on with the first agent that can at
-   * once (Preferences.providerFallback), follows what the user answered for this limit, or joins the question. With
+   * A usage limit stopped a session and nobody took it over on their own (automaticRelays): it follows what the user answered for this limit, or joins the question. With
    * nobody to take over, nothing is asked: it waits.
    */
   private offerAgents(id: string) {
     const info = this.session(id).snapshot();
-    if (info.trigger || info.team) return;
     const limited = info.provider;
+    if (info.trigger || info.team) return;
     const relays = this.relaysFor(info);
     if (!relays.length && (limited || !this.keyAccounts().length)) return;
     const account = limited ? `agent:${limited}` : this.accountOf(id);
-    if (this.deps.providerFallback?.() && relays[0]) { this.switchProvider(id, relays[0], 'limit'); return; }
+    if (this.deps.providerFallback?.() && relays[0]) return;
     this.limitQuestions.forget(account, 'back');
     const answered = this.limitQuestions.answered(account, 'away', this.now());
     if (answered) {
       const relay = relays.find((each) => each === answered.answer);
       if (relay) this.switchProvider(id, relay, 'limit');
       const onKey = choiceAccount(answered.answer);
-      if (onKey !== null) this.goOnAccount(id, onKey);
+      if (onKey !== null && this.otherAccounts().includes(onKey)) this.goOnAccount(id, onKey);
       return;
     }
     this.askLimit(account, 'away', id, info.pausedUntil ?? null, limited);
     this.limitQuestionsChanged();
+  }
+
+  /**
+   * Whether a session of a limit question is still where the question found it: paused on the provider at its limit
+   * ('away'), or away from the agent whose limit it left ('back'). One that moved or resumed since is left alone.
+   */
+  private stillAsked(question: LimitQuestion, info: SessionInfo): boolean {
+    const origin = question.agent ?? 'claude';
+    if (question.direction === 'back') return info.limitOrigin?.agent === origin && (info.provider ?? 'claude') !== origin;
+    return info.pausedUntil !== undefined && info.provider === question.agent;
   }
 
   /** Whether Claude is at its own limit for this session: it left Claude for it and the limit has not reset yet. */
@@ -385,13 +429,14 @@ export class SessionManager {
    */
   limitAnswer(questionId: string, choice: LimitChoice, chosen?: readonly string[]): boolean {
     const onKey = choiceAccount(choice);
-    if (onKey !== null && !this.keyAccounts().includes(onKey)) return false;
+    if (onKey !== null && !this.otherAccounts().includes(onKey)) return false;
     if (isWorkerCli(choice) && !(this.deps.agentsReady?.() ?? []).includes(choice)) return false;
     const open = this.limitQuestions.open().find((each) => each.id === questionId);
     if (!open) return false;
     if (choice === 'claude' && !this.claudeFor(open)) return false;
+    if (open.direction === 'away' && isWorkerCli(choice) && agentsAtLimit(this.list(), this.now()).includes(choice)) return false;
     if (open.direction === 'back' && choice !== 'stay' && choice !== (open.agent ?? 'claude')) return false;
-    const going = open.sessions.filter((id) => this.sessions.has(id) && (!chosen || chosen.includes(id)));
+    const going = open.sessions.filter((id) => this.sessions.has(id) && (!chosen || chosen.includes(id)) && this.stillAsked(open, this.session(id).snapshot()));
     if (chosen && !going.length) return false;
     this.limitQuestions.answer(questionId, choice);
     if (going.length < open.sessions.length) this.limitQuestions.forget(open.account, open.direction);
@@ -415,7 +460,7 @@ export class SessionManager {
   limitWords(question: LimitQuestion): { title: string; body: string } {
     const sessions = question.sessions.flatMap((id) => this.sessions.get(id)?.snapshot() ?? []);
     const details: LimitDetails = {
-      relays: this.relaysOf(question).map((each) => CLI_LABEL[each]), running: [...new Set(sessions.map((info) => CLI_LABEL[info.provider ?? 'claude']))],
+      relays: this.relaysOf(question).map((each) => agentLabel(each)), running: [...new Set(sessions.map((info) => agentLabel(info.provider ?? 'claude')))],
       ...(sessions.length === 1 ? { name: displayName(sessions[0]!) } : {}),
     };
     return limitQuestionText(question, details);
@@ -424,7 +469,7 @@ export class SessionManager {
   /** Who may take over a question's sessions now: whoever could take one of them. */
   private relaysOf(question: LimitQuestion): Provider[] {
     const able = question.sessions.flatMap((id) => { const info = this.sessions.get(id)?.snapshot(); return info ? this.relaysFor(info) : []; });
-    return relayOrder(this.deps.providerFallbackOrder?.() ?? ALL_PROVIDERS, this.deps.defaultProvider?.()).filter((each) => able.includes(each));
+    return this.providersInOrder().filter((each) => able.includes(each));
   }
 
   /** The signed-in accounts on an API key (OpenRouter, DeepSeek…): offered at the limit, paid per use. */
@@ -432,22 +477,31 @@ export class SessionManager {
     return (this.deps.accounts?.ids() ?? []).filter((id) => this.deps.accounts?.onKey?.(id) && this.deps.accounts.signedIn(id));
   }
 
-  /** A paused session goes on now on an API-key account, its conversation kept (Claude Code with --resume). */
-  private goOnAccount(id: string, account: string) {
-    if (!this.keyAccounts().includes(account)) return;
+  /** The accounts a limit question can offer: those on a key, and the subscriptions with room left. */
+  private otherAccounts(): string[] {
+    const keys = this.keyAccounts();
+    const subscriptions = [MAIN_ACCOUNT, ...(this.deps.accounts?.ids() ?? [])].filter((id) => !this.deps.accounts?.onKey?.(id) && this.deps.accounts?.signedIn(id) && !this.full(id, 1));
+    return [...subscriptions, ...keys];
+  }
+
+  /** A paused session goes on now on this account, its conversation kept; one on an agent comes back to Claude on it. false: it cannot now. */
+  private goOnAccount(id: string, account: string): boolean {
     const session = this.session(id);
     const current = this.accountOf(id);
-    session.setAccount(account || undefined);
-    if (!session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(account) ?? ''))) session.setAccount(current || undefined);
+    const moves = account !== current;
+    if (moves) session.setAccount(account || undefined);
+    if (session.snapshot().provider ? this.switchProvider(id, 'claude', 'limit') : session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(account) ?? ''))) return true;
+    if (moves) session.setAccount(current || undefined);
+    return false;
   }
 
   /** What a limit question offers now, for the messengers: who can take over and the API-key accounts, or back and stay. */
   limitOptions(question: LimitQuestion, withAccounts: boolean): { text: string; choice: LimitChoice }[] {
     const words = st.messengers;
-    if (question.direction === 'back') return [{ text: words.limitBackYes(CLI_LABEL[question.agent ?? 'claude']), choice: question.agent ?? 'claude' }, { text: words.limitStay, choice: 'stay' }];
+    if (question.direction === 'back') return [{ text: words.limitBackYes(agentLabel(question.agent ?? 'claude')), choice: question.agent ?? 'claude' }, { text: words.limitStay, choice: 'stay' }];
     return [
-      ...this.relaysOf(question).map((each) => ({ text: CLI_LABEL[each], choice: each })),
-      ...(withAccounts && !question.agent ? this.keyAccounts() : []).map((id) => ({ text: this.deps.accounts?.nameOf(id) ?? id, choice: `account:${id}` as const })),
+      ...this.relaysOf(question).map((each) => ({ text: agentLabel(each), choice: each })),
+      ...(withAccounts && !question.agent ? this.otherAccounts().filter((id) => id !== question.account) : []).map((id) => ({ text: this.deps.accounts?.nameOf(id) ?? id, choice: `account:${id}` as const })),
       { text: words.limitWait, choice: 'wait' as const },
     ];
   }
@@ -588,7 +642,8 @@ export class SessionManager {
    * MCP server over HTTP, an identity that names its provider, and the model chosen for it.
    */
   private spawnOnAgent(id: string, launch: LaunchOptions, acp: NonNullable<LaunchOptions['acp']>, handlers: ProcessHandlers): ProcessHandle {
-    if (!this.deps.spawnAcpProcess) throw new Error(st.sessions.providerMissing(CLI_LABEL[acp.provider]));
+    if (!this.deps.spawnAcpProcess) throw new Error(st.sessions.providerMissing(agentLabel(acp.provider)));
+    if (this.deps.agentOff?.(acp.provider)) throw new Error(st.sessions.providerOff(agentLabel(acp.provider)));
     const info = this.sessions.get(id)?.snapshot();
     const mcp = this.deps.openSpaceMcp?.(id, !!info?.untrusted);
     const openSpaceMcpUrl = mcp ? asString(asJson(asJson(asJson(JSON.parse(mcp)).mcpServers)['open-space']).url) || undefined : undefined;
@@ -605,7 +660,7 @@ export class SessionManager {
       ...(mcpConfig ? { browser: true, shared: hasSharedBrowser(mcpConfig) } : {}),
     };
     return this.deps.spawnAcpProcess({
-      ...launch, ...acp, model, ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
+      ...launch, ...acp, model, ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
       systemPrompt: acpIdentityPrompt(launch.runOf ?? launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl, launch.ways, extras),
     }, handlers);
   }
@@ -624,17 +679,17 @@ export class SessionManager {
       return true;
     }
     if (to !== 'claude' && to !== this.session(id).snapshot().provider && !(this.deps.agentsReady?.() ?? []).includes(to)) return false;
-    const moved = this.switchProvider(id, to, this.session(id).paused ? 'limit' : 'user');
+    const moved = this.switchProvider(id, to, this.session(id).paused ? 'limit' : 'user', true);
     if (moved) this.leaveLimitQuestion(id);
     return moved;
   }
 
   /** Why a session cannot start on this agent now (not installed, signed out), or null when it can. */
-  private agentRefused(provider: WorkerCli): string | null {
+  agentRefused(provider: WorkerCli): string | null {
     if (this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(provider)) return null;
-    if (this.deps.agentOff?.(provider)) return st.sessions.providerOff(CLI_LABEL[provider]);
+    if (this.deps.agentOff?.(provider)) return st.sessions.providerOff(agentLabel(provider));
     const found = this.deps.spawnAcpProcess && (this.deps.agentsFound?.() ?? []).includes(provider);
-    return found ? st.sessions.providerSignedOut(CLI_LABEL[provider], PROVIDERS[provider].signIn) : st.sessions.providerMissing(CLI_LABEL[provider]);
+    return found ? st.sessions.providerSignedOut(agentLabel(provider), signInCommand(provider)) : st.sessions.providerMissing(agentLabel(provider));
   }
 
   /** The agents found at start (server/index.ts): from now on a session may run on them. */
@@ -643,9 +698,9 @@ export class SessionManager {
   }
 
   /** The session goes on with another provider, its thread kept (Session.switchProvider). false: it cannot. */
-  switchProvider(id: string, to: Provider, reason: 'limit' | 'user'): boolean {
+  switchProvider(id: string, to: Provider, reason: 'limit' | 'user', byHand = false): boolean {
     if (to !== 'claude' && !this.deps.spawnAcpProcess) return false;
-    const answer = this.session(id).switchProvider(to, reason);
+    const answer = this.session(id).switchProvider(to, reason, byHand);
     if (answer !== 'refused') this.save();
     return answer !== 'refused';
   }
@@ -665,35 +720,24 @@ export class SessionManager {
     return (quota.fiveHour !== null && quota.fiveHour >= threshold && ahead(quota.resetsAt)) || quota.windows.some((window) => window.utilization >= threshold && ahead(window.resetsAt));
   }
 
-  /** The signed-in account other than `besides` with the most usage left and not at its limit, or null. */
+  /** The first signed-in subscription of the order other than `besides` and not at its limit, or null. */
   private spareAccount(besides: string): string | null {
-    const ids = [MAIN_ACCOUNT, ...(this.deps.accounts?.ids() ?? [])];
-    const spare = ids.filter((id) => id !== besides && this.deps.accounts?.signedIn(id) && !this.deps.accounts?.onKey?.(id) && !this.full(id));
-    const used = (id: string) => {
-      const quota = this.quotaOf(id);
-      return quota ? quota.fiveHour ?? quotaPeak(quota, this.now() / 1000) : 0;
-    };
-    spare.sort((a, b) => used(a) - used(b));
-    return spare[0] ?? null;
+    const ids = this.relaysInOrder().map(relayAccount).filter((id) => id !== null);
+    return ids.find((id) => id !== besides && this.deps.accounts?.signedIn(id) && !this.deps.accounts.onKey?.(id) && !this.full(id)) ?? null;
   }
 
   /**
-   * The usage limit paused a session (Preferences.accountFallback on): it goes on now on another account, its
-   * conversation kept, or stays paused when none is left or it cannot stop now.
+   * The usage limit paused a session: it goes on now with the first account or agent of the order that can take it,
+   * its conversation kept, else the user is asked. An account the user chose by hand is never left for another account.
    */
   private fallBack(id: string) {
     const session = this.sessions.get(id);
     if (!session?.paused) return;
-    const current = this.accountOf(id);
-    // an account the user chose by hand is kept: the session waits for its reset (or goes to an agent), as with the setting off
-    const { provider, accountChosen } = session.snapshot();
-    const spare = this.deps.accountFallback?.() && !provider && !accountChosen ? this.spareAccount(current) : null;
-    if (spare !== null) {
-      session.setAccount(spare || undefined);
-      if (session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(spare) ?? ''))) return;
-      session.setAccount(current || undefined);
-    }
-    this.offerAgents(id);
+    const taken = this.automaticRelays(session.snapshot()).some((relay) => {
+      const account = relayAccount(relay);
+      return account === null ? this.switchProvider(id, relay as WorkerCli, 'limit') : this.goOnAccount(id, account);
+    });
+    if (!taken) this.offerAgents(id);
   }
 
   private canMove(id: string, account: string): boolean {
@@ -810,7 +854,7 @@ export class SessionManager {
 
   /**
    * The other sessions a message of `sessionId` names with "@", by name or tag: each woken up (a released process cannot be reached)
-   * and introduced to Claude, with how to write to it ('' : none named).
+   * and introduced to Claude, with how to write to it, or as asleep when it cannot be woken ('' : none named).
    */
   private introduceMentioned(sessionId: string, text: string): string {
     const others = [...this.sessions.values()].map((session) => ({ session, info: session.snapshot() })).filter(({ info }) => info.id !== sessionId);
@@ -827,11 +871,9 @@ export class SessionManager {
       const mention = mentions.find((each) => isNamedBy(each.name, info) && !pipelines.some((named) => named.run.id === info.team?.runId && named.mention === each.name));
       return mention ? [{ session, info, mention: mention.name }] : [];
     });
-    for (const { session } of found) session.wake();
-    for (const { lead } of pipelines) lead.wake();
     return [
-      ...pipelines.map(({ run, lead, mention }) => st.prompt.mentionPipeline(mention, run.name, lead.shownName, lead.addressName)),
-      ...found.map(({ session, info, mention }) => st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title }))),
+      ...pipelines.map(({ run, lead, mention }) => (lead.wake() ? st.prompt.mentionPipeline(mention, run.name, lead.shownName, lead.addressName) : st.prompt.mentionAsleep(mention, lead.shownName))),
+      ...found.map(({ session, info, mention }) => (session.wake() ? st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title })) : st.prompt.mentionAsleep(mention, session.shownName))),
     ].join('\n');
   }
 
@@ -852,7 +894,7 @@ export class SessionManager {
         if (browsers.chrome) this.deps.openUserChrome?.();
         const openSpaceMcp = this.deps.openSpaceMcp?.(info.id, !!this.sessions.get(info.id)?.snapshot().untrusted);
         const workers = this.workersOf(info.id);
-        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
+        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,
@@ -866,13 +908,16 @@ export class SessionManager {
       onQuota: (quota) => this.setQuota(quota, this.accountOf(info.id)),
       // what an agent spends is its own account's, never a Claude account's budget
       costless: () => !this.sessions.get(info.id)?.snapshot().provider && !!this.deps.accounts?.free?.(this.accountOf(info.id)),
-      onSpend: (dollars) => {
-        if (!this.sessions.get(info.id)?.snapshot().provider) this.deps.accounts?.spend?.(this.accountOf(info.id), dollars);
+      settles: () => !this.sessions.get(info.id)?.snapshot().provider && !!this.deps.accounts?.settles?.(this.accountOf(info.id)),
+      onSpend: (dollars, uncounted) => {
+        if (!this.sessions.get(info.id)?.snapshot().provider) this.deps.accounts?.spend?.(this.accountOf(info.id), dollars, uncounted);
         else if (dollars > 0) this.agentSpent.set(info.id, (this.agentSpent.get(info.id) ?? 0) + dollars);
       },
       knownReset: () => this.knownReset(this.accountOf(info.id)),
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
+      agentOff: (provider) => !!this.deps.agentOff?.(provider),
       onCleared: () => this.awaitingTag.add(info.id),
+      titler: () => this.deps.titler,
       codeRepo: codeRepoOf,
       codeRepoOfCommand,
       branchAt,
@@ -889,6 +934,7 @@ export class SessionManager {
       chrome: () => !!this.launchedBrowsers.get(info.id)?.chrome,
       ...(this.deps.secrets ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),
       workers: () => this.workersOf(info.id),
+      imageWorkers: () => this.imageWorkersOf(info.id),
       stopWorkers: () => this.workers?.stopSession(info.id),
       ...(this.deps.secrets?.store.lasting ? { inheritedSecrets: () => this.deps.secrets?.store.inherited(info.id) ?? [] } : {}),
       identity: this.deps.identity,
@@ -897,10 +943,7 @@ export class SessionManager {
       hidden: this.deps.hidden,
       promptSuggestions: this.deps.promptSuggestions,
       peerName: (address) => this.peerName(address),
-      nameTaken: (name) => [...this.sessions.values()].some((session) => {
-        const other = session.snapshot();
-        return other.id !== info.id && [other.name, session.shownName, session.liveName].some((each) => each?.toLowerCase() === name.toLowerCase());
-      }),
+      nameTaken: (name) => this.takenNames(info.id).has(name.toLowerCase()),
       liveCount: () => this.liveCount(),
       makeRoom: () => this.makeRoom(info.id),
       maxLive: this.deps.config.maxLive,
@@ -912,6 +955,23 @@ export class SessionManager {
       onAutoCompactFailed: () => { this.idleCompactPaused = true; },
       runPermissionMs: this.deps.runPermissionMs,
     });
+  }
+
+  /** What the other sessions go by, in lower case: their names, their titles and the names their processes run under. */
+  private takenNames(except: string): Set<string> {
+    return new Set([...this.sessions.values()].flatMap((session) => {
+      const other = session.snapshot();
+      return other.id === except ? [] : [other.name, session.shownName, session.liveName].flatMap((name) => (name ? [name.toLowerCase()] : []));
+    }));
+  }
+
+  /** `wanted`, or numbered ("Margot 2") when another session than `except` goes by it, in any case. */
+  freeName(wanted: string, except = ''): string {
+    const taken = this.takenNames(except);
+    for (let count = 1; ; count++) {
+      const name = count === 1 ? wanted : `${wanted.slice(0, MAX_NAME - ` ${count}`.length)} ${count}`;
+      if (!taken.has(name.toLowerCase())) return name;
+    }
   }
 
   /**
@@ -1204,7 +1264,7 @@ export class SessionManager {
    * A new session. `started`: what only the server sets, for a session a trigger starts (server/triggers.ts): the
    * trigger it comes from, the role it runs as, and Remote Control turned on whatever the settings say.
    */
-  async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli } = {}): Promise<SessionInfo> {
+  async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli; fromRun?: boolean } = {}): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
     const cwd = resolveAllowedDirectory(options.cwd, this.roots());
     if (!cwd) throw new Error(st.sessions.outsideRoots);
@@ -1223,8 +1283,9 @@ export class SessionManager {
     const borrowedFrom = resumeId && !options.isolate ? await worktreeTranscript(cwd, resumeId, this.deps.home) : null;
     // a resumed conversation keeps the name its session had, unless someone else was asked for or took it since
     const former = resumeId && !borrowedFrom && !options.name?.trim() ? await lastName(cwd, resumeId, this.deps.home) : null;
-    const formerName = former && !taken.has(former) ? former.slice(0, MAX_NAME) : null;
-    const name = options.name?.trim().slice(0, MAX_NAME) || formerName || pickSessionName(taken);
+    const formerName = former && !this.takenNames('').has(former.toLowerCase()) ? former.slice(0, MAX_NAME) : null;
+    const asked = options.name?.trim().slice(0, MAX_NAME);
+    const name = (asked && this.freeName(asked)) || formerName || pickSessionName(taken);
     // a resumed conversation keeps its id: the session goes on with it through --resume
     const info = newSessionInfo({ id: options.resumeId ?? randomUUID(), name, cwd, model: options.model ?? '', permissionMode: options.permissionMode ?? DEFAULT_PERMISSION_MODE }, this.now());
     if (options.name?.trim() || (formerName && !isNumberedName(formerName))) info.named = true;
@@ -1245,7 +1306,7 @@ export class SessionManager {
     if (provider) info.provider = provider;
     // a run or a pipeline's agent named on an agent works there or not at all: never on Claude instead, without a word
     if (started.provider) {
-      const refused = info.untrusted ? st.sessions.agentUntrusted(CLI_LABEL[started.provider]) : this.agentRefused(started.provider);
+      const refused = info.untrusted ? st.sessions.agentUntrusted(agentLabel(started.provider)) : this.agentRefused(started.provider);
       if (refused) throw new Error(refused);
       info.provider = started.provider;
     }
@@ -1261,6 +1322,8 @@ export class SessionManager {
     info.project = projectOf(cwd);
     if (started.spawned) info.spawned = true;
     if (started.spawnedBy) info.spawnedBy = started.spawnedBy;
+    if (started.fromRun) info.fromRun = true;
+    if (started.spawnedBy && info.provider) info.strictModes = true;
     if (started.afterwards === 'close' || started.afterwards === 'hide') info.restWhenDone = true;
     if (started.afterwards === 'hide') info.hidden = true;
     if (started.trigger) info.trigger = started.trigger;
@@ -1282,7 +1345,7 @@ export class SessionManager {
     this.deps.broadcast({ t: 'session', session: session.snapshot() });
     this.save();
     if (!this.folderCommands.has(cwd)) void this.probeFolder(cwd, !!info.untrusted);
-    if (info.untrusted && !info.provider && isWorkerCli(options.provider)) session.announce({ k: 'note', text: st.sessions.agentUntrustedStart(CLI_LABEL[options.provider]) });
+    if (info.untrusted && !info.provider && isWorkerCli(options.provider)) session.announce({ k: 'note', text: st.sessions.agentUntrustedStart(agentLabel(options.provider)) });
     if (options.resumeId) {
       session.showHistory(info.title ?? found?.title ?? st.sessions.untitledConversation, restored ? [] : await lastExchanges(cwd, options.resumeId, 8, this.deps.home));
       // its prompt cache as the conversation left it: the first message tells whether it expired meanwhile
@@ -1755,10 +1818,12 @@ export class SessionManager {
     const untrusted = source.untrusted || (recheck && !this.folderTrusted(cwd));
     const conversation = source.conversationId ?? source.id;
     const taken = new Set([...this.sessions.values()].map((session) => session.snapshot().name));
-    const info = newSessionInfo({ id: randomUUID(), name: name && !taken.has(name) ? name : pickSessionName(taken), cwd, model: source.model, permissionMode: source.permissionMode }, this.now());
+    const chosen = name?.trim() ? this.freeName(name.trim().slice(0, MAX_NAME)) : null;
+    const info = newSessionInfo({ id: randomUUID(), name: chosen ?? pickSessionName(taken), cwd, model: source.model, permissionMode: source.permissionMode }, this.now());
     Object.assign(info, {
+      ...(chosen ? { named: true as const } : {}),
       forkOf: conversation, introducedAs: source.introducedAs ?? source.name, context: source.context, ...(source.toldSharedBrowser ? { toldSharedBrowser: true as const } : {}), ...(source.toldChrome ? { toldChrome: true as const } : {}), ...(source.toldSecrets ? { toldSecrets: true as const } : {}), ...(source.toldWorkers ? { toldWorkers: true as const } : {}),
-      ...(source.effort ? { effort: source.effort } : {}), ...(source.ultracode ? { ultracode: true } : {}), ...(source.fastMode ? { fastMode: true } : {}), ...(untrusted ? { untrusted: true } : {}), ...(source.project ? { project: source.project } : {}), ...(source.spawned ? { spawned: true as const } : {}), ...(source.tags ? { tags: [...source.tags] } : {}), ...(source.role ? { role: source.role } : {}), ...(source.allowedTools ? { allowedTools: [...source.allowedTools] } : {}), ...(source.restrict ? { restrict: source.restrict } : {}),
+      ...(source.effort ? { effort: source.effort } : {}), ...(source.ultracode ? { ultracode: true } : {}), ...(source.fastMode ? { fastMode: true } : {}), ...(untrusted ? { untrusted: true } : {}), ...(source.project ? { project: source.project } : {}), ...(source.spawned ? { spawned: true as const } : {}), ...(source.fromRun ? { fromRun: true as const } : {}), ...(source.tags ? { tags: [...source.tags] } : {}), ...(source.role ? { role: source.role } : {}), ...(source.allowedTools ? { allowedTools: [...source.allowedTools] } : {}), ...(source.restrict ? { restrict: source.restrict } : {}),
     });
     const log = await this.openLog(info.id);
     const session = this.createSession(info, log);
@@ -1771,13 +1836,13 @@ export class SessionManager {
     return session.snapshot();
   }
 
-  send(id: string, text: string, images?: readonly ImageUpload[], files?: readonly string[]) {
+  send(id: string, text: string, images?: readonly ImageUpload[], files?: readonly string[], quiet = false) {
     const session = this.session(id);
     // writing to the session again moves on from a failed merge: its card would stay over the new work
     const worktree = session.snapshot().worktree;
     if (worktree?.merge?.step === 'failed') session.setWorktree({ ...worktree, merge: undefined });
-    session.send(text, images, files);
-    this.tagFromFirstMessage(session, text);
+    session.send(text, images, files, quiet);
+    if (!quiet) this.tagFromFirstMessage(session, text);
   }
 
   /** Sends a message, or leaves it in the session's queue when no process can start for it now; throws when it was not taken at all. */
@@ -1875,15 +1940,19 @@ export class SessionManager {
     return session.close();
   }
 
-  attachClaude(runners: Pick<SessionManagerDeps, 'spawnProcess' | 'probeCatalog' | 'askAside' | 'tagger' | 'resultWriter'>) { Object.assign(this.deps, runners); }
+  attachClaude(runners: Pick<SessionManagerDeps, 'spawnProcess' | 'probeCatalog' | 'askAside' | 'tagger' | 'resultWriter' | 'titler'>) { Object.assign(this.deps, runners); }
 
   /** Set once the registry of workers exists: it needs the sessions, and they stop its workers with them. */
-  attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'>) { this.workers = workers; }
+  attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available' | 'imageWorkers'>) { this.workers = workers; }
 
   /** The workers a session may delegate to: none without the open-space tools (an untrusted folder, no MCP server). */
   private workersOf(sessionId: string): WorkerCli[] {
     if (!this.deps.openSpaceMcp?.(sessionId, !!this.sessions.get(sessionId)?.snapshot().untrusted)) return [];
     return this.workers?.available() ?? [];
+  }
+
+  private imageWorkersOf(sessionId: string): WorkerCli[] {
+    return this.workersOf(sessionId).length ? (this.workers?.imageWorkers() ?? []) : [];
   }
 
   /**
@@ -1900,10 +1969,10 @@ export class SessionManager {
         return { cwd: info.cwd, untrusted: info.untrusted || !this.sessionTrusted(info) || undefined, workers: info.workers, names: info.subagents.map((subagent) => subagent.name) };
       },
       record: (ev) => {
-        if (ev.k === 'hire' || ev.k === 'act' || ev.k === 'act_done' || ev.k === 'say' || ev.k === 'report' || ev.k === 'leave') session.recordWorker(ev);
+        if (ev.k === 'hire' || ev.k === 'act' || ev.k === 'act_done' || ev.k === 'say' || ev.k === 'report' || ev.k === 'leave' || ev.k === 'files') session.recordWorker(ev);
       },
       setWorkers: (list: WorkerInfo[]) => session.setWorkers(list),
-      send: (text) => this.send(id, text),
+      send: (text, quiet) => this.send(id, text, undefined, undefined, quiet),
     };
   }
   finishAfterTurn(id: string, quiet = false) { this.session(id).finishAfterTurn(quiet); }
@@ -1912,9 +1981,9 @@ export class SessionManager {
   tune(id: string, change: TuneChange) { return this.session(id).tune(change); }
 
   rename(id: string, name: string) {
-    const clean = name.trim();
+    const clean = name.trim().slice(0, MAX_NAME).trimEnd();
     if (!clean) throw new Error(st.sessions.emptyName);
-    this.session(id).rename(clean);
+    this.session(id).rename(this.freeName(clean, id));
   }
 
   setTags(id: string, tags: readonly string[], byHand = false) { this.session(id).setTags(tags, byHand); }
@@ -1980,7 +2049,7 @@ export class SessionManager {
   /** What only Claude Code does is refused for a session on an agent (providerCan): a toast says so. */
   private requireCan(id: string, capability: ProviderCapability) {
     const provider = this.session(id).snapshot().provider;
-    if (!providerCan(provider, capability)) throw new Error(st.sessions.claudeOnly(CLI_LABEL[provider!]));
+    if (!providerCan(provider, capability)) throw new Error(st.sessions.claudeOnly(agentLabel(provider!)));
   }
 
   /**
@@ -2156,6 +2225,8 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     project: typeof raw.project === 'string' && path.isAbsolute(raw.project) ? raw.project : undefined,
     spawned: raw.spawned === true || undefined,
     spawnedBy: /^[\w-]{1,100}$/.test(asString(raw.spawnedBy)) ? asString(raw.spawnedBy) : undefined,
+    fromRun: raw.fromRun === true || undefined,
+    strictModes: raw.strictModes === true || undefined,
     restWhenDone: raw.restWhenDone === true || undefined,
     hidden: raw.hidden === true || undefined,
     queued: parseQueue(raw.queued),
@@ -2170,10 +2241,11 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     provider: isWorkerCli(raw.provider) ? raw.provider : undefined,
     // an agent's own commands (a session on Claude has its folder's): offered before its process starts again
     commands: isWorkerCli(raw.provider) && Array.isArray(raw.commands) && raw.commands.length ? storedCommands(raw.commands) : undefined,
-    providerConversations: storedByCli(raw.providerConversations, WORKER_CLIS, (value) => (typeof value === 'string' && AGENT_CONVERSATION.test(value) ? value : undefined)),
-    providerSeen: storedByCli(raw.providerSeen, ['claude', ...WORKER_CLIS], (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
-    providerModels: storedByCli(raw.providerModels, WORKER_CLIS, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
+    providerConversations: storedByCli(raw.providerConversations, isWorkerCli, (value) => (typeof value === 'string' && AGENT_CONVERSATION.test(value) ? value : undefined)),
+    providerSeen: storedByCli(raw.providerSeen, (key): key is Provider => key === 'claude' || isWorkerCli(key), (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
+    providerModels: storedByCli(raw.providerModels, isWorkerCli, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
     limitOrigin: parseLimitOrigin(raw),
+    agentLimits: storedByCli(raw.agentLimits, isWorkerCli, (value) => (typeof value === 'number' && value > 0 ? value : undefined)),
     pendingHandoff: parseRelay(raw.pendingHandoff),
     pendingSwitch: isJson(raw.pendingSwitch) && (raw.pendingSwitch.to === 'claude' || isWorkerCli(raw.pendingSwitch.to)) && (raw.pendingSwitch.reason === 'limit' || raw.pendingSwitch.reason === 'user')
       ? { to: raw.pendingSwitch.to, reason: raw.pendingSwitch.reason }
@@ -2201,9 +2273,9 @@ function parseCodeRepo(raw: unknown): CodeRepo | undefined {
 }
 
 /** The restrictions of a saved session; undefined when none, or when they no longer fit. */
-function storedByCli<K extends string, V>(raw: unknown, keys: readonly K[], valid: (value: unknown) => V | undefined): Partial<Record<K, V>> | undefined {
+function storedByCli<K extends string, V>(raw: unknown, known: (key: string) => key is K, valid: (value: unknown) => V | undefined): Partial<Record<K, V>> | undefined {
   if (!isJson(raw)) return undefined;
-  const kept = Object.fromEntries(keys.flatMap((key) => { const value = valid(raw[key]); return value === undefined ? [] : [[key, value]]; }));
+  const kept = Object.fromEntries(Object.keys(raw).filter(known).flatMap((key) => { const value = valid(raw[key]); return value === undefined ? [] : [[key, value]]; }));
   return Object.keys(kept).length ? kept as Partial<Record<K, V>> : undefined;
 }
 
@@ -2275,13 +2347,17 @@ function parseLimitOrigin(raw: Record<string, unknown>): SessionInfo['limitOrigi
   return { agent, ...(typeof backAt === 'number' && backAt > 0 ? { backAt } : {}) };
 }
 
+/** The queued messages of a saved session, with how many pictures and files each had (their content is lost: see Session.dropLostAttachments). */
 function parseQueue(raw: unknown): SessionInfo['queued'] {
   if (!Array.isArray(raw)) return undefined;
+  const count = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0);
   const queued = raw.flatMap((item): QueuedMessage[] => {
-    if (!isJson(item) || !asString(item.id) || !asString(item.text)) return [];
+    if (!isJson(item) || !asString(item.id)) return [];
+    const [images, files] = [count(item.images), count(item.files)];
+    if (!asString(item.text) && !images && !files) return [];
     const handoff = item.handoff === 'claude' || isWorkerCli(item.handoff) ? item.handoff : undefined;
     const relay = handoff ? parseRelay(item.relay) : undefined;
-    return [{ id: asString(item.id), text: asString(item.text), ...(handoff ? { handoff } : {}), ...(relay ? { relay } : {}) }];
+    return [{ id: asString(item.id), text: asString(item.text), ...(images ? { images } : {}), ...(files ? { files } : {}), ...(handoff ? { handoff } : {}), ...(relay ? { relay } : {}), ...(item.quiet === true ? { quiet: true as const } : {}) }];
   });
   return queued.length ? queued : undefined;
 }

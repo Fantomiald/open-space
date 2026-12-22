@@ -1,13 +1,55 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { newSessionProvider, PROVIDER_NAMES, PROVIDERS, providerCan, type ProviderCapability, providerName, WORKER_CLIS } from './providers.ts';
+import { AGENT_CATALOG } from './agent-catalog-data.ts';
+import { parseCustomCommand } from './custom-command.ts';
+import { type AddedAgent, isWorkerCli, newSessionProvider, PROVIDERS, providerCan, type ProviderCapability, providerName, providerOrder, relayList } from './providers.ts';
+
+const goose: AddedAgent = { id: 'acp-goose', name: 'Goose', command: 'goose acp', on: true, model: '' };
 
 describe('providerName', () => {
-  it('names the custom agent as its owner did, and falls back to its plain name', () => {
-    assert.equal(providerName('custom', { customName: '  Goose ' }), 'Goose');
-    assert.equal(providerName('custom', { customName: '   ' }), 'Custom');
-    assert.equal(providerName('custom'), 'Custom');
-    for (const cli of ['claude', ...WORKER_CLIS.filter((each) => each !== 'custom')] as const) assert.equal(providerName(cli, { customName: 'Goose' }), PROVIDER_NAMES[cli]);
+  it('names an added agent as it was given, the others by their maker', () => {
+    assert.equal(providerName('acp-goose', { agents: [goose] }, 'Agent'), 'Goose');
+    assert.equal(providerName('acp-goose', { agents: [] }, 'Agent'), 'Agent', 'removed since');
+    assert.equal(providerName('claude', undefined, 'Agent'), 'Claude');
+    assert.equal(providerName('codex', { agents: [goose] }, 'Agent'), 'Codex');
+  });
+});
+
+describe('relayList', () => {
+  const accounts = [{ id: 'second', paid: false }, { id: 'metered', paid: true }];
+
+  it('puts a new subscription after the other Claude accounts, and leaves out an account paid per use', () => {
+    assert.deepEqual(relayList(['claude', 'codex'], accounts), ['claude', 'account:second', 'codex']);
+    assert.deepEqual(relayList(['codex', 'claude', 'gemini'], accounts, 'codex'), ['codex', 'claude', 'account:second', 'gemini']);
+  });
+
+  it('keeps the order the user set, the default one first, without the accounts that are gone', () => {
+    assert.deepEqual(relayList(['claude', 'codex', 'account:metered', 'account:gone', 'account:second'], accounts), ['claude', 'codex', 'account:metered', 'account:second']);
+    assert.deepEqual(relayList(['claude', 'codex', 'account:second'], accounts, 'account:second'), ['account:second', 'claude', 'codex']);
+  });
+});
+
+describe('providerOrder', () => {
+  it('puts the saved order first, then every other agent, the removed ones left out', () => {
+    assert.deepEqual(providerOrder({ agents: [goose], providerFallbackOrder: ['gemini', 'acp-gone', 'claude'] }), ['gemini', 'claude', 'codex', 'kimi', 'opencode', 'acp-goose']);
+  });
+});
+
+describe('the agents’ catalog', () => {
+  it('holds agents that can be added as they are: an id of its own, a name that fits, a command that runs', () => {
+    const ids = AGENT_CATALOG.map((agent) => agent.id);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const { id, name, command, site } of AGENT_CATALOG) {
+      assert.ok(isWorkerCli(`acp-${id}`), id);
+      assert.ok(name.length > 0 && name.length <= 30, name);
+      assert.ok(parseCustomCommand(command).ok, command);
+      assert.match(site, /^https:\/\//);
+    }
+  });
+
+  it('has the logos it says', () => {
+    for (const { id, logo } of AGENT_CATALOG) assert.equal(existsSync(new URL(`../public/agents/${id}.svg`, import.meta.url)), !!logo, id);
   });
 });
 
