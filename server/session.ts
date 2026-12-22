@@ -1591,7 +1591,7 @@ export class Session {
     const request = this.requests.get(requestId);
     if (!request || request.prompt.questions || request.given || request.fields) return null;
     const { input, prompt: { tool } } = request;
-    return FILE_TOOLS.has(tool) ? wholeChange(tool, input, this.folder) : { text: permissionDetail(tool, input, this.folder, Infinity), whole: true };
+    return FILE_TOOLS.has(tool) ? wholeChange(tool, input, this.folder) : { text: permissionDetail(tool, input, this.folder, true), whole: true };
   }
 
   private pending(requestId: string): PendingRequest {

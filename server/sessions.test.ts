@@ -2332,6 +2332,15 @@ describe('the whole text of a request', () => {
     assert.deepEqual(await wholeOf('Bash', { command }), { text: command, whole: true });
   });
 
+  it('gives a command and an input as they were asked, never rewritten for reading', async () => {
+    const folder = projectA();
+    for (const command of ['rm -rf ./', './deploy.sh', `cd /tmp && rm -rf ${folder}/build`, `cd ${folder} && printf "a${' '.repeat(30)}b"`]) {
+      assert.deepEqual(await wholeOf('Bash', { command }), { text: command, whole: true });
+    }
+    const input = { path: './', root: folder };
+    assert.deepEqual(await wholeOf('mcp__files__remove', input), { text: JSON.stringify(input, null, 2), whole: true });
+  });
+
   it('gives every line of a new file, after its path', async () => {
     const file = path.join(projectA(), 'new-long.txt');
     const lines = Array.from({ length: 1000 }, (_, index) => (index === 700 ? 'y'.repeat(900) : `line ${index}`));

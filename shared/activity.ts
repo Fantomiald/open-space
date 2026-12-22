@@ -61,22 +61,34 @@ export function readableCommand(cmd: unknown, folder: string): string {
 const DETAIL_MAX = 1500;
 const shortened = (detail: string, max: number) => (detail.length > max ? `${detail.slice(0, max - 1)}…` : detail);
 
-const reasonGiven = (reason: unknown, max: number) => (typeof reason === 'string' && reason.trim() ? ` · ${cut(reason.trim(), max)}` : '');
+const reasonGiven = (reason: unknown, asAsked: boolean) => {
+  if (typeof reason !== 'string' || !reason.trim()) return '';
+  return ` · ${asAsked ? reason : cut(reason.trim(), DETAIL_MAX)}`;
+};
 
-/** What a permission request is about: the command, the path, the URL, or the tool input, cut at `max` (Infinity: whole). */
-export function permissionDetail(tool: string, input: Record<string, unknown> | undefined, folder: string, max = DETAIL_MAX): string {
+/** The tool a with_approval call asks to run, and what it is given. */
+function approvedCall(i: Record<string, unknown>, within: string): string {
+  const args = i.arguments && typeof i.arguments === 'object' ? i.arguments as Record<string, unknown> : {};
+  const given = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'id'));
+  return [`${String(i.tool ?? '')} → ${String(i.name ?? '')}`, ...(Object.keys(given).length ? [relToFolder(JSON.stringify(given, null, 2), within)] : [])].join('\n');
+}
+
+/**
+ * What a permission request is about: the command, the path, the URL, or the tool input, made short and easy to read.
+ * `asAsked`: nothing rewritten nor cut, for an answer given where this text is all that is seen.
+ */
+export function permissionDetail(tool: string, input: Record<string, unknown> | undefined, folder: string, asAsked = false): string {
   const i = input ?? {};
-  if (tool === 'Bash') return readableCommand(i.command, folder);
+  const max = asAsked ? Infinity : DETAIL_MAX;
+  // no folder: relToFolder leaves the text as it is
+  const within = asAsked ? '' : folder;
+  if (tool === 'Bash') return asAsked ? String(i.command ?? '') : readableCommand(i.command, folder);
   if (tool === 'Write' || tool === 'Edit' || tool === 'MultiEdit' || tool === 'NotebookEdit') return String(i.file_path ?? i.notebook_path ?? '');
   if (tool === 'WebFetch') return String(i.url ?? '');
-  if (tool === SWITCH_BROWSER_TOOL) return `→ ${i.browser === 'shared' ? 'Shared Browser' : 'Chrome'}${reasonGiven(i.reason, max)}`;
-  if (tool === KEEP_SIGNED_IN_TOOL) return `${String(i.site ?? '')}${reasonGiven(i.reason, max)}`;
-  if (tool === WITH_APPROVAL_TOOL) {
-    const { id: _id, ...given } = i.arguments && typeof i.arguments === 'object' ? i.arguments as Record<string, unknown> : {};
-    return shortened([`${String(i.tool ?? '')} → ${String(i.name ?? '')}`, ...(Object.keys(given).length ? [relToFolder(JSON.stringify(given, null, 2), folder)] : [])].join('\n'), max);
-  }
-  const detail = relToFolder(JSON.stringify(i, null, 2), folder);
-  return shortened(detail, max);
+  if (tool === SWITCH_BROWSER_TOOL) return `→ ${i.browser === 'shared' ? 'Shared Browser' : 'Chrome'}${reasonGiven(i.reason, asAsked)}`;
+  if (tool === KEEP_SIGNED_IN_TOOL) return `${String(i.site ?? '')}${reasonGiven(i.reason, asAsked)}`;
+  if (tool === WITH_APPROVAL_TOOL) return shortened(approvedCall(i, within), max);
+  return shortened(relToFolder(JSON.stringify(i, null, 2), within), max);
 }
 
 /**
