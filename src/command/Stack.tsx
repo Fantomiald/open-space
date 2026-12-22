@@ -43,6 +43,8 @@ function useArea(view: string) {
   useLayoutEffect(() => {
     const node = element.current!;
     const measure = () => {
+      // not laid out (hidden): the last measure holds
+      if (!node.offsetParent && !node.clientWidth) return;
       if (!canArrange()) { setArea(null); return; }
       // measured as placed (over the room, the whole page) even before React marks it so: measured at its grid size, the
       // first window would open on the left and glide to its place
