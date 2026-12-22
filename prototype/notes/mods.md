@@ -21,8 +21,8 @@ The second command makes a window that is never shown (and quits if one is), dri
 | Work | built here | nothing built: what its report already says |
 | Time from first line to working | about 12 minutes to the real page answering, 6 of them the first debug build; about 5 minutes of reading Rune's source came before | not measured |
 | Failed builds, not counting tests written first | 3 (the kit's `Menu` is behind a feature the manifest does not turn on, `Placement` is not at the root of `rune`, a quoting slip) | not measured |
-| Corrections after it built | 1 that matters: a hidden window never draws, so the holder of the page never entered it | not measured |
-| Lines | 376 in `modview.rs` and 216 of tests, 201 to drive the real page, 28 to start the hidden window | not measured |
+| Corrections after it built | 2 that matter: a hidden window never draws, so the holder of the page never entered it; in a shown window a new page would have waited for unrelated news (read) | not measured |
+| Lines | 412 in `modview.rs` and 251 of tests, 201 to drive the real page, 28 to start the hidden window | not measured |
 
 **GPUI** (read, `prototype/gpui/docs/REPORT.md`): a mod is shown, themed, fed with the sessions, and counts a scripted click and key, but the web view is laid over the window, so menus, dialogs and tooltips go under it and it is not clipped when scrolled. The fork `gpui-fast` fixes that on macOS and Linux, not on Windows, at the price of a second engine. Rune does this itself.
 
@@ -36,6 +36,7 @@ The second command makes a window that is never shown (and quits if one is), dri
 ## What had to be built
 
 - Making the web view once the holder is in a window. wry panics on a view that is not in one (read, `src/wkwebview/mod.rs`, `ns_view.window().unwrap()`), and Rune puts it there at the first drawn frame.
+- Asking to be told when the frame that holds a new page is on screen (`Tx::after_presented`), then waking the window. Rune puts the holder in the window after that frame's `poll` and wakes nothing, so a mod added on a quiet server stayed an empty place (read, `rune-shell/src/native_view/macos/mod.rs`, `sync_draws`). That the request is made is tried headless; that the page then appears in a shown window is not.
 - The menu, from the kit's `Popover` and two buttons. The kit's `Menu` needs the feature `menu` of `rune-kit`; with it, arrow keys and typeahead would come too (read). The two buttons were not tried with a keyboard.
 - Closing the menu on a click in the page: Rune hears nothing of it (read), so the page tells a mouse button going down (tried with a scripted event, not with a mouse).
 - A line when no page comes: wry reports a load that ends, not one that fails, so after 10 seconds without one the panel says so (tried with a closed port).
@@ -79,11 +80,12 @@ Rune files are under `crates/rune-shell/src/native_view/`, wry files under `src/
 Start a shown window against the throwaway server: `ATRIUM_PAIR='<the pair link>' cargo run --manifest-path prototype/rune/Cargo.toml`.
 
 1. The mod is in the right panel, under its name, and follows the window when it is resized.
-2. "Menu" opens over the page: the menu is whole, the page still shows around it, no flash.
-3. A click on a menu item that lies over the page reaches the menu, not the page.
-4. With the menu open, a click in the page closes it. Escape closes it too.
-5. A click in the field of the page, then typing, accents and dead keys included. Tab goes from the window into the page and back out.
-6. "Hide the mod" takes the page away, "Show the mod" brings it back as it was.
-7. The system switched between light and dark: the page follows.
-8. VoiceOver reaches the content of the page.
-9. A link in a mod opens in the browser.
+2. With the window left alone on a quiet server, add or change a mod, then reload it from the menu: each time the page appears without moving the mouse or typing.
+3. "Menu" opens over the page: the menu is whole, the page still shows around it, no flash.
+4. A click on a menu item that lies over the page reaches the menu, not the page.
+5. With the menu open, a click in the page closes it. Escape closes it too.
+6. A click in the field of the page, then typing, accents and dead keys included. Tab goes from the window into the page and back out.
+7. "Hide the mod" takes the page away, "Show the mod" brings it back as it was.
+8. The system switched between light and dark: the page follows.
+9. VoiceOver reaches the content of the page.
+10. A link in a mod opens in the browser.

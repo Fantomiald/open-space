@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use atrium_core::modview::{Ask, answer, asked, sessions_data, theme};
 use atrium_core::state::{Change, Session, State};
 use rune::tok::{self, type_};
-use rune::{Cx, El, NativeView, Tx, col, el, row, text};
+use rune::{Cx, El, NativeView, PresentedOutcome, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, Placement, Popover};
 use serde_json::Value;
 
@@ -52,6 +52,8 @@ struct Page {
     /// when the web view was made
     opened: Option<Instant>,
     loaded: bool,
+    /// asked to be told when its holder is on screen
+    awaited: bool,
 }
 
 impl Page {
@@ -68,6 +70,15 @@ impl Page {
             }
             None => {}
         }
+    }
+
+    /// The frame asked about is done: true when the web view can now be made. A frame that was dropped (the window was
+    /// hidden) is asked for again; a holder that a drawn frame left out is not, or frames would follow each other.
+    fn presented(&mut self, on_screen: bool, in_window: bool) -> bool {
+        if !on_screen {
+            self.awaited = false;
+        }
+        on_screen && in_window
     }
 
     fn sessions_changed(&mut self) {
@@ -95,6 +106,24 @@ impl Page {
 }
 
 impl ModView {
+    /// The web view needs its holder in the window, and Rune puts it there once the frame is drawn, after its `poll`,
+    /// waking nobody: asks to be told when that frame is on screen.
+    fn await_holder(&mut self, tx: &mut Tx) {
+        let Some(page) = &mut self.page else { return };
+        if self.hidden || self.trouble.is_some() || page.web.is_some() || page.awaited {
+            return;
+        }
+        page.awaited = true;
+        tx.after_presented(|app: &mut Atrium, outcome, _| {
+            let Some(page) = &mut app.modview.page else { return };
+            if page.presented(outcome != PresentedOutcome::Discarded, page.slot.in_window())
+                && let Some(wake) = &app.waker
+            {
+                wake();
+            }
+        });
+    }
+
     fn said(&mut self, message: &str) {
         if message == PRESSED {
             self.menu = false;
@@ -142,13 +171,19 @@ impl Place for ModView {
                     .role("menu")
                     .label("Mod menu")
                     .gap(2.0)
-                    .child(item("mod-reload", "Reload the mod").on_press(|app: &mut Atrium, _: &mut Tx| {
+                    .child(item("mod-reload", "Reload the mod").on_press(|app: &mut Atrium, tx: &mut Tx| {
                         app.modview.menu = false;
                         app.modview.follow(&app.state, true);
+                        app.modview.await_holder(tx);
                     }))
-                    .child(item("mod-hide", if me.hidden { "Show the mod" } else { "Hide the mod" }).on_press(|app: &mut Atrium, _: &mut Tx| {
+                    .child(item("mod-hide", if me.hidden { "Show the mod" } else { "Hide the mod" }).on_press(|app: &mut Atrium, tx: &mut Tx| {
                         app.modview.menu = false;
                         app.modview.hidden = !app.modview.hidden;
+                        // a page hidden before it was made may have asked about a frame that did not hold it
+                        if let Some(page) = &mut app.modview.page {
+                            page.awaited = false;
+                        }
+                        app.modview.await_holder(tx);
                     }));
                 let button = Button::new("Menu").build(&kit).on_press(|app: &mut Atrium, _: &mut Tx| app.modview.menu = !app.modview.menu);
                 // no scrim and no focus trap: a modal would hide the whole page instead of cutting the menu out of it
@@ -230,6 +265,7 @@ impl Place for ModView {
             }
             changed = true;
         }
+        me.await_holder(tx);
         let Some(page) = &mut me.page else { return changed };
         for message in page.due(me.dark.get(), !me.hidden, app.state.sessions()) {
             if let Some(web) = &page.web {
@@ -509,6 +545,41 @@ mod tests {
         until(&mut rt, "the page again", |rt| !rt.native_views().is_empty());
         settle(&mut rt);
         assert!(rt.find("mod-menu-content").is_none());
+    }
+
+    fn asked_for_its_holder(rt: &Runtime<Atrium>) -> bool {
+        rt.state.modview.page.as_ref().is_some_and(|page| page.awaited)
+    }
+
+    #[test]
+    fn a_page_asks_to_be_told_when_its_holder_is_on_screen() {
+        // the web view needs its holder in the window, which Rune does after the frame's poll and wakes nobody
+        let (mut rt, send) = with_mod();
+        assert!(asked_for_its_holder(&rt), "a new page asks");
+        press(&mut rt, "mod-menu-trigger");
+        press(&mut rt, "mod-reload");
+        assert!(asked_for_its_holder(&rt), "a reloaded page asks");
+        press(&mut rt, "mod-menu-trigger");
+        press(&mut rt, "mod-hide");
+        tell(&send, json!({ "t": "mods", "mods": mods(2) }));
+        until(&mut rt, "the new version", |rt| rt.state.modview.page.as_ref().is_some_and(|page| page.version == 2));
+        settle(&mut rt);
+        assert!(!asked_for_its_holder(&rt), "a hidden page has no holder to wait for");
+        press(&mut rt, "mod-menu-trigger");
+        press(&mut rt, "mod-hide");
+        assert!(asked_for_its_holder(&rt), "shown, it asks");
+    }
+
+    #[test]
+    fn a_frame_on_screen_wakes_the_window_only_when_the_holder_is_in_it() {
+        let mut page = Page { awaited: true, ..Page::default() };
+        assert!(page.presented(true, true), "the web view can be made");
+        // headless, or a panel not drawn: asking again would draw frame after frame
+        assert!(!page.presented(true, false));
+        assert!(page.awaited);
+        // the frame was dropped (the window was hidden): the next frame asks again
+        assert!(!page.presented(false, false));
+        assert!(!page.awaited);
     }
 
     #[test]
