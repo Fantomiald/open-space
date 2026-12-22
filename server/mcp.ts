@@ -19,7 +19,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
-import { MAX_SIMULATOR_TEXT, MAX_SIMULATORS, simulatorsOf, type SimulatorState } from '../shared/simulator.ts';
+import { MAX_SIMULATOR_TEXT, MAX_SIMULATORS, SIMULATOR_FOLDS, simulatorsOf, type SimulatorState } from '../shared/simulator.ts';
 import type { LogLevel, SimulatorApp } from '../shared/simulator-app.ts';
 import type { SimulatorApps } from './simulator-apps.ts';
 import { ElementError, type Simulators } from './simulators.ts';
@@ -501,7 +501,8 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['devices', 'start', 'stop', 'elements', 'screenshot', 'touch', 'swipe', 'type', 'wait', 'home', 'rotate'] },
+        action: { type: 'string', enum: ['devices', 'start', 'stop', 'elements', 'screenshot', 'touch', 'swipe', 'type', 'wait', 'home', 'rotate', 'fold'] },
+        fold: { type: 'string', enum: [...SIMULATOR_FOLDS], description: 'For fold, on an iPhone Duo only: closed shows its outer screen, book and open its inner one' },
         ref: { type: 'string', description: 'For touch: an element of elements, such as @e2' },
         device: { type: 'string', description: 'A udid or a name: for start, the one to boot (default: the last one used); for the rest, which of your devices (default: your first)' },
         beside: { type: 'boolean', description: `For start: puts it beside your device instead of in its place, ${MAX_SIMULATORS} at most. simulator_app then runs the app on all of them; each takes about 4 GB of memory, so stop those you no longer need; stopping your first device stops them all` },
@@ -957,7 +958,7 @@ const text = (value: unknown) => ({ content: [{ type: 'text', text: typeof value
 const failure = (message: string) => ({ ...text(message), isError: true });
 
 type SimulatorAppUse = Pick<SimulatorApps, 'look' | 'launch' | 'reload' | 'stop' | 'logs' | 'states'>;
-type SimulatorUse = Pick<Simulators, 'states' | 'devices' | 'start' | 'startBeside' | 'stop' | 'touch' | 'swipe' | 'write' | 'button' | 'look' | 'agentSize' | 'listElements' | 'touchElement' | 'settle'>;
+type SimulatorUse = Pick<Simulators, 'states' | 'devices' | 'start' | 'startBeside' | 'stop' | 'touch' | 'swipe' | 'write' | 'button' | 'foldAndWait' | 'look' | 'agentSize' | 'listElements' | 'touchElement' | 'settle'>;
 const MAX_TOUCH_MS = 5000;
 /** from how long a touch of an element is a long press */
 const LONG_TOUCH_MS = 500;
@@ -1130,6 +1131,12 @@ async function runSimulatorTool({ use: simulators }: OpenSpaceApi['simulators'],
       return text('typed');
     }
     case 'home': case 'rotate': await simulators.button(sessionId, args.action); return text(args.action === 'home' ? 'home' : { picture: simulators.agentSize(sessionId) });
+    case 'fold': {
+      const to = SIMULATOR_FOLDS.find((each) => each === args.fold);
+      if (!to || !shown()?.fold) return failure(words.noFold);
+      await simulators.foldAndWait(sessionId, to);
+      return text({ picture: simulators.agentSize(sessionId) });
+    }
     default: return failure(words.unknownAction);
   }
 }

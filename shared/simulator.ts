@@ -17,6 +17,18 @@ export type SimulatorSupport = 'ready' | 'noXcode' | 'notMac' | 'intel';
 
 export type SimulatorOrientation = 'portrait' | 'landscape_left';
 
+/** The folds of an iPhone Duo, as serve-sim names them: closed shows its outer screen, the others the inner one. */
+export const SIMULATOR_FOLDS = ['closed', 'book', 'open'] as const;
+export type SimulatorFold = (typeof SIMULATOR_FOLDS)[number];
+/** The fold nearest to the angle of its hinge: 0, 130 and 180 degrees are the three. */
+export const foldAt = (degrees: number): SimulatorFold => (degrees < 65 ? 'closed' : degrees < 155 ? 'book' : 'open');
+
+/** The picture a page asks for: sharp, light for a slow connection, or light only once it falls behind. */
+export const PICTURE_QUALITIES = ['auto', 'sharp', 'light'] as const;
+export type PictureQuality = (typeof PICTURE_QUALITIES)[number];
+/** Closes the video of a page that falls behind, which then asks for the light one. */
+export const TOO_LATE_CODE = 4001;
+
 /** A device's identifier, as simctl gives it: the only form that ever becomes one of its arguments ("all" is one too). */
 export const SIMULATOR_UDID = /^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/;
 
@@ -37,7 +49,7 @@ export interface SimulatorDevice {
 export type SimulatorFailure = 'timeout' | 'boot' | 'picture' | 'off';
 
 /** What the agent does in it, by its tool's action, shown next to its pointer. */
-export type SimulatorAct = 'touch' | 'swipe' | 'type' | 'home' | 'rotate' | 'screenshot' | 'elements' | 'wait';
+export type SimulatorAct = 'touch' | 'swipe' | 'type' | 'home' | 'rotate' | 'fold' | 'screenshot' | 'elements' | 'wait';
 
 export interface SimulatorState {
   udid: string;
@@ -52,7 +64,9 @@ export interface SimulatorState {
   owned: boolean;
   failure?: { reason: SimulatorFailure; detail: string };
   orientation: SimulatorOrientation;
-  /** the screen's pixels, upright; null before its first picture */
+  /** how an iPhone Duo is folded; none for any other device */
+  fold?: SimulatorFold;
+  /** the pixels of the screen shown, upright; null before its first picture */
   size: { width: number; height: number } | null;
   /** where the agent last touched, as fractions of the screen as shown; `touches` counts them, so that a view sees each new one */
   pointer: { x: number; y: number; touches: number } | null;
@@ -83,6 +97,7 @@ export type SimulatorAction =
   /** `beside`: next to the session's own device rather than in its place */
   | { kind: 'start' | 'copy'; udid: string; beside?: true }
   | { kind: 'rotate'; to?: SimulatorOrientation }
+  | { kind: 'fold'; to: SimulatorFold }
   | { kind: 'stop' | 'home' | 'devices' | 'check' | 'elements' | 'film' | 'cut' | 'dropVideo' | SimulatorButton };
 
 /** The other buttons of the device, and its list of open apps. */

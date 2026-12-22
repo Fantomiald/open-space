@@ -273,10 +273,11 @@ const browsers = new Browsers({
   log,
   keptSites: () => settings.preferences.keptSites,
 });
+const SIMULATOR_HOST = path.join(import.meta.dirname, 'simulator-host.ts');
 const simulators = new Simulators({
   platform: process.platform, arch: process.arch,
   file: path.join(config.dataDir, 'simulators.json'),
-  host: simulatorHost(path.join(import.meta.dirname, 'simulator-host.ts')),
+  host: simulatorHost(SIMULATOR_HOST), lightHost: simulatorHost(SIMULATOR_HOST, true),
   run, runDetached,
   onState: (sessionId, simulator) => {
     broadcast({ t: 'simulator', sessionId, simulator });
@@ -1524,7 +1525,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
   browser: { watch: (sessionId, lane, res) => browsers.watch(browserId(sessionId, lane), res), version: (sessionId, lane) => browsers.version(sessionId, lane), key: (sessionId) => browserKey(secret, sessionId), known: (sessionId) => sessions.list().some((session) => session.id === sessionId),
     socket: (sessionId, lane) => browsers.socket(sessionId, lane), connect: (client, upstream, sessionId, lane) => browsers.connect(client, upstream, browserId(sessionId, lane)),
     shared: { key: sharedKey, version: () => browsers.sharedVersion(), socket: () => browsers.sharedSocket(), connect: (client, upstream, owner) => browsers.relay(client, upstream, owner) } },
-  simulators: { watch: (sessionId, res) => simulators.watch(sessionId, res), stream: (sessionId, socket) => simulators.stream(sessionId, socket), capture: (sessionId) => simulators.capture(sessionId), film: (sessionId) => simulators.film(sessionId), drop: (upload, name, bytes) => droppedApps.add(upload, name, bytes) },
+  simulators: { watch: (sessionId, res) => simulators.watch(sessionId, res), stream: (sessionId, socket, quality) => simulators.stream(sessionId, socket, quality), capture: (sessionId) => simulators.capture(sessionId), film: (sessionId) => simulators.film(sessionId), drop: (upload, name, bytes) => droppedApps.add(upload, name, bytes) },
   mods: { kitDir: MOD_KIT, port: config.modsPort, key: (id) => modKey(secret, id), file: (id, relative) => mods.file(id, relative) },
   secrets: {
     key: (sessionId) => secretsKey(secret, sessionId),

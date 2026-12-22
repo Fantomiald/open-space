@@ -40,6 +40,7 @@ function fakeSimulator() {
     swipe: async (...args) => { asked.push(['swipe', ...args]); },
     write: async (...args) => { asked.push(['write', ...args]); },
     button: async (...args) => { asked.push(['button', ...args]); },
+    foldAndWait: async (...args) => { asked.push(['fold', ...args]); },
     look: async () => ({ data: 'abc', mediaType: 'image/jpeg', width: 460, height: 1000 }),
     agentSize: () => ({ width: 460, height: 1000 }),
     listElements: async () => '@e2 Button "Add"',

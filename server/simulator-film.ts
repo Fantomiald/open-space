@@ -16,8 +16,8 @@ export interface Film {
   stop(): void;
 }
 
-export function filmScreen(udid: string, file: string): Film {
-  const child = spawn('/usr/bin/xcrun', ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--force', file], { stdio: ['ignore', 'ignore', 'pipe'] });
+export function filmScreen(udid: string, file: string, display: string | null = null): Film {
+  const child = spawn('/usr/bin/xcrun', ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--force', ...(display ? [`--display=${display}`] : []), file], { stdio: ['ignore', 'ignore', 'pipe'] });
   let said = '', killing: NodeJS.Timeout | undefined;
   const ended = new Promise<boolean>((resolve) => { child.once('error', () => resolve(false)); child.once('close', (code) => { clearTimeout(killing); resolve(code === 0); }); });
   const started = new Promise<void>((resolve, reject) => {

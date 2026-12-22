@@ -6,6 +6,7 @@ import { t } from '../i18n/index.ts';
 import { clockTime } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 import { type Dropped, filesOf, type LogFilter, mayHoldApp, shownLogs, troubleOf } from '../state/simulator-app.ts';
+import { useFiles } from '../state/files.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, BackIcon, CheckIcon, ChevronDownIcon, CleanIcon, CloseIcon, DownloadIcon, LogsIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, RemoveIcon, SearchIcon, SendUpIcon, SquareStopIcon, StartingIcon, TidyIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
@@ -182,7 +183,7 @@ function AppMenu({ session, app }: { session: SessionInfo; app: SimulatorApp }) 
 }
 
 /** Why the app does not run: the compiler's errors, or what the step printed, and the session asked to fix it. */
-export function AppTrouble({ session, app, onClose, onAsk }: { session: SessionInfo; app: SimulatorApp; onClose: () => void; onAsk?: (text: string) => void }) {
+export function AppTrouble({ session, app, onClose, onAsk, onFiles }: { session: SessionInfo; app: SimulatorApp; onClose: () => void; /** shows the session's files, where the page has them */ onFiles?: () => void; onAsk?: (text: string) => void }) {
   const words = t.session.simulator.app;
   const logs = useSessions((s) => s.simulatorLogs[session.id]) ?? NO_LOGS;
   const [whole, setWhole] = useState(false);
@@ -191,6 +192,12 @@ export function AppTrouble({ session, app, onClose, onAsk }: { session: SessionI
   const text = crashed ? words.crashedText : app.failure === 'modules' ? words.modulesText : '';
   const output = app.failure === 'modules' ? '' : app.output.trim();
   const listed = app.errors.length > 0;
+  const browses = useCan('listFolder');
+  const toast = useSessions((s) => s.toast);
+  const openFile = (file: string, line: number) => {
+    if (useFiles.getState().openAt(session.id, file, Math.max(1, line))) onFiles?.();
+    else toast('error', words.unsavedFirst);
+  };
   const name = chosenApp(app)?.name ?? '';
   const ask = () => onAsk?.(crashed ? words.askCrashed(name, troubleOf(app, logs)) : words.askFailed(name, title, app.failure === 'modules' ? '' : troubleOf(app, logs)));
   return (
@@ -202,7 +209,7 @@ export function AppTrouble({ session, app, onClose, onAsk }: { session: SessionI
           <ul>
             {app.errors.map((error) => (
               <li key={`${error.file}:${error.line}:${error.message}`}>
-                {error.file && <code>{error.file}{error.line > 0 && `:${error.line}`}</code>}
+                {error.file && (error.file.startsWith('/') || !browses || !onFiles ? <code>{error.file}{error.line > 0 && `:${error.line}`}</code> : <button type="button" title={words.openFile} onClick={() => openFile(error.file, error.line)}><code>{error.file}{error.line > 0 && `:${error.line}`}</code></button>)}
                 <p>{error.message}</p>
                 {error.code && <pre>{error.code}</pre>}
               </li>

@@ -7,9 +7,12 @@ import type { AppUpdate } from '../shared/protocol.ts';
 import type { KeysStorage } from '../shared/secrets.ts';
 import type { Cipher } from './vault.ts';
 
-/** What the process of the iOS simulators gets of the environment: enough for `xcrun`, none of the user's keys. */
-export const hostEnvironment = (source: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
-  Object.fromEntries(['PATH', 'HOME', 'USER', 'TMPDIR', 'LANG', 'DEVELOPER_DIR'].flatMap((name) => (source[name] === undefined ? [] : [[name, source[name]]])));
+/** The cap of the light picture (server/simulator-light.ts), in Mb/s: a map being dragged weighs 0.2 MB/s instead of 2.1 (measured on iOS 27.3). */
+const LIGHT_MBPS = 2;
+
+/** What the process of the iOS simulators gets of the environment: enough for `xcrun`, none of the user's keys; `light`: serve-sim's cap on its video, in Mb/s. */
+export const hostEnvironment = (source: NodeJS.ProcessEnv, light = false): NodeJS.ProcessEnv =>
+  Object.fromEntries(['PATH', 'HOME', 'USER', 'TMPDIR', 'LANG', 'DEVELOPER_DIR'].flatMap((name) => (source[name] === undefined ? [] : [[name, source[name]]])).concat(light ? [['SERVE_SIM_MAX_BITRATE', String(LIGHT_MBPS)]] : []));
 
 /** From the bridge to the app. */
 export type AppMessage =
@@ -19,8 +22,8 @@ export type AppMessage =
   | { t: 'check' }
   | { t: 'seal'; id: number; text: string }
   | { t: 'open'; id: number; sealed: string[] }
-  /** starts or stops the process that shows the iOS simulators (server/simulator-host.ts); `id`: which start, given back in what is told of it */
-  | { t: 'simulatorHost'; id: number; on: boolean };
+  /** starts or stops the process that shows the iOS simulators (server/simulator-host.ts); `light`: the one of the light picture; `id`: which start, given back in what is told of it */
+  | { t: 'simulatorHost'; id: number; light: boolean; on: boolean };
 
 /** From the app to the bridge: `sealed` in base64, null when sealing failed; `texts` null where a value could not be opened. */
 export type AppNews =
@@ -29,7 +32,7 @@ export type AppNews =
   | { t: 'sealed'; id: number; sealed: string | null }
   | { t: 'opened'; id: number; texts: (string | null)[] }
   /** where that process listens; null once it stopped on its own */
-  | { t: 'simulatorHost'; id: number; address: string | null };
+  | { t: 'simulatorHost'; id: number; light: boolean; address: string | null };
 
 interface ParentPort {
   postMessage(message: AppMessage): void;

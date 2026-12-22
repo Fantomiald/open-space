@@ -246,7 +246,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
 
   const sideContent = panelView === 'flow' ? <RunFlowView sessionId={session.id} />
     : panelView === 'browser' ? <BrowserView session={session} />
-    : panelView === 'simulator' ? <SimulatorView session={session} onCapture={(file) => attachments.add([file])} onAsk={(text) => fillDraft(session.id, text)} />
+    : panelView === 'simulator' ? <SimulatorView session={session} onCapture={(file) => attachments.add([file])} onAsk={(text) => fillDraft(session.id, text)} onFiles={() => showPanel('files')} />
     : panelView === 'pages' ? <PagesView session={session} pages={pages} />
     : panelView === 'files' ? <FilesView session={session} />
     : panelView === 'agents' ? <AgentsPanel agents={agents} onOpen={(agentId) => { setAgent(agentId); if (!split) back(); }} />

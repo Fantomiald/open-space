@@ -13,6 +13,7 @@ import { relativePath } from './messages.ts';
 import { resolveInside } from './paths.ts';
 import { MAX_UPLOAD_BYTES, saveUpload, uploadPath } from './uploads.ts';
 import { principalOf, checkUpgrade, clearedSessionCookie, clientAddress, deviceCookie, hasSessionCookie, hostAllowed, hostKind, originAllowed, parseRequestUrl, phoneModsHost, secretsMatch, sessionCookie, viaOf, type AccessPolicy, type DeviceOf, type Principal } from './security.ts';
+import { PICTURE_QUALITIES, type PictureQuality } from '../shared/simulator.ts';
 import type { DevicePermissions, DeviceVia } from '../shared/devices.ts';
 import { parseClaimInput, parseLinkInput, parseTrustedInput, type ClaimOutcome, type DeviceKey, type LinkInput, type LinkOutcome } from './devices.ts';
 import { ID_PATTERN } from '../shared/push.ts';
@@ -107,7 +108,7 @@ export interface WebServerOptions {
   simulators?: {
     watch: (sessionId: string, res: http.ServerResponse) => Promise<void>;
     /** the live screen as a video */
-    stream: (sessionId: string, socket: WebSocket) => Promise<void>;
+    stream: (sessionId: string, socket: WebSocket, quality?: PictureQuality) => Promise<void>;
     capture: (sessionId: string) => Promise<Buffer>;
     /** where the last film of its screen is */
     film: (sessionId: string) => string | null;
@@ -826,7 +827,7 @@ export function createWebServer(options: WebServerOptions) {
     const watched = /^\/simulator\/([\w-]{1,100}(?:\.\d)?)\/live$/.exec(url?.pathname ?? '');
     if (watched && options.simulators && checkUpgrade(policy, req, deviceOf).decision === 'ok') {
       const { simulators } = options;
-      relays.handleUpgrade(req, socket, head, (viewer) => { simulators.stream(watched[1], viewer).catch((error: unknown) => { log('cannot show the simulator', error); viewer.close(); }); });
+      relays.handleUpgrade(req, socket, head, (viewer) => { simulators.stream(watched[1], viewer, PICTURE_QUALITIES.find((each) => each === url?.searchParams.get('quality'))).catch((error: unknown) => { log('cannot show the simulator', error); viewer.close(); }); });
       return;
     }
     const { decision, caller } = url?.pathname === '/ws' ? checkUpgrade(policy, req, deviceOf) : { decision: 'bad-host', caller: null };

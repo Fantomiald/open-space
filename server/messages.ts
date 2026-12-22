@@ -18,7 +18,7 @@ import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
 import { APP_UPLOAD, BUNDLE_ID, type SimulatorAppAction } from '../shared/simulator-app.ts';
 import { ANSWERS, isRoute, MAX_MEDIA, openableUrl, PERMISSIONS, placeOf, pushPayload, type SimulatorSettingsAction, TEXT_SIZES } from '../shared/simulator-settings.ts';
-import { MAX_SIMULATOR_TEXT, SIMULATOR_BUTTONS, SIMULATOR_KEYS, SIMULATOR_UDID, type SimulatorAction, type SimulatorInput } from '../shared/simulator.ts';
+import { MAX_SIMULATOR_TEXT, SIMULATOR_BUTTONS, SIMULATOR_FOLDS, SIMULATOR_KEYS, SIMULATOR_UDID, type SimulatorAction, type SimulatorInput } from '../shared/simulator.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
@@ -709,6 +709,7 @@ function parseSimulatorAction(value: unknown): SimulatorAction | null {
   if (!isJson(value)) return null;
   switch (value.kind) {
     case 'start': case 'copy': return typeof value.udid === 'string' && SIMULATOR_UDID.test(value.udid) ? { kind: value.kind, udid: value.udid, ...(value.beside === true ? { beside: true as const } : {}) } : null;
+    case 'fold': { const to = SIMULATOR_FOLDS.find((each) => each === value.to); return to ? { kind: 'fold', to } : null; }
     case 'stop': case 'home': case 'rotate': case 'devices': case 'check': case 'elements': case 'film': case 'cut': case 'dropVideo': return { kind: value.kind };
     default: { const button = SIMULATOR_BUTTONS.find((each) => each === value.kind); return button ? { kind: button } : null; }
   }

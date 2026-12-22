@@ -271,6 +271,8 @@ describe('the simulator’s messages', () => {
     for (const wrong of ['booted', '--set', `${udid} x`, '', 3]) assert.equal(action({ kind: 'start', udid: wrong }), null, String(wrong));
     assert.deepEqual(action({ kind: 'home', udid }), { t: 'simulator', sessionId: 's1', action: { kind: 'home' } });
     assert.equal(action({ kind: 'erase' }), null);
+    assert.deepEqual(action({ kind: 'fold', to: 'book', udid }), { t: 'simulator', sessionId: 's1', action: { kind: 'fold', to: 'book' } });
+    assert.equal(action({ kind: 'fold', to: '45' }), null);
   });
 
   it('takes touches on the screen, known keys and bounded text', () => {

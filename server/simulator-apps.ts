@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { type AppConfiguration, type AppFailure, type BesideState, type AppLog, type AppStep, BUNDLE_ID, type InstalledApp, type LogLevel, MAX_APP_LOGS, reloadsCode, type SimulatorApp, type SimulatorAppAction } from '../shared/simulator-app.ts';
 import { type BuiltApp, buildErrors, builtApp, compiledFile, installedApps, logPredicate, metroLine, printedLine, runningApps, type Said, schemeFor, schemesOf, systemLine } from './ios-build.ts';
-import { findApps, type IosApp, projectIn, xcodeArguments } from './ios-apps.ts';
+import { findApps, type IosApp, projectIn, usesSwiftPackages, xcodeArguments } from './ios-apps.ts';
 import { freePort, metroAt, metroCommand, packageBin, real, reloadApps, runningMetro } from './metro.ts';
 import type { SimulatorState } from '../shared/simulator.ts';
 import type { Run } from './simulators.ts';
@@ -258,7 +258,12 @@ export class SimulatorApps {
     }
     const podfile = path.join(app.native, 'Podfile');
     const lock = (file: string) => { try { return readFileSync(path.join(app.native, file), 'utf8'); } catch { return null; } };
-    if (existsSync(podfile) && (lock('Podfile.lock') === null || lock('Podfile.lock') !== lock('Pods/Manifest.lock'))) {
+    if (usesSwiftPackages(app.native)) {
+      if (!existsSync(path.join(app.native, 'build', 'generated', 'autolinking', 'Package.swift'))) {
+        step('pods');
+        await this.work(session, 'packages', packageBin(app.root, 'react-native')!, ['spm', 'update'], app.root);
+      }
+    } else if (existsSync(podfile) && (lock('Podfile.lock') === null || lock('Podfile.lock') !== lock('Pods/Manifest.lock'))) {
       step('pods');
       await this.work(session, 'pods', 'pod', ['install'], app.native);
     }

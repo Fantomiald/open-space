@@ -76,6 +76,17 @@ describe('a live video', () => {
     assert.deepEqual([sockets.length, failed], [4, 1]);
   });
 
+  it('leaves to its page what to do when it is told to be too slow', async () => {
+    const { canvas, sockets } = browser(envelope(1, ...AVCC));
+    let late = 0;
+    const stop = playLive(canvas, '/live', () => assert.fail('it is no failure'), () => { late++; });
+    await turn();
+    (sockets[0] as unknown as { onclose(event: { code: number }): void }).onclose({ code: 4001 });
+    await turn();
+    assert.deepEqual([late, sockets.length], [1, 1]);
+    stop();
+  });
+
   it('gives up on a computer that sends no frame, and never after it was stopped', async () => {
     mock.timers.enable({ apis: ['setTimeout'] });
     const silent = envelope(1, ...AVCC), { canvas, sockets } = browser(silent, silent, silent, silent);

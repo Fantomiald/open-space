@@ -736,6 +736,7 @@ export const en: ServerDictionary = {
     taken: (name: string) => `${name} is used by another session: pick another device.`,
     notStarted: (name: string, detail: string) => `${name} did not start.${detail ? ` ${detail}` : ''}`,
     outside: (width: number, height: number) => `Give points of the picture: x from 0 to ${width}, y from 0 to ${height}.`,
+    noFold: 'Action "fold": on an iPhone Duo only, with fold "closed", "book" or "open".',
     noApp: 'No iOS app in this session’s folder, or a folder the user did not trust.',
     pushRefused: 'The app may not send notifications: open it and accept its request, then send again.',
     wrongSetting: (what: string) => `Setting refused: ${what}`,

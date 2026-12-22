@@ -7,6 +7,7 @@ import { t } from '../i18n/index.ts';
 import { playLive, playsLive } from '../lib/live-video.ts';
 import { displayName } from '../state/queue.ts';
 import { outKey } from '../state/out.ts';
+import { askedQuality, usePictureQuality } from '../state/picture-quality.ts';
 import { useSessions } from '../state/sessions.ts';
 import { deviceGroups, keyInput, proposedDevice, screenFraction } from '../state/simulator.ts';
 import { BackIcon, CaptureIcon, CheckIcon, ChevronDownIcon, CopyIcon, CursorIcon, DeskIcon, DownloadIcon, ElementsIcon, FailedIcon, FilmIcon, GlobeIcon, HomeIcon, PhoneIcon, PipIcon, PlayIcon, PopOutIcon, PowerIcon, RefreshIcon, RotateDeviceIcon, SearchIcon, StartingIcon, TabletIcon, TuneIcon } from './Icons.tsx';
@@ -14,6 +15,7 @@ import { EmptyState } from './PrefsRow.tsx';
 import { AppBar, AppDrop, AppLogView, AppTrouble, chosenApp, focusOn, InstalledApps, useApp, useAppAct } from './SimulatorApp.tsx';
 import { ElementList, ElementMarks, elementsButton, filmButton, FilmCard, Filming, FilmPlayer, playButton, useElements } from './SimulatorEyes.tsx';
 import { nameTag, SeveralBar, SideBySide } from './SimulatorDevices.tsx';
+import { QualityButton } from './SimulatorQuality.tsx';
 import { MoreButtons, NotificationForm, SettingsPanel } from './SimulatorSettings.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 import { useCan } from './useCan.ts';
@@ -25,9 +27,10 @@ const MOVE_EVERY_MS = 16;
 /**
  * The session's iOS simulator beside its thread: what is missing to run one, a device to pick, its start, then its
  * screen live, which the user touches as the agent does. The app of the folder is launched on it, its log under the
- * screen. `onCapture`: takes a picture of it to the next message; `onAsk`: writes in the message field, without sending.
+ * screen. `onCapture`: takes a picture of it to the next message; `onAsk`: writes in the message field, without sending;
+ * `onFiles`: shows the session's files, for one the compiler names.
  */
-export function SimulatorView({ session: owner, onCapture, onAsk }: { session: SessionInfo; onCapture?: (picture: File) => void; onAsk?: (text: string) => void }) {
+export function SimulatorView({ session: owner, onCapture, onAsk, onFiles }: { session: SessionInfo; onFiles?: () => void; onCapture?: (picture: File) => void; onAsk?: (text: string) => void }) {
   const support = useSessions((s) => s.simulatorSupport);
   const ids = useSessions((s) => simulatorsOf(Object.keys(s.simulators), owner.id).join(' ')).split(' ').filter(Boolean);
   const [chosen, setChosen] = useState(owner.id);
@@ -112,7 +115,7 @@ export function SimulatorView({ session: owner, onCapture, onAsk }: { session: S
                 {drives && simulator.video && <FilmCard session={session} video={simulator.video} onPlay={() => setPlaying(true)} onAttach={onCapture} />}
                 {sheet === 'notify' && live && <NotificationForm session={session} onClose={() => { setSheet(null); focusOn(settingsButton(session.id)); }} />}
                 {sheet === 'elements' && live && <ElementList session={session} app={chosenApp(app)?.name ?? ''} elements={elements} marked={marked} onMark={setMarked} onClose={() => { setSheet(null); focusOn(elementsButton(session.id)); }} onAsk={onAsk} />}
-                {shownApp && covered && <AppTrouble key={shownApp.since} session={owner} app={shownApp} onClose={trouble.toggle} onAsk={onAsk} />}
+                {shownApp && covered && <AppTrouble key={shownApp.since} session={owner} app={shownApp} onClose={trouble.toggle} onAsk={onAsk} onFiles={onFiles} />}
                 {shownApp && sheet === 'log' && !covered && <AppLogView session={owner} app={shownApp} onClose={() => setSheet(null)} onAsk={onAsk} />}
               </>
             )}
@@ -340,6 +343,7 @@ function SimulatorBar({ session, simulator, together, onAdd, onChoose, onCapture
             <button type="button" className="cp-icon-button" data-size="small" id={settingsButton(session.id)} aria-pressed={settings.shown} aria-label={words.settings.open} title={words.settings.open} onClick={settings.toggle}><TuneIcon /></button>
           </>
         )}
+        {live && <QualityButton />}
         {live && !elsewhere && !placeOfSimulator(session.id) && <button type="button" className="cp-icon-button cp-sim__pip" data-size="small" aria-label={words.pip} title={words.pip} onClick={() => openPip({ sessionId: session.id, lane: SIMULATOR_LANE })}><PipIcon /></button>}
         {drives && live && <MoreButtons session={session} off={off} together={together} onAdd={onAdd} onPip={elsewhere || !live || placeOfSimulator(session.id) ? undefined : () => openPip({ sessionId: session.id, lane: SIMULATOR_LANE })} />}
         {drives && simulator.phase === 'failed' && <button type="button" className="cp-icon-button" data-size="small" aria-label={off} title={off} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
@@ -409,14 +413,18 @@ export function SimulatorStage({ session, onChoose, covered, together, elements,
  */
 function LivePicture({ sessionId, version, alt }: { sessionId: string; version: string; alt: string }) {
   const [pictures, setPictures] = useState(!playsLive);
+  const linked = useSessions((s) => !!s.device);
+  const quality = usePictureQuality((s) => askedQuality(linked, s));
   const screen = useRef<HTMLCanvasElement & HTMLImageElement>(null);
+  // another quality is another video: one that failed is tried again
+  useEffect(() => { setPictures(!playsLive); }, [quality]);
   useEffect(() => {
     const element = screen.current;
     if (!element) return;
-    const address = `/simulator/${sessionId}/${pictures ? 'view' : 'live'}?v=${version}`;
+    const address = `/simulator/${sessionId}/${pictures ? 'view' : 'live'}?v=${version}${quality === 'sharp' ? '' : `&quality=${quality}`}`;
     // a browser keeps an endless picture coming after its element is gone, unless told
     const show = () => {
-      if (!pictures) return playLive(element, address, () => setPictures(true));
+      if (!pictures) return playLive(element, address, () => setPictures(true), usePictureQuality.getState().fallBehind);
       element.src = address;
       return () => element.removeAttribute('src');
     };
@@ -424,13 +432,14 @@ function LivePicture({ sessionId, version, alt }: { sessionId: string; version: 
     const follow = () => {
       hide?.();
       hide = document.hidden ? null : show();
+      if (document.hidden) usePictureQuality.getState().startAfresh();
     };
     document.addEventListener('visibilitychange', follow);
     return () => {
       document.removeEventListener('visibilitychange', follow);
       hide?.();
     };
-  }, [sessionId, version, pictures]);
+  }, [sessionId, version, pictures, quality]);
   return pictures ? <img ref={screen} className="cp-sim__picture" alt={alt} draggable={false} /> : <canvas ref={screen} className="cp-sim__picture" role="img" aria-label={alt} />;
 }
 

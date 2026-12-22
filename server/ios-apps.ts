@@ -45,10 +45,16 @@ export function projectIn(folder: string): { project: string; targets: string[] 
   return { project: file, targets: appTargets(readPlain(file, entriesOf(file), 'project.pbxproj') ?? '') };
 }
 
-/** What xcodebuild opens in a folder: its workspace when it has one (CocoaPods), else its project. */
+/** Whether React Native comes to a project as Swift packages (its default since 0.89) rather than by CocoaPods, whose Podfile stays there unused. */
+export function usesSwiftPackages(folder: string): boolean {
+  const project = projectIn(folder)?.project;
+  return !!project && /XCLocalSwiftPackageReference;\s*relativePath = "?build\/generated\//.test(readPlain(project, entriesOf(project), 'project.pbxproj') ?? '');
+}
+
+/** What xcodebuild opens in a folder: its workspace when it has one (CocoaPods; React Native leaves it behind when it turns to Swift packages), else its project. */
 export function xcodeArguments(folder: string): string[] | null {
   const workspace = entriesOf(folder).find((entry) => entry.isDirectory() && entry.name.endsWith('.xcworkspace'));
-  if (workspace) return ['-workspace', path.join(folder, workspace.name)];
+  if (workspace && !usesSwiftPackages(folder)) return ['-workspace', path.join(folder, workspace.name)];
   const found = projectIn(folder);
   return found && ['-project', found.project];
 }
@@ -82,7 +88,7 @@ function scriptApp(root: string, entries: readonly Dirent[]): Omit<IosApp, 'id'>
   const settings = asJson(parsed(readPlain(root, entries, 'app.json')));
   const configured = 'expo' in settings || entries.some((entry) => entry.isFile() && /^app\.config\.[cm]?[jt]s$/.test(entry.name));
   const native = path.join(root, 'ios');
-  const kind: AppKind | null = 'expo' in dependencies && configured ? 'expo' : 'react-native' in dependencies && existsSync(path.join(native, 'Podfile')) ? 'react-native' : null;
+  const kind: AppKind | null = 'expo' in dependencies && configured ? 'expo' : 'react-native' in dependencies && (existsSync(path.join(native, 'Podfile')) || projectIn(native)?.targets.length) ? 'react-native' : null;
   if (!kind) return null;
   const target = projectIn(native)?.targets[0] ?? '';
   const name = asString(asJson(settings.expo).name) || asString(settings.displayName) || target || asString(manifest.name) || path.basename(root);

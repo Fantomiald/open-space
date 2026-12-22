@@ -771,6 +771,7 @@ export const fr = {
     taken: (name: string) => `${name} est pris par une autre session: choisis un autre appareil.`,
     notStarted: (name: string, detail: string) => `${name} n’a pas démarré.${detail ? ` ${detail}` : ''}`,
     outside: (width: number, height: number) => `Donne des points de l’image: x de 0 à ${width}, y de 0 à ${height}.`,
+    noFold: 'Action "fold": un iPhone Duo seulement, avec fold "closed", "book" ou "open".',
     noApp: 'Aucune app iOS dans le dossier de cette session, ou un dossier que l’utilisateur n’a pas approuvé.',
     pushRefused: 'L’app n’a pas le droit d’envoyer des notifications: ouvre-la et accepte sa demande, puis renvoie.',
     wrongSetting: (what: string) => `Réglage refusé: ${what}`,

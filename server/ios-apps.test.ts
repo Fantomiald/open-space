@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { appTargets, findApps, xcodeArguments } from './ios-apps.ts';
+import { appTargets, findApps, usesSwiftPackages, xcodeArguments } from './ios-apps.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'ios-apps-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
@@ -45,5 +45,25 @@ describe('the apps of a folder', () => {
     const root = folder({ 'app.json': '{"expo":{}}' });
     symlinkSync('/dev/zero', path.join(root, 'package.json'));
     assert.deepEqual(findApps(root), []);
+  });
+});
+
+describe('a React Native app without CocoaPods', () => {
+  const manifest = '{"dependencies":{"react-native":"0.89.1"}}';
+  const packages = `${target('Nue')} A7 /* x */ = {isa = XCLocalSwiftPackageReference; relativePath = build/generated/autolinking;};`;
+
+  it('is one with its Xcode project alone, and says its libraries are Swift packages', () => {
+    const root = folder({ 'package.json': manifest, 'app.json': '{"displayName":"Nue"}', 'ios/Nue.xcodeproj/project.pbxproj': packages });
+    assert.deepEqual(findApps(root).map(({ kind, name }) => [kind, name]), [['react-native', 'Nue']]);
+    assert.equal(usesSwiftPackages(path.join(root, 'ios')), true);
+    const saved = folder({ 'Nue.xcodeproj/project.pbxproj': packages.replace('; relativePath', ';\n\t\t\trelativePath'), 'Nue.xcworkspace/contents.xcworkspacedata': '' });
+    assert.equal(usesSwiftPackages(saved), true, 'as Xcode writes it');
+    assert.equal(xcodeArguments(saved)?.[0], '-project', 'not the workspace CocoaPods left');
+  });
+
+  it('still takes CocoaPods where the project does not list them, one of the user’s own included', () => {
+    const own = `${target('App')} B1 = {isa = XCLocalSwiftPackageReference; relativePath = ../Kit;};`;
+    assert.equal(usesSwiftPackages(folder({ 'Podfile': '', 'App.xcodeproj/project.pbxproj': own })), false);
+    assert.equal(usesSwiftPackages(folder({ 'Podfile': '' })), false);
   });
 });

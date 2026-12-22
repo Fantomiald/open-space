@@ -1,6 +1,6 @@
 import { type ChangeEvent, type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { sessionOfSimulator, SIMULATOR_BUTTONS, type SimulatorButton, type SimulatorState } from '../../shared/simulator.ts';
+import { sessionOfSimulator, SIMULATOR_BUTTONS, SIMULATOR_FOLDS, type SimulatorButton, type SimulatorState } from '../../shared/simulator.ts';
 import { ANSWERS, CITIES, type City, isRoute, MAX_MEDIA, openableUrl, PERMISSIONS, placeOf, pushPayload, ROUTES, type SimulatorSettings, type SimulatorSettingsAction, TEXT_SIZES } from '../../shared/simulator-settings.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -299,6 +299,7 @@ export function MoreButtons({ session, off, together, onAdd, onPip }: { session:
   }, []);
   useDismiss(open, box, close);
   useMenuBelow(open, button, menu);
+  const fold = useSessions((s) => s.simulators[session.id]?.fold);
   const press = (kind: SimulatorButton | 'stop', stays = false) => { send({ t: 'simulator', sessionId: session.id, action: { kind }, ...(together && kind !== 'stop' ? { all: true } : {}) }); if (!stays) close(); };
   return (
     <div ref={box} className="cp-sim__more">
@@ -306,6 +307,15 @@ export function MoreButtons({ session, off, together, onAdd, onPip }: { session:
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
           {SIMULATOR_BUTTONS.map((kind) => <button key={kind} type="button" role="menuitem" onClick={() => press(kind, kind === 'volumeUp' || kind === 'volumeDown')}>{BUTTON_ICONS[kind]}{words.buttons[kind]}</button>)}
+          {fold && (
+            <>
+              <hr className="cp-list__menu-line" />
+              <div className="cp-sim__folds" role="group" aria-label={words.fold}>
+                {SIMULATOR_FOLDS.map((to) => <button key={to} type="button" role="menuitemradio" aria-checked={to === fold} onClick={() => { send({ t: 'simulator', sessionId: session.id, action: { kind: 'fold', to } }); close(); }}>{to === fold ? <CheckIcon /> : <span className="cp-sim__unchecked" />}{words.folds[to]}</button>)}
+              </div>
+              <hr className="cp-list__menu-line" />
+            </>
+          )}
           {onAdd && <button type="button" role="menuitem" onClick={() => { close(); onAdd(); }}><PlusIcon />{t.session.simulator.several.add}</button>}
           {onPip && <button type="button" role="menuitem" className="cp-sim__pip-item" onClick={() => { close(); onPip(); }}><PipIcon />{t.session.simulator.pip}</button>}
           <button type="button" role="menuitem" onClick={() => press('stop')}><PowerIcon />{off}</button>

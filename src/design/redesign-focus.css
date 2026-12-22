@@ -1640,3 +1640,8 @@ button.cp-sim__status:hover { background: var(--tint-2); }
 .cp-sim__name-tag > i { width: 6px; height: 6px; border-radius: 50%; background: var(--tint-4); }
 .cp-sim__name-tag[aria-pressed='true'] { color: var(--color-text); }
 .cp-sim__name-tag[aria-pressed='true'] > i { background: var(--color-text); }
+.cp-sim__troubles li > button { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; font-size: inherit; }
+.cp-sim__troubles li > button > code { color: var(--color-text-secondary); text-decoration: underline; text-decoration-color: var(--tint-3); text-underline-offset: 0.2em; }
+.cp-sim__troubles li > button:is(:hover, :focus-visible) > code { color: var(--color-text); text-decoration-color: currentcolor; }
+.cp-sim__more .cp-detail__menu-text { padding-block: 0.25rem; }
+.cp-sim__folds { display: grid; }

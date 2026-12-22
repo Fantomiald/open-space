@@ -13,8 +13,9 @@ import { WebSocket } from 'ws';
 import { randomUUID } from 'node:crypto';
 import { type Film, filmScreen, turnFile } from './simulator-film.ts';
 import { screenElements, toldChange, toldElements, toldTarget } from './simulator-elements.ts';
-import type { ScreenElement, SimulatorAct, SimulatorAction, SimulatorButton, SimulatorDevice, SimulatorFailure, SimulatorInput, SimulatorOrientation, SimulatorState, SimulatorSupport } from '../shared/simulator.ts';
-import { MAX_FILM_MS, MAX_SIMULATORS, placeOfSimulator, sessionOfSimulator, simulatorId, simulatorsOf, SIMULATOR_UDID, uprightDelta, uprightPoint } from '../shared/simulator.ts';
+import { lateness, LightHost } from './simulator-light.ts';
+import type { PictureQuality, ScreenElement, SimulatorAct, SimulatorAction, SimulatorButton, SimulatorDevice, SimulatorFailure, SimulatorFold, SimulatorInput, SimulatorOrientation, SimulatorState, SimulatorSupport } from '../shared/simulator.ts';
+import { foldAt, MAX_FILM_MS, MAX_SIMULATORS, placeOfSimulator, sessionOfSimulator, simulatorId, simulatorsOf, SIMULATOR_UDID, TOO_LATE_CODE, uprightDelta, uprightPoint } from '../shared/simulator.ts';
 import { appPort, hostEnvironment } from './app-port.ts';
 import { asArray, asJson, asString } from './json.ts';
 
@@ -32,6 +33,11 @@ const KEY_GAP_MS = 12;
 const SWIPE_STEP_MS = 16;
 const DEFAULT_SWIPE_MS = 300;
 const HOLD_MS = 60;
+const FOLD_MS = 5000;
+/** from half open to flat, whose screen is given last */
+const FOLDED_MS = 1500;
+/** how long serve-sim takes to see that a foldable turned */
+const TURN_MS = 3500;
 /** a touch that starts this low goes to the home indicator (serve-sim's own band) */
 const HOME_BAND = 0.93;
 const BOTTOM_EDGE = 3;
@@ -52,7 +58,9 @@ const WATCH_FILM_MS = 2000;
 /** what a page too slow for the video may be late by, in bytes: the host then skips frames rather than letting it fall behind */
 const MAX_UNSENT = 1024 * 1024;
 
-const TOUCH = 0x03, BUTTON = 0x04, PINCH = 0x05, KEY = 0x06, ORIENTATION = 0x07, SCROLL = 0x0b;
+const TOUCH = 0x03, BUTTON = 0x04, PINCH = 0x05, KEY = 0x06, ORIENTATION = 0x07, SCROLL = 0x0b, FOLD = 0x0e;
+/** what serve-sim says when the screen shown changes: its size, and the angle of a foldable's hinge */
+const CONFIG = 0x82;
 const RUNTIME = /SimRuntime\.iOS-(\d+)-(\d+)/;
 
 /** serve-sim's names of the buttons, or their codes on a keyboard (HID, the consumer page) */
@@ -84,8 +92,8 @@ export interface SimulatorHost {
   stop(): void;
 }
 
-/** The host run by Node, or by the app's main process when Open Space runs in the app. */
-export function simulatorHost(script: string): SimulatorHost {
+/** The host run by Node (`light`: its video capped), or by the app's main process when Open Space runs in the app. */
+export function simulatorHost(script: string, light = false): SimulatorHost {
   let stopHost = () => {};
   let last = 0;
   let heard: ((id: number, address: string | null) => void) | undefined;
@@ -99,13 +107,13 @@ export function simulatorHost(script: string): SimulatorHost {
       const timer = setTimeout(() => { stopHost(); reject(new Error('the simulator host did not start')); }, HOST_MS);
       if (appPort) {
         const port = appPort, id = ++last;
-        if (!heard) port.on('message', ({ data }) => { if (data.t === 'simulatorHost') heard?.(data.id, data.address); });
+        if (!heard) port.on('message', ({ data }) => { if (data.t === 'simulatorHost' && data.light === light) heard?.(data.id, data.address); });
         heard = (from, address) => { if (from !== id) return; if (address) listening(address); else gone(); };
-        stopHost = () => { if (!current) return; over(stopped()); port.postMessage({ t: 'simulatorHost', id, on: false }); };
-        port.postMessage({ t: 'simulatorHost', id, on: true });
+        stopHost = () => { if (!current) return; over(stopped()); port.postMessage({ t: 'simulatorHost', id, light, on: false }); };
+        port.postMessage({ t: 'simulatorHost', id, light, on: true });
         return;
       }
-      const child = fork(script, [], { env: hostEnvironment(process.env), stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+      const child = fork(script, [], { env: hostEnvironment(process.env, light), stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
       child.once('message', (message) => listening(asString(asJson(message).address)));
       child.once('error', gone);
       child.once('exit', gone);
@@ -154,6 +162,12 @@ interface Live {
   video: string | null;
   /** the screen in the points of the elements last given to the agent */
   points: { width: number; height: number } | null;
+  /** its screens as simctl lists them, to tell it which one of a foldable's is shown */
+  screens: string;
+  /** a foldable just turned by us: what serve-sim says of its orientation meanwhile may be from before */
+  turning?: NodeJS.Timeout;
+  /** the last it said of its screen */
+  told?: string;
 }
 
 interface Filming {
@@ -166,6 +180,25 @@ interface Filming {
   watch: NodeJS.Timeout;
   /** once it is kept or thrown away; rejects when it was to be kept and is not whole */
   over: Promise<void>;
+}
+
+/** The screen simctl calls by this number when a foldable has two: the one of the live picture's size. null with a single screen, which simctl finds by itself. */
+export function displayShown(enumerated: string, size: { width: number; height: number }): string | null {
+  const screens = [...enumerated.matchAll(/Screen ID: (\d+)(?:(?!Screen ID:)[\s\S])*?Screen Type: Integrated(?:(?!Screen ID:)[\s\S])*?Pixel Size: \{(\d+), (\d+)\}/g)]
+    .map(([, id, width, height]) => ({ id, sides: [Number(width), Number(height)] }));
+  if (screens.length < 2) return null;
+  return screens.find(({ sides }) => Math.min(...sides) === size.width && Math.max(...sides) === size.height)?.id ?? null;
+}
+
+/** How what a screen shows is turned, among the two ways it is drawn here. */
+const turnedAs = (told: unknown): SimulatorOrientation => (told === 'landscape_left' || told === 'landscape_right' ? 'landscape_left' : 'portrait');
+
+/** How a device is held for its screen to show this: the inner screen of an iPhone Duo is a quarter turn away from it. */
+const heldFor = (orientation: SimulatorOrientation, fold: SimulatorFold | undefined) => (!fold || fold === 'closed' ? orientation : orientation === 'portrait' ? 'landscape_right' : 'portrait');
+
+/** The size of the screen shown, upright, in what serve-sim says of it. */
+function sizeIn({ width, height }: Json): { width: number; height: number } | null {
+  return typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0 ? { width: Math.min(width, height), height: Math.max(width, height) } : null;
 }
 
 const sizeOf = (file: string) => { try { return statSync(file).size; } catch { return 0; } };
@@ -195,9 +228,11 @@ export interface SimulatorDeps {
   /** where the devices Open Space booted are written down, to shut them down after a crash */
   file: string;
   host: SimulatorHost;
+  /** the one of the light picture */
+  lightHost?: SimulatorHost;
   run: Run;
   runDetached: (program: string, args: readonly string[]) => void;
-  film?: (udid: string, file: string) => Film;
+  film?: (udid: string, file: string, display: string | null) => Film;
   onState: (sessionId: string, state: SimulatorState | null) => void;
   onSupport: (support: SimulatorSupport) => void;
   log: (message: string, error?: unknown) => void;
@@ -225,9 +260,11 @@ export class Simulators {
   /** where the films are, emptied at each start */
   private readonly films: string;
   private watching: NodeJS.Timeout | undefined;
+  private readonly lightHost: LightHost | null;
 
   constructor(deps: SimulatorDeps) {
     this.deps = deps;
+    this.lightHost = deps.lightHost ? new LightHost(deps.lightHost) : null;
     this.now = deps.now ?? Date.now;
     this.pause = deps.pause ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.supported = deps.platform !== 'darwin' ? 'notMac' : deps.arch !== 'arm64' ? 'intel' : 'noXcode';
@@ -280,6 +317,7 @@ export class Simulators {
       case 'stop': return this.stop(sessionId);
       case 'home': return this.home(sessionId);
       case 'rotate': return this.rotate(sessionId, action.to);
+      case 'fold': return this.fold(sessionId, action.to);
       case 'check': await this.check(); return;
       case 'devices': case 'elements': return;
       case 'film': return this.startFilm(sessionId);
@@ -315,7 +353,7 @@ export class Simulators {
 
     const live: Live = {
       state: { udid, name: device.name, version: device.version, family: device.family, phase: 'starting', step: booted ? 'picture' : 'boot', since: this.now(), owned, orientation: 'portrait', size: null, pointer: null, act: null, film: null, video: null },
-      socket: null, viewers: new Set(), queue: Promise.resolve(), typed: '', film: null, video: null, points: null,
+      socket: null, viewers: new Set(), queue: Promise.resolve(), typed: '', film: null, video: null, points: null, screens: '',
     };
     this.live.set(sessionId, live);
     this.save({ ...(place ? {} : { last: udid }), ...(owned ? { owned: [...this.saved.owned.filter((each) => each.udid !== udid), { udid, at: this.now() }] } : {}) });
@@ -456,22 +494,33 @@ export class Simulators {
    * The live screen as a video (H.264, see src/lib/live-video.ts), passed on from the host while the page watches. By a
    * WebSocket: a browser opens six other connections at most to one address, which six screens would hold for good.
    */
-  async stream(sessionId: string, socket: WebSocket) {
+  async stream(sessionId: string, socket: WebSocket, quality: PictureQuality = 'sharp') {
     const live = this.live.get(sessionId);
     if (live?.state.phase !== 'live') { socket.close(); return; }
     const viewer = { destroy: () => socket.close() };
-    const request = http.get(`${await this.address()}/helper/${live.state.udid}/stream.avcc`, (video) => {
+    const light = quality === 'light' && this.lightHost ? this.lightHost.enter() : null;
+    const gone = () => this.live.get(sessionId) !== live;
+    const lighter = await light?.address.catch(() => null);
+    // without its device, asking for the sharp one would start its process again for nobody
+    const base = gone() ? null : lighter ?? await this.address().catch(() => null);
+    if (!base || gone()) { light?.leave(); socket.close(); return; }
+    const late = lateness(this.now);
+    const request = http.get(`${base}/helper/${live.state.udid}/stream.avcc`, (video) => {
       if (video.statusCode !== 200) { video.resume(); socket.close(); return; }
       video.on('data', (piece: Buffer) => {
-        socket.send(piece, () => { if (video.isPaused() && socket.bufferedAmount < MAX_UNSENT) video.resume(); });
-        if (socket.bufferedAmount >= MAX_UNSENT) video.pause();
+        socket.send(piece, () => {
+          if (!video.isPaused() || socket.bufferedAmount >= MAX_UNSENT) return;
+          if (late.resumed() && quality === 'auto') socket.close(TOO_LATE_CODE);
+          else video.resume();
+        });
+        if (socket.bufferedAmount >= MAX_UNSENT && !video.isPaused()) { late.stopped(); video.pause(); }
       });
       video.on('close', () => socket.close());
       video.on('error', () => socket.close());
     });
     request.on('error', () => socket.close());
     live.viewers.add(viewer);
-    const over = () => { live.viewers.delete(viewer); request.destroy(); };
+    const over = () => { live.viewers.delete(viewer); request.destroy(); light?.leave(); };
     socket.on('error', () => {});
     if (socket.readyState === WebSocket.OPEN) socket.on('close', over);
     else over();
@@ -522,10 +571,28 @@ export class Simulators {
     const live = this.shown(sessionId);
     if (to === live.state.orientation) return;
     const orientation: SimulatorOrientation = to ?? (live.state.orientation === 'portrait' ? 'landscape_left' : 'portrait');
-    this.sendTo(live, ORIENTATION, { orientation });
+    this.sendTo(live, ORIENTATION, { orientation: heldFor(orientation, live.state.fold) });
+    if (live.state.fold) this.waitTurn(sessionId, live);
     if (live.film) this.countSideways(live, live.film);
     if (live.points) live.points = { width: live.points.height, height: live.points.width };
     this.change(sessionId, live, { orientation, pointer: null });
+  }
+
+  /** Folds an iPhone Duo, whose other screen then shows: the size of the picture changes once it does (reshape). */
+  async fold(sessionId: string, to: SimulatorFold) {
+    const live = this.shown(sessionId);
+    if (!live.state.fold) throw new Error('this device does not fold');
+    if (to === live.state.fold) return;
+    this.sendTo(live, FOLD, { pose: to });
+  }
+
+  /** The same for the agent, whose touches wait for the other screen. */
+  async foldAndWait(sessionId: string, to: SimulatorFold) {
+    const live = this.acting(sessionId, 'fold');
+    await this.fold(sessionId, to);
+    for (let waited = 0; live.state.fold !== to && waited < FOLD_MS; waited += 100) await this.pause(100);
+    if (live.state.fold !== to) throw new Error('the device did not fold');
+    await this.pause(FOLDED_MS);
   }
 
   /** The agent's touch, held `ms`, its pointer shown to the user. */
@@ -636,7 +703,8 @@ export class Simulators {
     this.dropVideo(sessionId);
     mkdirSync(this.films, { recursive: true });
     const folder = mkdtempSync(path.join(this.films, 'film-')), file = path.join(folder, 'film.mp4');
-    const process = (this.deps.film ?? filmScreen)(live.state.udid, file);
+    const display = this.displayOf(live);
+    const process = (this.deps.film ?? filmScreen)(live.state.udid, file, display);
     const film: Filming = { process, folder, sideways: 0, turnedAt: this.now(), asked: false, watch: setInterval(() => {
       if (this.now() - (live.state.film?.since ?? this.now()) > MAX_FILM_MS || sizeOf(file) > MAX_FILM_BYTES) this.endFilm(sessionId, live);
     }, WATCH_FILM_MS), over: Promise.resolve() };
@@ -651,6 +719,7 @@ export class Simulators {
     film.turnedAt = this.now();
     this.change(sessionId, live, { film: { phase: 'on', since: this.now() } });
     film.over.catch((error: unknown) => { if (!film.asked) this.deps.log('the film stopped on its own', error); });
+    if (this.displayOf(live) !== display) this.endFilm(sessionId, live);
   }
 
   /** Asks for the end of the film: it is kept once simctl is done with it. */
@@ -734,11 +803,14 @@ export class Simulators {
     return orientation === 'portrait' ? upright : { width: upright.height, height: upright.width };
   }
 
+  private displayOf({ screens, state }: Live) { return state.size && displayShown(screens, state.size); }
+
   private async picture(live: Live, convert: readonly string[], extension: string): Promise<Buffer> {
+    const display = this.displayOf(live);
     const folder = await mkdtemp(path.join(os.tmpdir(), 'atrium-simulator-'));
     try {
       const shot = path.join(folder, 'screen.png'), made = path.join(folder, `shown.${extension}`);
-      const taken = await this.simctl('io', live.state.udid, 'screenshot', '--type=png', shot);
+      const taken = await this.simctl('io', live.state.udid, 'screenshot', '--type=png', ...(display ? [`--display=${display}`] : []), shot);
       if (taken.code) throw new Error(taken.stderr || 'no screenshot');
       const turned = live.state.orientation === 'landscape_left' ? ['-r', '90'] : [];
       const converted = await this.deps.run('/usr/bin/sips', [...turned, ...convert, shot, '--out', made]);
@@ -839,18 +911,45 @@ export class Simulators {
     let size: { width: number; height: number } | null = null;
     while (!size) {
       const answer = await fetch(`${address}/config`, { signal: AbortSignal.timeout(5_000) }).then((each) => (each.ok ? each.json() : null), () => null);
-      const { width, height } = asJson(answer);
-      if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) size = { width: Math.min(width, height), height: Math.max(width, height) };
-      else if (this.now() > deadline) throw new Error('no picture of the simulator');
+      size = sizeIn(asJson(answer));
+      if (size) break;
+      if (this.now() > deadline) throw new Error('no picture of the simulator');
       else await this.pause(250);
       if (this.live.get(sessionId) !== live || !this.host) throw new Error('serve-sim');
     }
+    const screens = await this.simctl('io', live.state.udid, 'enumerate');
+    if (this.live.get(sessionId) !== live || !this.host) throw new Error('serve-sim');
+    live.screens = screens.code ? '' : screens.stdout.toString();
     const socket = new WebSocket(`${address.replace('http', 'ws')}/ws`);
     live.socket = socket;
+    socket.on('message', (data: Buffer) => { if (data[0] === CONFIG) this.reshape(sessionId, live, data.subarray(1).toString()); });
     await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
     socket.on('error', () => {});
     socket.on('close', () => { if (this.live.get(sessionId) === live && live.socket === socket) this.fail(sessionId, live, 'picture', 'serve-sim'); });
     return size;
+  }
+
+  private waitTurn(sessionId: string, live: Live) {
+    clearTimeout(live.turning);
+    live.turning = setTimeout(() => { live.turning = undefined; if (live.told) this.reshape(sessionId, live, live.told); }, TURN_MS);
+    live.turning.unref();
+  }
+
+  /** The screen shown is another one, or a foldable is folded or turned otherwise. */
+  private reshape(sessionId: string, live: Live, told: string) {
+    if (this.live.get(sessionId) !== live) return;
+    live.told = told;
+    let config: Json;
+    try { config = asJson(JSON.parse(told)); } catch { return; }
+    const size = sizeIn(config), fold = typeof config.hingeDegrees === 'number' ? foldAt(config.hingeDegrees) : live.state.fold;
+    const resized = !!size && !!live.state.size && size.width !== live.state.size.width;
+    const orientation = fold && !live.turning ? turnedAs(config.orientation) : live.state.orientation;
+    const moved = resized || orientation !== live.state.orientation;
+    if (!moved && fold === live.state.fold) return;
+    if (moved && live.film) this.countSideways(live, live.film);
+    if (resized) this.endFilm(sessionId, live);
+    if (moved) live.points = null;
+    this.change(sessionId, live, { ...(fold ? { fold } : {}), ...(resized ? { size } : {}), ...(moved ? { orientation, pointer: null } : {}) });
   }
 
   private address(): Promise<string> {
@@ -866,6 +965,7 @@ export class Simulators {
   private stopHost() {
     clearInterval(this.watching);
     this.watching = undefined;
+    this.lightHost?.stop();
     if (!this.host) return;
     this.host = null;
     this.deps.host.stop();
@@ -888,6 +988,7 @@ export class Simulators {
 
   private close(live: Live) {
     clearTimeout(live.acting);
+    clearTimeout(live.turning);
     const { socket } = live;
     live.socket = null;
     socket?.close();

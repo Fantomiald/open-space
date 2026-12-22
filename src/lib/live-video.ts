@@ -1,6 +1,7 @@
 // The live screen of a simulator as a video: serve-sim's H.264, decoded by the browser (WebCodecs) and drawn on a canvas as
 // each frame comes, with none held back as a player of films would. The stream is a series of envelopes: a length on four
 // bytes, a tag, then the content.
+import { TOO_LATE_CODE } from '../../shared/simulator.ts';
 
 /** what an envelope holds: how to decode, a frame whole or told from the one before, a JPEG to show meanwhile */
 const DESCRIPTION = 1, KEYFRAME = 2, DELTA = 3, SEED = 4;
@@ -60,8 +61,8 @@ function halved(picture: CanvasImageSource, width: number, height: number, wante
   return from;
 }
 
-/** Draws the video at `address` on a canvas until what it returns is called; `onFail` once it cannot be shown here. */
-export function playLive(canvas: HTMLCanvasElement, address: string, onFail: () => void): () => void {
+/** Draws the video at `address` on a canvas until what it returns is called; `onFail` once it cannot be shown here, `onLate` when the server finds this page too slow for it. */
+export function playLive(canvas: HTMLCanvasElement, address: string, onFail: () => void, onLate?: () => void): () => void {
   let over = false, failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stop = () => {};
@@ -135,7 +136,7 @@ export function playLive(canvas: HTMLCanvasElement, address: string, onFail: () 
       if (!current) return;
       try { for (const envelope of take(new Uint8Array(data as ArrayBuffer))) show(envelope); } catch { failed(); }
     };
-    stream.onclose = failed;
+    stream.onclose = (event) => { if (current && event?.code === TOO_LATE_CODE && onLate) onLate(); else failed(); };
   };
   start();
   return () => {

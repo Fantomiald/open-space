@@ -8,7 +8,7 @@ import { after, describe, it } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { SimulatorState } from '../shared/simulator.ts';
 import { hostEnvironment } from './app-port.ts';
-import { copyName, type ElementError, parseDevices, type Ran, type Run, type SimulatorHost, simulatorHost, Simulators } from './simulators.ts';
+import { copyName, displayShown, type ElementError, parseDevices, type Ran, type Run, type SimulatorHost, simulatorHost, Simulators } from './simulators.ts';
 
 const PRO = 'AAAAAAAA-0000-0000-0000-000000000001', PLUS = 'AAAAAAAA-0000-0000-0000-000000000002', PAD = 'AAAAAAAA-0000-0000-0000-000000000003', MADE = '11111111-2222-3333-4444-555555555555';
 const base = mkdtempSync(path.join(os.tmpdir(), 'simulators-'));
@@ -35,8 +35,8 @@ function fakeMac(on: string[] = []) {
   const slow: Record<string, number> = {};
   const run: Run = async (program, args, options) => {
     const [tool, verb, udid] = args;
-    if (slow[verb]) await new Promise((resolve) => setTimeout(resolve, slow[verb]));
     asked.push([path.basename(program), ...args].join(' '));
+    if (slow[verb]) await new Promise((resolve) => setTimeout(resolve, slow[verb]));
     if (options?.input) inputs.push(options.input);
     if (verb === 'bootstatus' && args.includes('-b')) booted.add(udid);
     const planned = answers[tool === 'simctl' ? verb : tool] ?? answers[path.basename(program)];
@@ -52,10 +52,14 @@ function fakeMac(on: string[] = []) {
 }
 
 /** The process that shows the devices: their size, and what is sent to them. */
-async function fakeHost() {
+async function fakeHost(video = 'video') {
   const sent: { tag: number; body: Record<string, unknown> }[] = [];
   let gone = () => {};
   let starts = 0;
+  /** more video than a page takes at once */
+  const flood = { on: false };
+  /** how long it takes to listen, in milliseconds */
+  const slow = { start: 0 };
   /** what iOS tells of the screen: the answers of serve-sim's accessibility, by the end of their address; none is "not ready" */
   const told: Partial<Record<string, object>> = {};
   const acted: unknown[] = [];
@@ -68,6 +72,7 @@ async function fakeHost() {
       return;
     }
     if (req.url?.endsWith('/config')) { res.end(JSON.stringify({ width: 1206, height: 2622, orientation: 'portrait' })); return; }
+    if (req.url?.endsWith('/stream.avcc')) { res.writeHead(200).write(video); if (flood.on) for (let count = 0; count < 200; count++) res.write(Buffer.alloc(256 * 1024)); return; }
     res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame' }).write('--frame');
   });
   const sockets = new WebSocketServer({ server });
@@ -75,28 +80,30 @@ async function fakeHost() {
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   closing.push(() => { for (const socket of sockets.clients) socket.terminate(); server.closeAllConnections(); server.close(); });
   const host: SimulatorHost = {
-    start: async (onGone) => { starts++; gone = onGone; return `http://127.0.0.1:${(server.address() as AddressInfo).port}`; },
+    start: async (onGone) => { starts++; gone = onGone; await new Promise((resolve) => setTimeout(resolve, slow.start)); if (!starts) throw new Error('stopped'); return `http://127.0.0.1:${(server.address() as AddressInfo).port}`; },
     stop: () => { starts--; },
   };
-  return { host, sent, told, acted, crash: () => gone(), running: () => starts };
+  const say = (config: object) => { for (const socket of sockets.clients) socket.send(Buffer.concat([Buffer.from([0x82]), Buffer.from(JSON.stringify(config))])); };
+  return { host, say, flood, slow, inputs: () => sockets.clients.size, sent, told, acted, crash: () => gone(), running: () => starts };
 }
 
-async function setup({ on = [] as string[], platform = 'darwin' as NodeJS.Platform, arch = 'arm64', name = '', holdFilms = false } = {}) {
-  const mac = fakeMac(on), shown = await fakeHost();
+async function setup({ on = [] as string[], platform = 'darwin' as NodeJS.Platform, arch = 'arm64', name = '', holdFilms = false, filmStarts = 0 } = {}) {
+  const mac = fakeMac(on), shown = await fakeHost(), light = await fakeHost('light video');
   const file = path.join(base, `${name || Math.random()}.json`);
   const states: (SimulatorState | null)[] = [];
-  const films: { file: string; stopped: number; end: (whole: boolean) => void }[] = [];
-  const film = (_udid: string, made: string) => {
+  const clock = { ahead: 0 };
+  const films: { file: string; display: string | null; stopped: number; end: (whole: boolean) => void }[] = [];
+  const film = (_udid: string, made: string, display: string | null) => {
     let end: (whole: boolean) => void = () => {};
     const ended = new Promise<boolean>((resolve) => { end = resolve; });
-    const each = { file: made, stopped: 0, end: (whole: boolean) => end(whole) };
+    const each = { file: made, display, stopped: 0, end: (whole: boolean) => end(whole) };
     films.push(each);
     writeFileSync(made, 'film');
-    return { started: Promise.resolve(), ended, stop: () => { each.stopped++; if (!holdFilms) end(true); } };
+    return { started: new Promise<void>((resolve) => { if (filmStarts) setTimeout(resolve, filmStarts); else resolve(); }), ended, stop: () => { each.stopped++; if (!holdFilms) end(true); } };
   };
-  const simulators = new Simulators({ film, platform, arch, file, host: shown.host, run: mac.run, runDetached: (program, args) => { void mac.run(program, args); }, onState: (_id, state) => states.push(state), onSupport: () => {}, log: () => {}, pause: async () => {} });
+  const simulators = new Simulators({ now: () => Date.now() + clock.ahead, film, platform, arch, file, host: shown.host, lightHost: light.host, run: mac.run, runDetached: (program, args) => { void mac.run(program, args); }, onState: (_id, state) => states.push(state), onSupport: () => {}, log: () => {}, pause: async () => {} });
   await simulators.init();
-  return { simulators, mac, shown, states, films, file, saved: () => JSON.parse(readFileSync(file, 'utf8')) as { owned: { udid: string }[]; last: string } };
+  return { simulators, clock, mac, shown, light, states, films, file, saved: () => JSON.parse(readFileSync(file, 'utf8')) as { owned: { udid: string }[]; last: string } };
 }
 
 const settle = async (until: () => boolean) => { for (let tries = 0; tries < 200 && !until(); tries++) await new Promise((resolve) => setTimeout(resolve, 5)); };
@@ -342,6 +349,7 @@ describe('what the process of serve-sim serves', { skip: process.platform !== 'd
     } finally {
       host.stop();
     }
+    assert.deepEqual(hostEnvironment({ PATH: '/bin' }, true), { PATH: '/bin', SERVE_SIM_MAX_BITRATE: '2' });
     assert.deepEqual(hostEnvironment({ PATH: '/bin', HOME: '/h', GH_TOKEN: 'x', ANTHROPIC_API_KEY: 'x', NODE_OPTIONS: '--import x' }), { PATH: '/bin', HOME: '/h' });
   });
 });
@@ -414,6 +422,122 @@ describe('what is done in it', () => {
     shown.told['/ax/act'] = { status: 429, error: 'busy', message: 'retry later' };
     await assert.rejects(simulators.touchElement('s1', '@e2', false), /retry later/, 'not said to be gone');
     await simulators.stop('s1');
+  });
+
+  it('takes the open screen of a foldable, and leaves simctl alone with a single one', async () => {
+    const screen = (id: number, kind: string, width: number, height: number) => `        Screen ID: ${id}\n        Name: LCD\n        Screen Type: ${kind}\n        Pixel Size: {${width}, ${height}}\n`;
+    const phone = screen(1, 'Integrated', 1206, 2622) + screen(2, 'TVOut', 720, 480), foldable = screen(1, 'Integrated', 1000, 2000) + screen(2, 'CarPlay', 1206, 2622) + screen(3, 'Integrated', 2622, 1206);
+    assert.equal(displayShown(phone, { width: 1206, height: 2622 }), null);
+    assert.equal(displayShown(foldable, { width: 1, height: 2 }), null);
+    const { simulators, mac, films } = await setup();
+    mac.answers.io = ok(foldable);
+    await simulators.start('s1', PRO);
+    await simulators.capture('s1').catch(() => {});
+    assert.ok(mac.asked.some((each) => each.includes(`io ${PRO} screenshot --type=png --display=3 `)), mac.asked.join('\n'));
+    await simulators.act('s1', { kind: 'film' });
+    assert.equal(films[0].display, '3');
+    await simulators.stop('s1');
+  });
+
+  it('folds an iPhone Duo, and follows the screen it then shows', async () => {
+    const { simulators, shown } = await setup();
+    await simulators.start('s1', PRO);
+    await assert.rejects(simulators.fold('s1', 'closed'), /does not fold/);
+    const state = () => simulators.states().s1;
+    shown.say({ width: 1206, height: 2622, hingeDegrees: 180 });
+    await settle(() => state().fold === 'open');
+    await simulators.act('s1', { kind: 'fold', to: 'open' });
+    const folding = simulators.foldAndWait('s1', 'closed').catch(() => {});
+    await settle(() => shown.sent.length > 0);
+    assert.deepEqual(shown.sent, [{ tag: 0x0e, body: { pose: 'closed' } }], 'already open: nothing to do');
+    shown.say({ width: 700, height: 1000, hingeDegrees: 0 });
+    await settle(() => state().fold === 'closed');
+    await folding;
+    assert.deepEqual(state().size, { width: 700, height: 1000 });
+    shown.say({ width: 1206, height: 2622, hingeDegrees: 180, orientation: 'landscape_left' });
+    await settle(() => state().orientation === 'landscape_left');
+    assert.deepEqual([state().size?.width, state().orientation], [1206, 'landscape_left'], 'the inner screen, its picture turned');
+    shown.sent.length = 0;
+    await simulators.act('s1', { kind: 'rotate' });
+    shown.say({ width: 1206, height: 2622, hingeDegrees: 180, orientation: 'landscape_left' });
+    await settle(() => shown.sent.length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual([shown.sent, state().orientation], [[{ tag: 7, body: { orientation: 'landscape_right' } }], 'portrait'], 'what is said while it turns is from before');
+    shown.say({ width: 700, height: 1000, hingeDegrees: 0, orientation: 'portrait' });
+    await settle(() => state().fold === 'closed');
+    shown.say({ nonsense: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual([state().fold, state().size?.width], ['closed', 700]);
+    await simulators.stop('s1');
+  });
+
+  it('ends a film with the screen it shows, counted as it was turned until then', async () => {
+    const { simulators, clock, films, shown, mac } = await setup({ holdFilms: true, filmStarts: 30 });
+    mac.answers.io = ok('Screen ID: 1\nScreen Type: Integrated\nPixel Size: {1206, 2622}\nScreen ID: 3\nScreen Type: Integrated\nPixel Size: {2007, 2853}\n');
+    await simulators.start('s1', PRO);
+    await simulators.act('s1', { kind: 'film' });
+    const { film } = (simulators as unknown as { live: Map<string, { film: { sideways: number } }> }).live.get('s1')!;
+    clock.ahead += 10_000;
+    shown.say({ width: 2007, height: 2853, hingeDegrees: 180, orientation: 'landscape_left' });
+    await settle(() => films[0].stopped === 1);
+    films[0].end(false);
+    await settle(() => !simulators.states().s1.film);
+    assert.deepEqual([films[0].stopped, film.sideways < 1000], [1, true], 'upright for ten seconds');
+    const starting = simulators.act('s1', { kind: 'film' });
+    shown.say({ width: 1206, height: 2622, hingeDegrees: 0, orientation: 'portrait' });
+    await starting;
+    assert.equal(films[1].stopped, 1, 'folded while it started');
+    films[1].end(false);
+    await simulators.stop('s1');
+  });
+
+  it('starts nothing for a device that went meanwhile, and keeps no connection to it', async () => {
+    const { simulators, light, shown, mac } = await setup();
+    await simulators.start('s1', PRO);
+    light.slow.start = 60;
+    const closed: string[] = [];
+    const watching = simulators.stream('s1', { close: () => closed.push('closed') } as unknown as WebSocket, 'light');
+    await simulators.stop('s1');
+    await watching;
+    assert.deepEqual([shown.running(), closed], [0, ['closed']]);
+    await simulators.start('s1', PRO);
+    await settle(() => shown.inputs() === 1);
+    mac.slow.io = 60;
+    const second = simulators.start('s2', PLUS);
+    await settle(() => mac.asked.some((each) => each.includes(`io ${PLUS} enumerate`)));
+    await simulators.stop('s2');
+    await second;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(shown.inputs(), 1);
+    await simulators.stop('s1');
+  });
+
+  it('gives the light picture to who asks for it, the sharp one to the others', async () => {
+    const { simulators, light, shown, clock } = await setup();
+    await simulators.start('s1', PRO);
+    const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    closing.push(() => server.close());
+    server.on('connection', (socket, req) => { void simulators.stream('s1', socket, req.url === '/light' ? 'light' : 'auto'); });
+    await new Promise((resolve) => server.once('listening', resolve));
+    const watch = (kind: string) => new Promise<string>((resolve) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/${kind}`);
+      socket.once('message', (data: Buffer) => { socket.close(); resolve(data.toString()); });
+    });
+    const stalled = (kind: string) => new Promise<number>((resolve) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/${kind}`);
+      let heard = 0;
+      socket.once('message', () => {
+        socket.pause();
+        setTimeout(() => { clock.ahead += 2000; socket.resume(); }, 100);
+      });
+      socket.on('message', () => { if (++heard === 150) socket.close(1000); });
+      socket.once('close', resolve);
+    });
+    assert.deepEqual([await watch('auto'), light.running(), await watch('light'), light.running()], ['video', 0, 'light video', 1]);
+    shown.flood.on = light.flood.on = true;
+    assert.deepEqual([await stalled('auto'), await stalled('light')], [4001, 1000], 'left to choose, a page that falls behind is told so');
+    await simulators.stop('s1');
+    assert.equal(light.running(), 0, 'gone with the last device');
   });
 
   it('films the screen, keeps one film, and leaves none on the disk', async () => {

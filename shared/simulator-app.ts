@@ -13,7 +13,7 @@ export type AppStep = 'device' | 'project' | 'pods' | 'metro' | 'compile' | 'ins
 export interface BuildError { file: string; line: number; message: string; code: string }
 
 /** Why a launch failed: the compiler's errors, or the step that did not go through. */
-export type AppFailure = 'build' | 'modules' | 'tool' | AppStep;
+export type AppFailure = 'build' | 'modules' | 'packages' | 'tool' | AppStep;
 
 /** `failed`: it could not be installed, or opened */
 export type BesideState = 'installing' | 'running' | 'stopped' | 'crashed' | 'failed';
