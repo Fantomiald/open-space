@@ -1510,6 +1510,14 @@ function deviceHello({ id, name, kind }: DeviceInfo) {
   return { device: { id, name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(id) } } : {}) } };
 }
 
+/** A page's own link to each machine, closed with it, and what its hello tells of them: a linked computer reaches none. */
+function machinesFor(socket: WebSocket, computer: boolean, listener: TerminalListener) {
+  if (computer) return { page: null, hello: {} };
+  const page = machineRelays.page(listener);
+  socket.on('close', () => page.close());
+  return { page, hello: { machines: machineRelays.list() } };
+}
+
 function onConnection(socket: WebSocket, principal: Principal, address: string) {
   const device = principal.kind === 'device' ? devices.list().find((each) => each.id === principal.deviceId) : undefined;
   // unlinked since its upgrade: nothing tells what it was, so it gets nothing
@@ -1549,9 +1557,7 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
     if (caller.kind === 'device') pushSender.pageMoved(caller.deviceId, inFront, false);
   });
   socket.on('error', (error) => record('websocket error', error, false));
-  // its own link to each machine, closed with it; a linked computer reaches none
-  const machinePage = computer ? null : machineRelays.page(terminalListener);
-  socket.on('close', () => machinePage?.close());
+  const machines = machinesFor(socket, computer, terminalListener);
   if (device && devices.touch(device.id, address)) deviceNews(st.devices.firstConnection(device.name));
   // the desktop's Settings > Devices shows when each was last seen
   if (device) broadcast(devicesMessage(), 'master');
@@ -1561,7 +1567,7 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, absence: absences.absence, activeAt: absences.activeAt, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, catalogFound, limitQuestions: sessions.openLimitQuestions(),
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
-    ...(computer ? {} : { machines: machineRelays.list() }),
+    ...machines.hello,
     ...(device ? deviceHello(device) : {}),
   });
   // a link being made, or why the last one was not
@@ -1641,7 +1647,7 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
       devices.touch(caller.deviceId, address);
     }
     // about a machine or a session of one: passed on to it, never handled here
-    if (machinePage?.route(message, caller.kind === 'device' && !devicePermissions().full)) return;
+    if (machines.page?.route(message, caller.kind === 'device' && !devicePermissions().full)) return;
     if (ofThisSocket(message)) return;
     if (computer) computerMessages.add(message);
     await handle(message, send, terminalListener, caller.kind === 'device' && (computer || !devicePermissions().full)).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
