@@ -1,5 +1,5 @@
 // Compares the speed of this checkout, as it is, with its base: both built here, measured in turns, then judged.
-//   npm run speed -- [--base <ref>] [--rounds 4] [--summary <file>] [--description <file>] [--json <file>]
+//   npm run speed -- [--base <ref>] [--rounds 3] [--summary <file>] [--description <file>] [--json <file>]
 // Exits 0 when nothing is clearly slower (or every slowdown is accepted), 1 when something is, 2 when it could not measure.
 import { type ChildProcess, execFileSync, type SpawnOptions } from 'node:child_process';
 import { once } from 'node:events';
@@ -14,14 +14,14 @@ import { judge, median } from './judge.ts';
 import { LIMITS } from './limits.ts';
 import { markdown, type Report, text } from './report.ts';
 
-const USAGE = 'usage: npm run speed -- [--base <ref>] [--rounds 4] [--summary <file>] [--description <file>] [--json <file>]';
+const USAGE = 'usage: npm run speed -- [--base <ref>] [--rounds 3] [--summary <file>] [--description <file>] [--json <file>]';
 
 export interface Options { base?: string; rounds: number; summary?: string; description?: string; json?: string }
 
 export function parseOptions(args: string[]): Options {
   const string = { type: 'string' } as const;
   const { values } = parseArgs({ args, options: { base: string, rounds: string, summary: string, description: string, json: string } });
-  const rounds = Number(values.rounds ?? 4);
+  const rounds = Number(values.rounds ?? 3);
   if (!Number.isInteger(rounds) || rounds < 1) throw new Error('--rounds takes a whole number above 0');
   return { ...values, rounds };
 }

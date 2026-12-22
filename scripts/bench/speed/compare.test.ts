@@ -69,9 +69,9 @@ async function run(project: string, options: { description?: string; summary?: s
 }
 
 describe('options', () => {
-  test('four rounds and nothing else unless said', () => {
-    assert.deepEqual(parseOptions([]), { rounds: 4 });
-    assert.deepEqual(parseOptions(['--base', 'v1', '--rounds', '3', '--summary', 's', '--description', 'd', '--json', 'j']), { base: 'v1', rounds: 3, summary: 's', description: 'd', json: 'j' });
+  test('three rounds and nothing else unless said', () => {
+    assert.deepEqual(parseOptions([]), { rounds: 3 });
+    assert.deepEqual(parseOptions(['--base', 'v1', '--rounds', '5', '--summary', 's', '--description', 'd', '--json', 'j']), { base: 'v1', rounds: 5, summary: 's', description: 'd', json: 'j' });
   });
 
   test('refuses what it does not know', () => {
