@@ -30,7 +30,8 @@ const TICK_MS = 2000;
 /** The messages kept to route a reply to its session. */
 const KEPT_REPLIES = 500;
 const TYPING_MS = 4000;
-const MAX_PARTS = 4;
+/** Past this many messages, a text goes as a file. */
+const MAX_PARTS = 8;
 const IDLE_RESET_MS = 2 * 60 * 60 * 1000;
 /** How long a link code holds: past it, a new one is shown in the page. */
 const LINK_CODE_MS = 15 * 60 * 1000;
@@ -38,7 +39,8 @@ const LINK_CODE_MS = 15 * 60 * 1000;
 const MAX_LINK_TRIES = 5;
 const MAX_CONTEXT_FOLDERS = 80;
 const MAX_QUOTE = 1500;
-const MAX_NOTIFY = 20_000;
+/** A series whose chat is no longer to be written to: it stops there. */
+const SERIES_ENDED = new Error('series ended');
 
 
 interface Stored {
@@ -116,6 +118,8 @@ interface GoAsk { botId: string; runId: string; memberId: string; chatId: number
 /** What a reply to a request for keys ends with: its wait settled with this outcome, or this said in the chat. */
 type KeysOutcome = { settle: string } | { say: string };
 type Question = NonNullable<PermissionPrompt['questions']>[number];
+/** Sends one message to the chat of the series under way, after the pause Telegram asks for. */
+type Send = <T>(message: (chatId: number) => Promise<T>) => Promise<T>;
 
 /** A code linking a chat: 192 random bits, in the characters a t.me/<bot>?start= link carries. */
 const linkCode = () => randomBytes(24).toString('base64url');
@@ -204,6 +208,11 @@ export class Messengers {
   private readonly forced = new Map<string, FollowMode>();
   private readonly awaited = new Map<string, { after: number; started: boolean }>();
   private timer: NodeJS.Timeout | null = null;
+  private stopped = false;
+  /** the series of each bot, sent one after the other so that their messages never mix */
+  private readonly outbox = new Map<string, Promise<unknown>>();
+  /** when the last message went to each chat, by `bot|chat` */
+  private readonly lastSent = new Map<string, number>();
   private ticking = false;
   /** the plain words of each bot, answered one after the other (they resume the same conversation) */
   private readonly asking = new Map<string, Promise<unknown>>();
@@ -236,12 +245,14 @@ export class Messengers {
   tokens(): string[] { return this.bots.map((bot) => bot.token); }
 
   start() {
+    this.stopped = false;
     for (const bot of this.bots) this.listen(bot);
     this.timer ??= setInterval(() => { this.tick().catch((error: unknown) => this.deps.log('messengers: cannot tell the bots', error)); }, TICK_MS);
     this.timer.unref?.();
   }
 
   stop() {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     for (const controller of this.polling.values()) controller.abort();
@@ -375,8 +386,7 @@ export class Messengers {
     const session = sessionId === null ? null : this.deps.sessions().find((each) => each.id === sessionId);
     if (!bot?.chatId) throw new Error(st.messengers.notLinked);
     if (sessionId !== null && !session) throw new Error(st.messengers.sessionGone);
-    const words = text.slice(0, MAX_NOTIFY);
-    const sent = await this.say(bot, session ? `${displayName(session)} : ${words}` : words);
+    const sent = await this.say(bot, session ? `${displayName(session)} : ${text}` : text);
     if (!sent.length) throw new Error(st.messengers.notSent);
     if (session) for (const message of sent) this.remember(bot, message.message_id, session.id);
   }
@@ -400,8 +410,9 @@ export class Messengers {
       const id = choiceId();
       const body = telegram.fit(`${text}\n\n${words.orReply}`);
       try {
-        const message = await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: bot.chatId, ...telegram.formatted(body), reply_markup: { inline_keyboard: [[{ text: words.yes, callback_data: `g:${id}:go` }, { text: words.no, callback_data: `g:${id}:no` }]] } });
-        this.goes.set(id, { botId: bot.id, runId, memberId, chatId: bot.chatId, messageId: message.message_id, text: body, words: '' });
+        const message = await this.sendOne(bot, { ...telegram.formatted(body), reply_markup: { inline_keyboard: [[{ text: words.yes, callback_data: `g:${id}:go` }, { text: words.no, callback_data: `g:${id}:no` }]] } });
+        if (!message) continue;
+        this.goes.set(id, { botId: bot.id, runId, memberId, chatId: message.chat.id, messageId: message.message_id, text: body, words: '' });
         if (this.goes.size > KEPT_REPLIES) this.goes.delete(this.goes.keys().next().value!);
       } catch (error) {
         this.deps.log('messengers: cannot ask for a go', error);
@@ -432,7 +443,7 @@ export class Messengers {
   async sendFile(botId: string, file: string, caption: string) {
     const bot = this.bots.find((each) => each.id === botId);
     if (!bot?.chatId) throw new Error(st.messengers.notLinked);
-    await this.api.sendFile(bot.token, bot.chatId, file, caption);
+    await this.inTurn(bot, (send) => this.captioned(bot, send, file, caption, []));
   }
 
   private write() {
@@ -928,8 +939,10 @@ export class Messengers {
       if (told !== undefined && told >= session.lastSeq) continue;
       this.mentioned.set(session.id, session.lastSeq);
       // the start and the end of its last text: a mention is at the one or the other
-      const said = [session.lastMessage, this.deps.lastWords(session.id)].filter(Boolean).join('\n');
-      if (!mentions(said, user)) continue;
+      const words = this.deps.lastWords(session.id);
+      if (!mentions([session.lastMessage, words].filter(Boolean).join('\n'), user)) continue;
+      // sent once: the start is in the end already, unless there is no end
+      const said = words || session.lastMessage!;
       for (const bot of this.bots) {
         if (bot.chatId === null || this.follows(bot, session, triggers)?.done) continue;
         await this.tell(bot, session, st.messengers.mentioned(session.team.name, displayName(session), said));
@@ -949,8 +962,14 @@ export class Messengers {
     const buttons = options.map((option, index) => [{ text: option.text.slice(0, 60), callback_data: `l:${question.id}:${index}` }]);
     this.sent.set(key, { chatId: bot.chatId!, messageId: 0, text });
     try {
-      const message = await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: bot.chatId, ...telegram.formatted(text), reply_markup: { inline_keyboard: buttons } });
-      this.sent.set(key, { chatId: bot.chatId!, messageId: message.message_id, text });
+      const message = await this.sendOne(bot, { ...telegram.formatted(text), reply_markup: { inline_keyboard: buttons } });
+      // not sent: asked again on a next tick
+      if (!message) {
+        this.sent.delete(key);
+        this.limitChoices.delete(key);
+        return;
+      }
+      this.sent.set(key, { chatId: message.chat.id, messageId: message.message_id, text });
     } catch (error) {
       this.sent.delete(key);
       this.limitChoices.delete(key);
@@ -976,8 +995,13 @@ export class Messengers {
     // kept before sending: the next tick does not send it twice while this one waits for Telegram
     this.sent.set(key, { chatId: bot.chatId!, messageId: 0, text });
     try {
-      const message = await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: bot.chatId, ...telegram.formatted(text), ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}) });
-      this.sent.set(key, { chatId: bot.chatId!, messageId: message.message_id, text });
+      const message = await this.sendOne(bot, { ...telegram.formatted(text), ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}) });
+      if (!message) {
+        this.sent.delete(key);
+        this.keyWaits.delete(key);
+        return;
+      }
+      this.sent.set(key, { chatId: message.chat.id, messageId: message.message_id, text });
       // a reply to a request for keys is never routed to the session (takeKeys)
       if (wait.secrets?.length) this.rememberKeys(bot, message.message_id, key);
       else this.remember(bot, message.message_id, session.id);
@@ -1006,11 +1030,10 @@ export class Messengers {
       for (const file of ev.files) {
         const stored = file.stored && this.deps.attachment(file.stored);
         if (!stored) continue;
-        const message = await this.api.sendFile(bot.token, bot.chatId!, stored, `${displayName(session)} : ${ev.caption ?? file.title}`).catch((error: unknown) => {
-          this.deps.log('messengers: cannot send a file', error);
-          return null;
-        });
-        if (message) this.remember(bot, message.message_id, session.id);
+        const sent: TelegramMessage[] = [];
+        await this.inTurn(bot, (send) => this.captioned(bot, send, stored, `${displayName(session)} : ${ev.caption ?? file.title}`, sent))
+          .catch((error: unknown) => this.deps.log('messengers: cannot send a file', error));
+        for (const message of sent) this.remember(bot, message.message_id, session.id);
       }
     }
     if (session.state === 'error' && before.state !== 'error') {
@@ -1042,24 +1065,71 @@ export class Messengers {
 
   private async say(bot: Stored, source: string, replyTo?: number): Promise<TelegramMessage[]> {
     if (bot.chatId === null) return [];
-    const text = withoutFormats(source);
-    const chatId = bot.chatId;
-    const parts = telegram.split(text);
     const sent: TelegramMessage[] = [];
-    const reply = (first: boolean) => (first && replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {});
     try {
-      if (parts.length > MAX_PARTS) {
-        sent.push(await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...telegram.formatted(`${parts[0]}\n\n${st.messengers.continuedInFile}`), ...reply(true) }));
-        sent.push(await this.api.sendText(bot.token, chatId, 'message.txt', text));
-        return sent;
-      }
-      for (const [index, part] of (parts.length ? parts : [text]).entries()) {
-        sent.push(await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...telegram.formatted(part), ...reply(index === 0) }));
-      }
+      await this.inTurn(bot, (send) => this.sendWhole(bot, send, source, sent, replyTo));
     } catch (error) {
       this.deps.log('messengers: cannot send', error);
     }
     return sent;
+  }
+
+  /**
+   * Runs `job` after the bot's earlier ones, so that the messages of two series never mix. Null when the series ended on
+   * the way: the bot removed, linked to another chat, or the bots stopped. A job never calls inTurn: it would wait for
+   * itself.
+   */
+  private inTurn<T>(bot: Stored, job: (send: Send) => Promise<T>): Promise<T | null> {
+    const chatId = bot.chatId;
+    const key = `${bot.id}|${chatId}`;
+    // a group takes 20 messages a minute
+    const gap = this.api.GAP_MS * ((chatId ?? 0) < 0 ? 3 : 1);
+    const send: Send = async (message) => {
+      const due = (this.lastSent.get(key) ?? -Infinity) + gap;
+      // a timer may fire a little early
+      while (performance.now() < due) await new Promise((resolve) => setTimeout(resolve, Math.ceil(due - performance.now())).unref());
+      if (this.stopped || chatId === null || bot.chatId !== chatId || !this.bots.includes(bot)) throw SERIES_ENDED;
+      try {
+        return await message(chatId);
+      } finally {
+        this.lastSent.set(key, performance.now());
+      }
+    };
+    const turn = (this.outbox.get(bot.id) ?? Promise.resolve()).then(() => job(send)).catch((error: unknown) => {
+      if (error === SERIES_ENDED) return null;
+      throw error;
+    });
+    this.outbox.set(bot.id, turn.catch(() => undefined));
+    return turn;
+  }
+
+  /** One message, in its turn. */
+  private sendOne(bot: Stored, body: Record<string, unknown>): Promise<TelegramMessage | null> {
+    return this.inTurn(bot, (send) => send((chatId) => this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...body })));
+  }
+
+  /** A text, whole, within a turn: numbered messages when it is long, a file past MAX_PARTS of them. What went is added to `sent`. */
+  private async sendWhole(bot: Stored, send: Send, source: string, sent: TelegramMessage[], replyTo?: number) {
+    const text = withoutFormats(source);
+    const parts = telegram.pieces(text);
+    const message = async (part: string, first: boolean) => {
+      const reply = first && replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {};
+      sent.push(await send((chatId) => this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...telegram.formatted(part), ...reply })));
+    };
+    if (parts.length > MAX_PARTS) {
+      // the first piece without its number, then all of it in the file
+      await message(`${parts[0]!.slice(parts[0]!.indexOf('\n') + 1)}\n\n${st.messengers.continuedInFile}`, true);
+      sent.push(await send((chatId) => this.api.sendText(bot.token, chatId, 'message.txt', text)));
+      return;
+    }
+    for (const [index, part] of parts.entries()) await message(part, index === 0);
+  }
+
+  /** A file and its caption, within a turn: a caption too long for Telegram goes first, as any text, and the file bare. */
+  private async captioned(bot: Stored, send: Send, file: string, caption: string, sent: TelegramMessage[]) {
+    const long = caption.length > telegram.MAX_CAPTION;
+    if (long) await this.sendWhole(bot, send, caption, sent);
+    sent.push(await send((chatId) => this.api.sendFile(bot.token, chatId, file, long ? '' : caption)));
   }
 
   private remember(bot: Stored, messageId: number, sessionId: string) {

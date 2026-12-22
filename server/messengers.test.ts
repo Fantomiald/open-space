@@ -24,31 +24,37 @@ const until = async (check: () => boolean) => {
   assert.ok(check(), 'never happened');
 };
 
-/** A Telegram that queues the updates given and records every call; the methods put in `failing` are refused. */
-function fakeTelegram() {
-  const calls: { method: string; body: Record<string, unknown>; id?: number }[] = [];
+/** A Telegram that queues the updates given and records every call; the methods put in `failing` and the messages `refuse` picks are refused. */
+function fakeTelegram(gap = 0) {
+  const calls: { method: string; body: Record<string, unknown>; id?: number; at?: number }[] = [];
   const updates: telegram.TelegramUpdate[] = [];
   const failing = new Set<string>();
+  const refusing: { refuse?: (body: Record<string, unknown>) => boolean } = {};
   let id = 1;
   let messageId = 100;
+  const record = (method: string, body: Record<string, unknown>) => {
+    calls.push({ method, body, id: ++messageId, at: performance.now() });
+    if (failing.has(method) || refusing.refuse?.(body)) throw new telegram.TelegramError(400, 'Bad Request: refused');
+    return { message_id: messageId, chat: { id: 42 } };
+  };
   const api: typeof telegram = {
     ...telegram,
+    GAP_MS: gap,
     call: (async (_token: string, method: string, body: Record<string, unknown> = {}) => {
       if (method === 'getUpdates') {
         await new Promise((resolve) => setTimeout(resolve, 2));
         return updates.splice(0);
       }
       if (method === 'getMe') { calls.push({ method, body }); return { username: 'office_bot' }; }
-      calls.push({ method, body, id: ++messageId });
-      if (failing.has(method)) throw new telegram.TelegramError(400, 'Bad Request: refused');
-      return { message_id: messageId, chat: { id: 42 } };
+      return record(method, body);
     }) as typeof telegram.call,
-    sendFile: async (_token, _chat, file) => { calls.push({ method: 'sendFile', body: { file } }); return { message_id: ++messageId, chat: { id: 42 } }; },
+    sendFile: async (_token, _chat, file, caption) => record('sendFile', { file, caption }),
+    sendText: async (_token, _chat, name, text) => record('sendText', { name, text }),
     download: async () => Buffer.from('bytes'),
   };
   const push = (update: Omit<telegram.TelegramUpdate, 'update_id'>) => updates.push({ update_id: id++, ...update });
   const message = (text: string, extra: Partial<telegram.TelegramMessage> = {}) => push({ message: { message_id: ++messageId, chat: { id: 42 }, text, ...extra } });
-  return { api, calls, failing, push, message, sent: (method: string) => calls.filter((each) => each.method === method) };
+  return { api, calls, failing, refusing, push, message, sent: (method: string) => calls.filter((each) => each.method === method) };
 }
 
 describe('the chat bots', () => {
@@ -799,7 +805,7 @@ describe('keys given by replying to the bot', () => {
         const parts = fake.sent('sendMessage').slice(before).map((each) => String(each.body.text));
         assert.equal(parts.length, 2);
         assert.ok(parts.every((part) => part.length <= telegram.MAX_TEXT && !part.endsWith('…')));
-        assert.ok(parts[1]!.startsWith('x'), 'nothing lost');
+        assert.equal(parts.map((part) => part.replace(/^\d\/2\n/, '')).join(''), st.messengers.done('JD', said), 'nothing lost');
 
         said = Array.from({ length: 10 }, () => paragraph).join('\n\n');
         await finish();
@@ -1269,5 +1275,184 @@ describe('the agent of the bots when Atrium stops', () => {
     agent.stop();
     const outcome = await Promise.race([answer, new Promise((resolve) => setTimeout(() => resolve('still running'), 3000))]);
     assert.deepEqual(outcome, { text: 'failed', conversation: null });
+  });
+});
+
+describe('long messages, sent whole and in turn', () => {
+  /** A linked bot following the session `s1`, its sends so far forgotten. */
+  const linked = async (file: string, { gap = 0, chat = 42, overrides = {} as Partial<MessengersDeps> } = {}) => {
+    const fake = fakeTelegram(gap);
+    const done: string[] = [];
+    const session = { id: 's1', name: 'JD', cwd: '/work/pilou', state: 'work', stateSince: 0, permissions: [] as PermissionPrompt[] } as unknown as SessionInfo;
+    const messengers = new Messengers({
+      file: path.join(base, file), api: fake.api,
+      sessions: () => [session], events: () => [], lastWords: () => '', triggers: () => [],
+      answer: () => {}, reply: () => {}, send: (id, text) => done.push(`send ${id} ${text}`), interrupt: () => {}, remote: () => {},
+      fire: async () => { throw new Error('unused'); }, startSession: async () => session, folders: () => [],
+      saveUpload: (name) => name, attachment: () => null,
+      agent: async () => ({ text: '', conversation: null }), giveSecrets: () => [], onChange: () => {}, log: () => {},
+      ...overrides,
+    });
+    messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions: true, model: '' });
+    fake.message(`/start ${messengers.list()[0]!.linkCode}`, { chat: { id: chat } });
+    await until(() => fake.sent('sendMessage').length === 1);
+    fake.calls.length = 0;
+    const texts = () => fake.sent('sendMessage').map((each) => String(each.body.text));
+    return { fake, done, session, messengers, texts, bot: messengers.list()[0]!.id };
+  };
+  /** Words of no two alike, so that a lost or doubled one shows. */
+  const long = (length: number, word = 'w') => Array.from({ length: length / 4 }, (_, index) => `${word}${index}`).join(' ').slice(0, length);
+  const joined = (messages: string[]) => messages.map((text) => text.replace(/^\d+\/\d+\n/, '')).join('');
+  const numbers = (messages: string[]) => messages.map((text) => text.split('\n')[0]);
+
+  it('sends a long last answer as numbered messages, a reply to any reaching its session', async () => {
+    const answer = long(9000);
+    const { fake, done, session, messengers, texts } = await linked('long-done.json', { overrides: { lastWords: () => answer } });
+    try {
+      await messengers.tick();
+      session.state = 'wait';
+      await messengers.tick();
+      assert.deepEqual(numbers(texts()), ['1/3', '2/3', '3/3']);
+      assert.equal(joined(texts()), st.messengers.done('JD', answer));
+      fake.message('go on', { reply_to_message: { message_id: fake.sent('sendMessage')[1]!.id! } });
+      await until(() => done.includes('send s1 go on'));
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('sends what a session notifies whole, and past 8 messages as a file', async () => {
+    const { fake, done, messengers, texts, bot } = await linked('long-notify.json');
+    try {
+      await messengers.notify(bot, 's1', long(25_000));
+      assert.equal(texts().length, 7);
+      assert.equal(joined(texts()), `JD : ${long(25_000)}`);
+
+      fake.calls.length = 0;
+      await messengers.notify(bot, 's1', long(40_000));
+      assert.deepEqual(fake.calls.map((each) => each.method), ['sendMessage', 'sendText']);
+      const [first, file] = fake.calls;
+      assert.ok(texts()[0]!.startsWith('JD : w0 w1 '), 'no number on the first message');
+      assert.ok(texts()[0]!.endsWith(st.messengers.continuedInFile));
+      assert.deepEqual(file!.body, { name: 'message.txt', text: `JD : ${long(40_000)}` });
+      fake.message('from the file', { reply_to_message: { message_id: file!.id! } });
+      fake.message('from the start', { reply_to_message: { message_id: first!.id! } });
+      await until(() => done.length === 2);
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('keeps the messages of sends made at once one series after the other', async () => {
+    const { messengers, texts, bot } = await linked('long-mixed.json');
+    try {
+      await Promise.all([messengers.notify(bot, null, long(9000, 'a')), messengers.tellFollowers('s1', long(9000, 'b')), messengers.notify(bot, null, long(9000, 'c'))]);
+      assert.deepEqual(numbers(texts()), ['1/3', '2/3', '3/3', '1/3', '2/3', '3/3', '1/3', '2/3', '3/3']);
+      assert.deepEqual([0, 3, 6].map((from) => joined(texts().slice(from, from + 3))), [long(9000, 'a'), long(9000, 'b'), long(9000, 'c')]);
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  for (const { chat, gap, of } of [{ chat: 42, gap: 20, of: 'a chat' }, { chat: -42, gap: 60, of: 'a group, three times slower' }]) {
+    it(`leaves a pause between two messages to ${of}`, async () => {
+      const { fake, messengers, bot } = await linked(`long-gap-${chat}.json`, { gap: 20, chat });
+      try {
+        await Promise.all([messengers.notify(bot, null, long(9000)), messengers.notify(bot, null, 'short')]);
+        const starts = fake.sent('sendMessage').map((each) => each.at!);
+        assert.equal(starts.length, 4);
+        for (const [index, start] of starts.slice(1).entries()) assert.ok(start - starts[index]! >= gap, `${start - starts[index]!} ms`);
+      } finally {
+        messengers.stop();
+      }
+    });
+  }
+
+  it('sends the next message after a piece Telegram refused', async () => {
+    const { fake, messengers, texts, bot } = await linked('long-refused.json');
+    try {
+      fake.refusing.refuse = (body) => String(body.text).startsWith('2/3');
+      await Promise.all([messengers.notify(bot, null, long(9000)), messengers.notify(bot, null, 'next')]);
+      assert.deepEqual(numbers(texts()), ['1/3', '2/3', 'next']);
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  for (const [name, end] of [
+    ['the bot is removed', (messengers: Messengers, bot: string) => messengers.remove(bot)],
+    ['another chat is to be linked', (messengers: Messengers, bot: string) => messengers.relink(bot)],
+    ['the bots stop', (messengers: Messengers) => messengers.stop()],
+  ] as const) {
+    it(`ends a series, without an error, when ${name}`, async () => {
+      const { messengers, texts, bot } = await linked(`long-end-${name.replaceAll(' ', '-')}.json`, { gap: 20 });
+      try {
+        const sending = messengers.notify(bot, null, long(25_000));
+        await until(() => texts().length > 0);
+        end(messengers, bot);
+        await sending;
+        assert.ok(texts().length < 7, `${texts().length} sent`);
+      } finally {
+        messengers.stop();
+      }
+    });
+  }
+
+  it('keeps the address of a link that falls on a cut', async () => {
+    const { fake, messengers, bot } = await linked('long-link.json');
+    try {
+      await messengers.notify(bot, null, `${long(3780)} [the pull request](https://github.com/acme/app/pull/12) ${long(2000)}`);
+      const entities = fake.sent('sendMessage').flatMap((each) => (each.body.entities as telegram.Entity[] | undefined) ?? []);
+      assert.deepEqual(entities.map((each) => each.type === 'text_link' && each.url), ['https://github.com/acme/app/pull/12']);
+      assert.ok(String(fake.sent('sendMessage')[1]!.body.text).includes('the pull request'));
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('sends a caption too long for Telegram as a message before its file', async () => {
+    let caption = long(1500);
+    const events: LoggedEvent[] = [];
+    const { fake, done, session, messengers, bot } = await linked('long-caption.json', {
+      overrides: { events: (_id, after) => events.filter((each) => each.seq > after), attachment: (stored) => `/kept/${stored}` },
+    });
+    try {
+      await messengers.tick();
+      events.push({ seq: 1, at: 0, ev: { k: 'files', who: 'JD', caption, files: [{ title: 'report.pdf', stored: 'report.pdf' }] } } as unknown as LoggedEvent);
+      session.state = 'work';
+      await messengers.tick();
+      assert.deepEqual(fake.calls.map((each) => [each.method, each.body.text ?? each.body.caption]), [['sendMessage', `JD : ${caption}`], ['sendFile', '']]);
+      for (const [index, call] of fake.calls.slice(0, 2).entries()) fake.message(`reply ${index}`, { reply_to_message: { message_id: call.id! } });
+      await until(() => done.length === 2);
+
+      fake.calls.length = 0;
+      await messengers.sendFile(bot, '/kept/shot.png', caption);
+      assert.deepEqual(fake.calls.map((each) => [each.method, each.body.text ?? each.body.caption]), [['sendMessage', caption], ['sendFile', '']]);
+
+      fake.calls.length = 0;
+      caption = long(telegram.MAX_CAPTION);
+      await messengers.sendFile(bot, '/kept/shot.png', caption);
+      assert.deepEqual(fake.calls.map((each) => [each.method, each.body.caption]), [['sendFile', caption]]);
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('sends the message that names the user once, its beginning not doubled', async () => {
+    const words = `@Sam here is the plan. ${long(1000)}`;
+    const { session, messengers, texts } = await linked('long-mention.json', { overrides: { lastWords: () => words, user: () => 'Sam' } });
+    Object.assign(session, { team: { runId: 'r', teamId: 't', name: 'Docs team', member: 'm1' }, createdAt: Date.now() + 60_000, lastSeq: 4, lastMessage: words.slice(0, 400), state: 'wait' });
+    try {
+      // a chat that follows the session would be told its end instead
+      messengers.setFollow(messengers.list()[0]!.id, 's1', 'unfollow');
+      await messengers.tick();
+      assert.deepEqual(texts(), [st.messengers.mentioned('Docs team', 'JD', words)]);
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('gives the previous step\'s words whole when it asks for a go', () => {
+    assert.ok(st.messengers.go.ask('App', 'Lina', { from: 'Sam', text: long(2000) }).endsWith(long(2000)));
   });
 });
