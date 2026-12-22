@@ -39,8 +39,8 @@ One Apple M4 Pro, macOS 27, Chrome 159. Both screens ran the same scenario on a 
 | Memory at start (MB) | 773 | 166 | 180 | 295 (page process only) | measured: MEM of `top`, all the screen's processes |
 | Memory after 10 minutes (MB) | 822 | 144 | 213 | 476 (page process only) | measured: one run of 10 minutes, as above |
 | Start (ms) | 700 | 325 | not measured | not measured | measured: launch to conversation drawn, server already up, median of 5 |
-| Size installed (MB) | 314.3 | 24.6 | | | measured: the Mac app for Apple chips, server included; the stripped prototype alone. 1 MB = 1,000,000 bytes |
-| Size with what must ship (MB) | 314.3 | 149.3 without the page, 157.7 with it | | | added up, no such package was built: prototype, Node, server, terminal library, and the page for phones |
+| Size installed (MB) | 314.3 | 24.6 | not measured | not measured | measured: the Mac app for Apple chips, server included; the stripped prototype alone. 1 MB = 1,000,000 bytes |
+| Size with what must ship (MB) | 314.3 | 149.3 without the page, 157.7 with it | not measured | not measured | added up, no such package was built: prototype, Node, server, terminal library, and the page for phones |
 
 The 10 minute run says the same: typing p95 with 8 writing 17.5 ms against 21.0 ms (17 % lower), longest pause 87 ms against 197 ms, 1 pause over 50 ms against 138.
 
