@@ -52,6 +52,8 @@ async function computer(over: Partial<ComputersDeps> = {}, wrap = (driver: Compu
     onState: (id, state) => { states.set(id, state); },
     findApp: async (name) => { const app = APPS.get(name); return app ? { app } : { close: ['TextEdit'] }; },
     ...over,
+    // no time for the hand to settle, but in the tests about it
+    limits: { settleMs: 0, ...over.limits },
   });
   made.push(mac);
 
@@ -484,7 +486,8 @@ describe('the rules come before the app is brought back: nothing is opened that 
       inAtrium(at, window);
       const from = at.done().length;
       const typing = { kind: 'type', text: 'two' } as const;
-      assert.deepEqual(await at.mac.act('a', typing), { done: 'blocked', why });
+      const { done, why: said } = await at.mac.act('a', typing) as { done: string; why?: string };
+      assert.deepEqual([done, said], ['blocked', why]);
       assert.deepEqual(opens(at, from), []);
       inAtrium(at);
       ok(await at.mac.act('a', typing));
@@ -730,6 +733,64 @@ describe('one mouse', () => {
   });
 });
 
+describe('the hand still on its way after a click in Atrium', () => {
+  it('pauses nothing just after an answer, and does once it moves later', async () => {
+    const at = await computer({ limits: { settleMs: 3000 } });
+    await at.opened();
+    at.move(700, 700);
+    await pause(300);
+    ok(await at.mac.act('a', { kind: 'press', keys: ['cmd+n'] }));
+    at.move(900, 720);
+    await pause(300);
+    assert.equal(at.state().phase, 'acting');
+    // where it settled is where it is expected from then on
+    await pause(3000);
+    assert.equal(at.state().phase, 'acting');
+    at.move(300, 300);
+    await until(() => at.state().phase === 'paused');
+  });
+
+  it('nor just after “Let it go on”', async () => {
+    const at = await computer({ limits: { settleMs: 1500 } });
+    await at.opened();
+    await pause(1700);
+    at.move(700, 700);
+    await until(() => at.state().phase === 'paused');
+    at.mac.resume();
+    ok(await at.mac.act('a', { kind: 'type', text: 'x' }));
+    at.move(900, 720);
+    await pause(300);
+    assert.equal(at.state().phase, 'acting');
+  });
+});
+
+describe('a panel over the app in front', () => {
+  const LAUNCHER = { bundleId: 'com.example.launcher', name: 'Launcher' };
+  const panel = { ...windowOf(LAUNCHER, 700, 70), layer: 8 };
+
+  it('takes no key of the agent, and is named', async () => {
+    const at = await computer();
+    await at.opened();
+    at.screen({ windows: [panel, windowOf(EDIT, 501, 41)] });
+    const refused = { done: 'blocked', why: 'floating', app: LAUNCHER };
+    assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'a' }), refused);
+    assert.deepEqual(await at.mac.act('a', { kind: 'press', keys: ['return'] }), refused);
+    assert.deepEqual(at.tools(), ['open']);
+    at.screen({});
+    ok(await at.mac.act('a', { kind: 'type', text: 'a' }));
+  });
+
+  it('is not Atrium’s own window over the app to bring back', async () => {
+    const at = await mac();
+    await at.opened();
+    at.show(ATRIUM);
+    const browser = { bundleId: 'com.example.browser', name: 'Browser' };
+    at.screen({ front: { pid: 601, ...browser }, windows: [windowOf(browser, 601, 61), windowOf(EDIT, 501, 41)] });
+    ok(await at.mac.act('a', { kind: 'type', text: 'two' }));
+    assert.deepEqual(opens(at, 1), [`open ${EDIT.bundleId}`, 'type']);
+  });
+});
+
 describe('stop', () => {
   it('ends a hung action at once, kills the driver, interrupts the turn and frees the mouse', async () => {
     const at = await computer();
@@ -887,6 +948,84 @@ describe('pictures', () => {
     at.mac.watch('a', page.res);
     assert.equal(page.pictures(), 0);
     assert.deepEqual(await at.mac.act('a', { kind: 'click', x: 1, y: 1 }), { done: 'blocked', why: 'noPicture' });
+  });
+
+  describe('of a window the driver cannot read', () => {
+    const main = windowOf(EDIT, 501, 41);
+    /** what TextEdit lays over its window while one types: a window of its own, no window for Accessibility */
+    const bubble = { ...main, id: 42, bounds: { x: 200, y: 200, width: 120, height: 40 }, unreadable: true };
+    const pid = { front: { pid: 501, ...EDIT } };
+
+    it('shows the window under the app’s suggestion bubble, which can be clicked and typed in', async () => {
+      const at = await computer();
+      await at.opened();
+      at.screen({ ...pid, windows: [bubble, main] });
+      const typed = ok(await at.mac.act('a', { kind: 'type', text: 'hello' }));
+      assert.deepEqual(typed.picture?.size, { width: 400, height: 300 });
+      assert.deepEqual(ok(await at.mac.act('a', { kind: 'look' })).picture?.size, { width: 400, height: 300 });
+      ok(await at.mac.act('a', { kind: 'type', text: 'again' }));
+      assert.equal(at.done().at(-1)!.args.window_id, 41);
+      ok(await at.mac.act('a', { kind: 'click', x: 10, y: 20 }));
+      assert.deepEqual(at.done().at(-1)!.at, { x: 120, y: 140 });
+    });
+
+    it('takes the picture again when the bubble came while it was taken', async () => {
+      let during = () => {};
+      const at = await computer({}, (driver) => ({
+        ...driver,
+        start: async () => {
+          const real = await driver.start();
+          return Object.assign(Object.create(real), {
+            look: async (id: number) => { const seen = await real.look(id); during(); return seen; },
+          }) as typeof real;
+        },
+      }));
+      await at.opened();
+      during = () => at.screen({ ...pid, windows: [bubble, main] });
+      assert.ok(ok(await at.mac.act('a', { kind: 'type', text: 'hello' })).picture);
+    });
+
+    it('withholds the window under it too when it holds a password field', async () => {
+      const at = await computer({}, (driver) => ({
+        ...driver,
+        start: async () => {
+          const real = await driver.start();
+          return Object.assign(Object.create(real), {
+            look: async (id: number) => ({ ...await real.look(id), elements: [{ id: 'T1', role: 'textField', axRole: 'AXSecureTextField', roleDescription: null, label: null, title: null, value: null, bounds: null }] }),
+          }) as typeof real;
+        },
+      }));
+      at.screen({ ...pid, windows: [bubble, main] });
+      const opening = at.mac.act('a', { kind: 'open', app: 'TextEdit' });
+      await at.answer('allow');
+      const opened = ok(await opening);
+      assert.deepEqual([opened.picture, opened.hidden], [null, 'password']);
+    });
+
+    it('never shows another document in its place', async () => {
+      const at = await computer();
+      await at.opened();
+      at.screen({ ...pid, windows: [{ ...main, id: 43, unreadable: true }, main] });
+      const typed = ok(await at.mac.act('a', { kind: 'type', text: 'x' }));
+      assert.deepEqual([typed.picture, typed.unread], [null, true]);
+    });
+
+    it('tries once more', async () => {
+      const at = await computer();
+      await at.opened();
+      at.screen({ ...pid, windows: [{ ...main, unreadable: 'once' }] });
+      assert.ok(ok(await at.mac.act('a', { kind: 'look' })).picture);
+    });
+
+    it('says what was done all the same, and that the picture is missing', async () => {
+      const at = await computer();
+      at.screen({ ...pid, windows: [{ ...main, unreadable: true }] });
+      const opening = at.mac.act('a', { kind: 'open', app: 'TextEdit' });
+      await at.answer('allow');
+      const opened = ok(await opening);
+      assert.deepEqual([opened.app, opened.picture, opened.hidden, opened.unread], [EDIT, null, null, true]);
+      assert.equal((await at.mac.act('a', { kind: 'look' })).done, 'failed');
+    });
   });
 
   it('streams the last one, then one now and then while someone watches and the session has the mouse', async () => {

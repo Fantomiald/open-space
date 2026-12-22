@@ -402,7 +402,7 @@ class Peekaboo implements Driver {
     try {
       // the path, or the program leaves its picture among the temporary files
       // fresh, or the elements may be those of a moment ago; larger limits than its own, which cut most apps short
-      // ponytail: not tried on a real app; a list still cut only withholds the picture
+      // ponytail: a list still cut only withholds the picture
       const { meta, image, text, cut } = await this.sure('see', { window_id: windowId, include_elements: true, fresh: true, max_depth: 40, max_elements: 3000, max_children: 500, path: file });
       const context = isJson(meta.coordinate_context) ? meta.coordinate_context : {};
       const bounds = boundsOf(context.logical_bounds);

@@ -98,6 +98,7 @@ macOS gives these two permissions to the program that runs Atrium: the app, or t
 
 - Act in a security window of macOS (a password or permission request), or while Spotlight is on screen.
 - Type, press a key or take a picture while a password field has the focus.
+- Type or press a key while a panel of another app (a launcher such as Raycast or Alfred, a terminal's drop-down, a recorder's bar) is over the screen: such a panel can take the keys. The agent names it, close it and it can go on. Menu bar icons, notifications and input methods do not count.
 - Press a shortcut that leaves the app, such as Cmd+Tab, Cmd+Space, Cmd+H, Cmd+Q or a screenshot.
 - Click in a window of an app that is not in front, in the menu bar or on the Dock.
 - Look at the whole screen: a picture shows the window of the app in front.
@@ -107,7 +108,7 @@ What the agent sees is part of its conversation with Claude, like any file it re
 ### How to stop
 
 - **Stop**, in the tab or in the bar at the top of the window, ends it at once: it cuts the driver, turns the Mac apps off for that session and interrupts its turn. A linked phone can press it too, but cannot turn the Mac apps on, answer a card or resume.
-- **Move the mouse** between two of the agent's actions and it pauses, until you click **Let it go on**.
+- **Move the mouse** between two of the agent's actions and it pauses, until you click **Let it go on**. A message to the agent does not lift the pause. For 3 seconds after you answer a card or click that button, moving the mouse pauses nothing.
 - If you go to Atrium while the agent works, it brings its app back in front, unless a password field has the focus or macOS shows a security window or Spotlight. An app it asks for each time, such as a terminal, comes back only after your yes. Only moving the mouse pauses it.
 - **Turn off**, at the top of the tab, switches it off for the session. So do putting the session to rest, closing it and restarting Atrium. The apps you allowed are asked again next time.
 

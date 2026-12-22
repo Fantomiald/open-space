@@ -6,7 +6,9 @@
 //   no argument        the watcher: a reading of the screen every 200 ms, the pointer following the last click or move
 // $FAKE_COMPUTER/screen.json changes the screen, read again each time: { front, windows, usable, secure,
 // permissions: { screen, accessibility }, hang: true (no call is answered), die: true (both programs end),
-// cut: 'truncated' or 'incomplete' (the element list stops short, said only in the text), ignoresHome: true }.
+// cut: 'truncated' or 'incomplete' (the element list stops short, said only in the text), ignoresHome: true }. A window with
+// unreadable: true is none for Accessibility (an app's suggestion bubble), and a look at it fails; with unreadable: 'once',
+// only the first one does.
 // Like Peekaboo, each look keeps a copy of the capture under <home>/.peekaboo/snapshots, where <home> is
 // CFFIXED_USER_HOME, or $FAKE_COMPUTER/account with ignoresHome, and a click needs that copy.
 // The driver writes its pid, arguments and environment to $FAKE_COMPUTER/driver.json.
@@ -74,9 +76,16 @@ const failed = (message, meta) => ({ isError: true, content: [text(message)], _m
 const unverified = (state) => ({ state, effect: 'unverifiable', mutation_dispatched: true, retry_safe: false });
 const refused = (message) => failed(message, { state: 'refused', effect: 'refused', mutation_dispatched: false, retry_safe: true });
 
+/** the windows a look failed at */
+const misread = new Set();
+
 function see(args) {
   const now = screen();
   const window = now.windows.find((each) => each.id === args.window_id) ?? now.windows[0];
+  if (window.unreadable === true || (window.unreadable === 'once' && !misread.has(window.id))) {
+    misread.add(window.id);
+    return failed('Failed to capture UI state: Warning: AX tree incomplete at incomplete accessibility read. Retry once to obtain a fresh observation.', {});
+  }
   const size = { width: Math.round(window.bounds.width / 2), height: Math.round(window.bounds.height / 2) };
   const image = picture(size.width, size.height);
   if (args.path) writeFileSync(args.path, image);

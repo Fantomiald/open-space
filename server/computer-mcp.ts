@@ -97,8 +97,9 @@ const failure = (...lines: (string | undefined)[]): ToolResult => ({ content: [s
 const imageOf = ({ data, type }: Picture): Content => ({ type: 'image', data: data.toString('base64'), mimeType: type });
 
 function done(name: string, outcome: Extract<ComputerOutcome, { done: 'ok' }>): ToolResult {
-  const { app, confirmed, picture, hidden } = outcome;
-  const seen = picture ? st.computer.picture(picture.size.width, picture.size.height) : st.computer.noPicture;
+  const { app, confirmed, picture, hidden, unread } = outcome;
+  const none = unread ? st.computer.unread : st.computer.noPicture;
+  const seen = picture ? st.computer.picture(picture.size.width, picture.size.height) : none;
   const text = said(st.computer.done(name, app?.name ?? ''), confirmed ? undefined : st.computer.unconfirmed, hidden ? st.computer.hidden : seen, st.computer.data);
   return { content: picture ? [text, imageOf(picture)] : [text] };
 }
@@ -112,7 +113,7 @@ function waitingFor(outcome: Extract<ComputerOutcome, { done: 'waiting' }>): str
 function reasonOf(outcome: Unfinished): string {
   if (outcome.done === 'waiting') return waitingFor(outcome);
   if (outcome.done === 'refused') return st.computer.refused(outcome.app.name);
-  if (outcome.done === 'blocked') return st.computer.blocked[outcome.why];
+  if (outcome.done === 'blocked') return outcome.why === 'floating' ? st.computer.floating(outcome.app?.name ?? '') : st.computer.blocked[outcome.why];
   const { why } = outcome;
   return why === 'turnEnded' || why === 'idle' || why === 'noReading' ? st.computer.failed[why] : st.computer.failed.other(why);
 }

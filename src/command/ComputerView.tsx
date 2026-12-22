@@ -42,7 +42,7 @@ export function ComputerView({ session }: { session: SessionInfo }) {
       )}
       {view === 'paused' && (
         <div className="cp-computer__notice" role="alert">
-          <strong>{words.paused}</strong>
+          <span><strong>{words.paused}.</strong>{!onDevice && ` ${words.pausedHint}`}</span>
           {!onDevice && <button type="button" className="cp-button" data-size="small" data-variant="primary" onClick={turn('resume')}>{words.resume}</button>}
         </div>
       )}

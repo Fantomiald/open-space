@@ -98,6 +98,7 @@ macOS donne ces deux autorisations au programme qui fait tourner Atrium : l'app,
 
 - Agir dans une fenêtre de sécurité de macOS (demande de mot de passe ou d'autorisation), ni tant que Spotlight est à l'écran.
 - Taper, presser une touche ou prendre une image quand un champ de mot de passe a le focus.
+- Taper ou presser une touche quand un panneau d'une autre app (un lanceur comme Raycast ou Alfred, un terminal déroulant, la barre d'un enregistreur) est au-dessus de l'écran : il peut prendre les touches. L'agent te dit lequel, ferme-le et il peut continuer. Les icônes de la barre de menus, les notifications et les méthodes de saisie ne comptent pas.
 - Presser un raccourci qui quitte l'app, comme Cmd+Tab, Cmd+Espace, Cmd+H, Cmd+Q ou une capture d'écran.
 - Cliquer dans la fenêtre d'une app qui n'est pas devant, dans la barre de menus ou sur le Dock.
 - Regarder tout l'écran : une image montre la fenêtre de l'app devant.
@@ -107,7 +108,7 @@ Ce que l'agent voit fait partie de sa conversation avec Claude, comme un fichier
 ### Comment l'arrêter
 
 - **Stop**, dans l'onglet ou dans la barre en haut de la fenêtre, arrête tout de suite : le pilote est coupé, les apps du Mac sont désactivées pour la session et son tour est interrompu. Un téléphone lié peut aussi l'utiliser, mais ne peut ni activer les apps du Mac, ni répondre à une carte, ni relancer après une pause.
-- **Bouge la souris** entre deux actions de l'agent : il se met en pause, jusqu'à ce que tu cliques sur **Laisser continuer**.
+- **Bouge la souris** entre deux actions de l'agent : il se met en pause, jusqu'à ce que tu cliques sur **Laisser continuer**. Un message à l'agent ne lève pas la pause. Pendant 3 secondes après ta réponse à une carte ou un clic sur ce bouton, bouger la souris ne met rien en pause.
 - Si tu vas dans Atrium pendant que l'agent travaille, il remet son app au premier plan, sauf quand un champ de mot de passe a le focus ou que macOS affiche une fenêtre de sécurité ou Spotlight. Une app demandée à chaque fois, comme un terminal, ne revient qu'après ton accord. Seul un mouvement de souris le met en pause.
 - **Désactiver**, en haut de l'onglet, éteint les apps du Mac pour la session. La mise au repos, la fermeture et un redémarrage d'Atrium aussi. Les apps acceptées sont redemandées la fois suivante.
 

@@ -14,7 +14,7 @@ import { promisify } from 'node:util';
 import type { ComputerAnswer, ComputerApp, ComputerCard, ComputerMissing, ComputerPhase, ComputerState, ComputerSupport } from '../shared/computer.ts';
 import { PICTURE_HEAD } from './browser.ts';
 import { askPermission, type Done, type Driver, DriverError, driverInstalled, installDriver, type Look, openPane, type Permission, startDriver } from './computer-driver.ts';
-import { type Bounds, type ComputerAction, hasSecureField, isAtrium, judge, type Point, type Reading, type Refusal, type ScreenWindow, takenBack, type Verdict } from './computer-gate.ts';
+import { type Bounds, type ComputerAction, hasSecureField, isAtrium, judge, overlap, type Point, type Reading, type Refusal, type ScreenWindow, takenBack, type Verdict } from './computer-gate.ts';
 import type { ComputerWatch } from './computer-watch.ts';
 
 const MINUTE_MS = 60_000;
@@ -26,6 +26,8 @@ const LIMITS = {
   driverIdleMs: 10 * MINUTE_MS,
   /** between two looks while someone watches */
   lookMs: 1000,
+  /** after a click of the user in Atrium (a card, “Let it go on”): the hand still moving takes nothing back */
+  settleMs: 3000,
 };
 const READING_MS = 5000;
 /** the watcher reads the screen for a millisecond or two before it stamps a line: one stamped just after may be from before */
@@ -51,10 +53,11 @@ type Blocked = Refusal | 'noPicture' | 'stalePicture' | 'noWindow' | 'outside';
 
 /** How a call ended. `typed`: the characters of a text already typed when it could not go on. */
 export type ComputerOutcome =
-  | { done: 'ok'; app: ComputerApp | null; confirmed: boolean; picture: Picture | null; hidden: 'password' | null }
+  /** `unread`: it was done, but the driver could give no picture after it */
+  | { done: 'ok'; app: ComputerApp | null; confirmed: boolean; picture: Picture | null; hidden: 'password' | null; unread?: true }
   | { done: 'waiting'; for: 'mouse' | 'user' | 'card'; holder: string | null; app?: ComputerApp; typed?: number }
   | { done: 'refused'; app: ComputerApp; typed?: number }
-  | { done: 'blocked'; why: Blocked; typed?: number }
+  | { done: 'blocked'; why: Blocked; app?: ComputerApp; typed?: number }
   | { done: 'failed'; why: string; typed?: number }
   | { done: 'unknownApp'; close: string[] }
   | { done: 'missing'; missing: ComputerMissing[] }
@@ -144,6 +147,8 @@ export async function findApp(name: string, places: readonly string[] = APP_PLAC
 /** The last look at a window, which a click names. */
 interface View {
   windowId: number;
+  /** the window in front then: the same, or one laid over it that the driver could not read */
+  frontId: number;
   bounds: Bounds;
   size: { width: number; height: number };
   snapshot: string;
@@ -234,6 +239,16 @@ function frontWindow(reading: Reading): ScreenWindow | null {
   return reading.windows.find((each) => each.pid === pid && each.layer === 0 && each.bounds.width > 1 && each.bounds.height > 1) ?? null;
 }
 
+/**
+ * The larger window of the same app under this one. What an app lays over its window while one types (a suggestion) is a
+ * window too, with no element for the driver to read; a sheet's elements are in the list of the window that holds it.
+ */
+function windowUnder(reading: Reading, top: ScreenWindow): ScreenWindow | undefined {
+  const area = ({ bounds }: ScreenWindow) => bounds.width * bounds.height;
+  const below = reading.windows.slice(reading.windows.indexOf(top) + 1);
+  return below.find((each) => each.pid === top.pid && each.layer === 0 && overlap(each.bounds, top.bounds) && area(each) > area(top));
+}
+
 const takenSince = (reading: Reading, moment: number) => reading.at > moment + STAMP_MS;
 
 /** From the pixels of a picture to the screen's points. */
@@ -278,6 +293,8 @@ export class Computers {
   /** where the last action left the pointer, and since when; null when it says nothing (a card: the user moves to answer it) */
   private expected: Point | null = null;
   private since = 0;
+  /** until when the user's hand may still move from a click in Atrium */
+  private settling = 0;
   private acting = false;
   private mouseIdle: NodeJS.Timeout | undefined;
 
@@ -343,6 +360,7 @@ export class Computers {
     if (!this.pausedOn) return;
     this.pausedOn = null;
     this.expected = null;
+    this.settle();
     this.changed();
     this.publish();
   }
@@ -355,6 +373,7 @@ export class Computers {
     session.answered = { asked, app, once, answer: allowed ? 'allow' : 'refuse', raise: allowed };
     if (allowed && !once) session.agreed.add(app.bundleId);
     session.card = null;
+    this.settle();
     this.armMouse();
     this.changed();
     this.publish();
@@ -541,6 +560,10 @@ export class Computers {
     this.grant();
   }
 
+  private settle(): void {
+    this.settling = this.now() + this.limits.settleMs;
+  }
+
   /** Counts down while the holder asks nothing. */
   private armMouse(): void {
     clearTimeout(this.mouseIdle);
@@ -559,12 +582,19 @@ export class Computers {
       if (this.holder) this.cancel(this.holder, { done: 'failed', why: 'noReading' });
     } else if (session) {
       if (reading.secure) this.hide(session);
-      if (!this.pausedOn && takenSince(reading, this.since) && takenBack(this.expected, reading.pointer, this.acting)) {
-        this.pausedOn = this.holder;
-        this.publish();
-      }
+      if (!this.pausedOn && takenSince(reading, this.since)) this.follow(reading);
     }
     this.changed();
+  }
+
+  /** Pauses when the user moved the mouse; just after their click in Atrium, takes the pointer where it is instead. */
+  private follow({ at, pointer }: Reading): void {
+    if (at < this.settling) {
+      if (this.expected) this.expected = pointer;
+    } else if (takenBack(this.expected, pointer, this.acting)) {
+      this.pausedOn = this.holder;
+      this.publish();
+    }
   }
 
   /** Whether `done` became true within `ms`; it is asked at each change. */
@@ -748,7 +778,7 @@ export class Computers {
       if (typeof action === 'string') return this.blocked(call.session, action);
       const verdict = this.verdict(call.id, reading, action, this.allowedOnce(call));
       if (verdict.do === 'allow') return this.carryOut(call, step, action, reading);
-      if (verdict.do === 'refuse') return this.blocked(call.session, verdict.why);
+      if (verdict.do === 'refuse') return this.blocked(call.session, verdict.why, verdict.app);
       const stopped = await this.askUser(call, verdict);
       if (stopped) return stopped;
     }
@@ -767,9 +797,9 @@ export class Computers {
     return reading;
   }
 
-  private blocked(session: Session, why: Blocked): ComputerOutcome {
+  private blocked(session: Session, why: Blocked, app?: ComputerApp): ComputerOutcome {
     if (why === 'password') this.hide(session);
-    return { done: 'blocked', why };
+    return { done: 'blocked', why, ...(app ? { app } : {}) };
   }
 
   /** The action as the rules judge it, or why there is none. */
@@ -795,11 +825,12 @@ export class Computers {
     const view = call.session.view;
     if ((step.kind === 'type' || step.kind === 'press') && !window) return { done: 'blocked', why: 'noWindow' };
     // a picture serves one click, on the window it shows
-    if (step.kind === 'click' && (!view || view.stale || view.windowId !== window?.id)) return { done: 'blocked', why: 'stalePicture' };
+    if (step.kind === 'click' && (!view || view.stale || !window || (view.windowId !== window.id && view.frontId !== window.id))) return { done: 'blocked', why: 'stalePicture' };
+    const windowId = view && view.frontId === window?.id ? view.windowId : window?.id ?? 0;
     this.acting = true;
     this.expected = null;
     try {
-      const done = await this.drive(call.id, call.signal, (driver) => this.send(driver, call, step, action, window?.id ?? 0, view));
+      const done = await this.drive(call.id, call.signal, (driver) => this.send(driver, call, step, action, windowId, view));
       call.confirmed &&= done.confirmed;
       if (step.kind === 'type') call.typed += step.text.length;
       this.expected = action.kind === 'click' || action.kind === 'scroll' ? action.at : reading.pointer;
@@ -850,7 +881,7 @@ export class Computers {
     }
     const verdict = this.mayComeBack(call, step, reading, app);
     // a yes still to serve is kept: the app comes back once what refused it is gone
-    if (verdict.do === 'refuse') return this.blocked(call.session, verdict.why);
+    if (verdict.do === 'refuse') return this.blocked(call.session, verdict.why, verdict.app);
     if (verdict.do === 'ask') return (await this.askUser(call, verdict)) ?? 'again';
     if (raised) call.session.answered!.raise = false;
     else tried.left = true;
@@ -859,7 +890,7 @@ export class Computers {
   }
 
   /** Whether the app may be brought to the front for this step: not when the step would be refused there anyway. */
-  private mayComeBack(call: Call, step: Step, reading: Reading, app: ComputerApp): Verdict | { do: 'refuse'; why: Blocked } {
+  private mayComeBack(call: Call, step: Step, reading: Reading, app: ComputerApp): Verdict | { do: 'refuse'; why: Blocked; app?: ComputerApp } {
     const once = this.allowedOnce(call);
     // plan mode only looks, and a look needs its app in front
     const planMode = step.kind !== 'look' && this.deps.planMode(call.id);
@@ -868,7 +899,9 @@ export class Computers {
     if (step.kind === 'click' && (!call.session.view || call.session.view.stale)) return { do: 'refuse', why: 'stalePicture' };
     if (step.kind !== 'type' && step.kind !== 'press') return opening;
     const action: ComputerAction = step.kind === 'press' ? { kind: 'press', keys: step.keys } : { kind: 'type' };
-    const there = this.verdict(call.id, { ...reading, front: { pid: 0, ...app } }, action, once);
+    // the ordinary windows now over the app go behind it with Atrium's
+    const windows = reading.windows.filter((each) => each.layer > 0);
+    const there = this.verdict(call.id, { ...reading, windows, front: { pid: 0, ...app } }, action, once);
     return there.do === 'refuse' ? there : opening;
   }
 
@@ -914,8 +947,26 @@ export class Computers {
   private async seeAfter(call: Call): Promise<ComputerOutcome> {
     const { session, signal } = call;
     if (call.request.kind === 'open') await this.front(signal, call.app!.bundleId, OPEN_MS);
-    const picture = await this.look(call.id, session, signal, this.allowedOnce(call));
-    return { done: 'ok', app: session.app, confirmed: call.confirmed, picture, hidden: session.hidden };
+    const done = { done: 'ok' as const, app: session.app, confirmed: call.confirmed };
+    try {
+      const picture = await this.look(call.id, session, signal, this.allowedOnce(call));
+      return { ...done, picture, hidden: session.hidden };
+    } catch (error) {
+      // what was done is done: told as failed, the agent would do it again
+      if (call.request.kind === 'look' || signal.aborted || !(error instanceof DriverError)) throw error;
+      return { ...done, picture: null, hidden: session.hidden, unread: true };
+    }
+  }
+
+  /** A picture of this window, or of the one under it when it is none for the driver; else it is tried once more. */
+  private async lookAt(sessionId: string, signal: AbortSignal, window: ScreenWindow, reading: Reading): Promise<{ id: number; look: Look }> {
+    const take = async (id: number) => ({ id, look: await this.drive(sessionId, signal, (driver) => driver.look(id)) });
+    try {
+      return await take(window.id);
+    } catch (error) {
+      if (!(error instanceof DriverError) || error.reason !== 'refused') throw error;
+      return take((windowUnder(reading, window) ?? window).id);
+    }
   }
 
   /**
@@ -927,21 +978,30 @@ export class Computers {
       const reading = await this.fresh(signal);
       const verdict = this.verdict(sessionId, reading, { kind: 'look' }, once);
       if (verdict.do === 'refuse' && verdict.why === 'password') this.hide(session);
-      return verdict.do === 'allow' ? frontWindow(reading) : null;
+      const window = verdict.do === 'allow' ? frontWindow(reading) : null;
+      return window && { window, reading };
     };
-    const window = await allowed();
-    if (!window) return null;
-    const look = await this.drive(sessionId, signal, (driver) => driver.look(window.id));
-    // again: what came in front or got the focus while the picture was taken
-    if ((await allowed())?.id !== window.id) return null;
+    const shoot = async () => {
+      const before = await allowed();
+      if (!before) return null;
+      const shot = await this.lookAt(sessionId, signal, before.window, before.reading);
+      // again: what came in front or got the focus while the picture was taken
+      const now = await allowed();
+      return now && { ...shot, frontId: before.window.id, moved: now.window.id !== before.window.id };
+    };
+    let shot = await shoot();
+    // a suggestion that came or went over the window: once more
+    if (shot?.moved) shot = await shoot();
+    if (!shot || shot.moved) return null;
+    const { id: windowId, frontId, look } = shot;
     if (hasSecureField(look.elements, this.watcher.secureName())) {
       this.hide(session);
       return null;
     }
     const prior = session.view;
-    const view = { windowId: window.id, bounds: look.bounds, size: look.size, snapshot: look.snapshot };
+    const view = { windowId, frontId, bounds: look.bounds, size: look.size, snapshot: look.snapshot };
     if (!forViewers) session.view = { ...view, stale: false };
-    else if (prior) session.view = { ...view, stale: prior.stale || !sameShot(prior, look, window.id) };
+    else if (prior) session.view = { ...view, stale: prior.stale || !sameShot(prior, look, windowId) };
     session.hidden = null;
     session.picture = { data: look.picture, type: look.type, size: look.size };
     for (const viewer of session.viewers.keys()) send(viewer, session.picture);

@@ -116,6 +116,8 @@ describe('the computer server', () => {
       [{ done: 'waiting', for: 'card', holder: 'a', app: APP }, st.computer.waiting.card('TextEdit'), false],
       [{ done: 'refused', app: APP }, st.computer.refused('TextEdit'), true],
       [{ done: 'blocked', why: 'password' }, st.computer.blocked.password, true],
+      [{ done: 'blocked', why: 'floating', app: APP }, st.computer.floating('TextEdit'), true],
+      [{ done: 'ok', app: APP, confirmed: true, picture: null, hidden: null, unread: true }, st.computer.unread, false],
       [{ done: 'failed', why: 'noReading' }, st.computer.failed.noReading, true],
       [{ done: 'failed', why: 'The click was refused.' }, st.computer.failed.other('The click was refused.'), true],
       [{ done: 'unknownApp', close: ['TextEdit'] }, st.computer.unknownApp(['TextEdit']), true],

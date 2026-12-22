@@ -14,6 +14,7 @@ export const computer = {
   waiting: (name: string): string => `${name} a la souris. Cette session passe ensuite.`,
   waitingUnknown: 'Une autre session a la souris. Celle-ci passe ensuite.',
   paused: 'Tu as repris la souris',
+  pausedHint: 'Seul ce bouton le relance, pas un message.',
   resume: 'Laisser continuer',
   hiddenTitle: 'Image masquée',
   hiddenPassword: 'Un champ de mot de passe est actif : rien n’est montré tant qu’il l’est.',

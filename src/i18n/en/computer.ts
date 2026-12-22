@@ -16,6 +16,7 @@ export const computer: Dictionary['computer'] = {
   waiting: (name) => `${name} has the mouse. This session goes next.`,
   waitingUnknown: 'Another session has the mouse. This one goes next.',
   paused: 'You took the mouse back',
+  pausedHint: 'It goes on with this button only, not with a message.',
   resume: 'Let it go on',
   hiddenTitle: 'Picture hidden',
   hiddenPassword: 'A password field is active: nothing is shown while it is.',
