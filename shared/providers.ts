@@ -42,9 +42,33 @@ type WithAgents = { agents?: readonly AddedAgent[] };
 export const agentClis = (preferences: WithAgents): WorkerCli[] => [...BUILT_IN_CLIS, ...(preferences.agents ?? []).map((agent) => agent.id)];
 export const addedAgent = (preferences: WithAgents | undefined, cli: Provider): AddedAgent | undefined => preferences?.agents?.find((agent) => agent.id === cli);
 /** Everything a session may run on, once, in the order they take over at a usage limit: the saved order first, the others after it. */
-export function providerOrder(preferences: WithAgents & { providerFallbackOrder?: readonly Provider[] }): Provider[] {
-  const known: Provider[] = ['claude', ...agentClis(preferences)];
-  return [...new Set([...(preferences.providerFallbackOrder ?? []).filter((each) => known.includes(each)), ...known])];
+export function providerOrder(preferences: WithAgents & { providerFallbackOrder?: readonly Relay[] }): Provider[] {
+  return savedRelays(preferences).filter(isProvider);
+}
+
+/** Who may take over at a usage limit: an agent, the main Claude account ('claude'), or another account ('account:<id>'). */
+export type Relay = Provider | `account:${string}`;
+export const isProvider = (relay: Relay): relay is Provider => !relay.startsWith('account:');
+export const accountRelay = (id: string): Relay => (id ? `account:${id}` : 'claude');
+export const relayAccount = (relay: Relay): string | null => (relay === 'claude' ? '' : isProvider(relay) ? null : relay.slice('account:'.length));
+
+export function savedRelays(preferences: WithAgents & { providerFallbackOrder?: readonly Relay[] }): Relay[] {
+  const known: Relay[] = ['claude', ...agentClis(preferences)];
+  return [...new Set([...(preferences.providerFallbackOrder ?? []).filter((each) => !isProvider(each) || known.includes(each)), ...known])];
+}
+
+/**
+ * Everyone who takes over at a usage limit, first one first: the default one, then the saved order. A subscription the
+ * order does not name yet comes after the other Claude accounts; an account paid per use is there only once the user put it in.
+ */
+export function relayList(order: readonly Relay[], accounts: readonly { id: string; paid: boolean }[], preferred: Relay = 'claude'): Relay[] {
+  const paid = new Set(accounts.filter((account) => account.paid).map((account) => accountRelay(account.id)));
+  const own = accounts.map((account) => accountRelay(account.id));
+  const list = [...new Set([preferred, ...order])].filter((each) => isProvider(each) || own.includes(each));
+  const missing = own.filter((each) => !paid.has(each) && !list.includes(each) && each !== 'claude');
+  const last = list.findLastIndex((each) => relayAccount(each) !== null && !paid.has(each));
+  list.splice(last < 0 ? list.length : last + 1, 0, ...missing);
+  return list;
 }
 /** Where a built-in agent signs in; an added one says it itself. */
 export const signInCommand = (cli: WorkerCli): string => (isBuiltIn(cli) ? PROVIDERS[cli].signIn : '');
@@ -57,7 +81,7 @@ export const providerName = (cli: Provider, preferences: WithAgents | undefined,
  * What a session the page starts without naming an agent runs on: the default agent when it is ready; without Claude Code,
  * the first ready agent of the fallback order (nothing else could start); else Claude.
  */
-export function newSessionProvider(preferences: WithAgents & { defaultProvider?: WorkerCli | 'claude'; providerFallbackOrder?: readonly Provider[] }, ready: readonly WorkerCli[], claudeFound: boolean): WorkerCli | 'claude' {
+export function newSessionProvider(preferences: WithAgents & { defaultProvider?: WorkerCli | 'claude'; providerFallbackOrder?: readonly Relay[] }, ready: readonly WorkerCli[], claudeFound: boolean): WorkerCli | 'claude' {
   const wanted = preferences.defaultProvider ?? 'claude';
   if (wanted !== 'claude' && ready.includes(wanted)) return wanted;
   return claudeFound ? 'claude' : providerOrder(preferences).filter(isWorkerCli).find((cli) => ready.includes(cli)) ?? 'claude';
@@ -74,7 +98,7 @@ export type ImageAgentChoice = BuiltInCli | 'auto' | 'off';
  * (`imageRelay`, always so in automatic), the others that draw in the order of who takes over, then the rest. A chosen agent
  * that is not available counts as automatic.
  */
-export function imageOrder(preferences: { imageAgent?: ImageAgentChoice; imageRelay?: boolean; providerFallbackOrder?: readonly Provider[] }, available: readonly WorkerCli[]): WorkerCli[] {
+export function imageOrder(preferences: { imageAgent?: ImageAgentChoice; imageRelay?: boolean; providerFallbackOrder?: readonly Relay[] }, available: readonly WorkerCli[]): WorkerCli[] {
   if (preferences.imageAgent === 'off') return [];
   const order = [...(preferences.providerFallbackOrder ?? []).filter(isBuiltIn), ...IMAGE_AGENTS].filter((cli, index, all) => all.indexOf(cli) === index && IMAGE_AGENTS.includes(cli) && available.includes(cli));
   const chosen = preferences.imageAgent;

@@ -44,7 +44,7 @@ export const usage = {
   unpriced: 'sans prix connu',
   agents: {
     title: 'Les autres agents',
-    what: 'Seulement les sessions lancées dans Atrium, d’après ce que chaque agent annonce.',
+    what: 'Seulement les sessions lancées dans Atrium. Le coût est celui que l’agent annonce, sinon une estimation au prix public.',
     noCost: '–',
   },
   today: 'Aujourd’hui',

@@ -7,10 +7,10 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, providerCan, quotaPeak, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
+import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, providerCan, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
-import { agentsAtLimit, providerOrder, relayOrder, signInCommand } from '../shared/providers.ts';
+import { accountRelay, agentsAtLimit, isProvider, type Relay, relayAccount, relayList, relayOrder, savedRelays, signInCommand } from '../shared/providers.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type SpawnedPolicy, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
 import { roleText } from './agent-roles.ts';
 import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
@@ -165,7 +165,7 @@ export interface SessionManagerDeps {
   /** Preferences.providerFallback: at a usage limit, go on with another agent and back without asking */
   providerFallback?: () => boolean;
   /** Preferences.providerFallbackOrder */
-  providerFallbackOrder?: () => Provider[];
+  providerFallbackOrder?: () => Relay[];
   /** Preferences.defaultProvider: the first to take over at a usage limit */
   defaultProvider?: () => Provider;
   /** the agents found and signed in, that a session may go on with */
@@ -328,18 +328,45 @@ export class SessionManager {
     this.limitQuestionsChanged();
   }
 
+  private savedOrder(): Relay[] { return this.deps.providerFallbackOrder?.() ?? savedRelays({}); }
+
+  private providersInOrder(): Provider[] { return relayOrder(this.savedOrder().filter(isProvider), this.deps.defaultProvider?.()); }
+
+  private relaysInOrder(): Relay[] {
+    const { accounts, defaultAccount, defaultProvider } = this.deps;
+    const agent = defaultProvider?.() ?? 'claude';
+    return relayList(this.savedOrder(), (accounts?.ids() ?? []).map((id) => ({ id, paid: !!accounts?.onKey?.(id) })), agent === 'claude' ? accountRelay(defaultAccount?.() ?? MAIN_ACCOUNT) : agent);
+  }
+
+  /** Who a stopped session goes on with without asking, first one first (Preferences.accountFallback, providerFallback). */
+  private automaticRelays(info: SessionInfo): Relay[] {
+    const unattended = !!(info.trigger || info.team);
+    const toAgents = !!this.deps.providerFallback?.() && !unattended;
+    const agents = toAgents ? this.relaysFor(info) : [];
+    const toAccounts = (info.provider ? toAgents && !!this.deps.spawnProcess : !!this.deps.accountFallback?.()) && !info.accountChosen;
+    const current = this.accountOf(info.id);
+    const list = this.relaysInOrder();
+    if (info.provider && !list.includes(accountRelay(current))) list.push(accountRelay(current));
+    return list.filter((each) => {
+      const account = relayAccount(each);
+      if (account === null) return agents.includes(each as Provider);
+      if (account === current) return agents.includes('claude');
+      if (!toAccounts || !this.deps.accounts?.signedIn(account)) return false;
+      return this.deps.accounts.onKey?.(account) ? !unattended && !this.deps.accounts.overBudget?.(account) : !this.full(account);
+    });
+  }
+
   /** Who could take a stopped session over now, first one first: never the agent it is on, nor one at its own limit. */
   private relaysFor(info: SessionInfo): Provider[] {
     const now = this.now();
     const limited = agentsAtLimit(this.list(), now);
     const ready = (info.untrusted || !this.deps.spawnAcpProcess ? [] : this.deps.agentsReady?.() ?? []).filter((cli) => cli !== info.provider && !limited.includes(cli));
     const claude = !!info.provider && this.claudeCanResume(info);
-    return relayOrder(this.deps.providerFallbackOrder?.() ?? providerOrder({}), this.deps.defaultProvider?.()).filter((each) => (each === 'claude' ? claude : ready.includes(each)));
+    return this.providersInOrder().filter((each) => (each === 'claude' ? claude : ready.includes(each)));
   }
 
   /**
-   * A usage limit stopped a session and no other Claude account took it: it goes on with the first agent that can at
-   * once (Preferences.providerFallback), follows what the user answered for this limit, or joins the question. With
+   * A usage limit stopped a session and nobody took it over on their own (automaticRelays): it follows what the user answered for this limit, or joins the question. With
    * nobody to take over, nothing is asked: it waits.
    */
   private offerAgents(id: string) {
@@ -349,14 +376,14 @@ export class SessionManager {
     const relays = this.relaysFor(info);
     if (!relays.length && (limited || !this.keyAccounts().length)) return;
     const account = limited ? `agent:${limited}` : this.accountOf(id);
-    if (this.deps.providerFallback?.() && relays[0]) { this.switchProvider(id, relays[0], 'limit'); return; }
+    if (this.deps.providerFallback?.() && relays[0]) return;
     this.limitQuestions.forget(account, 'back');
     const answered = this.limitQuestions.answered(account, 'away', this.now());
     if (answered) {
       const relay = relays.find((each) => each === answered.answer);
       if (relay) this.switchProvider(id, relay, 'limit');
       const onKey = choiceAccount(answered.answer);
-      if (onKey !== null) this.goOnAccount(id, onKey);
+      if (onKey !== null && this.otherAccounts().includes(onKey)) this.goOnAccount(id, onKey);
       return;
     }
     this.askLimit(account, 'away', id, info.pausedUntil ?? null, limited);
@@ -398,7 +425,7 @@ export class SessionManager {
    */
   limitAnswer(questionId: string, choice: LimitChoice, chosen?: readonly string[]): boolean {
     const onKey = choiceAccount(choice);
-    if (onKey !== null && !this.keyAccounts().includes(onKey)) return false;
+    if (onKey !== null && !this.otherAccounts().includes(onKey)) return false;
     if (isWorkerCli(choice) && !(this.deps.agentsReady?.() ?? []).includes(choice)) return false;
     const open = this.limitQuestions.open().find((each) => each.id === questionId);
     if (!open) return false;
@@ -438,7 +465,7 @@ export class SessionManager {
   /** Who may take over a question's sessions now: whoever could take one of them. */
   private relaysOf(question: LimitQuestion): Provider[] {
     const able = question.sessions.flatMap((id) => { const info = this.sessions.get(id)?.snapshot(); return info ? this.relaysFor(info) : []; });
-    return relayOrder(this.deps.providerFallbackOrder?.() ?? providerOrder({}), this.deps.defaultProvider?.()).filter((each) => able.includes(each));
+    return this.providersInOrder().filter((each) => able.includes(each));
   }
 
   /** The signed-in accounts on an API key (OpenRouter, DeepSeek…): offered at the limit, paid per use. */
@@ -446,13 +473,22 @@ export class SessionManager {
     return (this.deps.accounts?.ids() ?? []).filter((id) => this.deps.accounts?.onKey?.(id) && this.deps.accounts.signedIn(id));
   }
 
-  /** A paused session goes on now on an API-key account, its conversation kept (Claude Code with --resume). */
-  private goOnAccount(id: string, account: string) {
-    if (!this.keyAccounts().includes(account)) return;
+  /** The accounts a limit question can offer: those on a key, and the subscriptions with room left. */
+  private otherAccounts(): string[] {
+    const keys = this.keyAccounts();
+    const subscriptions = [MAIN_ACCOUNT, ...(this.deps.accounts?.ids() ?? [])].filter((id) => !this.deps.accounts?.onKey?.(id) && this.deps.accounts?.signedIn(id) && !this.full(id, 1));
+    return [...subscriptions, ...keys];
+  }
+
+  /** A paused session goes on now on this account, its conversation kept; one on an agent comes back to Claude on it. false: it cannot now. */
+  private goOnAccount(id: string, account: string): boolean {
     const session = this.session(id);
     const current = this.accountOf(id);
-    session.setAccount(account || undefined);
-    if (!session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(account) ?? ''))) session.setAccount(current || undefined);
+    const moves = account !== current;
+    if (moves) session.setAccount(account || undefined);
+    if (session.snapshot().provider ? this.switchProvider(id, 'claude', 'limit') : session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(account) ?? ''))) return true;
+    if (moves) session.setAccount(current || undefined);
+    return false;
   }
 
   /** What a limit question offers now, for the messengers: who can take over and the API-key accounts, or back and stay. */
@@ -461,7 +497,7 @@ export class SessionManager {
     if (question.direction === 'back') return [{ text: words.limitBackYes(agentLabel(question.agent ?? 'claude')), choice: question.agent ?? 'claude' }, { text: words.limitStay, choice: 'stay' }];
     return [
       ...this.relaysOf(question).map((each) => ({ text: agentLabel(each), choice: each })),
-      ...(withAccounts && !question.agent ? this.keyAccounts() : []).map((id) => ({ text: this.deps.accounts?.nameOf(id) ?? id, choice: `account:${id}` as const })),
+      ...(withAccounts && !question.agent ? this.otherAccounts().filter((id) => id !== question.account) : []).map((id) => ({ text: this.deps.accounts?.nameOf(id) ?? id, choice: `account:${id}` as const })),
       { text: words.limitWait, choice: 'wait' as const },
     ];
   }
@@ -680,35 +716,24 @@ export class SessionManager {
     return (quota.fiveHour !== null && quota.fiveHour >= threshold && ahead(quota.resetsAt)) || quota.windows.some((window) => window.utilization >= threshold && ahead(window.resetsAt));
   }
 
-  /** The signed-in account other than `besides` with the most usage left and not at its limit, or null. */
+  /** The first signed-in subscription of the order other than `besides` and not at its limit, or null. */
   private spareAccount(besides: string): string | null {
-    const ids = [MAIN_ACCOUNT, ...(this.deps.accounts?.ids() ?? [])];
-    const spare = ids.filter((id) => id !== besides && this.deps.accounts?.signedIn(id) && !this.deps.accounts?.onKey?.(id) && !this.full(id));
-    const used = (id: string) => {
-      const quota = this.quotaOf(id);
-      return quota ? quota.fiveHour ?? quotaPeak(quota, this.now() / 1000) : 0;
-    };
-    spare.sort((a, b) => used(a) - used(b));
-    return spare[0] ?? null;
+    const ids = this.relaysInOrder().map(relayAccount).filter((id) => id !== null);
+    return ids.find((id) => id !== besides && this.deps.accounts?.signedIn(id) && !this.deps.accounts.onKey?.(id) && !this.full(id)) ?? null;
   }
 
   /**
-   * The usage limit paused a session (Preferences.accountFallback on): it goes on now on another account, its
-   * conversation kept, or stays paused when none is left or it cannot stop now.
+   * The usage limit paused a session: it goes on now with the first account or agent of the order that can take it,
+   * its conversation kept, else the user is asked. An account the user chose by hand is never left for another account.
    */
   private fallBack(id: string) {
     const session = this.sessions.get(id);
     if (!session?.paused) return;
-    const current = this.accountOf(id);
-    // an account the user chose by hand is kept: the session waits for its reset (or goes to an agent), as with the setting off
-    const { provider, accountChosen } = session.snapshot();
-    const spare = this.deps.accountFallback?.() && !provider && !accountChosen ? this.spareAccount(current) : null;
-    if (spare !== null) {
-      session.setAccount(spare || undefined);
-      if (session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(spare) ?? ''))) return;
-      session.setAccount(current || undefined);
-    }
-    this.offerAgents(id);
+    const taken = this.automaticRelays(session.snapshot()).some((relay) => {
+      const account = relayAccount(relay);
+      return account === null ? this.switchProvider(id, relay as WorkerCli, 'limit') : this.goOnAccount(id, account);
+    });
+    if (!taken) this.offerAgents(id);
   }
 
   private canMove(id: string, account: string): boolean {

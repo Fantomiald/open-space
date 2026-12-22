@@ -8,6 +8,7 @@ import type { WorkerModel } from '../../shared/protocol.ts';
 import { BUILT_IN_CLIS } from '../../shared/providers.ts';
 import { type AcpLaunch, acpMcpServers, createAcpProcessFactory, isQuotaError, touchesKeyFile } from './acp-session.ts';
 import { type AcpTransport, pickMode } from './acp.ts';
+import { turnTokens } from './acp-lines.ts';
 import { AGENTS } from './agents.ts';
 
 const CLIENT = { name: 'Open Space', version: 'test' };
@@ -310,6 +311,24 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     silent.handle.send('Go.');
     await silent.until(() => silent.results().length === 1);
     assert.equal(silent.lines.some((line) => line.type === 'agent_usage' && 'turn_input' in line), false);
+  });
+
+  it('gives the tokens of a turn to price when the agent says no cost, cache included', async () => {
+    const priced = (lines: Json[]) => lines.filter((line) => line.type === 'agent_usage' && 'tokens' in line);
+    const codex = start('acp-codex-session.jsonl');
+    codex.handle.send('Reply with exactly the word pong and nothing else.');
+    await codex.until(() => codex.results().length === 1);
+    assert.deepEqual(priced(codex.lines), [{ type: 'agent_usage', model: 'gpt-6-astra', tokens: { input: 12060, output: 5, cacheRead: 7424, cacheWrite5m: 0, cacheWrite1h: 0 } }]);
+    const open = start('acp-opencode-session.jsonl', { provider: 'opencode', permissionMode: 'manual', openSpaceMcpUrl: 'http://127.0.0.1:20000/mcp' });
+    open.handle.send('Reply with exactly the word pong and nothing else.');
+    await open.until(() => open.results().length === 1);
+    assert.deepEqual(priced(open.lines), [], 'OpenCode says its cost, even 0');
+  });
+
+  it('reads the tokens an agent leaves out of its count', () => {
+    assert.deepEqual(turnTokens({ totalTokens: 24997, inputTokens: null, cachedReadTokens: 22269, outputTokens: 369, thoughtTokens: 163 }), { input: 2359, output: 369, cacheRead: 22269, cacheWrite5m: 0, cacheWrite1h: 0 });
+    assert.equal(turnTokens({ totalTokens: 6704, inputTokens: 6673, outputTokens: 12, thoughtTokens: 19 }).output, 31, 'thinking counted apart');
+    assert.equal(turnTokens({ totalTokens: 11192, inputTokens: 10704, outputTokens: 488, thoughtTokens: 403 }).output, 488, 'thinking already in the output');
   });
 
   it('OpenCode: a plain answer, a command and an edit that ask, an open-space tool that does not, with its usage', async () => {

@@ -282,7 +282,7 @@ export const settings = {
       agents: { title: 'Ajouter un agent', hint: 'Cursor, Copilot, Goose, Cline, Qwen Code, Mistral Vibe… ou ta propre commande ACP.' },
       defaultProvider: { title: 'Agent des nouvelles sessions', hint: 'Celui du lanceur et de Maj+N. Claude quand cet agent n’est pas prêt ou que le dossier n’est pas de confiance. Les runs et les pipelines nomment le leur.' },
       providerFallback: { title: 'Continuer automatiquement', hint: 'À sa limite, un agent passe ses sessions à un autre, puis les reprend. Éteint: Atrium te demande.' },
-      providerFallbackOrder: { title: 'Qui prend le relais', hint: 'L’ordre des agents proposés à la limite, ou qui reprennent tout seuls. L’agent par défaut est toujours le premier.' },
+      providerFallbackOrder: { title: 'Qui prend le relais', hint: 'L’ordre des comptes et des agents à la limite. Celui par défaut est toujours le premier.' },
       imageAgent: { title: 'Qui dessine les images', hint: 'Claude ne génère pas d’image: il la fait dessiner par Codex, Gemini ou OpenCode. Aucun (par défaut) lui retire l’outil. Automatique prend le premier qui dessine dans « Qui prend le relais ».' },
       imageRelay: { title: 'Si l’agent choisi n’en rend aucune', hint: 'Passer au suivant qui dessine, dans l’ordre de « Qui prend le relais ».' },
       isolate: {

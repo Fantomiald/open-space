@@ -243,7 +243,7 @@ export const session: Dictionary['session'] = {
     label: 'Context',
     asking: 'Querying Claude Code…',
     agentLimit: (window, percent, reset) => `${window}: ${percent}, resets ${reset}`,
-    agentSpent: (dollars: string) => `Spent by the agent in this session: ${dollars}`,
+    agentSpent: (dollars: string) => `Estimated cost of this session: ${dollars}`,
     summary: (used: string, max: string, percent: string) => `${used} of ${max} tokens · ${percent}`,
     windowLabel: (percent: string) => `Context window ${percent} full`,
     categories: {

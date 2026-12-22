@@ -4701,6 +4701,57 @@ describe('a relay that keeps the thread (#99)', () => {
     await manager.shutdown();
   });
 
+  const twoAccounts = (paid = false): SessionManagerDeps['accounts'] => ({
+    env: () => ({}), has: (id) => id === '' || id === 'second', nameOf: (id) => id || 'main', ids: () => ['second'], signedIn: () => true,
+    onKey: (id) => paid && id === 'second',
+  });
+
+  it('follows one order for accounts and agents: Claude, then Codex, then the second Claude account', async () => {
+    const { agents, deps } = relayDeps(['codex'], { accounts: twoAccounts(), accountFallback: () => true, providerFallback: () => true, providerFallbackOrder: () => ['claude', 'codex', 'account:second'] });
+    const { manager, processes, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    await until(() => agents.length === 1);
+    assert.equal(find(id).account, undefined);
+    atLimit(agents[0], id);
+    await until(() => processes.length === 2);
+    assert.equal(find(id).provider, undefined);
+    assert.equal(find(id).account, 'second');
+    await manager.shutdown();
+  });
+
+  it('goes on an account paid per use only once the user put it in the order, and never for a run', async () => {
+    for (const [order, trigger, account] of [
+      [['claude'], undefined, undefined],
+      [['claude', 'account:second'], undefined, 'second'],
+      [['claude', 'account:second'], { id: 't1', name: 'Nightly' }, undefined],
+    ] as const) {
+      const { deps } = relayDeps([], { accounts: twoAccounts(true), accountFallback: () => true, providerFallbackOrder: () => [...order] });
+      const { manager, processes, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+      await manager.init();
+      const { id } = await manager.create({ cwd: projectA(), text: 'go' }, trigger ? { trigger } : {});
+      processes[0].feed('rate-limit-hit');
+      await pause();
+      assert.equal(find(id).account, account);
+      await manager.shutdown();
+    }
+  });
+
+  it('a limit question offers the other subscription when moving on its own is off', async () => {
+    const { deps } = relayDeps(['codex'], { accounts: twoAccounts() });
+    const { manager, processes, find, messages } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    const [question] = questions(messages);
+    assert.ok(manager.limitOptions(question, true).some((option) => option.choice === 'account:second'));
+    assert.equal(manager.limitAnswer(question.id, 'account:second'), true);
+    await until(() => processes.length === 2);
+    assert.equal(find(id).account, 'second');
+    await manager.shutdown();
+  });
+
   it('a limit question answered after its session went back to Claude leaves it there', async () => {
     let now = NOW;
     const { agents, deps } = relayDeps();

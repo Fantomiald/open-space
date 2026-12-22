@@ -11,7 +11,7 @@ import type { CodeRepo, TagRules } from './tag-rules.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
 import type { RunEnd, TriggerInput, TriggerRestrict, TriggersState, TriggerTag } from './triggers.ts';
 import type { Agent, LibraryAgent } from './agents.ts';
-import { type AddedAgent, addedAgent, type BuiltInCli, BUILT_IN_CLIS, type ImageAgentChoice, isBuiltIn, type WorkerCli } from './providers.ts';
+import { type AddedAgent, addedAgent, type BuiltInCli, BUILT_IN_CLIS, type ImageAgentChoice, isBuiltIn, type Relay, type WorkerCli } from './providers.ts';
 import type { TeamInput, TeamsState, TeamTag } from './teams.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
 import type { MessengerInput } from './messengers.ts';
@@ -816,8 +816,8 @@ export interface Preferences extends WorkerPreferences {
   runPermissionMinutes: number;
   /** when an agent hits its usage limit, the sessions it stopped go on with another one, and back, without asking */
   providerFallback: boolean;
-  /** who takes over at a usage limit, Claude included, first one first; the default agent always goes before them (relayOrder) */
-  providerFallbackOrder: ('claude' | WorkerCli)[];
+  /** who takes over at a usage limit, Claude included, first one first; the default one always goes before them (relayList) */
+  providerFallbackOrder: Relay[];
   /** the agent that draws the pictures Claude is asked for (the generate_image tool), or 'auto': the first that draws in providerFallbackOrder */
   imageAgent: ImageAgentChoice;
   /** with a chosen imageAgent: when it makes no picture, the next agent that draws tries (always so in automatic) */

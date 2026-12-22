@@ -1012,7 +1012,7 @@ describe('Normalizer on an account counted once its answers are finished (settle
 });
 
 describe('Normalizer on an ACP agent\'s meter (agent_usage, server/workers/acp-session.ts)', () => {
-  it('fills the context gauge and counts what it spent, never at a price of its own', () => {
+  it('fills the context gauge and counts what it spent: the cost it says, else its tokens at list price', () => {
     const contexts: { used?: number; max?: number }[] = [];
     const spent: [number, string][] = [];
     const normalizer = new Normalizer({
@@ -1024,6 +1024,8 @@ describe('Normalizer on an ACP agent\'s meter (agent_usage, server/workers/acp-s
     normalizer.handle({ type: 'assistant', message: { id: 'a1', model: 'gpt-6-astra', content: [{ type: 'thinking', thinking: '' }] } });
     assert.deepEqual(contexts, [{ used: 19489, max: 258400 }, { used: 19557, max: 258400 }]);
     assert.deepEqual(spent, [[0.012, 'gpt-6-astra']]);
+    normalizer.handle({ type: 'agent_usage', model: 'claude-opus-5-5', tokens: { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 } });
+    assert.deepEqual(spent[1], [4, 'claude-opus-5-5']);
   });
 });
 

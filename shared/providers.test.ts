@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { AGENT_CATALOG } from './agent-catalog-data.ts';
 import { parseCustomCommand } from './custom-command.ts';
-import { type AddedAgent, isWorkerCli, newSessionProvider, PROVIDERS, providerCan, type ProviderCapability, providerName, providerOrder } from './providers.ts';
+import { type AddedAgent, isWorkerCli, newSessionProvider, PROVIDERS, providerCan, type ProviderCapability, providerName, providerOrder, relayList } from './providers.ts';
 
 const goose: AddedAgent = { id: 'acp-goose', name: 'Goose', command: 'goose acp', on: true, model: '' };
 
@@ -13,6 +13,20 @@ describe('providerName', () => {
     assert.equal(providerName('acp-goose', { agents: [] }, 'Agent'), 'Agent', 'removed since');
     assert.equal(providerName('claude', undefined, 'Agent'), 'Claude');
     assert.equal(providerName('codex', { agents: [goose] }, 'Agent'), 'Codex');
+  });
+});
+
+describe('relayList', () => {
+  const accounts = [{ id: 'second', paid: false }, { id: 'metered', paid: true }];
+
+  it('puts a new subscription after the other Claude accounts, and leaves out an account paid per use', () => {
+    assert.deepEqual(relayList(['claude', 'codex'], accounts), ['claude', 'account:second', 'codex']);
+    assert.deepEqual(relayList(['codex', 'claude', 'gemini'], accounts, 'codex'), ['codex', 'claude', 'account:second', 'gemini']);
+  });
+
+  it('keeps the order the user set, the default one first, without the accounts that are gone', () => {
+    assert.deepEqual(relayList(['claude', 'codex', 'account:metered', 'account:gone', 'account:second'], accounts), ['claude', 'codex', 'account:metered', 'account:second']);
+    assert.deepEqual(relayList(['claude', 'codex', 'account:second'], accounts, 'account:second'), ['account:second', 'claude', 'codex']);
   });
 });
 

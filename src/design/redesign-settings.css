@@ -525,5 +525,6 @@
 /* who takes over at a usage limit, in order */
 .cp-account__badge[data-provider='claude'] { --provider: #d97757; }
 .cp-settings .cp-accounts__row.cp-accounts__relay { grid-template-columns: auto minmax(0, 1fr) auto; }
-.cp-accounts__moves { display: flex; gap: 0.125rem; }
+.cp-accounts__moves { display: flex; align-items: center; gap: 0.125rem; }
+.cp-accounts__moves > .cp-switch { margin-inline-end: 0.375rem; }
 .cp-accounts__moves .cp-icon-button:disabled { opacity: 0.3; }

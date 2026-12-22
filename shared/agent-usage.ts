@@ -1,13 +1,13 @@
 // What Open Space itself saw of the sessions it ran on another agent than Claude Code (Codex, OpenCode...): one bucket
 // per hour, agent, model and folder. Claude Code's own figures are read from its transcripts (server/usage.ts); an
-// agent has no transcript Open Space reads, and no price table: the cost is only what the agent told, in dollars.
+// agent has no transcript Open Space reads.
 
 import { HOUR_MS, USAGE_DAYS } from './usage.ts';
 
-/** One hour (`hour`: its start, epoch ms) of turns of one folder on one agent and model; `tokens` and `costUsd` only when the agent told them. */
+/** One hour (`hour`: its start, epoch ms) of turns of one folder on one agent and model; `tokens` only when the agent told them. */
 export interface AgentBucket { hour: number; provider: string; model: string; project: string; turns: number; tokens?: number; costUsd?: number }
 
-/** A turn that ended on an agent: `costUsd` and `tokens` are what the agent reported for it, absent when it said nothing. */
+/** A turn that ended on an agent. */
 export interface AgentTurn { at: number; provider: string; model: string; project: string; tokens?: number; costUsd?: number }
 
 const keyOf = (bucket: Pick<AgentBucket, 'hour' | 'provider' | 'model' | 'project'>) => `${bucket.hour}|${bucket.provider}|${bucket.model}|${bucket.project}`;

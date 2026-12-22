@@ -21,7 +21,7 @@ import { parseShortcuts } from '../shared/shortcuts.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
 import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, IMAGE_AGENTS, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
-import { type AddedAgent, BUILT_IN_CLIS, isAddedCli, type Provider, providerOrder } from '../shared/providers.ts';
+import { type AddedAgent, BUILT_IN_CLIS, isAddedCli, providerOrder, type Relay } from '../shared/providers.ts';
 import { asArray, isJson } from './json.ts';
 import { readStoredJson } from './stored-file.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
@@ -172,7 +172,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (Array.isArray(raw.agents)) found.agents = parseAgents(raw.agents);
   if (typeof raw.providerFallback === 'boolean') found.providerFallback = raw.providerFallback;
   if (Array.isArray(raw.providerFallbackOrder)) {
-    const order = raw.providerFallbackOrder.filter((each): each is Provider => each === 'claude' || isWorkerCli(each));
+    const order = raw.providerFallbackOrder.filter((each): each is Relay => each === 'claude' || isWorkerCli(each) || (typeof each === 'string' && /^account:[a-z0-9-]{1,24}$/.test(each)));
     // an order saved before Claude was in it
     found.providerFallbackOrder = [...new Set([...(order.includes('claude') ? order : ['claude' as const, ...order]), ...BUILT_IN_CLIS])];
   }

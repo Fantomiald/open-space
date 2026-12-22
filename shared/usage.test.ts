@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cacheSavingsOf, costOf, costParts, isClaudeModel, isDeepSeekPeak, modelName } from './usage.ts';
+import { MODEL_PRICES } from './model-prices-data.ts';
+import { cacheSavingsOf, costOf, costParts, isClaudeModel, isDeepSeekPeak, isPriced, modelName } from './usage.ts';
 
 const MILLION = { input: 0, output: 0, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0 };
 
@@ -56,6 +57,24 @@ describe('usage prices', () => {
       assert.ok(Math.abs(costOf(model, tokens) - dollars) < 1e-6, model);
       assert.equal(costOf(`${model}-20261217`, tokens), costOf(model, tokens), model);
     }
+  });
+
+  it('prices any model of the shipped list, whatever names it: an effort, a date, a route', () => {
+    const [input] = MODEL_PRICES['gpt-6-astra'];
+    for (const model of ['gpt-6-astra', 'gpt-6-astra[high]', 'openai/gpt-6-astra', 'openai/gpt-6-astra-20260901', 'openai/gpt-6-astra:nitro']) {
+      assert.equal(costOf(model, { ...MILLION, input: 1_000_000 }), input, model);
+    }
+    assert.equal(costOf('gemini-4-neon-high', { ...MILLION, input: 1_000_000 }), MODEL_PRICES['gemini-4-neon'][0]);
+    assert.equal(costOf('z-ai/glm-5.3:free', { ...MILLION, input: 1_000_000 }), 0);
+    assert.equal(isPriced('z-ai/glm-5.3:free'), true, 'free, not unknown');
+    assert.equal(isPriced('gpt-6-astra-unheard'), false, 'a longer name is another model');
+    assert.equal(isPriced('constructor'), false);
+  });
+
+  it('prices the latest Claude models at Anthropic\'s list', () => {
+    assert.deepEqual(costParts('claude-fable-5-2', { ...MILLION, input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000 }), { input: 8, cacheWrite: 0, cacheRead: 0.2, output: 40 });
+    assert.equal(costOf('claude-sonnet-5-6', { ...MILLION, cacheRead: 1_000_000 }), 0.1);
+    assert.equal(costOf('claude-sonnet-5', { ...MILLION, cacheRead: 1_000_000 }), 0.2);
   });
 
   it('splits the cost by kind of tokens, cache writes of both lengths together', () => {

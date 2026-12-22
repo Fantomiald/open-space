@@ -15,7 +15,8 @@ import { st } from '../i18n/index.ts';
 import { asJson, asNumber, asString, type Json } from '../json.ts';
 import { agentLabel } from './registry.ts';
 import { AcpAgent, type AcpActivity, type AcpCall, type AcpTransport, callPaths, currentMode, currentModel, isMcpCall, modelChoices, offeredModes, pickMode, spawnTransport, WRITES } from './acp.ts';
-import { acpMcpServers, askedTool, changesOf, choose, commandsOf, editResult, inputOf, planInput } from './acp-lines.ts';
+import { totalTokens } from '../../shared/usage.ts';
+import { acpMcpServers, askedTool, changesOf, choose, commandsOf, editResult, inputOf, planInput, turnTokens } from './acp-lines.ts';
 import { allowedByRules } from './acp-rules.ts';
 import { type AgentLaunch, FIND_TOOLS, forbiddenMode, specOf } from './agents.ts';
 import { PICTURE_WAIT_MS, type PictureRef, pictureSize, resolvePictures, textPictures } from './pictures.ts';
@@ -471,8 +472,8 @@ class AcpProcess implements ProcessHandle {
   }
 
   /**
-   * The agent's meter: how full its context is, and what it spent since it last said, in dollars only (no price table
-   * for an agent). Its cost is the whole conversation's: a conversation loaded again starts from what it says first.
+   * The agent's meter: how full its context is, and what it spent since it last said, in dollars only.
+   * Its cost is the whole conversation's: a conversation loaded again starts from what it says first.
    */
   private meter(update: UsageUpdate) {
     this.metered = true;
@@ -492,6 +493,8 @@ class AcpProcess implements ProcessHandle {
     const input = asNumber(this.agent.turnUsage?.inputTokens);
     const output = asNumber(this.agent.turnUsage?.outputTokens);
     if (input || output) this.handlers.onMessage({ type: 'agent_usage', turn_input: input, turn_output: output });
+    const tokens = turnTokens(this.agent.turnUsage ?? {});
+    if (this.costSeen === null && totalTokens(tokens)) this.handlers.onMessage({ type: 'agent_usage', tokens, model: this.model() });
   }
 
   private activity(event: AcpActivity) {

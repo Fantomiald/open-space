@@ -2,8 +2,9 @@
 // tool's input and result as Claude's own tools give them, a plan as a TodoWrite call, the commands of a session.
 import type { AvailableCommand, McpServer, PlanEntry, RequestPermissionRequest, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk';
 import type { SlashCommand } from '../../shared/protocol.ts';
+import { type Tokens, totalTokens } from '../../shared/usage.ts';
 import { changeHunk } from '../diffs.ts';
-import { asArray, asJson, type Json } from '../json.ts';
+import { asArray, asJson, asNumber, type Json } from '../json.ts';
 import { callPaths, isMcpCall, mcpArguments, unwrapShell } from './acp.ts';
 
 /** A change of a file a call carries: its path, the text before (null for a new file) and after. */
@@ -73,4 +74,11 @@ export function acpMcpServers(config: string | undefined, env: Record<string, st
     const args = asArray(server.args).filter((arg): arg is string => typeof arg === 'string');
     return [{ name, command: server.command, args, env: [...pairs(server.env), ...pairs(env).filter((pair) => !(pair.name in asJson(server.env)))] }];
   });
+}
+
+export function turnTokens(usage: Json): Tokens {
+  const known = { input: asNumber(usage.inputTokens), output: asNumber(usage.outputTokens), cacheRead: asNumber(usage.cachedReadTokens), cacheWrite5m: asNumber(usage.cachedWriteTokens), cacheWrite1h: 0 };
+  const missing = Math.max(0, asNumber(usage.totalTokens) - totalTokens(known));
+  if (typeof usage.inputTokens !== 'number') return { ...known, input: missing };
+  return { ...known, output: known.output + Math.min(missing, asNumber(usage.thoughtTokens)) };
 }

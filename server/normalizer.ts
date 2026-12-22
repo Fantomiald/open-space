@@ -10,7 +10,7 @@ import { toolOutput } from './actions.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { DIFF_TOOLS, fileDiff, requestDiff } from './diffs.ts';
 import { st } from './i18n/index.ts';
-import { asArray, asJson, asNumber, asString, type Json } from './json.ts';
+import { asArray, asJson, asNumber, asString, isJson, type Json } from './json.ts';
 import { addTokens, costOf, isPriced, modelKey, NO_TOKENS, totalTokens, type Tokens } from '../shared/usage.ts';
 import { answerUsage, TRAIL_IDS } from './usage.ts';
 
@@ -303,13 +303,13 @@ export class Normalizer {
         break;
       }
       case 'agent_usage': {
-        // an ACP agent's meter (server/workers/acp-session.ts): its context as it says it, and what it spent in dollars,
-        // which Claude Code says through its answers' usage and a price table an agent has none of
+        // an ACP agent's meter (server/workers/acp-session.ts): its context as it says it, and what it spent
         const used = asNumber(message.used);
         const max = asNumber(message.size);
         if (used || max) this.options.onContext?.({ ...(used ? { used } : {}), ...(max ? { max } : {}) });
         const dollars = asNumber(message.cost_usd);
         if (dollars > 0) this.options.onSpend?.(dollars, asString(message.model));
+        if (isJson(message.tokens)) this.options.onSpend?.(costOf(asString(message.model), { ...NO_TOKENS, ...message.tokens }, false, Date.now()), asString(message.model));
         const turnTokens = asNumber(message.turn_input) + asNumber(message.turn_output);
         if (turnTokens > 0) this.options.onTurnTokens?.(turnTokens);
         break;

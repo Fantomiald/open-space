@@ -43,7 +43,7 @@ export const LOCAL_TOKEN = 'local';
 export const runsClaude = (api: AccountApi | undefined) => !api || api.provider === 'anthropic' || api.provider === 'bedrock';
 
 /** Its answers say what they used only once finished: they are counted then (server/normalizer.ts, `settles`). */
-export const countsAtEnd = (api: Pick<AccountApi, 'provider'> | undefined) => api?.provider === 'openrouter' || api?.provider === 'deepseek';
+export const countsAtEnd = (api: Pick<AccountApi, 'provider'> | undefined) => api?.provider === 'openrouter' || api?.provider === 'deepseek' || api?.provider === 'custom';
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const hostOf = (url: string) => {

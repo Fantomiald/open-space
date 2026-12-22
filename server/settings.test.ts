@@ -116,6 +116,7 @@ describe('settings', () => {
   it('keeps the provider fallback on and its order, without unknown or repeated agents, the missing ones last', () => {
     assert.deepEqual(parsePreferences({ providerFallback: true, providerFallbackOrder: ['gemini', 'codex'] }), { providerFallback: true, providerFallbackOrder: ['claude', 'gemini', 'codex', 'kimi', 'opencode'] });
     assert.deepEqual(parsePreferences({ providerFallback: 'yes', providerFallbackOrder: ['gemini', 'gemini', 'claude', 3] }), { providerFallbackOrder: ['gemini', 'claude', 'codex', 'kimi', 'opencode'] });
+    assert.deepEqual(parsePreferences({ providerFallbackOrder: ['claude', 'codex', 'account:second', 'account:', 'account:A b'] }), { providerFallbackOrder: ['claude', 'codex', 'account:second', 'gemini', 'kimi', 'opencode'] });
     assert.deepEqual(parsePreferences({ providerFallbackOrder: 'codex' }), {});
   });
 

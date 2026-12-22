@@ -43,7 +43,7 @@ export const usage: Dictionary['usage'] = {
   unpriced: 'no known price',
   agents: {
     title: 'Other agents',
-    what: 'Only the sessions run in Atrium, from what each agent reports.',
+    what: 'Only the sessions run in Atrium. The cost is the one the agent reports, or an estimate at list prices.',
     noCost: '–',
   },
   today: 'Today',

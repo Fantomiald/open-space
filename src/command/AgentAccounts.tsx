@@ -4,14 +4,14 @@ import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { parseCustomCommand } from '../../shared/custom-command.ts';
 import { agentChange, agentClis, agentModel, agentOn, IMAGE_AGENTS, type ImageAgentChoice, imageOrder, isWorkerCli, workerKey, type WorkerCli } from '../../shared/protocol.ts';
-import { type AddedAgent, addedAgent, isBuiltIn, type Provider, providerOrder } from '../../shared/providers.ts';
-import { agentDefault, movedAgent, workerLimit } from '../state/agent-accounts.ts';
+import { type AddedAgent, addedAgent, isBuiltIn, providerOrder } from '../../shared/providers.ts';
+import { agentDefault, workerLimit } from '../state/agent-accounts.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, resetLabel } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Meter } from './AccountMeter.tsx';
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, ImageIcon, MoreIcon, OffIcon, RefreshIcon, PauseIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
-import { AgentBadge, ProviderLogo } from './AgentBadge.tsx';
+import { CheckIcon, ChevronDownIcon, ImageIcon, MoreIcon, OffIcon, RefreshIcon, PauseIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
+import { AgentBadge } from './AgentBadge.tsx';
 import { commandError } from './AgentCatalog.tsx';
 import { withoutAgent } from '../state/agent-catalog.ts';
 import { Modal } from './Modal.tsx';
@@ -260,49 +260,6 @@ export function ImageAgentSection() {
         <Row id="imageRelay" icon={<RefreshIcon />} title={words.relay} hint={relayHint}>
           {chosen === 'auto' || chosen === 'off' ? <Switch checked={chosen === 'auto'} label={words.relay} disabled onChange={() => undefined} /> : <Switch checked={preferences.imageRelay} label={words.relay} onChange={(checked) => store().setPreferences({ imageRelay: checked })} />}
         </Row>
-      </div>
-    </section>
-  );
-}
-
-/** Who takes over at a usage limit: the default agent, always first, then the others in the order the user sets. */
-export function RelayOrder() {
-  const preferences = useSessions((s) => s.preferences);
-  const status = useSessions((s) => s.workerStatus);
-  const accounts = useSessions((s) => s.accounts);
-  const claudeFound = useSessions((s) => s.claude?.found !== false);
-  const words = t.common.accounts;
-  const first: Provider = agentDefault(preferences, status) ?? 'claude';
-  const signedIn = accounts.filter((account) => account.loggedIn && !account.api).length;
-  const shown = providerOrder(preferences).filter((each) => each !== first && (each === 'claude' ? claudeFound : !!status[each] && agentOn(each, preferences)));
-  if (!shown.length || !agentClis(preferences).some((cli) => status[cli] === 'ready')) return null;
-  const hint = (agent: Provider) => (agent === first ? words.agents.relayFirst
-    : agent === 'claude' ? words.agents.relayClaude(signedIn)
-    : status[agent] === 'ready' ? words.agents.relayReady : words.agents.relaySignedOut);
-  const move = (agent: Provider, by: -1 | 1) => useSessions.getState().setPreferences({ providerFallbackOrder: movedAgent(preferences, shown, agent, by) });
-  return (
-    <section className="cp-prefs__group" id="setting-providerFallbackOrder" aria-label={words.agents.relays}>
-      <h4 className="cp-prefs__group-title">{words.agents.relays}</h4>
-      <div className="cp-prefs__card">
-        {[first, ...shown].map((agent, index) => {
-          const name = agentName(agent, preferences);
-          const missing = agent === 'claude' ? !signedIn : status[agent] !== 'ready';
-          return (
-            <div key={agent} className="cp-prefs__row cp-accounts__row cp-accounts__relay" data-missing={missing || undefined}>
-              <span className="cp-account__badge cp-provider" data-agent={agent} data-provider={agent} data-missing={missing || undefined} aria-hidden="true"><ProviderLogo provider={agent} /></span>
-              <div className="cp-prefs__row-text">
-                <span className="cp-prefs__row-title">{name}{index === 0 && <span className="cp-accounts__tag">{words.isDefault}</span>}</span>
-                <span className="cp-prefs__row-hint">{hint(agent)}</span>
-              </div>
-              {index > 0 && (
-                <span className="cp-accounts__moves">
-                  <button type="button" className="cp-icon-button" aria-label={`${words.agents.moveUp}: ${name}`} title={words.agents.moveUp} disabled={index === 1} onClick={() => move(agent, -1)}><ChevronUpIcon /></button>
-                  <button type="button" className="cp-icon-button" aria-label={`${words.agents.moveDown}: ${name}`} title={words.agents.moveDown} disabled={index === shown.length} onClick={() => move(agent, 1)}><ChevronDownIcon /></button>
-                </span>
-              )}
-            </div>
-          );
-        })}
       </div>
     </section>
   );

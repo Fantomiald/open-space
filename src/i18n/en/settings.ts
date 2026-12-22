@@ -280,7 +280,7 @@ export const settings: Dictionary['settings'] = {
       agents: { title: 'Add an agent', hint: 'Cursor, Copilot, Goose, Cline, Qwen Code, Mistral Vibe… or your own ACP command.' },
       defaultProvider: { title: 'Agent for new sessions', hint: 'What the launcher and Shift+N start on. Claude when that agent is not ready or the folder is not trusted. Runs and pipelines name their own.' },
       providerFallback: { title: 'Go on automatically', hint: 'At its limit, an agent hands its sessions to another, then takes them back. Off: Atrium asks you.' },
-      providerFallbackOrder: { title: 'Who takes over', hint: 'The order of the agents offered at a limit, or that take over on their own. The default agent is always first.' },
+      providerFallbackOrder: { title: 'Who takes over', hint: 'The order of the accounts and agents at a limit. The default one is always first.' },
       imageAgent: { title: 'Who draws the images', hint: 'Claude does not generate images: it has Codex, Gemini or OpenCode draw them. None (the default) takes the tool away. Automatic takes the first that draws in “Who takes over”.' },
       imageRelay: { title: 'When the chosen agent makes none', hint: 'Hand over to the next agent that draws, in the order of “Who takes over”.' },
       isolate: {

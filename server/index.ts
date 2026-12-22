@@ -37,7 +37,7 @@ import { Agents } from './agents.ts';
 import { changedSettings } from '../shared/claude-settings.ts';
 import { readClaudeDefaults } from './claude-settings.ts';
 import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
-import { BUILT_IN_CLIS, newSessionProvider, providerOrder } from '../shared/providers.ts';
+import { accountRelay, BUILT_IN_CLIS, newSessionProvider, savedRelays } from '../shared/providers.ts';
 import { agentLabel, setAddedAgents, Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
 import { composeWorkerDetails } from './workers/worker-details.ts';
@@ -435,7 +435,7 @@ const sessions = new SessionManager({
   },
   accountFallback: () => settings.preferences.accountFallback,
   providerFallback: () => settings.preferences.providerFallback,
-  providerFallbackOrder: () => providerOrder(settings.preferences),
+  providerFallbackOrder: () => savedRelays(settings.preferences),
   defaultProvider: () => settings.preferences.defaultProvider ?? 'claude',
   agentsReady: () => agentsReady(),
   agentsFound: () => agentsFound(),
@@ -1781,6 +1781,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       accountStates.delete(message.id);
       sessions.accountRemoved(message.id);
       if (settings.preferences.defaultAccount === message.id) await applyPreferences({ defaultAccount: MAIN_ACCOUNT });
+      if (settings.preferences.providerFallbackOrder.includes(accountRelay(message.id))) await applyPreferences({ providerFallbackOrder: settings.preferences.providerFallbackOrder.filter((each) => each !== accountRelay(message.id)) });
       broadcastAccounts();
       break;
     }
