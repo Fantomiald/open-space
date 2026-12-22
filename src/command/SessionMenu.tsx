@@ -46,7 +46,10 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
   const phone = usePhone();
   const files = useCanSet('listSections');
   const rules = useCanSet('tagRules');
-  const remotes = useCan('remoteControl'), remoteBlocked = !providerCan(session.provider, 'remote') && !session.remote, terminal = useCan('openTerminal'), opens = useCan('openIn');
+  // a session of a machine: its folder and its Remote Control are over there
+  const here = !session.machine;
+  const remotes = useCan('remoteControl') && here, remoteBlocked = !providerCan(session.provider, 'remote') && !session.remote;
+  const terminal = useCan('openTerminal') && here, opens = useCan('openIn') && here;
   const words = t.session.detail;
   const asleep = session.resting === true || session.state === 'closed';
   const pinned = isPinned(sections, session);
