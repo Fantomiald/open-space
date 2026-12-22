@@ -1,5 +1,19 @@
 # Versions
 
+## 2.6.0
+
+- Un mod épinglé à gauche s'ouvre en pleine page. Un deuxième clic, sa croix ou Échap ramène tes sessions telles que tu les as laissées.
+- Clic droit sur un mod: ouvre-le en page, à côté des sessions, en flottant ou hors d'Atrium. Atrium retient ton choix pour chaque mod.
+- Raccourcis dans la barre de gauche: clic droit dans le vide pour ajouter un pipeline, un automate, une commande ou une session, 6 au plus.
+- Clic droit sur le haut d'une session ou d'un mod, un automate, un pipeline, un agent ou un lien du canevas, une tuile de dashboard, un fichier.
+- « Nouvelle session » ne prend plus la moitié de l'écran à côté d'un mod quand tu fermes tes sessions, et n'empêche plus de déplacer les autres fenêtres.
+- Les largeurs réglées à la main restent quand tu ouvres ou fermes une fenêtre.
+- Une fenêtre lâchée au bord de l'écran se range à côté des autres au lieu de les recouvrir.
+- ⌘⌥ + flèches déplace la fenêtre active ou l'agrandit (Ctrl + Alt sur Windows). Ça se change dans Réglages > Raccourcis.
+- Dans un pipeline, « @ » propose les agents par leur nom (Lead, Dev) au lieu du titre de leur session.
+- App iPhone: l'activité en direct et le widget se mettent à jour même quand l'app est fermée.
+- Merci à gcazin.
+
 ## 2.5.1
 
 - « Qui prend le relais » liste chaque compte Claude, chaque agent et tes clés API, dans l'ordre que tu veux: par exemple Claude, puis Codex, puis ton deuxième Claude. Entre plusieurs comptes, Atrium suit cet ordre au lieu de prendre le moins utilisé.

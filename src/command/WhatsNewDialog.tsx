@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { AgentLogoIcon, AtIcon, BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, SearchIcon, TerminalIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, ExternalLinkIcon, MaximizeIcon, MoreIcon, PinIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -15,12 +15,12 @@ type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accoun
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '2.5': {
+  '2.6': {
     items: [
-      { id: 'catalog', icon: AgentLogoIcon, action: 'accounts' },
-      { id: 'own', icon: TerminalIcon },
-      { id: 'here', icon: SearchIcon },
-      { id: 'mention', icon: AtIcon },
+      { id: 'page', icon: MaximizeIcon, action: 'mods' },
+      { id: 'rail', icon: PinIcon },
+      { id: 'menus', icon: MoreIcon },
+      { id: 'windows', icon: ColumnsIcon },
     ],
   },
 };

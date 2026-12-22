@@ -10,13 +10,13 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.5': {
-        title: 'Ajoute l’agent que tu veux',
+      '2.6': {
+        title: 'Tes mods en pleine page',
         items: {
-          catalog: { title: 'Une quarantaine d’agents de plus', text: 'Cursor, GitHub Copilot, Goose, Cline, Qwen Code, Mistral Vibe… Un agent déjà installé s’ajoute en un clic, sinon Atrium t’indique comment l’installer.' },
-          own: { title: 'Autant d’agents que tu veux', text: 'Ta propre commande ACP aussi: il n’y a plus une seule place pour elle.' },
-          here: { title: 'Trouvés sur ton ordinateur', text: 'Les agents déjà installés passent en premier, dans Ajouter comme dans l’onboarding.' },
-          mention: { title: '« @ » accepte les espaces', text: 'Tape « @pull req » pour trouver la session « Pull requests en attente ».' },
+          page: { title: 'Un clic, toute la page', text: 'Un mod épinglé à gauche s’ouvre en grand. Un deuxième clic, ou Échap, et tes sessions reviennent comme tu les as laissées.' },
+          rail: { title: 'Tes raccourcis à gauche', text: 'Clic droit dans le vide de la barre: ajoute un pipeline, un automate, une commande ou une session.' },
+          menus: { title: 'Clic droit partout', text: 'Sessions, mods, automates, pipelines et leurs agents, dashboards, fichiers.' },
+          windows: { title: 'Fenêtres plus souples', text: 'Tes largeurs restent quand tu en ouvres une autre, et ⌘⌥ + flèches les déplace.' },
         },
       },
     },

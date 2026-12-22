@@ -11,13 +11,13 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.5': {
-        title: 'Add the agent you want',
+      '2.6': {
+        title: 'Your mods, full page',
         items: {
-          catalog: { title: 'Some forty more agents', text: 'Cursor, GitHub Copilot, Goose, Cline, Qwen Code, Mistral Vibe… One already installed is added in a click, else Atrium tells you how to install it.' },
-          own: { title: 'As many agents as you want', text: 'Your own ACP command too: it no longer has a single slot.' },
-          here: { title: 'Found on your computer', text: 'The agents already installed come first, in Add as in the onboarding.' },
-          mention: { title: '“@” takes spaces', text: 'Type “@pull req” to find the session “Pull requests to review”.' },
+          page: { title: 'One click, the whole page', text: 'A mod pinned on the left opens full size. Click again, or press Escape, and your sessions come back as you left them.' },
+          rail: { title: 'Your shortcuts on the left', text: 'Right-click an empty spot of the bar: add a pipeline, an automaton, a command or a session.' },
+          menus: { title: 'Right-click everywhere', text: 'Sessions, mods, automatons, pipelines and their agents, dashboards, files.' },
+          windows: { title: 'Windows that adapt', text: 'Your widths stay when you open another one, and ⌘⌥ + arrows move them.' },
         },
       },
     },

@@ -83,7 +83,7 @@ export const MODEL_PRICES: Readonly<Record<string, readonly [number, number, num
   "gemma-3-12b-it": [0.05,0.15,0.05],
   "gemma-3-27b-it": [0.08,0.16,0.08],
   "gemma-3-4b-it": [0.04,0.05,0.02],
-  "gemma-4-26b-a4b-it": [0.0638,0.1913,0.0319],
+  "gemma-4-26b-a4b-it": [0.075,0.225,0.0375],
   "gemma-4-31b-it": [0.2,0.4,0.2],
   "glimpse": [0.6,3,0.06],
   "glm-4-5-air": [0.2,1.1,0.03],
