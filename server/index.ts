@@ -368,7 +368,7 @@ const pinned = (id: string) => {
 const accountsList = (): AccountInfo[] => [
   { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT), color: accounts.colorOf(MAIN_ACCOUNT), ...pinned(MAIN_ACCOUNT) },
   ...accounts.list().map((each) => (each.api
-    ? { loggedIn: !!accountKey(each.id), id: each.id, name: each.name, quota: null, api: each.api, spent: accounts.spentOf(each.id, Date.now()) }
+    ? { loggedIn: !!accountKey(each.id), id: each.id, name: each.name, quota: null, api: each.api, spent: accounts.spentOf(each.id, Date.now()), uncounted: accounts.uncountedOf(each.id, Date.now()) }
     : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id), color: accounts.colorOf(each.id), ...pinned(each.id) })),
 ];
 const broadcastAccounts = () => broadcast({ t: 'accounts', accounts: accountsList() });
@@ -424,7 +424,8 @@ const sessions = new SessionManager({
     ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id),
     moved: movedAccount,
     onKey: (id) => !!accounts.apiOf(id), runsClaude: (id) => runsClaude(accounts.apiOf(id)), overBudget: (id) => accounts.overBudget(id, Date.now()), free: (id) => isFreeApi(accounts.apiOf(id)),
-    spend: (id, dollars) => { if (accounts.apiOf(id)) void accounts.spend(id, dollars, Date.now()).then(broadcastAccounts); },
+    settles: (id) => accounts.apiOf(id)?.provider === 'openrouter',
+    spend: (id, dollars, uncounted) => { if (accounts.apiOf(id)) void accounts.spend(id, dollars, Date.now(), uncounted).then(broadcastAccounts); },
   },
   accountFallback: () => settings.preferences.accountFallback,
   providerFallback: () => settings.preferences.providerFallback,

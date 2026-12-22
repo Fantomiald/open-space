@@ -11,7 +11,9 @@ import { colorAccounts, isAccountColor, type AccountColor } from '../shared/acco
 import { ACCOUNT_ID, MAIN_ACCOUNT } from '../shared/protocol.ts';
 import { asArray, asJson, isJson, type Json } from './json.ts';
 
-export interface StoredAccount { id: string; name: string; api?: AccountApi; spent?: { month: string; dollars: number } }
+/** A month's spending on an account with a key; `uncounted`: the models it misses, for want of a price. */
+export interface Spent { month: string; dollars: number; uncounted?: string[] }
+export interface StoredAccount { id: string; name: string; api?: AccountApi; spent?: Spent }
 
 /** What an added account's folder keeps of its own: its sign-in (outside the Keychain, on Linux and Windows) and its .claude.json. */
 const OWN_ENTRIES = new Set(['.credentials' + '.json', '.claude.json']);
@@ -21,6 +23,7 @@ const OWN_KEYS = ['oauthAccount', 'primaryApiKey', 'customApiKeyResponses', 'use
 const SHARED_KEYS = ['mcpServers'];
 export const MAX_ACCOUNT_NAME = 40;
 const MAX_ACCOUNTS = 10;
+const MAX_UNCOUNTED = 10;
 
 /** The main Claude Code config folder and its .claude.json, as Claude Code finds them. */
 export function mainConfig(env: NodeJS.ProcessEnv, home = os.homedir()) {
@@ -37,6 +40,13 @@ export function accountId(name: string, taken: readonly string[]): string {
   }
 }
 
+function parseSpent(raw: unknown): { spent?: Spent } {
+  const { month, dollars, uncounted } = asJson(raw);
+  if (typeof month !== 'string' || typeof dollars !== 'number' || !Number.isFinite(dollars)) return {};
+  const names = [...new Set(asArray(uncounted).filter((name): name is string => typeof name === 'string' && !!name))].slice(0, MAX_UNCOUNTED);
+  return { spent: { month, dollars: Math.max(0, dollars), ...(names.length ? { uncounted: names } : {}) } };
+}
+
 export function parseAccounts(raw: unknown): StoredAccount[] {
   const seen = new Set<string>();
   return asArray(isJson(raw) ? raw.accounts : raw).flatMap((entry) => {
@@ -44,8 +54,7 @@ export function parseAccounts(raw: unknown): StoredAccount[] {
     if (typeof id !== 'string' || !id || !ACCOUNT_ID.test(id) || seen.has(id) || typeof name !== 'string' || !name.trim()) return [];
     seen.add(id);
     const parsed = api === undefined ? undefined : parseAccountApi(api);
-    const spend = asJson(spent);
-    const kept = typeof spend.month === 'string' && typeof spend.dollars === 'number' && Number.isFinite(spend.dollars) ? { spent: { month: spend.month, dollars: Math.max(0, spend.dollars) } } : {};
+    const kept = parseSpent(spent);
     return [{ id, name: name.trim().slice(0, MAX_ACCOUNT_NAME), ...(parsed && !('error' in parsed) ? { api: parsed, ...kept } : {}) }];
   }).slice(0, MAX_ACCOUNTS);
 }
@@ -158,12 +167,22 @@ export class Accounts {
     return !!id && !!api?.budget && this.spentOf(id, at) >= api.budget;
   }
 
-  async spend(id: string, dollars: number, at: number) {
+  uncountedOf(id: string, at: number): string[] {
+    const spent = this.stored.find((account) => account.id === id)?.spent;
+    return spent?.month === monthOf(at) ? spent.uncounted ?? [] : [];
+  }
+
+  /** `uncounted`: a model these dollars miss, for want of a price. */
+  async spend(id: string, dollars: number, at: number, uncounted?: string) {
     // a local model preset costs nothing, whatever price its name matches
     const api = this.apiOf(id);
-    if (!api || isFreeApi(api) || !(dollars > 0)) return;
-    const month = monthOf(at);
-    this.stored = this.stored.map((account) => (account.id === id ? { ...account, spent: { month, dollars: this.spentOf(id, at) + dollars } } : account));
+    if (!api || isFreeApi(api)) return;
+    const added = dollars > 0 ? dollars : 0;
+    const names = this.uncountedOf(id, at);
+    const named = uncounted && !names.includes(uncounted) && names.length < MAX_UNCOUNTED ? [...names, uncounted] : names;
+    if (!added && named === names) return;
+    const spent: Spent = { month: monthOf(at), dollars: this.spentOf(id, at) + added, ...(named.length ? { uncounted: named } : {}) };
+    this.stored = this.stored.map((account) => (account.id === id ? { ...account, spent } : account));
     await this.save();
   }
 

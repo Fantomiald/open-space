@@ -11,7 +11,7 @@ import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { DIFF_TOOLS, fileDiff, requestDiff } from './diffs.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, type Json } from './json.ts';
-import { costOf } from '../shared/usage.ts';
+import { addTokens, costOf, isPriced, modelKey, NO_TOKENS, totalTokens, type Tokens } from '../shared/usage.ts';
 import { answerUsage, TRAIL_IDS } from './usage.ts';
 
 export interface TurnResult { ok: boolean; text: string; ms: number }
@@ -101,6 +101,13 @@ function limitKind(type: string): LimitHit['kind'] {
 /** The Agent call that first started a sub-agent, and the sub-agent's type. */
 export interface AgentLaunch { call: string; type: string; description?: string }
 
+/**
+ * One conversation's tokens by model, kept by its session across processes: `totals` as the last result's modelUsage
+ * said them (null: resumed, nothing remembered), `counted` from the message_delta events since.
+ */
+export interface Tally { totals: Map<string, Tokens> | null; counted: Map<string, Tokens> }
+export const newTally = (resumed: boolean): Tally => ({ totals: resumed ? null : new Map(), counted: new Map() });
+
 export interface NormalizerOptions {
   emit: (event: OfficeEvent) => void;
   onFile?: (file: string) => void;
@@ -108,9 +115,18 @@ export interface NormalizerOptions {
   onInit: (info: InitInfo) => void;
   onCommands: (commands: SlashCommand[]) => void;
   onQuota: (quota: Quota) => void;
-  /** what an answer cost, in dollars at list prices, once per answer (sub-agents' too) */
-  /** what an answer cost at list prices, and the model that gave it */
-  onSpend?: (dollars: number, model: string) => void;
+  /**
+   * what an answer cost in dollars, once per answer (sub-agents' too), and the model that gave it; `uncounted`: the
+   * model has no price and none was said, so the dollars miss it
+   */
+  onSpend?: (dollars: number, model: string, uncounted?: true) => void;
+  /**
+   * true: the account's assistant messages hold no final counts (OpenRouter), so answers are counted once finished, at
+   * their message_delta, and at each result for what only its modelUsage tells
+   */
+  settles?: () => boolean;
+  /** the conversation's totals so far (left out: a new conversation) */
+  tally?: Tally;
   /** the tokens an agent says its turn used (input plus output), when it says them */
   onTurnTokens?: (tokens: number) => void;
   /**
@@ -168,6 +184,9 @@ export class Normalizer {
   private reported = new Set<string>();
   /** the answers whose cost was told */
   private spent = new Set<string>();
+  /** the answer being streamed by each writer, as its message_start gave it (accounts that `settles`) */
+  private streaming = new Map<string, Json>();
+  private tally: Tally;
   /** every sub-agent called, gone or not */
   private hired = new Set<string>();
   /** the text being written, by who writes it */
@@ -213,6 +232,7 @@ export class Normalizer {
 
   constructor(options: NormalizerOptions) {
     this.options = options;
+    this.tally = options.tally ?? newTally(false);
   }
 
   private now() { return (this.options.now ?? Date.now)(); }
@@ -252,6 +272,8 @@ export class Normalizer {
         if (!this.answeredInTurn) this.askedAt = null;
         this.answeredInTurn = false;
         this.tellFastMode(message);
+        // before the turn is told over, so that its cost is whole
+        this.settle(asJson(message.modelUsage));
         this.options.onResult({
           ok: !message.is_error && message.subtype === 'success', text: asString(message.result), ms: asNumber(message.duration_ms),
         });
@@ -318,12 +340,65 @@ export class Normalizer {
   private partial(message: Json) {
     const who = asString(message.parent_tool_use_id) || 'chef';
     const event = asJson(message.event);
+    this.streamed(who, event);
     if (event.type === 'content_block_start') this.writing.delete(who);
     const delta = asJson(event.delta);
     if (event.type !== 'content_block_delta' || delta.type !== 'text_delta') return;
     const text = (this.writing.get(who) ?? '') + asString(delta.text);
     this.writing.set(who, text);
     this.options.onPartial(who, text);
+  }
+
+  /** message_start names the answer being written, message_delta says what it used. */
+  private streamed(who: string, event: Json) {
+    if (!this.options.settles?.()) return;
+    if (event.type === 'message_start') this.streaming.set(who, asJson(event.message));
+    const answer = this.streaming.get(who);
+    const id = asString(answer?.id);
+    if (event.type !== 'message_delta' || !answer || !id || this.spent.has(id)) return;
+    this.markSpent(id);
+    const usage: Json = { ...asJson(answer.usage), ...Object.fromEntries(Object.entries(asJson(event.usage)).filter(([, value]) => value !== null)) };
+    // a split of zeros (message_start's) would hide the cache writes message_delta counts
+    const split = asJson(usage.cache_creation);
+    const splitSaid = asNumber(split.ephemeral_5m_input_tokens) + asNumber(split.ephemeral_1h_input_tokens) > 0;
+    const model = asString(answer.model);
+    const { tokens } = answerUsage(splitSaid ? usage : { ...usage, cache_creation: undefined });
+    this.tally.counted.set(model, addTokens(this.tally.counted.get(model) ?? NO_TOKENS, tokens));
+    // with a key of the user's own at the provider, `cost` is only OpenRouter's fee
+    this.charge(model, tokens, usage.is_byok === true ? undefined : usage.cost);
+  }
+
+  /**
+   * A result's modelUsage has all the conversation used since it started, sub-agents included (their answers get no
+   * message_delta): for an account that `settles`, what it adds since the last one and was not counted is counted now.
+   */
+  private settle(modelUsage: Json) {
+    const now = Object.entries(modelUsage).map(([model, used]) => [model, modelTokens(asJson(used))] as const);
+    if (!now.length) return;
+    const before = this.tally.totals;
+    const counted = [...this.tally.counted];
+    this.tally.totals = new Map([...(before ?? []), ...now]);
+    this.tally.counted.clear();
+    // resumed with nothing remembered: the old turns cannot be told apart, so none of it is counted
+    if (!before || !this.options.settles?.()) return;
+    const left = new Map(now.map(([model, tokens]) => [model, tokensSince(tokens, before.get(model))]));
+    for (const [model, tokens] of counted) takeOff(left, model, tokens);
+    for (const [model, tokens] of left) if (totalTokens(tokens)) this.charge(model, tokens);
+  }
+
+  /** Tells what tokens cost: the price the provider `said`, else the list price. */
+  private charge(model: string, tokens: Tokens, said?: unknown) {
+    if (typeof said === 'number' && Number.isFinite(said) && said >= 0) {
+      this.options.onSpend?.(said, model);
+      return;
+    }
+    const unpriced = !!model && model !== '<synthetic>' && !isPriced(model);
+    this.options.onSpend?.(costOf(model, tokens, false, Date.now()), model, unpriced || undefined);
+  }
+
+  private markSpent(id: string) {
+    this.spent.add(id);
+    if (this.spent.size > SPENT_KEPT) this.spent.delete(this.spent.values().next().value as string);
   }
 
   /** fast_mode_state of an init or a result: 'on' serves; 'cooldown' after a rate limit; 'off' with its reason. */
@@ -436,11 +511,9 @@ export class Normalizer {
   /** Claude Code repeats an answer's usage on each of its blocks: it is counted once, by the answer's id. */
   private spend(answer: Json, usage: Json) {
     const id = asString(answer.id);
-    if (!this.options.onSpend || !id || !Object.keys(usage).length || this.spent.has(id)) return;
-    this.spent.add(id);
-    if (this.spent.size > SPENT_KEPT) this.spent.delete(this.spent.values().next().value as string);
-    const model = asString(answer.model);
-    this.options.onSpend(costOf(model, answerUsage(usage).tokens, false, Date.now()), model);
+    if (this.options.settles?.() || !this.options.onSpend || !id || !Object.keys(usage).length || this.spent.has(id)) return;
+    this.markSpent(id);
+    this.charge(asString(answer.model), answerUsage(usage).tokens);
   }
 
   /**
@@ -657,6 +730,52 @@ export class Normalizer {
     let files = this.artifactFiles.get(url);
     if (!files) { files = new Map(); this.artifactFiles.set(url, files); }
     return files;
+  }
+}
+
+/** One model's tokens in a result's modelUsage. */
+function modelTokens(used: Json): Tokens {
+  const cacheWrite1h = asNumber(used.cacheCreationEphemeral1hInputTokens);
+  return {
+    input: asNumber(used.inputTokens), output: asNumber(used.outputTokens), cacheRead: asNumber(used.cacheReadInputTokens),
+    cacheWrite5m: Math.max(0, asNumber(used.cacheCreationInputTokens) - cacheWrite1h), cacheWrite1h,
+  };
+}
+
+const KINDS = Object.keys(NO_TOKENS) as (keyof Tokens)[];
+
+/** What a total adds to the one before; a total that went back started again from nothing. */
+function tokensSince(now: Tokens, before = NO_TOKENS): Tokens {
+  if (KINDS.some((kind) => now[kind] < before[kind])) return now;
+  return Object.fromEntries(KINDS.map((kind) => [kind, now[kind] - before[kind]])) as unknown as Tokens;
+}
+
+/** How close a total's model is to an answer's: the same, the one asked for of a dated answer, the other way round, 0. */
+function closeness(total: string, answer: string): number {
+  // Claude Code names the total of a long context "model[1m]", which the answers never say
+  const asked = modelKey(total).replace(/\[\w+\]$/, '');
+  const given = modelKey(answer);
+  if (asked === given) return Number.MAX_SAFE_INTEGER;
+  if (given.startsWith(asked)) return 1 + asked.length;
+  return asked.startsWith(given) ? 1 : 0;
+}
+
+/**
+ * Takes an answer's counted tokens off the totals left, once: off its model's, else (a name no total matches, such as a
+ * routing variant) off any, so that it is never counted twice.
+ */
+function takeOff(left: Map<string, Tokens>, model: string, counted: Tokens) {
+  const names = [...left.keys()];
+  const near = names.filter((name) => closeness(name, model) > 0).sort((a, b) => closeness(b, model) - closeness(a, model));
+  const rest = { ...counted };
+  for (const name of near.length ? near : names) {
+    const tokens = { ...left.get(name) ?? NO_TOKENS };
+    for (const kind of KINDS) {
+      const taken = Math.min(tokens[kind], rest[kind]);
+      tokens[kind] -= taken;
+      rest[kind] -= taken;
+    }
+    left.set(name, tokens);
   }
 }
 

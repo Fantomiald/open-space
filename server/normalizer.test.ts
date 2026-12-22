@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import type { BackgroundTask, CacheRequest, OfficeEvent, Quota, SlashCommand } from '../shared/protocol.ts';
 import { asJson } from './json.ts';
+import { costOf, NO_TOKENS } from '../shared/usage.ts';
 import { TRAIL_IDS } from './usage.ts';
-import { Normalizer, describeRequest, permissionCause, ruleText, type AgentLaunch, type ChromeSight, type InitInfo, type LimitHit, type ScheduleChange, type ToolRequest, type TurnResult } from './normalizer.ts';
+import { Normalizer, describeRequest, newTally, permissionCause, ruleText, type AgentLaunch, type ChromeSight, type InitInfo, type LimitHit, type ScheduleChange, type Tally, type ToolRequest, type TurnResult } from './normalizer.ts';
 
 function createNormalizer(peerName?: (address: string) => string, agentLaunch?: (agentId: string) => AgentLaunch | null) {
   const files: { who: string; caption: string; files: readonly { path: string; size: number; image: boolean }[]; display: string }[] = [];
@@ -805,6 +806,179 @@ describe('Normalizer robustness', () => {
     const { normalizer, commands } = createNormalizer();
     normalizer.handle({ type: 'system', subtype: 'commands_changed', commands: [{ name: 'kit:new', description: 'Start a project', argumentHint: '<idea>', builtin: false }, { description: 'no name' }] });
     assert.deepEqual(commands, [[{ name: 'kit:new', description: 'Start a project', argumentHint: '<idea>' }]]);
+  });
+});
+
+describe('Normalizer on an account counted once its answers are finished (settles)', () => {
+  const FLASH = 'mistralai/mistral-5-flash';
+  const NANO = 'mistralai/mistral-5-nano';
+
+  function counting({ settles = true, tally }: { settles?: boolean; tally?: Tally } = {}) {
+    const spent: { dollars: number; model: string; uncounted?: true }[] = [];
+    const order: string[] = [];
+    const normalizer = new Normalizer({
+      emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
+      onResult: () => order.push('result'), settles: () => settles, tally,
+      onSpend: (dollars, model, uncounted) => { order.push('spend'); spent.push({ dollars, model, ...(uncounted ? { uncounted } : {}) }); },
+    });
+    const stream = (event: object, parent?: string) => normalizer.handle({ type: 'stream_event', event, ...(parent ? { parent_tool_use_id: parent } : {}) });
+    const zeros = { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 };
+    /** one answer as OpenRouter streams it: nothing known until message_delta */
+    const answer = (id: string, usage: object, model = FLASH) => {
+      stream({ type: 'message_start', message: { id, model, usage: zeros } });
+      for (const block of [{ type: 'thinking', thinking: '' }, { type: 'text', text: 'Hi' }]) normalizer.handle({ type: 'assistant', message: { id, model, usage: zeros, content: [block] } });
+      stream({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage });
+    };
+    /** a sub-agent's: an assistant message with zeros, never a message_delta */
+    const silent = (id: string, model = FLASH) => normalizer.handle({ type: 'assistant', parent_tool_use_id: 'task1', message: { id, model, usage: zeros, content: [] } });
+    const result = (modelUsage: Record<string, { input?: number; output?: number; cacheRead?: number; write?: number; write1h?: number }>) => normalizer.handle({
+      type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 1,
+      modelUsage: Object.fromEntries(Object.entries(modelUsage).map(([model, used]) => [model, {
+        inputTokens: used.input ?? 0, outputTokens: used.output ?? 0, cacheReadInputTokens: used.cacheRead ?? 0, cacheCreationInputTokens: used.write ?? 0,
+        cacheCreationEphemeral1hInputTokens: used.write1h ?? 0, cacheCreationEphemeral5mInputTokens: (used.write ?? 0) - (used.write1h ?? 0),
+      }])),
+    });
+    const total = () => spent.reduce((sum, each) => sum + each.dollars, 0);
+    return { normalizer, spent, order, stream, answer, silent, result, total };
+  }
+  const usage = { input_tokens: 1000, output_tokens: 77, cache_read_input_tokens: 2000 };
+  const price = costOf(FLASH, { ...NO_TOKENS, input: 1000, output: 77, cacheRead: 2000 });
+  const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} is not ${expected}`);
+
+  it('counts an answer once, at its message_delta', () => {
+    const { spent, answer, stream } = counting();
+    answer('msg_1', usage);
+    stream({ type: 'message_delta', delta: {}, usage });
+    assert.deepEqual(spent, [{ dollars: price, model: FLASH }]);
+    assert.ok(price > 0);
+  });
+
+  it('keeps what message_start said when message_delta leaves it null', () => {
+    const { spent, stream } = counting();
+    stream({ type: 'message_start', message: { id: 'msg_1', model: FLASH, usage: { input_tokens: 1000, output_tokens: 0, cache_read_input_tokens: 2000 } } });
+    stream({ type: 'message_delta', delta: {}, usage: { input_tokens: null, cache_read_input_tokens: null, output_tokens: 77 } });
+    assert.deepEqual(spent, [{ dollars: price, model: FLASH }]);
+  });
+
+  it('counts the cache writes message_delta gives over message_start\'s split of zeros', () => {
+    const { spent, stream } = counting();
+    stream({ type: 'message_start', message: { id: 'msg_1', model: FLASH, usage: { cache_creation_input_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 } } } });
+    stream({ type: 'message_delta', delta: {}, usage: { cache_creation_input_tokens: 500 } });
+    assert.deepEqual(spent, [{ dollars: costOf(FLASH, { ...NO_TOKENS, cacheWrite5m: 500 }), model: FLASH }]);
+  });
+
+  it('takes the price OpenRouter says, except with a key of the user\'s own (is_byok)', () => {
+    const said = (extra: object, model = FLASH) => {
+      const { spent, answer } = counting();
+      answer('msg_1', { ...usage, ...extra }, model);
+      return spent;
+    };
+    assert.deepEqual(said({ cost: 0.0123 }), [{ dollars: 0.0123, model: FLASH }]);
+    assert.deepEqual(said({ cost: 0.0123, is_byok: true }), [{ dollars: price, model: FLASH }]);
+    assert.deepEqual(said({ cost: -1 }), [{ dollars: price, model: FLASH }]);
+    assert.deepEqual(said({ cost: '3' }), [{ dollars: price, model: FLASH }]);
+    assert.deepEqual(said({ cost: 0 }, 'acme/unknown'), [{ dollars: 0, model: 'acme/unknown' }], 'a free answer is counted');
+    assert.deepEqual(said({}, 'acme/unknown'), [{ dollars: 0, model: 'acme/unknown', uncounted: true }]);
+  });
+
+  it('adds at the result what only modelUsage tells: a sub-agent\'s answers, before the turn is told over', () => {
+    const { answer, silent, result, total, order, spent } = counting();
+    answer('msg_1', usage);
+    silent('msg_sub');
+    result({ [FLASH]: { input: 6000, output: 577, cacheRead: 9000, write: 300, write1h: 100 } });
+    near(total(), costOf(FLASH, { input: 6000, output: 577, cacheRead: 9000, cacheWrite5m: 200, cacheWrite1h: 100 }));
+    assert.equal(spent.length, 2);
+    assert.deepEqual(order, ['spend', 'spend', 'result']);
+  });
+
+  it('adds only its own part at the next turn and in a resumed process', () => {
+    const tally = newTally(false);
+    const first = counting({ tally });
+    first.answer('msg_1', usage);
+    first.result({ [FLASH]: { input: 5000, output: 500, cacheRead: 2000 } });
+    first.answer('msg_2', usage);
+    first.result({ [FLASH]: { input: 8000, output: 900, cacheRead: 4000 } });
+    const resumed = counting({ tally });
+    resumed.result({ [FLASH]: { input: 9000, output: 1000, cacheRead: 4000 } });
+    near(first.total(), costOf(FLASH, { ...NO_TOKENS, input: 5000, output: 500, cacheRead: 2000 }) + costOf(FLASH, { ...NO_TOKENS, input: 3000, output: 400, cacheRead: 2000 }));
+    near(resumed.total(), costOf(FLASH, { ...NO_TOKENS, input: 1000, output: 100 }));
+    assert.equal(resumed.spent.length, 1);
+  });
+
+  it('never charges again what was counted before a process that stopped without a result', () => {
+    const tally = newTally(false);
+    const stopped = counting({ tally });
+    stopped.answer('msg_1', usage);
+    const resumed = counting({ tally });
+    resumed.result({ [FLASH]: { input: 1000, output: 77, cacheRead: 2000 } });
+    assert.deepEqual(resumed.spent, []);
+  });
+
+  it('never charges the old total of a resumed conversation it remembers nothing of', () => {
+    const tally = newTally(true);
+    const { answer, result, spent } = counting({ tally });
+    answer('msg_1', usage);
+    result({ [FLASH]: { input: 500_000, output: 9000 } });
+    assert.deepEqual(spent, [{ dollars: price, model: FLASH }]);
+    result({ [FLASH]: { input: 501_000, output: 9000 } });
+    near(spent[1].dollars, costOf(FLASH, { ...NO_TOKENS, input: 1000 }));
+  });
+
+  it('starts from nothing when the totals went back', () => {
+    const { result, total, spent } = counting();
+    result({ [FLASH]: { input: 5000, output: 500 } });
+    result({ [FLASH]: { input: 2000, output: 600 } });
+    near(total(), costOf(FLASH, { ...NO_TOKENS, input: 7000, output: 1100 }));
+    assert.equal(spent.length, 2);
+  });
+
+  it('takes an answer off the total Claude Code names with its context window (\'[1m]\'), whatever comes before it', () => {
+    const { answer, result, total } = counting();
+    answer('msg_1', usage, `${FLASH}-20261217`);
+    result({ [NANO]: { input: 5000 }, [`${FLASH}[1m]`]: { input: 1000, output: 77, cacheRead: 2000 } });
+    near(total(), price + costOf(NANO, { ...NO_TOKENS, input: 5000 }));
+  });
+
+  it('takes an answer off the model asked for, its dated name or a variant of it, each once', () => {
+    const dated = counting();
+    dated.answer('msg_1', usage, `${FLASH}-20261217`);
+    dated.result({ [FLASH]: { input: 1000, output: 77, cacheRead: 2000 } });
+    assert.equal(dated.spent.length, 1);
+    const two = counting();
+    two.answer('msg_1', usage, 'anthropic/claude-opus-5');
+    two.result({ 'anthropic/claude-opus-5.5': { input: 100 }, 'anthropic/claude-opus-5': { input: 1000, output: 77, cacheRead: 2000 } });
+    assert.deepEqual(two.spent.map((each) => each.model), ['anthropic/claude-opus-5', 'anthropic/claude-opus-5.5']);
+    near(two.spent[1].dollars, costOf('claude-opus-5-5', { ...NO_TOKENS, input: 100 }));
+    const variant = counting();
+    variant.answer('msg_1', usage, `${FLASH}-20261217`);
+    variant.result({ [`${FLASH}:nitro`]: { input: 1000, output: 77, cacheRead: 2000 } });
+    assert.equal(variant.spent.length, 1, 'a name that matches no total is still taken off');
+  });
+
+  it('counts each model of the result at its own price, and names one without', () => {
+    const { result, spent } = counting();
+    result({ [NANO]: { input: 1000 }, 'acme/unknown': { input: 1000 }, '<synthetic>': { input: 1 } });
+    assert.deepEqual(spent, [
+      { dollars: costOf(NANO, { ...NO_TOKENS, input: 1000 }), model: NANO }, { dollars: 0, model: 'acme/unknown', uncounted: true }, { dollars: 0, model: '<synthetic>' },
+    ]);
+  });
+
+  it('leaves everything as before for the other accounts, but keeps their totals', () => {
+    const tally = newTally(false);
+    const off = counting({ settles: false, tally });
+    off.answer('msg_1', usage, 'claude-opus-5-5');
+    off.result({ 'claude-opus-5-5': { input: 5000 } });
+    assert.deepEqual(off.spent, [{ dollars: 0, model: 'claude-opus-5-5' }], 'the assistant message only, as before');
+    const moved = counting({ tally });
+    moved.result({ 'claude-opus-5-5': { input: 6000 } });
+    near(moved.total(), costOf('claude-opus-5-5', { ...NO_TOKENS, input: 1000 }));
+  });
+
+  it('names a model without a price on the other accounts too', () => {
+    const { spent, answer } = counting({ settles: false });
+    answer('msg_1', usage, 'acme/unknown');
+    answer('msg_2', usage, '<synthetic>');
+    assert.deepEqual(spent, [{ dollars: 0, model: 'acme/unknown', uncounted: true }, { dollars: 0, model: '<synthetic>' }]);
   });
 });
 
