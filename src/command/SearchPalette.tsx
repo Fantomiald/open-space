@@ -82,7 +82,7 @@ function PaletteContent() {
   const [query, setQuery] = useState(initial);
   const [filter, setFilter] = useState<Filter>('all');
   const [target, setTarget] = useState<'selected' | 'new'>(selected ? 'selected' : 'new');
-  const folderCommands = useSessions((s) => commandsIn(s, target === 'selected' ? selected?.cwd : undefined));
+  const folderCommands = useSessions((s) => commandsIn(s, target === 'selected' ? selected?.cwd : undefined, target === 'selected' ? selected?.machine : undefined));
   const forSession = target === 'selected' && selected ? selected : undefined;
   const searchKeys = useShortcutText('search');
   const commands = useMemo(() => withOwnCommands(folderCommands, !!forSession, searchKeys, forSession?.provider), [folderCommands, forSession, searchKeys]);

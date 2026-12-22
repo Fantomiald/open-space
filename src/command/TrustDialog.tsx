@@ -15,6 +15,7 @@ export function TrustDialog() {
   // trusting a folder's own code is the desktop's decision: a linked phone may only start it without (server/device-scope.ts)
   const trusts = useSessions((s) => s.device === null);
   const agents = useSessions((s) => s.preferences.agents);
+  const machine = useSessions((s) => (s.trustRequest?.machine ? s.machines[s.trustRequest.machine]?.name : undefined));
   if (!request) return null;
   const { cwd, code, options } = request;
   const words = t.composer.trust;
@@ -23,7 +24,7 @@ export function TrustDialog() {
     <Modal title={words.title} onClose={() => answerTrust(null)} wide>
       <div className="cp-trust">
         <p>
-          <strong>{homeRelative(cwd)}</strong> {words.neverTrusted}
+          <strong>{homeRelative(cwd)}</strong> {machine && `${words.onMachine(machine)} `}{words.neverTrusted}
         </p>
         {code.hooks.length > 0 && (
           <section>
