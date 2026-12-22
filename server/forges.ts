@@ -474,8 +474,8 @@ export class PullRequests {
     return link;
   }
 
-  /** Writes what a pull request's pre-review came to on its link; nothing when it is no longer linked. */
-  setPreReview(sessionId: string, url: string, preReview: PullRequestPreReview) {
+  /** Writes what a pull request's pre-review came to on its link (undefined: none any more); nothing when it is no longer linked. */
+  setPreReview(sessionId: string, url: string, preReview: PullRequestPreReview | undefined) {
     const links = this.session(sessionId)?.pullRequests ?? [];
     const before = links.find((each) => samePullRequest(each, url));
     if (before) this.deps.setLinks(sessionId, links.map((each) => (each === before ? { ...before, preReview } : each)));

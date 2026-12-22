@@ -1,13 +1,14 @@
 // Another agent's reading of a session's changes (shared/pre-review.ts): its risk as a pill, in the thread and in the
 // sessions list, its points with a link to their line in the diff, and the button that asks for one.
 import { DEFAULT_PRE_REVIEW, type PreReview, type Risk } from '../../shared/pre-review.ts';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import type { PullRequestLink, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { formatDollars } from '../lib/format.ts';
+import { formatDollars, formatDuration } from '../lib/format.ts';
+import { useNow } from '../lib/useNow.ts';
 import { agentName } from '../state/agent-name.ts';
 import type { FeedItem } from '../state/feed.ts';
 import { useSessions } from '../state/sessions.ts';
-import { DiffIcon } from './Icons.tsx';
+import { DiffIcon, StopIcon } from './Icons.tsx';
 import { SystemLine } from './SystemLine.tsx';
 import { useCan } from './useCan.ts';
 
@@ -67,17 +68,37 @@ export function PreReviewItem({ item, sessionId }: { item: FeedItem & { kind: 'p
   );
 }
 
-/** In the diff panel: asks for a pre-review now, or says who is reading. Hidden when the settings turn it off. */
-export function PreReviewButton({ session }: { session: SessionInfo }) {
-  const when = useSessions((s) => (s.preferences.preReview ?? DEFAULT_PRE_REVIEW).when);
+/** Who is reading, for how long, and the button that stops it. */
+function RunningReview({ review, sessionId }: { review: PreReview; sessionId: string }) {
   const preferences = useSessions((s) => s.preferences);
+  const stops = useCan('stopPreReview');
+  const now = useNow(1000);
+  const words = t.session.preReview;
+  return (
+    <span className="cp-prereview__running">
+      <span role="status">{words.running(agentName(review.by, preferences))}</span>
+      <time>{formatDuration(now - review.at)}</time>
+      {stops && <button type="button" className="cp-button" data-variant="quiet" data-size="small" title={words.stopTitle} onClick={() => useSessions.getState().send({ t: 'stopPreReview', sessionId })}><StopIcon />{words.stop}</button>}
+    </span>
+  );
+}
+
+/**
+ * In the diff panel: asks for a pre-review now, of the session's changes or of `pullRequest`, or says who is reading.
+ * Hidden when the settings turn it off.
+ */
+export function PreReviewButton({ session, pullRequest }: { session: SessionInfo; pullRequest?: PullRequestLink }) {
+  const when = useSessions((s) => (s.preferences.preReview ?? DEFAULT_PRE_REVIEW).when);
   const asks = useCan('preReview');
   const words = t.session.preReview;
+  if (session.preReview?.status === 'running') return <RunningReview review={session.preReview} sessionId={session.id} />;
   if (when === 'never' || !asks) return null;
-  if (session.preReview?.status === 'running') return <span className="cp-prereview__running" role="status">{words.running(agentName(session.preReview.by, preferences))}</span>;
   return (
-    <button type="button" className="cp-button" data-variant="quiet" title={words.askTitle} onClick={() => useSessions.getState().send({ t: 'preReview', sessionId: session.id })}>
-      <DiffIcon />{words.ask}
+    <button
+      type="button" className="cp-button" data-variant="quiet" title={pullRequest ? words.askPullRequestTitle : words.askTitle}
+      onClick={() => useSessions.getState().send({ t: 'preReview', sessionId: session.id, ...(pullRequest ? { url: pullRequest.url } : {}) })}
+    >
+      <DiffIcon />{pullRequest ? words.askPullRequest(pullRequest.number) : words.ask}
     </button>
   );
 }

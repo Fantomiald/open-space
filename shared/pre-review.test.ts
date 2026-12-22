@@ -14,13 +14,13 @@ describe('the pre-review settings', () => {
     assert.deepEqual(parsePreReviewSettings({ when: 'onPullRequest', reviewer: 'auto' }), { when: 'onPullRequest', reviewer: 'auto', capUsd: 0.2 });
   });
 
-  it('run once a pull request is linked, by Claude, up to 0.20 $, by default', () => {
-    assert.deepEqual(DEFAULT_PRE_REVIEW, { when: 'onPullRequest', reviewer: 'claude', capUsd: 0.2 });
-    assert.deepEqual(parsePreReviewSettings({}), { when: 'onPullRequest', reviewer: 'claude', capUsd: 0.2 });
+  it('wait for the user, by Claude, up to 0.20 $, by default', () => {
+    assert.deepEqual(DEFAULT_PRE_REVIEW, { when: 'onDemand', reviewer: 'claude', capUsd: 0.2 });
+    assert.deepEqual(parsePreReviewSettings({}), { when: 'onDemand', reviewer: 'claude', capUsd: 0.2 });
   });
 
-  it('are offered in the order Never, once a PR is linked, end of turn, on demand', () => {
-    assert.deepEqual(PRE_REVIEW_WHEN, ['never', 'onPullRequest', 'turnEnd', 'onDemand']);
+  it('are offered in the order Never, on demand, once a PR is linked, end of turn', () => {
+    assert.deepEqual(PRE_REVIEW_WHEN, ['never', 'onDemand', 'onPullRequest', 'turnEnd']);
   });
 
   it('keep the reviewer chosen when the stored settings say so', () => {

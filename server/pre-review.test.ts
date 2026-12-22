@@ -63,7 +63,7 @@ const setup = (options: { host?: Fake; settings?: Partial<PreReviewSettings>; re
   const claude = fakeDriver('codex');
   const all: Partial<Record<Provider, ReviewDriver>> = { codex: codex.driver, gemini: gemini.driver, claude: claude.driver };
   const ready = options.ready ?? ['codex', 'gemini'];
-  const marks: { url: string; mark: PullRequestPreReview }[] = [];
+  const marks: { url: string; mark: PullRequestPreReview | undefined }[] = [];
   const diffs: string[] = [];
   let time = 1000;
   let ids = 0;
@@ -227,6 +227,39 @@ describe('what the user has not looked at', () => {
   });
 });
 
+describe('a pre-review the user stops', () => {
+  it('kills the agent, says nothing in the thread, and the same changes can be asked again', async () => {
+    const { host, codex, reviews } = setup({ settings: DEFAULT_PRE_REVIEW });
+    const shown = () => host.state.preReview;
+    host.files = [change('a.ts', '@@ a')];
+    await reviews.request('s1');
+    reviews.cancel('s1');
+    assert.equal(codex.runs[0].stopped, true);
+    assert.equal(shown(), undefined);
+    assert.equal(await reviews.request('s1'), null, 'asked again at once');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(shown()?.status, 'running', 'the end of the stopped one does not end the new one');
+    assert.equal(host.announced.length, 0);
+    codex.runs[1].push(answer('{"risk":"low","points":[]}'));
+    await until(() => host.announced.length === 1);
+    host.files = [change('a.ts', '@@ a2')];
+    await reviews.request('s1');
+    reviews.cancel('s1');
+    assert.equal(shown()?.risk, 'low', 'back to the one before');
+    reviews.cancel('s1');
+  });
+
+  it('gives the pull request its mark back, and reads it again at the next link', async () => {
+    const before: PullRequestPreReview = { id: 'r0', head: 'h0', status: 'done', risk: 'low', points: 0 };
+    const { claude, reviews, marks } = setup({ settings: { when: 'onPullRequest' }, ready: ['claude'], prDiff: async () => PR_DIFF });
+    await reviews.pullRequestLinked('s1', prLink('h1', { preReview: before }));
+    reviews.cancel('s1');
+    assert.deepEqual(marks.at(-1), { url: PR_URL, mark: before });
+    assert.equal(await reviews.pullRequestLinked('s1', prLink('h1', { preReview: before })), null);
+    assert.equal(claude.runs.length, 2);
+  });
+});
+
 describe('the pieces of a pre-review', () => {
   it('a diff with each file under its path in the folder, new and deleted files from and to /dev/null', () => {
     const diff = reviewDiff([{ ...change('src/new.ts', '@@ -0,0 +1 @@\n+x\n'), status: 'added' }, { ...change('old.ts', '@@ -1 +0,0 @@\n-y'), status: 'deleted' }, { ...change('bin.png', ''), binary: true }], '/work');
@@ -308,13 +341,22 @@ describe('a pre-review once a pull request is linked', () => {
     assert.equal(claude.runs.length, 2, 'a new head, linked again');
   });
 
-  it('runs with the default settings, but not at a turn\'s end', async () => {
-    const { host, claude, reviews } = setup({ settings: DEFAULT_PRE_REVIEW, ready: ['claude'], prDiff: async () => PR_DIFF });
+  it('never runs by itself with the default settings: only once the user asks, for that pull request', async () => {
+    const { host, claude, reviews, diffs } = setup({ settings: DEFAULT_PRE_REVIEW, ready: ['claude'], prDiff: async () => PR_DIFF });
     host.files = [change('a.ts', '@@ a')];
+    host.linked = [prLink('h1')];
     await reviews.turnEnded('s1');
-    assert.equal(claude.runs.length, 0);
-    assert.equal(await reviews.pullRequestLinked('s1', prLink('h1')), null);
+    assert.equal(await reviews.pullRequestLinked('s1', prLink('h1')), 'notNow');
+    assert.equal(claude.runs.length + diffs.length, 0);
+    assert.equal(await reviews.request('s1', PR_URL), null);
     assert.equal(claude.runs.length, 1);
+  });
+
+  it('leaves out a key file renamed to a plain name, and the other way round', () => {
+    const renamed = (from: string, to: string) => `diff --git a/${from} b/${to}\nsimilarity index 60%\nrename from ${from}\nrename to ${to}\n--- a/${from}\n+++ b/${to}\n@@ -1 +1 @@\n-DB=hunter2\n+DB=hunter3\n`;
+    const { diff } = maskedDiff(renamed('.env', 'settings.txt') + renamed('notes.txt', 'prod.pem'));
+    assert.ok(!diff.includes('hunter'), diff);
+    assert.match(diff, /settings\.txt, prod\.pem/);
   });
 
   it('does nothing when the settings say the end of a turn, on demand or never, in an untrusted folder, or for a trigger\'s run', async () => {
@@ -335,7 +377,7 @@ describe('a pre-review once a pull request is linked', () => {
     await reviews.pullRequestLinked('s1', prLink('h1'));
     claude.runs[0].push({ t: 'end', ok: false, text: '', error: 'boom', files: [], denied: 0 });
     await until(() => host.announced.length === 1);
-    assert.equal(marks.at(-1)?.mark.status, 'failed');
+    assert.equal(marks.at(-1)?.mark?.status, 'failed');
     assert.equal(await reviews.pullRequestLinked('s1', prLink('h1', { preReview: marks.at(-1)?.mark })), null);
     assert.equal(claude.runs.length, 2);
     const empty = setup({ settings: { when: 'onPullRequest' }, ready: ['claude'], prDiff: async () => null });

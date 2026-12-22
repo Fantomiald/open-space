@@ -273,6 +273,8 @@ export function ChangesView({ session, changes, onRefresh }: { session: SessionI
     remove: (key) => drop(session.id, key),
     sendAll,
   } : null;
+  const latest = session.pullRequests?.at(-1);
+  const openPullRequest = latest && latest.state !== 'merged' && latest.state !== 'closed' ? latest : undefined;
   const settled = changes ? changes.touched - files.length : 0;
   const summary = !changes ? t.session.changes.computing : files.length === 0 ? null : (
     <>{t.session.files(files.length)} · <LineCounts added={changes.added} removed={changes.removed} /></>
@@ -289,6 +291,7 @@ export function ChangesView({ session, changes, onRefresh }: { session: SessionI
       }}
     >
         <PullRequestCard session={session} />
+        {openPullRequest && !(files.length > 0 && session.preReview?.status === 'running') && <div className="cp-prereview__ask"><PreReviewButton session={session} pullRequest={openPullRequest} /></div>}
         {changes && files.length === 0 && (
           changes.touched === 0
             ? <EmptyState icon={<DiffIcon />} title={t.common.empty.changes} text={t.session.changes.nothingWritten}>{refresh}</EmptyState>

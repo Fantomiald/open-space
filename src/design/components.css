@@ -4572,7 +4572,10 @@ button.cp-flow__gate-dot:hover { transform: scale(1.08); }
 .cp-prereview__where { padding: 0; border: 0; background: none; color: var(--color-text-muted); font: inherit; font-family: var(--font-mono); font-size: var(--text-xs); text-decoration: underline; text-decoration-color: var(--tint-4); text-underline-offset: 2px; cursor: pointer; }
 .cp-prereview__where:hover { color: var(--color-text); }
 .cp-prereview__facts { margin: 0; color: var(--color-text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.cp-prereview__running { color: var(--color-text-muted); font-size: var(--text-xs); white-space: nowrap; }
+.cp-prereview__running { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-text-muted); font-size: var(--text-xs); white-space: nowrap; }
+.cp-prereview__running time { font-variant-numeric: tabular-nums; }
+.cp-prereview__ask { display: flex; justify-content: flex-end; }
+.cp-prereview__ask:empty { display: none; }
 .cp-change[data-focus] { border-color: var(--tint-4); }
 .cp-diff tr[data-focus] td { box-shadow: inset 2px 0 0 var(--tone-permission); }
 .cp-list .cp-list__review { color: var(--color-text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }

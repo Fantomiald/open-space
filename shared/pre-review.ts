@@ -4,7 +4,7 @@
 import { BUILT_IN_CLIS, type Provider, isWorkerCli } from './providers.ts';
 
 /** In the order the settings show them. */
-export const PRE_REVIEW_WHEN = ['never', 'onPullRequest', 'turnEnd', 'onDemand'] as const;
+export const PRE_REVIEW_WHEN = ['never', 'onDemand', 'onPullRequest', 'turnEnd'] as const;
 export type PreReviewWhen = (typeof PRE_REVIEW_WHEN)[number];
 /**
  * Who reviews: Claude (a fresh `claude -p` on Opus, read only, even for a session that runs on Claude), another agent,
@@ -14,9 +14,9 @@ export type PreReviewer = Provider | 'auto';
 /** The cost caps offered, in dollars per review. */
 export const PRE_REVIEW_CAPS = [0.1, 0.2, 0.5, 1] as const;
 
-/** Settings > Review and pull requests > Pre-review (Preferences.preReview); absent from a file: these defaults. */
+/** Settings > Review and pull requests > Pre-review (Preferences.preReview); absent from a file: these defaults. Each review costs money: none starts by itself until the user says so. */
 export interface PreReviewSettings { when: PreReviewWhen; reviewer: PreReviewer; capUsd: number }
-export const DEFAULT_PRE_REVIEW: PreReviewSettings = { when: 'onPullRequest', reviewer: 'claude', capUsd: 0.2 };
+export const DEFAULT_PRE_REVIEW: PreReviewSettings = { when: 'onDemand', reviewer: 'claude', capUsd: 0.2 };
 
 export const RISKS = ['low', 'medium', 'high'] as const;
 export type Risk = (typeof RISKS)[number];

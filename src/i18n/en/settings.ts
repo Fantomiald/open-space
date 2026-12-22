@@ -205,7 +205,7 @@ export const settings: Dictionary['settings'] = {
       failed: (text: string) => `Failed: ${text}`,
     },
     rows: {
-      preReviewWhen: { title: 'Pre-review', hint: 'An agent reads the diff and notes the risks before you: the pull request’s, once per commit, as soon as a session links it; or the session’s changes. The “Pre-review” button of the changes works in every mode but Never. The session shows under “To review” with its risk level.', options: { never: 'Never', onPullRequest: 'PR linked', turnEnd: 'End of turn', onDemand: 'On demand' } },
+      preReviewWhen: { title: 'Pre-review', hint: 'An agent reads the diff and notes the risks before you, when you click “Pre-review” in the changes. Each review costs money. “PR linked” and “End of turn” also start it by themselves: once per commit of the pull request, or at each turn that changes files.', options: { never: 'Never', onDemand: 'On demand', onPullRequest: 'PR linked', turnEnd: 'End of turn' } },
       preReviewer: { title: 'Who reviews', hint: 'Claude reviews on Opus, in a process of its own and read only, even a session that runs on Claude. Another agent never reviews its own code. Automatic: Claude, else Codex, else the next one ready.', auto: 'Automatic', claude: 'Claude (Opus)' },
       preReviewCap: { title: 'Cap per review', hint: 'Past it, the pre-review stops and says what it saw. Only agents that say what they spend are held: Claude does, Codex does not.' },
       terminalMode: {

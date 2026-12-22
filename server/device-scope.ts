@@ -25,7 +25,7 @@ const ALWAYS: readonly MessageType[] = [
   'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'stopWorker', 'dismissPending',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
   'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
-  // the diff opened: the session leaves "To review" (a pre-review asked by hand, 'preReview', spends money: the computer's)
+  // the diff opened: the session leaves "To review" (a pre-review asked by hand, 'preReview', spends money: the computer's, as is stopping it, 'stopPreReview')
   'reviewed',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
   'create', 'directories', 'folderInfo', 'conversations',

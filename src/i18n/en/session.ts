@@ -449,6 +449,10 @@ export const session: Dictionary['session'] = {
     goTo: (where) => `See ${where} in the changes`,
     ask: 'Pre-review',
     askTitle: 'Ask another agent to read these changes',
+    askPullRequest: (number) => `Pre-review PR #${number}`,
+    askPullRequestTitle: 'Ask another agent to read this pull request’s diff',
+    stop: 'Stop',
+    stopTitle: 'Stop the pre-review: what it has already cost is spent',
   },
   changes: {
     label: 'Changes',

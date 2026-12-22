@@ -463,6 +463,10 @@ export const session = {
     goTo: (where: string) => `Voir ${where} dans les changements`,
     ask: 'Pré-revue',
     askTitle: 'Demander à un autre agent de relire ces changements',
+    askPullRequest: (number: number) => `Pré-revue de la PR #${number}`,
+    askPullRequestTitle: 'Demander à un autre agent de relire le diff de cette pull request',
+    stop: 'Arrêter',
+    stopTitle: 'Arrêter la pré-revue: ce qu’elle a déjà coûté reste dû',
   },
   changes: {
     label: 'Changements',

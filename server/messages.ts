@@ -327,6 +327,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'tags': return sessionId && Array.isArray(raw.tags) ? { t: 'tags', sessionId, tags: storedTags({ tags: raw.tags }) } : null;
     case 'seen': return sessionId && typeof raw.seq === 'number' && Number.isInteger(raw.seq) && raw.seq >= 0 ? { t: 'seen', sessionId, seq: raw.seq } : null;
     case 'reviewed': return sessionId ? { t: 'reviewed', sessionId } : null;
+    case 'stopPreReview': return sessionId ? { t: 'stopPreReview', sessionId } : null;
     case 'preReview': {
       const url = boundedString(raw.url, 2000);
       return sessionId ? { t: 'preReview', sessionId, ...(url ? { url } : {}) } : null;

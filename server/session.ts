@@ -1865,8 +1865,8 @@ export class Session {
     this.publish();
   }
 
-  /** The last pre-review of its changes, running or ended. */
-  setPreReview(review: PreReview) {
+  /** The last pre-review of its changes, running or ended; none: undefined. */
+  setPreReview(review: PreReview | undefined) {
     this.info.preReview = review;
     this.publish();
   }

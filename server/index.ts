@@ -102,7 +102,7 @@ import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
 import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, openUserChrome, testerAgents, testerLane, userMcpServers } from './browser.ts';
 import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/browser.ts';
-import { maskKnown, redact } from '../shared/redact.ts';
+import { maskKnown, redact, redactor } from '../shared/redact.ts';
 import { ServerLog } from './server-log.ts';
 import { PreReviews } from './pre-review.ts';
 import { createClaudeReviewer } from './claude-review.ts';
@@ -634,6 +634,7 @@ preReviewsLater = new PreReviews({
   model: (cli) => workerChosen(cli).model,
   pullRequestDiff: (cwd, link) => forges.pullRequestDiff(cwd, link),
   markPullRequest: (sessionId, url, mark) => pullRequests.setPreReview(sessionId, url, mark),
+  mask: () => redactor(knownSecrets(), os.homedir()),
   log,
 });
 const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, keyFiles: KEY_FILES, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
@@ -1676,6 +1677,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'tags': sessions.setTags(message.sessionId, message.tags, true); break;
     case 'seen': sessions.markSeen(message.sessionId, message.seq); break;
     case 'reviewed': preReviewsLater?.seen(message.sessionId); break;
+    case 'stopPreReview': preReviewsLater?.cancel(message.sessionId); break;
     case 'preReview': {
       const refused = await preReviewsLater?.request(message.sessionId, message.url);
       if (refused) send({ t: 'toast', kind: 'info', text: refused });

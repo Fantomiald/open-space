@@ -207,7 +207,7 @@ export const settings = {
       failed: (text: string) => `Échec: ${text}`,
     },
     rows: {
-      preReviewWhen: { title: 'Pré-revue', hint: 'Un agent relit le diff et note les risques avant toi : celui de la pull request, une fois par commit, dès qu’une session la lie ; ou les changements de la session. Le bouton « Pré-revue » des changements marche dans tous les modes sauf Jamais. La session apparaît dans « À relire » avec son niveau de risque.', options: { never: 'Jamais', onPullRequest: 'PR liée', turnEnd: 'Fin de tour', onDemand: 'À la demande' } },
+      preReviewWhen: { title: 'Pré-revue', hint: 'Un agent relit le diff et note les risques avant toi, quand tu cliques sur « Pré-revue » dans les changements. Chaque relecture est payante. « PR liée » et « Fin de tour » la lancent aussi toutes seules: une fois par commit de la pull request, ou à chaque tour qui change des fichiers.', options: { never: 'Jamais', onDemand: 'À la demande', onPullRequest: 'PR liée', turnEnd: 'Fin de tour' } },
       preReviewer: { title: 'Qui relit', hint: 'Claude relit sur Opus, dans un processus à part et en lecture seule, même une session qui tourne sur Claude. Un autre agent ne relit jamais son propre code. Automatique : Claude, sinon Codex, sinon le suivant prêt.', auto: 'Automatique', claude: 'Claude (Opus)' },
       preReviewCap: { title: 'Plafond par relecture', hint: 'Au-delà, la pré-revue s’arrête et dit ce qu’elle a vu. Seuls les agents qui disent ce qu’ils dépensent sont tenus : Claude oui, Codex ne le dit pas.' },
       terminalMode: {

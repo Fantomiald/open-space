@@ -900,7 +900,7 @@ export interface PullRequestLink {
   watched: boolean;
   /** epoch ms of the last read from the forge */
   checkedAt: number;
-  /** its pre-review, run once it was linked (Preferences.preReview `onPullRequest`), once per head commit; absent: none */
+  /** its pre-review, asked by the user, or run once it was linked (Preferences.preReview `onPullRequest`), once per head commit; absent: none */
   preReview?: PullRequestPreReview;
 }
 
@@ -1047,6 +1047,8 @@ export type ClientMessage =
   | { t: 'reviewed'; sessionId: string }
   /** the user asks another agent to read the session's changes now (Preferences.preReview); with `url`, the diff of that linked pull request, read before or not */
   | { t: 'preReview'; sessionId: string; url?: string }
+  /** the user stops the pre-review of the session that runs: as if it had not been asked */
+  | { t: 'stopPreReview'; sessionId: string }
   | { t: 'dismissPending'; sessionId: string; id: string }
   | { t: 'dismissSuggestedTag'; sessionId: string }
   | { t: 'renameTag'; from: string; to: string }
