@@ -42,6 +42,15 @@ describe('usage prices', () => {
     assert.equal(isDeepSeekPeak(Date.UTC(2026, 11, 16, 4)), false);
   });
 
+  it('prices the Mistral models of OpenRouter, a dated name alike', () => {
+    const flash = { ...MILLION, input: 81_262, cacheRead: 630_784, output: 3202 };
+    const nano = { ...MILLION, input: 85_493, cacheRead: 912_384, output: 7413 };
+    for (const [model, tokens, dollars] of [['mistralai/mistral-5-flash', flash, 0.034756], ['mistralai/mistral-5-nano', nano, 0.022605]] as const) {
+      assert.ok(Math.abs(costOf(model, tokens) - dollars) < 1e-6, model);
+      assert.equal(costOf(`${model}-20261217`, tokens), costOf(model, tokens), model);
+    }
+  });
+
   it('splits the cost by kind of tokens, cache writes of both lengths together', () => {
     const each = { input: 1_000_000, output: 1_000_000, cacheWrite5m: 1_000_000, cacheWrite1h: 1_000_000, cacheRead: 1_000_000 };
     assert.deepEqual(costParts('claude-opus-5-5', each), { input: 4, cacheWrite: 4 * 1.25 + 4 * 2, cacheRead: 0.2, output: 20 });

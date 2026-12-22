@@ -77,6 +77,10 @@ const PRICES: readonly (readonly [string, Price])[] = [
   ['deepseek-v4-pro', { input: 0.66, output: 1.98, cacheRead: 0.022, peak: 'deepseek' }],
   ['deepseek-v4-flash', { input: 0.15, output: 0.6, cacheRead: 0.003, peak: 'deepseek' }],
   ['deepseek-flash', { input: 0.15, output: 0.6, cacheRead: 0.003, peak: 'deepseek' }],
+  // OpenRouter (openrouter.ai/api/v1/models/mistralai/mistral-5-flash/endpoints, as of 2026-12-22): the price before the
+  // 50 % discount of the day, at the dearer of its two routes.
+  ['mistral-5-flash', { input: 0.21, output: 0.6, cacheRead: 0.025 }],
+  ['mistral-5-nano', { input: 0.105, output: 0.3, cacheRead: 0.0125 }],
 ];
 
 export function modelKey(model: string): string {
