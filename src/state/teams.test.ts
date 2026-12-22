@@ -1,8 +1,8 @@
 import type { SessionInfo } from '../../shared/protocol.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentCopy, DEFAULT_TEAM, LEAD, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
-import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns } from './teams.ts';
+import { agentCopy, DEFAULT_TEAM, LEAD, nextSteps, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
+import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns, linkRefusal, moveKo } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
@@ -312,4 +312,51 @@ test('only the post of a script step\'s last run carries how it ended: older one
   assert.deepEqual(postOutcome(run, run.feed[2]!), ended);
   const again = { ...run, members: scriptRun('done', { script: { code: 0, ms: 9, output: '' } }).members };
   assert.equal(postOutcome(again, again.feed[2]!), undefined, 'the last run wrote nothing: this post is the one before');
+});
+
+test('linkRefusal says why a KO link cannot be made', () => {
+  const base = team([member('dev'), member('qa', ['dev']), { ...member('fix'), afterKo: ['qa'] }, member('ship')]);
+  assert.equal(linkRefusal(base, 'ship', 'dev', true), null);
+  assert.equal(linkRefusal(base, 'qa', 'dev', true), null);
+  assert.equal(linkRefusal(base, 'dev', 'dev', true), 'self');
+  assert.equal(linkRefusal(base, 'dev', LEAD, true), 'place');
+  assert.equal(linkRefusal(base, 'dev', FLOW_START, true), 'place');
+  assert.equal(linkRefusal(base, 'dev', 'gone', true), 'place');
+  assert.equal(linkRefusal(base, FLOW_START, 'dev', true), 'place');
+  assert.equal(linkRefusal(base, LEAD, 'dev', true), 'place');
+  assert.equal(linkRefusal(base, 'qa', 'fix', true), 'linked');
+  assert.equal(linkRefusal(base, 'dev', 'qa', true), 'next');
+  assert.equal(linkRefusal(base, 'fix', 'qa', true), 'swap');
+});
+
+test('linkRefusal says why an OK link cannot be made, Launch keeping its own rule', () => {
+  const base = team([member('a'), member('b', ['a']), member('c', ['b']), { ...member('fix'), afterKo: ['c'] }]);
+  assert.equal(linkRefusal(base, 'a', 'c', false), null);
+  assert.equal(linkRefusal(base, FLOW_START, 'b', false), null);
+  assert.equal(linkRefusal(base, 'a', 'a', false), 'self');
+  assert.equal(linkRefusal(base, 'a', LEAD, false), 'place');
+  assert.equal(linkRefusal(base, FLOW_START, LEAD, false), 'place');
+  assert.equal(linkRefusal(base, 'gone', 'a', false), 'place');
+  assert.equal(linkRefusal(base, 'a', 'b', false), 'linked');
+  assert.equal(linkRefusal(base, 'c', 'a', false), 'loop');
+  assert.equal(linkRefusal(base, 'c', 'fix', false), 'ko');
+});
+
+test('moveKo gives the KO to another step, or nothing when it is refused', () => {
+  const base = team([member('dev'), member('plan'), member('qa', ['dev'])]);
+  const sent = moveKo(base, 'qa', undefined, 'dev')!;
+  assert.deepEqual(sent.members[0].afterKo, ['qa']);
+  const moved = moveKo(sent, 'qa', 'dev', 'plan')!;
+  assert.equal(moved.members[0].afterKo, undefined);
+  assert.deepEqual(moved.members[1].afterKo, ['qa']);
+  assert.equal(moveKo(sent, 'qa', 'dev', 'qa'), null);
+  assert.deepEqual(moveKo(sent, 'qa', 'dev', 'dev')!.members[0].afterKo, ['qa']);
+});
+
+test('a KO link replaces the choice made before: Go on no longer starts the next steps', () => {
+  const base = team([member('dev'), { ...member('qa', ['dev']), onKo: 'continue' }, member('ship', ['qa']), member('fix')]);
+  const sent = moveKo(base, 'qa', undefined, 'fix')!;
+  assert.equal(sent.members[1].onKo, undefined);
+  const live = [{ memberId: 'dev', step: 'done' }, { memberId: 'qa', step: 'done', verdict: 'ko' }, { memberId: 'ship', step: 'waiting' }, { memberId: 'fix', step: 'waiting' }] as TeamRun['members'];
+  assert.deepEqual(nextSteps(sent, live).start, ['fix']);
 });

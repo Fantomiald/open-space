@@ -538,6 +538,14 @@
 .cp-flow:not([data-run]) :is(.cp-flow__node, .cp-flow__start):is(:hover, [data-open], [data-selected]) .cp-flow__handle.react-flow__handle[data-out='ok'] { --handle-tone: var(--tone-reply); }
 .cp-flow:not([data-run]) .cp-flow__handle.react-flow__handle:is(:hover, .connectingto) { background: none; }
 .cp-flow:not([data-run]) .cp-flow__handle.react-flow__handle:is(:hover, .connectingto)::before { scale: 1.3; }
+.cp-flow:not([data-run]) .cp-flow__handle.react-flow__handle.connectionindicator[data-out] { cursor: grab; }
+/* a wider place to catch an output than the dot drawn */
+.cp-flow:not([data-run]) .cp-flow__handle.react-flow__handle[data-out]::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
+.cp-flow__hint:empty { padding: 0; background: none; box-shadow: none; }
+.cp-flow__ko.cp-segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cp-flow__ko-links { display: flex; flex-direction: column; gap: 0.375rem; margin: 0; padding: 0; list-style: none; }
+.cp-flow__ko-links li { display: flex; align-items: center; gap: 0.375rem; }
+.cp-flow__ko-links select { flex: 1; min-width: 0; }
 .cp-flow:not([data-run]) .cp-flow__gate:not([data-open]) .cp-flow__gate-dot { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wait-tone) 45%, transparent), 0 0 0 3px var(--float-canvas, var(--panel)); }
 .cp-flow:not([data-run]) .cp-flow__gate .cp-flow__gate-name { left: calc(100% + 0.25rem); font-weight: var(--weight-medium); }
 @media (prefers-reduced-motion: reduce) { .cp-flow__handle.react-flow__handle::before, .cp-flow__node { transition: none; } }

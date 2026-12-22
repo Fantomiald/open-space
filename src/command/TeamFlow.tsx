@@ -2,7 +2,7 @@ import { BaseEdge, type Connection, type Edge, type FinalConnectionState, type E
 import { type CSSProperties, createContext, Fragment, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryAgent } from '../../shared/agents.ts';
 import type { Script } from '../../shared/scripts.ts';
-import { asksUser, DEFAULT_KO, DEFAULT_TEAM, FINISHES, heldByKo, isDownstream, KO_POLICIES, koPolicyOf, koStarts, koTakers, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, type PullRequestEvent, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
+import { asksUser, DEFAULT_KO, DEFAULT_TEAM, FINISHES, heldByKo, isDownstream, KO_POLICIES, koPolicyOf, koStarts, koTakers, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, type KoPolicy, type PullRequestEvent, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
 import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
 import { runsClaude } from '../../shared/api-accounts.ts';
 import { EFFORTS, MAIN_ACCOUNT, PERMISSION_MODES, providerCan, type Effort, type PermissionMode, type WorkerCli } from '../../shared/protocol.ts';
@@ -15,7 +15,7 @@ import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { t } from '../i18n/index.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
-import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, newScriptStep, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, PAUSE_PREFIX } from '../state/teams.ts';
+import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, newScriptStep, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, linkRefusal, moveKo, type LinkRefusal, PAUSE_PREFIX } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
 import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PencilIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TerminalIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
@@ -56,6 +56,9 @@ interface FlowState extends Flow {
   setHovered: (id: string | null) => void;
   toFlow: RefObject<(point: { x: number; y: number }) => { x: number; y: number }>;
   ready: boolean;
+  /** The step whose KO choice is asked for: its panel shows it and takes the focus, then clears this. */
+  koAsked: string | null;
+  setKoAsked: (id: string | null) => void;
 }
 
 interface AddAt { from?: string; to?: string; spot?: TeamSpot }
@@ -70,6 +73,7 @@ const useFlow = () => useContext(FlowContext)!;
 const FIT_PADDING = { top: 32, right: 32, bottom: 64, left: 32 };
 const HANDLE_SETTLE_MS = 200;
 const EDGE_LEAVE_MS = 160;
+const REFUSAL_MS = 5000;
 const FLOW_GHOST = 'ghost';
 const WITHOUT_PANEL: ReadonlySet<string> = new Set([FLOW_START, FLOW_ADD, FLOW_GHOST]);
 
@@ -83,6 +87,7 @@ export function TeamFlow(props: Flow) {
   const [picked, setPicked] = useState<string | null>(null);
   const [adding, setAdding] = useState<AddAt | null>(null);
   const [ready, setReady] = useState(false);
+  const [koAsked, setKoAsked] = useState<string | null>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(new Map());
   useEffect(() => {
@@ -230,7 +235,7 @@ export function TeamFlow(props: Flow) {
   };
 
   return (
-    <FlowContext.Provider value={{ ...props, setOpen, vertical: upright, frame, editFrame, heights, adding, setAdding: startAdding, hovered, setHovered, toFlow, ready }}>
+    <FlowContext.Provider value={{ ...props, setOpen, vertical: upright, frame, editFrame, heights, adding, setAdding: startAdding, hovered, setHovered, toFlow, ready, koAsked, setKoAsked }}>
       <section className="cp-flow" aria-label={words.label} data-run={run ? true : undefined} data-vertical={upright || undefined}>
         <div className="cp-flow__canvas" ref={canvas} onKeyDown={(event) => {
           const id = event.key === 'Enter' && event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined;
@@ -244,11 +249,17 @@ export function TeamFlow(props: Flow) {
             onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={connect}
             isValidConnection={(connection) => linked(connection) !== null}
             onNodeDragStop={(_, node) => change(placeUpright(draft, node.id, { x: Math.round(node.position.x), y: Math.round(node.position.y) }))}
-            nodesConnectable={manages} deleteKeyCode={manages ? ['Backspace', 'Delete'] : null} snapToGrid snapGrid={[20, 20]}
+            nodesConnectable={manages} connectOnClick={false} deleteKeyCode={manages ? ['Backspace', 'Delete'] : null} snapToGrid snapGrid={[20, 20]}
             onInit={() => setReady(true)} fitView={!!run} fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1 }} minZoom={0.3} maxZoom={1.5} panOnScroll zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
             proOptions={{ hideAttribution: true }} connectionRadius={28} elevateEdgesOnSelect={false}
             onConnectEnd={(event, state) => dropped(canvas.current, event, state)}
-            onNodeClick={(_, node) => { if (WITHOUT_PANEL.has(node.id)) return; if (run) props.onOpen?.(node.id); else if (manages) setOpen(node.id); }}
+            onNodeClick={(event, node) => {
+              if (WITHOUT_PANEL.has(node.id)) return;
+              if (run) { props.onOpen?.(node.id); return; }
+              if (!manages) return;
+              setOpen(node.id);
+              if ((event.target as Element).closest('[data-out="ko"]')) setKoAsked(node.id);
+            }}
             onPaneClick={() => { setOpen(null); setAdding(null); }}
             onPaneContextMenu={(event) => { if (!manages) return; event.preventDefault(); const spot = toFlow.current({ x: event.clientX, y: event.clientY }); startAdding({ spot: { x: Math.round(spot.x), y: Math.round(spot.y) } }); }}
             onNodeContextMenu={(event, node) => { if (manages && !run && !WITHOUT_PANEL.has(node.id)) openAt({ kind: onGate(event) ? 'wait' : 'step', id: node.id }, event); }}
@@ -434,9 +445,13 @@ function commandHint(member: TeamMember, agents: readonly LibraryAgent[]) {
 }
 
 function dropped(element: HTMLElement | null, event: MouseEvent | TouchEvent, state: FinalConnectionState) {
-  if (!element || state.isValid || !state.fromNode || state.fromHandle?.type !== 'source' || state.toNode) return;
+  if (!element || state.isValid || !state.fromNode || state.fromHandle?.type !== 'source') return;
   const point = 'changedTouches' in event ? event.changedTouches[0] : event;
-  element.dispatchEvent(new CustomEvent('flow-drop', { detail: { from: state.fromNode.id, ko: state.fromHandle.id === 'ko', x: point.clientX, y: point.clientY } }));
+  // near a dot, the step of that dot; else the block under the pointer, wherever on it
+  const under = document.elementsFromPoint(point.clientX, point.clientY).map((each) => each.closest<HTMLElement>('.react-flow__node')).find((node) => node && element.contains(node));
+  const id = state.toNode?.id ?? under?.dataset.id;
+  const over = id === FLOW_ADD || id === FLOW_GHOST ? undefined : id;
+  element.dispatchEvent(new CustomEvent('flow-drop', { detail: { from: state.fromNode.id, ko: state.fromHandle.id === 'ko', over, x: point.clientX, y: point.clientY } }));
 }
 
 function unlink(team: TeamInput, ids: readonly string[]): TeamInput {
@@ -451,15 +466,30 @@ function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
   const { zoomIn, zoomOut, screenToFlowPosition, setViewport, setCenter, getZoom, getViewport } = useReactFlow();
   const words = t.teams.flow;
   toFlow.current = screenToFlowPosition;
+  // why the last drop made no link: said until the pipeline changes, or for a few seconds
+  const [refused, setRefused] = useState<{ why: LinkRefusal; on: TeamInput } | null>(null);
+  useEffect(() => {
+    if (!refused) return;
+    const timer = setTimeout(() => setRefused(null), REFUSAL_MS);
+    return () => clearTimeout(timer);
+  }, [refused]);
   useEffect(() => {
     const element = canvas.current;
     if (!element || !manages) return;
     const drop = (event: Event) => {
-      const detail = (event as CustomEvent<{ from: string; ko: boolean; x: number; y: number }>).detail;
+      const detail = (event as CustomEvent<{ from: string; ko: boolean; over?: string; x: number; y: number }>).detail;
+      const link = detail.ko ? linkKo : linkAfter;
+      if (detail.over) {
+        if (detail.over === detail.from) return;
+        const why = linkRefusal(draft, detail.from, detail.over, detail.ko);
+        if (why) setRefused({ why, on: draft });
+        else change(link(draft, detail.from, detail.over)!);
+        return;
+      }
       const spot = screenToFlowPosition({ x: detail.x, y: detail.y });
       const member = { ...newMember(draft, t.teams.newAgent(draft.members.length + 1)), spot: { x: Math.round(spot.x), y: Math.round(spot.y - 28) } };
       const added = { ...draft, members: [...draft.members, member] };
-      change((detail.ko ? linkKo(added, detail.from, member.id) : linkAfter(added, detail.from, member.id)) ?? added);
+      change(link(added, detail.from, member.id) ?? added);
       setOpen(member.id);
     };
     element.addEventListener('flow-drop', drop);
@@ -505,6 +535,7 @@ function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
     return () => clearTimeout(timer);
   }, [run, vertical, ids, updateNodeInternals]);
   const linked = draft.members.some((member) => member.after.length > 0);
+  const hint = !linked && draft.members.length > 1 ? words.hint : null;
   return (
     <>
       <Panel position="bottom-right" className="cp-flow__zoom">
@@ -519,7 +550,8 @@ function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
         <button type="button" className="cp-icon-button" aria-label={words.zoomIn} title={words.zoomIn} onClick={() => zoomIn({ duration: 150 })}><PlusIcon /></button>
         <button type="button" className="cp-icon-button" aria-label={words.fit} title={words.fit} onClick={placeRun}><FitIcon /></button>
       </Panel>
-      {manages && !linked && draft.members.length > 1 && <Panel position="bottom-left" className="cp-flow__hint">{words.hint}</Panel>}
+      {/* mounted while editing, so that a screen reader hears what appears in it */}
+      {manages && <Panel position="bottom-left" className="cp-flow__hint" role="status">{refused?.on === draft ? words.linkRefused[refused.why] : hint}</Panel>}
     </>
   );
 }
@@ -711,25 +743,80 @@ function StartsWhen({ member, edit }: { member: TeamMember; edit: StepEdit }) {
   );
 }
 
-function OnKo({ member, edit }: { member: TeamMember; edit: StepEdit }) {
-  const { draft } = useFlow();
-  const words = t.teams;
+function OnKo({ member }: { member: TeamMember }) {
+  const { draft, change, koAsked, setKoAsked } = useFlow();
+  const [sending, setSending] = useState(false);
+  // the order of the rows: a link moved to another step keeps its row, and the focus stays in it
+  const [order, setOrder] = useState<string[]>([]);
+  const group = useRef<HTMLFieldSetElement>(null);
+  const words = t.teams.flow;
+  const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  const targets = draft.members.filter((each) => each.afterKo?.includes(member.id)).sort((one, other) => rank(one.id) - rank(other.id));
+  const back = sending || targets.length > 0;
+  const policy = koPolicyOf(member.onKo);
+  useEffect(() => {
+    if (koAsked !== member.id) return;
+    group.current?.scrollIntoView({ block: 'nearest' });
+    group.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+    setKoAsked(null);
+  }, [koAsked, member.id, setKoAsked]);
+  // the four choices are one: taking another drops the links, and one Undo brings them back
+  const choose = (next: KoPolicy) => {
+    const freed = targets.reduce((team, each) => unlinkKo(team, member.id, each.id), draft);
+    setSending(false);
+    change({ ...freed, members: freed.members.map((each) => (each.id === member.id ? { ...each, onKo: next === DEFAULT_KO ? undefined : next } : each)) });
+  };
+  const give = (old: string | undefined, to: string) => {
+    const next = moveKo(draft, member.id, old, to);
+    if (!next) return;
+    setOrder(old ? targets.map((each) => (each.id === old ? to : each.id)) : [to]);
+    change(next);
+  };
+  const remove = (target: string) => {
+    setSending(false);
+    change(unlinkKo(draft, member.id, target));
+    setKoAsked(member.id);
+  };
   return (
-    <fieldset className="cp-flow__starts">
-      <legend>{words.flow.onKo}</legend>
-      {draft.members.some((each) => each.afterKo?.includes(member.id)) ? (
-        <p className="cp-flow__note">{words.flow.koOut(draft.members.filter((each) => each.afterKo?.includes(member.id)).map((each) => each.name).join(', '))}</p>
-      ) : (
-        <>
-          <div className="cp-segmented cp-flow__any cp-flow__ko" role="group" aria-label={words.flow.onKo}>
-            {KO_POLICIES.map((policy) => (
-              <button key={policy} type="button" aria-pressed={koPolicyOf(member.onKo) === policy} onClick={() => edit({ onKo: policy === DEFAULT_KO ? undefined : policy })}>{words.flow.koChoices[policy]}</button>
-            ))}
-          </div>
-          <p className="cp-flow__note">{words.flow.koNotes[koPolicyOf(member.onKo)]}</p>
-        </>
+    <fieldset className="cp-flow__starts" ref={group}>
+      <legend>{words.onKo}</legend>
+      <div className="cp-segmented cp-flow__any cp-flow__ko" role="group" aria-label={words.onKo}>
+        {KO_POLICIES.map((each) => (
+          <button key={each} type="button" aria-pressed={!back && policy === each} onClick={() => choose(each)}>{words.koChoices[each]}</button>
+        ))}
+        <button type="button" aria-pressed={back} onClick={() => setSending(true)}>{words.koBack}</button>
+      </div>
+      {back && (
+        <ul className="cp-flow__ko-links">
+          {(targets.length ? targets : [undefined]).map((target, row) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a row is a place: keyed by its step, picking another one would remount the list being used and lose the focus
+            <KoLink key={row} member={member} target={target} taken={targets} onPick={(to) => give(target?.id, to)} onRemove={remove} />
+          ))}
+        </ul>
       )}
+      <p className="cp-flow__note">{back ? words.koBackNote : words.koNotes[policy]}</p>
     </fieldset>
+  );
+}
+
+/** One step that gets this one's KO, or the place to pick it. */
+function KoLink({ member, target, taken, onPick, onRemove }: { member: TeamMember; target?: TeamMember; taken: readonly TeamMember[]; onPick: (to: string) => void; onRemove: (target: string) => void }) {
+  const { draft } = useFlow();
+  const words = t.teams.flow;
+  // what may be picked is read without the link this row holds
+  const free = target ? unlinkKo(draft, member.id, target.id) : draft;
+  const offered = draft.members.filter((each) => each.id !== member.id && (each.id === target?.id || !taken.includes(each)));
+  return (
+    <li>
+      <select aria-label={words.koTarget} value={target?.id ?? ''} onChange={(e) => onPick(e.target.value)}>
+        {!target && <option value="" disabled>{words.koPick}</option>}
+        {offered.map((each) => {
+          const why = linkRefusal(free, member.id, each.id, true);
+          return <option key={each.id} value={each.id} disabled={!!why}>{why ? words.koOption(each.name, words.linkRefused[why]) : each.name}</option>;
+        })}
+      </select>
+      {target && <button type="button" className="cp-icon-button" aria-label={words.koUnlink(target.name)} title={words.koUnlink(target.name)} onClick={() => onRemove(target.id)}><CloseIcon /></button>}
+    </li>
   );
 }
 
@@ -743,16 +830,17 @@ function ScriptStep({ member, script, edit }: { member: TeamMember; script: Scri
       <ScriptFields key={member.id} value={script} onChange={(next) => edit({ script: next })} />
       <label><span>{words.flow.folder}</span><input value={member.cwd ?? ''} placeholder={draft.cwd} spellCheck={false} onChange={(e) => edit({ cwd: e.target.value.trim() || undefined })} /></label>
       <StartsWhen member={member} edit={edit} />
-      <OnKo member={member} edit={edit} />
+      <OnKo member={member} />
     </div>
   );
 }
 
 function Inspector() {
-  const { draft, change, face, open, setOpen, onAgent } = useFlow();
+  const { draft, change, face, open, setOpen, onAgent, koAsked } = useFlow();
   const agents = useSessions((s) => s.agents);
   const words = t.teams;
   const [tab, setTab] = useState<'step' | 'run'>('step');
+  if (koAsked && koAsked === open && tab !== 'step') setTab('step');
   if (!open) return null;
   if (open.startsWith(PAUSE_PREFIX)) return <WaitInspector id={open.slice(PAUSE_PREFIX.length)} />;
   const lead = draft.lead;
@@ -835,7 +923,7 @@ function Inspector() {
               </label>
             </div>
           </fieldset>
-          <OnKo member={member} edit={edit} />
+          <OnKo member={member} />
         </div>
       ) : (
         <div className="cp-flow__edit">

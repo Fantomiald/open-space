@@ -1,5 +1,14 @@
 # Versions
 
+## 2.6.1
+
+- Pipelines: le point rouge d'une étape (KO) ne fuit plus la souris. Il se voit même au repos et s'attrape plus facilement.
+- Un lien se lâche n'importe où sur un bloc, plus seulement sur son petit point.
+- « Si son verdict est KO » a un quatrième choix, « Renvoyer »: choisis dans une liste qui reçoit le KO. Un clic sur le point rouge t'y mène.
+- Un lien impossible dit pourquoi en quelques mots.
+- Relier un KO à un agent remplace le choix fait avant: avec « Continuer », la suite démarrait quand même.
+- Merci à JbPons.
+
 ## 2.6.0
 
 - Un mod épinglé à gauche s'ouvre en pleine page. Un deuxième clic, sa croix ou Échap ramène tes sessions telles que tu les as laissées.
