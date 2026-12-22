@@ -22,7 +22,7 @@ import { browserId } from '../shared/browser.ts';
 import { isModId, PHONE_MODS_PORT } from '../shared/mods.ts';
 import { TESTERS } from './browser.ts';
 import { MAX_HOOK_BODY, type TriggerRunOutcome } from '../shared/triggers.ts';
-import { MAX_MCP_BODY, type Caller } from './mcp.ts';
+import { MAX_MCP_BODY, type Caller, type McpReply } from './mcp.ts';
 import { MANIFEST, SERVICE_WORKER } from '../shared/pwa.ts';
 import { assetFile, latestUpdate, manifestAnswer } from './mobile-updates.ts';
 import { type Transcriber, VoiceUnavailable } from './voice.ts';
@@ -101,7 +101,7 @@ export interface WebServerOptions {
     external: () => string | null;
     /** a messenger's agent's key, null for an unknown bot */
     messenger: (botId: string) => string | null;
-    handle: (caller: Caller, body: string) => Promise<{ status: number; json: unknown }>;
+    handle: (caller: Caller, body: string) => Promise<McpReply>;
   };
   browser?: {
     watch: (sessionId: string, lane: number, res: http.ServerResponse) => Promise<void>;
@@ -426,14 +426,24 @@ export function createWebServer(options: WebServerOptions) {
     const caller = mcp && req.headers.origin === undefined ? mcpCaller(mcp, parts) : null;
     const allowed = !!caller;
     if (!allowed) { res.writeHead(404).end(); req.resume(); return; }
-    // no stream from the server, no session to end: a POST per message
+    // no stream opened by a GET, no session to end: a POST per message
     if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); req.resume(); return; }
     const body = await readBody(req, res, MAX_MCP_BODY);
     if (body === null) return;
     const reply = await mcp!.handle(caller!, body);
     if (reply.json === null) { res.writeHead(reply.status).end(); return; }
     const payload = JSON.stringify(reply.json);
-    res.writeHead(reply.status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), 'Cache-Control': 'no-store' }).end(payload);
+    if (reply.sent) res.once('finish', reply.sent);
+    if (!reply.notification) {
+      res.writeHead(reply.status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), 'Cache-Control': 'no-store' }).end(payload);
+      return;
+    }
+    // something to tell the agent before the answer: both as the events of a stream (MCP's Streamable HTTP)
+    const event = (data: string) => `event: message\ndata: ${data}\n\n`;
+    res.writeHead(reply.status, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+    res.write(event(JSON.stringify(reply.notification)));
+    await reply.ready;
+    res.end(event(payload));
   }
 
   /**
