@@ -23,8 +23,7 @@ const settle = async (until: () => boolean) => { for (let tries = 0; tries < 200
 async function setup({ on = [] as string[], control = true, sdk = true, boots = true, listed = true, api = 36, down = { on: false } } = {}) {
   const home = mkdtempSync(path.join(base, 'home-')), root = path.join(home, 'sdk'), avds = path.join(home, 'avd');
   const write = (file: string, text = '') => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, text); };
-  const exe = process.platform === 'win32' ? '.exe' : '';
-  if (sdk) { write(path.join(root, 'platform-tools', `adb${exe}`)); write(path.join(root, 'emulator', `emulator${exe}`)); }
+  if (sdk) { write(path.join(root, 'platform-tools', 'adb')); write(path.join(root, 'emulator', 'emulator')); }
   write(path.join(root, 'images', `android-${api}`, 'system.img'));
   for (const id of ['Pixel', 'Other', 'Empty']) {
     write(path.join(avds, `${id}.ini`), `path=${path.join(avds, `${id}.avd`)}\n`);
