@@ -22,7 +22,7 @@ import { CONVERSATION_ID } from './conversations.ts';
 import { asArray, asJson, asNumber, isJson } from './json.ts';
 import { DEVICE_VIAS, deviceName, type DeviceVia } from '../shared/devices.ts';
 import { ID as DEVICE_ID, SECRET as DEVICE_SECRET } from './devices.ts';
-import { parseApnsRegistration } from './apns.ts';
+import { parseActivityToken, parseApnsRegistration } from './apns.ts';
 import { browserSubscription, parsePushSubscription } from './push.ts';
 import { isLimitChoice } from './limit-question.ts';
 import { isWorkerCli } from '../shared/protocol.ts';
@@ -276,6 +276,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return registration ? { t: 'apnsRegister', ...registration } : null;
     }
     case 'apnsUnregister': return { t: 'apnsUnregister' };
+    case 'apnsActivity': {
+      if (raw.token === null) return { t: 'apnsActivity', token: null };
+      const token = parseActivityToken(raw.token);
+      return token ? { t: 'apnsActivity', token } : null;
+    }
     case 'renameTag': {
       const from = typeof raw.from === 'string' ? raw.from.trim().slice(0, MAX_TAG) : '';
       const to = typeof raw.to === 'string' ? raw.to.trim().slice(0, MAX_TAG) : '';

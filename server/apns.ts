@@ -7,6 +7,7 @@
 import { connect, type ClientHttp2Session } from 'node:http2';
 import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import type { Glance } from '../shared/glance.ts';
 import type { PushPayload } from '../shared/push.ts';
 import { isJson } from './json.ts';
 
@@ -25,6 +26,8 @@ const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const JWT_REUSE_S = 40 * 60;
 const SEND_TIMEOUT_MS = 10_000;
 const MESSAGE_TTL_S = 24 * 3600;
+/** What a Live Activity or a widget shows is worth nothing later: the next change says more. */
+const GLANCE_TTL_S = 3600;
 
 /** A registration as a device sends it, or null: a hex token of a plausible length, and the sandbox flag. */
 export function parseApnsRegistration(raw: unknown): ApnsRegistration | null {
@@ -32,6 +35,9 @@ export function parseApnsRegistration(raw: unknown): ApnsRegistration | null {
   const token = raw.token.toLowerCase();
   return TOKEN.test(token) ? { token, sandbox: raw.sandbox } : null;
 }
+
+/** The token of a Live Activity as a device sends it, or null for anything else. */
+export const parseActivityToken = (raw: unknown): string | null => (typeof raw === 'string' && TOKEN.test(raw.toLowerCase()) ? raw.toLowerCase() : null);
 
 export const isApnsRegistration = (raw: unknown): raw is ApnsRegistration => parseApnsRegistration(raw) !== null && isJson(raw) && Object.keys(raw).length === 2;
 
@@ -65,9 +71,9 @@ export const PERMISSION_CATEGORY = 'permission';
  * What Apple delivers to the phone: the alert of the payload (pushPayload, at the detail level of the settings), grouped
  * by session, time-sensitive when a session waits for a yes or an answer; the session and the request ride along for
  * the app (opening the thread, the "Refuser" action), under `body`, where expo-notifications reads a remote
- * notification's data.
+ * notification's data. With `glance`, it also wakes the app a moment, to draw its widget.
  */
-export function apnsBody(payload: PushPayload) {
+export function apnsBody(payload: PushPayload, glance?: Glance) {
   const urgent = payload.kind === 'permission' || payload.kind === 'question';
   return {
     aps: {
@@ -76,8 +82,9 @@ export function apnsBody(payload: PushPayload) {
       'thread-id': payload.sessionId,
       ...(payload.requestId ? { category: PERMISSION_CATEGORY } : {}),
       'interruption-level': urgent ? 'time-sensitive' : 'active',
+      ...(glance ? { 'content-available': 1 } : {}),
     },
-    body: { sessionId: payload.sessionId, kind: payload.kind, ...(payload.requestId ? { requestId: payload.requestId } : {}) },
+    body: { sessionId: payload.sessionId, kind: payload.kind, ...(payload.requestId ? { requestId: payload.requestId } : {}), ...(glance ? { glance } : {}) },
   };
 }
 
@@ -106,21 +113,51 @@ function reasonOf(text: string): string | undefined {
 }
 
 /** One notification to one device, to the host its build speaks to; 10 s at most. */
-export async function sendApns(registration: ApnsRegistration, payload: PushPayload, config: ApnsConfig, jwt: string, now: number, transport: ApnsTransport): Promise<ApnsOutcome> {
+export function sendApns(registration: ApnsRegistration, payload: PushPayload, config: ApnsConfig, jwt: string, now: number, transport: ApnsTransport, glance?: Glance): Promise<ApnsOutcome> {
   const urgent = payload.kind === 'permission' || payload.kind === 'question';
-  const host = registration.sandbox ? APNS_HOSTS.sandbox : APNS_HOSTS.production;
+  return deliver(registration, {
+    'apns-topic': config.topic,
+    'apns-push-type': 'alert',
+    'apns-priority': urgent ? '10' : '5',
+    'apns-expiration': String(Math.floor(now / 1000) + MESSAGE_TTL_S),
+    'apns-collapse-id': collapseId(payload.sessionId),
+  }, apnsBody(payload, glance), jwt, transport);
+}
+
+/** The Live Activity's name in the app (expo-widgets' createLiveActivity), which picks its layout. */
+const ACTIVITY = 'SessionsActivity';
+
+/** The Live Activity's new content, in the shape expo-widgets reads: its name, and its props as JSON text. `ends`: its last, gone at once. */
+export function activityBody({ glance, ends }: { glance: Glance; ends: boolean }, now: number) {
+  const timestamp = Math.floor(now / 1000);
+  return { aps: { timestamp, event: ends ? 'end' : 'update', 'content-state': { name: ACTIVITY, props: JSON.stringify({ ...glance, lines: [] }) }, ...(ends ? { 'dismissal-date': timestamp } : {}) } };
+}
+
+/** An update of a running Live Activity (`token`: its own), at once when `urgent`, else when iOS sees fit. */
+export function sendApnsActivity(activity: ApnsRegistration, content: { glance: Glance; ends: boolean }, urgent: boolean, config: ApnsConfig, jwt: string, now: number, transport: ApnsTransport): Promise<ApnsOutcome> {
+  return deliver(activity, {
+    'apns-topic': `${config.topic}.push-type.liveactivity`,
+    'apns-push-type': 'liveactivity',
+    'apns-priority': urgent ? '10' : '5',
+    'apns-expiration': String(Math.floor(now / 1000) + GLANCE_TTL_S),
+  }, activityBody(content, now), jwt, transport);
+}
+
+/** A silent push that wakes the app to draw its widget: iOS delivers it when it sees fit, and only the latest one. */
+export function sendApnsGlance(registration: ApnsRegistration, glance: Glance, config: ApnsConfig, jwt: string, now: number, transport: ApnsTransport): Promise<ApnsOutcome> {
+  return deliver(registration, {
+    'apns-topic': config.topic,
+    'apns-push-type': 'background',
+    'apns-priority': '5',
+    'apns-expiration': String(Math.floor(now / 1000) + GLANCE_TTL_S),
+    'apns-collapse-id': 'glance',
+  }, { aps: { 'content-available': 1 }, body: { glance } }, jwt, transport);
+}
+
+async function deliver({ token, sandbox }: ApnsRegistration, headers: Record<string, string>, body: unknown, jwt: string, transport: ApnsTransport): Promise<ApnsOutcome> {
   try {
-    const { status, reason } = await transport(host, {
-      path: `/3/device/${registration.token}`,
-      headers: {
-        authorization: `bearer ${jwt}`,
-        'apns-topic': config.topic,
-        'apns-push-type': 'alert',
-        'apns-priority': urgent ? '10' : '5',
-        'apns-expiration': String(Math.floor(now / 1000) + MESSAGE_TTL_S),
-        'apns-collapse-id': collapseId(payload.sessionId),
-      },
-      body: JSON.stringify(apnsBody(payload)),
+    const { status, reason } = await transport(sandbox ? APNS_HOSTS.sandbox : APNS_HOSTS.production, {
+      path: `/3/device/${token}`, headers: { authorization: `bearer ${jwt}`, ...headers }, body: JSON.stringify(body),
     });
     if (status === 410 || (status === 400 && reason && GONE_REASONS.has(reason))) return { kind: 'gone', status, reason };
     return status === 200 ? { kind: 'sent', status } : { kind: 'failed', status, ...(reason ? { reason } : {}) };

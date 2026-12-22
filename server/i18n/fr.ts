@@ -292,6 +292,7 @@ export const fr = {
     allow: 'Autoriser',
     deny: 'Refuser',
     denied: 'Refusé depuis le téléphone',
+    permission: 'Autorisation',
     onlyDevice: 'Les notifications du téléphone se règlent sur le téléphone.',
     badSubscription: 'Ce service de notifications n’est pas accepté.',
   },

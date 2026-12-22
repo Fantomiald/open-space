@@ -1013,6 +1013,8 @@ export type ClientMessage =
   /** the native app's token for Apple's push service (server/apns.ts); `sandbox`: a development build */
   | { t: 'apnsRegister'; token: string; sandbox: boolean }
   | { t: 'apnsUnregister' }
+  /** the token of the native app's running Live Activity, null once it runs none (server/glance-sender.ts) */
+  | { t: 'apnsActivity'; token: string | null }
   /** changes some of the settings */
   | { t: 'preferences'; preferences: Partial<Preferences> }
   /** the end of the onboarding: who the user is, and their settings */

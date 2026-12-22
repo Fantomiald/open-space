@@ -8,7 +8,7 @@
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
 import { DEVICE_IDLE_MS, DEVICE_VIAS, deviceName, MAX_DEVICES, OFFER_TTL_MS, verificationCode, type DeviceInfo, type DeviceVia } from '../shared/devices.ts';
 import { isJson } from './json.ts';
-import { isApnsRegistration, type ApnsRegistration } from './apns.ts';
+import { isApnsRegistration, parseActivityToken, type ApnsRegistration } from './apns.ts';
 import { isPushSubscription, type PushSubscription } from './push.ts';
 import { secretsMatch } from './security.ts';
 import { readStoredJson, writeWhole } from './stored-file.ts';
@@ -19,7 +19,7 @@ export interface DeviceKey { kty: 'EC'; crv: 'P-256'; x: string; y: string }
  * `push`: its subscription to notifications (server/push.ts), one at most; `apns`: the native app's token for Apple's
  * push service instead (server/apns.ts). Both go with the device.
  */
-export interface Device extends Omit<DeviceInfo, 'notifications'> { tokenHash: string; publicKey: DeviceKey; scope: 'mobile'; push?: PushSubscription; apns?: ApnsRegistration }
+export interface Device extends Omit<DeviceInfo, 'notifications'> { tokenHash: string; publicKey: DeviceKey; scope: 'mobile'; push?: PushSubscription; apns?: ApnsRegistration; /** the token of the native app's running Live Activity (server/glance-sender.ts) */ activity?: string }
 
 /** How long a nonce given before a WebSocket may be signed and used, once. */
 export const CHALLENGE_TTL_MS = 30_000;
@@ -129,8 +129,8 @@ export class Devices {
     if (!isJson(raw) || !Array.isArray(raw.devices)) return;
     // a device linked before `via` existed came through Tailscale
     // a subscription that no longer checks out is dropped alone: the device stays linked
-    this.devices = raw.devices.filter(isDevice).slice(0, MAX_DEVICES).map(({ push, apns, ...device }) => ({
-      ...device, via: device.via ?? 'tailscale', ...(isPushSubscription(push) ? { push } : {}), ...(isApnsRegistration(apns) ? { apns } : {}),
+    this.devices = raw.devices.filter(isDevice).slice(0, MAX_DEVICES).map(({ push, apns, activity, ...device }) => ({
+      ...device, via: device.via ?? 'tailscale', ...(isPushSubscription(push) ? { push } : {}), ...(isApnsRegistration(apns) ? { apns } : {}), ...(parseActivityToken(activity) ? { activity } : {}),
     }));
   }
 
@@ -336,7 +336,7 @@ export class Devices {
     const device = this.devices.find((each) => each.id === deviceId);
     if (!device) return false;
     if (registration) device.apns = registration;
-    else delete device.apns;
+    else { delete device.apns; delete device.activity; }
     for (const other of this.devices) if (other !== device && registration && other.apns?.token === registration.token) delete other.apns;
     this.save();
     return true;
@@ -348,10 +348,26 @@ export class Devices {
     if (device?.apns?.token === token) this.setApns(deviceId, null);
   }
 
+  /** The token of the Live Activity this device's app runs, null once it runs none; false for a device without an APNs token. */
+  setActivity(deviceId: string, token: string | null): boolean {
+    const device = this.devices.find((each) => each.id === deviceId);
+    if (!device?.apns) return false;
+    if (device.activity === (token ?? undefined)) return true;
+    if (token) device.activity = token;
+    else delete device.activity;
+    this.save();
+    return true;
+  }
+
+  /** This Live Activity is over: its token goes, unless the app started another meanwhile. */
+  dropActivity(deviceId: string, token: string) {
+    if (this.devices.find((each) => each.id === deviceId)?.activity === token) this.setActivity(deviceId, null);
+  }
+
   /** The devices with an APNs token now (an idle one is unlinked first, and its token with it). */
-  apnsTargets(): { deviceId: string; registration: ApnsRegistration }[] {
+  apnsTargets(): { deviceId: string; registration: ApnsRegistration; activity?: string }[] {
     this.forgetIdle();
-    return this.devices.flatMap((device) => (device.apns ? [{ deviceId: device.id, registration: device.apns }] : []));
+    return this.devices.flatMap((device) => (device.apns ? [{ deviceId: device.id, registration: device.apns, ...(device.activity ? { activity: device.activity } : {}) }] : []));
   }
 
   /** Whether the server holds this device's subscription or its APNs token. */
