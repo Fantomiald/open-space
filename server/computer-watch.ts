@@ -27,7 +27,7 @@ for (;;) {
     // kept while the app has a window: its number may go to another one later
     if (bundleId) kept.set(pid, bundleId);
     const at = each.kCGWindowBounds;
-    return { pid, bundleId, owner: each.kCGWindowOwnerName || '', layer: each.kCGWindowLayer, bounds: { x: at.X, y: at.Y, width: at.Width, height: at.Height } };
+    return { id: each.kCGWindowNumber, pid, bundleId, owner: each.kCGWindowOwnerName || '', layer: each.kCGWindowLayer, bounds: { x: at.X, y: at.Y, width: at.Width, height: at.Height } };
   });
   bundles = kept;
   const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
@@ -58,7 +58,7 @@ const hasNumbers = (value: unknown, ...keys: string[]): value is Json => isJson(
 const hasStrings = (value: Json, ...keys: string[]) => keys.every((key) => typeof value[key] === 'string');
 const isBounds = (value: unknown) => hasNumbers(value, 'x', 'y', 'width', 'height');
 const isFront = (value: unknown) => value === null || (hasNumbers(value, 'pid') && hasStrings(value, 'bundleId', 'name'));
-const isWindow = (value: unknown) => hasNumbers(value, 'pid', 'layer') && hasStrings(value, 'bundleId', 'owner') && isBounds(value.bounds);
+const isWindow = (value: unknown) => hasNumbers(value, 'id', 'pid', 'layer') && hasStrings(value, 'bundleId', 'owner') && isBounds(value.bounds);
 const isListOf = (value: unknown, each: (item: unknown) => boolean) => Array.isArray(value) && value.every(each);
 
 /** The line as a reading, or null when anything of it is missing: the rules then refuse. */

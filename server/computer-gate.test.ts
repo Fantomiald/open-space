@@ -9,7 +9,7 @@ const EDIT = app('com.apple.TextEdit', 'TextEdit');
 const FIGMA = app('com.figma.Desktop', 'Figma');
 
 const windowOf = (of: ComputerApp, pid: number, over: Partial<ScreenWindow> = {}): ScreenWindow =>
-  ({ pid, bundleId: of.bundleId, owner: of.name, layer: 0, bounds: { x: 100, y: 100, width: 600, height: 400 }, ...over });
+  ({ id: pid, pid, bundleId: of.bundleId, owner: of.name, layer: 0, bounds: { x: 100, y: 100, width: 600, height: 400 }, ...over });
 /** the Dock covers the whole screen with a window nobody sees, on top of everything */
 const OVERLAY = windowOf(app('com.apple.dock', 'Dock'), 2, { layer: 20, bounds: { x: 0, y: 0, width: 1800, height: 1169 } });
 

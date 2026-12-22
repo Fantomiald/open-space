@@ -15,7 +15,7 @@ const READING: Reading = {
   at: 1000,
   pointer: { x: 10, y: 20 },
   front: { pid: 7, bundleId: 'com.apple.TextEdit', name: 'TextEdit' },
-  windows: [{ pid: 7, bundleId: 'com.apple.TextEdit', owner: 'TextEdit', layer: 0, bounds: { x: 0, y: 30, width: 400, height: 300 } }],
+  windows: [{ id: 41, pid: 7, bundleId: 'com.apple.TextEdit', owner: 'TextEdit', layer: 0, bounds: { x: 0, y: 30, width: 400, height: 300 } }],
   usable: [{ x: 0, y: 30, width: 1800, height: 1000 }],
   secure: false,
 };
@@ -69,6 +69,7 @@ describe('computer watch', () => {
       'not json', '{}', JSON.stringify({ ...READING, secure: 0 }), JSON.stringify({ ...READING, pointer: { x: 1 } }),
       JSON.stringify({ ...READING, front: { pid: 7 } }), JSON.stringify({ ...READING, windows: [{ pid: 7 }] }),
       JSON.stringify({ ...READING, usable: null }),
+      JSON.stringify({ ...READING, windows: [{ ...READING.windows[0], id: undefined }] }),
     ];
     const { watch, seen } = watching(`out(${JSON.stringify([LINE, ...broken, ''].join('\n'))});`);
     await until(() => seen.length === broken.length + 1);
@@ -133,7 +134,7 @@ const rect = ([x, y, width, height]) => ({ origin: { x, y }, size: { width, heig
 const screen = (frame, visible) => ({ frame: rect(frame), visibleFrame: rect(visible) });
 const screens = [screen([0, 0, 1800, 1169], [0, 80, 1800, 1050]), screen([1800, 169, 1000, 1000], [1800, 169, 1000, 975])];
 const windowInfo = (pid, owner) => ({
-  kCGWindowOwnerPID: pid, kCGWindowOwnerName: owner, kCGWindowName: ${JSON.stringify(TITLE)}, kCGWindowLayer: 0,
+  kCGWindowNumber: pid * 10, kCGWindowOwnerPID: pid, kCGWindowOwnerName: owner, kCGWindowName: ${JSON.stringify(TITLE)}, kCGWindowLayer: 0,
   kCGWindowBounds: { X: 1, Y: 2, Width: 3, Height: 4 },
 });
 let left = ${ticks};
@@ -168,8 +169,8 @@ const ObjC = { import: same, bindFunction: same, unwrap: same, deepUnwrap: same,
       pointer: { x: 5, y: 6 },
       front: { pid: 7, bundleId: 'com.apple.TextEdit', name: 'TextEdit' },
       windows: [
-        { pid: 7, bundleId: 'com.apple.TextEdit', owner: 'TextEdit', layer: 0, bounds: { x: 1, y: 2, width: 3, height: 4 } },
-        { pid: 9, bundleId: '', owner: 'Window Server', layer: 0, bounds: { x: 1, y: 2, width: 3, height: 4 } },
+        { id: 70, pid: 7, bundleId: 'com.apple.TextEdit', owner: 'TextEdit', layer: 0, bounds: { x: 1, y: 2, width: 3, height: 4 } },
+        { id: 90, pid: 9, bundleId: '', owner: 'Window Server', layer: 0, bounds: { x: 1, y: 2, width: 3, height: 4 } },
       ],
       // NSScreen counts from the bottom of the main screen, the windows from its top
       usable: [{ x: 0, y: 39, width: 1800, height: 1050 }, { x: 1800, y: 25, width: 1000, height: 975 }],

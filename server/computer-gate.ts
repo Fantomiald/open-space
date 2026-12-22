@@ -10,6 +10,8 @@ export interface Point { x: number; y: number }
 export interface Bounds extends Point { width: number; height: number }
 
 export interface ScreenWindow {
+  /** its window number (kCGWindowNumber): what the driver is given to look at it or type in it */
+  id: number;
   pid: number;
   /** '' when macOS gives the app none */
   bundleId: string;
