@@ -8,7 +8,7 @@
 // that holds it, from GPUI's own record of its frames. Everything started is stopped and removed.
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -39,6 +39,7 @@ export function readOptions(argv: string[], platform: NodeJS.Platform, locked: (
   if (Number.isNaN(minutes) || minutes <= 0) throw new Error('--minutes takes a number above 0');
   if (!Number.isInteger(runs) || runs < 1) throw new Error('--runs takes a whole number, 1 or more');
   if (only !== undefined && only !== 'react' && only !== 'gpui') throw new Error('--only takes react or gpui');
+  if (values.json === '') throw new Error('--json takes a file');
   if (platform !== 'darwin') throw new Error('the comparison runs on macOS only');
   if (values.display && only === 'react') throw new Error('--display is about the native window, which --only react leaves out');
   if (values.display && locked()) throw new Error('the screen is locked: --display shows the window and needs it unlocked');
@@ -47,6 +48,19 @@ export function readOptions(argv: string[], platform: NodeJS.Platform, locked: (
 }
 
 type Options = ReturnType<typeof readOptions>;
+
+/** Makes the folder of the --json file and sees that it can be written, before the minutes it takes to fill it. */
+export function readyToWrite(file: string) {
+  const had = existsSync(file);
+  try {
+    mkdirSync(path.dirname(file), { recursive: true });
+    // opened to append: what is there stays
+    closeSync(openSync(file, 'a'));
+  } catch (error) {
+    throw new Error(`--json cannot be written: ${(error as Error).message}`);
+  }
+  if (!had) rmSync(file);
+}
 
 /** Ctrl+C was pressed: what fails from then on is no news, and the throwaway leaves once all is stopped and removed. */
 let interrupted = false;
@@ -307,6 +321,7 @@ function optionsOrLeave() {
     const locked = () => screenLocked(execFileSync('/usr/sbin/ioreg', ['-n', 'Root', '-d1', '-a'], { encoding: 'utf8' }));
     const options = readOptions(process.argv.slice(2), process.platform, locked);
     if (!existsSync(path.join(PROJECT, 'node_modules'))) throw new Error('the dependencies are not installed: npm ci');
+    if (options.json) readyToWrite(options.json);
     return options;
   } catch (error) {
     console.error(`${(error as Error).message}\n${USAGE}`);

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { readOptions, summary } from './compare.ts';
+import { readOptions, readyToWrite, summary } from './compare.ts';
 
 const read = (argv: string[], platform: NodeJS.Platform = 'darwin', locked = false) => readOptions(argv, platform, () => locked);
 
@@ -15,6 +18,7 @@ test('what cannot be measured is refused with what to do', () => {
   assert.throws(() => read(['--runs', '0']), /--runs takes a whole number, 1 or more/);
   assert.throws(() => read(['--only', 'both']), /--only takes react or gpui/);
   assert.throws(() => read(['--fast']), /--fast/);
+  assert.throws(() => read(['--json', '']), /--json takes a file/);
   assert.throws(() => read([], 'linux'), /on macOS only/);
   assert.throws(() => read(['--display', '--only', 'react']), /--display is about the native window/);
   assert.throws(() => read(['--display'], 'darwin', true), /the screen is locked: --display shows the window and needs it unlocked/);
@@ -42,4 +46,19 @@ test('for a page, the long tasks Chrome counts itself are given beside the beat'
   const run = { loadBefore: 1, quiet: { cpuPercent: 1 }, idle: { typingMs: { p50: 1, p95: 1 }, cpuPercent: 1 }, memory: { start: { topMB: 1, rssMB: 1 }, end: { topMB: 1, rssMB: 1 } } };
   const pauses = (longestMs: number) => ({ longestMs, over50: 0, over200: 0, longTasks: { longestMs } });
   assert.equal(summary([{ ...run, busy: { typingMs: { p50: 1, p95: 1 }, typingPauses: pauses(0), restPauses: pauses(57), cpuPercent: 1 } }]).longestLongTaskMs, 57);
+});
+
+test('the file for the figures is sure to be writable before anything is measured', (t) => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'atrium-compare-test-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, 'docs', 'measures', 'out.json');
+  readyToWrite(file);
+  assert.equal(existsSync(path.dirname(file)), true);
+  // nothing is left there if the run then fails
+  assert.equal(existsSync(file), false);
+  writeFileSync(file, 'kept');
+  readyToWrite(file);
+  assert.equal(readFileSync(file, 'utf8'), 'kept');
+  assert.throws(() => readyToWrite(folder), /--json cannot be written/);
+  assert.throws(() => readyToWrite(path.join(file, 'below-a-file.json')), /--json cannot be written/);
 });
