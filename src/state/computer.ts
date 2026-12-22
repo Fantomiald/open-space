@@ -1,4 +1,5 @@
-// The apps of the Mac in a session's panel (ComputerView): whether a session has the tab, and which state to show. Pure.
+// The apps of the Mac, on the page: whether a session has the tab, which state its view shows, the steps of the guide and
+// which session the bar at the top is about. Pure.
 import type { ComputerState, ComputerSupport } from '../../shared/computer.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 
@@ -12,11 +13,49 @@ export type ComputerViewKind = 'oldMac' | 'off' | 'setup' | 'live' | 'waiting' |
 
 export function computerView(support: ComputerSupport, state: ComputerState | undefined): ComputerViewKind {
   if (support === 'oldMac') return 'oldMac';
+  // the guide says its own failures, with what to do about them
+  if (state?.on && (state.phase === 'missing' || state.phase === 'installing')) return 'setup';
   if (state?.failure) return 'failure';
   if (!state?.on) return 'off';
-  if (state.phase === 'missing' || state.phase === 'installing') return 'setup';
-  if (state.phase === 'paused' || state.phase === 'waiting') return state.phase;
+  if (state.phase === 'paused') return 'paused';
+  // with a card, the session has the mouse: what it waits for is the answer
+  if (state.phase === 'waiting' && !state.card) return 'waiting';
   return state.hidden ? 'hidden' : 'live';
 }
 
+export const phaseWord = (state: ComputerState): ComputerState['phase'] | 'asking' => (state.card && state.phase !== 'paused' ? 'asking' : state.phase);
+
 export const showsPicture = (view: ComputerViewKind, state: ComputerState | undefined): boolean => (view === 'live' || view === 'paused') && !state?.hidden;
+
+const STEPS = ['install', 'screen', 'accessibility'] as const;
+
+export interface SetupStep {
+  id: (typeof STEPS)[number];
+  status: 'todo' | 'doing' | 'done';
+  /** what it takes is shown, with its buttons */
+  open: boolean;
+}
+
+export function setupSteps({ missing, phase }: ComputerState): SetupStep[] {
+  // the permissions are asked of the driver: without it, nothing is known of them
+  const noDriver = missing.includes('install');
+  const done = (id: SetupStep['id']) => !noDriver && !missing.includes(id);
+  const current = STEPS.find((id) => !done(id));
+  return STEPS.map((id) => {
+    if (done(id)) return { id, status: 'done', open: false };
+    // the install is under way once asked for, a permission as soon as it is the next one to give
+    const doing = id === 'install' ? phase === 'installing' : !noDriver && id === current;
+    return { id, status: doing ? 'doing' : 'todo', open: id === 'install' || !noDriver };
+  });
+}
+
+/** Whether to ask `check` again: the user gives a permission in macOS's settings, which tells nobody. */
+export const waitsForPermission = (state: ComputerState): boolean =>
+  !state.failure && setupSteps(state).some((step) => step.id !== 'install' && step.status === 'doing');
+
+/** The session the bar at the top is about: the one that asks, is paused or has the mouse. */
+export function barSession(computers: Record<string, ComputerState>): string | null {
+  const on = Object.entries(computers).filter(([, state]) => state.on);
+  const found = on.find(([, state]) => state.card) ?? on.find(([, state]) => state.phase === 'paused') ?? on.find(([id, state]) => state.holder === id);
+  return found?.[0] ?? null;
+}

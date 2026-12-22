@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ComputerState } from '../../shared/computer.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { computerView, hasComputerTab, maySwitch, showsPicture } from './computer.ts';
+import { barSession, computerView, hasComputerTab, maySwitch, phaseWord, setupSteps, showsPicture, waitsForPermission } from './computer.ts';
 
 const session = (more: Partial<SessionInfo> = {}) => ({ id: 's', name: 'Ada', ...more }) as SessionInfo;
 const on = (more: Partial<ComputerState> = {}): ComputerState => ({ on: true, phase: 'ready', app: null, card: null, holder: null, hidden: null, missing: [], host: 'Atrium', ...more });
@@ -45,5 +45,61 @@ describe('what the Mac apps view shows', () => {
     assert.equal(showsPicture('paused', on()), true);
     assert.equal(showsPicture('paused', on({ hidden: 'password' })), false);
     for (const view of ['off', 'oldMac', 'setup', 'waiting', 'hidden', 'failure'] as const) assert.equal(showsPicture(view, on()), false, view);
+  });
+});
+
+const card = { id: 'c', app: { bundleId: 'com.apple.TextEdit', name: 'TextEdit' }, once: false, reason: 'new' as const };
+
+describe('the guide to what is missing', () => {
+  it('is shown while something is missing, a failure included', () => {
+    assert.equal(computerView('yes', on({ phase: 'missing', missing: ['install'], failure: 'no network' })), 'setup');
+    assert.equal(computerView('yes', on({ phase: 'installing', failure: 'no network' })), 'setup');
+  });
+
+  const statuses = (state: ComputerState) => setupSteps(state).map((step) => `${step.id} ${step.status}${step.open ? ' open' : ''}`);
+
+  it('knows nothing of the permissions before the driver is there', () => {
+    assert.deepEqual(statuses(on({ phase: 'missing', missing: ['install'] })), ['install todo open', 'screen todo', 'accessibility todo']);
+    assert.deepEqual(statuses(on({ phase: 'missing', missing: ['npm', 'install'] })), ['install todo open', 'screen todo', 'accessibility todo']);
+    assert.deepEqual(statuses(on({ phase: 'installing', missing: ['install'] })), ['install doing open', 'screen todo', 'accessibility todo']);
+  });
+
+  it('then has one permission under way, both at hand', () => {
+    assert.deepEqual(statuses(on({ phase: 'missing', missing: ['screen', 'accessibility'] })), ['install done', 'screen doing open', 'accessibility todo open']);
+    assert.deepEqual(statuses(on({ phase: 'missing', missing: ['accessibility'] })), ['install done', 'screen done', 'accessibility doing open']);
+  });
+
+  it('asks again while a permission is under way, not during the install nor over a failure', () => {
+    assert.equal(waitsForPermission(on({ phase: 'missing', missing: ['screen'] })), true);
+    assert.equal(waitsForPermission(on({ phase: 'missing', missing: ['accessibility'] })), true);
+    assert.equal(waitsForPermission(on({ phase: 'missing', missing: ['install'] })), false);
+    assert.equal(waitsForPermission(on({ phase: 'installing', missing: ['install'] })), false);
+    assert.equal(waitsForPermission(on({ phase: 'missing', missing: ['screen'], failure: 'it died' })), false);
+  });
+});
+
+describe('while a card waits for the user', () => {
+  it('the session is not shown waiting for the mouse it holds', () => {
+    assert.equal(computerView('yes', on({ phase: 'waiting', holder: 's', card })), 'live');
+    assert.equal(phaseWord(on({ phase: 'waiting', holder: 's', card })), 'asking');
+    assert.equal(phaseWord(on({ phase: 'waiting', holder: 'other' })), 'waiting');
+    assert.equal(phaseWord(on({ phase: 'paused', holder: 's', card })), 'paused');
+    assert.equal(phaseWord(on({ phase: 'acting' })), 'acting');
+  });
+});
+
+describe('the session of the bar at the top', () => {
+  it('none while nobody has the mouse, is paused or asks', () => {
+    assert.equal(barSession({}), null);
+    assert.equal(barSession({ a: on(), b: on({ on: false, phase: 'off', holder: null }) }), null);
+  });
+
+  it('the one with the mouse, not the one waiting for it', () => {
+    assert.equal(barSession({ a: on({ phase: 'waiting', holder: 'b' }), b: on({ phase: 'acting', holder: 'b' }) }), 'b');
+  });
+
+  it('the paused one, even without the mouse, and the one that asks before it', () => {
+    assert.equal(barSession({ a: on({ phase: 'paused' }) }), 'a');
+    assert.equal(barSession({ a: on({ phase: 'paused' }), b: on({ phase: 'waiting', holder: 'b', card }) }), 'b');
   });
 });
