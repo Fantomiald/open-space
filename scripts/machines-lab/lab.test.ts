@@ -1,12 +1,13 @@
 // What of the lab is checked without Docker; the scenario itself is `run.ts check`.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { servesBridge, tailscaleName } from '../../server/tailscale.ts';
@@ -106,6 +107,7 @@ function withDocker(t: TestContext, script: string) {
   const env = { ...process.env, TMPDIR: temporary, PATH: [temporary, '/usr/bin', '/bin'].join(path.delimiter) };
   return {
     temporary,
+    env,
     lab: (command: string) => run(process.execPath, [path.join(here, 'run.ts'), command], { env, timeout: 30_000 }),
     labs: () => readdirSync(temporary).filter((name) => name.startsWith('atrium-lab-')),
   };
@@ -126,4 +128,52 @@ test('down when Docker stopped answering still takes down what is on this comput
 test('a cleaning that fails too does not hide why the lab did not come up', { skip: process.platform === 'win32' }, async (t) => {
   const bench = withDocker(t, 'case "$1" in build) exit 1 ;; rm) echo "daemon gone" >&2; exit 1 ;; esac');
   await assert.rejects(bench.lab('up'), /did not build/);
+});
+
+/**
+ * `run.ts check` under a docker whose `build` and `run` take 3 s, stopped by `stop` once it is at `step`; then long
+ * enough for what was left running to finish.
+ */
+async function interrupted(t: TestContext, step: 'build' | 'run', stop: (child: ChildProcess) => unknown) {
+  const bench = withDocker(t, `case "$1" in
+  build) touch "$TMPDIR/at-build"; sleep 3; touch "$TMPDIR/build-done" ;;
+  run) touch "$TMPDIR/at-run"; sleep 3; touch "$TMPDIR/container" "$TMPDIR/run-done" ;;
+  rm) rm -f "$TMPDIR/container" ;;
+esac`);
+  const made = (name: string) => existsSync(path.join(bench.temporary, name));
+  // a process group of its own, as a terminal gives a command
+  const child = spawn(process.execPath, [path.join(here, 'run.ts'), 'check'], { env: bench.env, detached: true, stdio: 'ignore' });
+  const gone = once(child, 'exit', { signal: AbortSignal.timeout(20_000) });
+  for (let waited = 0; !made(`at-${step}`) && waited < 100; waited++) await sleep(100);
+  assert.ok(made(`at-${step}`), `the lab got to docker ${step}`);
+  await stop(child);
+  const [code] = await gone as [number | null];
+  await sleep(3500);
+  return { code, made, labs: bench.labs() };
+}
+
+test('stopped while the container starts, no container is left', { skip: process.platform === 'win32' }, async (t) => {
+  const { code, made, labs } = await interrupted(t, 'run', (child) => child.kill('SIGTERM'));
+  assert.equal(code, 130);
+  assert.ok(!made('container'), 'the container is removed');
+  assert.deepEqual(labs, []);
+});
+
+test('Ctrl+C, pressed twice, lets the starting container finish and removes it', { skip: process.platform === 'win32' }, async (t) => {
+  const { code, made, labs } = await interrupted(t, 'run', async (child) => {
+    process.kill(-child.pid!, 'SIGINT');
+    await sleep(500);
+    if (child.exitCode === null) process.kill(-child.pid!, 'SIGINT');
+  });
+  assert.equal(code, 130);
+  assert.ok(made('run-done'), 'docker run was not cut short, so what it makes is known when it is removed');
+  assert.ok(!made('container'));
+  assert.deepEqual(labs, []);
+});
+
+test('stopped while the image builds, the build stops too', { skip: process.platform === 'win32' }, async (t) => {
+  const { code, made, labs } = await interrupted(t, 'build', (child) => child.kill('SIGTERM'));
+  assert.equal(code, 130);
+  assert.ok(!made('build-done'), 'nothing goes on building');
+  assert.deepEqual(labs, []);
 });

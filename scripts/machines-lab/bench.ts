@@ -177,17 +177,37 @@ export async function downMine() {
   return true;
 }
 
-/** A lab interrupted is taken down before the process ends; call what it returns once that is no longer wanted. */
+/** aborted by the first signal: what only builds stops there */
+const stopping = new AbortController();
+/** the `docker run` under way: its container can be removed only once it is over */
+let starting: Promise<unknown> = Promise.resolve();
+
+/**
+ * A lab interrupted is taken down before the process ends; call what it returns once that is no longer wanted. A signal
+ * sent again does not cut the cleaning short.
+ */
 export function downOnSignal() {
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
-  const interrupt = () => void downMine().finally(() => process.exit(130));
-  for (const signal of signals) process.once(signal, interrupt);
+  const interrupt = () => {
+    if (stopping.signal.aborted) return;
+    stopping.abort();
+    console.log('Interrupted: taking the lab down.');
+    void downMine().catch((left: unknown) => console.error(reason(left))).finally(() => process.exit(130));
+  };
+  for (const signal of signals) process.on(signal, interrupt);
   return () => { for (const signal of signals) process.off(signal, interrupt); };
+}
+
+/** In a process group of its own: a Ctrl+C that cut it short could still leave the container it was making. */
+async function runBox() {
+  const command = spawn(DOCKER, ['run', '-d', '--init', '--name', BOX, '-p', '127.0.0.1::443', BOX], { detached: true, stdio: ['ignore', 'ignore', 'inherit'], timeout: 60_000 });
+  const [code] = await once(command, 'exit') as [number | null];
+  if (code !== 0) throw new Error('the container of the machine did not start');
 }
 
 /** The page the laptop serves is the built one: built again, so that it is this checkout's. */
 async function buildPage() {
-  await exec(process.execPath, [path.join(CHECKOUT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'warn'], { cwd: CHECKOUT, timeout: 180_000 });
+  await exec(process.execPath, [path.join(CHECKOUT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'warn'], { cwd: CHECKOUT, timeout: 180_000, signal: stopping.signal });
 }
 
 /**
@@ -208,13 +228,16 @@ export async function up({ withPage = false } = {}) {
     writeFileSync(path.join(FOLDER, 'office', 'settings.json'), JSON.stringify({ onboarded: true, onboarding: ONBOARDING, language: 'en' }));
     // once the folder is there, so that a `down` during this long step stops the run
     if (withPage) await buildPage();
-    const build = spawn(DOCKER, ['build', '-q', '-t', BOX, '-f', 'scripts/machines-lab/Dockerfile', '.'], { cwd: CHECKOUT, stdio: ['ignore', 'ignore', 'inherit'] });
+    const build = spawn(DOCKER, ['build', '-q', '-t', BOX, '-f', 'scripts/machines-lab/Dockerfile', '.'], { cwd: CHECKOUT, stdio: ['ignore', 'ignore', 'inherit'], signal: stopping.signal });
     const [code] = await once(build, 'exit') as [number];
     if (code !== 0) throw new Error('the image of the machine did not build');
     stillMine();
     // one left by a lab whose folder is gone (a restart of this computer)
     await docker('rm', '-f', BOX).catch(() => {});
-    await docker('run', '-d', '--init', '--name', BOX, '-p', '127.0.0.1::443', BOX);
+    // again, with nothing awaited before the start: a lab taken down meanwhile gets no container
+    stillMine();
+    starting = runBox();
+    await starting;
     await retry('the machine', 30, async () => {
       if ((await docker('inspect', '-f', '{{.State.Running}}', BOX)).trim() !== 'true') throw new Error(await docker('logs', '--tail', '30', BOX));
       await inBox('node', 'scripts/machine.ts', 'status');
@@ -239,6 +262,8 @@ let takingDown: Promise<void> | undefined;
 async function takeDown() {
   if (existsSync(STATE)) await stopLaptop();
   rmSync(FOLDER, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  // its failure is said by the run that asked for it
+  await starting.catch(() => {});
   await docker('rm', '-f', BOX).catch((error: unknown) => {
     throw new Error(`the container ${BOX} could not be removed, run down again once Docker answers: ${reason(error)}`);
   });
