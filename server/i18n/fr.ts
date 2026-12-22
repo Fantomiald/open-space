@@ -200,6 +200,7 @@ export const fr = {
     providerMissing: (provider: string) => `${provider} n’est pas installé sur cet ordinateur.`,
     providerOff: (provider: string) => `${provider} est coupé dans Réglages > Comptes : rallume « Utiliser ${provider} » pour lancer une session dessus.`,
     providerTakes: (provider: string) => `${provider} prend la suite.`,
+    agentOnly: 'Ces options sont celles d’un autre agent: cette session tourne sur Claude Code.',
     claudeOnly: (provider: string) => `${provider} ne peut pas le faire: seul Claude Code le peut.`,
     providerMode: (mode: string) => `L’agent ne propose pas le mode « ${mode} »: rien n’a été lancé.`,
     providerSignedOut: (provider: string, signIn: string) => `${provider} n’est connecté à aucun compte: lance \`${signIn}\` dans un terminal, puis relance.`,

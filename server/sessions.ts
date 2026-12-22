@@ -44,6 +44,7 @@ import { mayRestWhenDone } from './spawned.ts';
 import { MAX_NAME } from './messages.ts';
 import { isSavedTag, parseTagsByHand, storedTags, type SavedTag, type TagFallback } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
+import { storedChoices, storedOptions } from '../shared/agent-options.ts';
 import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
@@ -648,6 +649,7 @@ export class SessionManager {
     const mcp = this.deps.openSpaceMcp?.(id, !!info?.untrusted);
     const openSpaceMcpUrl = mcp ? asString(asJson(asJson(asJson(JSON.parse(mcp)).mcpServers)['open-space']).url) || undefined : undefined;
     const model = info?.providerModels?.[acp.provider] ?? this.deps.providerModel?.(acp.provider) ?? '';
+    const chosen = info?.providerOptions?.[acp.provider];
     const env = this.deps.secrets?.env(id) ?? {};
     // a role (a run's, a pipeline agent's) is read as text: the agent has no --agent
     const role = launch.agent ? roleText(launch.cwd, launch.agent, this.deps.home) : '';
@@ -660,7 +662,7 @@ export class SessionManager {
       ...(mcpConfig ? { browser: true, shared: hasSharedBrowser(mcpConfig) } : {}),
     };
     return this.deps.spawnAcpProcess({
-      ...launch, ...acp, model, ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
+      ...launch, ...acp, model, ...(chosen ? { options: chosen } : {}), ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
       systemPrompt: acpIdentityPrompt(launch.runOf ?? launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl, launch.ways, extras),
     }, handlers);
   }
@@ -1311,11 +1313,10 @@ export class SessionManager {
       info.provider = started.provider;
     }
     if (info.provider) {
-      // what only Claude Code has is not kept for an agent (providerCan); the session's own model wins over the setting's
-      info.effort = undefined;
+      // ultracode is Claude Code's alone; an effort and fast mode go to the agent's options of those kinds, when it has them (acp-session.ts)
       info.ultracode = undefined;
-      info.fastMode = undefined;
       if (options.providerModel) info.providerModels = { [info.provider]: options.providerModel };
+      if (options.providerOptions) info.providerOptions = { [info.provider]: options.providerOptions };
     }
     // the project of its keys (server/vault.ts), read now from the folder the user chose and kept: never read again from
     // files its agent could write (one naming another repository); its worktrees are of the same repository
@@ -2231,6 +2232,8 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     providerConversations: storedByCli(raw.providerConversations, isWorkerCli, (value) => (typeof value === 'string' && AGENT_CONVERSATION.test(value) ? value : undefined)),
     providerSeen: storedByCli(raw.providerSeen, (key): key is Provider => key === 'claude' || isWorkerCli(key), (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
     providerModels: storedByCli(raw.providerModels, isWorkerCli, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
+    providerOptions: storedByCli(raw.providerOptions, isWorkerCli, storedChoices),
+    agentOptions: isWorkerCli(raw.provider) && storedOptions(raw.agentOptions).length ? storedOptions(raw.agentOptions) : undefined,
     limitOrigin: parseLimitOrigin(raw),
     agentLimits: storedByCli(raw.agentLimits, isWorkerCli, (value) => (typeof value === 'number' && value > 0 ? value : undefined)),
     pendingHandoff: parseRelay(raw.pendingHandoff),

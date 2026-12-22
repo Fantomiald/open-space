@@ -179,6 +179,7 @@ export const en: ServerDictionary = {
     providerMissing: (provider: string) => `${provider} is not installed on this computer.`,
     providerOff: (provider: string) => `${provider} is turned off in Settings > Accounts: turn “Use ${provider}” back on to start a session on it.`,
     providerTakes: (provider: string) => `${provider} takes over.`,
+    agentOnly: 'These options belong to another agent: this session runs on Claude Code.',
     claudeOnly: (provider: string) => `${provider} cannot do this: only Claude Code can.`,
     providerMode: (mode: string) => `The agent has no “${mode}” mode: nothing was run.`,
     providerSignedOut: (provider: string, signIn: string) => `${provider} is signed in to no account: run \`${signIn}\` in a terminal, then try again.`,

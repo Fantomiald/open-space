@@ -4253,13 +4253,13 @@ describe('a session on an agent: what only Claude Code does', () => {
     return { ...made, agents, id };
   };
 
-  it('starts without Claude’s effort and fast mode, on the model chosen for it', async () => {
+  it('starts on the model chosen for it, its effort and fast mode handed to the agent for its own options', async () => {
     const { manager, agents, id, find } = await onCodex();
     assert.equal(find(id).provider, 'codex');
-    assert.equal(find(id).effort, undefined);
-    assert.equal(find(id).fastMode, undefined);
     await until(() => agents.length === 1);
-    assert.equal((agents[0].launch as { model?: string }).model, 'gpt-own');
+    const launch = agents[0].launch as { model?: string; effort?: string; fastMode?: boolean; options?: Record<string, string> };
+    assert.equal(launch.model, 'gpt-own');
+    assert.deepEqual([launch.effort, launch.fastMode, launch.options], ['high', true, undefined]);
     await manager.shutdown();
   });
 
@@ -4268,8 +4268,11 @@ describe('a session on an agent: what only Claude Code does', () => {
     await manager.tune(id, { model: 'gpt-next' });
     assert.equal(find(id).providerModels?.codex, 'gpt-next');
     assert.equal(find(id).model, '');
-    await assert.rejects(manager.tune(id, { effort: 'low' }), /seul Claude Code/);
+    await assert.rejects(manager.tune(id, { effort: 'low' }), /seul Claude Code/, 'it said no effort option yet');
     await assert.rejects(manager.tune(id, { ultracode: true }), /seul Claude Code/);
+    await manager.tune(id, { options: { reasoning_effort: 'high', speed: 'fast' } });
+    await manager.tune(id, { options: { speed: '' } });
+    assert.deepEqual(find(id).providerOptions, { codex: { reasoning_effort: 'high' } }, 'kept by agent; an empty value forgets the choice');
     await manager.shutdown();
   });
 

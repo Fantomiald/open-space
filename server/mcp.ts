@@ -1446,7 +1446,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const within = spawnedMode(askedMode, calling, api.settings().permissionMode);
       const mode = within || api.settings().permissionMode;
       const permissionMode = agent && calling && isPermissionMode(mode) ? modeFromSession(agent.cli, mode) : within;
-      const claudeOnly = agent ? (['account', 'effort', 'remote'] as const).filter((key) => args[key] !== undefined && args[key] !== '' && args[key] !== false) : [];
+      const claudeOnly = agent ? (['account', 'effort', 'remote'] as const).filter((key) => args[key] !== undefined && args[key] !== '' && args[key] !== false && !(key === 'effort' && effort && agent.efforts?.includes(effort))) : [];
       // the last places are the user's: what a run starts stops short of them, as the runs do
       if (fromAutomation(calling) && !api.placeForRun()) return failure(st.triggers.mcp.noPlaceForRun(KEPT_PLACES));
       const session = await api.startSession({

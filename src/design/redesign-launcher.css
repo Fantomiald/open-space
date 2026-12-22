@@ -673,7 +673,7 @@
 .cp-teams__heads { gap: 0.1875rem; }
 :is(.cp-app, .cp-modal) .cp-agent-mark.cp-agent-mark { flex: none; display: inline-grid; place-items: center; flex-direction: row; min-width: 0; max-width: none; padding: 0; margin: 0; }
 :is(.cp-app, .cp-modal) .cp-agent-mark.cp-agent-mark > .cp-icon { display: block; margin: 0; }
-.cp-tune__modes.cp-tune__efforts { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.cp-tune__modes.cp-tune__efforts, .cp-tune__modes.cp-tune__options { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .cp-tune__efforts button, .cp-pipes__choices[data-mono] button { font-family: var(--font-mono); font-size: 0.6875rem; }
 .cp-pipes__choices.cp-segmented[data-count='6'] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .cp-pipes__choices[data-count='6'] button { min-width: 0; padding: 0 0.125rem; }

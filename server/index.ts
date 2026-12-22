@@ -46,7 +46,8 @@ import { composeWorkerDetails } from './workers/worker-details.ts';
 import { createUsageRefresher } from './workers/reread.ts';
 import { type AgentLaunch, codexAcpScript, createAcpDriver, findAddedAgent, findAgents, findCatalog, findNode, signInState, specOf } from './workers/run.ts';
 import { createAcpProcessFactory } from './workers/acp-session.ts';
-import { agentModel, agentOn, type WorkerCli, type WorkerDetails, type WorkerLimit, type WorkerModel, type WorkerSignIn, workerModelKey } from '../shared/protocol.ts';
+import { agentModel, agentOn, type WorkerCli, type WorkerDetails, type WorkerLimit, type WorkerModel, type WorkerOption, type WorkerSignIn, workerModelKey } from '../shared/protocol.ts';
+import { effortsOf } from '../shared/agent-options.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { mobileUpdatesFolder } from './mobile-updates.ts';
@@ -91,7 +92,7 @@ import { AutomataWatch } from './automata-watch.ts';
 import { rolesFor } from './agent-roles.ts';
 import { clockOf, runFirstMessage, runRefusal, Triggers } from './triggers.ts';
 import { Teams } from './teams.ts';
-import { ModelMemory } from './worker-models.ts';
+import { ModelMemory, OptionMemory } from './worker-models.ts';
 import { Seats, SeatTimeout } from './seats.ts';
 import { Wakes } from './wakes.ts';
 import { KeyFile } from './key-file.ts';
@@ -540,8 +541,11 @@ const agentModels: Partial<Record<WorkerCli, WorkerModel[]>> = {};
 /** the usage windows an agent said in a session's traffic (ACP quota), fresher than what its files hold */
 const liveLimits: Partial<Record<WorkerCli, WorkerLimit[]>> = {};
 const modelMemory = new ModelMemory(path.join(config.dataDir, 'worker-models.json'));
+/** what each agent's sessions can be set to besides the model (effort, speed…), as a session last heard it */
+const agentOptions: Partial<Record<WorkerCli, WorkerOption[]>> = {};
+const optionMemory = new OptionMemory(path.join(config.dataDir, 'worker-options.json'));
 const tellWorkerDetails = () => {
-  const details = composeWorkerDetails(codexDetails, agentModels, liveLimits);
+  const details = composeWorkerDetails(codexDetails, agentModels, liveLimits, agentOptions);
   if (JSON.stringify(details) === JSON.stringify(workerDetails)) return;
   workerDetails = details;
   broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details });
@@ -567,6 +571,8 @@ const forgetAgent = (cli: WorkerCli) => {
   delete workerStatus[cli];
   delete agentModels[cli];
   modelMemory.forget(cli);
+  optionMemory.forget(cli);
+  delete agentOptions[cli];
 };
 /** The agents the user added (Preferences.agents) are their command lines: found again when one changes, so sessions started afterwards take the new launch. */
 const refreshAddedAgents = async (again = false) => {
@@ -614,6 +620,7 @@ const refreshAgents = async () => {
 };
 await refreshAddedAgents();
 Object.assign(agentModels, await modelMemory.load(workersFound()));
+Object.assign(agentOptions, await optionMemory.load(workersFound()));
 tellWorkerDetails();
 const workerChosen = (cli: WorkerCli) => ({ on: agentOn(cli, settings.preferences), model: agentModel(cli, settings.preferences) });
 const workers = new Workers({
@@ -628,7 +635,7 @@ const workers = new Workers({
   },
 });
 sessions.attachWorkers(workers);
-const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, keyFiles: KEY_FILES, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
+const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, keyFiles: KEY_FILES, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onOptions: (cli, options) => { agentOptions[cli] = options; optionMemory.set(cli, options); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
 agentsReady = () => workersFound().filter((cli) => workerStatus[cli] === 'ready' && workerChosen(cli).on !== false);
 agentsFound = () => workersFound();
 sessions.attachAgents(spawnAgent, (cli) => workerChosen(cli).model);
@@ -1284,7 +1291,7 @@ const mcpApi: OpenSpaceApi = {
   },
   triggerHasKeys: (id) => triggerKeys.names(id).length > 0 || (vaultElsewhere?.triggers[id]?.length ?? 0) > 0,
   accounts: () => ({ list: accountsList(), defaultId: defaultAccount() }),
-  sessionAgents: () => agentClis(settings.preferences).map((cli) => ({ cli, name: agentLabel(cli), refusal: sessions.agentRefused(cli), models: workerDetails[cli]?.models ?? [], model: agentModel(cli, settings.preferences) })),
+  sessionAgents: () => agentClis(settings.preferences).map((cli) => ({ cli, name: agentLabel(cli), refusal: sessions.agentRefused(cli), models: workerDetails[cli]?.models ?? [], model: agentModel(cli, settings.preferences), efforts: effortsOf(workerDetails[cli]?.options ?? []) })),
   claudeModels: () => sessions.getModels().map((model) => model.value),
   setAccount: (sessionId, account) => sessions.setAccount(sessionId, account),
   startSession: async ({ cwd, prompt, name, model, effort, isolate, resumeId, permissionMode, role, remote, account, spawnedBy, afterwards, provider, fromRun }) => {
@@ -1747,7 +1754,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'suggestRoots': send({ t: 'rootSuggestions', suggestions: suggestRoots(os.homedir(), process.platform === 'win32' ? await windowsKnownFolders(os.homedir(), process.env.OPEN_SPACE_KNOWN_FOLDERS) : undefined) }); break;
     case 'presence': case 'pushSubscribe': case 'pushUnsubscribe': case 'apnsRegister': case 'apnsUnregister': case 'apnsActivity': break;
     case 'close': await sessions.close(message.sessionId); break;
-    case 'tune': await sessions.tune(message.sessionId, { model: message.model, effort: message.effort, ultracode: message.ultracode, fastMode: message.fastMode, permissionMode: message.permissionMode }); break;
+    case 'tune': await sessions.tune(message.sessionId, { model: message.model, effort: message.effort, ultracode: message.ultracode, fastMode: message.fastMode, permissionMode: message.permissionMode, options: message.options }); break;
     case 'rename': sessions.rename(message.sessionId, message.name); break;
     case 'tags': sessions.setTags(message.sessionId, message.tags, true); break;
     case 'seen': sessions.markSeen(message.sessionId, message.seq); break;

@@ -5,7 +5,7 @@ import type { Script } from '../../shared/scripts.ts';
 import { asksUser, DEFAULT_KO, DEFAULT_TEAM, FINISHES, heldByKo, isDownstream, KO_POLICIES, koPolicyOf, koStarts, koTakers, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, type KoPolicy, type PullRequestEvent, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
 import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
 import { runsClaude } from '../../shared/api-accounts.ts';
-import { EFFORTS, MAIN_ACCOUNT, PERMISSION_MODES, providerCan, type Effort, type PermissionMode, type WorkerCli } from '../../shared/protocol.ts';
+import { MAIN_ACCOUNT, PERMISSION_MODES, providerCan, type Effort, type PermissionMode, type WorkerCli } from '../../shared/protocol.ts';
 import { AccountMenu, keyModels } from './Accounts.tsx';
 import { AgentModel, AgentSelect, useOffersAgents } from './AgentFields.tsx';
 import { LinesField } from './AutomataDialog.tsx';
@@ -15,6 +15,7 @@ import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { t } from '../i18n/index.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
+import { useRunOptions } from '../state/agent-options.ts';
 import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, newScriptStep, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, linkRefusal, moveKo, type LinkRefusal, PAUSE_PREFIX } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
 import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PencilIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TerminalIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
@@ -358,7 +359,8 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
   const words = t.teams.pipes;
   const flow = t.teams.flow;
   const efforts = t.composer.tune;
-  const steps: (Effort | '')[] = ['', ...EFFORTS];
+  const runOptions = useRunOptions(agent);
+  const steps: (Effort | '')[] = ['', ...runOptions.efforts];
   const mode = member?.permissionMode ?? pipelineMode;
   return (
     <div className="cp-flow__edit cp-tune cp-pipes__run" data-effort={effort || 'auto'} data-ultracode={member?.ultracode || undefined}>
@@ -378,7 +380,7 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
         <span>{words.model}</span>
         {agent ? <AgentModel provider={agent} value={model} onChange={(next) => edit({ model: next })} /> : <ModelChoice value={model} account={account} empty={empty} onChange={(next) => edit({ model: next })} />}
       </div>
-      {providerCan(agent, 'effort') && (
+      {runOptions.efforts.length > 0 && (
       <div className="cp-flow__field">
         <span>{words.effort}</span>
         <div className="cp-segmented cp-pipes__choices" data-count={steps.length} data-mono role="group" aria-label={words.effort}>
@@ -401,7 +403,7 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
       )}
       {member && (
         <>
-          {providerCan(agent, 'fastMode') && (
+          {runOptions.fast && (
           <label className="cp-tune__switch cp-fast cp-pipes__switch" data-on={member.fastMode || undefined}>
             <span><FastIcon /><strong>{words.fast}</strong></span>
             <input type="checkbox" role="switch" checked={!!member.fastMode} aria-checked={!!member.fastMode} onChange={(e) => edit({ fastMode: e.target.checked || undefined })} />
