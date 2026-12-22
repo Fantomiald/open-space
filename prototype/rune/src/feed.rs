@@ -1,9 +1,10 @@
-//! The conversation: a list that follows its end, with the Markdown of the rows in view.
+//! The conversation: a list that follows its end, with the Markdown of the rows in view, and the search over it.
 
+use atrium_core::search::{Found, Search};
 use atrium_core::state::{Change, Row};
 use rune::tok::{self, type_};
-use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Tx, col, row, text};
-use rune_kit::markdown::{Block, Dialect, parse_cached_with};
+use rune::{Color, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, TextHighlight, Tx, col, row, text, text_input};
+use rune_kit::markdown::{Block, Dialect, Highlight, Rendered, parse_cached_with};
 use rune_kit::{Kit, Markdown, MarkdownStyle, scroll_bar};
 
 use crate::{Atrium, Place};
@@ -22,6 +23,15 @@ pub struct Feed {
     away: bool,
     /// how many rows there were at the last change
     rows: usize,
+    /// the search bar, when it is open
+    find: Option<Find>,
+}
+
+struct Find {
+    edit: TextEdit,
+    search: Search,
+    /// the texts each row shows, read when the bar opens and as rows change
+    shown: Vec<Vec<String>>,
 }
 
 /// The key of the list of one conversation: each has its own, which opens at its end.
@@ -43,7 +53,7 @@ impl Place for Feed {
         let area = scroll_bar(&Kit::neutral(dark), "conversation", &list(app), viewport).role("region").label("Conversation").w_full().grow(1.0).min_h(0.0);
         // the same elements around the list whether the button is there or not: a list that moved in the
         // tree would be a new one, which opens at its end
-        let mut all = col().key("feed").w_full().grow(1.0).min_h(0.0).child(area);
+        let mut all = col().key("feed").w_full().grow(1.0).min_h(0.0).child(bar(app, dark)).child(area);
         if app.feed.away {
             let t = tok::theme(dark);
             let latest = row()
@@ -64,18 +74,243 @@ impl Place for Feed {
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         match change {
+            // the search is of the conversation left behind: it closes with it
             Change::Opened => app.feed = Feed::default(),
-            Change::Rows(_) => {
-                // a message of the user's own brings the view back down, as the page does
+            Change::Rows(from) => {
+                reread(app, *from);
+                // a message of the user's own brings the view back down, as the page does, unless a match is
+                // being looked at
                 let rows = app.state.rows();
                 let sent = rows.len() > app.feed.rows && matches!(rows.last(), Some(Row::User(_)));
                 app.feed.rows = rows.len();
-                if sent {
+                if sent && app.feed.find.as_ref().is_none_or(|find| find.search.current().is_none()) {
                     tx.scroll_to_bottom(list(app));
                 }
             }
+            Change::Writing => reread(app, app.state.rows().len()),
             _ => {}
         }
+    }
+}
+
+fn dialect() -> Dialect {
+    Dialect::new().html_as_text(true)
+}
+
+/// Too nested to be drawn as blocks: shown as written.
+fn too_deep(source: &str) -> bool {
+    // parsed once: the view reads the same cache
+    deeper_than(&parse_cached_with(source, dialect()), MAX_NESTING)
+}
+
+/// The diagrams Rune draws: their source is not on screen.
+fn diagrams<'a>(blocks: &'a [Block], found: &mut Vec<&'a str>) {
+    for block in blocks {
+        match block {
+            Block::Mermaid(code) if rune_kit::mermaid::supported(code) => found.push(code),
+            Block::Quote(inside) => diagrams(inside, found),
+            Block::List { items, .. } => items.iter().for_each(|item| diagrams(item, found)),
+            _ => {}
+        }
+    }
+}
+
+/// One line for a run of tool calls: the last one.
+fn command(tool: &str, detail: &str) -> String {
+    format!("{tool} {}", detail.replace('\n', " "))
+}
+
+/// What follows the command: how many calls, how many failed.
+fn counts(count: usize, failed: usize) -> String {
+    let mut counts = String::new();
+    if count > 1 {
+        counts += &format!(" · {count} actions");
+    }
+    if failed > 0 {
+        counts += &format!(" · {failed} failed");
+    }
+    counts.trim_start().to_owned()
+}
+
+fn error(message: &str) -> String {
+    format!("Error: {message}")
+}
+
+/// The texts row `index` shows, in the order they are read: what is searched. A block of Markdown keeps its place,
+/// empty when it shows no text, since it is by its place that a match is marked.
+fn shown(app: &Atrium, index: usize) -> Vec<String> {
+    let markdown = |source: &str| {
+        if too_deep(source) {
+            return vec![source.to_owned()];
+        }
+        let blocks = parse_cached_with(source, dialect());
+        let mut drawn = vec![];
+        diagrams(&blocks, &mut drawn);
+        Rendered::new_with(source, dialect()).texts().map(|text| if drawn.contains(&text) { String::new() } else { text.to_owned() }).collect()
+    };
+    match app.state.rows().get(index) {
+        Some(Row::User(said)) => vec![said.clone()],
+        Some(Row::Say(said)) => markdown(said),
+        Some(Row::Actions { count, failed, tool, detail, .. }) => vec![command(tool, detail), counts(*count, *failed)],
+        Some(Row::Error(message)) => vec![error(message)],
+        None => app.state.writing().map(markdown).unwrap_or_default(),
+    }
+}
+
+/// Brings the search up to date: the rows from `from` on changed.
+fn reread(app: &mut Atrium, from: usize) {
+    let Some(read) = app.feed.find.as_ref().map(|find| find.shown.len()) else { return };
+    let count = app.state.rows().len() + usize::from(app.state.writing().is_some());
+    let from = from.min(count).min(read);
+    let fresh: Vec<_> = (from..count).map(|index| shown(app, index)).collect();
+    if let Some(find) = &mut app.feed.find {
+        find.shown.truncate(from);
+        find.shown.extend(fresh);
+        find.search.read(from, &find.shown);
+    }
+}
+
+/// Keys the whole window listens to: the search shortcut, and Escape to close its bar.
+pub fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if app.part.is_some() {
+        return false;
+    }
+    match event.key {
+        Key::Command('f') => open(app, tx),
+        Key::Escape if app.feed.find.is_some() => app.feed.find = None,
+        _ => return false,
+    }
+    true
+}
+
+/// Opens the bar, or goes back to it: the words already there are selected, to be typed over.
+fn open(app: &mut Atrium, tx: &mut Tx) {
+    if app.feed.find.is_none() {
+        app.feed.find = Some(Find { edit: TextEdit::default(), search: Search::default(), shown: vec![] });
+        reread(app, 0);
+    }
+    if let Some(find) = &mut app.feed.find {
+        let end = find.edit.text.len();
+        find.edit.set_selection(0, end);
+    }
+    tx.focus("query", false);
+}
+
+/// Brings the match in view to the middle of the conversation, building its row if it is far away.
+fn reveal(app: &Atrium, tx: &mut Tx) {
+    if let Some(found) = app.feed.find.as_ref().and_then(|find| find.search.current()) {
+        tx.scroll_center_in(list(app), format!("row-{}/found", found.row));
+    }
+}
+
+fn typed(app: &mut Atrium, tx: &mut Tx) {
+    if let Some(find) = &mut app.feed.find {
+        find.search.seek(&find.edit.text, &find.shown);
+    }
+    reveal(app, tx);
+}
+
+fn step(app: &mut Atrium, forward: bool, tx: &mut Tx) {
+    if let Some(find) = &mut app.feed.find {
+        find.search.step(forward);
+    }
+    reveal(app, tx);
+}
+
+/// Enter and Shift+Enter in the field go to the next match and the previous one, Escape closes the bar.
+fn field_key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    // during a composition, Enter and Escape are its own
+    if app.feed.find.as_ref().is_none_or(|find| find.edit.preedit().is_some()) {
+        return false;
+    }
+    match event.key {
+        Key::Enter => step(app, !event.mods.shift, tx),
+        Key::Escape => app.feed.find = None,
+        _ => return false,
+    }
+    true
+}
+
+fn button(key: &'static str, label: &'static str, words: &'static str, dark: bool, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+    let t = tok::theme(dark);
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .px(8.0)
+        .py(4.0)
+        .radius(8.0)
+        .on_press(press)
+        .child(text(words).font(type_::LABEL).color(t.text_secondary).a11y_hidden())
+}
+
+/// The search bar, or the button that opens it: the same height, so that nothing under it moves.
+fn bar(app: &Atrium, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let line = row().key("find").w_full().h(40.0).px(12.0).gap(8.0).items_center().justify_end();
+    let Some(find) = &app.feed.find else {
+        return line.child(button("open-search", "Search the conversation", "Search", dark, open));
+    };
+    let count = match find.search.position() {
+        Some((at, all)) => format!("{at} of {all}"),
+        None if find.edit.text.trim().is_empty() => String::new(),
+        None => "No results".to_owned(),
+    };
+    let field = text_input(&find.edit, type_::BODY)
+        .key("query")
+        .label("Search the conversation")
+        .w_full()
+        .single_line()
+        .on_edit_opt(|app: &mut Atrium| app.feed.find.as_mut().map(|find| &mut find.edit))
+        .on_input_change(typed);
+    line.role("search")
+        .label("Search the conversation")
+        .child(col().grow(1.0).min_w(0.0).px(8.0).py(4.0).radius(8.0).fill(t.separator).on_key_preview(field_key).child(field))
+        .child(col().key("found-status").role("status").label(count.clone()).child(text(count).key("found-count").font(type_::LABEL).color(t.text_secondary).a11y_hidden()))
+        .child(button("found-previous", "Previous result", "↑", dark, |app, tx| step(app, false, tx)))
+        .child(button("found-next", "Next result", "↓", dark, |app, tx| step(app, true, tx)))
+        .child(button("found-close", "Close the search", "✕", dark, |app, _| app.feed.find = None))
+}
+
+/// What to mark in one row.
+struct Marks<'a> {
+    found: &'a [Found],
+    current: Option<&'a Found>,
+}
+
+impl Marks<'_> {
+    /// Marks a text shown as it is: the `block`th of its row.
+    fn on(&self, block: usize, words: El, dark: bool) -> El {
+        if self.found.is_empty() {
+            return words;
+        }
+        let colors = MarkdownStyle::neutral(dark).find_highlight_colors();
+        words.text_highlights(self.found.iter().filter(|found| found.block == block).map(|found| {
+            if Some(found) != self.current {
+                return TextHighlight::new(found.range.clone(), colors.bg);
+            }
+            let mark = TextHighlight::new(found.range.clone(), colors.current_bg).key("found");
+            match colors.current_ring {
+                Some((color, width)) => mark.ring(color, width),
+                None => mark,
+            }
+        }))
+    }
+
+    /// The same marks as places in the Markdown they were read from.
+    fn in_source(&self, source: &str) -> Vec<(Vec<std::ops::Range<usize>>, Highlight)> {
+        if self.found.is_empty() {
+            return vec![];
+        }
+        let rendered = Rendered::new_with(source, dialect());
+        self.found
+            .iter()
+            .map(|found| {
+                let paint = if Some(found) == self.current { Highlight::current().key("found") } else { Highlight::new() };
+                (rendered.source_ranges(source, found.block, found.range.clone()), paint)
+            })
+            .collect()
     }
 }
 
@@ -83,45 +318,40 @@ impl Place for Feed {
 fn said(app: &Atrium, index: usize, dark: bool) -> El {
     let t = tok::theme(dark);
     let article = |label: String| row().role("article").label(label).w_full();
+    let search = app.feed.find.as_ref().map(|find| &find.search);
+    let marks = Marks { found: search.map_or(&[], |search| search.in_row(index)), current: search.and_then(Search::current) };
     match app.state.rows().get(index) {
         Some(Row::User(said)) => {
-            let bubble = col()
-                .key(format!("said-{index}"))
-                .min_w(0.0)
-                .shrink()
-                .px(12.0)
-                .py(8.0)
-                .radius(10.0)
-                .fill(t.separator)
-                .child(text(said.clone()).font(type_::BODY).color(t.text).selectable(true).wrap().wrap_anywhere());
+            let bubble = col().key(format!("said-{index}")).min_w(0.0).shrink().px(12.0).py(8.0).radius(10.0).fill(t.separator).child(marks.on(
+                0,
+                text(said.clone()).font(type_::BODY).color(t.text).selectable(true).wrap().wrap_anywhere(),
+                dark,
+            ));
             article(format!("You: {said}")).justify_end().pl(64.0).child(bubble)
         }
-        Some(Row::Say(said)) => article("Answer".into()).child(markdown(index, said, false, dark)),
+        Some(Row::Say(said)) => article("Answer".into()).child(markdown(index, said, false, &marks, dark)),
         Some(Row::Actions { count, failed, tool, detail, .. }) => {
-            let command = format!("{tool} {}", detail.replace('\n', " "));
-            let mut counts = String::new();
-            if *count > 1 {
-                counts += &format!(" · {count} actions");
-            }
-            if *failed > 0 {
-                counts += &format!(" · {failed} failed");
-            }
+            let command = command(tool, detail);
+            let counts = counts(*count, *failed);
             let color = if *failed > 0 { Color::srgb(DANGER) } else { t.text_secondary };
             // one line: a long command is cut, what follows it is not
-            let line = article(format!("{command}{counts}")).child(col().min_w(0.0).shrink().child(text(command).font(type_::LABEL).color(color).max_lines(1)));
+            let label = if counts.is_empty() { command.clone() } else { format!("{command} {counts}") };
+            let line = article(label).child(col().min_w(0.0).shrink().child(marks.on(0, text(command).font(type_::LABEL).color(color).max_lines(1), dark)));
             if counts.is_empty() {
                 return line;
             }
-            line.child(row().key(format!("counts-{index}")).pl(4.0).child(text(counts.trim_start().to_owned()).font(type_::LABEL).color(color)))
+            line.child(row().key(format!("counts-{index}")).pl(4.0).child(marks.on(1, text(counts).font(type_::LABEL).color(color), dark)))
         }
         Some(Row::Error(message)) => {
-            let said = format!("Error: {message}");
-            article(said.clone()).child(
-                col().key(format!("failed-{index}")).w_full().min_w(0.0).child(text(said).font(type_::BODY).color(Color::srgb(DANGER)).selectable(true).wrap().wrap_anywhere()),
-            )
+            let said = error(message);
+            article(said.clone()).child(col().key(format!("failed-{index}")).w_full().min_w(0.0).child(marks.on(
+                0,
+                text(said).font(type_::BODY).color(Color::srgb(DANGER)).selectable(true).wrap().wrap_anywhere(),
+                dark,
+            )))
         }
         None => match app.state.writing() {
-            Some(now) => article("Answer being written".into()).child(markdown(index, now, true, dark)),
+            Some(now) => article("Answer being written".into()).child(markdown(index, now, true, &marks, dark)),
             None => col(),
         },
     }
@@ -138,16 +368,15 @@ fn deeper_than(blocks: &[Block], levels: usize) -> bool {
 
 /// Raw HTML is shown as the text it is, as the page does.
 /// The key is the row's: the message being written keeps it when it is said, so nothing blinks and a selection stays.
-fn markdown(index: usize, source: &str, writing: bool, dark: bool) -> El {
-    let dialect = Dialect::new().html_as_text(true);
-    // parsed once: the view below reads the same cache
-    if deeper_than(&parse_cached_with(source, dialect), MAX_NESTING) {
+fn markdown(index: usize, source: &str, writing: bool, marks: &Marks, dark: bool) -> El {
+    if too_deep(source) {
         let written = text(source.to_owned()).font(type_::BODY).color(tok::theme(dark).text).selectable(true).wrap().wrap_anywhere();
-        return col().key(format!("md-{index}")).w_full().min_w(0.0).child(written);
+        return col().key(format!("md-{index}")).w_full().min_w(0.0).child(marks.on(0, written, dark));
     }
     let view = Markdown::new(source)
         .key(format!("md-{index}"))
-        .dialect(dialect)
+        .dialect(dialect())
+        .highlights(marks.in_source(source))
         .selectable(true)
         .streaming(writing)
         .streaming_motion(false)
@@ -396,6 +625,280 @@ mod tests {
         let mut rt = window(vec![say("first answer"), start("then me"), say("last answer")]);
         let text = copy(&mut rt, "row-0", "row-2");
         assert_eq!(text.split('\n').filter(|line| !line.is_empty()).collect::<Vec<_>>(), ["first answer", "then me", "last answer"]);
+    }
+
+    /// Sixty-odd messages, one in three the user's, and what each reads as.
+    fn talk(count: usize) -> (Vec<Value>, Vec<String>) {
+        (0..count)
+            .map(
+                |i| {
+                    if i % 3 == 0 {
+                        (start(&format!("question {i}")), format!("question {i}"))
+                    } else {
+                        (say(&format!("Answer **{i}** is `here`.")), format!("Answer {i} is here."))
+                    }
+                },
+            )
+            .unzip()
+    }
+
+    fn lines(copied: &str) -> Vec<&str> {
+        copied.split('\n').filter(|line| !line.is_empty()).collect()
+    }
+
+    fn key_of(row: usize) -> String {
+        if row.is_multiple_of(3) { format!("said-{row}") } else { format!("row-{row}") }
+    }
+
+    /// Wheels up until the row is in view, whole.
+    fn up_to(rt: &mut Window, row: usize) {
+        let key = key_of(row);
+        for _ in 0..100 {
+            if drawn(rt, &key) && bounds(rt, &key)[1] >= bounds(rt, "conversation")[1] {
+                return;
+            }
+            wheel(rt, 300.0);
+        }
+        panic!("{key} never came into view");
+    }
+
+    /// Presses on the start of row `from`, holds the pointer under the conversation until row `to` has come into
+    /// view, and lets go at its end.
+    fn select_down(rt: &mut Window, from: usize, to: usize) {
+        up_to(rt, from);
+        let start = bounds(rt, &key_of(from));
+        let inset = if from.is_multiple_of(3) { 13.0 } else { 1.0 };
+        let [left, _, right, bottom] = bounds(rt, "conversation");
+        rt.pointer_down(start[0] + inset, start[1] + 10.0);
+        rt.pointer_move(start[0] + inset + 30.0, start[1] + 10.0);
+        let key = key_of(to);
+        let in_view = |rt: &Window| drawn(rt, &key) && bounds(rt, &key)[3] <= bounds(rt, "conversation")[3] - 20.0;
+        for _ in 0..2000 {
+            if in_view(rt) {
+                break;
+            }
+            rt.pointer_move(f32::midpoint(left, right), bottom + 60.0);
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(in_view(rt), "holding under the conversation scrolls to {key}");
+        // back inside, which stops the scroll, then onto the last character
+        rt.pointer_move(f32::midpoint(left, right), bottom - 10.0);
+        draw(rt);
+        let end = bounds(rt, &key);
+        let (x, y) = if to.is_multiple_of(3) { (end[2] - 13.0, end[3] - 10.0) } else { (right - 20.0, end[3] - 4.0) };
+        rt.pointer_move(x, y);
+        rt.pointer_up(x, y);
+        draw(rt);
+    }
+
+    #[test]
+    fn a_selection_dragged_past_the_screen_copies_every_message_whole_and_in_order() {
+        let (events, read) = talk(80);
+        let mut rt = window(events);
+        select_down(&mut rt, 3, 59);
+        assert!(!drawn(&rt, "said-3"), "the first one is long gone from the screen");
+        let text = copied(&mut rt);
+        assert_eq!(lines(&text), read[3..=59]);
+    }
+
+    #[test]
+    fn a_long_selection_survives_text_arriving_at_the_end() {
+        let (events, read) = talk(62);
+        let mut rt = window(events);
+        select_down(&mut rt, 3, 59);
+        partial(&mut rt, "More is coming");
+        partial(&mut rt, "More is coming.\n\n- and more\n- and more");
+        live(&mut rt, 63, say("More is coming.\n\n- and more\n- and more"));
+        live(&mut rt, 64, start("and a question"));
+        assert!(at_end(&rt), "a message of the user's own brings the view down");
+        assert_eq!(lines(&copied(&mut rt)), read[3..=59]);
+    }
+
+    fn press(rt: &mut Window, key: Key, mods: Mods) {
+        rt.key(KeyEvent { key, mods });
+        draw(rt);
+    }
+
+    fn find_in(rt: &mut Window, query: &str) {
+        press(rt, Key::Command('f'), Mods::CMD);
+        for letter in query.chars() {
+            press(rt, Key::Text(letter.to_string()), Mods::default());
+        }
+    }
+
+    fn enter(rt: &mut Window, shift: bool) {
+        press(rt, Key::Enter, Mods { shift, ..Mods::default() });
+    }
+
+    /// What the bar says it found.
+    fn count(rt: &Window) -> String {
+        rt.elements().into_iter().find(|element| element.key.as_deref() == Some("found-count")).and_then(|status| status.text.map(|text| text.to_string())).unwrap_or_default()
+    }
+
+    fn tap(rt: &mut Window, key: &str) {
+        let [left, top, right, bottom] = bounds(rt, key);
+        rt.pointer_down(f32::midpoint(left, right), f32::midpoint(top, bottom));
+        rt.pointer_up(f32::midpoint(left, right), f32::midpoint(top, bottom));
+        draw(rt);
+    }
+
+    /// The rectangles marked in the conversation: left, top, right, bottom.
+    fn marks(rt: &Window) -> Vec<[f32; 4]> {
+        rt.elements().iter().filter(|element| element.role == "mark").map(|element| element.rect).map(|[x, y, w, h]| [x, y, x + w, y + h]).collect()
+    }
+
+    fn inside(rt: &Window, key: &str) -> bool {
+        let area = bounds(rt, "conversation");
+        drawn(rt, key) && bounds(rt, key)[1] >= area[1] - 0.5 && bounds(rt, key)[3] <= area[3] + 0.5
+    }
+
+    /// How many times core finds `query` in texts as they read.
+    fn times(read: &[String], query: &str) -> usize {
+        read.iter().map(|text| atrium_core::search::find(text, &atrium_core::search::fold_query(query)).len()).sum()
+    }
+
+    #[test]
+    fn every_match_of_every_row_is_counted_and_those_in_view_are_marked() {
+        let (events, read): (Vec<_>, Vec<_>) = (0..200)
+            .map(|i| {
+                if i % 3 == 0 {
+                    (start(&format!("the question {i}")), format!("the question {i}"))
+                } else {
+                    (say(&format!("Here is **the** answer {i}, then `other` things.")), format!("Here is the answer {i}, then other things."))
+                }
+            })
+            .unzip();
+        let mut rt = window(events);
+        assert!(marks(&rt).is_empty());
+        find_in(&mut rt, "the");
+        let all = times(&read, "the");
+        assert!(all > 400, "{all}");
+        assert_eq!(count(&rt), format!("{all} of {all}"), "the latest is in view first");
+        let area = bounds(&rt, "conversation");
+        let seen = marks(&rt).into_iter().filter(|mark| mark[1] >= area[1] && mark[3] <= area[3]).count();
+        let expected: usize = (0..200).filter(|i| inside(&rt, &key_of(*i))).map(|i| times(&read[i..=i], "the")).sum();
+        assert!(expected > 10 && seen >= expected, "{seen} marks for {expected} matches in view");
+    }
+
+    #[test]
+    fn next_and_previous_go_to_matches_far_from_the_screen() {
+        let mut events: Vec<Value> = long(300);
+        events[2] = say("A zebra, early.");
+        events[150] = start("another zebra in the middle");
+        let mut rt = window(events);
+        assert!(!drawn(&rt, "row-2"));
+        find_in(&mut rt, "zebra");
+        assert_eq!(count(&rt), "2 of 2");
+        assert!(inside(&rt, "said-150"), "the latest one is brought into view");
+        enter(&mut rt, false);
+        assert_eq!(count(&rt), "1 of 2");
+        assert!(inside(&rt, "row-2") && !marks(&rt).is_empty());
+        enter(&mut rt, true);
+        assert_eq!(count(&rt), "2 of 2");
+        assert!(inside(&rt, "said-150"));
+        tap(&mut rt, "found-previous");
+        assert!(inside(&rt, "row-2"));
+        tap(&mut rt, "found-next");
+        assert!(inside(&rt, "said-150"));
+    }
+
+    #[test]
+    fn a_word_is_found_across_bold_and_code_and_without_its_accents() {
+        let mut rt = window(vec![say("It is un**break**`able`."), say("| Un | Résumé |\n| --- | --- |\n| a | b |\n\n```\nresume()\n```"), start("**resume** as typed")]);
+        find_in(&mut rt, "unbreakable");
+        assert_eq!(count(&rt), "1 of 1");
+        let row = bounds(&rt, "row-0");
+        assert!(!marks(&rt).is_empty() && marks(&rt).iter().all(|mark| mark[1] >= row[1] - 2.0 && mark[3] <= row[3] + 2.0), "{:?} in {row:?}", marks(&rt));
+        press(&mut rt, Key::Escape, Mods::default());
+        find_in(&mut rt, "resume");
+        assert_eq!(count(&rt), "3 of 3", "a header cell, code, and the user's own words");
+        assert_eq!(marks(&rt).len(), 3);
+        press(&mut rt, Key::Escape, Mods::default());
+        find_in(&mut rt, "nowhere at all");
+        assert_eq!(count(&rt), "No results");
+        assert!(marks(&rt).is_empty());
+    }
+
+    #[test]
+    fn the_source_of_a_drawn_diagram_is_not_searched() {
+        let mut rt = window(vec![say("```mermaid\ngraph TD\n  Start --> Finish\n```"), say("- item\n\n  ```mermaid\n  graph TD\n    Start --> Stop\n  ```\n\nthe graph after it")]);
+        find_in(&mut rt, "graph");
+        assert_eq!(count(&rt), "1 of 1");
+        assert_eq!(marks(&rt).len(), 1);
+    }
+
+    #[test]
+    fn errors_commands_and_very_deep_messages_are_searched_too() {
+        let act = json!({ "k": "act", "who": "chef", "id": "1", "tool": "Bash", "detail": "grep needle" });
+        let failed = json!({ "k": "act_done", "who": "chef", "id": "1", "ok": false });
+        let mut rt = window(vec![act, failed, json!({ "k": "error", "message": "no needle there" }), say(&format!("{}a deep needle", "> ".repeat(60)))]);
+        find_in(&mut rt, "needle");
+        assert_eq!(count(&rt), "3 of 3");
+        assert_eq!(marks(&rt).len(), 3);
+    }
+
+    #[test]
+    fn what_arrives_is_counted_and_moves_nothing() {
+        let mut events = long(60);
+        events[5] = say("needle");
+        let mut rt = window(events);
+        find_in(&mut rt, "needle");
+        let at = bounds(&rt, "row-5");
+        assert!(inside(&rt, "row-5"));
+        partial(&mut rt, "Another need");
+        assert_eq!(count(&rt), "1 of 1");
+        partial(&mut rt, "Another needle");
+        assert_eq!(count(&rt), "1 of 2");
+        live(&mut rt, 61, say("Another needle, and a needle."));
+        assert_eq!(count(&rt), "1 of 3");
+        live(&mut rt, 62, start("needle me"));
+        assert_eq!(count(&rt), "1 of 4");
+        assert_eq!(bounds(&rt, "row-5"), at, "not even a message of the user's own moves the view while searching");
+    }
+
+    #[test]
+    fn opening_and_closing_the_bar_leaves_the_conversation_where_it_was() {
+        let mut rt = window(long(30));
+        wheel(&mut rt, 700.0);
+        let top = bounds(&rt, "conversation")[1];
+        let first = (0..30).map(|i| format!("row-{i}")).find(|key| drawn(&rt, key) && bounds(&rt, key)[3] > top).expect("a row in view");
+        let at = bounds(&rt, &first);
+        tap(&mut rt, "open-search");
+        for letter in "zzz".chars() {
+            press(&mut rt, Key::Text(letter.to_string()), Mods::default());
+        }
+        assert_eq!(count(&rt), "No results", "what is typed goes in the bar");
+        assert_eq!(bounds(&rt, &first), at);
+        tap(&mut rt, "found-close");
+        assert!(!drawn(&rt, "query") && drawn(&rt, "open-search"));
+        assert_eq!(bounds(&rt, &first), at);
+    }
+
+    #[test]
+    fn the_shortcut_works_from_the_message_box_and_escape_closes() {
+        let mut rt = window(vec![say("hello there")]);
+        tap(&mut rt, "message");
+        find_in(&mut rt, "hello");
+        assert_eq!(count(&rt), "1 of 1");
+        assert_eq!(rt.state.composer.text(), "");
+        press(&mut rt, Key::Escape, Mods::default());
+        assert!(!drawn(&rt, "query") && marks(&rt).is_empty());
+        // and again, over the words already there, which the next letter replaces
+        find_in(&mut rt, "hello");
+        press(&mut rt, Key::Command('f'), Mods::CMD);
+        press(&mut rt, Key::Text("t".into()), Mods::default());
+        assert_eq!(count(&rt), "1 of 1", "\"t\" is in \"there\"");
+    }
+
+    #[test]
+    fn another_conversation_is_not_searched_with_the_words_of_the_last() {
+        let mut rt = window(vec![say("needle")]);
+        find_in(&mut rt, "needle");
+        rt.update(|app, tx| app.open("b", tx));
+        draw(&mut rt);
+        assert!(!drawn(&rt, "query") && marks(&rt).is_empty());
+        server(&mut rt, log("b", vec![say("needle")]));
+        assert!(marks(&rt).is_empty());
     }
 
     #[test]

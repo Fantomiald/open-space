@@ -143,6 +143,7 @@ pub fn app(atrium: Atrium) -> App<Atrium> {
     let mut spec = AppSpec::<Atrium>::without_init("Atrium (Rune prototype)", (1200., 800.), view);
     spec.setup = Some(setup);
     spec.poll = Some(poll);
+    spec.on_key = Some(feed::key);
     spec.with_state(atrium)
 }
 
