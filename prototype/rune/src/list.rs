@@ -117,37 +117,33 @@ pub(crate) mod tests {
     use crate::{Atrium, app};
     use atrium_core::link::{Link, News, Outbox};
     use atrium_core::state;
-    use futures::channel::mpsc::{UnboundedSender, unbounded};
+    use futures::channel::mpsc::unbounded;
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
     use serde_json::{Value, json};
-    use std::time::{Duration, Instant};
 
     /// The whole window on news the test gives, with `outbox` as its way out.
     pub(crate) struct Window {
         pub rt: Runtime<Atrium>,
-        send: UnboundedSender<News>,
     }
 
     impl Window {
         pub(crate) fn new(outbox: Outbox) -> Self {
-            let (send, news) = unbounded();
+            let (_, news) = unbounded();
             let mut rt = app(Atrium::new(outbox, news, None, None)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
             rt.frame(0.0);
-            Self { rt, send }
+            Self { rt }
         }
 
-        /// The server says `message`; returns once the window has drawn it.
+        /// The server says `message`, then is gone; returns once the window has drawn both.
+        ///
+        /// Given to the window directly: through the news thread, a second call found the server already gone and
+        /// could return before its message had arrived.
         pub(crate) fn hears(&mut self, message: &Value) {
             let message = state::parse(&message.to_string()).expect("a message");
-            self.send.unbounded_send(News::Message(Box::new(message))).unwrap();
-            // a marker behind it: once it is heard, so is the message (news comes from a thread of its own)
-            self.send.unbounded_send(News::Gone).unwrap();
-            let until = Instant::now() + Duration::from_secs(10);
-            while !self.rt.state.state.gone() {
-                self.frame();
-                assert!(Instant::now() < until, "not heard");
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            self.rt.update(|app, tx| {
+                app.hear(News::Message(Box::new(message)), tx);
+                app.hear(News::Gone, tx);
+            });
             self.frame();
         }
 

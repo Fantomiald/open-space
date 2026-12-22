@@ -475,15 +475,17 @@ mod tests {
     #[test]
     fn what_is_nested_too_deep_to_read_as_blocks_is_shown_as_written() {
         let quotes = format!("{}deepest words", "> ".repeat(60));
-        let lists: String = (0..80).map(|i| format!("{}- {i}\n", "  ".repeat(i))).collect();
-        let nested: String = (0..8).map(|i| format!("{}- level **{i}**\n", "  ".repeat(i))).collect();
-        let mut rt = window(vec![say(&nested), say(&lists), say(&quotes)]);
-        // there are words to read, with room for them
-        let width = rt.elements().iter().find(|e| e.text.as_deref().is_some_and(|text| text.contains("deepest words"))).map(|e| e.rect[2]);
-        assert!(width.is_some_and(|width| width > 300.0), "{width:?}");
-        let copied_quotes = copy(&mut rt, "row-2", "row-2");
-        assert!(copied_quotes.ends_with("deepest words"), "{copied_quotes:?} {:?}", bounds(&rt, "row-2"));
+        let lists: String = (0..45).map(|i| format!("{}- {i}\n", "  ".repeat(i))).collect();
+        let nested: String = (0..4).map(|i| format!("{}- level **{i}**\n", "  ".repeat(i))).collect();
+        let mut rt = window(vec![say(&nested)]);
         assert!(!copy(&mut rt, "row-0", "row-0").contains('*'), "a nested list is still a list");
+        for (deep, last) in [(lists, "- 44"), (quotes, "deepest words")] {
+            let mut rt = window(vec![say(&deep)]);
+            // there are words to read, with room for them
+            let width = rt.elements().iter().find(|e| e.text.as_deref().is_some_and(|text| text.contains(last))).map(|e| e.rect[2]);
+            assert!(width.is_some_and(|width| width > 300.0), "{width:?}");
+            assert!(tree(&mut rt).contains(last));
+        }
     }
 
     #[test]

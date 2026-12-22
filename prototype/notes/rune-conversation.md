@@ -10,7 +10,7 @@
 | Failed builds | 2 (a theme has no colour for errors, `focusable` takes a bool, no `shrink_0`, then a colour cannot be a constant) | not measured |
 | Corrections after it built | 4, listed below | not measured |
 | Lines, without tests | 167 | 282 |
-| Tests | 20 | 21 |
+| Tests | 20 | 20 |
 
 The corrections in Rune:
 
