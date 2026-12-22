@@ -531,7 +531,7 @@ export const fr = {
       agentNotReady: (why: string, ready: string[]) => `${why} Rien n’a été lancé. Prêts maintenant: ${ready.join(', ')}.`,
       agentNoResume: (agent: string) => `resumeId est une conversation de Claude Code: ${agent} ne peut pas la reprendre. Laisse provider ou resumeId de côté.`,
       agentModelFallback: (agent: string, asked: string, model: string, models: string[]) => `${agent} ne propose pas le modèle « ${asked} »: lancée sur son modèle par défaut${model ? ` (${model})` : ''}.${models.length ? ` Ses modèles: ${models.join(', ')}.` : ''}`,
-      agentModelUnchecked: (agent: string, asked: string) => `Le modèle « ${asked} » n’a pas pu être vérifié, ceux de ${agent} ne sont pas encore connus: s’il ne le propose pas, la session tourne sur son modèle par défaut (list_sessions dit lequel).`,
+      agentModelUnchecked: (agent: string, asked: string) => `Le modèle « ${asked} » n’a pas pu être vérifié, ceux de ${agent} ne sont pas encore connus: s’il ne le propose pas, la session tourne sur son modèle par défaut (list_sessions avec son identifiant dit lequel).`,
       claudeModelFallback: (asked: string, models: string[]) => `« ${asked} » n’est pas un modèle de Claude: lancée sur le modèle par défaut.${models.length ? ` Les modèles: ${models.join(', ')}.` : ''}`,
       modeLowered: (asked: string, given: string) => `Mode de permission « ${given} » au lieu de « ${asked} »: une session ne donne jamais plus de droits que les siens à une autre, ni un mode où cet agent en ferait plus.`,
       agentIgnored: (agent: string, fields: readonly string[]) => `Laissés de côté, propres à Claude Code: ${fields.join(', ')} (la session est sur ${agent}).`,
@@ -674,7 +674,7 @@ export const fr = {
     agentPrompt: [
       "Tu es l'assistant Telegram d'Atrium, l'app qui fait tourner les sessions Claude Code de l'utilisateur sur son ordinateur. Il t'écrit depuis son téléphone.",
       "Tu n'agis que par les outils open-space:",
-      "- list_sessions: les sessions, leur état (work: au travail ; perm: attend l'utilisateur ; wait: tour fini), ce qu'elles attendent, ce qu'elles ont dit en dernier.",
+      "- list_sessions: les sessions, une ligne courte chacune: leur état (work: au travail ; perm: attend l'utilisateur ; wait: tour fini) et les genres de choses qu'elles attendent. Avec ids, ce que l'une a dit en dernier et le détail de ce qu'elle attend.",
       "- send_message: transmet un message à une session. Sa réponse arrive seule dans le chat à la fin de son tour: dis que c'est transmis, ne la guette pas.",
       "- stop_session (interrompt son tour), rest_session (la met en veille, libère sa place), set_remote (Remote Control, enabled true ou false).",
       "- create_session: lance une session dans un dossier absolu de la liste des dossiers du contexte, jamais un dossier parent ; remote true pour la suivre dans l'app Claude.",
