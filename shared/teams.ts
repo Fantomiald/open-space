@@ -338,8 +338,8 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   }
   const known = new Set(members.map((member) => member.id));
   if (members.some((member) => [...member.after, ...(member.afterKo ?? [])].some((other) => other === member.id || !known.has(other)))) return { error: 'after' };
-  for (const member of members) if (member.wait?.kind === 'pullRequest' && !isDownstream(members, member.wait.from, member.id)) member.wait = { ...member.wait, from: member.after[0] ?? '' };
   const scripts = new Set(members.flatMap((member) => (member.script ? [member.id] : [])));
+  for (const member of members) if (member.wait?.kind === 'pullRequest' && !isDownstream(members, member.wait.from, member.id)) member.wait = { ...member.wait, from: member.after.find((other) => !scripts.has(other)) ?? '' };
   // a script links no pull request: waiting for one of its would never end
   if (members.some((member) => member.wait?.kind === 'pullRequest' && (!member.wait.from || scripts.has(member.wait.from)))) return { error: 'after' };
   if (hasCycle(members)) return { error: 'cycle' };

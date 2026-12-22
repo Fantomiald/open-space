@@ -57,6 +57,14 @@ describe('a script step of a pipeline', () => {
     assert.equal(errorOf([step('m1', 'Push'), agent('m2', 'Deploy', { after: ['m1'], wait: { ...wait, from: 'm9' } as TeamMember['wait'] })]), 'after');
   });
 
+  it('is passed over by a wait that names no agent upstream, whatever the order of after', () => {
+    const wait = { kind: 'pullRequest', event: 'merged', from: '' } as TeamMember['wait'];
+    for (const after of [['m1', 'm2'], ['m2', 'm1']]) {
+      const [, , deploy] = membersOf([agent('m1', 'Dev'), step('m2', 'Tests'), agent('m3', 'Deploy', { after, wait })]);
+      assert.deepEqual(deploy.wait, { kind: 'pullRequest', event: 'merged', from: 'm1' }, after.join());
+    }
+  });
+
   it('is not what a wait falls back on when the agent it named is taken out', () => {
     const members = [agent('m1', 'Dev'), step('m2', 'Tests'), agent('m3', 'Deploy', { after: ['m1', 'm2'], wait: { kind: 'pullRequest', event: 'merged', from: 'm1' } })];
     assert.deepEqual(membersWithout(members, new Set(['m1'])).find((each) => each.id === 'm3')?.wait, { kind: 'you' });
