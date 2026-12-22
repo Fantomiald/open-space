@@ -1412,19 +1412,26 @@ describe('the short tool list of an agent that sends every schema to its model',
   });
 
   it('adds what find_tools is given, and answers once the agent has read the new list', async () => {
-    const { api } = opencode();
-    const reply = await find(api, ['delete_trigger', 'list_triggers']);
-    assert.deepEqual(reply.notification, { jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
-    assert.match(answered(reply).content[0].text, /delete_trigger, list_triggers/);
-    assert.equal(answered(reply).isError, undefined);
-    assert.equal(await settled(reply.ready!), false, 'not before the list is read');
-    const again = await rpc(api, S1, 'tools/list');
-    const tools = (again.json as { result: { tools: Listed[] } }).result.tools;
-    for (const name of ['delete_trigger', 'list_triggers']) assert.deepEqual(tools.find((each) => each.name === name), toolsFor(S1, [], true).find((each) => each.name === name), name);
-    assert.doesNotMatch(tools.at(-1)!.description, /\bdelete_trigger\b/);
-    assert.equal(await settled(reply.ready!), false, 'nor before that answer is sent');
-    again.sent!();
-    assert.equal(await settled(reply.ready!), true);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { api } = opencode();
+      const reply = await find(api, ['delete_trigger', 'list_triggers']);
+      assert.deepEqual(reply.notification, { jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+      assert.match(answered(reply).content[0].text, /delete_trigger, list_triggers/);
+      assert.equal(answered(reply).isError, undefined);
+      assert.equal(await settled(reply.ready!), false, 'not before the list is read');
+      const again = await rpc(api, S1, 'tools/list');
+      const tools = (again.json as { result: { tools: Listed[] } }).result.tools;
+      for (const name of ['delete_trigger', 'list_triggers']) assert.deepEqual(tools.find((each) => each.name === name), toolsFor(S1, [], true).find((each) => each.name === name), name);
+      assert.doesNotMatch(tools.at(-1)!.description, /\bdelete_trigger\b/);
+      assert.equal(await settled(reply.ready!), false, 'nor before that answer is sent');
+      again.sent!();
+      // the list is on its way, not yet the agent's: it takes it in after reading it, and an answer arriving first wins
+      mock.timers.tick(499);
+      assert.equal(await settled(reply.ready!), false, 'nor the moment it is sent');
+      mock.timers.tick(1);
+      assert.equal(await settled(reply.ready!), true);
+    } finally { mock.timers.reset(); }
   });
 
   it('does not take a list read before the tools were added for the new one', async () => {

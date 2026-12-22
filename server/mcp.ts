@@ -718,6 +718,11 @@ export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onA
 
 /** How long find_tools waits for the agent to read its list again before it answers all the same. */
 const RELIST_WAIT = 2000;
+/**
+ * And once that list is sent, before it answers: the agent still has to take it in (OpenCode swaps its tools once it has
+ * read the whole answer), and nothing tells us when. An answer that arrives first gets a next step without the tools.
+ */
+const RELIST_SETTLE = 500;
 
 /** What a session on a short list added with find_tools, and the answers waiting for it to read its list again. */
 interface ShortList { added: Set<string>; waiting: (() => void)[] }
@@ -1469,7 +1474,7 @@ function addTools({ list, given, has }: Short, id: unknown, args: Json): Answer 
   for (const name of added) list.added.add(name);
   const ready = new Promise<void>((resolve) => {
     const late = setTimeout(resolve, RELIST_WAIT);
-    list.waiting.push(() => { clearTimeout(late); resolve(); });
+    list.waiting.push(() => { clearTimeout(late); setTimeout(resolve, RELIST_SETTLE); });
   });
   return { json, notification: { jsonrpc: '2.0', method: 'notifications/tools/list_changed' }, ready };
 }
