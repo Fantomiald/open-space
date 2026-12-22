@@ -640,6 +640,30 @@ describe('keys given by replying to the bot', () => {
       }
     });
 
+    it('says why when a run it said had started fails after its script, and only then', async () => {
+      const ends: [string, TriggerRun['outcome'], TriggerRun['outcome']][] = [
+        ['failed', 'script', 'failed'], ['seat', 'seat', 'failed'], ['nothing', 'script', 'skipped'], ['stopped', 'script', 'cancelled'],
+      ];
+      for (const [name, before, outcome] of ends) {
+        const run: TriggerRun = { id: 'run1', triggerId: 't1', at: 0, source: 'manual', outcome: before };
+        const trigger = { id: 't1', name: 'News', messengers: [], notifyDone: true } as unknown as Trigger;
+        const { fake, messengers, link } = setup(`messengers-script-${name}.json`, { triggers: () => [trigger], fire: async () => run });
+        const told = () => fake.sent('sendMessage').map((each) => String(each.body.text)).filter((text) => text.startsWith('News'));
+        try {
+          await link();
+          fake.message('/run news');
+          await until(() => told().length === 1);
+          assert.deepEqual(told(), [st.messengers.runStarted('News')], name);
+          Object.assign(run, { outcome, error: 'boom' });
+          await messengers.tick();
+          await messengers.tick();
+          assert.deepEqual(told().slice(1), outcome === 'failed' ? [st.messengers.runFailed('News', 'boom')] : [], name);
+        } finally {
+          messengers.stop();
+        }
+      }
+    });
+
     it('follows a session it passed a message to until the end of the turn that takes it, Remote Control on or not', async () => {
       const { fake, done, session, messengers, link, log } = setup('messengers-awaited.json');
       try {

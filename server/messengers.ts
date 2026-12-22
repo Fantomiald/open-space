@@ -113,6 +113,8 @@ type Question = NonNullable<PermissionPrompt['questions']>[number];
 const linkCode = () => String(randomInt(100_000, 1_000_000));
 const choiceId = () => randomBytes(9).toString('base64url');
 const busy = (session: SessionInfo) => session.state === 'work' || session.state === 'starting';
+/** A run whose session, if one comes, is not there yet: its script runs, or it waits for a place. */
+const notStartedYet = (run: TriggerRun) => run.outcome === 'script' || run.outcome === 'seat';
 
 /** `@name` in a text, any case, not inside a longer name (`@Sam` but not `@Samuel` nor `me@sam.dev`). */
 export function mentions(text: string, name: string): boolean {
@@ -186,8 +188,8 @@ export class Messengers {
   private readonly seen = new Map<string, { seq: number; busy: boolean; state: SessionInfo['state'] }>();
   /** the sessions a bot started (by `/new` or its agent): it hears of them */
   private readonly started = new Set<string>();
-  /** the runs a bot asked for whose script still runs: their session, when one comes, is one it started */
-  private readonly scripted = new Map<TriggerRun, string>();
+  /** the runs a bot said had started before they had: it follows the session that comes, or says why none did */
+  private readonly scripted = new Map<TriggerRun, { botId: string; name: string }>();
   /** the sessions a bot passed a reply or an answer to a question: it hears of them like those it started, their next answer included */
   private readonly replied = new Set<string>();
   /** the sessions a bot was told to follow (`/follow`) or to leave alone (`/unfollow`), whatever else says: never both for one session */
@@ -620,8 +622,8 @@ export class Messengers {
         if (!found) return reply(words.whichTrigger(this.deps.triggers().map((trigger) => trigger.name)));
         const run = await this.deps.fire(found.item.id, found.rest || null);
         if (run.sessionId) this.started.add(`${bot.id}|${run.sessionId}`);
-        else if (run.outcome === 'script') this.scripted.set(run, bot.id);
-        if (run.outcome === 'started' || run.outcome === 'script') return reply(words.runStarted(found.item.name));
+        else if (notStartedYet(run)) this.scripted.set(run, { botId: bot.id, name: found.item.name });
+        if (run.outcome === 'started' || notStartedYet(run)) return reply(words.runStarted(found.item.name));
         return reply(run.outcome === 'queued' ? words.runQueued(found.item.name) : words.runFailed(found.item.name, run.error ?? run.outcome));
       }
       case 'new': {
@@ -781,6 +783,17 @@ export class Messengers {
     }
   }
 
+  /** What became of the runs said to have started before they had. */
+  private async tellScripted() {
+    for (const [run, { botId, name }] of this.scripted) {
+      if (notStartedYet(run)) continue;
+      this.scripted.delete(run);
+      if (run.sessionId) this.started.add(`${botId}|${run.sessionId}`);
+      const bot = this.bots.find((each) => each.id === botId);
+      if (bot && run.outcome === 'failed') await this.say(bot, st.messengers.runFailed(name, run.error ?? run.outcome));
+    }
+  }
+
   private async tellBots() {
     const sessions = this.deps.sessions();
     const triggers = this.deps.triggers();
@@ -788,11 +801,7 @@ export class Messengers {
       const session = sessions.find((each) => key.endsWith(`|${each.id}`));
       if (!session || session.state === 'closed') this.awaited.delete(key);
     }
-    for (const [run, botId] of this.scripted) {
-      if (run.outcome === 'script' || run.outcome === 'seat') continue;
-      if (run.sessionId) this.started.add(`${botId}|${run.sessionId}`);
-      this.scripted.delete(run);
-    }
+    await this.tellScripted();
     const ids = new Set(sessions.map((session) => session.id));
     const gone = (key: string) => !ids.has(key.slice(key.indexOf('|') + 1));
     for (const kept of [this.seen, this.forced]) for (const key of [...kept.keys()]) if (gone(key)) kept.delete(key);
