@@ -126,6 +126,47 @@ describe('what a machine sends the laptop', () => {
     assert.deepEqual(rest, { claude: { found: false }, roots: [], commands: [], folderCommands: { '/b': [{ name: 'b' }] }, models: [], quota: null, workerStatus: { codex: 'ready' }, browserAvailable: false, browsers: {}, device: { scope: computerScope() } });
   });
 
+  // the real server sends a linked computer the card of the keys it holds
+  it('keeps a waiting key request of a session, without the machine’s keys card', () => {
+    const prompt = { requestId: 'r', who: 'chef', tool: 'os-secret', detail: 'why', canAlways: false, secrets: ['A'] };
+    const found = through({ t: 'session', session: session('s1', { state: 'perm', permissions: [{ ...prompt, keys: { stored: [] } }] }) })!.session as SessionInfo;
+    assert.deepEqual(found.permissions, [prompt]);
+  });
+
+  it('keeps a long real log whole', () => {
+    const diff = { path: 'a', created: false, added: 40, removed: 0, hunks: [{ oldStart: 1, newStart: 1, lines: Array.from({ length: 40 }, () => '+a') }] };
+    const all = Array.from({ length: 5000 }, () => ({ k: 'diff', who: 'chef', id: 'a', diff }));
+    assert.deepEqual(events(...all), all);
+  });
+
+  it('reads so much of a list and no more, whatever its kind', () => {
+    const many = Array.from({ length: 30_000 }, (_, index) => `/a/${index}`);
+    assert.equal((through({ t: 'directories', directories: many })!.directories as string[]).length, 10_000);
+    assert.equal((through({ t: 'commands', commands: many.map((name) => ({ name })) })!.commands as unknown[]).length, 10_000);
+    const byFolder = Object.fromEntries(many.map((folder) => [folder, []]));
+    const hello = { t: 'hello', sessions: [], models: [], commands: [], folderCommands: byFolder, browsers: {}, device: { scope: computerScope() } };
+    assert.equal(Object.keys((through(hello)!.hello as { folderCommands: object }).folderCommands).length, 10_000);
+  });
+
+  it('reads so much of all the lists of one message together, however they are nested', () => {
+    const items = Array.from({ length: 10_000 }, () => ({ text: 't', status: 'pending' }));
+    const read = events(...Array.from({ length: 100 }, () => ({ k: 'plan', items }))) as { items?: unknown[] }[];
+    const total = read.reduce((sum, each) => sum + (each.items?.length ?? 0), 0);
+    assert.ok(total <= 500_000, `${total} items read`);
+    // the next message starts afresh
+    assert.equal(events({ k: 'plan', items })[0]!.k, 'plan');
+  });
+
+  it('reads of a machine’s settings only what its user could have set by hand', () => {
+    const roots = Array.from({ length: 100_000 }, (_, index) => `/a/${index}`);
+    const savedTags = Array.from({ length: 100_000 }, (_, index) => ({ name: `t${index}`, hint: '' }));
+    const started = Date.now();
+    const found = through({ t: 'preferences', preferences: { model: 'opus', roots, savedTags }, roots: [], onboarded: true, claudeDefaults: { current: {}, outputStyles: [] } })!.preferences as { model: string };
+    // the whole list takes the settings parser most of a minute
+    assert.ok(Date.now() - started < 5000, `${Date.now() - started} ms`);
+    assert.equal(found.model, 'opus');
+  });
+
   it('keeps the answers about a folder, a file or a panel, saying which machine a folder is on', () => {
     const byFolder = [
       { t: 'directories', directories: ['/a'] }, { t: 'folderInfo', cwd: '/a', repo: null }, { t: 'folderInfo', cwd: '/a', repo: { root: '/a', sub: '', branch: 'main', branches: ['main'], dirty: 0, merged: 0 } },

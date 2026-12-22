@@ -13,8 +13,9 @@ import {
 import { RUN_ENDS, type TriggerRestrict } from '../shared/triggers.ts';
 import { ATTACHMENT_NAME } from './attachments.ts';
 import { computerMay } from './computer-scope.ts';
-import { isJson } from './json.ts';
+import { isJson, type Json } from './json.ts';
 import { isLimitChoice } from './limit-question.ts';
+import { MEMORY_LIMIT } from './session-log.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { UPLOAD_ID } from './uploads.ts';
 
@@ -25,21 +26,39 @@ export type FromMachine = MachineSnapshot | (Exclude<ServerMessage, { t: 'hello'
 type Shape<T> = { [K in keyof T]-?: z.ZodType<T[K]> };
 type Events = { [K in OfficeEvent['k']]: Shape<Omit<Extract<OfficeEvent, { k: K }>, 'k' | 'keys' | 'bundle'>> };
 
-const str = z.string(), num = z.number(), bool = z.boolean(), yes = z.literal(true), strs = z.array(str);
+/**
+ * A machine may send 32 MB of junk, and checking all of it stops this computer's server for as long: what is read of the
+ * lists is bounded before anything is checked. One list: twice the longest log a session keeps. All the lists of one
+ * message together, however they are nested: many times what a real one holds.
+ */
+const MAX_LIST = 2 * MEMORY_LIMIT;
+const MAX_ITEMS = 50 * MAX_LIST;
+/** what is left of MAX_ITEMS for the message being read (reading one is synchronous) */
+let left = MAX_ITEMS;
+const take = <T>(found: readonly T[]) => {
+  const taken = found.slice(0, Math.min(MAX_LIST, left));
+  left -= taken.length;
+  return taken;
+};
+const items = z.custom<unknown[]>(Array.isArray).transform(take);
+/** a list that must check out whole, as far as it is read */
+const array = <T>(shape: z.ZodType<T>) => items.pipe(z.array(shape));
+
+const str = z.string(), num = z.number(), bool = z.boolean(), yes = z.literal(true), strs = array(str);
 /** a field that may be left out: one that does not check out is left out too */
 const may = <T>(shape: z.ZodType<T>) => shape.optional().catch(undefined);
 /** what checks out of a list, the rest dropped */
-const list = <T>(shape: z.ZodType<T>) => z.array(z.unknown()).transform((items) => items.flatMap((item) => {
-  const found = shape.safeParse(item);
-  return found.success ? [found.data] : [];
+const list = <T>(shape: z.ZodType<T>) => items.transform((found) => found.flatMap((item) => {
+  const kept = shape.safeParse(item);
+  return kept.success ? [kept.data] : [];
 }));
 /** links the page lets the user follow: the web's only */
 const url = str.regex(/^https?:\/\//i);
 /** a picture or page kept under /attachments/ */
 const stored = str.regex(ATTACHMENT_NAME);
 /** the entries of an object that check out, the rest dropped */
-const entries = <T>(key: z.ZodType<string>, shape: z.ZodType<T>) => z.record(str, z.unknown()).transform((found) => Object.fromEntries(Object.entries(found).flatMap(([name, value]) => {
-  const named = key.safeParse(name), kept = shape.safeParse(value);
+const entries = <T>(key: z.ZodType<string>, shape: z.ZodType<T>) => z.custom<Json>(isJson).transform((found) => Object.fromEntries(take(Object.keys(found)).flatMap((name) => {
+  const named = key.safeParse(name), kept = shape.safeParse(found[name]);
   return named.success && kept.success ? [[named.data, kept.data] as const] : [];
 })));
 const cli = z.custom<WorkerCli>((value) => typeof value === 'string' && isWorkerCli(value));
@@ -49,15 +68,15 @@ const state = z.enum(['starting', 'work', 'perm', 'wait', 'done', 'closed', 'err
 
 const diff = z.object({
   path: str, created: bool, added: num, removed: num, truncated: may(yes),
-  hunks: z.array(z.object({ oldStart: num, newStart: num, lines: strs })),
+  hunks: array(z.object({ oldStart: num, newStart: num, lines: strs })),
 } satisfies Shape<FileDiff>);
 const question = z.object({
   question: str, header: str, multiSelect: bool, hint: may(str),
-  options: z.array(z.object({ label: str, description: str })),
+  options: array(z.object({ label: str, description: str })),
 } satisfies Shape<Question>);
 /** an ask, without the keys of the machine's vault: this computer hands it none and saves none there */
 const ask = {
-  who: str, requestId: str, tool: str, detail: str, canAlways: bool, always: may(strs), questions: may(z.array(question)), secrets: may(strs), declinable: may(bool), diff: may(diff), reason: may(str), cause: may(str),
+  who: str, requestId: str, tool: str, detail: str, canAlways: bool, always: may(strs), questions: may(array(question)), secrets: may(strs), declinable: may(bool), diff: may(diff), reason: may(str), cause: may(str),
 };
 const uploaded = z.object({ id: str.regex(UPLOAD_ID), name: str, size: num } satisfies Shape<UploadedFile>);
 const failure = z.object({ by: cli, cause: z.enum(['limit', 'signedOut', 'noImage', 'error']), reason: str } satisfies Shape<ImageFailure>);
@@ -68,7 +87,7 @@ const EVENTS = {
   init: { model: str },
   think: { who: str },
   say: { who: str, text: str, provider: may(cli), renamed: may(str), relay: may(z.object({ to: cli, failure })) },
-  plan: { items: z.array(z.object({ text: str, status: z.enum(['pending', 'in_progress', 'completed']) })) },
+  plan: { items: array(z.object({ text: str, status: z.enum(['pending', 'in_progress', 'completed']) })) },
   hire: { id: str, type: str, name: str, task: str, prompt: str, workflow: may(str), worker: may(cli) },
   act: { who: str, id: str, tool: str, detail: str },
   act_done: { who: str, id: str, ok: bool, quiet: may(yes), output: may(z.object({ lines: strs, total: num, read: may(yes), image: may(stored) })) },
@@ -103,18 +122,30 @@ const logged = z.object({ seq: num, at: num, ev: event } satisfies Shape<LoggedE
 const command = z.object({ name: str, description: may(str), argumentHint: may(str), aliases: may(strs) } satisfies Shape<SlashCommand>);
 const quota = z.object({
   fiveHour: num.nullable(), resetsAt: num.nullable(), seenAt: may(num),
-  windows: z.array(z.object({ name: str, utilization: num, resetsAt: num.nullable() })),
+  windows: array(z.object({ name: str, utilization: num, resetsAt: num.nullable() })),
 } satisfies Shape<Quota>);
 const workerDetails = z.object({
-  models: z.array(z.object({ id: str, name: str })), limits: z.array(z.object({ percent: num, windowMinutes: num, resetsAt: num })), plan: may(str),
+  models: array(z.object({ id: str, name: str })), limits: array(z.object({ percent: num, windowMinutes: num, resetsAt: num })), plan: may(str),
 } satisfies Shape<WorkerDetails>);
 const signIns = perCli(z.enum(['ready', 'signedOut']));
 const claude = z.object({ found: bool, version: may(str) });
 const model = z.object({ value: str, label: str, description: may(str), efforts: list(z.enum(EFFORTS)), fast: may(bool) } satisfies Shape<ModelChoice>);
-const preferences = z.record(str, z.unknown()).transform((raw) => ({ ...DEFAULT_PREFERENCES, ...parsePreferences(raw) }));
-const claudeDefaults = z.object({ current: z.record(str, z.unknown()).transform((claudeSettings) => parsePreferences({ claude: claudeSettings }).claude ?? {}), outputStyles: strs });
+/** A machine's settings cut to what a user sets by hand: part of parsePreferences is quadratic, written for this computer's own page. */
+function trimmed(value: unknown, room: { left: number }): unknown {
+  const cut = <T>(found: readonly T[]) => {
+    const taken = found.slice(0, Math.min(500, room.left));
+    room.left -= taken.length;
+    return taken;
+  };
+  if (Array.isArray(value)) return cut(value).map((each) => trimmed(each, room));
+  if (!isJson(value)) return value;
+  return Object.fromEntries(cut(Object.keys(value)).map((key) => [key, trimmed(value[key], room)]));
+}
+const settings = (raw: unknown) => parsePreferences(trimmed(raw, { left: MAX_LIST }));
+const preferences = z.custom<Json>(isJson).transform((raw) => ({ ...DEFAULT_PREFERENCES, ...settings(raw) }));
+const claudeDefaults = z.object({ current: z.custom<Json>(isJson).transform((claudeSettings) => settings({ claude: claudeSettings }).claude ?? {}), outputStyles: strs });
 const browserState = z.object({
-  tabs: z.array(z.object({ id: str, url: str, title: str })), active: str.nullable(), format: z.enum(['desktop', 'mobile']),
+  tabs: array(z.object({ id: str, url: str, title: str })), active: str.nullable(), format: z.enum(['desktop', 'mobile']),
   size: z.object({ width: num, height: num }).nullable(), pointer: z.object({ x: num, y: num, clicks: num }).nullable(), typing: bool,
 });
 const scope = z.object({ messages: strs, preferences: strs, full: may(yes) });
@@ -129,7 +160,7 @@ function shapes(machine: string) {
   const prefix = (id: string) => `${machine}_${id}`;
   const id = rawId.transform(prefix);
 
-  const permission = z.object({ ...ask, keys: z.never().optional() } satisfies Shape<PermissionPrompt> & { keys: z.ZodType });
+  const permission = z.object(ask satisfies Shape<Omit<PermissionPrompt, 'keys'>>);
   const cacheRequest = z.object({
     at: num, model: str, fast: may(yes), read: num, write: num, uncached: num, output: num, ttl: may(z.enum(['5m', '1h'])), rebuild: may(z.enum(['idle', 'compact', 'model', 'prefix'])), rebuildUsd: may(num),
   } satisfies Shape<CacheRequest>);
@@ -164,26 +195,26 @@ function shapes(machine: string) {
     remote: may(z.object({ url: z.union([z.literal(''), url]), state: z.enum(['connecting', 'connected', 'failed']) })),
     chrome: may(z.object({ url, title: str, at: num, picture: may(z.object({ name: stored, url: str, at: num })) } satisfies Shape<ChromeView>)),
     suggestion: may(str), accountsBrowser: may(z.enum(ACCOUNTS_BROWSERS)), account: may(str), provider: may(cli), providerConversations: may(perCli(str)),
-    providerSeen: may(z.record(str, num) as unknown as z.ZodType<NonNullable<SessionInfo['providerSeen']>>), providerModels: may(perCli(str)), commands: may(list(command)),
+    providerSeen: may(perCli(num) as unknown as z.ZodType<NonNullable<SessionInfo['providerSeen']>>), providerModels: may(perCli(str)), commands: may(list(command)),
     limitOrigin: may(z.object({ agent, backAt: may(num) })), agentLimits: may(perCli(num)), pendingHandoff: may(z.object({ from: agent, since: num.nullable() })), pendingSwitch: may(z.object({ to: agent, reason: z.enum(['limit', 'user']) })),
     accountChosen: may(yes), worktree: may(worktree), checkout: may(str), toldPlace: may(str), toldSharedBrowser: may(yes), toldChrome: may(yes), toldSecrets: may(yes), toldWorkers: may(yes), agent: may(str), runEnd: may(z.enum(RUN_ENDS)), role: may(str), allowedTools: may(strs),
     restrict: may(z.object({ plugins: strs, mcpServers: strs, claudeMd: strs, skills: strs, autoMemoryOff: bool } satisfies Shape<TriggerRestrict>)),
   } satisfies Shape<Omit<SessionInfo, 'team' | 'trigger' | 'hidden' | 'spawnedBy'>>).transform((found) => ({ ...found, machine }));
 
   const bySession = { sessionId: id };
-  const servers = z.array(z.object({ name: str, state: z.enum(['connected', 'pending', 'failed', 'needs-auth', 'disabled']), source: z.enum(['user', 'project', 'local', 'plugin', 'claudeai', 'other']), transport: str, tools: num, error: may(str) }));
-  const shares = z.array(z.object({ name: str, percent: num }));
+  const servers = array(z.object({ name: str, state: z.enum(['connected', 'pending', 'failed', 'needs-auth', 'disabled']), source: z.enum(['user', 'project', 'local', 'plugin', 'claudeai', 'other']), transport: str, tools: num, error: may(str) }));
+  const shares = array(z.object({ name: str, percent: num }));
   const inspection = z.union([
     z.object({ view: z.literal('mcp'), servers }),
     z.object({
       view: z.literal('context'), usage: z.object({
-        model: str, used: num, max: num, autoCompactAt: num.nullable(), memoryFiles: z.array(z.object({ path: str, kind: str, tokens: num })),
-        categories: z.array(z.object({ name: str, tokens: num, kind: z.enum(['used', 'deferred', 'buffer', 'free']) })),
+        model: str, used: num, max: num, autoCompactAt: num.nullable(), memoryFiles: array(z.object({ path: str, kind: str, tokens: num })),
+        categories: array(z.object({ name: str, tokens: num, kind: z.enum(['used', 'deferred', 'buffer', 'free']) })),
       }),
     }),
     z.object({
       view: z.literal('usage'), report: z.object({
-        plan: str, limits: z.array(z.object({ kind: z.enum(['session', 'weekly', 'weeklyModel', 'other']), model: may(str), percent: num, resetsAt: num.nullable() })),
+        plan: str, limits: array(z.object({ kind: z.enum(['session', 'weekly', 'weeklyModel', 'other']), model: may(str), percent: num, resetsAt: num.nullable() })),
         session: z.object({ costUsd: num, durationMs: num, apiMs: num, linesAdded: num, linesRemoved: num }),
         week: z.object({ requests: num, sessions: num, skills: shares, agents: shares, mcpServers: shares }).nullable(),
       }),
@@ -197,7 +228,7 @@ function shapes(machine: string) {
     id: rawId, title: str, preview: str, updatedAt: num, name: may(str), tags: may(strs), archived: may(bool), match: may(z.object({ text: str, start: num, length: num })),
   } satisfies Shape<Conversation>);
   const change = z.object({ path: str, status: z.enum(['modified', 'added', 'deleted', 'outside']), added: num, removed: num, patch: str, binary: may(yes), truncated: may(yes) } satisfies Shape<FileChange>);
-  const aside = z.object({ question: str, answer: str, state: z.enum(['asking', 'answered', 'failed']), earlier: may(z.array(z.object({ question: str, answer: str }))) } satisfies Shape<Aside>);
+  const aside = z.object({ question: str, answer: str, state: z.enum(['asking', 'answered', 'failed']), earlier: may(array(z.object({ question: str, answer: str }))) } satisfies Shape<Aside>);
   const limitQuestion = z.object({
     id, account: str, direction: z.enum(['away', 'back']), resetsAt: num.nullable(), sessions: list(id), answer: may(z.custom<LimitChoice>(isLimitChoice)), agent: may(cli),
   } satisfies Shape<LimitQuestion>);
@@ -259,6 +290,7 @@ export function fromMachine(machine: string, raw: unknown): FromMachine | null {
     known = shapes(machine);
     built.set(machine, known);
   }
+  left = MAX_ITEMS;
   // a shape that threw, on something no one thought of, would take the whole server down
   try {
     const found = known.get(raw.t)?.safeParse(raw);
