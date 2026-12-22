@@ -348,6 +348,26 @@ export function SimulatorStage({ session, onChoose, covered, elements, marked }:
   return <SimulatorScreen session={session} covered={covered} elements={elements ?? null} marked={marked ?? null} />;
 }
 
+/**
+ * The picture, live only while someone can see it: a browser keeps such an endless picture coming after its element is
+ * gone, and each of its frames is drawn from the whole screen of the device.
+ */
+function LivePicture({ src, alt }: { src: string; alt: string }) {
+  const picture = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const image = picture.current;
+    if (!image) return;
+    const follow = () => { if (document.hidden) image.removeAttribute('src'); else image.src = src; };
+    follow();
+    document.addEventListener('visibilitychange', follow);
+    return () => {
+      document.removeEventListener('visibilitychange', follow);
+      image.removeAttribute('src');
+    };
+  }, [src]);
+  return <img ref={picture} className="cp-sim__picture" alt={alt} draggable={false} />;
+}
+
 /** The device's screen, live: a press touches it, a drag swipes, the wheel scrolls, and the keys typed while it has the focus go to it. */
 function SimulatorScreen({ session, covered, elements, marked }: { session: SessionInfo; covered?: boolean; elements: readonly ScreenElement[] | null; marked: number | null }) {
   const simulator = useSessions((s) => s.simulators[session.id]);
@@ -414,7 +434,7 @@ function SimulatorScreen({ session, covered, elements, marked }: { session: Sess
           }}
           onContextMenu={(event) => event.preventDefault()}
         >
-          <img className="cp-sim__picture" src={`/simulator/${session.id}/view?v=${simulator.udid}-${simulator.since}`} alt={simulator.name} draggable={false} />
+          <LivePicture src={`/simulator/${session.id}/view?v=${simulator.udid}-${simulator.since}`} alt={simulator.name} />
         </div>
         {elements && <ElementMarks elements={elements} marked={marked} />}
         {fingers && [fingers, { x: 1 - fingers.x, y: 1 - fingers.y }].map((at, finger) => <span key={finger ? 'other' : 'own'} className="cp-sim__finger" style={{ '--pointer-x': `${at.x * 100}%`, '--pointer-y': `${at.y * 100}%` } as CSSProperties} aria-hidden="true" />)}
