@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { WebSocket } from 'ws';
-import { openChrome, sleep, until } from '../../../scripts/bench/chrome.ts';
+import { type Chrome, openChrome, sleep, until } from '../../../scripts/bench/chrome.ts';
 import type { Seeded } from '../../../scripts/bench/seed.ts';
 import type { Throwaway } from '../../../scripts/bench/throwaway.ts';
 import { beatsOf, type Screen, spread, stop } from './sample.ts';
@@ -37,6 +37,12 @@ function setup(data: Seeded) {
       still = setTimeout(() => { window.__drawn = painted; watch.disconnect(); }, 300);
     });
   }).observe(document, { subtree: true, childList: true, characterData: true });`;
+}
+
+/** The times of the `sent` keys, once the page has painted every one of them: one left out would flatter the figures. */
+export async function keyTimes(chrome: Pick<Chrome, 'evaluate'>, sent: number, seconds = 60) {
+  await until(`every one of the ${sent} keys to be painted`, seconds, async () => await chrome.evaluate<number>('window.__keys.length') >= sent);
+  return chrome.evaluate<number[]>('window.__keys.splice(0)');
 }
 
 const portFileOf = (here: Throwaway) => path.join(here.root, 'chrome', 'DevToolsActivePort');
@@ -82,12 +88,12 @@ export async function openReact(here: Throwaway, pair: string, data: Seeded) {
       await chrome.page('Input.dispatchKeyEvent', { type: 'keyUp', key });
     },
     async keys() {
-      await sleep(500);
+      const times = await keyTimes(chrome, sent);
       const now = await length();
       if (now !== had! + sent) throw new Error('the keys did not reach the message field');
       had = now;
       sent = 0;
-      return { ...spread(await chrome.evaluate<number[]>('window.__keys.splice(0)')) };
+      return { ...spread(times) };
     },
     async pauses() {
       const { tasks, beats } = await chrome.evaluate<{ tasks: number[]; beats: number[] }>('({ tasks: window.__long.splice(0), beats: window.__beats.splice(0) })');
@@ -116,18 +122,30 @@ async function soon<T>(what: string, check: () => T | Promise<T>) {
   }
 }
 
-/** A connection to the debugging port, enough to open a page and ask it one thing. An error answers with nothing. */
-async function devtools(url: string) {
+/**
+ * A connection to the debugging port, enough to open a page and ask it one thing. A call Chrome refuses answers with
+ * nothing; one it can no longer answer fails.
+ */
+export async function devtools(url: string) {
   const socket = new WebSocket(url, { perMessageDeflate: false });
   await once(socket, 'open');
-  const waiting = new Map<number, (result: unknown) => void>();
+  const waiting = new Map<number, { answer: (result: unknown) => void; fail: (error: Error) => void }>();
+  const closed = () => new Error('Chrome closed');
   socket.on('message', (data) => {
     const reply = JSON.parse(String(data)) as { id?: number; result?: unknown };
-    waiting.get(reply.id ?? 0)?.(reply.result);
+    waiting.get(reply.id ?? 0)?.answer(reply.result);
+  });
+  socket.on('error', () => { /* the close that follows says it */ });
+  socket.on('close', () => {
+    for (const call of waiting.values()) call.fail(closed());
   });
   let last = 0;
-  return <T>(method: string, params: object = {}) => new Promise<T | undefined>((resolve) => {
-    waiting.set(++last, resolve as (result: unknown) => void);
+  return <T>(method: string, params: object = {}) => new Promise<T | undefined>((resolve, reject) => {
+    if (socket.readyState !== WebSocket.OPEN) {
+      reject(closed());
+      return;
+    }
+    waiting.set(++last, { answer: resolve as (result: unknown) => void, fail: reject });
     socket.send(JSON.stringify({ id: last, method, params }));
   });
 }
