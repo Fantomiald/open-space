@@ -3124,6 +3124,21 @@ describe('process life cycle', () => {
     await manager.shutdown();
   });
 
+  it('gives the state of one session without copying them all', async () => {
+    const { manager } = setup();
+    await manager.init();
+    const session = await manager.create({ cwd: projectA(), text: 'go' });
+    const { state } = manager.list().find((each) => each.id === session.id)!;
+    let copies = 0;
+    const kept = manager['session'](session.id);
+    const copy = kept.snapshot.bind(kept);
+    kept.snapshot = () => { copies++; return copy(); };
+    assert.equal(manager.stateOf(session.id), state);
+    assert.equal(manager.stateOf('nobody'), null);
+    assert.equal(copies, 0);
+    await manager.shutdown();
+  });
+
   it('says which session a message would have to start: not one whose process is there, one the limit paused, nor one gone', async () => {
     const { manager, processes } = setup();
     await manager.init();
