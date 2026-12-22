@@ -1,4 +1,5 @@
 // Small display helpers.
+import { withoutFormats } from '../../shared/plain-formats.ts';
 import type { Quota, TimeFormat } from '../../shared/protocol.ts';
 import { locale, t } from '../i18n/index.ts';
 export { isAbsolutePath as isAbsoluteFolder } from '../../shared/paths.ts';
@@ -81,7 +82,7 @@ export { plural } from '../i18n/index.ts';
 /** "7 days" for Claude Code's "seven_day" usage window; an unknown window keeps its own name, made readable. */
 export const quotaWindowName = (name: string) => t.common.quota.windows[name] ?? name.replace(/_/g, ' ');
 
-export const plainText = (text = '') => text
+export const plainText = (text = '') => withoutFormats(text)
   .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
   .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, '')
   .replace(/`+|\*\*|__|~~/g, '')

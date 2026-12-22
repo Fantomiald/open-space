@@ -14,6 +14,7 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { type FollowMode, MAX_MESSENGERS, MESSENGER_ID, type Messenger, type MessengerInput, type MessengerProblem } from '../shared/messengers.ts';
+import { withoutFormats } from '../shared/plain-formats.ts';
 import type { LimitChoice, LimitQuestion, LoggedEvent, PermissionDecision, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
 import { displayName } from '../shared/session-names.ts';
@@ -1039,8 +1040,9 @@ export class Messengers {
     for (const message of await this.say(bot, text)) this.remember(bot, message.message_id, session.id);
   }
 
-  private async say(bot: Stored, text: string, replyTo?: number): Promise<TelegramMessage[]> {
+  private async say(bot: Stored, source: string, replyTo?: number): Promise<TelegramMessage[]> {
     if (bot.chatId === null) return [];
+    const text = withoutFormats(source);
     const chatId = bot.chatId;
     const parts = telegram.split(text);
     const sent: TelegramMessage[] = [];

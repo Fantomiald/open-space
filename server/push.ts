@@ -8,6 +8,7 @@ import { createCipheriv, createECDH, createHash, createPrivateKey, createPublicK
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cut } from '../shared/activity.ts';
+import { withoutFormats } from '../shared/plain-formats.ts';
 import { ID_PATTERN, type PushDetail, type PushPayload } from '../shared/push.ts';
 import type { AttentionKind, LimitQuestion, SessionInfo } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
@@ -221,7 +222,7 @@ export function pushPayload(session: SessionInfo, kind: AttentionKind, detail: P
   if (detail === 'discreet') return { ...base, title: 'Atrium', body: words.discreet };
   if (detail === 'name') return { ...base, title: 'Atrium', body: words.waiting[kind](cut(session.title || session.name, 60)) };
   const summary = kind === 'error' ? session.error ?? ''
-    : kind === 'finished' ? session.lastMessage
+    : kind === 'finished' ? withoutFormats(session.lastMessage)
       : asked?.questions?.[0]?.question ?? (asked && SHOWN_DETAIL.has(asked.tool) ? words.tool(asked.tool, asked.detail) : asked?.tool ?? '');
   return { ...base, title: cut(`${session.title || session.name} ${st.notifier[kind]}`, 100), body: cut(summary, SUMMARY) };
 }

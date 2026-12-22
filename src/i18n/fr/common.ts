@@ -336,6 +336,7 @@ export const common = {
     run: 'Coller dans le terminal',
     runTitle: 'Coller dans le terminal (Maj+clic pour exécuter)',
   },
+  callouts: { note: 'Note', tip: 'Astuce', important: 'Important', warning: 'Attention', caution: 'Danger' },
   /** a window taken out of Open Space, in a window of its own */
   out: {
     popOut: 'Sortir dans une fenêtre',

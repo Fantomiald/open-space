@@ -1,10 +1,12 @@
-import { use, useEffect, useMemo, useRef } from 'react';
+import { use, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { mentionNames } from '../../shared/mentions.ts';
 import { mdToHtml } from '../lib/markdown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useTerminals } from '../state/terminals.ts';
 import { CodeRunContext, runCodeOnClick } from './copyCode.ts';
+import { drawDiagrams } from './diagrams.ts';
 import { RUN_ICON_HTML } from './Icons.tsx';
+import { useOpenSections } from './useOpenSections.ts';
 
 const RUN = { icon: RUN_ICON_HTML };
 
@@ -49,6 +51,8 @@ export function Prose({ text, className, mentions }: { text: string; className: 
   const runs = useTerminals((s) => s.available) && runIn !== null;
   const html = useMemo(() => mdToHtml(text, [...new Set([...names.split('\n').filter(Boolean), ...(mentions ?? [])])], runs ? RUN : undefined), [text, names, runs, mentions]);
   const root = useRef<HTMLDivElement>(null);
+  useOpenSections(root, text, html);
+  useLayoutEffect(() => { if (root.current) drawDiagrams(root.current); }, [html]);
   useEffect(() => { if (root.current) highlightBlocks(root.current); }, [html]);
   // biome-ignore lint/security/noDangerouslySetInnerHtml: mdToHtml escapes raw HTML (see src/lib/markdown.ts)
   return <div ref={root} className={`${className} cp-prose`} onClick={runs && runIn ? (e) => runCodeOnClick(e, runIn) : undefined} dangerouslySetInnerHTML={{ __html: html }} />;

@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { withoutFormats } from '../shared/plain-formats.ts';
 import type { AttentionKind, SessionInfo } from '../shared/protocol.ts';
 import { appPort } from './app-port.ts';
 import { st } from './i18n/index.ts';
@@ -17,7 +18,7 @@ const APP_ID = 'local.open-space';
 export function notificationText(session: SessionInfo, kind: AttentionKind): { title: string; body: string } {
   const asked = session.permissions[0];
   const body = kind === 'error' ? session.error ?? ''
-    : kind === 'finished' ? session.lastMessage
+    : kind === 'finished' ? withoutFormats(session.lastMessage)
       : asked?.questions?.[0]?.question ?? asked?.detail ?? '';
   return { title: `${session.title || session.name} ${st.notifier[kind]}`, body: body.replace(/\s+/g, ' ').trim().slice(0, 180) };
 }
