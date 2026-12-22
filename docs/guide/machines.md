@@ -26,6 +26,20 @@ Pick your case: [Linux](#a-linux-machine), [a Mac with the app](#a-mac-with-the-
 
 Connect to it with SSH, **directly as the user who will run Atrium**: not as `root`, and not through `su` or `sudo -u`, or the `systemctl --user` commands below will not find your session.
 
+### Only have `root`?
+
+A new server often comes with `root` alone. Connected as `root`, create the user:
+
+```bash
+apt-get update && apt-get install -y sudo
+adduser atrium
+usermod -aG sudo atrium
+install -d -m 700 -o atrium -g atrium /home/atrium/.ssh
+install -m 600 -o atrium -g atrium /root/.ssh/authorized_keys /home/atrium/.ssh/authorized_keys
+```
+
+`adduser` asks for a password, which `sudo` will ask you for: press Enter at its other questions, then `y`. The last two lines let you in with the SSH key you use for `root`: skip them if you connect with a password. Then type `exit` and connect again as `ssh atrium@<address of the server>`. If the connection drops on the way, `passwd atrium` sets the password again.
+
 ### 1. Git, build tools and Node.js
 
 Atrium needs Node.js 22.18 or later. The one in Debian and Ubuntu's own packages can be too old, so this takes Node 24 from [NodeSource](https://github.com/nodesource/distributions).
@@ -208,7 +222,7 @@ cd ~/open-space
 npm run machine -- on
 ```
 
-It answers `Remote access is ready: https://<machine>.<your-network>.ts.net`. If something is missing, it says what and how to fix it: do that, and run it again. Then:
+`npm run machine` answers in the language of your SSH session (its `LANG`): French if it is French, English otherwise. It says `Remote access is ready: https://<machine>.<your-network>.ts.net`. If something is missing, it says what and how to fix it: do that, and run it again. Then:
 
 ```bash
 npm run machine -- link

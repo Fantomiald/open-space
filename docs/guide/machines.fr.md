@@ -26,6 +26,20 @@ Choisis ton cas : [Linux](#une-machine-linux), [un Mac avec l'app](#un-mac-avec-
 
 Connecte-toi en SSH, **directement avec l'utilisateur qui fera tourner Atrium** : pas en `root`, ni à travers `su` ou `sudo -u`, sinon les commandes `systemctl --user` plus bas ne trouveront pas ta session.
 
+### Tu n'as que `root` ?
+
+Un serveur neuf arrive souvent avec `root` seul. Connecté en `root`, crée l'utilisateur :
+
+```bash
+apt-get update && apt-get install -y sudo
+adduser atrium
+usermod -aG sudo atrium
+install -d -m 700 -o atrium -g atrium /home/atrium/.ssh
+install -m 600 -o atrium -g atrium /root/.ssh/authorized_keys /home/atrium/.ssh/authorized_keys
+```
+
+`adduser` demande un mot de passe, que `sudo` te redemandera : appuie sur Entrée à ses autres questions, puis `y`. Les deux dernières lignes te laissent entrer avec la clé SSH que tu utilises pour `root` : saute-les si tu te connectes avec un mot de passe. Tape ensuite `exit` et reconnecte-toi avec `ssh atrium@<adresse du serveur>`. Si la connexion coupe en route, `passwd atrium` redéfinit le mot de passe.
+
 ### 1. Git, les outils de compilation et Node.js
 
 Atrium demande Node.js 22.18 ou plus récent. Celui des paquets de Debian et d'Ubuntu peut être trop vieux, on prend donc Node 24 chez [NodeSource](https://github.com/nodesource/distributions).
@@ -208,7 +222,7 @@ cd ~/open-space
 npm run machine -- on
 ```
 
-Elle répond `Accès à distance prêt : https://<machine>.<ton-réseau>.ts.net`. S'il manque quelque chose, elle dit quoi et comment le corriger : fais-le, et relance-la. Puis :
+`npm run machine` répond dans la langue de ta session SSH (sa variable `LANG`) : en français si elle est française, en anglais sinon. Elle dit `Accès à distance prêt : https://<machine>.<ton-réseau>.ts.net`, ou en anglais `Remote access is ready: …`. S'il manque quelque chose, elle dit quoi et comment le corriger : fais-le, et relance-la. Puis :
 
 ```bash
 npm run machine -- link
@@ -218,11 +232,11 @@ Elle affiche une adresse, valable 2 minutes et une seule fois.
 
 1. Sur ton ordinateur, ouvre **Réglages › Machines**, colle l'adresse et choisis **Lier**.
 2. Les deux côtés affichent 6 chiffres. Vérifie qu'ils sont identiques.
-3. Dans la session SSH, réponds `o`.
+3. Dans la session SSH, à la question `Le lier ? o/N` (`Link it? y/N` en anglais), réponds `o` ou `y`.
 
 La machine s'affiche **En ligne** dans les Réglages. Tu peux l'y renommer. Une seule machine peut être liée pour l'instant.
 
-Garde l'adresse pour toi tant qu'elle est valable : celui qui s'en sert en premier demande à être lié, et seul ton `o` le laisse entrer.
+Garde l'adresse pour toi tant qu'elle est valable : celui qui s'en sert en premier demande à être lié, et seul ton oui le laisse entrer.
 
 ## S'en servir
 
@@ -290,7 +304,7 @@ Chaque côté peut le faire, et c'est immédiat.
 | Ce que tu vois | Quoi faire |
 |---|---|
 | La machine est **Hors ligne** | Est-elle allumée et éveillée ? `tailscale status` des deux côtés, puis l'état du service sur la machine. |
-| `Atrium ne tourne pas sur le port 4848` | Démarre le service et lis ce qu'il dit. |
+| `Atrium ne tourne pas sur le port 4848`, ou `Atrium is not running on port 4848` | Démarre le service et lis ce qu'il dit. |
 | `Elle ne connaît plus cet ordinateur` | Il a été délié là-bas, ou après 30 jours. Retire la machine et lie-la à nouveau. |
 | Les sessions disent que Claude Code est introuvable, ou pas connecté | Connecte-toi sur la machine avec l'utilisateur qui fait tourner Atrium. Le `PATH` du service doit contenir le dossier de `claude` (`command -v claude`). |
 | Aucun dossier où lancer une session | Les dossiers de `OFFICE_ROOTS` doivent exister. Crée-les et redémarre. |
