@@ -1,7 +1,7 @@
 // The other computers running Atrium that this one drives ("machines"): what the page is told of each, and the only
 // kind of address one is reached at, its Tailscale name over https.
 import type { DeviceScope } from './devices.ts';
-import type { ServerMessage, SessionInfo } from './protocol.ts';
+import type { ClientMessage, ServerMessage, SessionInfo } from './protocol.ts';
 
 /** How many machines at once. */
 export const MAX_MACHINES = 1;
@@ -9,6 +9,20 @@ export const MAX_MACHINES = 1;
 export const MACHINE_ID = /^[a-z0-9]{8}$/;
 /** The machine whose prefix an id carries (`<machine>_<id>`); null for one of this computer, which never has one. */
 export const machineOf = (id: string): string | null => /^([a-z0-9]{8})_/.exec(id)?.[1] ?? null;
+
+/** The machine a message names, by its `machine` field or an id with a machine's prefix; null when all of it is this computer's. */
+export function namedMachine(message: ClientMessage): string | null {
+  const { machine, sessionId, terminalId, questionId, sessions } = message as { machine?: string; sessionId?: string; terminalId?: string; questionId?: string; sessions?: string[] };
+  if (machine !== undefined) return machine;
+  for (const id of [sessionId, terminalId, questionId, ...sessions ?? []]) {
+    const found = id && machineOf(id);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** What a page sends on its own: nothing is said when its machine is away. */
+export const QUIET: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['seen', 'log', 'browserInput', 'terminalResize', 'terminalDetach']);
 
 /** `older` / `newer`: its Atrium does not speak what this one does; `revoked`: it no longer knows this computer. */
 export type MachineState = 'connecting' | 'online' | 'offline' | 'older' | 'newer' | 'revoked';

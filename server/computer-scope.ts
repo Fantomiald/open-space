@@ -4,7 +4,7 @@
 // files, branches and browser, and a terminal, a full shell of this computer's user. It never gets this computer's devices,
 // keys, accounts, settings to change, triggers, messengers, mods, notes, pipelines, logs, updates, search or costs.
 import { DEFAULT_DEVICE_PERMISSIONS, type DevicePermissions, type DeviceScope } from '../shared/devices.ts';
-import { machineOf } from '../shared/machines.ts';
+import { namedMachine } from '../shared/machines.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
 import { forDevice } from './device-scope.ts';
 import type { Principal } from './security.ts';
@@ -23,17 +23,6 @@ const MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>([
   'browser', 'browserInput', 'inspect',
   'unlinkMe',
 ]);
-
-/** The machine a message names, by its `machine` field or an id with a machine's prefix; null when all of it is this computer's. */
-export function namedMachine(message: ClientMessage): string | null {
-  const { machine, sessionId, terminalId, questionId, sessions } = message as { machine?: string; sessionId?: string; terminalId?: string; questionId?: string; sessions?: string[] };
-  if (machine !== undefined) return machine;
-  for (const id of [sessionId, terminalId, questionId, ...sessions ?? []]) {
-    const found = id && machineOf(id);
-    if (found) return found;
-  }
-  return null;
-}
 
 /** Whether a linked computer may send this message (already parsed by messages.ts). */
 export function computerMay(message: ClientMessage): boolean {

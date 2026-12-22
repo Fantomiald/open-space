@@ -2,9 +2,8 @@
 // to each machine, for its state and the last sessions known, and one of its own for each open page, so that what is per
 // page on a server stays per page (the terminal attached, the search of conversations). A message of a page that names a
 // machine goes there or nowhere: it is never handled here.
-import type { MachineInfo, MachineKnown, MachineLinking } from '../shared/machines.ts';
+import { namedMachine, QUIET, type MachineInfo, type MachineKnown, type MachineLinking } from '../shared/machines.ts';
 import type { ClientMessage, ServerMessage, SessionInfo } from '../shared/protocol.ts';
-import { namedMachine } from './computer-scope.ts';
 import { deviceMaySwitch, deviceSession } from './device-scope.ts';
 import { st } from './i18n/index.ts';
 import { MachineLink, type LinkOptions } from './machine-link.ts';
@@ -32,9 +31,6 @@ export interface PageRelay {
 
 /** what the standing link knows of a machine */
 interface Standing { link: MachineLink; sessions: Map<string, SessionInfo>; claude: boolean }
-
-/** what a page sends on its own: nothing is said when its machine is away */
-const QUIET: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['seen', 'log', 'browserInput', 'terminalResize', 'terminalDetach']);
 
 /** A message as a phone's scope lets it go to a machine, held to what it may start or move here (device-scope.ts); null when it may not. */
 function ofPhone(message: ClientMessage, { sessions, claude }: Standing): ClientMessage | null {
