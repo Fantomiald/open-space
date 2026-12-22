@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -176,11 +176,12 @@ describe('a trigger with a condition', () => {
     await fire({ code: 1 }, other.id);
     assert.equal(failures.length, 2, 'each trigger has its own');
     await settled();
-    const again = setup(undefined, file);
+    const reloaded = `${file}.reloaded`;
+    copyFileSync(file, reloaded);
+    const again = setup(undefined, reloaded);
     await again.triggers.load();
     await again.end(await again.triggers.fire(trigger.id, 'cron'), { code: 1 });
     assert.equal(again.failures.length, 0);
-    await settled();
     await fire({ code: 118 });
     await fire({ code: 1 });
     assert.equal(failures.length, 3, 'nothing to do is a check that worked');
