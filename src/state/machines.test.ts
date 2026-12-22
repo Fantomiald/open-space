@@ -505,6 +505,14 @@ describe('whether a session can start on a machine', () => {
     assert.equal(startState(state().machines[M]), null);
   });
 
+  it('nor after this computer’s server is found again, until the machine speaks to that connection', () => {
+    linked();
+    receive(hello([session('here')], [info('online')]));
+    assert.equal(startState(state().machines[M]), 'connecting', 'it would be refused');
+    receive(snapshot([session(THERE)]));
+    assert.equal(startState(state().machines[M]), null);
+  });
+
   it('not while it is away', () => {
     linked();
     receive({ t: 'machines', machines: [{ id: M, name: 'Studio', state: 'offline' }], linking: null } as ServerMessage);

@@ -36,9 +36,9 @@ const UNHEARD: Home = {
 };
 
 /** What keeps a session from starting on a machine, null when one can: listed as online, it may not have spoken to this page yet. */
-export function startState(machine: Pick<Machine, 'state' | 'home'>): Exclude<Machine['state'], 'online'> | null {
+export function startState(machine: Pick<Machine, 'state' | 'heard'>): Exclude<Machine['state'], 'online'> | null {
   if (machine.state !== 'online') return machine.state;
-  return machine.home ? null : 'connecting';
+  return machine.heard ? null : 'connecting';
 }
 
 /** A folder as the page keys it: its path here, under its machine's id there. */

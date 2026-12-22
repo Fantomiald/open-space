@@ -210,8 +210,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   // the branch it will get: with someone asked for, the name the server will give; else the work's part only
   const slug = workSlug(text);
   const preview = `${BRANCH_PREFIX}…${slug ? `-${slug}` : ''}`;
-  // ponytail: the branches dialog reads this computer's folders only for now
-  const tidy = !machine && !resuming && !team && repo && repo.merged >= 3;
+  const tidy = !resuming && !team && repo && repo.merged >= 3;
   const startLabel = team ? words.startPipeline : resuming ? words.resume : words.start;
   const pickConversation = (id: string) => {
     if (resumeId === id) { setResumeId(null); return; }
@@ -355,7 +354,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
         {folded && shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
         {shown && tidy && (
           <p className="cp-launcher__tidy">
-            <CleanIcon />{branchWords.tidy(repo.merged, folderName(repo.root))} <button type="button" className="cp-link" onClick={() => openBranches(cwd)}>{branchWords.tidyAction}</button>
+            <CleanIcon />{branchWords.tidy(repo.merged, folderName(repo.root))} <button type="button" className="cp-link" onClick={() => openBranches(cwd, machine)}>{branchWords.tidyAction}</button>
           </p>
         )}
 
