@@ -136,6 +136,9 @@ export const useTerminals = create<TerminalsState>((set, get) => ({
   receive: (message) => {
     if (message.t === 'terminalOutput') { listeners.get(message.terminalId)?.(message.data, message.replay === true); return; }
     if (message.t === 'terminalOpened') {
+      // an answer counts from the computer asked only: a machine says nothing for this one, nor for another
+      const asked = get().opening[message.requestId];
+      if ((machineOf(asked?.sessionId ?? '') ?? undefined) !== message.machine) return;
       if ('error' in message) useSessions.getState().toast('error', message.error);
       set(afterOpened(get(), message.requestId, 'error' in message ? null : message.terminalId));
       return;

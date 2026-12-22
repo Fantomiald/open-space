@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import type { TerminalTab } from '../../shared/terminal.ts';
-import type { ClientMessage } from '../../shared/protocol.ts';
+import type { ClientMessage, ServerMessage } from '../../shared/protocol.ts';
 import { t as words } from '../i18n/index.ts';
 import { useSessions } from './sessions.ts';
 import { afterOpened, afterTabs, chunkInput, EMPTY_BOOK, openingFor, openTerminal, type TerminalBook, useTerminals } from './terminals.ts';
@@ -113,6 +113,25 @@ describe('the terminal of a session of a machine', () => {
     useTerminals.setState({ tabs: [tab(`${M}_t1`, THERE), tab('mine')], pastes: { [`${M}_t1`]: { text: 'ls', run: true }, mine: { text: 'ls', run: true } }, opening: { r1: { sessionId: THERE, paste: { text: 'ls', run: true } }, r2: { sessionId: 'here' } } });
     machine('offline');
     assert.deepEqual([Object.keys(useTerminals.getState().pastes), Object.keys(useTerminals.getState().opening), toasts.length], [['mine'], ['r2'], 1]);
+  });
+
+  it('takes the answer of the computer asked only, for a tab here as for one there', () => {
+    const { receive } = useTerminals.getState();
+    const answers = [{ terminalId: 'planted' }, { error: 'planted' }];
+    for (const [sessionId, others, asked] of [['here', [M], undefined], [THERE, ['efgh5678', undefined], M]] as const) {
+      const opening = { r1: { sessionId, paste: { text: 'ls', run: true } } };
+      useTerminals.setState({ ...EMPTY_BOOK, opening });
+      for (const machine of others) for (const answer of answers) receive({ t: 'terminalOpened', requestId: 'r1', ...answer, machine } as ServerMessage & { t: 'terminalOpened' });
+      const { active, pastes, opening: waiting } = useTerminals.getState();
+      assert.deepEqual([active, pastes, waiting, toasts], [{}, {}, opening, []], sessionId);
+      receive({ t: 'terminalOpened', requestId: 'r1', terminalId: 't1', machine: asked });
+      assert.deepEqual([useTerminals.getState().active, useTerminals.getState().opening], [{ [sessionId]: 't1' }, {}]);
+    }
+  });
+
+  it('shows no refusal a machine sends for nothing asked of it', () => {
+    useTerminals.getState().receive({ t: 'terminalOpened', requestId: 'never', error: 'planted', machine: M });
+    assert.deepEqual(toasts, []);
   });
 
   it('says nothing when nothing waited', () => {

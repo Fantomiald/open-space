@@ -705,7 +705,7 @@ function heardFrom(machine: string, message: ServerMessage) {
     case 'folderInfo': useSessions.setState({ folderRepos: { ...state.folderRepos, [placeOf(machine, message.cwd)]: message.repo } }); break;
     case 'branches': useSessions.setState({ branchLists: { ...state.branchLists, [placeOf(machine, message.cwd)]: branchList(message) } }); break;
     case 'conversations': useSessions.setState({ conversations: { cwd: placeOf(machine, message.cwd), query: message.query ?? '', list: message.conversations } }); break;
-    case 'paths': heardPaths(message.id, message.query, message.paths); break;
+    case 'paths': heardPaths(message.id, message.query, message.paths, machine); break;
     // only for what was just asked of it: the answer then goes back there, never to this computer
     case 'trustNeeded':
       if (state.machineStart?.machine === machine) useSessions.setState({ trustRequest: { cwd: message.cwd, code: message.code, options: state.machineStart.options, machine } });
