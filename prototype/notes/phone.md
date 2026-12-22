@@ -15,7 +15,7 @@ Until the list shows, in MB (millions of bytes):
 | | raw | gzip | Brotli | list after, slow 4G |
 | --- | --- | --- | --- | --- |
 | React page | 2.8 | 0.75 | 0.60 | 5 s |
-| Rune, default build | 23.4 | 9.3 | 6.4 | 40 to 48 s (two runs) |
+| Rune, default build | 23.4 | 9.3 | 6.4 | 40 to 48 s (three runs) |
 | Rune, `--opt` | 21.4 | 9.2 | 6.6 | 41 s |
 | Rune, `--size` | 19.4 | 7.6 | 5.5 | 35 s |
 
