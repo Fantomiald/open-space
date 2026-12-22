@@ -78,7 +78,7 @@ const SEES: Record<ServerMessage['t'], 'send' | 'redact' | 'deny'> = {
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', quota: 'send', branches: 'send', changes: 'send', paths: 'send', conversations: 'send',
   workerStatus: 'send', limitQuestions: 'send', toast: 'send', browser: 'send', folder: 'send', file: 'send', inspection: 'send',
-  terminalTabs: 'send', terminalOpened: 'send', terminalOutput: 'send',
+  took: 'send', terminalTabs: 'send', terminalOpened: 'send', terminalOutput: 'send',
   hello: 'redact', claude: 'redact', preferences: 'redact',
   absence: 'deny', deviceScope: 'deny', push: 'deny', rootSuggestions: 'deny', setup: 'deny', forges: 'deny', terminals: 'deny', crew: 'deny', agents: 'deny',
   claudeUpdate: 'deny', claudeAccount: 'deny', accounts: 'deny', appUpdate: 'deny', notes: 'deny', note: 'deny', noteMatches: 'deny',

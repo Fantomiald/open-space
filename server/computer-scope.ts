@@ -44,6 +44,7 @@ const COMPUTER_SEES = {
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', quota: 'send', conversations: 'send', workerStatus: 'send', limitQuestions: 'send', toast: 'send',
   changes: 'send', branches: 'send', folder: 'send', file: 'send', paths: 'send', inspection: 'send', browser: 'send',
+  took: 'send',
   terminalTabs: 'send', terminalOpened: 'send', terminalOutput: 'send',
   hello: 'redact', claude: 'redact', preferences: 'redact',
   devices: 'deny', deviceScope: 'deny', push: 'deny', keys: 'deny', claudeAccount: 'deny', accounts: 'deny', logs: 'deny', logEntry: 'deny',

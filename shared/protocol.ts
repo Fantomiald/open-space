@@ -1246,6 +1246,8 @@ export type ServerMessage =
   /** the questions Claude's usage limit asks now (server/limit-question.ts), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
   | { t: 'absence'; absence: Absence }
+  /** to a linked computer only: the message it sent with this `mid` is done with here (server/once.ts), not to be sent again */
+  | { t: 'took'; mid: string }
   /** a linked device's scope changed (the desktop's Settings > Devices): to that device only */
   | { t: 'deviceScope'; scope: DeviceScope }
   /** whether the server holds this device's subscription now: to that device only */

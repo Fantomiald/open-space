@@ -127,7 +127,7 @@ const DEVICE_SEES = {
   teams: 'redact', triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact', preferences: 'redact',
   notes: 'notes', note: 'notes', noteMatches: 'notes',
   folder: 'files', file: 'files', inspection: 'files',
-  devices: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny',
+  devices: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny', took: 'deny',
   // the answers to automatonLog, saveTrigger and updateClaude, never a device's (a failed update's text may name Claude Code's path)
   automatonLog: 'deny', triggerError: 'deny', claudeUpdate: 'deny',
   agentRoles: 'deny',

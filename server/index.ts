@@ -52,6 +52,7 @@ import { createWebServer } from './http.ts';
 import { mobileUpdatesFolder } from './mobile-updates.ts';
 import { closedToExplorer, hiddenPaths, isHiddenPath, keyPaths } from './hidden-files.ts';
 import { parseClientMessage } from './messages.ts';
+import { Once } from './once.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
 import { Devices, offerUrl } from './devices.ts';
 import { deviceMay, deviceMaySwitch, deviceScope, deviceSession } from './device-scope.ts';
@@ -178,6 +179,8 @@ const BUILD = (() => { try { return String(Math.round(statSync(path.join(DIST, '
 const BOOT = randomUUID();
 /** every open WebSocket, and who it is: a browser of this computer, or a linked device (whose messages go through shownTo) */
 const clients = new Map<WebSocket, Caller>();
+/** the messages of the linked computers already applied (server/once.ts) */
+const once = new Once();
 const logReaders = new Set<WebSocket>();
 /**
  * per tab: whether it is in front, and when its user last touched it (a browser of this computer only); no macOS
@@ -1564,6 +1567,68 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
   send(agentsMessage());
   send(keysMessage());
   send(forgesMessage());
+  /** a page saying whether it is in front */
+  const inPresence = (message: Extract<ClientMessage, { t: 'presence' }>) => {
+    // the user touching a page counts for this computer's pages only: a phone's own counts by being in front
+    const inputAt = caller.kind === 'master' && message.input ? Date.now() : presence.get(socket)?.inputAt ?? 0;
+    const inFront = presence.get(socket)?.active === true;
+    presence.set(socket, { active: message.active, inputAt });
+    if (caller.kind === 'device') { pushSender.pageMoved(caller.deviceId, inFront, message.active); glanceChanged(); }
+    if (caller.kind === 'master' ? message.input : message.active) userActive();
+  };
+  /** a phone's own notifications; false for any other message */
+  const ownNotifications = (message: ClientMessage): boolean => {
+    if (message.t !== 'pushSubscribe' && message.t !== 'pushUnsubscribe' && message.t !== 'apnsActivity' && message.t !== 'apnsRegister' && message.t !== 'apnsUnregister') return false;
+    if (caller.kind !== 'device') { send({ t: 'toast', kind: 'error', text: st.push.onlyDevice }); return true; }
+    if (message.t === 'apnsActivity') {
+      devices.setActivity(caller.deviceId, message.token);
+      glanceChanged();
+      return true;
+    }
+    if (message.t === 'pushSubscribe' || message.t === 'pushUnsubscribe') {
+      if (message.t === 'pushSubscribe') vapidOrNull();
+      devices.setPush(caller.deviceId, message.t === 'pushSubscribe' ? parsePushSubscription(message.subscription) : null);
+    } else {
+      if (message.t === 'apnsRegister') apnsConfig = readApnsConfig(apnsFile);
+      devices.setApns(caller.deviceId, message.t === 'apnsRegister' ? { token: message.token, sandbox: message.sandbox } : null);
+    }
+    pushChanged(caller.deviceId);
+    return true;
+  };
+  /** what is about this socket or its device, answered here; false for what `handle` does */
+  const ofThisSocket = (message: ClientMessage): boolean => {
+    switch (message.t) {
+      case 'unlinkMe':
+        if (caller.kind === 'device' && computer) unlinkDevice(caller.deviceId);
+        else send({ t: 'toast', kind: 'error', text: st.devices.forbidden });
+        return true;
+      case 'presence': inPresence(message); return true;
+      case 'conversations': findConversations(message.cwd, message.query); return true;
+      case 'getLogs': logReaders.add(socket); return false;
+      case 'stopLogs': logReaders.delete(socket); return true;
+      default: return ownNotifications(message);
+    }
+  };
+  /** what is not a message we know */
+  const unread = (raw: unknown) => {
+    // a subscription to a push service we do not send to: the phone is told, and keeps it off
+    if (caller.kind !== 'device' || !isJson(raw) || raw.t !== 'pushSubscribe') return;
+    send({ t: 'toast', kind: 'error', text: st.push.badSubscription });
+    send({ t: 'push', on: devices.pushOn(caller.deviceId) });
+  };
+  // async so that once.ts knows when it is done with one: it still runs as far as its first wait, in the order received
+  const receive = async (raw: unknown, message: ClientMessage | null) => {
+    if (!message) { unread(raw); return; }
+    // a device's scope (computer-scope.ts, device-scope.ts): what it may not do is refused here, whatever its page shows
+    if (caller.kind === 'device') {
+      if (!(computer ? computerMay(message) : deviceMay(message, devicePermissions()))) { send({ t: 'toast', kind: 'error', text: st.devices.forbidden }); return; }
+      // a device in use is not idle: its 30 days start again (written once a minute at most)
+      devices.touch(caller.deviceId, address);
+    }
+    if (ofThisSocket(message)) return;
+    if (computer) computerMessages.add(message);
+    await handle(message, send, terminalListener, caller.kind === 'device' && (computer || !devicePermissions().full)).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
+  };
   socket.on('message', (data) => {
     // cut off (unlinked, revoked): what was already on its way is not run
     if (!clients.has(socket)) return;
@@ -1571,56 +1636,9 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
     let message: ClientMessage | null = null;
     let raw: unknown = null;
     try { raw = JSON.parse(String(data)); message = parseClientMessage(raw); } catch { /* not JSON */ }
-    if (!message) {
-      // a subscription to a push service we do not send to: the phone is told, and keeps it off
-      if (caller.kind === 'device' && isJson(raw) && raw.t === 'pushSubscribe') { send({ t: 'toast', kind: 'error', text: st.push.badSubscription }); send({ t: 'push', on: devices.pushOn(caller.deviceId) }); }
-      return;
-    }
-    // a device's scope (computer-scope.ts, device-scope.ts): what it may not do is refused here, whatever its page shows
-    if (caller.kind === 'device') {
-      if (!(computer ? computerMay(message) : deviceMay(message, devicePermissions()))) { send({ t: 'toast', kind: 'error', text: st.devices.forbidden }); return; }
-      // a device in use is not idle: its 30 days start again (written once a minute at most)
-      devices.touch(caller.deviceId, address);
-    }
-    if (message.t === 'unlinkMe') {
-      if (caller.kind === 'device' && computer) unlinkDevice(caller.deviceId);
-      else send({ t: 'toast', kind: 'error', text: st.devices.forbidden });
-      return;
-    }
-    if (message.t === 'presence') {
-      // the user touching a page counts for this computer's pages only: a phone's own counts by being in front
-      const inputAt = caller.kind === 'master' && message.input ? Date.now() : presence.get(socket)?.inputAt ?? 0;
-      const inFront = presence.get(socket)?.active === true;
-      presence.set(socket, { active: message.active, inputAt });
-      if (caller.kind === 'device') { pushSender.pageMoved(caller.deviceId, inFront, message.active); glanceChanged(); }
-      if (caller.kind === 'master' ? message.input : message.active) userActive();
-      return;
-    }
-    if (message.t === 'conversations') { findConversations(message.cwd, message.query); return; }
-    if (message.t === 'getLogs') logReaders.add(socket);
-    if (message.t === 'stopLogs') { logReaders.delete(socket); return; }
-    if (message.t === 'pushSubscribe' || message.t === 'pushUnsubscribe') {
-      if (caller.kind !== 'device') { send({ t: 'toast', kind: 'error', text: st.push.onlyDevice }); return; }
-      if (message.t === 'pushSubscribe') vapidOrNull();
-      devices.setPush(caller.deviceId, message.t === 'pushSubscribe' ? parsePushSubscription(message.subscription) : null);
-      pushChanged(caller.deviceId);
-      return;
-    }
-    if (message.t === 'apnsActivity') {
-      if (caller.kind !== 'device') { send({ t: 'toast', kind: 'error', text: st.push.onlyDevice }); return; }
-      devices.setActivity(caller.deviceId, message.token);
-      glanceChanged();
-      return;
-    }
-    if (message.t === 'apnsRegister' || message.t === 'apnsUnregister') {
-      if (caller.kind !== 'device') { send({ t: 'toast', kind: 'error', text: st.push.onlyDevice }); return; }
-      if (message.t === 'apnsRegister') apnsConfig = readApnsConfig(apnsFile);
-      devices.setApns(caller.deviceId, message.t === 'apnsRegister' ? { token: message.token, sandbox: message.sandbox } : null);
-      pushChanged(caller.deviceId);
-      return;
-    }
-    if (computer) computerMessages.add(message);
-    handle(message, send, terminalListener, caller.kind === 'device' && (computer || !devicePermissions().full)).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
+    // a linked computer's mid (server/once.ts): read here, it is no part of the message
+    const done = device && computer ? once.apply(device.id, raw, () => receive(raw, message), (mid) => send({ t: 'took', mid })) : receive(raw, message);
+    done.catch((error: unknown) => record('websocket message', error, false));
   });
 }
 
