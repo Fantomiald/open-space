@@ -501,7 +501,7 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(triggers[0].restrict, restrict);
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, restrict: { mcpServers: [] } }, S1)).isError, false);
     assert.deepEqual(triggers[0].restrict, { ...restrict, mcpServers: [] }, 'only the keys given change');
-    assert.match(JSON.parse((await tool(api, 'list_triggers', { full: true }, S1)).text)[0].restrict.plugins[0], /^\*$/);
+    assert.match(JSON.parse((await tool(api, 'list_triggers', { ids: [triggers[0].id] }, S1)).text)[0].restrict.plugins[0], /^\*$/);
     const own = await tool(api, 'update_trigger', { id: triggers[0].id, restrict: { mcpServers: ['open-space'] } }, S1);
     assert.equal(own.isError, true, 'never a server Atrium gives its sessions');
     assert.match(own.text, /Atrium/);
@@ -588,7 +588,9 @@ describe('the open-space MCP server', () => {
       }
       assert.equal((await blocks(name, { full: false }, EXTERNAL))[0], JSON.stringify([row]));
       const schema = toolsFor(S1).find((each) => each.name === name)!.inputSchema as { properties: Record<string, unknown> };
-      for (const argument of ['ids', 'name', 'cwd', 'full']) assert.ok(argument in schema.properties, `${name}: ${argument}`);
+      for (const argument of ['ids', 'name', 'cwd']) assert.ok(argument in schema.properties, `${name}: ${argument}`);
+      // full is the external program's: shown to a model, it read a whole list to see one item
+      assert.ok(!('full' in schema.properties), name);
     }
     const [session] = JSON.parse((await tool(api, 'list_sessions', {}, EXTERNAL)).text);
     assert.deepEqual(Object.keys(session), ['id', 'name', 'address', 'cwd', 'state', 'since', 'trigger', 'remote', 'account', 'waitsFor', 'lastWords']);
@@ -889,7 +891,7 @@ describe('the open-space MCP server', () => {
     assert.equal(triggers[0].prompt, 'Check the house.', 'what is not given stays');
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['work'] })).isError, false);
     assert.deepEqual(triggers[0].messengers, ['bot00001'], 'a bot is named as the user knows it');
-    assert.match((await tool(api, 'list_triggers', { full: true })).text, /"messengers":\["Work"\]/);
+    assert.match((await tool(api, 'list_triggers', { ids: [triggers[0].id] })).text, /"messengers":\["Work"\]/);
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['@WORK_team_bot'] })).isError, false);
     assert.match((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['Perso'] })).text, /Work/, 'an unknown bot names the known ones');
     assert.equal((await tool(api, 'delete_trigger', { id: triggers[0].id }, EXTERNAL)).isError, false);
@@ -1890,7 +1892,7 @@ describe('scripts over MCP', () => {
     const script = triggers.get(id)!.script;
     for (const caller of [S1, EXTERNAL]) {
       assert.equal((await tool(api, 'update_trigger', { id, name: 'Renamed' }, caller)).isError, false);
-      const [shownTrigger] = JSON.parse((await tool(api, 'list_triggers', { full: true }, caller)).text);
+      const [shownTrigger] = JSON.parse((await tool(api, 'list_triggers', { ids: [id] }, caller)).text);
       assert.equal((await tool(api, 'update_trigger', { id, script: shownTrigger.script, enabled: false }, caller)).isError, false);
       assert.deepEqual(triggers.get(id)!.script, script);
     }

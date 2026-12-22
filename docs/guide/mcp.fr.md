@@ -33,11 +33,11 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 
 | Outil | Appelants | Ce qu'il fait |
 |---|---|---|
-| `list_triggers` | Tous | Liste les déclencheurs, sans leurs tokens : une ligne courte chacun, ou entiers avec leur message, leurs réglages et leurs derniers runs. Facultatifs : `ids`, `name`, `cwd`, `enabled`, `full`. Voir [Réponses courtes](#réponses-courtes). |
+| `list_triggers` | Tous | Liste les déclencheurs, sans leurs tokens : une ligne courte chacun, ou entiers avec leur message, leurs réglages et leurs derniers runs. Facultatifs : `ids`, `name`, `cwd`, `enabled`. Voir [Réponses courtes](#réponses-courtes). |
 | `create_trigger` | Tous | Crée un déclencheur cron ou webhook. `name`, `prompt` et `kind` sont obligatoires. Le dossier est par défaut celui de l'appelant. Répond l'id, le nom et ce qui diffère du défaut. |
 | `update_trigger` | Tous | Modifie un déclencheur. Seuls les champs donnés changent. Répond l'id, le nom et ce qui a changé. |
 | `run_trigger` | Tous | Lance un déclencheur tout de suite. Un déclencheur webhook qui tourne déjà 3 fois le met en file. Un déclencheur cron dont le run précédent travaille encore l'ignore (un run qui attend seulement la réponse à sa question ne compte pas) ; seuls **Lancer maintenant** et `/run` sur Telegram partent à côté. Depuis un run, seulement un déclencheur que le sien liste dans `mayStart` (jamais en mode plan). |
-| `list_pipelines` | Tous | Liste les pipelines : une ligne courte chacun, ou entiers avec leur chef, leurs agents et leur dernier lancement. Facultatifs : `ids`, `name`, `cwd`, `full`. Voir [Réponses courtes](#réponses-courtes). |
+| `list_pipelines` | Tous | Liste les pipelines : une ligne courte chacun, ou entiers avec leur chef, leurs agents et leur dernier lancement. Facultatifs : `ids`, `name`, `cwd`. Voir [Réponses courtes](#réponses-courtes). |
 | `create_pipeline` | Session, externe | Crée un pipeline. `name`, `lead` et `members` sont obligatoires. Répond l'id, le nom, le dossier, le mode de permission et les prénoms des agents. Refusé aux agents d'un pipeline et aux runs d'un déclencheur. |
 | `update_pipeline` | Session, externe | Modifie un pipeline. Seuls les champs donnés changent ; les `members` donnés les remplacent tous. Répond l'id, le nom et ce qui a changé. Refusé comme `create_pipeline`. |
 | `create_session` | Tous | Lance une session avec un premier message. `prompt` est obligatoire. Facultatifs : `cwd`, `name`, `model`, `permissionMode`, `role`, `remote` (par défaut `false`), `section` (une section existante de la liste), `tags`, `effort`, `isolate` (une branche à elle), `resumeId` (reprendre une conversation), `account` et `provider`. `provider` choisit l'agent : `claude` (par défaut), `codex`, `gemini`, `kimi`, `opencode` ou un agent que tu as ajouté, par id ou par nom. Un agent ou un compte qui n'est pas prêt est refusé et rien n'est lancé ; un modèle que l'agent n'offre pas retombe sur son modèle par défaut, et `notes` dans la réponse le dit. La nouvelle session n'a jamais plus de droits que celle qui la lance, son mode peut donc être plus bas que demandé. `provider` est refusé depuis une discussion, un run d'automate, un agent de pipeline et les sessions qu'ils lancent. Lancée par un run d'automate ou un agent de pipeline, la session suit le réglage « Sessions lancées » de son déclencheur ou de son pipeline : par défaut, elle passe au repos dès qu'un de ses tours finit sans rien laisser pour toi (`restsWhenDone` dans la réponse) ; masquée (`hidden`), elle n'apparaît ni dans la liste ni dans la salle tant qu'elle ne demande rien. |
@@ -53,7 +53,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `delete_dashboard` | Tous | Supprime un dashboard. Ses mods restent. |
 | `get_settings` | Tous | Lit les réglages listés plus bas. |
 | `update_settings` | Tous | Change certains de ces réglages. Toute autre clé fait refuser toute la demande. |
-| `list_sessions` | Tous | Liste les sessions : leur état et le genre de réponse qu'elles attendent, et en entier ce qu'elles attendent exactement et ce qu'elles ont dit en dernier. Une session ne voit pas les masquées qui ne demandent rien. Facultatifs : `ids`, `name`, `cwd`, `state`, `full`. Voir [Réponses courtes](#réponses-courtes). |
+| `list_sessions` | Tous | Liste les sessions : leur état et le genre de réponse qu'elles attendent, et en entier ce qu'elles attendent exactement et ce qu'elles ont dit en dernier. Une session ne voit pas les masquées qui ne demandent rien. Facultatifs : `ids`, `name`, `cwd`, `state`. Voir [Réponses courtes](#réponses-courtes). |
 | `send_message` | Externe, bot | Envoie un message à une session, comme tapé dans Atrium. Il attend la fin d'un tour en cours. |
 | `stop_session` | Externe, bot | Interrompt ce que fait une session, comme Interrompre dans Atrium. La session reste ouverte et garde sa place. |
 | `rest_session` | Tous | Met une session au repos, comme Repos dans Atrium : son processus et son navigateur s'arrêtent, ce qui libère sa place. Un tour en cours est coupé, sans demander. Son prochain message la réveille. Une session ne peut y mettre que celles qu'elle a lancées elle-même avec `create_session` ; toute autre est refusée. |
@@ -98,8 +98,8 @@ Une session et l'agent d'un bot reçoivent des réponses courtes. Le programme e
 | `list_sessions` | `id`, `name`, `address` (si elle en a une), `state`, `cwd`, `waitsFor` (les genres, si elle attend) | `name`, `cwd`, `state` |
 
 - `ids` : des ids, ou des noms exacts (majuscules ou non). Ceux-là sont répondus en entier. Les noms sans correspondance sont cités, et c'est une erreur quand aucun ne correspond.
-- `name` : une partie du nom. `cwd` : ce dossier absolu ou un dossier dessous. `enabled` : `true` ou `false`. `state` : `starting`, `work`, `perm` (attend une réponse), `wait` (tour fini), `done` ou `error`.
-- `full` : `true` pour des lignes entières, `false` pour des courtes. Il ne vaut `true` par défaut que pour le programme externe. Avec `ids`, les lignes sont toujours entières.
+- `name` : une partie du nom. `cwd` : ce dossier absolu ou un dossier dessous, à travers un lien symbolique ou non. `enabled` : `true` ou `false`. `state` : `starting`, `work`, `perm` (attend une réponse), `wait` (tour fini), `done` ou `error`.
+- `full` : pour le programme externe seulement, qui reçoit des lignes entières par défaut : `false` lui donne les courtes. Une session et l'agent d'un bot n'ont des lignes entières qu'avec `ids`, pour que lire un élément n'amène pas toute la liste.
 
 ### Les changements
 
@@ -107,7 +107,7 @@ Une session et l'agent d'un bot reçoivent des réponses courtes. Le programme e
 
 - Un déclencheur neuf : `changed` contient ce qui diffère du défaut, avec son dossier et son mode de permission.
 - Un pipeline neuf : son dossier, son mode de permission et les prénoms de ses agents.
-- Une modification : `changed` contient les nouvelles valeurs. Pour les `members` d'un pipeline, il dit qui est arrivé, qui est parti et quels champs de qui ont changé.
+- Une modification : `changed` contient les nouvelles valeurs. Pour les `members` d'un pipeline, il dit qui est arrivé, qui est parti, quels champs de qui ont changé et, quand des agents ont changé de place, leur nouvel ordre (`order`).
 - Une valeur de plus de 200 caractères est dite par sa longueur, par exemple `(1,500 characters)`.
 
 Avant de changer une valeur faite de plusieurs parties (le `restrict` d'un déclencheur, les `members` d'un pipeline), lis l'entier avec `ids`.

@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { SessionInfo } from '../shared/protocol.ts';
 import type { Team } from '../shared/teams.ts';
@@ -54,8 +57,27 @@ describe('the short lists of the MCP server', () => {
     assert.match(none.note!, /^0 of 3 shown\./);
   });
 
-  it('gives every row that passes the filters whole with full', () => {
-    assert.deepEqual(read({ full: true, enabled: true }), { ids: ['a1', 'c3'], note: undefined, indented: false, whole: true, blocks: 1 });
+  // a small model took full: true to read one item and got the whole list with it
+  it('keeps a session on short rows whatever full says: whole ones are asked by ids', () => {
+    assert.deepEqual(read({ full: true }), read({}));
+    assert.deepEqual(read({ full: true, name: 'deploy' }), read({ name: 'deploy' }));
+  });
+
+  it('matches a folder through a symlink, on the side asked and on the side saved', () => {
+    const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'mcp-short-')));
+    const real = path.join(root, 'app');
+    const link = path.join(root, 'link');
+    mkdirSync(path.join(real, 'web'), { recursive: true });
+    symlinkSync(real, link);
+    const ids = (saved: string, asked: string) => {
+      const item = { id: 'a1', name: 'Nightly', cwd: saved, enabled: true, state: 'wait' };
+      return (JSON.parse(listAnswer([item], { cwd: asked }, false, list).content[0]!.text) as Item[]).map((each) => each.id);
+    };
+    assert.deepEqual(ids(path.join(real, 'web'), link), ['a1']);
+    assert.deepEqual(ids(path.join(link, 'web'), real), ['a1']);
+    // a folder since deleted is still found by its own path
+    assert.deepEqual(ids(path.join(root, 'gone'), path.join(root, 'gone')), ['a1']);
+    assert.deepEqual(ids(real, path.join(root, 'other')), []);
   });
 
   it('keeps the external program on whole indented rows, one block, unless full is false', () => {
@@ -80,6 +102,14 @@ describe('the short lists of the MCP server', () => {
     const session = { id: 's1', name: 'Hugo', state: 'wait', cwd: '/w' } as unknown as SessionInfo;
     assert.deepEqual(shortSession(session, undefined, []), { id: 's1', name: 'Hugo', state: 'wait', cwd: '/w' });
     assert.deepEqual(shortSession(session, 'Hugo 2', ['permission', 'question', 'permission']), { id: 's1', name: 'Hugo', address: 'Hugo 2', state: 'wait', cwd: '/w', waitsFor: ['permission', 'question'] });
+  });
+
+  it('says the new order of the agents when those who stay changed places, and only then', () => {
+    const [scout, dev, qa] = ['Scout', 'Dev', 'QA'].map((name) => ({ name }));
+    const was = { members: [scout!, dev!, qa!] };
+    assert.deepEqual(changedPipeline(was, { members: [qa!, dev!, scout!] }), { members: { added: [], removed: [], changed: {}, order: ['QA', 'Dev', 'Scout'] } });
+    assert.deepEqual(changedPipeline(was, { members: [scout!, qa!] }), { members: { added: [], removed: ['Dev'], changed: {} } });
+    assert.deepEqual(changedPipeline(was, { members: [{ name: 'Lea' }, ...was.members] }), { members: { added: ['Lea'], removed: [], changed: {} } });
   });
 
   it('says a changed value whole up to 200 characters of JSON, by its length beyond', () => {
