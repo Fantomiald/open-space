@@ -6,6 +6,7 @@
 - Une permission s'y affiche en entier, telle quelle: toute la commande, ou toutes les lignes qu'un fichier change. Avant, tu pouvais autoriser une commande sans en voir la fin.
 - Ses boutons sont sous le dernier message seulement. S'il en manque un, pas d'« Autoriser »: le bot te dit de répondre dans Atrium.
 - Les questions, les notifications, les dernières réponses et les légendes arrivent entières aussi.
+- Outils MCP: une session qui liste les automates, les pipelines ou les sessions reçoit une ligne courte pour chacun, et demande le détail de celui qu'il lui faut. Ça consomme bien moins de tokens. Le programme externe reçoit les mêmes réponses qu'avant.
 - Merci à JbPons.
 
 ## 2.6.1
