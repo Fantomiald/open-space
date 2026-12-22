@@ -77,6 +77,7 @@ function fakeApi() {
     keepSite: async (site) => { done.push(`keep ${site}`); preferences = { ...preferences, keptSites: [...preferences.keptSites, site] }; },
     callerFolder: (caller) => ('session' in caller && caller.session === 's1' ? '/work/app' : null),
     sessions: () => live,
+    address: (id) => (id === 's5' ? 'Jira 3' : undefined),
     lastWords: () => 'Plan ready.',
     send: (id, text) => { done.push(`send ${id} ${text}`); },
     answer: (id, requestId, decision) => { done.push(`answer ${id} ${requestId} ${decision}`); },
@@ -165,7 +166,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 21, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team and its workers included');
+    assert.equal(external.length, TOOLS.length - 20, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team and its workers included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -176,6 +177,7 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(listed[0].waitsFor.map((each: { kind: string }) => each.kind), ['permission', 'question', 'keys']);
     assert.equal(listed[0].lastWords, 'Plan ready.');
     assert.equal(listed[0].trigger, 'Jira');
+    assert.equal(listed[0].address, 'Jira 3', 'the name SendMessage reaches it by, when it is not its name');
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'always' }, EXTERNAL)).isError, true, 'no always without canAlways');
     await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' }, EXTERNAL);
     await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r2', answers: { 'Which?': 'A' } }, EXTERNAL);
@@ -337,14 +339,19 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(done, ['follow bot00001 s5 mute']);
   });
 
-  it('lets a session write a text to the user\'s chat, and only a session', async () => {
+  it('lets a session or the external program write a text to the user\'s chat, never a messenger\'s agent', async () => {
     const { api, done } = fakeApi();
     assert.ok(toolsFor(S1).some((each) => each.name === 'notify'));
+    assert.ok(toolsFor(EXTERNAL).some((each) => each.name === 'notify'));
     assert.ok(!toolsFor(BOT).some((each) => each.name === 'notify'));
     assert.equal((await tool(api, 'notify', { text: '  Which branch?  ' }, S1)).isError, false);
     assert.equal((await tool(api, 'notify', { text: ' ' }, S1)).isError, true);
-    assert.equal((await tool(api, 'notify', { text: 'hi' }, EXTERNAL)).isError, true);
-    assert.deepEqual(done, [`notify bot00001 ${(S1 as { session: string }).session} Which branch?`]);
+    assert.equal((await tool(api, 'notify', { text: 'hi' }, BOT)).isError, true);
+    const sent = await tool(api, 'notify', { text: '  Build is green  ' }, EXTERNAL);
+    assert.equal(sent.isError, false);
+    assert.doesNotMatch(sent.text, /reply/, 'no reply comes back to the external program');
+    assert.equal((await tool(api, 'notify', { text: ' ' }, EXTERNAL)).isError, true);
+    assert.deepEqual(done, [`notify bot00001 ${(S1 as { session: string }).session} Which branch?`, 'notify bot00001 null Build is green']);
   });
 
   it('lets a messenger\'s agent change its own model, and no one else', async () => {

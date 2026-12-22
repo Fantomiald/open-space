@@ -71,9 +71,9 @@
 .cp-autos__run-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--color-text-secondary); }
 .cp-autos__run-text span { color: var(--color-text-muted); }
 .cp-autos__run-when { font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cp-autos__runs:not(:has(.cp-icon-button, .cp-button)) .cp-autos__run { grid-template-columns: 1rem minmax(0, 1fr) auto; padding-right: 0.5rem; }
-.cp-autos__runs[data-named]:not(:has(.cp-icon-button, .cp-button)) .cp-autos__run { grid-template-columns: 1rem minmax(0, 14rem) minmax(0, 1fr) auto; }
-.cp-autos__runs:not(:has(.cp-icon-button, .cp-button)) .cp-autos__run > span:last-child:empty { display: none; }
+.cp-autos__runs[data-bare] .cp-autos__run { grid-template-columns: 1rem minmax(0, 1fr) auto; padding-right: 0.5rem; }
+.cp-autos__runs[data-named][data-bare] .cp-autos__run { grid-template-columns: 1rem minmax(0, 14rem) minmax(0, 1fr) auto; }
+.cp-autos__runs[data-bare] .cp-autos__run > span:last-child:empty { display: none; }
 .cp-autos__run .cp-icon-button { width: 1.75rem; height: 1.75rem; color: var(--color-text-faint); }
 .cp-autos__run .cp-icon-button:hover { color: var(--color-text); }
 .cp-autos__run-output { grid-column: 1 / -1; min-width: 0; padding: 0.25rem 0 0.625rem; }
@@ -202,10 +202,9 @@
   .cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__live-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--live-tone, var(--tone-work)) 18%, transparent); }
 
   .cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__tile[data-live], .cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__row[data-live] .cp-autos__tile { position: relative; isolation: isolate; }
-  .cp-app[data-mode='focus'][data-view] .cp-autos :is(.cp-autos__tile[data-live], .cp-autos__row[data-live] .cp-autos__tile)::before {
-    content: ''; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; padding: 1px; pointer-events: none;
-    background: conic-gradient(from var(--beam-angle), transparent 0 62%, color-mix(in srgb, var(--live-tone, var(--tone-work)) 90%, transparent) 82%, transparent 96%);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  .cp-app[data-mode='focus'][data-view] .cp-autos :is(.cp-autos__tile[data-live], .cp-autos__row[data-live] .cp-autos__tile) > .cp-fibre {
+    display: block; --fibre-inset: -1px; --fibre-layer: -1;
+    --fibre-stops: transparent 0 62%, color-mix(in srgb, var(--live-tone, var(--tone-work)) 90%, transparent) 82%, transparent 96%;
   }
 
   .cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__head { gap: 0.75rem; padding: 0.875rem 0.875rem 0.75rem; box-shadow: inset 0 -1px 0 var(--tint-2); }
@@ -266,9 +265,6 @@
   .cp-app[data-mode='focus'][data-view] .cp-autos .cp-automata__facts { grid-template-columns: 4.5rem minmax(0, 1fr); gap: 0.5rem 1rem; max-width: 37.5rem; font-size: var(--text-xs); }
   .cp-app[data-mode='focus'][data-view] .cp-autos .cp-automata__thread { border: 0; border-radius: 0; background: none; box-shadow: inset 0 1px 0 var(--tint-2); }
   .cp-app[data-mode='focus'][data-view] .cp-autos .cp-automata__thread > .cp-muted { padding: 0.875rem 0 0; font-size: var(--text-xs); }
-}
-@media (min-width: 40.0625rem) and (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduced']) .cp-app[data-mode='focus'][data-view] .cp-autos :is(.cp-autos__tile[data-live], .cp-autos__row[data-live] .cp-autos__tile)::before { animation: cp-fibre-turn 2.4s linear infinite; }
 }
 @media (min-width: 40.0625rem) and (max-width: 70rem) {
   .cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__row { grid-template-columns: 1.75rem minmax(0, 1fr) 9.5rem 1.75rem; }
@@ -383,9 +379,9 @@
 .cp-app[data-mode='focus'][data-view] .cp-trigger__schedule > .cp-trigger__presets > .cp-button.cp-button { height: 1.75rem; background: none; box-shadow: inset 0 0 0 1px var(--tint-2); color: var(--color-text-muted); }
 .cp-app[data-mode='focus'][data-view] .cp-trigger__schedule > .cp-trigger__presets > .cp-button.cp-button:hover { background: var(--tint-1); color: var(--color-text-secondary); }
 .cp-app[data-mode='focus'][data-view] .cp-trigger__schedule > .cp-trigger__presets > .cp-button.cp-button[aria-pressed='true'] { background: var(--tint-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 50%, transparent); color: var(--color-text); }
-.cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__runs:not(:has(.cp-icon-button, .cp-button)) .cp-autos__run { grid-template-columns: 0.875rem minmax(0, 1fr) auto; }
-.cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__runs[data-named]:not(:has(.cp-icon-button, .cp-button)) .cp-autos__run { grid-template-columns: 0.875rem 9.375rem minmax(0, 1fr) auto; }
-.cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__runs:not(:has(.cp-icon-button, .cp-button)) .cp-autos__run > span:empty:last-child { display: none; }
+.cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__runs[data-bare] .cp-autos__run { grid-template-columns: 0.875rem minmax(0, 1fr) auto; }
+.cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__runs[data-named][data-bare] .cp-autos__run { grid-template-columns: 0.875rem 9.375rem minmax(0, 1fr) auto; }
+.cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__runs[data-bare] .cp-autos__run > span:empty:last-child { display: none; }
 @media (max-width: 40rem) {
   .cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__actions { flex-wrap: wrap; row-gap: 0.5rem; }
   .cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__actions > .cp-button { white-space: nowrap; }

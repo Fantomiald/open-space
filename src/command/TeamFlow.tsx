@@ -18,6 +18,7 @@ import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
 import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TerminalIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
 import { Segmented } from './Segmented.tsx';
+import { Fibre } from './Fibre.tsx';
 import { useNow } from '../lib/useNow.ts';
 import { formatDuration } from '../lib/format.ts';
 import { shortcut } from '../lib/platform.ts';
@@ -358,13 +359,13 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
       {member && (
         <>
           {providerCan(agent, 'fastMode') && (
-          <label className="cp-tune__switch cp-fast cp-pipes__switch">
+          <label className="cp-tune__switch cp-fast cp-pipes__switch" data-on={member.fastMode || undefined}>
             <span><FastIcon /><strong>{words.fast}</strong></span>
             <input type="checkbox" role="switch" checked={!!member.fastMode} aria-checked={!!member.fastMode} onChange={(e) => edit({ fastMode: e.target.checked || undefined })} />
           </label>
           )}
           {providerCan(agent, 'ultracode') && (
-          <label className="cp-tune__switch cp-ultracode cp-pipes__switch">
+          <label className="cp-tune__switch cp-ultracode cp-pipes__switch" data-on={member.ultracode || undefined}>
             <span><UltracodeIcon /><strong>{words.ultracode}</strong></span>
             <input type="checkbox" role="switch" checked={!!member.ultracode} aria-checked={!!member.ultracode} onChange={(e) => edit({ ultracode: e.target.checked || undefined })} />
           </label>
@@ -1045,6 +1046,7 @@ function AgentNode({ id, selected }: NodeProps) {
       <Handle type="source" id="ok" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" data-out="ok" title={manages ? words.flow.okHandle : undefined} />
       {(manages || forwardKo) && <Handle type="source" id="ko" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" data-out="ko" title={manages ? words.flow.koHandle : undefined} />}
       <GrowButton from={id} />
+      {(member.ultracode || (live?.step === 'started' && !ko && held.length === 0)) && <Fibre />}
     </div>
   );
 }

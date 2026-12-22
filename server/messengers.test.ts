@@ -841,6 +841,23 @@ describe('the bot of December, smarter', () => {
     return { fake, done, asked, session, messengers, link, later };
   };
 
+  it('writes a plain text for the external program, and a reply to it reaches no session', async () => {
+    const { fake, done, asked, messengers, link } = setup('messengers-notify-plain.json');
+    try {
+      await link();
+      const bot = messengers.list()[0]!.id;
+      await messengers.notify(bot, null, 'Deploy finished');
+      const note = fake.sent('sendMessage').find((each) => each.body.text === 'Deploy finished')!;
+      fake.message('thanks', { reply_to_message: { message_id: note.id! } });
+      await until(() => asked.length === 1);
+      assert.deepEqual(done, [], 'no session got the reply');
+      assert.equal(asked[0]!.text.includes('thanks'), true, 'it went to the bot\'s own agent');
+      await assert.rejects(messengers.notify(bot, 'gone', 'x'), 'a named session that is gone is still refused');
+    } finally {
+      messengers.stop();
+    }
+  });
+
   it('asks Claude’s limit question once per bot, with a button per choice that answers it for every session', async () => {
     let open: LimitQuestion[] = [{ id: 'q1', account: '', direction: 'away', resetsAt: null, sessions: ['s1', 's2'] }];
     const answers: string[] = [];

@@ -22,6 +22,7 @@ import { Switch } from './Switch.tsx';
 import { useCan, useCanSet } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { Fibre } from './Fibre.tsx';
 
 type View = 'list' | 'history' | 'external';
 type Tab = 'overview' | 'runs';
@@ -253,7 +254,7 @@ function TriggerRow({ trigger, now, current, onPick, onToggle }: { trigger: Trig
   else if (script) next = <><b className="cp-autos__live"><span className="cp-autos__live-dot" aria-hidden="true" />{words.board.live}</b><small>{words.board.since(formatDuration(now - script.at))}</small></>;
   return (
     <div className="cp-autos__row" role="listitem" aria-current={current || undefined} data-off={!trigger.enabled || undefined} data-live={live} onClick={onPick}>
-      <span className="cp-autos__tile"><TriggerIcon trigger={trigger} /></span>
+      <span className="cp-autos__tile"><TriggerIcon trigger={trigger} />{live && <Fibre />}</span>
       <span className="cp-autos__name">
         <button type="button" onClick={(event) => { event.stopPropagation(); onPick(); }}>{trigger.name}</button>
         <small>{starts}</small>
@@ -327,6 +328,23 @@ function NextLabel({ trigger, now, paused }: { trigger: Trigger; now: number; pa
   return <><b>{formatClock(next)}</b><small>{next - now < DAY_MS ? words.in(formatDuration(next - now)) : dayLabel(next, now).replace(` ${formatClock(next)}`, '')}</small></>;
 }
 
+/** Whether a run's row ends with a button: one that cancels it while queued, or one that opens its session. */
+function runActs(run: TriggerRun, sessions: Record<string, SessionInfo>, cancels: boolean): boolean {
+  return (cancels && run.outcome === 'queued') || (!!run.sessionId && !!sessions[run.sessionId]);
+}
+
+/** A list of runs; `data-bare` when no row has a button, so the rows drop the column kept for one. */
+function RunList({ runs, now, names, onPick }: { runs: readonly TriggerRun[]; now: number; names?: ReadonlyMap<string, string>; onPick?: (triggerId: string) => void }) {
+  const sessions = useSessions((s) => s.sessions);
+  const cancels = useCan('cancelTriggerRun');
+  const bare = !runs.some((run) => runActs(run, sessions, cancels));
+  return (
+    <ul className="cp-autos__runs" data-named={names ? true : undefined} data-bare={bare || undefined}>
+      {runs.map((run) => <RunRow key={run.id} run={run} now={now} {...(names ? { name: names.get(run.triggerId) ?? run.triggerId, onName: () => onPick?.(run.triggerId) } : {})} />)}
+    </ul>
+  );
+}
+
 function RunRow({ run, now, name, onName }: { run: TriggerRun; now: number; name?: string; onName?: () => void }) {
   const when = name === undefined ? shortDate(run.at, now) : formatClock(run.at);
   const sessions = useSessions((s) => s.sessions);
@@ -384,9 +402,7 @@ function History({ onPick }: { onPick: (id: string) => void }) {
         {runs.length ? [...days].map(([day, list]) => (
           <section key={day} className="cp-autos__day-runs" aria-label={day}>
             <h4>{day}<small>{list.length}</small></h4>
-            <ul className="cp-autos__runs" data-named>
-              {list.map((run) => <RunRow key={run.id} run={run} now={now} name={names.get(run.triggerId) ?? run.triggerId} onName={() => onPick(run.triggerId)} />)}
-            </ul>
+            <RunList runs={list} now={now} names={names} onPick={onPick} />
           </section>
         )) : <EmptyState icon={<ClockIcon />} title={t.common.empty.triggerRuns.title} text={t.common.empty.triggerRuns.text} />}
       </div>
@@ -498,7 +514,7 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
       <header className="cp-autos__head">
         <div className="cp-autos__title">
           {narrow && <button type="button" className="cp-icon-button" aria-label={detail.back} title={detail.back} onClick={onBack}><BackIcon /></button>}
-          <span className="cp-autos__tile" data-size="large" data-live={live}><TriggerIcon trigger={trigger} /></span>
+          <span className="cp-autos__tile" data-size="large" data-live={live}><TriggerIcon trigger={trigger} />{live && <Fibre />}</span>
           <div>
             <h3>{trigger.name}</h3>
             <p><KindIcon trigger={trigger} />{scheduleLabel(trigger)}<i aria-hidden="true" />{head}</p>
@@ -531,7 +547,7 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
         {tab === 'runs' ? (
           <section className="cp-autos__block" aria-label={detail.runs}>
             <h4>{detail.runs}<button type="button" className="cp-link" onClick={() => onTab('overview')}>{detail.seeLess}</button></h4>
-            {runs.length ? <ul className="cp-autos__runs">{runs.map((run) => <RunRow key={run.id} run={run} now={now} />)}</ul>
+            {runs.length ? <RunList runs={runs} now={now} />
               : <EmptyState icon={<ClockIcon />} title={t.common.empty.triggerRuns.title} text={t.common.empty.triggerRuns.text} />}
             <p className="cp-autos__note">{words.busyRule(hook, only)}</p>
           </section>
@@ -558,7 +574,7 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
             </section>
             <section className="cp-autos__block" aria-label={detail.runs}>
               <h4>{detail.runs}{runs.length > 5 && <button type="button" className="cp-link" onClick={() => onTab('runs')}>{detail.seeAll}</button>}</h4>
-              {runs.length ? <ul className="cp-autos__runs">{runs.slice(0, 5).map((run) => <RunRow key={run.id} run={run} now={now} />)}</ul> : <p className="cp-autos__note">{words.noRuns}</p>}
+              {runs.length ? <RunList runs={runs.slice(0, 5)} now={now} /> : <p className="cp-autos__note">{words.noRuns}</p>}
             </section>
           </>
         )}

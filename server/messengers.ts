@@ -304,14 +304,16 @@ export class Messengers {
     if (mode === 'unfollow') this.awaited.delete(key);
   }
 
-  async notify(botId: string, sessionId: string, text: string) {
+  /** A session's text leads with its name and a reply to it goes back to that session; with no session (the external program) the text is plain and nothing is remembered, so no reply reaches a session. */
+  async notify(botId: string, sessionId: string | null, text: string) {
     const bot = this.bots.find((each) => each.id === botId);
-    const session = this.deps.sessions().find((each) => each.id === sessionId);
+    const session = sessionId === null ? null : this.deps.sessions().find((each) => each.id === sessionId);
     if (!bot?.chatId) throw new Error(st.messengers.notLinked);
-    if (!session) throw new Error(st.messengers.sessionGone);
-    const sent = await this.say(bot, `${displayName(session)} : ${text.slice(0, MAX_NOTIFY)}`);
+    if (sessionId !== null && !session) throw new Error(st.messengers.sessionGone);
+    const words = text.slice(0, MAX_NOTIFY);
+    const sent = await this.say(bot, session ? `${displayName(session)} : ${words}` : words);
     if (!sent.length) throw new Error(st.messengers.notSent);
-    for (const message of sent) this.remember(bot, message.message_id, session.id);
+    if (session) for (const message of sent) this.remember(bot, message.message_id, session.id);
   }
 
   async broadcast(text: string, sessionId?: string) {

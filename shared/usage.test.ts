@@ -11,6 +11,9 @@ describe('usage prices', () => {
     assert.equal(costOf('claude-opus-5-5', { ...MILLION, cacheWrite5m: 1_000_000 }), 5);
     assert.equal(costOf('claude-opus-5-5', { ...MILLION, input: 1_000_000 }, true), 8, 'fast mode doubles');
     assert.equal(costOf('claude-opus-5', { ...MILLION, input: 1_000_000 }), 5, 'longer prefixes win');
+    assert.equal(costOf('claude-opus-5-6', { ...MILLION, input: 1_000_000 }), 4, 'Opus 5.6 kept the price of 5.5');
+    assert.equal(costOf('claude-opus-5-6', { ...MILLION, cacheRead: 1_000_000 }), 0.2);
+    assert.equal(costOf('claude-sonnet-5-6', { ...MILLION, output: 1_000_000 }), 10, 'Sonnet 5.6 as Sonnet 5');
     assert.equal(costOf('claude-unknown-9', { ...MILLION, input: 1_000_000 }), 0);
     assert.equal(costOf('deepseek-flash', { ...MILLION, input: 1_000_000, cacheRead: 1_000_000, output: 1_000_000 }), 0.15 + 0.003 + 0.6, 'another provider at its own list price');
   });

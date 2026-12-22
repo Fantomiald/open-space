@@ -1171,6 +1171,7 @@ const mcpApi: OpenSpaceApi = {
   saveListSections: (listSections) => applyPreferences({ listSections }),
   callerFolder: (caller) => ('session' in caller ? sessions.folderOf(caller.session) ?? null : null),
   sessions: () => sessions.list(),
+  address: (sessionId) => sessions.address(sessionId),
   lastWords: (sessionId) => sessions.lastSaid(sessionId),
   relay: (botId, words) => messengers.relay(botId, words),
   send: (sessionId, text, caller) => {
