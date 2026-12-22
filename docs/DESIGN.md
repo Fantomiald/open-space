@@ -88,6 +88,7 @@ Règles d'écriture:
 - Une liste en `display: grid` sans `grid-template-columns: minmax(0, 1fr)` grandit à la largeur de son texte: les ellipses ne marchent plus et la liste défile de côté (file d'attente du champ, panneau Contexte). Un menu en grille a la même règle.
 - Centrer une pastille ronde à côté d'un texte: aligner son centre sur celui du texte et du chevron, pas plus haut (la pastille de compte dans la puce du modèle était remontée d'1 px, retiré). Vérifier en capture ×6.
 - En flex, `justify-content: center` sur une colonne qui déborde crée un vide en haut: centrer avec `align-items` + largeur des enfants.
+- **Un `:has()` suivi d'un sujet sans classe** (`X:has(…) > :not(…)`, `X:has(…) strong`, `… span`, `… pre`) fait recalculer par Chrome tous ces éléments de la page à chaque insertion dans le DOM: pendant que Claude écrit, chaque bout de texte (toutes les 150 ms) restylait environ 13 800 éléments (21/12). Un état connu de React va dans un attribut posé là où il vit (`data-on` des interrupteurs, `data-dictating` du champ, `data-bare` des runs, `data-runs` d'un bloc de code) et la règle le lit; un `:has()` qui reste finit par une classe (`X:has(…) .cp-y`).
 
 ## 4. Tokens
 

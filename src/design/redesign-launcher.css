@@ -65,7 +65,7 @@
 
 .cp-tune__switches { display: grid; gap: var(--space-3); padding-inline: var(--space-2); }
 .cp-tune__switches:empty { display: none; }
-.cp-tune__isolate:has(input:checked) .cp-icon { color: var(--color-accent); }
+.cp-tune__isolate[data-on] .cp-icon { color: var(--color-accent); }
 .cp-tune__isolate input:checked { background: var(--color-accent); }
 
 .cp-tune__accounts {
