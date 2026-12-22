@@ -505,6 +505,12 @@ export const fr = {
     },
     mcp: {
       settingRefused: (key: string) => `Le réglage « ${key} » ne se change pas d’ici.`,
+      noPlaceForRun: (kept: number) => `Pas lancée : toutes les places ouvertes aux automates et aux pipelines sont prises, ${kept} places restent pour les sessions que l’utilisateur ouvre. Réessaie plus tard.`,
+      placesFromUser: 'Seul l’utilisateur, ou une session à qui il parle, peut changer ce nombre.',
+      maxLiveBounds: (min: number, max: number) => `maxLive attend un nombre entier de ${min} à ${max}.`,
+      maxLiveLocked: 'La variable OFFICE_MAX_LIVE décide du nombre de sessions vivantes sur cet ordinateur : il ne se change pas d’ici.',
+      atOnceBounds: (max: number) => `atOnce attend un nombre entier de 1 à ${max}.`,
+      atOnceWebhookOnly: 'atOnce ne vaut que pour les déclencheurs webhook : un déclencheur cron n’a qu’un run à la fois.',
       noMember: 'Donne un nom ou un rôle.',
       unknownTool: (name: string) => `Outil inconnu: ${name}`,
       noToolName: 'Donne les noms des outils à ajouter, dans names.',

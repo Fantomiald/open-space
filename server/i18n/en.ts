@@ -476,6 +476,12 @@ export const en: ServerDictionary = {
     },
     mcp: {
       settingRefused: (key: string) => `The setting "${key}" cannot be changed from here.`,
+      noPlaceForRun: (kept: number) => `Not started: every place runs and pipelines may use is taken, ${kept} places are kept for the sessions the user opens. Try again later.`,
+      placesFromUser: 'Only the user, or a session they talk to, can change this number.',
+      maxLiveBounds: (min: number, max: number) => `maxLive takes a whole number from ${min} to ${max}.`,
+      maxLiveLocked: 'The OFFICE_MAX_LIVE variable decides the number of live sessions on this computer: it cannot be changed from here.',
+      atOnceBounds: (max: number) => `atOnce takes a whole number from 1 to ${max}.`,
+      atOnceWebhookOnly: 'atOnce is for webhook triggers only: a cron trigger runs one at a time.',
       noMember: 'Give a name or a role.',
       unknownTool: (name: string) => `Unknown tool: ${name}`,
       noToolName: 'Give the names of the tools to add, in names.',

@@ -1310,6 +1310,8 @@ const mcpApi: OpenSpaceApi = {
     return folder ? rolesFor(folder) : [];
   },
   settings: () => settings.preferences,
+  places: () => ({ max: config.maxLive, forRuns: sharedPlaces(config.maxLive), live: sessions.liveCount(), setBy: config.maxLiveLocked ? 'OFFICE_MAX_LIVE' : 'settings' }),
+  placeForRun: () => sessions.sharedRoomFor(1) >= 1,
   changeSettings: async (changes) => {
     const allowed = Object.fromEntries(Object.entries(changes).filter(([key]) => (MCP_SETTINGS as readonly string[]).includes(key)));
     await applyPreferences(parsePreferences(allowed));

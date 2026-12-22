@@ -89,7 +89,8 @@ describe('the short lists of the MCP server', () => {
   it('keeps in a trigger\'s row what tells it apart', () => {
     const trigger = { id: 't1', name: 'Push', enabled: true, kind: 'cron', cron: '0 8 * * *', mayStart: [], prompt: 'Go', token: 'secret' } as unknown as Trigger;
     assert.deepEqual(shortTrigger(trigger, false), { id: 't1', name: 'Push', enabled: true, kind: 'cron', cron: '0 8 * * *' });
-    assert.deepEqual(shortTrigger({ ...trigger, kind: 'webhook', mayStart: ['t2'] }, true), { id: 't1', name: 'Push', enabled: true, kind: 'webhook', mayStart: ['t2'], needsApproval: true });
+    assert.deepEqual(shortTrigger({ ...trigger, kind: 'webhook', mayStart: ['t2'] }, true), { id: 't1', name: 'Push', enabled: true, kind: 'webhook', atOnce: 3, mayStart: ['t2'], needsApproval: true });
+    assert.equal((shortTrigger({ ...trigger, kind: 'webhook', atOnce: 8 }, false) as { atOnce?: number }).atOnce, 8);
   });
 
   it('keeps in a pipeline\'s row its name and note', () => {
