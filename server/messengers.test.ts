@@ -1855,20 +1855,28 @@ describe('long messages, sent whole and in turn', () => {
       }
     });
 
-    it('answers a question replied to while its messages were going, once it is all there', async () => {
-      const { fake, replied, messengers, texts } = await asking('question-early.json', [question(long(9000))], { gap: 20 });
-      try {
-        const ticking = messengers.tick();
-        await until(() => texts().length === 1);
-        fake.message('early', { reply_to_message: { message_id: got(fake)[0]!.id! } });
-        await ticking;
-        await until(() => replied.length === 1 && edited(fake).length === 1);
-        assert.equal(texts().length, 3);
-        assert.equal(edited(fake)[0]!.message_id, got(fake).at(-1)!.id);
-      } finally {
-        messengers.stop();
-      }
-    });
+    for (const refused of [false, true]) {
+      it(`keeps the words replied to a question while its messages were going until they are all there${refused ? ', and passes them to its session when one is refused' : ''}`, async () => {
+        const { fake, done, replied, messengers, texts } = await asking(`question-early-${refused}.json`, [question(long(9000)), question('Second?')], { gap: 20 });
+        try {
+          if (refused) fake.refusing.refuse = (body) => String(body.text).startsWith('3/3');
+          const ticking = messengers.tick();
+          await until(() => texts().length === 1);
+          fake.message('early', { reply_to_message: { message_id: got(fake)[0]!.id! } });
+          await ticking;
+          if (refused) {
+            await until(() => done.length === 1);
+            assert.deepEqual([done, replied], [['send s1 early'], []]);
+          } else {
+            await until(() => buttoned(fake).length === 2);
+            assert.deepEqual(edited(fake).map((body) => body.message_id), [got(fake)[2]!.id], 'the last message of the first question is closed');
+            assert.equal(texts().at(-1), `${st.messengers.question('JD', 'Second?')}\n\n${st.messengers.orReply}`);
+          }
+        } finally {
+          messengers.stop();
+        }
+      });
+    }
 
     it('lists the options too long for a button whole and numbered, and numbers the buttons', async () => {
       const labels = ['Rewrite the importer so that it reads the file line by line and never holds it whole', 'No'];
@@ -1943,12 +1951,12 @@ describe('long messages, sent whole and in turn', () => {
       }
     });
 
-    for (const refused of [false, true]) {
-      it(`takes a reply to the first message of a long request for keys as keys, and deletes it${refused ? ', a later one refused' : ''}`, async () => {
+    for (const [name, refused, early] of [['once it is all there', false, false], ['a later message refused', true, false], ['while the others are going', false, true]] as const) {
+      it(`takes a reply to the first message of a long request for keys as keys, and deletes it: ${name}`, async () => {
         const given: SecretEntry[] = [];
         const asked: string[] = [];
-        const { fake, done, messengers } = await waiting(`keys-pieces-${refused}.json`, {
-          whole: null, wait: permission({ tool: 'os-secret', detail: long(9000), canAlways: false, secrets: ['API_KEY'] }),
+        const { fake, done, messengers, texts } = await waiting(`keys-pieces-${refused}-${early}.json`, {
+          whole: null, wait: permission({ tool: 'os-secret', detail: long(9000), canAlways: false, secrets: ['API_KEY'] }), gap: early ? 20 : 0,
           overrides: {
             giveSecrets: (_session, _request, entries) => { given.push(...entries); return entries.map((entry) => entry.name); },
             agent: async (_bot, text) => { asked.push(text); return { text: '', conversation: null }; },
@@ -1956,11 +1964,14 @@ describe('long messages, sent whole and in turn', () => {
         });
         try {
           if (refused) fake.refusing.refuse = (body) => String(body.text).startsWith('2/3');
-          await messengers.tick();
-          assert.deepEqual(buttoned(fake), []);
+          const ticking = messengers.tick();
+          await (early ? until(() => texts().length === 1) : ticking);
           fake.message('made-up-value', { message_id: 900, reply_to_message: { message_id: got(fake)[0]!.id! } });
           await until(() => fake.sent('deleteMessage').length === 1 && edited(fake).length === 1);
+          await ticking;
+          assert.deepEqual(buttoned(fake), []);
           assert.deepEqual(fake.sent('deleteMessage')[0]!.body, { chat_id: 42, message_id: 900 });
+          assert.equal(edited(fake)[0]!.message_id, got(fake).at(-1)!.id, 'said on the last message');
           assert.deepEqual(given, [{ name: 'API_KEY', value: 'made-up-value' }]);
           assert.deepEqual([done, asked], [[], []], 'passed to no one');
         } finally {
