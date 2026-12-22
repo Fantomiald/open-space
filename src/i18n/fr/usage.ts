@@ -2,7 +2,7 @@ import { plural } from '../index.ts';
 
 /** The usage and costs part of the settings: what Claude Code used on this computer, priced at the API's list prices. */
 export const usage = {
-  note: 'Estimation au prix public de l’API, à partir des relevés locaux de Claude Code. Avec un abonnement Pro ou Max, ce n’est pas ce que tu paies. Les appels que Claude Code fait en arrière-plan, hors conversation, n’apparaissent pas dans ses relevés et ne sont pas comptés ici.',
+  note: 'Estimation au prix public de l’API: avec un abonnement Pro ou Max, ce n’est pas ce que tu paies. Les appels en arrière-plan de Claude Code n’y sont pas.',
   refresh: 'Relire les relevés',
   updated: (time: string) => `Relevés lus à ${time}`,
   scanning: 'Première lecture des relevés de Claude Code, jusqu’à une minute.',
@@ -44,7 +44,7 @@ export const usage = {
   unpriced: 'sans prix connu',
   agents: {
     title: 'Les autres agents',
-    what: 'Seulement les sessions lancées dans Atrium sur ces agents, d’après ce que chacun annonce (jetons et coût quand il les donne). Les chiffres de Claude Code plus haut, eux, sont lus dans son propre historique sur cet ordinateur et comptent aussi ce qui a tourné hors d’Atrium.',
+    what: 'Seulement les sessions lancées dans Atrium. Le coût est celui que l’agent annonce, sinon une estimation au prix public.',
     noCost: '–',
   },
   today: 'Aujourd’hui',

@@ -3,11 +3,13 @@ import type { LimitChoice } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { agentName } from '../state/agent-name.ts';
 import { pauseTime } from '../state/labels.ts';
-import { displayName, type LimitQuestionLine } from '../state/queue.ts';
+import { claudeCanResume, displayName, type LimitQuestionLine } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { CostIcon, PauseIcon, RefreshIcon } from './Icons.tsx';
+import { useNow } from '../lib/useNow.ts';
+import { accountName } from './Accounts.tsx';
 import { NoticeCard } from './NoticeCard.tsx';
-import { ProviderLogo } from './ProviderChip.tsx';
+import { ProviderLogo } from './AgentBadge.tsx';
 import { useRelays } from './useRelays.ts';
 
 const MANY = 5;
@@ -25,10 +27,11 @@ function AwayCard({ line: { question, sessions } }: { line: LimitQuestionLine })
   const accounts = useSessions((s) => s.accounts);
   const preferences = useSessions((s) => s.preferences);
   const relays = useRelays(sessions);
+  const now = useNow(60_000);
   const [waiting, setWaiting] = useState<readonly string[]>([]);
   const words = t.session.status;
   const name = (agent: (typeof relays)[number]) => agentName(agent, preferences);
-  const keys = question.agent ? [] : accounts.filter((account) => account.api && account.loggedIn);
+  const keys = question.agent ? [] : accounts.filter((account) => account.loggedIn && (account.api || (account.id !== question.account && claudeCanResume(true, account.quota, undefined, now))));
   if (!relays.length && !keys.length) return null;
   const alone = sessions.length === 1;
   const going = sessions.filter((session) => alone || !waiting.includes(session.id));
@@ -55,8 +58,8 @@ function AwayCard({ line: { question, sessions } }: { line: LimitQuestionLine })
         </button>
       ))}
       {keys.map((account) => (
-        <button key={account.id} type="button" className="cp-button" title={words.limitKeyTitle} disabled={!going.length} onClick={() => answer(`account:${account.id}`)}>
-          <CostIcon />{account.name}
+        <button key={account.id} type="button" className="cp-button" title={account.api ? words.limitKeyTitle : undefined} disabled={!going.length} onClick={() => answer(`account:${account.id}`)}>
+          {account.api ? <CostIcon /> : <ProviderLogo provider="claude" />}{accountName(account)}
         </button>
       ))}
       <button type="button" className="cp-button" onClick={() => answer('wait')}>{until ? words.limitWait(until) : words.limitWaitPlain}</button>

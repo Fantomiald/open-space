@@ -123,7 +123,7 @@ const isRemoteOf = (remote: RepoRef, { host, repo }: RepoRef) => remote.repo.toL
 // ── what the CLIs answer ──
 
 /** What is read of a pull request each time. */
-export type PullRequestRead = Pick<PullRequestLink, 'number' | 'title' | 'url' | 'state' | 'checks' | 'review' | 'base' | 'head' | 'headSha'>;
+export type PullRequestRead = Pick<PullRequestLink, 'number' | 'title' | 'url' | 'state' | 'checks' | 'review' | 'base' | 'head' | 'headSha' | 'changesAt'>;
 
 export const GH_FIELDS = 'number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName,headRefOid';
 export const GT_FIELDS = 'number,title,url,state,draft,merged,review_decision,reviews';
@@ -163,6 +163,14 @@ const isBranchName = (name: string) => /^[\w][\w./-]{0,199}$/.test(name) && !nam
 
 const branchesOf = (base: string, head: string) => ({ ...(base ? { base: base.slice(0, 200) } : {}), ...(head ? { head: head.slice(0, 200) } : {}) });
 
+const CHANGES_ASKED = new Set(['changes_requested', 'request_changes']);
+
+/** When the latest review asking for changes was given (its time as the forge writes it), and the head commit, when known. */
+function newsMarks(headSha: string, reviews: readonly { state: string; at: string }[]): Pick<PullRequestLink, 'headSha' | 'changesAt'> {
+  const changesAt = reviews.filter((review) => CHANGES_ASKED.has(review.state.toLowerCase()) && review.at).map((review) => review.at).sort().at(-1);
+  return { ...(headSha ? { headSha: headSha.slice(0, 100) } : {}), ...(changesAt ? { changesAt: changesAt.slice(0, 100) } : {}) };
+}
+
 const authorOf = (review: Json) => asString(review.author) || asString(asJson(review.author).login);
 
 /** What `gh pr view --json GH_FIELDS` says; null when it is not a pull request. */
@@ -172,17 +180,16 @@ export function fromGh(raw: unknown): PullRequestRead | null {
   const url = asString(raw.url);
   if (!Number.isInteger(number) || number < 1 || !url) return null;
   const state = asString(raw.state).toUpperCase();
-  const headSha = asString(raw.headRefOid);
   // a CheckRun is pending until COMPLETED, then its conclusion; a StatusContext has a state
   const checks = asArray(raw.statusCheckRollup).filter(isJson).map((check) => asString(check.state)
     || (asString(check.status).toUpperCase() === 'COMPLETED' ? asString(check.conclusion) : asString(check.status)) || 'pending');
-  const reviews = asArray(raw.latestReviews).filter(isJson).map((review) => ({ author: authorOf(review), state: asString(review.state) }));
+  const reviews = asArray(raw.latestReviews).filter(isJson).map((review) => ({ author: authorOf(review), state: asString(review.state), at: asString(review.submittedAt) }));
   return {
     number, url, title: asString(raw.title),
     state: state === 'MERGED' ? 'merged' : state === 'CLOSED' ? 'closed' : raw.isDraft === true ? 'draft' : 'open',
     checks: checksOf(checks), review: reviewOf(asString(raw.reviewDecision), reviews),
     ...branchesOf(asString(raw.baseRefName), asString(raw.headRefName)),
-    ...(headSha ? { headSha: headSha.slice(0, 100) } : {}),
+    ...newsMarks(asString(raw.headRefOid), reviews),
   };
 }
 
@@ -195,12 +202,13 @@ export function fromGt(raw: unknown, checks: unknown): PullRequestRead | null {
   const state = asString(raw.state).toLowerCase();
   const reviews = asArray(raw.reviews).filter(isJson).filter((review) => review.dismissed !== true)
     .sort((a, b) => asString(a.submitted_at).localeCompare(asString(b.submitted_at)))
-    .map((review) => ({ author: authorOf(review), state: asString(review.state) }));
+    .map((review) => ({ author: authorOf(review), state: asString(review.state), at: asString(review.submitted_at) }));
   return {
     number, url, title: asString(raw.title),
     state: raw.merged === true || state === 'merged' ? 'merged' : state === 'closed' ? 'closed' : raw.draft === true ? 'draft' : 'open',
     checks: checksOf(asArray(checks).filter(isJson).map((check) => asString(check.state) || 'pending')),
     review: reviewOf(asString(raw.review_decision), reviews),
+    ...newsMarks('', reviews),
   };
 }
 
@@ -382,20 +390,23 @@ function fail(cli: string): never { throw new Error(st.forges.unreadable(cli)); 
 // ── what changed ──
 
 export type PullRequestNews = 'checksPassed' | 'checksFailed' | 'approved' | 'changesRequested' | 'commented' | 'merged' | 'closed';
-type Watched = Pick<PullRequestLink, 'state' | 'checks' | 'review'>;
+type Watched = Pick<PullRequestLink, 'state' | 'checks' | 'review' | 'headSha' | 'changesAt'>;
 
 const ended = (state: PullRequestState) => state === 'merged' || state === 'closed';
 const REVIEW_NEWS: Partial<Record<ReviewState, PullRequestNews>> = { approved: 'approved', changes_requested: 'changesRequested', commented: 'commented' };
 
 /**
  * What is worth waking its session for between two reads: merged or closed (alone: nothing else matters then), its
- * checks finished (passed or failed, from any other state), a new review state.
+ * checks finished (passed or failed, from any other state, or failed again on a new head commit), a new review state
+ * (or changes asked again in a new review).
  */
 export function pullRequestNews(before: Watched, after: Watched): PullRequestNews[] {
   if (ended(after.state)) return after.state === before.state ? [] : [after.state === 'merged' ? 'merged' : 'closed'];
   const news: PullRequestNews[] = [];
-  if (after.checks !== before.checks && (after.checks === 'success' || after.checks === 'failure')) news.push(after.checks === 'success' ? 'checksPassed' : 'checksFailed');
-  const review = after.review !== before.review ? REVIEW_NEWS[after.review] : undefined;
+  const newHead = !!before.headSha && !!after.headSha && before.headSha !== after.headSha;
+  if ((after.checks !== before.checks || newHead) && (after.checks === 'success' || after.checks === 'failure')) news.push(after.checks === 'success' ? 'checksPassed' : 'checksFailed');
+  const askedAgain = after.review === 'changes_requested' && !!after.changesAt && after.changesAt !== before.changesAt;
+  const review = after.review !== before.review || askedAgain ? REVIEW_NEWS[after.review] : undefined;
   if (review) news.push(review);
   return news;
 }
@@ -538,14 +549,14 @@ const REVIEW_STATES: ReadonlySet<string> = new Set<ReviewState>(['approved', 'ch
 export function parsePullRequestLinks(raw: unknown): PullRequestLink[] | undefined {
   const links = asArray(raw).filter(isJson).flatMap((item): PullRequestLink[] => {
     const forge = FORGES.find((each) => each === item.forge);
-    const [host, repo, url, title, state, checks, review, base, head, headSha] = [item.host, item.repo, item.url, item.title, item.state, item.checks, item.review, item.base, item.head, item.headSha].map((value) => asString(value));
+    const [host, repo, url, title, state, checks, review, base, head, headSha, changesAt] = [item.host, item.repo, item.url, item.title, item.state, item.checks, item.review, item.base, item.head, item.headSha, item.changesAt].map((value) => asString(value));
     const number = asNumber(item.number);
     if (!forge || !host || host.length > 300 || !isRepo(repo) || !Number.isInteger(number) || number < 1) return [];
     if (!parsePullRequestUrl(url) || url.length > 2000 || !PULL_REQUEST_STATES.has(state) || !CHECKS_STATES.has(checks) || !REVIEW_STATES.has(review)) return [];
     const preReview = parsePullRequestPreReview(item.preReview);
     return [{
       forge, host, repo, number, url, title: title.slice(0, 300), state: state as PullRequestState, ...branchesOf(base, head), checks: checks as ChecksState, review: review as ReviewState,
-      ...(headSha ? { headSha: headSha.slice(0, 100) } : {}),
+      ...(headSha ? { headSha: headSha.slice(0, 100) } : {}), ...(changesAt ? { changesAt: changesAt.slice(0, 100) } : {}),
       watched: item.watched === true, checkedAt: Math.max(0, asNumber(item.checkedAt)),
       ...(preReview ? { preReview } : {}),
     }];

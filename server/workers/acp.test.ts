@@ -7,10 +7,11 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { agent as agentApp, type AnyMessage, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
 import type { AcpTransport } from './acp.ts';
-import { insideFolder, mcpArguments, mcpToolName, spawnTransport, unwrapShell } from './acp.ts';
+import { AcpAgent, insideFolder, mcpArguments, mcpToolName, spawnTransport, unwrapShell } from './acp.ts';
 import { replay } from './acp-replay.ts';
 import { openCodeModeEnv } from './agents.ts';
-import { AGENTS, type AgentLaunch, allows, createAcpDriver, signInState } from './run.ts';
+import { AGENTS, specOf } from './agents.ts';
+import { type AgentLaunch, allows, createAcpDriver, signInState } from './run.ts';
 import type { WorkerEvent, WorkerRunOptions } from './types.ts';
 
 const repo = mkdtempSync(path.join(os.tmpdir(), 'open-space-acp-'));
@@ -59,6 +60,19 @@ describe('an ACP agent run (codex-acp fixtures)', () => {
     assert.equal(end.denied, 0);
     assert.equal(end.cost, undefined, 'codex-acp sends usage_update without a cost');
     assert.deepEqual(signIns, ['ready']);
+  });
+
+  it('lets go of a call once it ended: a long session does not keep every call it made', async () => {
+    const played = replay('acp-codex-task.jsonl');
+    const acts: string[] = [];
+    const agent = new AcpAgent(played.transport, { cwd: '/work/task-dir', client: CLIENT, allow: () => true, onActivity: (event) => { if (event.t === 'act') acts.push(event.id); } });
+    const session = await agent.open();
+    await agent.setMode(session, 'workspace-write');
+    assert.equal(await agent.prompt('Create a file named note.txt containing the word hi.'), 'end_turn');
+    assert.deepEqual(acts, ['exec-2701a01b-6296-4ea5-b35f-09960ed45990']);
+    assert.equal(agent.callOf(acts[0]), undefined);
+    assert.deepEqual([...agent.files], ['note.txt']);
+    agent.close();
   });
 
   it('a task asking to write outside its folder is refused once, counted, and its call fails', async () => {
@@ -198,7 +212,7 @@ describe('a custom agent, which Open Space knows nothing about', () => {
   const agent = fileURLToPath(new URL('../fixtures/modes-acp-agent.mjs', import.meta.url));
   const run = async (modes: string, kind: 'review' | 'task') => {
     const launch: AgentLaunch = { file: process.execPath, args: [agent], env: { ...process.env, MODES: modes } };
-    const driver = createAcpDriver({ spec: AGENTS.custom, launch, client: CLIENT });
+    const driver = createAcpDriver({ spec: specOf('acp-goose'), launch, client: CLIENT });
     return endOf(await collect(driver.run({ cwd: repo, kind, task: 'look', scope: { uncommitted: true } }).events));
   };
 
@@ -218,6 +232,13 @@ describe('a custom agent, which Open Space knows nothing about', () => {
 
   it('a task runs on an agent with no modes at all', async () => {
     assert.equal((await run('', 'task')).ok, true);
+  });
+
+  it('a task on an agent Open Space knows never runs in its default mode when it lacks the one wanted', async () => {
+    const launch: AgentLaunch = { file: process.execPath, args: [agent], env: { ...process.env, MODES: 'agent,read-only' } };
+    const end = endOf(await collect(createAcpDriver({ spec: AGENTS.codex, launch, client: CLIENT }).run({ cwd: repo, kind: 'task', task: 'look', scope: { uncommitted: true } }).events));
+    assert.equal(end.ok, false);
+    assert.match(end.error ?? '', /workspace-write/);
   });
 
   it('a review does not run when it cannot be read only', async () => {

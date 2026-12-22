@@ -8,7 +8,8 @@ import { createCipheriv, createECDH, createHash, createPrivateKey, createPublicK
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cut } from '../shared/activity.ts';
-import type { PushDetail, PushPayload } from '../shared/push.ts';
+import { withoutFormats } from '../shared/plain-formats.ts';
+import { ID_PATTERN, type PushDetail, type PushPayload } from '../shared/push.ts';
 import type { AttentionKind, LimitQuestion, SessionInfo } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
 import { ApnsTokens, sendApns, type ApnsConfig, type ApnsRegistration, type ApnsTransport } from './apns.ts';
@@ -39,6 +40,8 @@ const SEND_TIMEOUT_MS = 10_000;
 export const DESK_ACTIVE_MS = 2 * 60_000;
 /** Events of one session closer than this make one notification: the last one. */
 export const PUSH_DEBOUNCE_MS = 1500;
+/** A permission or a question whose notification failed is sent again after these, while it waits. */
+export const PUSH_RETRY_MS: readonly number[] = [5000, 30_000];
 
 const b64 = (bytes: Buffer | Uint8Array) => Buffer.from(bytes).toString('base64url');
 const unpadded = (value: unknown) => (typeof value === 'string' ? value.replace(/=+$/, '') : '');
@@ -139,8 +142,12 @@ export function encryptPayload(plaintext: Buffer, subscription: Pick<PushSubscri
   return Buffer.concat([header, asPublic, ciphertext]);
 }
 
-/** sent; gone: the push service no longer knows it (404, 410), drop it; failed: anything else; refused: not an address of the allowlist, never called. */
+/**
+ * sent; gone: the push service no longer knows it (404, 410), or refuses it for another key than ours (403: this
+ * computer made new keys), drop it; failed: anything else; refused: not an address of the allowlist, never called.
+ */
 export type PushOutcome = { kind: 'sent' | 'gone' | 'failed' | 'refused'; status?: number };
+const OTHER_KEY = /VapidPkHashMismatch|do not correspond to the credentials|public key mismatch/i;
 type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 /**
@@ -168,8 +175,9 @@ export async function sendPush(subscription: PushSubscription, payload: PushPayl
       },
       body,
     });
-    await response.body?.cancel().catch(() => {});
-    if (response.status === 404 || response.status === 410) return { kind: 'gone', status: response.status };
+    const otherKey = response.status === 403 && OTHER_KEY.test((await response.text().catch(() => '')).slice(0, 2000));
+    if (response.status !== 403) await response.body?.cancel().catch(() => {});
+    if (otherKey || response.status === 404 || response.status === 410) return { kind: 'gone', status: response.status };
     return response.status >= 200 && response.status < 300 ? { kind: 'sent', status: response.status } : { kind: 'failed', status: response.status };
   } catch {
     return { kind: 'failed' };
@@ -214,7 +222,7 @@ export function pushPayload(session: SessionInfo, kind: AttentionKind, detail: P
   if (detail === 'discreet') return { ...base, title: 'Atrium', body: words.discreet };
   if (detail === 'name') return { ...base, title: 'Atrium', body: words.waiting[kind](cut(session.title || session.name, 60)) };
   const summary = kind === 'error' ? session.error ?? ''
-    : kind === 'finished' ? session.lastMessage
+    : kind === 'finished' ? withoutFormats(session.lastMessage)
       : asked?.questions?.[0]?.question ?? (asked && SHOWN_DETAIL.has(asked.tool) ? words.tool(asked.tool, asked.detail) : asked?.tool ?? '');
   return { ...base, title: cut(`${session.title || session.name} ${st.notifier[kind]}`, 100), body: cut(summary, SUMMARY) };
 }
@@ -252,14 +260,21 @@ interface ApnsDeps {
   transport: ApnsTransport;
 }
 
+const isUrgent = (kind: AttentionKind) => kind === 'permission' || kind === 'question';
+
 /**
  * The notifier's events (permission, question, finished, error) to the subscribed phones: one per session after
  * PUSH_DEBOUNCE_MS without another (the last one wins, and its tag replaces the one shown), sent only if what it says
- * still holds (a permission answered meanwhile goes nowhere), to the devices pushRecipients picks.
+ * still holds (a permission answered meanwhile goes nowhere), to the devices pushRecipients picks. A permission or a
+ * question that a device did not get (its push service or Apple failed) is sent to it again (PUSH_RETRY_MS); one held
+ * back from a device for having Atrium in front goes to it once that page is gone (pageGone), if it still waits.
  */
 export class PushSender {
   private readonly deps: PushSenderDeps;
+  /** by session, the notification to send next: after the debounce, or a retry */
   private readonly waiting = new Map<string, ReturnType<typeof setTimeout>>();
+  /** by device, the sessions whose permission or question it was not sent for having Atrium in front */
+  private readonly heldBack = new Map<string, Map<string, AttentionKind>>();
 
   constructor(deps: PushSenderDeps) {
     this.deps = deps;
@@ -273,13 +288,49 @@ export class PushSender {
 
   attention(kind: AttentionKind, session: SessionInfo) {
     if (!this.deps.targets().length && !this.apnsTargets().length) return;
-    clearTimeout(this.waiting.get(session.id));
+    this.later(session.id, PUSH_DEBOUNCE_MS, () => this.flush(session.id, kind));
+  }
+
+  /**
+   * A notice of Atrium about a session (a pipeline member that is KO, late, or waits for a go), to the phones like its
+   * events: `brief` at the detail level `name`, `body` at `full`, neither when discreet.
+   */
+  notice(title: string, body: string, sessionId: string, kind: AttentionKind, brief = body) {
+    if ((!this.deps.targets().length && !this.apnsTargets().length) || !ID_PATTERN.test(sessionId)) return;
+    const words = st.push;
+    const detail = this.deps.detail();
+    const payload: PushPayload = {
+      title: detail === 'discreet' ? 'Atrium' : cut(title, 100), body: cut(detail === 'discreet' ? words.discreet : detail === 'name' ? brief : body, SUMMARY),
+      sessionId, kind, labels: { allow: words.allow, deny: words.deny, denied: words.denied },
+    };
+    this.send(payload, kind).catch((error: unknown) => this.failed(error));
+  }
+
+  /** A device's page in front was hidden or closed, or stopped answering (a phone locked before it said so): what was held back from it and still waits goes to it now. */
+  pageGone(deviceId: string) {
+    const held = this.heldBack.get(deviceId);
+    this.heldBack.delete(deviceId);
+    for (const [sessionId, kind] of held ?? []) this.flush(sessionId, kind, 0, new Set([deviceId])).catch((error: unknown) => this.failed(error));
+  }
+
+  /** A device's page came in front or left it (hidden, locked, closed): leaving it is pageGone. */
+  pageMoved(deviceId: string, before: boolean, after: boolean) {
+    if (before && !after) this.pageGone(deviceId);
+  }
+
+  /** The session's next notification, replacing one not sent yet. */
+  private later(sessionId: string, delay: number, run: () => Promise<void>) {
+    clearTimeout(this.waiting.get(sessionId));
     const timer = setTimeout(() => {
-      this.waiting.delete(session.id);
-      this.flush(session.id, kind).catch((error: unknown) => this.deps.log(`push failed: ${error instanceof Error ? error.message : String(error)}`));
-    }, PUSH_DEBOUNCE_MS);
+      this.waiting.delete(sessionId);
+      run().catch((error: unknown) => this.failed(error));
+    }, delay);
     timer.unref?.();
-    this.waiting.set(session.id, timer);
+    this.waiting.set(sessionId, timer);
+  }
+
+  private failed(error: unknown) {
+    this.deps.log(`push failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 
   /** A usage limit asks what its stopped sessions do: one notification for the whole question, opening its first session. */
@@ -288,52 +339,78 @@ export class PushSender {
     const words = st.push;
     const { title, body } = this.deps.detail() === 'discreet' ? { title: 'Atrium', body: words.discreet } : said;
     const payload: PushPayload = { title, body: cut(body, SUMMARY), sessionId: question.sessions[0], kind: 'question', labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
-    this.send(payload, 'question').catch((error: unknown) => this.deps.log(`push failed: ${error instanceof Error ? error.message : String(error)}`));
+    this.send(payload, 'question').catch((error: unknown) => this.failed(error));
   }
 
-  private async flush(sessionId: string, kind: AttentionKind) {
+  /** The session's notification, to the devices of `only` when given; the devices it failed to reach get it again while it waits. */
+  private async flush(sessionId: string, kind: AttentionKind, attempt = 0, only?: ReadonlySet<string>) {
     const session = this.deps.session(sessionId);
-    if (!session || ((kind === 'permission' || kind === 'question') && !session.permissions.length)) return;
-    await this.send(pushPayload(session, kind, this.deps.detail()), kind);
+    if (!session || (isUrgent(kind) && !session.permissions.length)) return;
+    const missed = await this.send(pushPayload(session, kind, this.deps.detail()), kind, only, isUrgent(kind) ? sessionId : undefined);
+    const delay = PUSH_RETRY_MS[attempt];
+    if (isUrgent(kind) && missed.size && delay !== undefined) this.later(sessionId, delay, () => this.flush(sessionId, kind, attempt + 1, missed));
   }
 
-  private async send(payload: PushPayload, kind: AttentionKind) {
+  /**
+   * Sends to the recipients (those of `only`, when given); the devices it failed to reach. `heldFor`: the session whose
+   * notification a device with Atrium in front does not get now, kept for pageGone.
+   */
+  private async send(payload: PushPayload, kind: AttentionKind, only?: ReadonlySet<string>, heldFor?: string): Promise<Set<string>> {
     const now = (this.deps.now ?? Date.now)();
-    const targets = this.deps.targets();
-    const apnsTargets = this.apnsTargets();
-    const to = new Set(pushRecipients([...targets, ...apnsTargets].map((target) => target.deviceId), this.deps.pages(), now));
-    if (!to.size) return;
-    await Promise.all([
+    const targets = this.deps.targets().filter((target) => !only || only.has(target.deviceId));
+    const apnsTargets = this.apnsTargets().filter((target) => !only || only.has(target.deviceId));
+    const ids = [...targets, ...apnsTargets].map((target) => target.deviceId);
+    const pages = this.deps.pages();
+    const to = new Set(pushRecipients(ids, pages, now));
+    if (heldFor) this.holdBack(heldFor, kind, ids, to, pushRecipients(ids, pages.filter((page) => page.deviceId === null), now));
+    if (!to.size) return new Set();
+    const missed = await Promise.all([
       this.sendWeb(targets.filter((target) => to.has(target.deviceId)), payload, kind, now),
       this.sendApns(APNS_KINDS.has(kind) ? apnsTargets.filter((target) => to.has(target.deviceId)) : [], payload, now),
     ]);
+    return new Set(missed.flat());
   }
 
-  private async sendApns(targets: ApnsTarget[], payload: PushPayload, now: number) {
+  /** Keeps the devices that did not get the session's notification only for having Atrium in front (`reachable`: those that would have without their own page). */
+  private holdBack(sessionId: string, kind: AttentionKind, ids: readonly string[], to: ReadonlySet<string>, reachable: readonly string[]) {
+    for (const id of ids) {
+      const held = this.heldBack.get(id) ?? new Map<string, AttentionKind>();
+      if (to.has(id) || !reachable.includes(id)) held.delete(sessionId);
+      else held.set(sessionId, kind);
+      if (held.size) this.heldBack.set(id, held);
+      else this.heldBack.delete(id);
+    }
+  }
+
+  private async sendApns(targets: ApnsTarget[], payload: PushPayload, now: number): Promise<string[]> {
     const apns = this.deps.apns;
     const config = apns?.config();
-    if (!apns || !config || !targets.length) return;
+    if (!apns || !config || !targets.length) return [];
     const jwt = this.apnsTokens.token(config, now);
-    await Promise.all(targets.map(async ({ deviceId, registration }) => {
+    const outcomes = await Promise.all(targets.map(async ({ deviceId, registration }) => {
       const outcome = await sendApns(registration, payload, config, jwt, now, apns.transport);
       if (outcome.kind === 'gone') {
         apns.drop(deviceId, registration.token);
         this.deps.log(`push: Apple no longer knows a device's token (${outcome.status}${outcome.reason ? ` ${outcome.reason}` : ''}), dropped`);
       } else if (outcome.kind !== 'sent') this.deps.log(`push to Apple ${outcome.kind}${outcome.status ? ` (${outcome.status}${outcome.reason ? ` ${outcome.reason}` : ''})` : ''}`);
+      return outcome.kind === 'failed' ? [deviceId] : [];
     }));
+    return outcomes.flat();
   }
 
-  private async sendWeb(targets: PushTarget[], payload: PushPayload, kind: AttentionKind, now: number) {
-    if (!targets.length) return;
+  private async sendWeb(targets: PushTarget[], payload: PushPayload, kind: AttentionKind, now: number): Promise<string[]> {
+    if (!targets.length) return [];
     const keys = this.deps.keys();
-    await Promise.all(targets.map(async ({ deviceId, subscription }) => {
-      const outcome = await sendPush(subscription, payload, keys, { urgent: kind === 'permission' || kind === 'question', now }, this.deps.fetcher);
+    const outcomes = await Promise.all(targets.map(async ({ deviceId, subscription }) => {
+      const outcome = await sendPush(subscription, payload, keys, { urgent: isUrgent(kind), now }, this.deps.fetcher);
       // the host only: the rest of the address is the phone's own
       const host = pushEndpoint(subscription.endpoint)?.host ?? '?';
       if (outcome.kind === 'gone') {
         this.deps.drop(deviceId, subscription.endpoint);
         this.deps.log(`push: ${host} no longer knows a device's subscription (${outcome.status}), dropped`);
       } else if (outcome.kind !== 'sent') this.deps.log(`push to ${host} ${outcome.kind}${outcome.status ? ` (${outcome.status})` : ''}`);
+      return outcome.kind === 'failed' ? [deviceId] : [];
     }));
+    return outcomes.flat();
   }
 }

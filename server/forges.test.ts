@@ -259,6 +259,31 @@ describe('a session’s pull requests', () => {
     assert.equal(calls.length, reads, 'a merged pull request is not read again');
   });
 
+  it('wakes its session again for checks failing on a new head commit, and for changes asked again in a new review', async () => {
+    const { run, world } = github();
+    const { pullRequests, woken, links } = harness(run);
+    const failing = [{ __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
+    world.pr = { ...world.pr, headRefOid: 'aaa111', statusCheckRollup: failing } as typeof world.pr;
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    world.pr = { ...world.pr, headRefOid: 'aaa111' } as typeof world.pr;
+    await pullRequests.poll();
+    assert.equal(woken.length, 0, 'the same failure is no news');
+    world.pr = { ...world.pr, headRefOid: 'bbb222' } as typeof world.pr;
+    await pullRequests.poll();
+    assert.equal(woken.length, 1, 'the fix pushed failed too');
+    assert.equal(links()[0]?.headSha, 'bbb222');
+    const asked = (at: string) => ({ author: { login: 'ana' }, state: 'CHANGES_REQUESTED', submittedAt: at });
+    world.pr = { ...world.pr, reviewDecision: 'CHANGES_REQUESTED', latestReviews: [asked('2026-12-01T10:00:00Z')] };
+    await pullRequests.poll();
+    assert.equal(woken.length, 2);
+    await pullRequests.poll();
+    assert.equal(woken.length, 2, 'the same review is no news');
+    world.pr = { ...world.pr, latestReviews: [asked('2026-12-01T12:00:00Z')] };
+    await pullRequests.poll();
+    assert.equal(woken.length, 3, 'changes asked again after the fix');
+    assert.deepEqual(parsePullRequestLinks(links())?.map((link) => [link.headSha, link.changesAt]), [['bbb222', '2026-12-01T12:00:00Z']], 'kept in sessions.json');
+  });
+
   it('keeps the last state when the forge cannot be read, and tries again later and later', async () => {
     const { run, world, calls } = github();
     const { pullRequests, woken, links, clock } = harness(run);

@@ -6,7 +6,7 @@ import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, 
 import { asideQuestion, commandSuggestions, findCommands, ownCommand, sessionCommands, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
 import { diffRows } from './diff.ts';
 import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placement, removeFrom, replaceIn, retile } from './stack.ts';
-import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
+import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningDrawings, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
 import { attentionKind, attentionQueue, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, relaysAtLimit, sessionsSignal, tabTitle } from './queue.ts';
@@ -200,6 +200,56 @@ describe('a handoff to another provider in the thread', () => {
     const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
     assert.equal(items.some((item) => item.kind === 'user'), false);
     assert.ok(items.some((item) => item.kind === 'assistant'));
+  });
+});
+
+describe('a picture an agent generated in the thread', () => {
+  const hire: OfficeEvent = { k: 'hire', id: 'w1', type: 'image', name: 'Codex', task: 'un phare', prompt: 'un phare', worker: 'codex' };
+  const picture = (name: string, run?: string): OfficeEvent => ({ k: 'files', who: 'chef', caption: 'Générée par Codex', generated: { by: 'codex', prompt: 'un phare', width: 1200, height: 500, ...(run ? { run } : {}) }, files: [{ title: name, stored: name, image: true, size: 9 }] });
+  const threadFrom = (events: OfficeEvent[]) => threadOf(buildFeed(events.map((ev, index) => logged(index + 1, ev))).items, null);
+
+  it('takes the place of its run: one entry, without the call that asked for it nor its report', () => {
+    const thread = threadFrom([
+      { k: 'act', who: 'chef', id: 't0', tool: 'ToolSearch', detail: 'select:mcp__open-space__generate_image' }, { k: 'act_done', who: 'chef', id: 't0', ok: true },
+      { k: 'act', who: 'chef', id: 't1', tool: 'mcp__open-space__generate_image', detail: 'generate image' }, hire, { k: 'act_done', who: 'chef', id: 't1', ok: true },
+      picture('p.png', 'w1'), { k: 'report', who: 'w1', text: 'Rapport de Codex (image): …' }, { k: 'leave', who: 'w1', ok: true, tokens: 0, tools: 1, ms: 5 },
+      { k: 'start', text: 'Rapport de Codex (image): …', quiet: true }, { k: 'say', who: 'chef', text: 'Voilà le phare.' },
+    ]);
+    assert.deepEqual(thread.map((entry) => entry.kind), ['pictures', 'assistant']);
+    const entry = thread[0];
+    assert.deepEqual(entry.kind === 'pictures' && entry.runs[0].image.pictures.map(({ file }) => file.title), ['p.png']);
+  });
+
+  it('gathers runs in a row, keeps a call that failed, and shows alone a picture made outside a run', () => {
+    const thread = threadFrom([
+      hire, { ...hire, id: 'w2' } as OfficeEvent, picture('own.png'),
+      { k: 'act', who: 'chef', id: 't1', tool: 'mcp__open-space__generate_image', detail: 'generate image' }, { k: 'act_done', who: 'chef', id: 't1', ok: false },
+    ]);
+    assert.deepEqual(thread.map((entry) => entry.kind), ['pictures', 'files', 'tools']);
+    assert.equal(thread[0].kind === 'pictures' && thread[0].runs.length, 2);
+  });
+
+  it('follows who draws from one agent to the next, and why each gave up', () => {
+    const limit = { by: 'codex', cause: 'limit', reason: 'HTTP 429' } as const;
+    const refusal = { by: 'gemini', cause: 'noImage', reason: 'Je ne dessine pas ça.' } as const;
+    const events: OfficeEvent[] = [
+      hire, { k: 'act', who: 'w1', id: 'a1', tool: 'Image generation', detail: '' },
+      { k: 'say', who: 'w1', text: 'Gemini prend le relais.', renamed: 'Gemini', relay: { to: 'gemini', failure: limit } },
+    ];
+    const relayed = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
+    const run = relayed[0].kind === 'subagent' ? relayed[0] : undefined;
+    assert.deepEqual([run?.name, run?.image?.by, run?.image?.drawing, run?.image?.failures], ['Gemini', 'gemini', false, [limit]]);
+    assert.deepEqual(relayed.flatMap((item) => (item.kind === 'assistant' ? [item.author] : [])), ['Codex'], 'the handover is signed by the one before');
+    const over = buildFeed([...events, { k: 'leave', who: 'w1', ok: false, tokens: 0, tools: 1, ms: 5, failure: refusal } as OfficeEvent].map((ev, index) => logged(index + 1, ev))).items[0];
+    assert.deepEqual(over.kind === 'subagent' && over.image?.failures, [limit, refusal]);
+  });
+});
+
+describe('runningDrawings', () => {
+  it('gives the image runs Escape stops first, never a review nor a task', () => {
+    const worker = { name: 'Codex', worker: 'codex', since: 1 } as const;
+    assert.deepEqual(runningDrawings({ workers: [{ ...worker, id: 'w1', kind: 'image' }, { ...worker, id: 'w2', kind: 'task' }, { ...worker, id: 'w3', kind: 'image' }] }), ['w1', 'w3']);
+    assert.deepEqual(runningDrawings({}), []);
   });
 });
 

@@ -1,14 +1,13 @@
-import { WORKER_CLIS, type WorkerCli } from '../../shared/protocol.ts';
+import { agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { agentName } from '../state/agent-name.ts';
-import { agentOn } from '../state/queue.ts';
 
 /** The agents Open Space found (signed in or not) and that are on, then the one a saved trigger or pipeline names even if it is gone or off. */
 function useAgentChoices(chosen: WorkerCli | undefined) {
   const workerStatus = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
-  const found = WORKER_CLIS.filter((cli) => (workerStatus[cli] && agentOn(cli, preferences)) || cli === chosen);
+  const found = agentClis(preferences).filter((cli) => (workerStatus[cli] && agentOn(cli, preferences)) || cli === chosen);
   return { found, name: (cli: WorkerCli | 'claude') => agentName(cli, preferences) };
 }
 

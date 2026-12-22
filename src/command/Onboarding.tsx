@@ -3,23 +3,25 @@ import { DEFAULT_DEVICE_PERMISSIONS } from '../../shared/devices.ts';
 import { LANGUAGES } from '../../shared/i18n.ts';
 import { isFullPath } from '../../shared/paths.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
-import { DEFAULT_WORKER_PREFERENCES, type IsolateMode, type Preferences, type WorkerDetails, WORKER_CLIS, workerModelKey } from '../../shared/protocol.ts';
-import { ALL_PROVIDERS, ASK_MODES, type AskMode, PROVIDERS } from '../../shared/providers.ts';
+import { DEFAULT_WORKER_PREFERENCES, type IsolateMode, type Preferences, type WorkerDetails, agentChange, agentClis, agentModel as agentModelOf } from '../../shared/protocol.ts';
+import { askModes as askModesOf, isBuiltIn, providerOrder, type AskMode, type BuiltInCli, type WorkerCli } from '../../shared/providers.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, homeRelative } from '../lib/format.ts';
 import { IS_WINDOWS } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
-import { askModeFor, installCommand, type SetupAgent, setupAgents, type SetupCli, setupDefault } from '../state/setup-agents.ts';
+import { askModeFor, installCommand, type SetupAgent, setupAgents, type SetupCli, setupDefault, signInLine } from '../state/setup-agents.ts';
 import {
   AutomatonIcon, BrandMark, CheckIcon, ClaudeIcon, ChevronDownIcon, DashboardIcon, FolderIcon, HandIcon, PencilIcon, PipelineIcon, PlusIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TuneIcon, GuardIcon,
 } from './Icons.tsx';
 import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { markNewsSeen } from './WhatsNewDialog.tsx';
-import { AgentLogo } from './ProviderChip.tsx';
+import { AgentLogo } from './AgentBadge.tsx';
 import { Fibre } from './Fibre.tsx';
 import { agentName } from '../state/agent-name.ts';
+import { agentOffers, catalogAgent, withAgent } from '../state/agent-catalog.ts';
+import { AgentCatalogDialog } from './AgentCatalog.tsx';
 
 const STEPS = ['check', 'folders', 'work', 'notify', 'launch'] as const;
 const MODE_ICONS: Record<AskMode, ReactNode> = { manual: <HandIcon />, acceptEdits: <PencilIcon />, auto: <GuardIcon /> };
@@ -27,6 +29,8 @@ const MODELS = ['opus', 'sonnet', 'haiku'];
 const REVEAL_MS = 420;
 const SETTLE_MS = 80;
 const LEAVE_MS = 520;
+
+const ALSO_HERE = 4;
 
 export function Onboarding() {
   const [introDone, setIntroDone] = useState(introSkipped);
@@ -54,7 +58,7 @@ export function Onboarding() {
   const [defaultFolder, setDefaultFolder] = useState(saved.defaultFolder);
   const [mode, setMode] = useState<AskMode>(returning && saved.permissionMode !== 'plan' ? saved.permissionMode : 'auto');
   const [model, setModel] = useState(returning && MODELS.includes(saved.model) ? saved.model : 'opus');
-  const [agentModel, setAgentModel] = useState<Partial<Record<SetupCli, string>>>(() => Object.fromEntries(WORKER_CLIS.map((cli) => [cli, saved[workerModelKey(cli)]])));
+  const [agentModel, setAgentModel] = useState<Partial<Record<SetupCli, string>>>(() => Object.fromEntries(agentClis(saved).map((cli) => [cli, agentModelOf(cli, saved)])));
   const [picked, setPicked] = useState<SetupCli | null>(null);
   const [opened, setOpened] = useState<SetupCli | null>(null);
   const [checksBefore, setChecksBefore] = useState(checks);
@@ -71,6 +75,13 @@ export function Onboarding() {
   const words = t.onboarding;
 
   const agents = setupAgents({ claude, account, status: workerStatus, preferences: storedPreferences });
+  const catalogFound = useSessions((s) => s.catalogFound);
+  const [catalog, setCatalog] = useState(false);
+  const alsoHere = agentOffers({ preferences: storedPreferences, status: workerStatus, catalogFound }).filter((offer) => offer.state === 'here').slice(0, ALSO_HERE);
+  const addFromCatalog = (cli: WorkerCli) => {
+    const entry = catalogAgent(cli);
+    if (entry && !isBuiltIn(cli)) useSessions.getState().setPreferences(withAgent(storedPreferences, { id: cli, name: entry.name, command: entry.command }));
+  };
   const readyAgents = agents.filter((agent) => agent.state === 'ready');
   const chosenAgent = setupDefault(agents, picked, saved);
   const agent = chosenAgent ?? 'claude';
@@ -80,7 +91,7 @@ export function Onboarding() {
   const [settled, setSettled] = useState(0);
   const checked = known && settled >= agents.length;
   const blocked = checked && !chosenAgent;
-  const askModes = ASK_MODES[agent];
+  const askModes = askModesOf(agent);
   const askMode = askModeFor(askModes, mode);
 
   const checkAgain = () => {
@@ -98,7 +109,7 @@ export function Onboarding() {
     const preferences: Preferences = {
       notifications: true, defaultFolder: home, model, permissionMode: askMode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, absenceRecap: true,
       journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '',
-      copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, ...(agent !== 'claude' && { [workerModelKey(agent)]: agentModel[agent] ?? '' }), defaultProvider: agent, providerFallback: false, providerFallbackOrder: [...ALL_PROVIDERS],
+      copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES,  defaultProvider: agent, providerFallback: false, providerFallbackOrder: providerOrder(storedPreferences), agents: storedPreferences.agents, imageAgent: 'off', imageRelay: true, ...(agent !== 'claude' && agentChange(agent, storedPreferences, { model: agentModel[agent] ?? '' })),
       ...CACHE_PREFERENCES,
       language, roots: chosen,
     };
@@ -184,6 +195,15 @@ export function Onboarding() {
                   />
                 ))}
               </div>
+              {checked && (
+                <div className="cp-onb__more">
+                  {alsoHere.length > 0 && <span>{words.check.alsoHere}</span>}
+                  {alsoHere.map(({ cli, name }) => (
+                    <button key={cli} type="button" aria-label={words.check.addAgent(name)} title={words.check.addAgent(name)} onClick={() => addFromCatalog(cli)}><AgentLogo cli={cli} />{name}<PlusIcon /></button>
+                  ))}
+                  <button type="button" data-link onClick={() => setCatalog(true)}>{words.check.others}</button>
+                </div>
+              )}
               <div className="cp-onb__detail" aria-live="polite">
                 {checked && (shownAgent && shownAgent.state !== 'ready' ? <AgentHelp key={shownAgent.cli} agent={shownAgent} name={nameOf(shownAgent.cli)} busy={!!account?.busy} onSignIn={() => send({ t: 'claudeLogin' })} />
                   : git === null ? <Help title={words.check.gitMissing} text={words.check.gitWhy}><Command text={IS_WINDOWS ? 'winget install Git.Git' : 'xcode-select --install'} /></Help>
@@ -266,6 +286,7 @@ export function Onboarding() {
               ? <button type="button" className="cp-onb__button" disabled={!ready} onClick={next}>{words.next} <kbd>⏎</kbd></button>
               : <button type="button" className="cp-onb__button" onClick={finish}>{words.launch.open} <kbd>⏎</kbd></button>}
           </footer>
+          {catalog && <AgentCatalogDialog onClose={() => setCatalog(false)} />}
         </main>
       </div>
     </div>
@@ -297,12 +318,14 @@ function Help({ title, text, children }: { title: string; text: string; children
   return <div className="cp-onb__how"><div><b>{title}</b><small>{text}</small></div>{children}</div>;
 }
 
+const isSetup = (cli: SetupCli): cli is BuiltInCli | 'claude' => cli === 'claude' || isBuiltIn(cli);
+
 function AgentHelp({ agent: { cli, state }, name, busy, onSignIn }: { agent: SetupAgent; name: string; busy: boolean; onSignIn: () => void }) {
   const words = t.onboarding.check;
-  if (state === 'missing') return <Help title={cli === 'custom' ? name : words.needs[cli]} text={cli === 'custom' ? '' : words.after[cli]}><Command text={installCommand(cli, IS_WINDOWS)} /></Help>;
+  if (state === 'missing') return <Help title={isSetup(cli) ? words.needs[cli] : name} text={isSetup(cli) ? words.after[cli] : ''}><Command text={installCommand(cli, IS_WINDOWS)} /></Help>;
   if (cli === 'claude') return <Help title={words.connect(name)} text={words.browser}><button type="button" className="cp-onb__allow" disabled={busy} onClick={onSignIn}>{words.signIn}</button></Help>;
-  if (cli === 'custom') return <Help title={words.connect(name)} text={words.customSignIn}>{null}</Help>;
-  return <Help title={words.connect(name)} text={cli === 'kimi' ? words.after.kimi : words.terminal}><Command text={cli === 'kimi' ? 'kimi' : PROVIDERS[cli].signIn} /></Help>;
+  if (!isBuiltIn(cli)) return <Help title={words.connect(name)} text={words.customSignIn}>{null}</Help>;
+  return <Help title={words.connect(name)} text={cli === 'kimi' ? words.after.kimi : words.terminal}><Command text={signInLine(cli)} /></Help>;
 }
 
 function AgentModel({ value, models, name, onChange }: { value: string; models: WorkerDetails['models']; name: string; onChange: (model: string) => void }) {
@@ -434,8 +457,9 @@ function Desk({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active) { setShown(false); return; }
     const first = window.setTimeout(() => setShown(true), 500);
-    const loop = window.setInterval(() => { setShown(false); window.setTimeout(() => setShown(true), 900); }, 4200);
-    return () => { clearTimeout(first); clearInterval(loop); };
+    let again: number | undefined;
+    const loop = window.setInterval(() => { setShown(false); again = window.setTimeout(() => setShown(true), 900); }, 4200);
+    return () => { clearTimeout(first); clearTimeout(again); clearInterval(loop); };
   }, [active]);
   const words = t.onboarding.notify.sample;
   return (

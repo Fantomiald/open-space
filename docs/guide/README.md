@@ -1,8 +1,8 @@
-# Open Space user guide
+# Atrium user guide
 
 [Français](README.fr.md) · [Back to the README](../../README.md)
 
-How Open Space works once it is installed. Each page has a French version.
+How Atrium works once it is installed. Each page has a French version.
 
 | Page | What it covers |
 |---|---|

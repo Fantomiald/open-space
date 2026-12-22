@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cronMatches, isCron, nextCronRun, parseCron } from './cron.ts';
+import { cronMatches, isCron, nextCronRun, parseCron, repeatedRun } from './cron.ts';
 
 const at = (year: number, month: number, day: number, hour = 0, minute = 0) => new Date(year, month - 1, day, hour, minute).getTime();
 
@@ -23,6 +23,24 @@ describe('cron expressions', () => {
     assert.ok(cronMatches(cron, at(2026, 11, 13)), 'the 13th');
     assert.ok(cronMatches(cron, at(2026, 11, 20)), 'a Friday');
     assert.ok(!cronMatches(cron, at(2026, 11, 19)));
+  });
+
+  it('reads a day field starting with "*" as unrestricted, so a "*/2" day and a weekday must both match (Vixie cron)', () => {
+    const cron = parseCron('0 9 */2 * 1')!;
+    assert.ok(cronMatches(cron, at(2026, 11, 9, 9, 0)), 'Monday the 9th, an odd day');
+    assert.ok(!cronMatches(cron, at(2026, 11, 16, 9, 0)), 'Monday the 16th, an even day');
+    assert.ok(!cronMatches(cron, at(2026, 11, 11, 9, 0)), 'Wednesday the 11th, not a Monday');
+    assert.equal(nextCronRun(cron, at(2026, 11, 9, 10, 0)), at(2026, 11, 23, 9, 0));
+  });
+
+  it('tells a local minute the clock comes back to from a new one, for a job that is not of every hour', () => {
+    const twice = parseCron('*/20 2 * * *')!;
+    const fired = { minute: 1000, wall: 500 };
+    assert.equal(repeatedRun(twice, fired, { minute: 1020, wall: 460 }), true, '2:00 again, after 2:40');
+    assert.equal(repeatedRun(twice, fired, { minute: 1060, wall: 500 }), true, '2:40 again');
+    assert.equal(repeatedRun(twice, fired, { minute: 1061, wall: 501 }), false, 'past the hour that came back');
+    assert.equal(repeatedRun(twice, fired, { minute: 1020, wall: 160 }), false, 'another time zone, six hours back');
+    assert.equal(repeatedRun(parseCron('*/20 * * * *')!, fired, { minute: 1020, wall: 460 }), false, 'a job of every hour');
   });
 
   it('finds the next run, and none for a day that never comes', () => {

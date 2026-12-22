@@ -2,7 +2,7 @@
 
 [English](sessions.md) · [Sommaire du guide](README.fr.md)
 
-Chaque session est un processus `claude -p`, affiché comme un personnage à son bureau. Cette page explique quand ce processus tourne, quand il s'arrête, et ce qui compte dans la limite.
+Chaque session est un processus de son agent (`claude -p` pour Claude Code, une commande ACP pour les autres). Cette page explique quand ce processus tourne, quand il s'arrête, et ce qui compte dans la limite.
 
 ## Les états
 
@@ -21,8 +21,8 @@ Chaque session est un processus `claude -p`, affiché comme un personnage à son
 Le menu de la session propose trois façons d'arrêter.
 
 - **Interrompre** arrête le tour en cours. La session reste ouverte et garde son processus. L'outil MCP `stop_session` et la commande Telegram `/stop` font la même chose.
-- **Repos** envoie la session en salle de repos. Claude Code s'arrête et la session ne prend plus de place. Son prochain message relance le processus sur la même conversation. Activer Remote Control la rappelle aussi. L'outil MCP `rest_session` fait la même chose.
-- **Éteindre** retire la session d'Open Space. Ses clés sont oubliées. Si elle a sa propre branche, tu choisis de la fusionner, la garder ou la jeter. Tu peux la reprendre depuis **Reprendre** : elle revient avec son nom, et avec tout son fil pendant 30 jours. La transcription de Claude Code elle-même n'est pas touchée.
+- **Repos** met la session en veille. Son agent s'arrête et la session ne prend plus de place. Son prochain message relance le processus sur la même conversation. Activer Remote Control la rappelle aussi. L'outil MCP `rest_session` fait la même chose.
+- **Éteindre** retire la session d'Atrium. Ses clés sont oubliées. Si elle a sa propre branche, tu choisis de la fusionner, la garder ou la jeter. Tu peux la reprendre depuis **Reprendre** : elle revient avec son nom, et avec tout son fil pendant 30 jours. La transcription de Claude Code elle-même n'est pas touchée.
 
 Si la session a lancé du travail en fond (sous-agents, tâches en arrière-plan, réveils programmés), Repos demande d'abord : ce qu'elle a lancé s'arrête avec elle.
 
@@ -30,7 +30,7 @@ Si la session a lancé du travail en fond (sous-agents, tâches en arrière-plan
 
 `OFFICE_MAX_LIVE` (par défaut `12`) plafonne le nombre de processus `claude` vivants. Chaque processus vivant compte, y compris une session en `wait` qui attend seulement ton prochain message.
 
-Quand une nouvelle session a besoin d'un processus et que la limite est atteinte, Open Space libère la session vivante qui attend depuis le plus longtemps. Il ne libère jamais une session qui travaille, qui te demande quelque chose, ou qui garde son processus (voir plus bas). S'il n'y en a aucune à libérer, la nouvelle session ne démarre pas et un message dit d'en arrêter une.
+Quand une nouvelle session a besoin d'un processus et que la limite est atteinte, Atrium libère la session vivante qui attend depuis le plus longtemps. Il ne libère jamais une session qui travaille, qui te demande quelque chose, ou qui garde son processus (voir plus bas). S'il n'y en a aucune à libérer, la nouvelle session ne démarre pas et un message dit d'en arrêter une.
 
 Un run d'automate ou un agent de pipeline, que personne n'est là pour relancer, attend plutôt son tour : le panneau Automates montre le run « en attente d'une place (12/12) », et le salon du pipeline dit quel agent attend. Il démarre dès qu'une place se libère (une session qui finit son tour et peut être libérée, une session mise au repos, un run qui se termine), les plus anciens d'abord. Au bout de `OFFICE_SEAT_WAIT_MINUTES` (par défaut `120`), il échoue et une notification en donne la raison.
 
@@ -53,10 +53,10 @@ Ces sessions comptent dans la limite tant qu'elles tournent. Avec **Remote Contr
 
 ## Le terminal
 
-**Réglages > Général > Terminal** choisit où s'ouvre le terminal d'une session (Ctrl/Cmd+Alt+T, la palette, le bouton terminal de la session, l'écran de ton poste dans la salle) :
+**Réglages > Général > Terminal** choisit où s'ouvre le terminal d'une session (Ctrl/Cmd+Alt+T, la palette, le bouton terminal de la session) :
 
 - **Dans une fenêtre** (par défaut) : une fenêtre de terminal de ton ordinateur, comme avant.
-- **Dans Open Space** : un tiroir en bas de la fenêtre de la session.
+- **Dans Atrium** : un tiroir en bas de la fenêtre de la session.
 
 Sous Windows, la ligne **Shell** (cmd, PowerShell, Git Bash) vaut pour les deux.
 

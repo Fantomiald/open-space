@@ -6,11 +6,13 @@
 // listed here. The decisions of trust stay at the desktop: settings, trusting a folder (server/trust.ts), the roots, the
 // devices, the phone's access and the permissions, the keys and the MCP access are never a device's. What goes out to a
 // device is decided per type too (DEVICE_SEES): a type nobody listed never reaches it, and the triggers lose the MCP key,
-// the webhooks' tokens and the messengers' link codes.
+// the webhooks' tokens and the messengers' link codes. A script, of a trigger or of a pipeline, loses its command and its
+// key names.
 // Unless the desktop gave it full access (`full`): it then sends and gets everything a browser of this computer does,
 // but the permissions, changed at the computer only.
 import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope, MASTER_ONLY_PREFERENCES } from '../shared/devices.ts';
-import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage } from '../shared/protocol.ts';
+import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
+import type { Script } from '../shared/scripts.ts';
 import type { TeamLead, TeamMember } from '../shared/teams.ts';
 
 type MessageType = ClientMessage['t'];
@@ -20,7 +22,7 @@ const ALWAYS: readonly MessageType[] = [
   // the sessions and their threads (log: what a reconnecting page missed), and the search over them
   'log', 'search', 'presence',
   // answering and writing to a session
-  'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'dismissPending',
+  'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'stopWorker', 'dismissPending',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
   'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
   // the diff opened: the session leaves "To review" (a pre-review asked by hand, 'preReview', spends money: the computer's)
@@ -86,6 +88,27 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
 }
 
 /**
+ * A new session as a device without full access starts it (deviceMay let `create` through): on Claude whatever agent
+ * the settings start new sessions on, and never on an account paid per use (`onKey`, an API key), as limitAnswer
+ * refuses. Null when it names such an account. Without Claude Code on the computer (`claudeFound` false), the agent is
+ * left to the settings: there is no other.
+ */
+export function deviceSession({ provider: _provider, ...options }: SessionOptions, onKey: (account: string) => boolean, claudeFound: boolean): SessionOptions | null {
+  if (options.account !== undefined && onKey(options.account)) return null;
+  return claudeFound ? { ...options, provider: 'claude' } : options;
+}
+
+/**
+ * Whether a device without full access may move `session` to `to` (switchProvider): back to Claude, kept where it is
+ * (a pending switch called off), or onto another agent while Claude's usage limit holds it, as limitAnswer offers.
+ * Any other move of agent is the desktop's decision, as starting a session there is.
+ */
+export function deviceMaySwitch(to: NonNullable<SessionInfo['provider']> | 'claude', session: Pick<SessionInfo, 'provider' | 'pausedUntil'> | undefined): boolean {
+  if (!session) return false;
+  return to === 'claude' || to === session.provider || session.pausedUntil !== undefined;
+}
+
+/**
  * What a device gets of each message the server sends, decided for every type (the Record makes `npm run check` fail
  * on a type added without a decision): 'send' as is, 'redact' without its secrets (forDevice), 'deny' never, or a
  * permission's name: sent while the desktop allows it. Denied: what manages the desktop (devices, keys, settings'
@@ -127,12 +150,12 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
   switch (message.t) {
     case 'triggers': {
       const { state } = message;
-      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...trigger, token: '' })), history: {}, deleted: [] } };
+      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...blankScript(trigger), token: '' })), history: {}, deleted: [] } };
     }
     case 'teams': {
       const { state } = message;
       const lead = (lead: TeamLead): TeamLead => ({ ...lead, prompt: '' });
-      const members = (list: readonly TeamMember[]) => list.map((member) => ({ ...member, prompt: '' }));
+      const members = (list: readonly TeamMember[]) => list.map((member) => ({ ...blankScript(member), prompt: '' }));
       return {
         t: 'teams',
         state: {
@@ -152,8 +175,11 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
   }
 }
 
-/** The settings as a device sees them: without the custom agent's command, whose NAME=value words may be API keys. */
-const withoutCommand = ({ customCommand: _command, ...preferences }: Preferences): Preferences => preferences;
+/** A trigger or a member whose script, when it has one, says nothing of what it runs. */
+const blankScript = <T extends { script?: Script }>(owner: T): T => (owner.script ? { ...owner, script: { ...owner.script, command: '', keys: [] } } : owner);
+
+/** The settings as a device sees them: without the added agents' commands, whose NAME=value words may be API keys. */
+const withoutCommand = (preferences: Preferences): Preferences => (preferences.agents ? { ...preferences, agents: preferences.agents.map(({ command: _command, ...agent }) => agent) } : preferences);
 
 /** Claude Code as a device sees it: found or not and its version, never its path on the computer. */
 const withoutPath = ({ found, version }: ClaudeInfo): ClaudeInfo => (version === undefined ? { found } : { found, version });

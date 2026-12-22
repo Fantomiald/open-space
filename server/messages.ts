@@ -446,6 +446,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const taskId = boundedString(raw.taskId, 100);
       return sessionId && taskId ? { t: 'stopTask', sessionId, taskId } : null;
     }
+    case 'stopWorker': {
+      const workerId = boundedString(raw.workerId, 100);
+      return sessionId && workerId ? { t: 'stopWorker', sessionId, workerId } : null;
+    }
     case 'inspect': return sessionId && INSPECT_VIEWS.has(raw.view as InspectView) ? { t: 'inspect', sessionId, view: raw.view as InspectView } : null;
     case 'mcpAction': {
       const server = boundedString(raw.server, 200);

@@ -1,7 +1,7 @@
 import { type ReactNode, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LoggedEvent, SessionInfo } from '../../shared/protocol.ts';
 import type { LibraryAgent } from '../../shared/agents.ts';
-import { asksUser, canSendBack, heldByKo, koTakers, LEAD, type MemberStep, type Team, type TeamPost, type TeamRun } from '../../shared/teams.ts';
+import { asksUser, canRelaunch, canSendBack, heldByKo, koTakers, LEAD, type MemberStep, type Team, type TeamPost, type TeamRun } from '../../shared/teams.ts';
 import { agentOf } from '../state/agents.ts';
 import { t } from '../i18n/index.ts';
 import { formatClock } from '../lib/format.ts';
@@ -14,7 +14,7 @@ import { ChipLine } from './SessionTabs.tsx';
 import { isRunning, stateLabel } from '../state/labels.ts';
 import { attentionKind } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
-import { failedMember, koTakenBy, runProgress, runSessions, runState } from '../state/teams.ts';
+import { failedMember, koTakenBy, postOutcome, runProgress, runSessions, runState, scriptEnd, scriptRuns } from '../state/teams.ts';
 import { AgentMark } from './AgentMark.tsx';
 import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
@@ -35,7 +35,8 @@ import { SessionPin, useTeamFace } from './SessionFace.tsx';
 import { HaltButton } from './TeamBar.tsx';
 import { TagEditor } from './TagEditor.tsx';
 import { PullRequestPill } from './PullRequestBadge.tsx';
-import { RunFlow, waitName } from './TeamFlow.tsx';
+import { openTitle, RunFlow, waitName } from './TeamFlow.tsx';
+import { ScriptResult } from './ScriptFields.tsx';
 import { ResizeHandle } from './ResizeHandle.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
 import { useCan } from './useCan.ts';
@@ -64,6 +65,8 @@ export interface Person {
   ko?: string;
   taken?: boolean;
   holds?: string[];
+  /** a script step, with no session: its command, empty once the run's copy of it is gone */
+  script?: string;
 }
 
 export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly LibraryAgent[] = []): Person[] {
@@ -73,8 +76,9 @@ export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly 
     ...run.members.map((member) => {
       const known = plan?.members.find((each) => each.id === member.memberId);
       const frozen = known?.agent ? run.crew?.agents[known.agent] : undefined;
+      const script = known?.script || member.script ? { script: known?.script?.command ?? '' } : {};
       return {
-        id: member.memberId, name: known?.name || member.name || member.memberId, job: agentOf(agents, known?.agent)?.role || frozen?.role || known?.job || '', step: member.step, sessionId: member.sessionId, part: known?.prompt ?? '', after: known?.after ?? [], ...(known?.wait ? { pause: waitName(known.wait) } : {}),
+        ...script, id: member.memberId, name: known?.name || member.name || member.memberId, job: agentOf(agents, known?.agent)?.role || frozen?.role || known?.job || (known?.script ? t.teams.flow.script : ''), step: member.step, sessionId: member.sessionId, part: known?.prompt ?? '', after: known?.after ?? [], ...(known?.wait ? { pause: waitName(known.wait) } : {}),
         ...(known?.agent ? { agent: known.agent } : {}), ...(member.blocked ? { blocked: member.blocked } : {}),
         ...(member.step === 'done' && member.verdict === 'ko' ? { ko: member.reason ?? '', taken: !!plan && koTakers(plan, run.members, member.memberId).length > 0, holds: plan && !koTakers(plan, run.members, member.memberId).length ? run.members.filter((other) => heldByKo(plan, run.members, other.memberId).includes(member.memberId)).map((other) => plan.members.find((each) => each.id === other.memberId)?.name ?? other.memberId) : [] } : {}),
       };
@@ -82,7 +86,7 @@ export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly 
   ];
 }
 
-export function eventText(post: TeamPost, list: (ids: readonly string[]) => string): string {
+export function eventText(post: TeamPost, list: (ids: readonly string[]) => string, isScript: (id: string) => boolean): string {
   const words = t.teams.salon;
   const ids = post.members ?? (post.from ? [post.from] : []);
   switch (post.kind) {
@@ -91,7 +95,7 @@ export function eventText(post: TeamPost, list: (ids: readonly string[]) => stri
     case 'event': return words.met(list(ids), (post.text ?? '').split('\n')[0]);
     case 'late': return words.late(list(ids), post.text ?? '');
     case 'done': return ids.length ? words.partDone(list(ids), ids.length) : words.allDone;
-    case 'interrupted': return words.interrupted(list(ids));
+    case 'interrupted': return ids.every(isScript) ? words.cut(list(ids)) : words.interrupted(list(ids));
     case 'resumed': return words.resumed(list(ids));
     case 'reopened': return words.reopened;
     case 'sentBack': return words.sentBack(list(post.members ?? []), post.text ?? '');
@@ -111,6 +115,43 @@ export function eventText(post: TeamPost, list: (ids: readonly string[]) => stri
 function useSelf() {
   const self = useSessions((s) => s.crew.find((candidate) => candidate.self));
   return { name: self?.name || t.session.feed.you };
+}
+
+/** What opens from a script step, which has no session: its command and how its last run ended. */
+function useScriptDialog(run: TeamRun | undefined, people: Person[]) {
+  const [shown, setShown] = useState<string | null>(null);
+  const person = people.find((each) => each.id === shown);
+  const dialog = run && person ? <ScriptDialog run={run} person={person} onClose={() => setShown(null)} /> : null;
+  return [setShown, dialog] as const;
+}
+
+function ScriptDialog({ run, person, onClose }: { run: TeamRun; person: Person; onClose: () => void }) {
+  const relaunches = useCan('relaunchTeamMember');
+  const member = run.members.find((each) => each.memberId === person.id);
+  if (!member) return null;
+  const outcome = scriptEnd(member);
+  const running = scriptRuns(member);
+  return (
+    <Modal title={person.name} onClose={onClose}>
+      <div className="cp-pipes__script">
+        {person.script && <pre className="cp-pipes__command">{person.script}</pre>}
+        {!outcome && <p className="cp-muted" role="status">{running ? t.teams.flow.running : t.teams.run.steps[member.step]}</p>}
+        {member.error && <p className="cp-trigger__error" role="alert">{member.error}</p>}
+        {outcome && <ScriptResult outcome={outcome} />}
+        {relaunches && !run.ended && !run.halted && canRelaunch(member) && (
+          <div className="cp-form__actions">
+            <button type="button" className="cp-button" data-variant="primary" onClick={() => useSessions.getState().relaunchTeamMember(run.id, person.id)}><ResetIcon />{t.teams.salon.relaunch(person.name)}</button>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/** What a script step posted in the room: its output as text, with how it ended when it is its last run. */
+function ScriptPost({ run, post }: { run: TeamRun; post: TeamPost }) {
+  const outcome = postOutcome(run, post);
+  return outcome ? <ScriptResult outcome={outcome} /> : <div className="cp-script"><pre>{post.text}</pre></div>;
 }
 
 export function TeamSalon({ sessionId, detached = false }: { sessionId: string; detached?: boolean }) {
@@ -148,11 +189,11 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const toggleZoom = () => zoom(zoomed ? null : sessionId);
   const status = runState(run, sessions, seen);
   const failed = status === 'failed' ? failedMember(run) : undefined;
-  const working = runSessions(run, sessions).filter((each) => each.state === 'work' || each.state === 'starting').length;
+  const working = runSessions(run, sessions).filter((each) => each.state === 'work' || each.state === 'starting').length + run.members.filter(scriptRuns).length;
   const done = run.members.filter((member) => member.step === 'done').length;
   const words = t.teams.salon;
   const name = run.teamName || session.team?.name || '';
-  const names = people.map((person) => person.name);
+  const names = people.filter((person) => person.script === undefined).map((person) => person.name);
   const finished = run.members.length > 0 && run.members.every((member) => member.step === 'done' || member.step === 'failed');
   const hide = () => (detached ? window.close() : closeOpen(sessionId));
   const shownState = run.ended ? 'resting' : status === 'resting' && finished ? 'finished' : status;
@@ -213,7 +254,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
               {[
                 lead.worktree ? <span key="branch" className="cp-branch-pill" title={lead.worktree.branch}><BranchIcon /><span className="cp-branch-pill__name">{lead.worktree.branch}</span></span> : null,
                 ...runSessions(run, sessions).filter((each) => each.pullRequests?.length).map((each) => <PullRequestPill key={`pr:${each.id}`} session={each} />),
-                changes && changes.files.length > 0 ? <button key="changes" type="button" className="cp-changes-chip" aria-pressed={sideView === 'changes' && view === 'changes'} onClick={() => showPanel('changes')}><LineCounts added={changes.added} removed={changes.removed} /></button> : null,
+                changes && changes.files.length > 0 ? <button key="changes" type="button" className="cp-changes-chip" aria-pressed={sideView === 'changes' && view === 'changes'} onClick={() => showPanel('changes')}><LineCounts short added={changes.added} removed={changes.removed} /></button> : null,
               ]}
             </ChipLine>
             {!split && <SalonTabs flow={flow} />}
@@ -274,6 +315,7 @@ type Seen = ReturnType<typeof useSessions.getState>['seen'];
 function stepText(person: Person, own: SessionInfo | undefined, seen: Seen) {
   if (person.step === 'ready') return t.teams.run.steps.ready;
   if (person.ko !== undefined) return t.teams.flow.ko;
+  if (person.script !== undefined && person.step === 'started') return t.teams.flow.running;
   if (own && (person.step === 'lead' || person.step === 'started')) return stateLabel(own, attentionKind(own, seen));
   return person.step === 'lead' ? '' : t.teams.run.steps[person.step];
 }
@@ -289,7 +331,7 @@ function crewState(run: TeamRun, person: Person, own: SessionInfo | undefined, s
   const attention = own && attentionKind(own, seen);
   if (attention === 'permission' || attention === 'question') return 'asking';
   if (attention === 'error') return 'failed';
-  if (own && isRunning(own)) return 'working';
+  if ((own && isRunning(own)) || (person.script !== undefined && person.step === 'started')) return 'working';
   return person.step === 'waiting' || person.step === 'ready' ? 'waiting' : 'done';
 }
 
@@ -303,7 +345,11 @@ function Crew({ run, people, sessions, seen, from, done }: { run: TeamRun; peopl
   });
   const groups = run.ended ? [] : CREW_GROUPS.map((state) => ({ state, agents: crew.filter((each) => each.state === state) })).filter((group) => group.agents.length > 0);
   const groupLabel = { asking: words.asking, failed: words.failing, working: words.working };
-  const openAgent = (own: SessionInfo | undefined) => { if (own) teamTab(run.id, from, own.id, run.leadSessionId ?? from); };
+  const [openScript, scriptDialog] = useScriptDialog(run, people);
+  const openAgent = (person: Person, own: SessionInfo | undefined) => {
+    if (person.script !== undefined) openScript(person.id);
+    else if (own) teamTab(run.id, from, own.id, run.leadSessionId ?? from);
+  };
   return (
     <div className="cp-crew" ref={box}>
       {groups.map(({ state, agents }) => (
@@ -311,8 +357,8 @@ function Crew({ run, people, sessions, seen, from, done }: { run: TeamRun; peopl
           {agents.slice(0, CREW_SHOWN).map(({ person, own }) => {
             const label = [person.name, stepText(person, own, seen)].filter(Boolean).join(' · ');
             return (
-              <button key={person.id} type="button" className="cp-crew__agent" aria-disabled={!own} aria-label={label} title={label} onClick={() => openAgent(own)}>
-                <AgentMark name={person.name} about={[person.job]} size="sm" />
+              <button key={person.id} type="button" className="cp-crew__agent" aria-disabled={!own && person.script === undefined} aria-label={label} title={label} onClick={() => openAgent(person, own)}>
+                <AgentMark name={person.name} about={[person.job]} size="sm" script={person.script !== undefined} />
                 {agents.length === 1 && <span className="cp-crew__name">{person.name}</span>}
               </button>
             );
@@ -330,8 +376,8 @@ function Crew({ run, people, sessions, seen, from, done }: { run: TeamRun; peopl
           {people.map((person) => {
             const own = person.sessionId ? sessions[person.sessionId] : undefined;
             return (
-              <button key={person.id} type="button" role="menuitem" disabled={!own} onClick={() => { close(); if (own) teamTab(run.id, from, own.id, run.leadSessionId ?? from); }}>
-                <AgentMark name={person.name} about={[person.job]} size="sm" />
+              <button key={person.id} type="button" role="menuitem" disabled={!own && person.script === undefined} onClick={() => { close(); openAgent(person, own); }}>
+                <AgentMark name={person.name} about={[person.job]} size="sm" script={person.script !== undefined} />
                 <span className="cp-salon__member-name">{person.name}<small>{person.job}</small></span>
                 <span className="cp-salon__member-state" data-step={person.step} data-state={crewState(run, person, own, seen)}>{stepText(person, own, seen)}</span>
               </button>
@@ -339,6 +385,7 @@ function Crew({ run, people, sessions, seen, from, done }: { run: TeamRun; peopl
           })}
         </div>
       )}
+      {scriptDialog}
     </div>
   );
 }
@@ -413,9 +460,12 @@ export function RunFlowView({ sessionId, upright = true }: { sessionId: string; 
   const sessions = useSessions((s) => s.sessions);
   const people = useMemo(() => (run ? peopleOf(run, team, agents) : []), [run, team, agents]);
   const face = useTeamFace(run?.teamId ?? '', people);
+  const [openScript, scriptDialog] = useScriptDialog(run, people);
   if (!run) return null;
   const open = (id: string) => {
-    const own = people.find((person) => person.id === id)?.sessionId;
+    const person = people.find((each) => each.id === id);
+    if (person?.script !== undefined) { openScript(id); return; }
+    const own = person?.sessionId;
     if (own && sessions[own]) useSessions.getState().teamTab(run.id, sessionId, own, run.leadSessionId ?? sessionId);
   };
   const { approveTeamMember, openTeams } = useSessions.getState();
@@ -427,6 +477,7 @@ export function RunFlowView({ sessionId, upright = true }: { sessionId: string; 
         <PipelineIcon /><span>{own.pipeline(run.teamName)}</span>
         {team && <button type="button" className="cp-pipes__link" onClick={() => openTeams(true, team.id)}>{own.edit}</button>}
       </footer>
+      {scriptDialog}
     </section>
   );
 }
@@ -482,14 +533,27 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
     if (element && stuck.current) element.scrollTop = element.scrollHeight;
   }, [posts.length, typingKey]);
   useEffect(() => {
-    const frame = requestAnimationFrame(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; });
+    // runs again when the room is shown again (Activity): one scrolled up stays there
+    const frame = requestAnimationFrame(() => { if (box.current && stuck.current) box.current.scrollTop = box.current.scrollHeight; });
     return () => cancelAnimationFrame(frame);
   }, []);
   const personOf = (id: string | undefined) => people.find((person) => person.id === id);
   const list = (ids: readonly string[]) => ids.map((id) => personOf(id)?.name ?? id).join(', ');
+  const [openScript, scriptDialog] = useScriptDialog(run, people);
   const openOwn = (id: string | undefined) => {
-    const sessionId = personOf(id)?.sessionId;
-    if (sessionId && sessions[sessionId]) teamTab(run.id, from, sessionId, run.leadSessionId ?? from);
+    const person = personOf(id);
+    if (person?.script !== undefined) openScript(person.id);
+    else if (person?.sessionId && sessions[person.sessionId]) teamTab(run.id, from, person.sessionId, run.leadSessionId ?? from);
+  };
+  const isScript = (id: string) => personOf(id)?.script !== undefined;
+  const opens = (person: Person | undefined) => !!person?.sessionId || person?.script !== undefined;
+  const chip = (id: string) => {
+    const person = personOf(id);
+    return (
+      <button key={id} type="button" className="cp-chat__chip" disabled={!opens(person)} title={person && opens(person) ? openTitle(person) : undefined} onClick={() => openOwn(id)}>
+        {face(person?.name ?? id, person?.agent, 'xs')}{person?.name ?? id}
+      </button>
+    );
   };
   const relayed = new Set(posts.flatMap((post, index) => {
     const previous = posts[index - 1];
@@ -509,15 +573,8 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                 return (
                   <li key={post.id}>
                     <SystemLine kind="done" icon={<CheckIcon />} at={post.at}>
-                      {eventText(post, list)} ·
-                      {next.members!.map((id) => {
-                        const person = personOf(id);
-                        return (
-                          <button key={id} type="button" className="cp-chat__chip" disabled={!person?.sessionId} title={person?.sessionId ? t.teams.flow.openOf(person.name) : undefined} onClick={() => openOwn(id)}>
-                            {face(person?.name ?? id, person?.agent, 'xs')}{person?.name ?? id}
-                          </button>
-                        );
-                      })}
+                      {eventText(post, list, isScript)} ·
+                      {next.members!.map(chip)}
                       {t.teams.pipes.takesOver(next.members!.length)}
                     </SystemLine>
                   </li>
@@ -528,14 +585,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                 return (
                   <li key={post.id} className="cp-chat__unlock">
                     <LockOpenIcon /><span>{words.unlocked}</span>
-                    {post.members.map((id) => {
-                      const person = personOf(id);
-                      return (
-                        <button key={id} type="button" className="cp-chat__chip" disabled={!person?.sessionId} title={person?.sessionId ? t.teams.flow.openOf(person.name) : undefined} onClick={() => openOwn(id)}>
-                          {face(person?.name ?? id, person?.agent, 'xs')}{person?.name ?? id}
-                        </button>
-                      );
-                    })}
+                    {post.members.map(chip)}
                     <time>{formatClock(post.at)}</time>
                   </li>
                 );
@@ -546,14 +596,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                   <li key={post.id}>
                     <SystemLine kind="koTaken" icon={<TurnLeftIcon />} at={post.at}>
                       {words.koTaken(list([post.from ?? '']))} ·
-                      {takers.map((id) => {
-                        const person = personOf(id);
-                        return (
-                          <button key={id} type="button" className="cp-chat__chip" disabled={!person?.sessionId} title={person?.sessionId ? t.teams.flow.openOf(person.name) : undefined} onClick={() => openOwn(id)}>
-                            {face(person?.name ?? id, person?.agent, 'xs')}{person?.name ?? id}
-                          </button>
-                        );
-                      })}
+                      {takers.map(chip)}
                       {t.teams.pipes.takesOver(takers.length)}
                     </SystemLine>
                   </li>
@@ -562,7 +605,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
               if (!speaks(post)) {
                 return (
                   <li key={post.id} className="cp-chat__event" data-kind={post.kind === 'waits' && post.text ? 'waitsFor' : post.kind}>
-                    <EventLine text={eventText(post, list)} at={post.at} />
+                    <EventLine text={eventText(post, list, isScript)} at={post.at} />
                   </li>
                 );
               }
@@ -572,11 +615,12 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
               const person = personOf(post.from);
               const author = mine ? self.name : person?.name ?? post.from ?? '';
               const picture = mine ? <span className="cp-agent-mark cp-agent-mark--self" data-size="lg"><PersonIcon /></span> : face(author, person?.agent, 'lg');
-              const clickable = !mine && !!person?.sessionId;
+              const clickable = !mine && opens(person);
+              const script = post.kind === 'say' && person?.script !== undefined;
               return (
                 <li key={post.id} className="cp-chat__message" data-follow={follow || undefined} data-mine={mine || undefined}>
                   {follow ? <span className="cp-chat__gutter"><time>{formatClock(post.at)}</time></span> : (
-                    <button type="button" className="cp-chat__avatar" disabled={!clickable} title={clickable ? t.teams.flow.open : undefined} onClick={() => openOwn(post.from)}>
+                    <button type="button" className="cp-chat__avatar" disabled={!clickable} title={clickable && person ? openTitle(person) : undefined} onClick={() => openOwn(post.from)}>
                       {picture}
                     </button>
                   )}
@@ -587,7 +631,8 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                         <time>{formatClock(post.at)}</time>
                       </header>
                     )}
-                    {post.text && <LongText text={post.kind === 'sentBack' ? `@${personOf(post.members?.[0])?.name ?? ''} ${post.text}` : post.text} names={mentions} />}
+                    {script && <ScriptPost run={run} post={post} />}
+                    {!script && post.text && <LongText text={post.kind === 'sentBack' ? `@${personOf(post.members?.[0])?.name ?? ''} ${post.text}` : post.text} names={mentions} />}
                     {post.files?.length ? <div className="cp-feed__files">{post.files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={post.text ?? ''} onView={setViewing} />)}</div> : null}
                   </div>
                 </li>
@@ -610,6 +655,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
         )}
       </div>
       {viewing && <Viewer viewed={viewing} onClose={() => setViewing(null)} />}
+      {scriptDialog}
     </div>
   );
 }
@@ -627,6 +673,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
   const [chosen, setChosen] = useState<string | null>(null);
   const face = useTeamFace(run.teamId, people);
   const words = t.teams.salon;
+  const [openScript, scriptDialog] = useScriptDialog(run, people);
   const items: Request[] = run.ended ? [] : [
     ...people.flatMap((person) => {
       const own = person.sessionId ? sessions[person.sessionId] : undefined;
@@ -635,12 +682,17 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
     ...people.filter((person) => person.step === 'blocked').map((person) => ({ kind: 'blocked' as const, id: `blocked:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
     ...people.filter((person) => person.holds?.length).map((person) => ({ kind: 'ko' as const, id: `ko:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
     ...(run.halted ? [] : people.filter((person) => person.step === 'ready' && asksUser(run, { memberId: person.id, step: 'ready' })).map((person) => ({ kind: 'go' as const, id: `go:${person.id}`, person }))),
-    ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted' && person.sessionId).map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
+    ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted' && (person.sessionId || person.script !== undefined)).map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
   ];
-  if (!items.length) return null;
+  if (!items.length) return scriptDialog;
   const index = Math.max(0, items.findIndex((item) => item.id === chosen));
   const item = items[index]!;
   const move = (step: number) => setChosen(items[(index + step + items.length) % items.length]!.id);
+  const reaches = (person: Person) => person.script !== undefined || (!!person.sessionId && !!sessions[person.sessionId]);
+  const openStep = (person: Person) => {
+    if (person.script !== undefined) openScript(person.id);
+    else if (person.sessionId) teamTab(run.id, from, person.sessionId, run.leadSessionId ?? from);
+  };
   const title = item.kind === 'go' ? (item.person.pause ?? words.goTitle(item.person.name))
     : item.kind === 'blocked' ? words.blockedTitle(item.person.name)
     : item.kind === 'ko' ? words.koTitle(item.person.name)
@@ -651,7 +703,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
       <header className="cp-salon__requests-head" hidden={item.kind === 'go' && items.length === 1}>
         {item.kind === 'ask'
           ? <button type="button" className="cp-salon__ask-who" title={t.teams.flow.openOf(item.person.name)} onClick={() => teamTab(run.id, from, item.own.id, run.leadSessionId ?? from)}><SessionPin session={item.own} /><span>{title}</span></button>
-          : <button type="button" className="cp-salon__ask-who" data-kind={item.kind} disabled={!item.person.sessionId || !sessions[item.person.sessionId]} title={t.teams.flow.openOf(item.person.name)} onClick={() => { if (item.person.sessionId) teamTab(run.id, from, item.person.sessionId, run.leadSessionId ?? from); }}>{face(item.person.name, item.person.agent, 'xs')}<span>{title}</span></button>}
+          : <button type="button" className="cp-salon__ask-who" data-kind={item.kind} disabled={!reaches(item.person)} title={openTitle(item.person)} onClick={() => openStep(item.person)}>{face(item.person.name, item.person.agent, 'xs')}<span>{title}</span></button>}
         {items.length > 1 && (
           <span className="cp-salon__pager">
             <button type="button" className="cp-icon-button" aria-label={words.previousRequest} title={words.previousRequest} onClick={() => move(-1)}><ChevronLeftIcon /></button>
@@ -675,7 +727,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
             {item.person.ko && <p className="cp-permission__reason">{item.person.ko}</p>}
             <p className="cp-salon__ko-holds">{words.koHolds(item.person.holds!.join(', '))}</p>
             <div className="cp-permission__actions">
-              <button type="button" className="cp-button" data-variant="primary" disabled={!item.own} onClick={() => { if (item.own) teamTab(run.id, from, item.own.id, run.leadSessionId ?? from); }}><MessageIcon />{t.teams.flow.openOf(item.person.name)}</button>
+              <button type="button" className="cp-button" data-variant="primary" disabled={!reaches(item.person)} onClick={() => openStep(item.person)}><MessageIcon />{openTitle(item.person)}</button>
             </div>
           </div>
         )}
@@ -690,6 +742,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
           : item.prompt.questions ? <QuestionPrompt key={item.id} sessionId={item.own.id} prompt={item.prompt} />
           : <PermissionPrompt key={item.id} sessionId={item.own.id} prompt={item.prompt} />)}
       </div>
+      {scriptDialog}
     </section>
   );
 }
@@ -703,6 +756,8 @@ function GoCard({ run, person, people, face }: { run: TeamRun; person: Person; p
   const back = previous && run.members.find((member) => member.memberId === previous.id);
   const handed = useSessions((s) => (previous?.sessionId ? (s.sessions[previous.sessionId]?.lastWords ?? s.sessions[previous.sessionId]?.lastMessage) : undefined));
   const go = () => approveTeamMember(run.id, person.id, word);
+  const result = previous?.script === undefined ? undefined : scriptEnd(back);
+  const said = handed ? <Prose text={handed} className="cp-pipes__gopart" /> : result && <ScriptResult outcome={result} />;
   return (
     <div className="cp-pipes__gocard" role="group" aria-label={words.goLabel(person.name)}>
       <span className="cp-pipes__grabber" aria-hidden="true" />
@@ -710,15 +765,21 @@ function GoCard({ run, person, people, face }: { run: TeamRun; person: Person; p
         {face}
         <b>{words.goTitle(person.name)}</b>
       </header>
-      {handed ? (
+      {said ? (
         <section className="cp-pipes__gotext">
           <p className="cp-pipes__golabel">{words.goFrom(previous!.name)}</p>
-          <Prose text={handed} className="cp-pipes__gopart" />
+          {said}
         </section>
       ) : person.part && (
         <section className="cp-pipes__gotext">
           <p className="cp-pipes__golabel">{words.goTask(person.name)}</p>
           <Prose text={person.part} className="cp-pipes__gopart" />
+        </section>
+      )}
+      {person.script && (
+        <section className="cp-pipes__gotext">
+          <p className="cp-pipes__golabel">{words.goTask(person.name)}</p>
+          <pre className="cp-pipes__command">{person.script}</pre>
         </section>
       )}
       <input className="cp-pipes__goword" value={word} maxLength={2000} placeholder={own.goWord(person.name)} aria-label={own.goWord(person.name)} onChange={(e) => setWord(e.target.value)}

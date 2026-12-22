@@ -1,7 +1,7 @@
 // The pre-review: once a session changed files or linked a pull request, another agent reads the diff, read only, and
 // says how risky it looks with a few points, before the user reads it (server/pre-review.ts). What is shared with the
 // page: the settings, the result kept on the session, and the pure rules (who reviews, when, how its answer is read).
-import { ALL_PROVIDERS, type Provider, isWorkerCli } from './providers.ts';
+import { BUILT_IN_CLIS, type Provider, isWorkerCli } from './providers.ts';
 
 /** In the order the settings show them. */
 export const PRE_REVIEW_WHEN = ['never', 'onPullRequest', 'turnEnd', 'onDemand'] as const;
@@ -88,13 +88,13 @@ export function parsePreReviewSettings(raw: unknown): PreReviewSettings | null {
 
 /**
  * Who reviews a session that runs on `author`: the agent chosen when it is ready, else Claude, else Codex, else the
- * first agent ready in the registry's order. Another agent than Claude never reviews its own session; Claude may, as a
+ * first agent ready in the registry's order, else one the user added. Another agent than Claude never reviews its own session; Claude may, as a
  * separate read-only process. Null when nobody is ready.
  */
 export function pickReviewer(choice: PreReviewer, author: Provider, ready: readonly Provider[]): Provider | null {
   const can = (cli: Provider) => ready.includes(cli) && (cli === 'claude' || cli !== author);
   if (choice !== 'auto' && can(choice)) return choice;
-  return ALL_PROVIDERS.find(can) ?? null;
+  return (['claude', ...BUILT_IN_CLIS, ...ready] as const).find(can) ?? null;
 }
 
 export type PreReviewCause = 'turnEnd' | 'pullRequest' | 'demand';

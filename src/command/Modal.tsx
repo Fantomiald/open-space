@@ -19,7 +19,7 @@ export function Modal({ title, onClose, children, wide, look }: { title: string;
     if (element && !element.open) element.showModal();
     // showModal focuses the first button, and React's autoFocus came before it, on a dialog still hidden: the
     // dialog's action, marked data-autofocus, gets the focus so Enter does it
-    element?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    element?.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
     const focused = document.activeElement;
     if (!keepsFocus.current && isPhone() && focused instanceof HTMLElement && element?.contains(focused)) focused.blur();
     return () => element?.close();

@@ -24,6 +24,9 @@ export function FitTags({ tags, className, chipClass }: { tags: readonly string[
   const [hidden, setHidden] = useState(0);
   const [cutShort, setCutShort] = useState<readonly string[]>([]);
   const hues = sessionTagHues(tags);
+  // The array is new at each update of the session: measure again when the text of the tags changes, or when a chip
+  // gains or loses its tooltip (a new element, without its mark).
+  const names = tags.join('\n');
   useLayoutEffect(() => {
     const element = row.current;
     if (!element) return;
@@ -54,7 +57,7 @@ export function FitTags({ tags, className, chipClass }: { tags: readonly string[
     const line = element.closest('.cp-status__title-line, .cp-list__line');
     if (line) observer.observe(line);
     return () => observer.disconnect();
-  }, [tags]);
+  }, [names, cutShort]);
   return (
     <span className={className} data-hidden={hidden || undefined}>
       <span ref={row} className="cp-fit-tags">

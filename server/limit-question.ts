@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ACCOUNT_ID, isWorkerCli, type LimitChoice, type LimitQuestion, type WorkerCli } from '../shared/protocol.ts';
-import { CLI_LABEL } from './workers/registry.ts';
+import { agentLabel } from './workers/registry.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asNumber, asString, isJson } from './json.ts';
 
@@ -14,7 +14,7 @@ export interface LimitDetails { relays: string[]; running: string[]; name?: stri
 /** What a limit question says, for the messengers and the phones: who is at its limit or back, then what is asked. */
 export function limitQuestionText(question: LimitQuestion, { relays, running, name }: LimitDetails): { title: string; body: string } {
   const words = st.messengers;
-  const agent = CLI_LABEL[question.agent ?? 'claude'];
+  const agent = agentLabel(question.agent ?? 'claude');
   const alone = question.sessions.length === 1 ? name : undefined;
   if (question.direction === 'back') return { title: words.limitBackTitle(agent), body: words.limitBack(agent, running, question.sessions.length, alone) };
   return { title: words.limitTitle(agent), body: words.limitAway(relays, question.sessions.length, alone) };

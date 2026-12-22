@@ -10,15 +10,14 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.3': {
-        title: 'Claude, Codex, Gemini: tu choisis',
+      '2.5': {
+        title: 'Ajoute l’agent que tu veux',
         items: {
-          agents: { title: 'Chaque session sur l’agent de ton choix', text: 'Codex, Gemini, Kimi, OpenCode ou ton propre agent ACP: ils sont dans la même liste que tes comptes Claude, dans le menu de chaque session.' },
-          handoff: { title: 'Change d’agent, garde le fil', text: 'L’agent qui reprend reçoit ce qui s’est dit avant lui. Claude retrouve sa conversation à son retour.' },
-          limit: { title: 'La limite de Claude n’arrête plus tout', text: 'Une session arrêtée peut continuer sur un autre agent, puis revenir sur Claude.' },
-          local: { title: 'Des modèles sur ton ordinateur', text: 'Claude Code tourne aussi sur un modèle local, avec Ollama ou LM Studio.' },
+          catalog: { title: 'Une quarantaine d’agents de plus', text: 'Cursor, GitHub Copilot, Goose, Cline, Qwen Code, Mistral Vibe… Un agent déjà installé s’ajoute en un clic, sinon Atrium t’indique comment l’installer.' },
+          own: { title: 'Autant d’agents que tu veux', text: 'Ta propre commande ACP aussi: il n’y a plus une seule place pour elle.' },
+          here: { title: 'Trouvés sur ton ordinateur', text: 'Les agents déjà installés passent en premier, dans Ajouter comme dans l’onboarding.' },
+          mention: { title: '« @ » accepte les espaces', text: 'Tape « @pull req » pour trouver la session « Pull requests en attente ».' },
         },
-        thanks: 'Merci à gcazin et JbPons pour cette version.',
       },
     },
     actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions' },

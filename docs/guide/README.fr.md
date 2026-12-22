@@ -1,8 +1,8 @@
-# Guide d'utilisation d'Open Space
+# Guide d'utilisation d'Atrium
 
 [English](README.md) · [Retour au README](../../README.fr.md)
 
-Comment marche Open Space une fois installé. Chaque page a sa version anglaise.
+Comment marche Atrium une fois installé. Chaque page a sa version anglaise.
 
 | Page | Ce qu'elle couvre |
 |---|---|

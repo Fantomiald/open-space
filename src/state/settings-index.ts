@@ -5,7 +5,8 @@ import type { SettingEntry } from './search.ts';
 import type { SettingsSection } from './sessions.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import type { DeviceScope } from '../../shared/devices.ts';
-import { type ClientMessage, type Preferences, WORKER_CLIS, type WorkerCli, workerKey, workerModelKey } from '../../shared/protocol.ts';
+import { type ClientMessage, type Preferences, workerKey, workerModelKey } from '../../shared/protocol.ts';
+import { BUILT_IN_CLIS, type BuiltInCli } from '../../shared/providers.ts';
 import { can, canSet, isDevice, isLimited } from './scope.ts';
 
 export type SettingRow = keyof typeof t.settings.prefs.rows;
@@ -17,8 +18,8 @@ export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', tagRules: 'tags', savedTags: 'tags', autoTag: 'tags', autoTagFallback: 'tags', autoTagRule: 'tags', sectionsByTag: 'tags', pipelineNews: 'sessions', absenceRecap: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
   cacheTimer: 'sessions', cacheTtl: 'sessions', cacheLead: 'sessions', cacheCostLimit: 'sessions', cacheCostStyle: 'sessions',
   preReviewWhen: 'review', preReviewer: 'review', preReviewCap: 'review',
-  ...(Object.fromEntries(WORKER_CLIS.flatMap((cli) => [[workerKey(cli), 'accounts'], [workerModelKey(cli), 'accounts']])) as Record<`${WorkerCli}${'Worker' | 'Model'}`, SettingsSection>),
-  providerFallback: 'accounts', providerFallbackOrder: 'accounts', customName: 'accounts', customCommand: 'accounts', defaultProvider: 'accounts',
+  ...(Object.fromEntries(BUILT_IN_CLIS.flatMap((cli) => [[workerKey(cli), 'accounts'], [workerModelKey(cli), 'accounts']])) as Record<`${BuiltInCli}${'Worker' | 'Model'}`, SettingsSection>),
+  providerFallback: 'accounts', providerFallbackOrder: 'accounts', agents: 'accounts', defaultProvider: 'accounts', imageAgent: 'accounts', imageRelay: 'accounts',
   thinking: 'claude', outputStyle: 'claude', responseLanguage: 'claude', promptSuggestions: 'claude', autoCompact: 'claude', idleCompact: 'claude', autoContinue: 'claude', autoModeInPlan: 'claude',
   workflows: 'claude', ultracodeKeyword: 'claude', workflowSize: 'claude', inbound: 'claude', artifacts: 'claude',
   roots: 'folders', defaultFolder: 'folders',
@@ -56,8 +57,8 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   journalFolder: { set: 'journalFolder' }, automataFolder: { set: 'automataFolder' }, automataPaused: { set: 'automataPaused' }, runPermissionMinutes: { set: 'runPermissionMinutes' },
   cacheTimer: { set: 'cacheTimer' }, cacheTtl: { set: 'cacheTtl' }, cacheLead: { set: 'cacheLead' }, cacheCostLimit: { set: 'cacheCostLimit' }, cacheCostStyle: { set: 'cacheCostStyle' },
   preReviewWhen: { set: 'preReview' }, preReviewer: { set: 'preReview' }, preReviewCap: { set: 'preReview' },
-  ...(Object.fromEntries(WORKER_CLIS.flatMap((cli) => [[workerKey(cli), { set: workerKey(cli) }], [workerModelKey(cli), { set: workerModelKey(cli) }]]))),
-  providerFallback: { set: 'providerFallback' }, providerFallbackOrder: { set: 'providerFallbackOrder' }, customName: { set: 'customName' }, customCommand: { set: 'customCommand' }, defaultProvider: { set: 'defaultProvider' },
+  ...(Object.fromEntries(BUILT_IN_CLIS.flatMap((cli) => [[workerKey(cli), { set: workerKey(cli) }], [workerModelKey(cli), { set: workerModelKey(cli) }]]))),
+  providerFallback: { set: 'providerFallback' }, providerFallbackOrder: { set: 'providerFallbackOrder' }, agents: { set: 'agents' }, defaultProvider: { set: 'defaultProvider' }, imageAgent: { set: 'imageAgent' }, imageRelay: { set: 'imageRelay' },
   version: null, claude: null, account: null, links: null, star: null, dockApp: DESKTOP, terminalMode: DESKTOP,
 };
 /** The sections without rows, by what they send; the keyboard's shortcuts, by the computer. */

@@ -14,7 +14,9 @@ export function applyCustomStyle(style: CustomStyle | null, target: HTMLElement 
 
 export function showStyle(style: WindowStyle, colors: CustomStyle | null) {
   document.documentElement.dataset.windowStyle = style;
-  applyCustomStyle(themeOf(style, colors));
+  const shown = themeOf(style, colors);
+  document.documentElement.dataset.scheme = themeVariables(shown)['color-scheme'];
+  applyCustomStyle(shown);
 }
 
 export const builtInColors = (style: BuiltInStyle): CustomStyle => THEMES[style] ?? THEMES.classic;
