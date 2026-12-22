@@ -1,0 +1,27 @@
+import type { Dictionary } from '../index.ts';
+
+export const computer: Dictionary['computer'] = {
+  tab: 'Mac apps',
+  tabLive: 'Mac apps: the agent is acting',
+  offTitle: 'The apps of your Mac',
+  offText: 'The agent can see, click and type in the apps of your Mac, once you agree to each app. You watch it here live and can stop it at any time.',
+  turnOn: 'Turn on for this session',
+  turnOnAtComputer: 'It is turned on from the computer.',
+  turnOff: 'Turn off',
+  stop: 'Stop',
+  noApp: 'No app',
+  phases: { off: 'Off', missing: 'Something is missing', installing: 'Installing', ready: 'Ready', waiting: 'Waiting for the mouse', acting: 'The agent is acting', paused: 'Paused' },
+  picture: (app) => `Picture of ${app}`,
+  noPicture: 'No picture yet.',
+  waiting: (name) => `${name} has the mouse. This session goes next.`,
+  waitingUnknown: 'Another session has the mouse. This one goes next.',
+  paused: 'You took the mouse back',
+  resume: 'Let it go on',
+  hiddenTitle: 'Picture hidden',
+  hiddenPassword: 'A password field is active: nothing is shown while it is.',
+  setupTitle: 'Not ready yet',
+  setupText: 'A program or a macOS permission is missing on the computer.',
+  oldMacTitle: 'macOS is too old',
+  oldMacText: 'The agent needs macOS 15 or later to use the apps of the Mac.',
+  failureTitle: 'It did not work',
+};

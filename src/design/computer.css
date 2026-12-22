@@ -1,0 +1,16 @@
+/* The apps of the Mac in a session's panel (ComputerView): a bar, the picture, Stop at the bottom. */
+.cp-detail[data-view='computer'] > .cp-composer { display: none; }
+.cp-detail > .cp-computer, .cp-work > .cp-computer { min-height: 0; display: flex; flex-direction: column; }
+.cp-computer__letter { flex: none; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-sm); background: var(--color-surface-raised); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.cp-computer__app { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.cp-computer__state { flex: 1; min-width: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
+.cp-computer__bar > .cp-button { flex: none; }
+.cp-computer__notice { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: var(--border-width) solid var(--color-border); font-size: var(--text-sm); }
+.cp-computer__body { flex: 1 1 0; min-height: 0; overflow: auto; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--color-surface-sunken); }
+.cp-computer__body > .cp-empty-state { align-content: center; }
+.cp-computer__none { place-self: center; color: var(--color-text-muted); font-size: var(--text-sm); }
+.cp-computer__screen { min-height: 0; margin: var(--space-2); border: 2px solid transparent; border-radius: var(--radius-md); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; }
+.cp-computer__screen[data-acting] { border-color: var(--driver); box-shadow: 0 0 12px var(--driver); }
+.cp-computer__picture { width: 100%; height: 100%; object-fit: contain; user-select: none; }
+.cp-computer__foot { flex: none; display: flex; justify-content: center; padding: var(--space-2) var(--space-4); padding-bottom: max(var(--space-2), env(safe-area-inset-bottom)); border-top: var(--border-width) solid var(--color-border); }
+.cp-app[data-mode='focus'][data-view] .cp-computer__foot > .cp-button.cp-computer__stop { width: min(100%, 20rem); height: 3rem; min-height: 3rem; justify-content: center; font-size: var(--text-md); font-weight: var(--weight-semibold); }
