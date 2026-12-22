@@ -22,19 +22,22 @@ function setup(places: number, more: Partial<WakesOptions> = {}) {
   const lost: { id: string; error: unknown }[] = [];
   const waited: string[] = [];
   const unwanted = new Map<string, string>();
+  const over = new Set<string>();
   const seats = new Seats({ free: () => places - alive.size, places: () => places, limitMs: 60_000, timedOut: (minutes) => `no place in ${minutes} min`, now: () => now, everyMs: 0 });
   const wakes = new Wakes({
     seats,
     sleeps: (id) => !alive.has(id),
     refused: (id) => unwanted.get(id) ?? null,
+    over: (id) => over.has(id),
     title: (id) => `session ${id}`,
     onWait: (id) => waited.push(id),
     onLost: (id, error) => lost.push({ id, error }),
     ...more,
   });
   const send = (id: string, text: string) => wakes.send(id, () => { alive.add(id); sent.push(`${id}: ${text}`); });
+  const news = (id: string, text: string) => wakes.send(id, () => { alive.add(id); sent.push(`${id}: ${text}`); }, true);
   const check = async () => { seats.check(); await tick(); };
-  return { seats, wakes, send, check, alive, sent, lost, waited, unwanted, pass: (ms: number) => { now += ms; } };
+  return { seats, wakes, send, news, over, check, alive, sent, lost, waited, unwanted, pass: (ms: number) => { now += ms; } };
 }
 
 describe('waking a sleeping session', () => {
@@ -132,6 +135,63 @@ describe('waking a sleeping session', () => {
     await check();
     assert.deepEqual(sent, []);
     assert.deepEqual(lost, []);
+  });
+
+  it('once its run is over, drops what the pipeline wrote and still sends the news from outside', async () => {
+    const { wakes, send, news, over, check, alive, sent, lost } = setup(1);
+    alive.add('busy');
+    send('a', 'from the pipeline');
+    news('a', 'checks failed');
+    over.add('a');
+    assert.equal(wakes.isWaiting('a'), true);
+    assert.deepEqual(wakes.sessions(), ['a']);
+    news('a', 'changes asked');
+    alive.delete('busy');
+    await check();
+    assert.deepEqual(sent, ['a: checks failed', 'a: changes asked']);
+    assert.deepEqual(lost, []);
+  });
+
+  it('gives up its place in line when its run ends and only pipeline messages waited', async () => {
+    const { wakes, send, over, check, alive, sent, seats } = setup(1);
+    alive.add('busy');
+    send('a', 'from the pipeline');
+    over.add('a');
+    await check();
+    assert.equal(seats.waiting, 0);
+    assert.equal(wakes.isWaiting('a'), false);
+    assert.deepEqual(wakes.sessions(), []);
+    assert.deepEqual(sent, []);
+  });
+
+  it('stopped, keeps the pipeline messages back and lets the news take its turn', async () => {
+    const { wakes, send, news, check, alive, sent } = setup(1);
+    alive.add('busy');
+    send('a', 'from the pipeline');
+    news('a', 'checks failed');
+    assert.equal(wakes.hold('a'), true);
+    assert.equal(wakes.isWaiting('a'), true, 'the news still waits');
+    alive.delete('busy');
+    await check();
+    assert.deepEqual(sent, ['a: checks failed']);
+    assert.deepEqual(wakes.sessions(), ['a'], 'the rest is kept');
+  });
+
+  it('stopped, then news arrives: only the news goes, the pipeline messages once it goes on', async () => {
+    const { wakes, send, news, check, alive, sent } = setup(1);
+    alive.add('busy');
+    send('a', 'from the pipeline');
+    wakes.hold('a');
+    news('a', 'checks failed');
+    alive.delete('busy');
+    await check();
+    assert.deepEqual(sent, ['a: checks failed']);
+    news('a', 'changes asked');
+    assert.deepEqual(sent, ['a: checks failed', 'a: changes asked']);
+    alive.delete('a');
+    wakes.resume('a');
+    await tick();
+    assert.deepEqual(sent, ['a: checks failed', 'a: changes asked', 'a: from the pipeline']);
   });
 
   it('asks again whether it is wanted once the place is there', async () => {
@@ -232,7 +292,8 @@ async function restingPipeline() {
   const wakes: Wakes = new Wakes({
     seats,
     sleeps: (id) => !alive.has(id),
-    refused: (id) => (teams.runOf(id)?.run.ended ? 'closed' : null),
+    refused: () => null,
+    over: (id) => !!teams.runOf(id)?.run.ended,
     title: (id) => id,
     onWait: (id) => teams.waitsForSeat(id, places),
     onLost: (id) => { void teams.turnEnded(id, 'exited'); },
@@ -268,7 +329,8 @@ async function restingPipeline() {
   places = alive.size;
   const free = async () => { places++; seats.check(); await tick(); };
   const now = () => teams.run(run.id)!;
-  return { teams, wakes, seats, run: now, lead, malo, sent, states, rest, free, toMalo: () => sent.filter((each) => each.sessionId === malo).map((each) => each.text) };
+  const news = (id: string, text: string) => wakes.send(id, () => { alive.add(id); states.set(id, 'work'); sent.push({ sessionId: id, text }); }, true);
+  return { teams, wakes, seats, news, run: now, lead, malo, sent, states, rest, free, toMalo: () => sent.filter((each) => each.sessionId === malo).map((each) => each.text) };
 }
 
 describe('a pipeline agent woken while the places are full', () => {
@@ -303,6 +365,25 @@ describe('a pipeline agent woken while the places are full', () => {
     await free();
     assert.deepEqual(toMalo(), []);
     assert.equal(wakes.isWaiting(malo), false);
+  });
+
+  it('gets the news of its pull request after the run ended, once a place frees', async () => {
+    const { teams, lead, malo, run, news, free, toMalo } = await restingPipeline();
+    await teams.say(lead, '@Malo too late');
+    await teams.end(run().id);
+    news(malo, 'checks failed');
+    assert.deepEqual(toMalo(), []);
+    await free();
+    assert.deepEqual(toMalo(), ['checks failed']);
+  });
+
+  it('gets the news waiting when the user stops the run and then ends it', async () => {
+    const { teams, malo, run, news, free, toMalo } = await restingPipeline();
+    news(malo, 'checks failed');
+    await teams.halt(run().id);
+    await teams.end(run().id);
+    await free();
+    assert.deepEqual(toMalo(), ['checks failed']);
   });
 
   it('shows the agent interrupted when Atrium stops before a place freed, without writing to the lead', async () => {

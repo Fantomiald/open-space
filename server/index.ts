@@ -721,7 +721,7 @@ const pullRequests = new PullRequests({
   // pipeline's waits for a place first
   wake: (sessionId, text) => {
     const session = sessionOf(sessionId);
-    if (session?.trigger || session?.team) wakes.send(sessionId, () => sessions.send(sessionId, text));
+    if (session?.trigger || session?.team) wakes.send(sessionId, () => sessions.send(sessionId, text), true);
     else sessions.send(sessionId, text);
   },
   notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
@@ -776,10 +776,8 @@ const seatTitle = (id: string) => {
 const wakes = new Wakes({
   seats,
   sleeps: (id) => sessions.sleeps(id),
-  refused: (id) => {
-    if (!sessionOf(id)) return st.teams.unknown;
-    return teams.runOf(id)?.run.ended ? st.teams.closedWhileWaiting : null;
-  },
+  refused: (id) => (sessionOf(id) ? null : st.teams.unknown),
+  over: (id) => !!teams.runOf(id)?.run.ended,
   title: seatTitle,
   onWait: (id) => teams.waitsForSeat(id, sharedPlaces(config.maxLive)),
   onLost: (id, error) => {

@@ -7,8 +7,10 @@ export interface WakesOptions {
   seats: Pick<Seats, 'take'>;
   /** sending to it now would start a process: false when it has one, or needs none yet */
   sleeps: (sessionId: string) => boolean;
-  /** why its messages are not wanted any more (gone, its pipeline over), or null */
+  /** why nothing is wanted for it any more (gone), or null */
   refused: (sessionId: string) => string | null;
+  /** its pipeline run ended: what the pipeline wrote to it is dropped */
+  over: (sessionId: string) => boolean;
   /** its name in the list of what waits */
   title: (sessionId: string) => string;
   /** it has to wait for a place */
@@ -17,8 +19,10 @@ export interface WakesOptions {
   onLost: (sessionId: string, error: unknown) => void;
 }
 
-/** `line`: its place in the line, none once held out of it */
-interface Held { sends: (() => void)[]; line?: symbol }
+/** `outside`: news from outside its pipeline (a pull request's), which neither a stop nor an ended run keeps back */
+interface Message { send: () => void; outside: boolean }
+/** `stopped`: the user stopped its pipeline, whose messages stay back; `line`: its place in the line, none once out of it */
+interface Held { messages: Message[]; stopped: boolean; line?: symbol }
 
 export class Wakes {
   private readonly options: WakesOptions;
@@ -35,35 +39,72 @@ export class Wakes {
 
   /** The sessions with messages not sent yet, still wanted. */
   sessions(): string[] {
-    return [...this.held.keys()].filter((sessionId) => this.options.refused(sessionId) === null);
+    return [...this.held].filter(([sessionId, held]) => this.options.refused(sessionId) === null && this.wanted(sessionId, held).length).map(([sessionId]) => sessionId);
   }
 
-  /** Runs `send` now, its errors let through, unless the session sleeps: then once a place is there, after those before. */
-  send(sessionId: string, send: () => void) {
+  /**
+   * Runs `send` now, its errors let through, unless the session sleeps: then once a place is there, after those before.
+   * `outside`: not written by its pipeline.
+   */
+  send(sessionId: string, send: () => void, outside = false) {
+    const before = this.held.get(sessionId);
+    // the pipeline writes to it again: what the stop kept back goes with it
+    if (before && !outside) before.stopped = false;
     if (!this.options.sleeps(sessionId)) {
-      // woken by hand meanwhile: the older ones go first, if still wanted
-      if (this.options.refused(sessionId) === null) this.flush(sessionId);
+      // awake meanwhile: the older ones go first, if still wanted
+      if (before && this.options.refused(sessionId) === null) this.sendDue(sessionId, before);
       else this.held.delete(sessionId);
       send();
       return;
     }
-    const held = this.held.get(sessionId) ?? { sends: [] };
-    held.sends.push(send);
+    const held = before ?? { messages: [], stopped: false };
+    held.messages.push({ send, outside });
     this.held.set(sessionId, held);
     if (!held.line) void this.wait(sessionId, held);
   }
 
-  /** Stops waiting for a place (the user stopped it), its messages kept for the next one. false: it was not waiting. */
+  /** The user stopped it: its pipeline's messages are kept back, news from outside still waits its turn. false: it was not waiting. */
   hold(sessionId: string): boolean {
     if (!this.isWaiting(sessionId)) return false;
-    this.held.get(sessionId)!.line = undefined;
+    const held = this.held.get(sessionId)!;
+    held.stopped = true;
+    if (!this.due(sessionId, held).length) held.line = undefined;
     return true;
   }
 
-  /** Takes its turn again for messages held out of the line. */
+  /** Its pipeline goes on: what was kept back takes its turn again. */
   resume(sessionId: string) {
     const held = this.held.get(sessionId);
-    if (held && !held.line) void this.wait(sessionId, held);
+    if (!held) return;
+    held.stopped = false;
+    if (!held.line) void this.wait(sessionId, held);
+  }
+
+  /** Sends all it holds now, whatever the places: the session was woken by hand, or keeps it in its own queue. */
+  flush(sessionId: string) {
+    const held = this.held.get(sessionId);
+    if (!held) return;
+    this.held.delete(sessionId);
+    this.deliver(sessionId, this.wanted(sessionId, held));
+  }
+
+  private wanted(sessionId: string, held: Held): Message[] {
+    return this.options.over(sessionId) ? held.messages.filter((message) => message.outside) : held.messages;
+  }
+
+  /** What may go to it now. */
+  private due(sessionId: string, held: Held): Message[] {
+    const wanted = this.wanted(sessionId, held);
+    return held.stopped ? wanted.filter((message) => message.outside) : wanted;
+  }
+
+  /** Sends what may go now, and keeps what a stop holds back, out of the line. */
+  private sendDue(sessionId: string, held: Held) {
+    const due = this.due(sessionId, held);
+    held.messages = this.wanted(sessionId, held).filter((message) => !due.includes(message));
+    held.line = undefined;
+    if (!held.messages.length) this.held.delete(sessionId);
+    this.deliver(sessionId, due);
   }
 
   private async wait(sessionId: string, held: Held) {
@@ -73,7 +114,10 @@ export class Wakes {
     // why its place in the line is no use any more; 'awake': woken by hand, they go now
     const unwanted = () => {
       if (left()) return 'held';
-      return this.options.refused(sessionId) ?? (this.options.sleeps(sessionId) ? null : 'awake');
+      const gone = this.options.refused(sessionId);
+      if (gone !== null) return gone;
+      if (!this.options.sleeps(sessionId)) return 'awake';
+      return this.due(sessionId, held).length ? null : 'over';
     };
     let release: (() => void) | undefined;
     let timedOut: SeatTimeout | undefined;
@@ -84,7 +128,8 @@ export class Wakes {
     }
     if (!left()) {
       const reason = unwanted();
-      if (reason === 'awake' || (release && reason === null)) this.flush(sessionId);
+      if (reason === 'awake') this.flush(sessionId);
+      else if (release && reason === null) this.sendDue(sessionId, held);
       else {
         this.held.delete(sessionId);
         if (timedOut && reason === null) this.options.onLost(sessionId, timedOut);
@@ -94,13 +139,9 @@ export class Wakes {
     release?.();
   }
 
-  /** Sends what it holds now, whatever the places: the session was woken by hand, or keeps it in its own queue. */
-  flush(sessionId: string) {
-    const held = this.held.get(sessionId);
-    if (!held) return;
-    this.held.delete(sessionId);
+  private deliver(sessionId: string, messages: readonly Message[]) {
     let failed: { error: unknown } | undefined;
-    for (const send of held.sends) {
+    for (const { send } of messages) {
       try { send(); } catch (error) { failed ??= { error }; }
     }
     if (failed) this.options.onLost(sessionId, failed.error);
