@@ -28,7 +28,15 @@ export interface AgentSpec {
   modeEnv?: (mode: PermissionMode) => NodeJS.ProcessEnv;
   /** an agent Open Space knows nothing about: when it offers none of the wanted modes, it keeps its own default (plan excepted) */
   lenientModes?: true;
+  /**
+   * It sends every MCP tool's schema to its model and reads tools/list again on list_changed: its sessions get a short
+   * open-space list, and find_tools adds the others (server/mcp.ts).
+   */
+  shortToolList?: true;
 }
+
+/** The open-space tool of a short list (shortToolList) that adds the others, allowed without asking. */
+export const FIND_TOOLS = 'find_tools';
 
 /**
  * What OpenCode may do without asking in every mode: only read (its .env files still asked, as its own defaults do),
@@ -106,6 +114,8 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     sessionModes: { auto: ['build'], acceptEdits: ['build'], manual: ['build'], plan: ['plan'] },
     never: [],
     modeEnv: openCodeModeEnv,
+    // measured on 1.19.6 with a fake API: the first request goes from about 22,200 tokens to 9,800
+    shortToolList: true,
   },
   // launched from Preferences.customCommand (customLaunch), never found by name
   custom: {

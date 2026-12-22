@@ -1,5 +1,6 @@
 // The open-space MCP server: lets an agent (or another program of this computer) drive Open Space. Served by Open Space
-// itself over MCP's Streamable HTTP transport (JSON-RPC in a POST, the answer as JSON: no stream is needed), at
+// itself over MCP's Streamable HTTP transport (JSON-RPC in a POST, the answer as JSON, or as an event stream when there
+// is something to tell first: find_tools), at
 // /mcp/<session>/<key> for each session (given in its --mcp-config, like the browser's Playwright: the key, an HMAC of
 // the secret, lets it in without a cookie) and at /mcp/external/<key> for another program, once the user turned that
 // access on in the Automates panel (a random key kept in OFFICE_DIR/mcp-key, replaced when regenerated).
@@ -35,6 +36,8 @@ import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.
 import { restRefusal, spawnedPolicy } from './spawned.ts';
 import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
 import { CLI_LABEL, parseDelegate, type DelegateRequest } from './workers/registry.ts';
+import { RUN_TOOLS } from './claude-process.ts';
+import { AGENTS, FIND_TOOLS } from './workers/agents.ts';
 
 /** The protocol versions known; another asked for gets the newest. */
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -691,8 +694,10 @@ function chosenBot(api: OpenSpaceApi, name: unknown): { id: string } | { error: 
 
 const ALWAYS_ASKED = new Set([SWITCH_BROWSER, KEEP_SIGNED_IN]);
 
+const callingSession = (api: OpenSpaceApi, caller: Caller) => ('session' in caller ? api.sessions().find((each) => each.id === caller.session) : undefined);
+
 /** Whether the caller is a session running on another agent than Claude (SessionInfo.provider). */
-const onAgent = (api: OpenSpaceApi, caller: Caller) => 'session' in caller && !!api.sessions().find((each) => each.id === caller.session)?.provider;
+const onAgent = (api: OpenSpaceApi, caller: Caller) => !!callingSession(api, caller)?.provider;
 
 const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = []) => {
   const audience = audienceOf(caller);
@@ -710,6 +715,41 @@ const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name =
 export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false) => TOOLS
   .filter((each) => givenTo(each, caller, workers) && !(onAgent && ALWAYS_ASKED.has(each.name)))
   .map(({ for: _for, needs: _needs, ...each }) => ({ ...each, description: describedFor(each, workers) }));
+
+/** How long find_tools waits for the agent to read its list again before it answers all the same. */
+const RELIST_WAIT = 2000;
+
+/** What a session on a short list added with find_tools, and the answers waiting for it to read its list again. */
+interface ShortList { added: Set<string>; waiting: (() => void)[] }
+/** Kept in memory: after a restart the agent asks find_tools again. */
+const shortLists = new WeakMap<OpenSpaceApi, Map<string, ShortList>>();
+
+/** The caller's short list when it has one (AgentSpec.shortToolList), else null: it is given the whole list. */
+function shortListOf(api: OpenSpaceApi, caller: Caller) {
+  const session = callingSession(api, caller);
+  if (!session?.provider || !AGENTS[session.provider].shortToolList) return null;
+  const lists = shortLists.get(api) ?? new Map<string, ShortList>();
+  shortLists.set(api, lists);
+  const list = lists.get(session.id) ?? { added: new Set<string>(), waiting: [] };
+  lists.set(session.id, list);
+  const given = toolsFor(caller, api.workers.available(), true);
+  // listed from the start: what every session uses, and what its trigger or pipeline allows
+  const rules = new Set([...RUN_TOOLS, ...(session.allowedTools ?? [])]);
+  const has = (name: string) => rules.has(`mcp__${MCP_SERVER}__${name}`) || list.added.has(name);
+  return { list, given, has };
+}
+type Short = NonNullable<ReturnType<typeof shortListOf>>;
+
+/** The tools a short list shows: those it has, and find_tools, which names the others. */
+function shortTools({ given, has }: Short) {
+  const others = given.filter((each) => !has(each.name)).map((each) => each.name);
+  return [...given.filter((each) => has(each.name)), {
+    name: FIND_TOOLS,
+    description: `Adds other Atrium tools to your tools, by name; then call them directly. The others: ${others.join(', ')}.`,
+    inputSchema: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' }, description: 'The names of the tools to add' } }, required: ['names'] },
+    annotations: read,
+  }];
+}
 
 /** A wait as the external program sees it; a request for keys only says so, it is answered from the page. */
 const shownWait = ({ requestId, tool, detail, canAlways, questions, secrets, cause }: PermissionPrompt) => (secrets
@@ -749,7 +789,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   const tool = TOOLS.find((each) => each.name === name);
   if (!tool || !givenTo(tool, caller, api.workers.available())) return failure(st.triggers.mcp.unknownTool(name));
   const sessionId = asString(args.sessionId);
-  const calling = 'session' in caller ? api.sessions().find((each) => each.id === caller.session) : undefined;
+  const calling = callingSession(api, caller);
   const fromRun = !!calling?.trigger;
   const fromTeam = !!calling?.team;
   const session = () => {
@@ -1394,44 +1434,90 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
 const result = (id: unknown, value: Json) => ({ jsonrpc: '2.0', id, result: value });
 const error = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
+/** A JSON-RPC answer, and what the HTTP side does around it (server/http.ts). */
+export interface McpReply {
+  status: number;
+  json: unknown;
+  /** sent first: the answer then goes as an event stream */
+  notification?: Json;
+  /** what the answer waits for, once the notification is sent */
+  ready?: Promise<void>;
+  /** called once the answer is sent */
+  sent?: () => void;
+}
+type Answer = Omit<McpReply, 'status'>;
+
+function listTools(api: OpenSpaceApi, caller: Caller, id: unknown): Answer {
+  const short = shortListOf(api, caller);
+  if (!short) return { json: result(id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller)) }) };
+  // only those already waiting: an answer made before a tool was added does not show it
+  const waiting = short.list.waiting.splice(0);
+  return { json: result(id, { tools: shortTools(short) }), ...(waiting.length ? { sent: () => { for (const done of waiting) done(); } } : {}) };
+}
+
+/**
+ * find_tools: adds the tools named to the short list, only those the caller is given. When one is new, the agent is told its
+ * list changed and the answer waits until it has read it: else its next step comes without the tool.
+ */
+function addTools({ list, given, has }: Short, id: unknown, args: Json): Answer {
+  const names = [...new Set(asArray(args.names).filter((each): each is string => typeof each === 'string'))];
+  if (!names.length) return { json: result(id, failure(st.triggers.mcp.noToolName)) };
+  const known = new Set(given.map((each) => each.name));
+  const added = names.filter((name) => known.has(name) && !has(name));
+  const json = result(id, text(st.triggers.mcp.toolsFound(added, names.filter(has), names.filter((name) => !known.has(name) && !has(name)))));
+  if (!added.length) return { json };
+  for (const name of added) list.added.add(name);
+  const ready = new Promise<void>((resolve) => {
+    const late = setTimeout(resolve, RELIST_WAIT);
+    list.waiting.push(() => { clearTimeout(late); resolve(); });
+  });
+  return { json, notification: { jsonrpc: '2.0', method: 'notifications/tools/list_changed' }, ready };
+}
+
+async function callAnswer(api: OpenSpaceApi, caller: Caller, id: unknown, params: Json): Promise<Answer> {
+  const name = asString(params.name);
+  try {
+    const short = name === FIND_TOOLS ? shortListOf(api, caller) : null;
+    if (short) return addTools(short, id, asJson(params.arguments));
+    return { json: result(id, await callTool(api, caller, name, asJson(params.arguments))) };
+  } catch (problem) {
+    return { json: result(id, failure(problem instanceof Error ? problem.message : String(problem))) };
+  }
+}
+
 /** One JSON-RPC message; null for a notification (nothing to answer). */
-async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, version: string): Promise<Json | null> {
-  if (!isJson(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return error(isJson(message) ? message.id : null, -32600, 'Invalid request');
+async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, version: string): Promise<Answer | null> {
+  if (!isJson(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return { json: error(isJson(message) ? message.id : null, -32600, 'Invalid request') };
   if (message.id === undefined) return null;
   const params = asJson(message.params);
   switch (message.method) {
     case 'initialize': {
       const asked = asString(params.protocolVersion);
-      return result(message.id, {
+      return { json: result(message.id, {
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: !!shortListOf(api, caller) } },
         serverInfo: { name: MCP_SERVER, version },
         instructions: 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.',
-      });
+      }) };
     }
-    case 'ping': return result(message.id, {});
-    case 'tools/list': return result(message.id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller)) });
-    case 'tools/call': {
-      try {
-        return result(message.id, await callTool(api, caller, asString(params.name), asJson(params.arguments)));
-      } catch (problem) {
-        return result(message.id, failure(problem instanceof Error ? problem.message : String(problem)));
-      }
-    }
-    default: return error(message.id, -32601, `Method not found: ${message.method}`);
+    case 'ping': return { json: result(message.id, {}) };
+    case 'tools/list': return listTools(api, caller, message.id);
+    case 'tools/call': return callAnswer(api, caller, message.id, params);
+    default: return { json: error(message.id, -32601, `Method not found: ${message.method}`) };
   }
 }
 
 /** A POST to the MCP address: the JSON-RPC answer, or null when there is nothing to answer (202). */
-export async function handleMcp(api: OpenSpaceApi, caller: Caller, body: string, version: string): Promise<{ status: number; json: unknown }> {
+export async function handleMcp(api: OpenSpaceApi, caller: Caller, body: string, version: string): Promise<McpReply> {
   let parsed: unknown;
   try { parsed = JSON.parse(body); } catch { return { status: 400, json: error(null, -32700, 'Parse error') }; }
   if (Array.isArray(parsed)) {
-    const answers = (await Promise.all(parsed.map((message) => answer(api, caller, message, version)))).filter((each) => each !== null);
+    // a batch is answered at once, as JSON: the protocol's latest version has none
+    const answers = (await Promise.all(parsed.map((message) => answer(api, caller, message, version)))).flatMap((each) => (each ? [each.json] : []));
     return answers.length ? { status: 200, json: answers } : { status: 202, json: null };
   }
   const one = await answer(api, caller, parsed, version);
-  return one ? { status: 200, json: one } : { status: 202, json: null };
+  return one ? { status: 200, ...one } : { status: 202, json: null };
 }
 
 /**
