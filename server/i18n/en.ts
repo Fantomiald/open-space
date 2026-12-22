@@ -687,6 +687,17 @@ export const en: ServerDictionary = {
     noAccess: 'This access is not ready: set it up first in Settings > Devices, step 1. The code leads to its address.',
     full: (max: number) => `Already ${max} linked devices: revoke one first.`,
   },
+  machines: {
+    address: 'Not the address of a machine: paste the one it printed (https://name.ts.net/computer#…).',
+    full: 'One machine at most: remove the one linked first.',
+    closed: 'No link is waiting at that address: make a new one on the machine.',
+    refused: 'The machine refused the link.',
+    expired: 'The link expired: make a new one on the machine.',
+    cancelled: 'The machine cancelled the link: make a new one there.',
+    noRoom: 'That machine has no room for another device: unlink one there.',
+    unreachable: (address: string) => `Cannot reach ${address}: check that Tailscale is on here and there.`,
+    notArrived: (name: string) => `What you just sent to ${name} may not have arrived.`,
+  },
   tagRules: {
     invalid: 'A rule needs at least one valid condition and one valid action (when, then). Conditions: { kind: "repo", repos: [paths] }, { kind: "text", text, fields: ["title", "branch", "message"] }, { kind: "pr", state, target }, { kind: "run", state }. Actions: { kind: "add" | "remove" | "section", value }.',
     unknown: (id: string, ids: readonly string[]) => `No rule “${id}”. Rules: ${ids.join(', ') || 'none'} (list_tag_rules).`,
