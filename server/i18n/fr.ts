@@ -704,7 +704,7 @@ export const fr = {
     firstConnection: (name: string) => `${name} s’est connecté pour la première fois.`,
     revoked: (name: string) => `${name} n’est plus relié.`,
     revokedAll: (count: number) => (count === 1 ? 'L’appareil relié ne l’est plus.' : `Les ${count} appareils reliés ne le sont plus.`),
-    forbidden: 'Pas autorisé depuis un téléphone.',
+    forbidden: 'Pas autorisé depuis un appareil lié.',
     /** the phone's access went down by itself (server/index.ts accessChanged), per reason (shared/access.ts AccessWait) */
     accessLost: {
       starting: 'Accès téléphone coupé: Tailscale ne répond pas encore.',

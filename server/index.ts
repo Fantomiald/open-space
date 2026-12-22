@@ -9,6 +9,7 @@
 //   node server/index.ts --dev      only the bridge (the UI is served by Vite, port 5174)
 import type { SecretEntry } from '../shared/secrets.ts';
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,13 +54,14 @@ import { closedToExplorer, hiddenPaths, isHiddenPath, keyPaths } from './hidden-
 import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
 import { Devices, offerUrl } from './devices.ts';
-import { deviceMay, deviceMaySwitch, deviceScope, deviceSession, forDevice } from './device-scope.ts';
+import { deviceMay, deviceMaySwitch, deviceScope, deviceSession } from './device-scope.ts';
+import { computerMay, computerScope, fanOut, shownTo, type Caller } from './computer-scope.ts';
 import { ApnsTokens, http2Transport, readApnsConfig } from './apns.ts';
 import { glanceOf } from './glance.ts';
 import { GlanceSender } from './glance-sender.ts';
 import { allowable, deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
 import { isJson } from './json.ts';
-import { MAX_DEVICES, type DeviceVia } from '../shared/devices.ts';
+import { MAX_DEVICES, type DeviceInfo, type DeviceVia } from '../shared/devices.ts';
 import { bridgeServed, findTailscale, readTailscale, serveBridge, serveMods, stopServing } from './tailscale.ts';
 import { listProjectDirectories, resolveAllowedDirectory, resolveInside, suggestRoots } from './paths.ts';
 import { changeFiles, fileAt, listFolder, readSessionFile, revealFile, writeSessionFile } from './files.ts';
@@ -172,8 +174,10 @@ let claude = await findClaude();
 // the compiled UI's version: an open tab reloads itself when it changes
 const BUILD = (() => { try { return String(Math.round(statSync(path.join(DIST, 'index.html')).mtimeMs)); } catch { return 'dev'; } })();
 
-/** every open WebSocket, and who it is: a browser of this computer, or a linked device (whose messages go through forDevice) */
-const clients = new Map<WebSocket, Principal>();
+/** this run of the server, told to a linked computer (hello.boot): what it sent to another run is not sent again */
+const BOOT = randomUUID();
+/** every open WebSocket, and who it is: a browser of this computer, or a linked device (whose messages go through shownTo) */
+const clients = new Map<WebSocket, Caller>();
 const logReaders = new Set<WebSocket>();
 /**
  * per tab: whether it is in front, and when its user last touched it (a browser of this computer only); no macOS
@@ -238,21 +242,15 @@ function broadcast(message: ServerMessage, to: 'all' | 'master' = 'all') {
 function sendTo(targets: Iterable<WebSocket>, message: ServerMessage, to: 'all' | 'master' = 'all') {
   const sent = outgoing(message);
   const payload = JSON.stringify(sent);
-  // what a device gets of it, worked out once (device-scope.ts)
-  let devicePayload: string | null | undefined;
+  // what a phone and a linked computer get of it, each worked out once (computer-scope.ts, device-scope.ts)
+  const payloadFor = fanOut(message, payload, devicePermissions(), to);
   for (const client of targets) {
     const caller = clients.get(client);
     if (!caller || client.readyState !== client.OPEN) continue;
     // a client that does not read (frozen tab) must not make the bridge accumulate memory
     if (client.bufferedAmount > MAX_BUFFERED_BYTES) { client.terminate(); continue; }
-    // a device with full access gets what this computer's browsers get, as they get it
-    if (caller.kind === 'master' || devicePermissions().full) { client.send(payload); continue; }
-    if (to === 'master') continue;
-    if (devicePayload === undefined) {
-      const shown = forDevice(message, devicePermissions());
-      devicePayload = shown && (shown === message ? payload : JSON.stringify(shown));
-    }
-    if (devicePayload) client.send(devicePayload);
+    const found = payloadFor(caller);
+    if (found) client.send(found);
   }
 }
 
@@ -1096,6 +1094,8 @@ function deviceNews(text: string) {
   console.log(`  ·  ${text}`);
   if (settings.notifications) notifyText(st.devices.title, text, log);
 }
+/** Whether a linked device is another computer (server/computer-scope.ts), not a phone. */
+const isComputer = (deviceId: string) => devices.list().some((device) => device.id === deviceId && device.kind === 'computer');
 /** Cuts the WebSockets of devices just unlinked: at once, without waiting for them to say goodbye. */
 function disconnectDevices(ids: readonly string[]) {
   for (const [client, caller] of clients) {
@@ -1110,13 +1110,13 @@ function disconnectDevices(ids: readonly string[]) {
  * now (the keys, the accounts, the devices… or none of them).
  */
 function reconnectDevices() {
-  for (const [client, caller] of clients) if (caller.kind === 'device') client.close();
+  for (const [client, caller] of clients) if (caller.kind === 'device' && !caller.computer) client.close();
 }
 
 /** Tells each linked device what it may do now, after the desktop changed it (deviceScope, device-scope.ts). */
 function sendDeviceScopes() {
   const payload = JSON.stringify({ t: 'deviceScope', scope: deviceScope(devicePermissions()) } satisfies ServerMessage);
-  for (const [client, caller] of clients) if (caller.kind === 'device' && client.readyState === client.OPEN) client.send(payload);
+  for (const [client, caller] of clients) if (caller.kind === 'device' && !caller.computer && client.readyState === client.OPEN) client.send(payload);
 }
 
 async function dropClosedFromSections() {
@@ -1424,6 +1424,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
     authenticate: (cookie, via) => devices.authenticate(cookie, via)?.id ?? null,
     challenge: (deviceId) => devices.challenge(deviceId),
     proofValid: (deviceId, proof) => devices.proofValid(deviceId, proof),
+    computer: isComputer,
     offerOpen: (via, kind) => devices.offerOpen(via, kind),
     link: async (input, via, kind) => {
       const outcome = await devices.link(input, via, kind);
@@ -1487,11 +1488,25 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
   },
 });
 
-function onConnection(socket: WebSocket, caller: Principal, address: string) {
+/**
+ * What `hello` tells a linked device about itself: a computer its own scope (it has no notifications of its own) and this
+ * server's version and run; a phone what the permissions in effect let it do, and its notifications.
+ */
+function deviceHello({ id, name, kind }: DeviceInfo) {
+  if (kind === 'computer') return { device: { id, name, scope: computerScope() }, version: VERSION, boot: BOOT };
+  const keys = vapidOrNull();
+  return { device: { id, name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(id) } } : {}) } };
+}
+
+function onConnection(socket: WebSocket, principal: Principal, address: string) {
+  const device = principal.kind === 'device' ? devices.list().find((each) => each.id === principal.deviceId) : undefined;
+  // unlinked since its upgrade: nothing tells what it was, so it gets nothing
+  if (principal.kind === 'device' && !device) { socket.terminate(); return; }
+  const computer = device?.kind === 'computer';
+  const caller: Caller = { ...principal, computer };
   clients.set(socket, caller);
   const send = (message: ServerMessage) => {
-    const sent = outgoing(message);
-    const shown = caller.kind === 'device' ? forDevice(sent, devicePermissions()) : sent;
+    const shown = shownTo(caller, outgoing(message), devicePermissions());
     if (shown && socket.readyState === socket.OPEN) socket.send(JSON.stringify(shown));
   };
   let alive = true;
@@ -1522,20 +1537,18 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     if (caller.kind === 'device') pushSender.pageMoved(caller.deviceId, inFront, false);
   });
   socket.on('error', (error) => record('websocket error', error, false));
-  const device = caller.kind === 'device' ? devices.list().find((each) => each.id === caller.deviceId) : undefined;
   if (device && devices.touch(device.id, address)) deviceNews(st.devices.firstConnection(device.name));
   // the desktop's Settings > Devices shows when each was last seen
   if (device) broadcast(devicesMessage(), 'master');
 
-  const keys = device ? vapidOrNull() : null;
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, absence: absences.absence, activeAt: absences.activeAt, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, catalogFound, limitQuestions: sessions.openLimitQuestions(),
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
-    ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
+    ...(device ? deviceHello(device) : {}),
   });
-  if (caller.kind === 'master' || devicePermissions().full) send(devicesMessage());
+  if (caller.kind === 'master' || (!computer && devicePermissions().full)) send(devicesMessage());
   versionOnConnection().catch((error: unknown) => log('cannot read the Claude Code version', error));
   if (workersFound().length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
   if (account) send({ t: 'claudeAccount', account });
@@ -1561,11 +1574,16 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       if (caller.kind === 'device' && isJson(raw) && raw.t === 'pushSubscribe') { send({ t: 'toast', kind: 'error', text: st.push.badSubscription }); send({ t: 'push', on: devices.pushOn(caller.deviceId) }); }
       return;
     }
-    // a device's scope (device-scope.ts): what it may not do is refused here, whatever its page shows
+    // a device's scope (computer-scope.ts, device-scope.ts): what it may not do is refused here, whatever its page shows
     if (caller.kind === 'device') {
-      if (!deviceMay(message, devicePermissions())) { send({ t: 'toast', kind: 'error', text: st.devices.forbidden }); return; }
+      if (!(computer ? computerMay(message) : deviceMay(message, devicePermissions()))) { send({ t: 'toast', kind: 'error', text: st.devices.forbidden }); return; }
       // a device in use is not idle: its 30 days start again (written once a minute at most)
       devices.touch(caller.deviceId, address);
+    }
+    if (message.t === 'unlinkMe') {
+      if (caller.kind === 'device' && computer) unlinkDevice(caller.deviceId);
+      else send({ t: 'toast', kind: 'error', text: st.devices.forbidden });
+      return;
     }
     if (message.t === 'presence') {
       // the user touching a page counts for this computer's pages only: a phone's own counts by being in front
@@ -1599,7 +1617,8 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       pushChanged(caller.deviceId);
       return;
     }
-    handle(message, send, terminalListener, caller.kind === 'device' && !devicePermissions().full).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
+    if (computer) computerMessages.add(message);
+    handle(message, send, terminalListener, caller.kind === 'device' && (computer || !devicePermissions().full)).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
   });
 }
 
@@ -1626,12 +1645,17 @@ function filesRoot(sessionId: string): string {
   return root;
 }
 
-/** `fromDevice`: sent by a linked phone without full access, already let through by its scope (device-scope.ts). */
+/** The messages a linked computer sent: restricted like a phone's, but its sessions pick their agent (it has a terminal). */
+const computerMessages = new WeakSet<ClientMessage>();
+
+/** `fromDevice`: sent by a linked computer, or by a linked phone without full access, already let through by its scope (computer-scope.ts, device-scope.ts). */
 async function handle(message: ClientMessage, send: (message: ServerMessage) => void, terminalListener: TerminalListener, fromDevice = false) {
   const closed = closedTo(fromDevice);
+  // a phone's sessions run on Claude; Atrium's own files stay closed to it and to a linked computer alike
+  const fromPhone = fromDevice && !computerMessages.has(message);
   switch (message.t) {
     case 'create': {
-      const asked = fromDevice ? deviceSession(message.options, (account) => !!accounts.apiOf(account), !!claude) : message.options;
+      const asked = fromPhone ? deviceSession(message.options, (account) => !!accounts.apiOf(account), !!claude) : message.options;
       if (!asked) throw new Error(st.devices.forbidden);
       try {
         const { session, takenName } = await startSession(asAgent({ ...asked, provider: asked.provider ?? newSessionProvider(settings.preferences, agentsReady(), !!claude) }), message.options.background === 'pipeline' ? { afterwards: 'hide', ...(fromDevice ? {} : { allowedTools: PIPELINE_TOOLS }) } : {});
@@ -1654,7 +1678,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'resumeNow': sessions.resumeNow(message.sessionId); break;
     case 'limitAnswer': sessions.limitAnswer(message.questionId, message.choice, message.sessions); break;
     case 'switchProvider':
-      if (fromDevice && !deviceMaySwitch(message.to, sessions.list().find((session) => session.id === message.sessionId))) throw new Error(st.devices.forbidden);
+      if (fromPhone && !deviceMaySwitch(message.to, sessions.list().find((session) => session.id === message.sessionId))) throw new Error(st.devices.forbidden);
       sessions.switchByHand(message.sessionId, message.to);
       break;
     case 'aside': sessions.aside(message.sessionId, message.question, message.follow); break;
@@ -2058,14 +2082,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       break;
     }
     case 'deviceRename': if (devices.rename(message.id, message.name)) broadcast(devicesMessage()); break;
-    case 'deviceRevoke': {
-      const gone = devices.revoke(message.id);
-      if (!gone) break;
-      disconnectDevices([gone.id]);
-      deviceNews(st.devices.revoked(gone.name));
-      broadcast(devicesMessage());
-      break;
-    }
+    case 'deviceRevoke': unlinkDevice(message.id); break;
     case 'deviceRevokeAll': {
       const gone = devices.revokeAll();
       disconnectDevices(gone.map((each) => each.id));
@@ -2074,6 +2091,15 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       break;
     }
   }
+}
+
+/** One device unlinked, from Settings > Devices or by the linked computer itself: its sockets closed at once. */
+function unlinkDevice(id: string) {
+  const gone = devices.revoke(id);
+  if (!gone) return;
+  disconnectDevices([gone.id]);
+  deviceNews(st.devices.revoked(gone.name));
+  broadcast(devicesMessage());
 }
 
 server.once('error', (error: NodeJS.ErrnoException) => {

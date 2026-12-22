@@ -55,6 +55,8 @@ export interface WebServerOptions {
     authenticate: DeviceOf;
     challenge: (deviceId: string) => string;
     proofValid: (deviceId: string, proof: string | null) => boolean;
+    /** whether that device is another computer (server/computer-scope.ts), not a phone: asked before the phones' permissions */
+    computer: (deviceId: string) => boolean;
     /** whether an offer for that kind of device is open through that access: without one, its path answers 404 at once */
     offerOpen: (via: DeviceVia, kind: DeviceKind) => boolean;
     /** a request on the open offer, through that access; null: a body that is not one, counted as a wrong try */
@@ -211,6 +213,7 @@ export function createWebServer(options: WebServerOptions) {
   /** a browser of this computer with the master cookie, or a linked device under the phone's name (security.ts principalOf) */
   const principalOfRequest = (req: http.IncomingMessage) => principalOf(policy, req, deviceOf);
   const authorised = (req: http.IncomingMessage) => principalOfRequest(req) !== null;
+  const fromComputer = (caller: Principal | null) => caller?.kind === 'device' && !!options.devices?.computer(caller.deviceId);
   // the WebSocket under each name the page may be opened by (wss for the phone's https): Safari does not count it as 'self'
   const appCsp = () => [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", `img-src 'self' data: blob:`,
@@ -280,7 +283,8 @@ export function createWebServer(options: WebServerOptions) {
 
   async function transcribe(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
-    if (!originAllowed(policy, req) || !authorised(req)) { res.writeHead(403).end(); return; }
+    const caller = principalOfRequest(req);
+    if (!originAllowed(policy, req) || !caller || fromComputer(caller)) { res.writeHead(403).end(); return; }
     if (!options.transcribe) { res.writeHead(404).end(); return; }
     const locale = url.searchParams.get('locale') ?? '';
     if (!/^[a-z]{2,3}(-[A-Z]{2})?$/.test(locale)) { res.writeHead(400).end(); return; }
@@ -541,6 +545,8 @@ export function createWebServer(options: WebServerOptions) {
       // a nonce it was just given, signed by its key, as before a WebSocket
       const caller = principalOfRequest(req);
       if (caller?.kind !== 'device') { res.writeHead(401, headers).end(); req.resume(); return; }
+      // a phone's notifications, which a linked computer has none of
+      if (fromComputer(caller)) { res.writeHead(403, headers).end(); req.resume(); return; }
       const raw = await readJson(req, res);
       if (raw === undefined) return;
       if (!isJson(raw) || !devices.proofValid(caller.deviceId, typeof raw.proof === 'string' ? raw.proof : null)) { res.writeHead(401, headers).end(); return; }
@@ -669,9 +675,11 @@ export function createWebServer(options: WebServerOptions) {
       // a picture, a PDF, a video or a sound of a session's folder, previewed by its explorer: /files/<session>/<path>
       const caller = principalOfRequest(req);
       if (!caller) { res.writeHead(401).end(); return; }
-      // a phone, while the desktop does not let phones read the files nor gave them full access (asked again on each request)
+      // a linked computer reads them, and never Atrium's own files. A phone does not while the desktop neither lets
+      // phones read the files nor gave them full access (asked again on each request)
+      const computer = fromComputer(caller);
       const permissions = options.devicePermissions?.();
-      if (caller.kind === 'device' && !permissions?.files && !permissions?.full) { res.writeHead(404).end(); return; }
+      if (caller.kind === 'device' && !computer && !permissions?.files && !permissions?.full) { res.writeHead(404).end(); return; }
       let relative: string | null = null, sessionId = '';
       try {
         const [id = '', ...names] = url.pathname.slice('/files/'.length).split('/').map(decodeURIComponent);
@@ -679,7 +687,7 @@ export function createWebServer(options: WebServerOptions) {
         relative = relativePath(names.join('/'));
       } catch { /* a bad escape: not found */ }
       const type = relative ? PREVIEW_TYPES[path.extname(relative).slice(1).toLowerCase()] : undefined;
-      const file = relative && type ? options.sessionFile?.(sessionId, relative, caller.kind === 'device' && !permissions?.full) : null;
+      const file = relative && type ? options.sessionFile?.(sessionId, relative, computer || (caller.kind === 'device' && !permissions?.full)) : null;
       if (!file || !type) { res.writeHead(404).end(); return; }
       // the file changes as the session works: asked again each time; an SVG never runs anything (see SVG_CSP)
       serveRanges(file, req, res, { 'Content-Type': type, 'Cache-Control': 'no-cache', ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) });

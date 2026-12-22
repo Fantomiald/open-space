@@ -603,7 +603,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && input ? { t: 'browserInput', sessionId, lane: laneNumber(raw.lane), input } : null;
     }
     case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) && DEVICE_KINDS.includes(raw.kind as DeviceKind) ? { t: 'deviceOffer', via: raw.via as DeviceVia, kind: raw.kind as DeviceKind } : null;
-    case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': return { t: raw.t };
+    case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': case 'unlinkMe': return { t: raw.t };
     case 'deviceDecide': return typeof raw.requestId === 'string' && DEVICE_SECRET.test(raw.requestId) && typeof raw.allow === 'boolean' ? { t: 'deviceDecide', requestId: raw.requestId, allow: raw.allow } : null;
     case 'deviceRename': {
       const name = deviceName(raw.name);

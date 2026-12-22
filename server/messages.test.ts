@@ -233,3 +233,9 @@ describe('a new offer to link a device', () => {
     assert.equal(parseClientMessage({ t: 'deviceOffer', via: 'tailscale', kind: 'server' }), null);
   });
 });
+
+describe('a linked computer unlinking itself', () => {
+  it('is a message of its own, and carries nothing else', () => {
+    assert.deepEqual(parseClientMessage({ t: 'unlinkMe', id: 'another' }), { t: 'unlinkMe' });
+  });
+});

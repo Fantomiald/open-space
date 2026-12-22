@@ -674,7 +674,7 @@ export const en: ServerDictionary = {
     firstConnection: (name: string) => `${name} connected for the first time.`,
     revoked: (name: string) => `${name} is no longer linked.`,
     revokedAll: (count: number) => (count === 1 ? 'The linked device is no longer linked.' : `The ${count} linked devices are no longer linked.`),
-    forbidden: 'Not allowed from a phone.',
+    forbidden: 'Not allowed from a linked device.',
     accessLost: {
       starting: 'Phone access down: Tailscale is not answering yet.',
       noTailscale: 'Phone access down: Tailscale is no longer installed on this computer.',

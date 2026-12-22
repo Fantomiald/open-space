@@ -445,6 +445,7 @@ describe('a phone linked under the Tailscale name', () => {
   /** the sessions "Refuser" may answer (index.ts denyFromDevice), and the requests it denied */
   const asking = new Map<string, SessionInfo>();
   const denied: string[] = [];
+  const resubscribed: string[] = [];
   const allowed: string[] = [];
 
   /** A request as `tailscale serve` hands it over: the phone's name as Host. */
@@ -504,9 +505,10 @@ describe('a phone linked under the Tailscale name', () => {
           asking.delete(sessionId);
           return true;
         },
-        resubscribe: () => {},
+        resubscribe: (deviceId) => { resubscribed.push(deviceId); },
         trusted: (login) => login.toLowerCase() === 'me@example.com',
         linkTrusted: (name, publicKey, via) => devices.linkTrusted(name, publicKey, via),
+        computer: (deviceId) => devices.list().some((device) => device.id === deviceId && device.kind === 'computer'),
       },
     }).server;
     await new Promise<void>((resolve) => phoneServer.listen(phonePort, '127.0.0.1', resolve));
@@ -694,6 +696,35 @@ describe('a phone linked under the Tailscale name', () => {
     devices.createOffer('tailscale', 'computer');
     assert.equal((await trusted({ name: 'iPad', publicKey: { kty, crv, x, y } })).status, 200);
     assert.deepEqual(devices.list().map((device) => device.kind), ['computer', 'mobile']);
+  });
+
+  it('lets a linked computer read a session’s files whatever the phones may do, and none of the phones’ endpoints', async () => {
+    devices.revokeAll();
+    keys = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const { kty, crv, x, y } = await subtle.exportKey('jwk', keys.publicKey);
+    const offer = devices.createOffer('tailscale', 'computer')!;
+    const { requestId } = JSON.parse((await postJson('/link/computer', { id: offer.id, code: offer.code, nonce: 'l'.repeat(22), name: 'Laptop', publicKey: { kty, crv, x, y } })).body) as { requestId: string };
+    devices.decide(requestId, true);
+    cookie = (await postJson('/link/claim', { requestId, code: offer.code })).cookies.find((each) => each.startsWith('os_device='))!.split(';')[0]!;
+    assert.equal(await socket(cookie, await proof()), 'open');
+
+    explorers.length = 0;
+    const photo = () => request('GET', '/files/s1/photo.png', { Cookie: cookie });
+    for (const full of [false, true]) {
+      permissions = { ...permissions, files: false, full };
+      assert.equal((await photo()).status, 200);
+    }
+    assert.deepEqual(explorers, [true, true], 'never Atrium’s own files, the phones’ full access or not');
+
+    asking.set('s1', { id: 's1', permissions: [{ requestId: 'r1', who: 'chef', tool: 'Bash', detail: 'npm test', canAlways: true }] } as unknown as SessionInfo);
+    const before = [denied.length, allowed.length];
+    for (const target of ['/device/deny', '/device/allow']) {
+      assert.equal((await postJson(target, { sessionId: 's1', requestId: 'r1', proof: await proof() }, cookie)).status, 403, target);
+    }
+    assert.equal((await postJson('/device/push', { subscription: null, proof: await proof() }, cookie)).status, 403);
+    assert.deepEqual([denied.length, allowed.length, resubscribed.length], [...before, 0]);
+    assert.equal((await postJson('/transcribe?locale=fr-FR', {}, cookie)).status, 403);
+    permissions = { ...DEFAULT_DEVICE_PERMISSIONS };
   });
 });
 
