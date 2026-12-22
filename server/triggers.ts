@@ -202,6 +202,8 @@ export interface TriggersOptions {
   paused?: () => boolean;
   sessionEnds?: () => Map<string, { end?: RunEnd; state: SessionInfo['state'] }>;
   onRunEnd?: (trigger: Trigger, run: TriggerRun) => void;
+  /** a script failed and no agent started, after one that did not fail: told once, until one works again */
+  onScriptFailed?: (trigger: Trigger, run: TriggerRun) => void;
   onMissed?: (trigger: Trigger, at: number, caughtUp: boolean) => void;
   /** the triggers or their runs changed */
   onChange: () => void;
@@ -550,7 +552,7 @@ export class Triggers {
     } catch (error) {
       if (stopper.signal.aborted) return;
       this.options.log(`trigger ${trigger.name}`, error);
-      Object.assign(run, { outcome: 'failed', error: reasonOf(error) });
+      this.scriptFailed(trigger, run, reasonOf(error));
     } finally {
       this.scripts.delete(run);
       this.release(trigger.id);
@@ -570,7 +572,7 @@ export class Triggers {
       return;
     }
     if (says === 'error') {
-      Object.assign(run, { outcome: 'failed', error: scriptError(script, result) });
+      this.scriptFailed(trigger, run, scriptError(script, result));
       return;
     }
     const current = this.get(trigger.id);
@@ -603,6 +605,17 @@ export class Triggers {
    * A run that found nothing to do. When the trigger's last one found nothing either, it takes its place: a clock that
    * looks every minute never pushes the other triggers' runs out of those kept.
    */
+  /**
+   * The user is told of the first failure only, not at each firing: `told` stays on those in a row. Runs that say nothing
+   * of the script (stopped, skipped before it ran, a test) do not break the row.
+   */
+  private scriptFailed(trigger: Trigger, run: TriggerRun, error: string) {
+    const last = this.runs.find((each) => each !== run && each.triggerId === run.triggerId && each.source !== 'test'
+      && !PENDING.has(each.outcome) && each.outcome !== 'cancelled' && !(each.outcome === 'skipped' && !each.times));
+    Object.assign(run, { outcome: 'failed', error, told: true });
+    if (last?.outcome !== 'failed' || !last.told) this.options.onScriptFailed?.(this.get(trigger.id) ?? trigger, run);
+  }
+
   private foundNothing(run: TriggerRun) {
     const last = this.runs.find((each) => each !== run && each.triggerId === run.triggerId && !PENDING.has(each.outcome));
     if (last?.times) this.runs = this.runs.filter((each) => each !== last);

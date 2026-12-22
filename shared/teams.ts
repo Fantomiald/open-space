@@ -133,6 +133,8 @@ export interface TeamRunMember {
   sentBack?: number;
   /** who sent it back (LEAD or a member id): their work comes back to them once it is done again */
   returnTo?: string;
+  /** whose redone work it will look at again, once the scripts between them have passed on it (member ids) */
+  takesBack?: string[];
   /** what blocks it: the pending lines its last turn left (set_pending) */
   blocked?: string[];
   verdict?: 'ok' | 'ko';
@@ -479,7 +481,7 @@ export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRun
   const start: string[] = [];
   const ready: string[] = [];
   const unready: string[] = [];
-  const reworked = new Set(members.flatMap((member) => (member.returnTo ? [member.returnTo] : [])));
+  const reworked = new Set(members.flatMap((member) => [...(member.returnTo ? [member.returnTo] : []), ...(member.takesBack ? [member.memberId] : [])]));
   const redoing = new Set(members.filter((member) => member.sentBack && (member.step === 'started' || member.step === 'blocked')).map((member) => member.memberId));
   const behind = (id: string, seen = new Set<string>()): boolean => {
     if (seen.has(id)) return false;
@@ -507,16 +509,33 @@ const koBlocks = (member: TeamMember, members: readonly TeamRunMember[]) =>
 
 export function heldByKo(team: Pick<Team, 'members'>, members: readonly TeamRunMember[], id: string): string[] {
   const own = team.members.find((member) => member.id === id);
-  const step = members.find((member) => member.memberId === id)?.step;
-  if (!own || (step !== 'waiting' && step !== 'ready')) return [];
+  const live = members.find((member) => member.memberId === id);
+  if (!own || !live || (live.step !== 'waiting' && live.step !== 'ready' && !live.takesBack)) return [];
   return own.after.filter((other) => {
     const waited = team.members.find((member) => member.id === other);
     return !!waited && members.some((each) => each.memberId === other && each.step === 'done') && koBlocks(waited, members);
   });
 }
 
+/**
+ * The scripts a member waits for before it takes redone work back: those after that work and before the member that have
+ * not passed on it. One that takes the first of several (afterAny) is not held by a script that failed.
+ */
+export function scriptsToPass(team: Pick<Team, 'members'>, members: readonly TeamRunMember[], id: string, redone: readonly string[]): string[] {
+  const afterAny = !!team.members.find((member) => member.id === id)?.afterAny;
+  return team.members.filter((member) => {
+    const live = members.find((each) => each.memberId === member.id);
+    if (!member.script || !live || !isDownstream(team.members, member.id, id) || !redone.some((other) => isDownstream(team.members, other, member.id))) return false;
+    if (live.step === 'failed') return !afterAny;
+    return live.step !== 'done' || (koBlocks(member, members) && !afterAny);
+  }).map((member) => member.id);
+}
+
 const TAKES_KO: readonly MemberStep[] = ['started', 'blocked', 'interrupted'];
 export function koTakers(team: Pick<Team, 'members'>, members: readonly TeamRunMember[], id: string): string[] {
+  // redone already, and on its way back through the scripts between them
+  const redone = members.find((each) => each.memberId === id)?.takesBack;
+  if (redone) return redone;
   return members
     .filter((each) => each.memberId !== id && TAKES_KO.includes(each.step) && (each.returnTo === id || !!team.members.find((own) => own.id === each.memberId)?.afterKo?.includes(id)))
     .map((each) => each.memberId);

@@ -10,7 +10,7 @@ import { parseTagsByHand, renamedTags, renamedTagsByHand, storedTags, tagsByHand
 import { ACCOUNT_ID, isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo, type WorkerCli } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isDownstream, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
-  membersWithout, parseTeamInput, POST_KINDS, repoMatches, startsAtLaunch, STUCK_STEPS, TEAM_ID, taggedNames, unknownTags, waitsForUser,
+  membersWithout, parseTeamInput, POST_KINDS, repoMatches, scriptsToPass, startsAtLaunch, STUCK_STEPS, TEAM_ID, taggedNames, unknownTags, waitsForUser,
   type KoPolicy, type LaunchChoice, type Team, type TeamError, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunAgent, type TeamRunCrew, type TeamRunMember, type TeamsState, type TeamWait,
 } from '../shared/teams.ts';
 import { spawnedPolicyOf, type TriggerRestrict } from '../shared/triggers.ts';
@@ -194,10 +194,12 @@ function parseStored(raw: unknown): TeamsState {
       if (!step) return [];
       const sessionId = asString(member.sessionId);
       const script = storedOutcome(member.script);
+      const takesBack = asArray(member.takesBack).filter((each): each is string => typeof each === 'string' && !!each);
       return [{
         memberId: asString(member.memberId), step, ...(sessionId ? { sessionId } : {}), ...(asString(member.name) ? { name: asString(member.name).slice(0, 40) } : {}),
         ...(member.approved === true ? { approved: true } : {}), ...(asString(member.error) ? { error: asString(member.error).slice(0, 300) } : {}),
         ...(asNumber(member.sentBack) ? { sentBack: Math.max(0, Math.floor(asNumber(member.sentBack)!)) } : {}), ...(asString(member.returnTo) ? { returnTo: asString(member.returnTo) } : {}),
+        ...(takesBack.length ? { takesBack } : {}),
         ...(blockedOf(member.blocked).length ? { blocked: blockedOf(member.blocked) } : {}),
         ...(member.verdict === 'ok' || member.verdict === 'ko' ? { verdict: member.verdict } : {}), ...(asString(member.reason) ? { reason: asString(member.reason).slice(0, MAX_VERDICT) } : {}),
         ...(asNumber(member.readyAt) ? { readyAt: asNumber(member.readyAt) } : {}), ...(asNumber(member.startedAt) ? { startedAt: asNumber(member.startedAt) } : {}), ...(member.late === true ? { late: true } : {}), ...(member.nudged === true ? { nudged: true } : {}),
@@ -490,18 +492,20 @@ export class Teams {
   /** A script's run that no longer counts stops: the step waits to run again, after the user's go when it is behind one. */
   private rewind(run: TeamRun, member: TeamRunMember, own: TeamMember) {
     this.stopScript(run, member);
+    clearVerdict(member);
     member.step = 'waiting';
     if (waitsForUser(own)) delete member.approved;
   }
 
   /**
    * The scripts after a step that redoes its work run again once it is redone, not on the work as it was: when it is sent
-   * back, and when it is done, for those started meanwhile. `except`: the one that takes the work back, started again by that.
+   * back, and when it is done (`done`), for those started meanwhile and those that had ended on the old work. `except`: the
+   * one that takes the work back, started again by that.
    */
-  private rewindAfter(plan: TeamPlan, run: TeamRun, redone: string, except?: string) {
+  private rewindAfter(plan: TeamPlan, run: TeamRun, redone: string, { except, done = false }: { except?: string; done?: boolean } = {}) {
     for (const member of run.members) {
       const own = plan.members.find((each) => each.id === member.memberId);
-      const stale = member.memberId !== except && (member.step === 'started' || member.step === 'interrupted');
+      const stale = member.memberId !== except && (member.step === 'started' || member.step === 'interrupted' || (done && member.step === 'done'));
       if (own?.script && stale && isDownstream(plan.members, redone, own.id)) this.rewind(run, member, own);
     }
   }
@@ -533,6 +537,7 @@ export class Teams {
   /** Starts a done member's turn again with a message: in its session when Open Space still has it, else in a new one (memberPrompt reads the room). */
   private async wake(plan: TeamPlan, run: TeamRun, member: TeamRunMember, text: string) {
     clearVerdict(member);
+    delete member.takesBack;
     const own = plan.members.find((each) => each.id === member.memberId);
     // behind the user's go, each run of a script asks for it again: advance then says it waits
     if (own?.script && waitsForUser(own)) {
@@ -979,7 +984,11 @@ export class Teams {
   /** The steps done after one that redid its work on its own account: they look at it again. */
   private toRecheck(plan: TeamPlan | null, run: TeamRun, member: TeamRunMember): TeamRunMember[] {
     if (!plan || member.verdict === 'ko' || !member.sentBack || run.members.some((each) => each.memberId === member.returnTo)) return [];
-    return run.members.filter((each) => each.step === 'done' && plan.members.find((own) => own.id === each.memberId)?.after.includes(member.memberId));
+    // a script among them runs again by itself (rewindAfter)
+    return run.members.filter((each) => {
+      const own = plan.members.find((one) => one.id === each.memberId);
+      return each.step === 'done' && !own?.script && !!own?.after.includes(member.memberId);
+    });
   }
 
   /** Tells the lead how the step ended; true when its KO stops the pipeline, and nothing else follows. */
@@ -1035,8 +1044,13 @@ export class Teams {
 
   /** What follows a finished step: those who look at it again, those its KO starts, the next ones, and who sent it back. */
   private async passOn(plan: TeamPlan, run: TeamRun, member: TeamRunMember, { name, told, recheck, targets, note }: { name: string; told: string; recheck: TeamRunMember[]; targets: TeamMember[]; note: string }) {
-    if (member.sentBack) this.rewindAfter(plan, run, member.memberId, member.returnTo);
-    for (const each of recheck) await this.wake(plan, run, each, this.words(run).returned(name, told));
+    if (member.sentBack) this.rewindAfter(plan, run, member.memberId, { except: member.returnTo, done: member.verdict !== 'ko' });
+    // a script that sent the work back but waits to run anyway starts with the others: giving it back would start it twice
+    const sender = run.members.find((each) => each.memberId === member.returnTo);
+    if (sender && (sender.step === 'waiting' || sender.step === 'ready') && plan.members.find((each) => each.id === sender.memberId)?.script) delete member.returnTo;
+    for (const each of recheck) {
+      if (!this.holdBack(plan, run, each, member.memberId)) await this.wake(plan, run, each, this.words(run).returned(name, told));
+    }
     for (const target of targets) {
       const live = run.members.find((each) => each.memberId === target.id);
       const whole = note && this.tagged(plan, note).includes(target.id) ? withoutLeadingTag(note, target.name) : '';
@@ -1071,11 +1085,45 @@ export class Teams {
     const script = !!plan.members.find((each) => each.id === sender.memberId)?.script;
     // a script runs once all it sent back are done, not on the first of them
     if (script && run.members.some((each) => each.returnTo === sender.memberId)) return;
+    if (this.holdBack(plan, run, sender, member.memberId)) { await this.store(); return; }
     // a script cannot be told: one already running starts again, on the work as it now is
     if (sender.step === 'started' && !script) { this.deliver(run, sender.memberId, text, false); return; }
     if (sender.step !== 'started' && !MEMBER_ENDS.includes(sender.step)) return;
     await this.wake(plan, run, sender, text);
     if (sender.step === 'waiting') await this.advance(run);
+  }
+
+  /** Whether a member has to wait for the scripts between it and a redone work, which it then takes back once they passed (takeBack). */
+  private holdBack(plan: TeamPlan, run: TeamRun, member: TeamRunMember, redone: string): boolean {
+    const all = [...new Set([...(member.takesBack ?? []), redone])];
+    if (!scriptsToPass(plan, run.members, member.memberId, all).length) return false;
+    member.takesBack = all;
+    return true;
+  }
+
+  /** Gives the redone work to those that waited for the scripts before them, with what these scripts say of it. */
+  private async takeBack(plan: TeamPlan, run: TeamRun) {
+    for (const member of run.members) {
+      const redone = member.takesBack;
+      const own = plan.members.find((each) => each.id === member.memberId);
+      if (!redone || !own || (member.step !== 'started' && !MEMBER_ENDS.includes(member.step))) continue;
+      // more of what it sent back is still being redone: a script runs once, on all of it
+      if (own.script && run.members.some((each) => each.returnTo === member.memberId)) continue;
+      if (scriptsToPass(plan, run.members, member.memberId, redone).length) continue;
+      delete member.takesBack;
+      const works = redone.flatMap((id) => {
+        const done = run.members.find((each) => each.memberId === id);
+        return done ? [this.words(run).returned(this.nameOf(plan, id), done.sessionId ? defused(this.options.lastWords(done.sessionId)).slice(0, LAST_WORDS) : '')] : [];
+      });
+      const checks = plan.members.flatMap((step) => {
+        const ran = run.members.find((each) => each.memberId === step.id);
+        const between = isDownstream(plan.members, step.id, own.id) && redone.some((id) => isDownstream(plan.members, id, step.id));
+        return step.script && ran?.verdict && between ? [this.scriptSaid(run, step.name, ran)] : [];
+      });
+      const text = [...works, ...checks].join('\n\n');
+      if (member.step === 'started' && !own.script) this.deliver(run, member.memberId, text, false);
+      else await this.wake(plan, run, member, text);
+    }
   }
 
   private rest(run: TeamRun, member: TeamRunMember) {
@@ -1219,6 +1267,7 @@ export class Teams {
   private async advance(run: TeamRun) {
     const plan = this.planOf(run);
     if (!plan || run.ended || run.halted) { await this.store(); return; }
+    await this.takeBack(plan, run);
     const { start, ready, unready } = nextSteps(plan, run.members);
     for (const id of unready) run.members.find((each) => each.memberId === id)!.step = 'waiting';
     for (const id of ready) {
@@ -1267,6 +1316,7 @@ export class Teams {
     delete member.late;
     delete member.nudged;
     delete member.readyAt;
+    delete member.takesBack;
     clearVerdict(member);
     if (own.script) { this.startScript(plan, run, member, own); return; }
     this.starting.add(key);

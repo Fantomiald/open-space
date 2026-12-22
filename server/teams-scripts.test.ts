@@ -529,6 +529,159 @@ describe('script steps', () => {
     assert.equal(step('m2').step, 'started');
   });
 
+  /** Dev, Tests, Review and a push behind the user's go: Tests and Review send Dev back on a KO. */
+  const reviewed = (tests: Partial<TeamMember> = {}) => [
+    agent('m1', 'Dev', { afterKo: ['m2', 'm3'] }),
+    script('m2', 'Tests', { after: ['m1'], ...tests }),
+    agent('m3', 'Review', { after: ['m2'], finish: 'verdict' }),
+    script('m4', 'Push', { after: ['m3'], wait: { kind: 'you' } }, 'git push'),
+  ];
+  type Launched = Awaited<ReturnType<typeof launched>>;
+  const judge = async ({ teams, run, finish, sessionOf }: Launched, ok: boolean, words: string) => {
+    await teams.verdict(sessionOf(run, 'm3'), ok, words);
+    await finish(run, 'm3', words);
+  };
+  const toReview = ({ sent, sessionOf, run }: Launched) => sent.filter((each) => each.sessionId === sessionOf(run, 'm3'));
+
+  it('runs the tests again on what an agent changed for the review, before the review looks at it', async () => {
+    const made = await launched(reviewed());
+    const { run, calls, finish, step, started } = made;
+    await finish(run, 'm1');
+    await calls[0]!.end();
+    await judge(made, false, 'a bug');
+    assert.equal(step('m1').step, 'started');
+    await finish(run, 'm1', 'Fixed it.');
+    assert.equal(calls.length, 2, 'Tests runs on the fix');
+    assert.equal(step('m3').step, 'done', 'Review waits for it');
+    assert.equal(toReview(made).length, 0);
+    await calls[1]!.end({ output: '14 tests passed' });
+    assert.equal(step('m3').step, 'started');
+    assert.equal(toReview(made).length, 1);
+    assert.match(toReview(made)[0]!.text, /Fixed it\./);
+    assert.match(toReview(made)[0]!.text, fenced('14 tests passed'));
+    assert.equal(started.filter((each) => each.name === 'Review').length, 1, 'in the session it had');
+    assert.equal(step('m4').step, 'waiting');
+    await judge(made, true, 'good');
+    assert.equal(step('m4').step, 'ready');
+    assert.equal(calls.length, 2, 'the push waits for the go');
+  });
+
+  it('sends a fix that breaks the tests back, and shows the review only one that passes', async () => {
+    const made = await launched(reviewed());
+    const { run, calls, finish, step } = made;
+    await finish(run, 'm1');
+    await calls[0]!.end();
+    await judge(made, false, 'a bug');
+    await finish(run, 'm1');
+    await calls[1]!.end({ code: 1, output: 'broken' });
+    assert.equal(step('m1').step, 'started');
+    assert.equal(toReview(made).length, 0);
+    await finish(run, 'm1', 'Fixed both.');
+    assert.equal(calls.length, 3);
+    await calls[2]!.end();
+    assert.equal(step('m3').step, 'started');
+    assert.equal(toReview(made).length, 1);
+    assert.match(toReview(made)[0]!.text, /Fixed both\./);
+  });
+
+  it('keeps the review and the push waiting when the tests stay KO, after a reload too', async () => {
+    const made = await launched(reviewed({ onKo: 'lead' }).map((each) => (each.id === 'm1' ? { ...each, afterKo: ['m3'] } : each)));
+    const { teams, run, calls, finish, step, file, states } = made;
+    await finish(run, 'm1');
+    await calls[0]!.end();
+    await judge(made, false, 'a bug');
+    await finish(run, 'm1');
+    await calls[1]!.end({ code: 1 });
+    assert.equal(step('m3').step, 'done');
+    assert.deepEqual(step('m3').takesBack, ['m1']);
+    assert.equal(step('m4').step, 'waiting');
+    assert.equal(toReview(made).length, 0);
+    await settled(teams);
+    const again = setup({ sessionState: (id) => states.get(id) ?? null }, file);
+    await again.teams.load();
+    assert.deepEqual(again.teams.run(run.id)!.members.find((each) => each.memberId === 'm3')!.takesBack, ['m1']);
+    await again.teams.sendBack(run.id, 'm2', 'the network was down');
+    await again.calls[0]!.end();
+    assert.ok(again.sent.some((each) => each.sessionId === step('m3').sessionId), 'Review gets it once Tests passes');
+  });
+
+  it('runs again a script beside the one that failed, though it had passed', async () => {
+    const { run, calls, finish, step } = await launched([agent('m1', 'Dev', { afterKo: ['m2'] }), script('m2', 'Lint', { after: ['m1'] }), script('m3', 'Unit', { after: ['m1'] }), agent('m4', 'Review', { after: ['m2', 'm3'] })]);
+    await finish(run, 'm1');
+    await calls[1]!.end();
+    await calls[0]!.end({ code: 1 });
+    await finish(run, 'm1');
+    assert.equal(calls.length, 4, 'each once');
+    assert.equal(step('m3').step, 'started');
+    await calls[2]!.end();
+    assert.equal(step('m4').step, 'waiting');
+    await calls[3]!.end();
+    assert.equal(step('m4').step, 'started');
+  });
+
+  it('runs the first of two scripts again when the second sends the work back, then the second once', async () => {
+    const { run, calls, finish, step } = await launched([agent('m1', 'Dev', { afterKo: ['m3'] }), script('m2', 'Lint', { after: ['m1'] }, 'lint'), script('m3', 'Unit', { after: ['m2'] }, 'unit')]);
+    await finish(run, 'm1');
+    await calls[0]!.end();
+    await calls[1]!.end({ code: 1 });
+    await finish(run, 'm1');
+    assert.deepEqual(calls.map((each) => each.request.command), ['lint', 'unit', 'lint']);
+    await calls[2]!.end();
+    assert.deepEqual(calls.map((each) => each.request.command), ['lint', 'unit', 'lint', 'unit']);
+    await calls[3]!.end();
+    assert.equal(step('m3').verdict, 'ok');
+  });
+
+  it('runs the scripts further down again when the user sends the work back, and asks for a push\'s go again', async () => {
+    const { teams, run, calls, finish, step } = await launched([agent('m1', 'Dev'), agent('m2', 'Review', { after: ['m1'] }), script('m3', 'Tests', { after: ['m2'] }), script('m4', 'Push', { after: ['m3'], wait: { kind: 'you' } }, 'git push')]);
+    await finish(run, 'm1');
+    await finish(run, 'm2');
+    await calls[0]!.end();
+    await teams.approve(run.id, 'm4');
+    await calls[1]!.end();
+    await teams.sendBack(run.id, 'm1', 'one more thing');
+    await finish(run, 'm1');
+    assert.equal(calls.length, 2, 'Review looks at it first');
+    await finish(run, 'm2');
+    assert.equal(calls.length, 3);
+    assert.equal(step('m4').step, 'waiting');
+    await calls[2]!.end();
+    assert.equal(step('m4').step, 'ready');
+    assert.equal(step('m4').approved, undefined);
+    assert.equal(calls.length, 3);
+  });
+
+  it('shows the review the redone work only after the tests when the user sends it back', async () => {
+    const made = await launched([agent('m1', 'Dev'), script('m2', 'Tests', { after: ['m1'] }), agent('m3', 'Review', { after: ['m1', 'm2'] })]);
+    const { teams, run, calls, finish, step } = made;
+    await finish(run, 'm1');
+    await calls[0]!.end();
+    await finish(run, 'm3');
+    await teams.sendBack(run.id, 'm1', 'one more thing');
+    await finish(run, 'm1');
+    assert.equal(calls.length, 2);
+    assert.equal(toReview(made).length, 0);
+    await calls[1]!.end();
+    assert.equal(step('m3').step, 'started');
+    assert.equal(toReview(made).length, 1);
+  });
+
+  it('does not give the redone work back while the run is halted', async () => {
+    const made = await launched(reviewed());
+    const { teams, run, calls, finish, step } = made;
+    await finish(run, 'm1');
+    await calls[0]!.end();
+    await judge(made, false, 'a bug');
+    await finish(run, 'm1');
+    await teams.halt(run.id);
+    assert.equal(calls[1]!.request.signal!.aborted, true);
+    await teams.continue(run.id);
+    assert.equal(calls.length, 3);
+    assert.equal(toReview(made).length, 0);
+    await calls[2]!.end();
+    assert.equal(step('m3').step, 'started');
+  });
+
   it('gives its state, code and verdict in the status', async () => {
     const { teams, run, calls, finish } = await launched(loop({ onKo: 'continue' }));
     await finish(run, 'm1');

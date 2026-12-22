@@ -102,7 +102,7 @@ Il n'a aussi ni demande de permission ni bac à sable : il fait tout ce que ton 
 - **Condition** : un interrupteur dans le formulaire du déclencheur. Le script passe d'abord, et la session ou le pipeline ne démarre que s'il sort avec `0`. Avec **Donner sa sortie au run**, ce qu'il a écrit sur la sortie standard (les 4 000 derniers caractères) est ajouté au message de départ, ou à la tâche du pipeline, comme des données, jamais comme des instructions.
 - **Un script seul**, dans **Lance** : le déclencheur lance le script et aucun agent, il n'a donc pas besoin de message de départ. Son code de sortie, sa durée et la fin de sa sortie sont gardés dans les runs du déclencheur. Un échec est notifié, pas une réussite.
 
-Un run attend son script comme il attend sa session : un déclencheur cron saute pendant ce temps le lancement suivant, et un déclencheur webhook le compte parmi ses 3. Une condition en échec s'affiche dans les runs avec la raison, et n'est pas notifiée. **Simuler un appel** ne lance aucune condition, et n'est pas proposé pour un script seul. Un déclencheur à lancement unique avec une condition reste actif tant que la condition n'a pas dit de démarrer.
+Un run attend son script comme il attend sa session : un déclencheur cron saute pendant ce temps le lancement suivant, et un déclencheur webhook le compte parmi ses 3. Une condition en échec s'affiche dans les runs avec la raison, et son premier échec est notifié : les suivants à la file ne le sont pas, jusqu'à ce qu'elle remarche. **Simuler un appel** ne lance aucune condition, et n'est pas proposé pour un script seul. Un déclencheur à lancement unique avec une condition reste actif tant que la condition n'a pas dit de démarrer.
 
 ### Codes de sortie
 
@@ -161,6 +161,8 @@ Une étape de script n'a pas de session : la vue du pipeline montre son état, e
 
 Sur un KO, **Si son verdict est KO** vaut comme pour un agent : le pipeline s'arrête (par défaut), le lead décide, ou il continue. Ou relie sa sortie KO à un agent : cet agent reçoit la sortie et se remet au travail, et le script repart quand il a fini (10 fois au plus).
 
+Un script qui avait réussi repasse quand le travail avant lui est refait, peu importe qui l'a renvoyé : une revue, un autre script, le lead ou toi. L'agent qui a renvoyé le travail ne le regarde à nouveau qu'une fois passés les scripts entre les deux, et il reçoit leur sortie. Cela vaut pour tous les scripts après ce travail, un push compris : mets **Ton go** sur celui qui ne doit pas repartir de lui-même.
+
 **Arrêter** arrête aussi un script en cours et ce qu'il a lancé, comme clore le lancement. **Reprendre** relance ce script **depuis le début** : écris-en un qui peut tourner deux fois. Un script qui attend ton go le redemande avant chaque lancement. Quitter Open Space arrête aussi les scripts : une étape peut ensuite être relancée, et le run d'un déclencheur est marqué en échec. Sur un déclencheur, le bouton **Arrêter** d'un run arrête son script.
 
 ### Un exemple complet
@@ -175,7 +177,7 @@ Le pipeline « Issues prêtes », dans le dossier du projet, est lancé par un d
 | 3 | Revue | Un agent, **Fini quand** : son verdict. | Après Tests. Sa sortie KO est reliée à Code. |
 | 4 | Publier | Un script : `git push -u origin HEAD && gh pr create --fill` | Après Revue, avec **Ton go**. |
 
-Rien à faire ne coûte rien : aucune session ne démarre. Des tests en échec retournent à Code avec leur sortie, puis repassent. Ce que Code change après un KO de Revue est regardé à nouveau par Revue, pas par Tests. Seul Publier pousse, après ton go : les agents n'ont donc pas besoin du droit de pousser.
+Rien à faire ne coûte rien : aucune session ne démarre. Des tests en échec retournent à Code avec leur sortie, puis repassent. Ce que Code change après un KO de Revue repasse par Tests, puis Revue le regarde. Seul Publier pousse, après ton go : les agents n'ont donc pas besoin du droit de pousser.
 
 Un déclencheur qui lance un pipeline n'attend pas la fin du run précédent : choisis un horaire qui lui en laisse le temps. Retirer le label évite que la vérification suivante reprenne la même issue.
 

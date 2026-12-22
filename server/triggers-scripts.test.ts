@@ -32,6 +32,7 @@ function setup(runScript?: RunScript, file = path.join(mkdtempSync(path.join(bas
   const pending: ((value: ScriptResult) => void)[] = [];
   const started: { trigger: Trigger; prompt: string }[] = [];
   const told: TriggerRun[] = [];
+  const failures: TriggerRun[] = [];
   const pause = { on: false };
   let now = new Date(2026, 10, 9, 8, 0, 5).getTime();
   let count = 0;
@@ -50,6 +51,7 @@ function setup(runScript?: RunScript, file = path.join(mkdtempSync(path.join(bas
     })),
     paused: () => pause.on,
     onRunEnd: (_trigger, run) => told.push({ ...run }),
+    onScriptFailed: (_trigger, run) => failures.push({ ...run }),
     allowedFolder: (cwd) => (cwd.startsWith('/work/') || cwd.startsWith(base) ? cwd : null),
     hasTeam: (id) => id === 'pipeline1',
     onChange: () => {},
@@ -69,7 +71,7 @@ function setup(runScript?: RunScript, file = path.join(mkdtempSync(path.join(bas
     await until(() => !['script', 'queued'].includes(runOf(run.id)?.outcome ?? 'gone'));
     return runOf(run.id)!;
   };
-  return { triggers, file, requests, pending, started, told, pause, add, runOf, end, setNow: (next: number) => { now = next; } };
+  return { triggers, file, requests, pending, started, told, failures, pause, add, runOf, end, setNow: (next: number) => { now = next; } };
 }
 
 /** a script's end is stored after its run changes */
@@ -157,6 +159,38 @@ describe('a trigger with a condition', () => {
     assert.ok(failed.error.length <= 300, 'kept whole by a reload');
     const late = await end(await triggers.fire(trigger.id, 'cron'), { code: null, timedOut: true, output: 'still waiting' });
     assert.equal(late.error, `${st.triggers.scriptTimedOut(5)}\nstill waiting`);
+  });
+
+  it('tells the first failure in a row, after a reload too, and again once it had worked', async () => {
+    const { triggers, file, failures, add, end } = setup();
+    const trigger = await add();
+    const other = await add({ name: 'Other' });
+    const fire = async (value: Partial<ScriptResult>, id = trigger.id) => end(await triggers.fire(id, 'cron'), value);
+    const first = await fire({ code: 1, output: 'no network' });
+    assert.deepEqual(failures.map((run) => run.id), [first.id]);
+    assert.match(failures[0]!.error!, /no network/);
+    await fire({ code: null, timedOut: true });
+    await fire({ code: null, stopped: true });
+    await fire({ code: 1 });
+    assert.equal(failures.length, 1, 'a stop in between says nothing of it');
+    await fire({ code: 1 }, other.id);
+    assert.equal(failures.length, 2, 'each trigger has its own');
+    await settled();
+    const again = setup(undefined, file);
+    await again.triggers.load();
+    await again.end(await again.triggers.fire(trigger.id, 'cron'), { code: 1 });
+    assert.equal(again.failures.length, 0);
+    await fire({ code: 118 });
+    await fire({ code: 1 });
+    assert.equal(failures.length, 3, 'nothing to do is a check that worked');
+  });
+
+  it('tells a script that could not start, alone too', async () => {
+    const { triggers, failures, add, runOf } = setup(async () => { throw new ScriptRefused('key', 'english', 'API_TOKEN'); });
+    const alone = await add({ script: scriptOnly() });
+    const run = await triggers.fire(alone.id, 'cron');
+    await until(() => runOf(run.id)?.outcome === 'failed');
+    assert.deepEqual(failures.map((each) => each.error), [st.scripts.missingKey('API_TOKEN')]);
   });
 
   it('names the key that is missing, or the folder', async () => {

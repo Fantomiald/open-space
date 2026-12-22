@@ -788,6 +788,7 @@ const triggers = new Triggers({
     const text = st.triggers.endNotice(trigger.name, st.triggers.ends[run.end ?? 'unfinished'], (session?.error ?? run.error ?? '').slice(0, 300));
     tellUser(trigger.name, text, run.sessionId);
   },
+  onScriptFailed: (trigger, run) => tellUser(trigger.name, st.triggers.scriptNotice(trigger.name, run.error ?? '')),
   onMissed: (trigger, at, caughtUp) => tellUser(trigger.name, st.triggers.missedNotice(trigger.name, clockOf(at), caughtUp)),
   onChange: () => broadcast(triggersMessage()),
   log,

@@ -468,6 +468,7 @@ export const fr = {
     missed: (at: string) => `Manqué à ${at}: le Mac dormait ou Atrium était fermé.`,
     ends: { succeeded: 'a fini', errored: 'a échoué', limited: 'est coupé par la limite d’usage', capped: 'est coupé par son plafond', unfinished: 's’est arrêté sans avoir fini (finish_run pas appelé)' },
     endNotice: (name: string, end: string, detail: string) => `Automate « ${name} »: il ${end}.${detail ? `\n${detail}` : ''}`,
+    scriptNotice: (name: string, detail: string) => `Automate « ${name} »: son script a échoué, aucun agent n’a démarré. Tu ne seras plus prévenu tant qu’il n’aura pas remarché.${detail ? `\n${detail}` : ''}`,
     missedNotice: (name: string, at: string, caughtUp: boolean) => `Automate « ${name} »: run de ${at} manqué (Mac en veille ou Atrium fermé).${caughtUp ? ' Lancé maintenant pour rattraper.' : ''}`,
     changedNotice: (name: string, who: string) => `Automate « ${name} » modifié par ${who}. L’ancienne version se restaure depuis le panneau Automates.`,
     deletedNotice: (name: string, who: string) => `Automate « ${name} » supprimé par ${who}. Il se restaure depuis le panneau Automates.`,

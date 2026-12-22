@@ -102,7 +102,7 @@ It also has no permission prompt and no sandbox: it does what your user account 
 - **Condition**: a switch in the trigger's form. The script runs first, and the session or pipeline starts only when it exits with `0`. With **Give its output to the run**, what it wrote to standard output (the last 4,000 characters) is added to the first message, or to the pipeline's task, as data, never as instructions.
 - **A script only**, in **Starts**: the trigger runs the script and no agent, so it needs no first message. Its exit code, duration and the end of its output are kept in the trigger's runs. A failure is notified, a success is not.
 
-A run waits for its script like it waits for its session: a cron trigger skips the next start meanwhile, and a webhook trigger counts it among its 3. A condition that fails shows in the runs with the reason, and is not notified. **Simulate a call** runs no condition, and is not offered for a script only. A one-off trigger with a condition stays on until the condition says go.
+A run waits for its script like it waits for its session: a cron trigger skips the next start meanwhile, and a webhook trigger counts it among its 3. A condition that fails shows in the runs with the reason, and its first failure is notified: the next ones in a row are not, until it works again. **Simulate a call** runs no condition, and is not offered for a script only. A one-off trigger with a condition stays on until the condition says go.
 
 ### Exit codes
 
@@ -161,6 +161,8 @@ A script step has no session: the pipeline view shows its state, and opening it 
 
 On a KO, **If its verdict is KO** applies as for an agent: the pipeline stops (the default), the lead decides, or it goes on. Or link its KO output to an agent: that agent gets the output and goes back to work, and the script runs again once it is done (10 times at most).
 
+A script that had passed runs again when the work before it is redone, whoever sent it back: a review, another script, the lead or you. The agent that sent the work back looks at it again only once the scripts between them have passed, and it gets their output. This goes for every script after that work, a push included: put **Your go** on one that must not run again by itself.
+
 **Stop** also stops a running script and what it started, and so does closing the run. **Continue** runs that script again **from its start**, so write one that can run twice. A script that waits for your go asks for it again before each run. Quitting Open Space stops the scripts too: a step can then be relaunched, and a trigger's run is marked failed. On a trigger, the **Stop** button of a run stops its script.
 
 ### A full example
@@ -175,7 +177,7 @@ The pipeline "Ready issues", in the project's folder, is started by a cron trigg
 | 3 | Review | An agent, **Done when**: its verdict. | After Tests. Its KO output is linked to Code. |
 | 4 | Publish | A script: `git push -u origin HEAD && gh pr create --fill` | After Review, with **Your go**. |
 
-Nothing to do costs nothing: no session starts. Failed tests go back to Code with their output, then run again. What Code changes after a KO of Review is looked at by Review again, not by Tests. Only Publish pushes, after your go, so the agents need no right to push.
+Nothing to do costs nothing: no session starts. Failed tests go back to Code with their output, then run again. What Code changes after a KO of Review goes through Tests again, then Review looks at it. Only Publish pushes, after your go, so the agents need no right to push.
 
 A trigger that launches a pipeline does not wait for the previous run to end: pick a schedule that leaves it the time. Taking the label off keeps the next check from picking the same issue.
 
