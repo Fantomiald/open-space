@@ -1,10 +1,11 @@
 //! The conversation: a list that follows its end, with the Markdown of the rows in view.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
-use gpui_kit::component::text::{TextView, TextViewState};
+use gpui_kit::component::text::{MarkdownExtensions, MarkdownNode, TextView, TextViewState, markdown_ast};
 use gpui_kit::component::{ActiveTheme, v_flex};
 use gpui_kit::*;
 
@@ -15,6 +16,13 @@ use crate::window::Model;
 const KEPT: usize = 32;
 /// What a row not drawn yet counts for in the scrollbar, until it is.
 const GUESS: Pixels = px(120.);
+/// A block nested deeper than this in Markdown's tree is shown as written: the library turns the tree into views one
+/// call inside another, on threads with little stack, and a deep enough message would end the program.
+const MAX_NESTING: usize = 40;
+/// The name of such a block.
+const AS_WRITTEN: &str = "as-written";
+/// Far past any message: with this much nesting the library runs out of stack while it still reads the text.
+const FAR_TOO_DEEP: usize = 150;
 
 pub struct Feed {
     model: Model,
@@ -26,6 +34,8 @@ pub struct Feed {
     frame: u64,
     /// the Markdown of the message being written
     writing: Option<Entity<TextViewState>>,
+    /// what every Markdown view is given
+    extensions: MarkdownExtensions,
     /// how many rows there were at the last change
     rows: usize,
 }
@@ -34,7 +44,7 @@ impl Feed {
     pub fn new(model: Model, _: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.subscribe(&model, |this, _, change: &Change, cx| this.changed(change, cx)).detach();
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx).with_uniform_item_height(GUESS));
-        Self { model, scroller, focus: cx.focus_handle(), texts: HashMap::new(), frame: 0, writing: None, rows: 0 }
+        Self { model, scroller, focus: cx.focus_handle(), texts: HashMap::new(), frame: 0, writing: None, extensions: extensions(), rows: 0 }
     }
 
     fn changed(&mut self, change: &Change, cx: &mut Context<Self>) {
@@ -70,16 +80,17 @@ impl Feed {
         if let Some((row, said)) = written
             && let Some(text) = self.writing.take()
         {
-            text.update(cx, |text, cx| text.set_text(&said, cx));
-            self.texts.insert(row, (text, self.frame));
+            text.update(cx, |text, cx| text.set_text(&readable(&said), cx));
+            self.keep(row, text);
         }
+        let items = count + usize::from(writing.is_some());
         match (writing, &self.writing) {
             // set_text appends only what is new when the text extends the one shown
-            (Some(now), Some(text)) => text.update(cx, |text, cx| text.set_text(&now, cx)),
-            (Some(now), None) => self.writing = Some(cx.new(|cx| TextViewState::markdown(&now, cx))),
+            (Some(now), Some(text)) => text.update(cx, |text, cx| text.set_text(&readable(&now), cx)),
+            // its state is made when it is first drawn
+            (Some(_), None) => {}
             (None, _) => self.writing = None,
         }
-        let items = count + usize::from(self.writing.is_some());
         self.scroller.update(cx, |scroller, cx| {
             let had = scroller.item_count();
             if items > had {
@@ -92,28 +103,40 @@ impl Feed {
         });
     }
 
+    /// A Markdown state that never reads its text without the options. The library takes them only from a view being
+    /// laid out, and reads a text given at creation at once, raw HTML and all: so it is made empty, laid out, then filled.
+    fn state(&self, source: &str, window: &mut Window, cx: &mut App) -> Entity<TextViewState> {
+        let text = cx.new(|cx| TextViewState::markdown("", cx));
+        markdown(&text, &self.extensions).into_any_element().layout_as_root(size(AvailableSpace::MinContent, AvailableSpace::MinContent), window, cx);
+        text.update(cx, |text, cx| text.set_text(&readable(source), cx));
+        text
+    }
+
     /// The Markdown state of a row, made when the row is first drawn.
-    fn text(&mut self, row: usize, source: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
+    fn text(&mut self, row: usize, source: &str, window: &mut Window, cx: &mut App) -> Entity<TextViewState> {
         if let Some((text, drawn)) = self.texts.get_mut(&row) {
             *drawn = self.frame;
             return text.clone();
         }
-        if self.texts.len() >= KEPT {
-            // the one drawn longest ago goes, never one of this frame
-            let oldest = self.texts.iter().filter(|(_, (_, drawn))| *drawn < self.frame).min_by_key(|(_, (_, drawn))| *drawn).map(|(row, _)| *row);
-            if let Some(oldest) = oldest {
-                self.texts.remove(&oldest);
-            }
-        }
-        let text = cx.new(|cx| TextViewState::markdown(source, cx));
-        self.texts.insert(row, (text.clone(), self.frame));
+        let text = self.state(source, window, cx);
+        self.keep(row, text.clone());
         text
     }
 
-    fn row(&mut self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn keep(&mut self, row: usize, text: Entity<TextViewState>) {
+        while self.texts.len() >= KEPT {
+            // the one drawn longest ago goes, never one of this frame
+            let oldest = self.texts.iter().filter(|(_, (_, drawn))| *drawn < self.frame).min_by_key(|(_, (_, drawn))| *drawn).map(|(row, _)| *row);
+            let Some(oldest) = oldest else { break };
+            self.texts.remove(&oldest);
+        }
+        self.texts.insert(row, (text, self.frame));
+    }
+
+    fn row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let state = self.model.read(cx);
         let row = state.rows().get(index).cloned();
-        let writing = (index == state.rows().len()).then(|| self.writing.clone()).flatten();
+        let writing = (index == state.rows().len()).then(|| state.writing().map(str::to_owned)).flatten();
         match (row, writing) {
             (Some(Row::User(said)), _) => {
                 let bubble = div()
@@ -129,8 +152,8 @@ impl Feed {
                 article(index, label).flex().justify_end().child(bubble.child(text)).into_any_element()
             }
             (Some(Row::Say(said)), _) => {
-                let text = self.text(index, &said, cx);
-                article(index, "Answer".into()).child(markdown(&text)).into_any_element()
+                let text = self.text(index, &said, window, cx);
+                article(index, "Answer".into()).child(markdown(&text, &self.extensions)).into_any_element()
             }
             (Some(Row::Actions { count, failed, tool, detail, .. }), _) => {
                 let command = format!("{tool} {}", detail.replace('\n', " "));
@@ -156,7 +179,13 @@ impl Feed {
                 let text = SelectableText::new(("error", index), said.clone()).in_paint_order();
                 article(index, said).pl_3().border_l_2().border_color(cx.theme().danger).child(text).into_any_element()
             }
-            (None, Some(text)) => article(index, "Answer being written".into()).debug_selector(|| "writing".into()).child(markdown(&text)).into_any_element(),
+            (None, Some(now)) => {
+                let text = match &self.writing {
+                    Some(text) => text.clone(),
+                    None => self.writing.insert(self.state(&now, window, cx)).clone(),
+                };
+                article(index, "Answer being written".into()).debug_selector(|| "writing".into()).child(markdown(&text, &self.extensions)).into_any_element()
+            }
             (None, None) => Empty.into_any_element(),
         }
     }
@@ -167,8 +196,65 @@ fn article(index: usize, label: String) -> Stateful<Div> {
     div().id(("row", index)).role(Role::Article).aria_label(label).w_full().debug_selector(move || format!("row-{index}"))
 }
 
-fn markdown(text: &Entity<TextViewState>) -> TextView {
-    TextView::new(text).selectable(true).on_link_click(|url, click, _, cx| {
+/// Raw HTML is shown as the text it is, as the page does; a block nested too deep is shown as written.
+fn extensions() -> MarkdownExtensions {
+    MarkdownExtensions::default()
+        .raw_html(false)
+        // the view takes it in its selection, in its place among the other blocks
+        .block_parser(|node, cx| deeper_than(node, MAX_NESTING).then(|| MarkdownNode::new(AS_WRITTEN, ()).text(cx.node_source(node).unwrap_or_default().to_owned())))
+        .block_renderer(AS_WRITTEN, |node, _, _| div().w_full().child(node.as_text().to_owned()))
+}
+
+/// Whether Markdown's tree goes on more than `levels` under this node. Never calls itself more than that.
+fn deeper_than(node: &markdown_ast::Node, levels: usize) -> bool {
+    node.children().is_some_and(|children| levels == 0 || children.iter().any(|child| deeper_than(child, levels - 1)))
+}
+
+/// The text handed to the library: the message, or for one nested far too deep the same in a code block, which is
+/// not read as Markdown.
+fn readable(source: &str) -> Cow<'_, str> {
+    if !far_too_deep(source) {
+        return source.into();
+    }
+    let fence = "~".repeat(3 + source.split(|c| c != '~').map(str::len).max().unwrap_or(0));
+    format!("{fence}\n{source}\n{fence}").into()
+}
+
+/// Counts what could open a level: marks and indentation at the start of a line, footnote marks, and emphasis left
+/// open in a paragraph. Rough on purpose, the tree is measured properly afterwards.
+fn far_too_deep(text: &str) -> bool {
+    let mut open = 0_usize;
+    text.lines().any(|line| {
+        if line.trim().is_empty() {
+            open = 0;
+        }
+        let marks = &line[..line.len() - line.trim_start_matches(|c: char| " \t>-+*.)".contains(c) || c.is_ascii_digit()).len()];
+        let quotes = marks.matches('>').count();
+        // a quote takes one character a level, a list at least two
+        let blocks = quotes + (marks.len() - quotes) / 2 + line.matches("[^").count();
+        let mut deepest = open;
+        let (mut before, mut chars) = (' ', line.chars().peekable());
+        while let Some(c) = chars.next() {
+            if matches!(c, '*' | '_' | '~') {
+                while chars.next_if_eq(&c).is_some() {}
+                let after = chars.peek().copied().unwrap_or(' ');
+                let opens = !after.is_whitespace() && !before.is_alphanumeric();
+                let closes = !before.is_whitespace() && !after.is_alphanumeric();
+                if opens && !closes {
+                    open += 1;
+                    deepest = deepest.max(open);
+                } else if closes && !opens {
+                    open = open.saturating_sub(1);
+                }
+            }
+            before = c;
+        }
+        blocks + deepest > FAR_TOO_DEEP
+    })
+}
+
+fn markdown(text: &Entity<TextViewState>, extensions: &MarkdownExtensions) -> TextView {
+    TextView::new(text).selectable(true).markdown_extensions(extensions.clone()).on_link_click(|url, click, _, cx| {
         // a message is not trusted with more than the browser: no file, no other application
         let web = url.split_once(':').is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"));
         if web && !click.is_right_click() {
@@ -181,8 +267,8 @@ impl Render for Feed {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.frame += 1;
         let feed = cx.weak_entity();
-        let list = MessageScroller::new("conversation", self.scroller.clone(), move |index, _, cx| {
-            feed.update(cx, |feed, cx| feed.row(index, cx)).unwrap_or_else(|_| Empty.into_any_element())
+        let list = MessageScroller::new("conversation", self.scroller.clone(), move |index, window, cx| {
+            feed.update(cx, |feed, cx| feed.row(index, window, cx)).unwrap_or_else(|_| Empty.into_any_element())
         });
         v_flex().size_full().track_focus(&self.focus).child(list)
     }
@@ -445,6 +531,78 @@ mod tests {
         let (row, counts) = (bounds(cx, "row-0"), bounds(cx, "counts-0"));
         assert!(row.size.height < px(30.), "one line: {row:?}");
         assert!(counts.size.width > px(50.) && counts.right() <= row.right(), "{counts:?} in {row:?}");
+    }
+
+    #[gpui_kit::test]
+    fn words_between_angle_brackets_are_shown_as_written(cx: &mut TestAppContext) {
+        let words = "Press <Enter> to get a Vec<String> and if a<b then c>d done";
+        let tags = "<system-reminder>\nkeep me\n</system-reminder>";
+        let (model, _, cx) = window(cx, vec![say(words), say(tags)]);
+        assert_eq!(copy(cx, "row-0", "row-0"), words);
+        // its lines flow as a paragraph's do, as on the page
+        assert_eq!(copy(cx, "row-1", "row-1"), tags.replace('\n', " "));
+        partial(&model, cx, words);
+        assert_eq!(copy(cx, "writing", "writing"), words);
+    }
+
+    /// Each of these ends the program when it is turned into views as it is.
+    #[gpui_kit::test]
+    fn text_nested_too_deep_to_draw_is_shown_as_written(cx: &mut TestAppContext) {
+        let quotes = format!("{}deepest words", "> ".repeat(2000));
+        let lists: String = (0..800).map(|i| format!("{}- {i}\n", "  ".repeat(i))).collect();
+        let bold = format!("{}x{}", "**a ~~b ".repeat(300), " c~~ d**".repeat(300));
+        let tags = format!("{}x", "<ul><li>".repeat(2000));
+        let (model, _, cx) = window(cx, vec![say(&lists), say(&bold), say(&tags), say(&quotes)]);
+        cx.simulate_accessibility_activation();
+        partial(&model, cx, &quotes);
+        assert!(cx.debug_bounds("writing").is_some());
+        live(&model, cx, 5, say(&quotes));
+        let tree = cx.update(|window, _| window.debug_a11y_tree_json()).expect("an accessibility tree");
+        assert!(tree.contains("deepest words"), "{tree}");
+    }
+
+    /// These end the program while the library still reads them.
+    #[gpui_kit::test]
+    fn text_nested_far_past_any_message_is_not_read_as_markdown(cx: &mut TestAppContext) {
+        let deep = [
+            format!("{}x", "> ".repeat(5000)),
+            format!("{}x", "1. - ".repeat(3000)),
+            format!("{}x{}", "**a ~~b ".repeat(3000), " c~~ d**".repeat(3000)),
+            format!("{}x", "[^a]: ".repeat(5000)),
+        ];
+        let (model, _, cx) = window(cx, deep.iter().map(|text| say(text)).collect());
+        for text in &deep {
+            partial(&model, cx, text);
+        }
+        live(&model, cx, 5, say(&deep[0]));
+        assert!(cx.debug_bounds("row-4").is_some());
+    }
+
+    #[gpui_kit::test]
+    fn a_block_shown_as_written_copies_as_it_reads(cx: &mut TestAppContext) {
+        let deep = format!("{}deep\nlast words", "> ".repeat(60));
+        let (_, _, cx) = window(cx, vec![say(&format!("before\n\n{deep}"))]);
+        assert_eq!(copy(cx, "row-0", "row-0"), format!("before\n{deep}"));
+    }
+
+    #[gpui_kit::test]
+    fn what_nests_as_messages_do_stays_formatted(cx: &mut TestAppContext) {
+        let nested: String = (0..8).map(|i| format!("{}- level **{i}**\n", "  ".repeat(i))).collect();
+        let code = format!("```\n{}> <div> **x**\n```", " ".repeat(200));
+        let (_, _, cx) = window(cx, vec![say(&nested), say(&code)]);
+        assert!(!copy(cx, "row-0", "row-0").contains('*'), "a nested list is still a list");
+        assert_eq!(copy(cx, "row-1", "row-1"), format!("{}> <div> **x**", " ".repeat(200)).trim());
+    }
+
+    #[gpui_kit::test]
+    fn messages_finished_out_of_view_leave_the_states_capped(cx: &mut TestAppContext) {
+        let (model, feed, cx) = window(cx, long(40));
+        wheel(cx, 900.);
+        for i in 0..50 {
+            partial(&model, cx, "more");
+            live(&model, cx, 41 + i, say("more words"));
+        }
+        assert!(texts(&feed, cx) <= super::KEPT, "{}", texts(&feed, cx));
     }
 
     #[gpui_kit::test]
