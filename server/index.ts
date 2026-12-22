@@ -17,7 +17,8 @@ import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
 import { CAPABILITIES } from '../shared/capabilities.ts';
-import { repoMatches, type TeamRun } from '../shared/teams.ts';
+import { sameScript } from '../shared/scripts.ts';
+import { keepsScripts, parseTeamInput, repoMatches, type TeamRun } from '../shared/teams.ts';
 import { keepOpenSessions, NO_SECTIONS, renameTagSections, sectionTags } from '../shared/list-sections.ts';
 import { isSavedTag, renamedSavedTags } from '../shared/tags.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
@@ -73,6 +74,7 @@ import { notify, notifyText } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
 import { Settings } from './settings.ts';
 import { findTerminals, installedEditors, openFolder, openInEditor, openTerminal, openWebPage } from './desktop.ts';
+import { createScripts } from './scripts.ts';
 import { createShellRunner } from './shell.ts';
 import { TerminalManager, type TerminalListener } from './terminal.ts';
 import { deleteNote, listNotes, readNote, renameNote, searchNotes, writeNote } from './journal.ts';
@@ -718,6 +720,27 @@ async function seated<T>(title: string, onWait: (places: number) => void, refuse
 const runModel = (fired: Trigger, tune: RunTune): string | undefined => (tune.model || !tune.provider || tune.provider === (triggers.get(fired.id)?.provider ?? 'claude') ? fired.model || undefined : undefined);
 const runRefused = (fired: Trigger, tune: RunTune) => runRefusal(triggers.get(fired.id), fired, tune, !!settings.preferences.automataPaused);
 
+/** the keys the user gave each pipeline run, for its sessions and its scripts */
+const teamKeys = new Map<string, SecretEntry[]>();
+/**
+ * What runs the scripts of the triggers and the pipelines (server/scripts.ts): without Claude's variables, and with the
+ * keys a script names and no other.
+ */
+const scripts = createScripts({
+  runShell: createShellRunner(withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough))),
+  allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
+  keysOf: (owner, names, cwd) => {
+    if (owner.kind === 'trigger') return triggerKeys.entries(owner.id);
+    // what the user gave the run comes first, then what they saved for this project or for every session
+    const project = projectOf(cwd);
+    const stored = names.flatMap((name) => {
+      const found = vault?.lookup(name, project);
+      return found ? [{ name, value: found.value }] : [];
+    });
+    return [...(teamKeys.get(owner.id) ?? []), ...stored];
+  },
+});
+
 /** The triggers (server/triggers.ts): their runs are sessions started by startSession, in Remote Control when they say so, with their trigger's keys. */
 const triggers = new Triggers({
   file: path.join(config.dataDir, 'triggers.json'),
@@ -753,6 +776,7 @@ const triggers = new Triggers({
     return session?.state === 'perm' && session.permissions.length > 0 && session.permissions.every((prompt) => !!prompt.questions?.length && !prompt.declinable);
   },
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
+  runScript: scripts.run,
   hasTeam: (id) => teams.get(id) !== undefined,
   paused: () => settings.preferences.automataPaused,
   sessionEnds: () => new Map(sessions.list().flatMap((session) => (session.trigger ? [[session.id, { end: session.runEnd, state: session.state }] as const] : []))),
@@ -797,6 +821,7 @@ const teams = new Teams({
   },
   interrupt: (sessionId) => sessions.interrupt(sessionId),
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
+  runScript: scripts.run,
   user: () => crew.selfName ?? '',
   news: () => settings.preferences.pipelineNews,
   onChange: () => {
@@ -819,7 +844,6 @@ const teams = new Teams({
   log,
 });
 const teamsMessage = (): ServerMessage => ({ t: 'teams', state: teams.state() });
-const teamKeys = new Map<string, SecretEntry[]>();
 async function restTeamSessions(ids: readonly string[]) {
   for (const id of ids) { await sessions.rest(id).catch(() => {}); await browsers.stopSession(id); }
 }
@@ -1096,6 +1120,8 @@ const mcpApi: OpenSpaceApi = {
     if (id && !base) return { error: 'unknown' };
     const parsed = parseTriggerInput(raw, base);
     if ('error' in parsed) return parsed;
+    // the second lock on a command, whatever the tools let through: only the scripts there were are saved
+    if (!sameScript(parsed.input.script, base?.script)) return { error: 'script' };
     // an agent never sets bypassPermissions or dontAsk: parseTriggerInput only knows the modes Open Space offers
     const saved = await triggers.save(id, parsed.input, by);
     if (by && base && 'trigger' in saved && changedFields(inputOf(base), inputOf(saved.trigger)).length) tellUser(base.name, st.triggers.changedNotice(base.name, st.triggers.author(by)));
@@ -1180,7 +1206,13 @@ const mcpApi: OpenSpaceApi = {
   workers,
   teams: () => teams.list(),
   teamRuns: () => teams.state().runs,
-  saveTeam: (id, raw) => teams.save(id, raw),
+  saveTeam: async (id, raw) => {
+    // the second lock again, for the script steps
+    const parsed = parseTeamInput(raw);
+    if ('error' in parsed) return parsed;
+    const saved = id ? teams.get(id) : undefined;
+    return keepsScripts(saved, parsed.input) ? teams.save(id, raw) : { error: 'script' };
+  },
   launchTeam: (id, task, account, choices, auto) => teams.launch(id, task, account, choices, auto),
   teamOf: (sessionId) => teams.runOf(sessionId),
   teamStatus: (runId) => teams.status(runId),
@@ -2064,6 +2096,8 @@ async function shutdown() {
   browsers.shutdown();
   automata.stop();
   triggers.stop();
+  // the scripts and what they started go before Atrium does
+  await scripts.stopAll();
   await sessions.shutdown();
   process.exit(0);
 }
