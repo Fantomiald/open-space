@@ -164,7 +164,8 @@ export interface OpenSpaceApi {
   sendFile: (botId: string, file: string, caption: string) => Promise<void>;
   /** the model a bot's agent answers with from its next message on, its conversation kept */
   setBotModel: (botId: string, model: string) => void;
-  notify: (botId: string, sessionId: string, text: string) => Promise<void>;
+  /** `sessionId`: the session that writes, whose name leads the text and whose reply comes back to it; null from the external program: plain text, no session to answer */
+  notify: (botId: string, sessionId: string | null, text: string) => Promise<void>;
   follow: (botId: string, sessionId: string, mode: FollowMode) => void;
   /** reads a pull request from its forge and links it to the session, or updates it (server/forges.ts); throws why not */
   linkPullRequest: (sessionId: string, asked: { url: string } | { number: number }, watch: boolean) => Promise<PullRequestLink>;
@@ -416,8 +417,8 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   {
-    name: 'notify', for: ['session'],
-    description: 'Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. Their reply to it comes back to you as a message. Not for what Atrium already tells them (your permissions, the end of your turn).',
+    name: 'notify', for: ['session', 'external'],
+    description: 'Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. From a session, their reply to it comes back to you as a message; from the external program it does not, the text is plain. Not for what Atrium already tells them (your permissions, the end of your turn).',
     inputSchema: { type: 'object', properties: { text: { type: 'string' }, bot: { type: 'string', description: 'The bot, by name or @username; optional when there is only one' } }, required: ['text'] },
     annotations: write,
   },
@@ -1011,11 +1012,15 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       return text('sent');
     }
     case 'notify': {
-      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      if (!('session' in caller) && !('external' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       const words = asString(args.text).trim();
       if (!words) return failure(st.triggers.mcp.noText);
       const bot = chosenBot(api, args.bot);
       if ('error' in bot) return failure(bot.error);
+      if (!('session' in caller)) {
+        await api.notify(bot.id, null, words);
+        return text('sent');
+      }
       await api.notify(bot.id, caller.session, words);
       return text('sent: their reply comes back to you as a message');
     }
