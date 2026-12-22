@@ -49,7 +49,7 @@ import { dock, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessio
 import type { Box } from './room-frame.ts';
 import { adoptSeen, concernsUser, newlyWaiting, type SeenSequences } from './queue.ts';
 import { projectOf } from './projects.ts';
-import { homeOf, isShut, listed, machineOf, placeOf, saidOfItself, type Home, type Machines } from './machines.ts';
+import { homeOf, isShut, listed, machineOf, placeOf, saidOfItself, type Home, type Machines, unheard } from './machines.ts';
 import type { MachineLinking, MachineSnapshot } from '../../shared/machines.ts';
 import { changedElsewhere, isWriting, markChanged, newTeamWriter, teamKey, type TeamWriter, withoutPending, writerEnd, writtenBy, writtenTeam } from './team-writer.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
@@ -882,9 +882,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const s = get();
     switch (message.t) {
       case 'hello': {
-        const machines = listed(message.machines ?? [], s.machines);
-        // none has spoken to this connection yet
-        for (const machine of Object.values(machines)) delete machine.heard;
+        const machines = unheard(listed(message.machines ?? [], s.machines));
         // the sessions of each machine: as this computer's server last knew them, else as the page still has them
         const theirs = (message.machines ?? []).flatMap((machine) => {
           if (isShut(machine)) return [];

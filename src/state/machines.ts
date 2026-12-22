@@ -95,6 +95,9 @@ export function listed(machines: readonly (Omit<MachineKnown, 'address' | 'sessi
   return Object.fromEntries(machines.map(({ sessions: _sessions, ...machine }) => [machine.id, { home: known[machine.id]?.home, scope: known[machine.id]?.scope, heard: known[machine.id]?.heard, ...machine }]));
 }
 
+/** The machines on a new connection to this computer: none has spoken to it yet, so nothing is asked of one. */
+export const unheard = (machines: Machines): Record<string, Machine> => Object.fromEntries(Object.entries(machines).map(([id, { heard: _heard, ...machine }]) => [id, machine]));
+
 /** Whether nothing of this machine is shown: its Atrium does not speak what this one does, or it no longer knows this computer. */
 export const isShut = ({ state }: Pick<Machine, 'state'>) => state === 'older' || state === 'newer' || state === 'revoked';
 

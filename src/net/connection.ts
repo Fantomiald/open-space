@@ -7,7 +7,7 @@ import { QUIET } from '../../shared/machines.ts';
 import { MAX_TEXT, type ClientMessage, type ServerMessage } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useFiles } from '../state/files.ts';
-import { offlineName } from '../state/machines.ts';
+import { offlineName, unheard } from '../state/machines.ts';
 import { can } from '../state/scope.ts';
 import { batched } from '../state/batch.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -93,7 +93,7 @@ export function connect() {
     socket = ws;
     ws.onopen = () => {
       attempts = 0;
-      useSessions.setState({ connection: 'live' });
+      useSessions.setState((s) => ({ connection: 'live', machines: unheard(s.machines) }));
     };
     ws.onmessage = (event) => {
       let message: ServerMessage;

@@ -513,6 +513,18 @@ describe('whether a session can start on a machine', () => {
     assert.equal(startState(state().machines[M]), null);
   });
 
+  it('nor once the socket to this computer opens again, before its hello', async () => {
+    linked();
+    const sockets: { onopen?: () => void }[] = [];
+    class Socket { static OPEN = 1; onopen?: () => void; constructor() { sockets.push(this); } }
+    Object.assign(globalThis, { WebSocket: Socket, location: { protocol: 'http:', host: '127.0.0.1' } });
+    (await import('../net/connection.ts')).connect();
+    await new Promise(setImmediate);
+    sockets[0].onopen?.();
+    assert.equal(state().connection, 'live');
+    assert.equal(startState(state().machines[M]), 'connecting', 'what is asked now would be refused, and said so');
+  });
+
   it('not while it is away', () => {
     linked();
     receive({ t: 'machines', machines: [{ id: M, name: 'Studio', state: 'offline' }], linking: null } as ServerMessage);
