@@ -115,6 +115,10 @@ Un QR code lie le téléphone par Tailscale. La même app tient sur une colonne,
 
 <p align="center"><img src="docs/images/mobile.png" width="720" alt="La liste des sessions et un fil avec une question, sur un téléphone"></p>
 
+## Sur un autre ordinateur
+
+Des sessions peuvent tourner sur un deuxième ordinateur, un VPS, un Mac mini ou le PC du bureau, et se suivre depuis le tien. Elles continuent quand ton ordinateur est fermé. Chaque ordinateur fait tourner Atrium, Tailscale les relie, et les clés et les comptes restent sur chacun. [Installer une machine, pas à pas](docs/guide/machines.fr.md).
+
 ## Installer
 
 Prérequis: **au moins un agent de code installé et connecté**: [Claude Code](https://code.claude.com/docs), Codex, Gemini, Kimi, OpenCode ou [un autre](#agents-et-modèles). Au premier lancement, Atrium montre ceux qu'il trouve et donne la commande pour installer ou connecter les autres.
@@ -142,11 +146,11 @@ Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigate
 
 - Le serveur n'écoute que sur `127.0.0.1` et refuse tout navigateur sans son cookie. Un téléphone n'y accède qu'une fois lié.
 - Les sessions ne travaillent que dans les dossiers autorisés. Un dossier dont les réglages lancent du code (hooks, serveurs MCP) attend un accord avant de démarrer.
-- Les secrets du shell ne passent pas aux sessions, et le serveur n'appelle aucun service en ligne, sauf Telegram, les notifications push et `gh` une fois activés.
+- Les secrets du shell ne passent pas aux sessions, et le serveur n'appelle aucun service en ligne, sauf Telegram, les notifications push et `gh` une fois activés. Il se connecte aussi à une machine que tu as liée, par Tailscale.
 
 ## Bon à savoir
 
-- Le [guide](docs/guide/README.fr.md) détaille les sessions, les automates, Telegram, les clés, le serveur MCP et les mods.
+- Le [guide](docs/guide/README.fr.md) détaille les sessions, un autre ordinateur, les automates, Telegram, les clés, le serveur MCP et les mods.
 - Quelques aides demandent Claude Code: les tags et titres automatiques, et l'agent derrière un bot Telegram. Sans lui elles restent éteintes, et le reste marche.
 - Atrium pilote Claude Code par `claude -p` en stream-json, en partie non documenté, et les autres par ACP. Une version plus récente d'un agent peut casser une fonction: les [issues](https://github.com/Fantomiald/open-space/issues) sont là pour le signaler.
 

@@ -115,6 +115,10 @@ A QR code links the phone through Tailscale. The same app fits in one column, wi
 
 <p align="center"><img src="docs/images/mobile.png" width="720" alt="The session list and a thread with a question card, on a phone"></p>
 
+## On another computer
+
+Sessions can run on a second computer, a VPS, a Mac mini or the office PC, and be followed from yours. They go on when your computer is closed. Each computer runs Atrium, Tailscale connects them, and keys and accounts stay on each one. [Set up a machine, step by step](docs/guide/machines.md).
+
 ## Install
 
 Requires **at least one coding agent, installed and signed in**: [Claude Code](https://code.claude.com/docs), Codex, Gemini, Kimi, OpenCode or [another one](#agents-and-models). On first launch, Atrium shows the ones it finds and gives the command to install or sign in to the others.
@@ -142,11 +146,11 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 
 - The server only listens on `127.0.0.1` and refuses any browser without its cookie. A phone gets in only once linked.
 - Sessions only work in allowed folders. A folder whose settings run code (hooks, MCP servers) waits for approval before it starts.
-- Shell secrets are never passed to sessions, and the server calls no online service, except Telegram, push notifications and `gh` once turned on.
+- Shell secrets are never passed to sessions, and the server calls no online service, except Telegram, push notifications and `gh` once turned on. It also connects to a machine you have linked, over Tailscale.
 
 ## Good to know
 
-- The [user guide](docs/guide/README.md) covers sessions, automations, Telegram, secrets, the MCP server and mods.
+- The [user guide](docs/guide/README.md) covers sessions, another computer, automations, Telegram, secrets, the MCP server and mods.
 - A few helpers need Claude Code: automatic tags and titles, and the agent behind a Telegram bot. Without it they stay off, and the rest works.
 - Atrium drives Claude Code through `claude -p` in stream-json mode, partly undocumented, and the others over ACP. A newer version of an agent may break a feature: [issues](https://github.com/Fantomiald/open-space/issues) are the place to report it.
 - The changelog, code comments and internal docs ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [DESIGN.md](docs/DESIGN.md), [CLAUDE.md](CLAUDE.md)) are partly in French.
