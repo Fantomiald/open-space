@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
+import { setImmediate as turn } from 'node:timers/promises';
 import type { SessionInfo } from '../shared/protocol.ts';
 import { DEFAULT_TEAM, MAX_SEND_BACKS, type TeamInput, type TeamMember, type TeamRun } from '../shared/teams.ts';
 import { setServerLanguage } from './i18n/index.ts';
@@ -28,6 +28,16 @@ const loop = (tests: Partial<TeamMember> = {}) => [
 ];
 /** Dev, then a push that waits for the user's go. */
 const gated = (push: Partial<TeamMember> = {}) => [agent('m1', 'Dev'), script('m2', 'Push', { after: ['m1'], wait: { kind: 'you' }, ...push }, 'git push')];
+
+/** Waits for what the engine does after an event, its saves to disk included: never a fixed time, which a slow disk outlasts. */
+async function settled(teams: Teams) {
+  let writes: Promise<unknown>;
+  do {
+    writes = teams['writes'];
+    await writes;
+    await turn();
+  } while (writes !== teams['writes']);
+}
 
 interface Call { request: ScriptRequest; end: (result?: Partial<ScriptResult>) => Promise<void>; fail: (error: Error) => Promise<void> }
 
@@ -55,8 +65,8 @@ function setup(more: Partial<TeamsOptions> = {}, file = path.join(mkdtempSync(pa
       request.signal?.addEventListener('abort', () => done({ code: null, stopped: true }));
       calls.push({
         request,
-        end: async (result = {}) => { done(result); await delay(5); },
-        fail: async (error) => { reject(error); await delay(5); },
+        end: async (result = {}) => { done(result); await settled(teams); },
+        fail: async (error) => { reject(error); await settled(teams); },
       });
     }),
     allowedFolder: (cwd) => (cwd.startsWith('/work') ? cwd : null),
@@ -305,7 +315,7 @@ describe('script steps', () => {
     const { teams, run, calls, step } = await launched([script('m1', 'Tests'), agent('m2', 'Review', { after: ['m1'] })]);
     await teams.halt(run.id);
     assert.equal(calls[0]!.request.signal!.aborted, true);
-    await delay(5);
+    await settled(teams);
     assert.equal(step('m1').step, 'interrupted');
     assert.equal(step('m1').verdict, undefined);
     await teams.continue(run.id);
@@ -440,6 +450,83 @@ describe('script steps', () => {
     await finish(run, 'm1');
     assert.equal(calls[1]!.request.signal!.aborted, true);
     assert.equal(calls.length, 3);
+  });
+
+  it('runs a script again when the work before it is redone while it runs', async () => {
+    const { teams, run, calls, started, finish, step } = await launched(loop());
+    await finish(run, 'm1');
+    await teams.sendBack(run.id, 'm1', 'one more thing');
+    assert.equal(calls[0]!.request.signal!.aborted, true);
+    assert.equal(step('m2').step, 'waiting');
+    await calls[0]!.end({ code: 0 });
+    assert.equal(step('m2').verdict, undefined, 'a result on the old work counts for nothing');
+    assert.ok(!started.some((each) => each.name === 'Review'));
+    await finish(run, 'm1', 'Redone.');
+    assert.equal(calls.length, 2);
+    assert.equal(step('m2').step, 'started');
+    await calls[1]!.end();
+    assert.equal(step('m3').step, 'started');
+  });
+
+  it('stops a push still running when the work is sent back, and asks for the go again', async () => {
+    const { teams, run, calls, finish, step } = await launched(gated());
+    await finish(run, 'm1');
+    await teams.approve(run.id, 'm2');
+    await teams.sendBack(run.id, 'm1', 'not that');
+    assert.equal(calls[0]!.request.signal!.aborted, true);
+    await finish(run, 'm1');
+    assert.equal(step('m2').step, 'ready');
+    assert.equal(step('m2').approved, undefined);
+    assert.equal(calls.length, 1);
+  });
+
+  it('runs a script further down again once the steps between have looked at the redone work', async () => {
+    const { teams, run, calls, finish, step } = await launched([agent('m1', 'Dev'), agent('m2', 'Review', { after: ['m1'] }), script('m3', 'Tests', { after: ['m2'] })]);
+    await finish(run, 'm1');
+    await finish(run, 'm2');
+    await teams.sendBack(run.id, 'm1', 'redo');
+    assert.equal(calls[0]!.request.signal!.aborted, true);
+    await finish(run, 'm1');
+    assert.equal(step('m3').step, 'waiting', 'Review looks at it first');
+    await finish(run, 'm2');
+    assert.equal(calls.length, 2);
+  });
+
+  it('does not let a script beside the one that sends the work back end on the old work', async () => {
+    const { teams, run, calls, finish, step } = await launched([agent('m1', 'Dev', { afterKo: ['m2'] }), script('m2', 'Lint', { after: ['m1'] }), script('m3', 'Unit', { after: ['m1'] })]);
+    await finish(run, 'm1');
+    await calls[0]!.end({ code: 1 });
+    assert.equal(calls[1]!.request.signal!.aborted, true);
+    await calls[1]!.end({ code: 1 });
+    assert.ok(!teams.run(run.id)!.halted, 'its KO on the old work stops nothing');
+    await finish(run, 'm1');
+    assert.equal(calls.length, 4);
+    assert.equal(step('m3').step, 'started');
+  });
+
+  it('does not run a script cut by a halt before the work sent back meanwhile is redone', async () => {
+    const { teams, run, calls, states, finish, step } = await launched(loop());
+    await finish(run, 'm1');
+    await teams.halt(run.id);
+    states.set('s2', 'wait');
+    await teams.sendBack(run.id, 'm1', 'redo');
+    await teams.continue(run.id);
+    assert.equal(calls.length, 1);
+    assert.equal(step('m2').step, 'waiting');
+    await finish(run, 'm1');
+    assert.equal(calls.length, 2);
+  });
+
+  it('runs again a script started while the step before it was still redoing its work', async () => {
+    const { teams, run, calls, finish, step } = await launched(loop());
+    await finish(run, 'm1');
+    await calls[0]!.end();
+    await teams.sendBack(run.id, 'm1', 'redo');
+    await teams.sendBack(run.id, 'm2', 'try it now');
+    await finish(run, 'm1');
+    assert.equal(calls[1]!.request.signal!.aborted, true);
+    assert.equal(calls.length, 3);
+    assert.equal(step('m2').step, 'started');
   });
 
   it('gives its state, code and verdict in the status', async () => {

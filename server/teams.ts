@@ -9,7 +9,7 @@ import { MAX_SCRIPT_OUTPUT, type ScriptOutcome } from '../shared/scripts.ts';
 import { parseTagsByHand, renamedTags, renamedTagsByHand, storedTags, tagsByHand } from '../shared/tags.ts';
 import { ACCOUNT_ID, isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo, type WorkerCli } from '../shared/protocol.ts';
 import {
-  agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
+  agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isDownstream, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
   membersWithout, parseTeamInput, POST_KINDS, repoMatches, startsAtLaunch, STUCK_STEPS, TEAM_ID, taggedNames, unknownTags, waitsForUser,
   type KoPolicy, type LaunchChoice, type Team, type TeamError, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunAgent, type TeamRunCrew, type TeamRunMember, type TeamsState, type TeamWait,
 } from '../shared/teams.ts';
@@ -481,8 +481,29 @@ export class Teams {
     if (from) member.returnTo = from; else delete member.returnTo;
     delete member.error;
     this.post(run, { kind: 'sentBack', members: [member.memberId], ...(from ? { from } : {}), ...(text ? { text } : {}) });
+    // before anything is awaited: a script after it, running or cut, works on what is about to change
+    this.rewindAfter(plan, run, member.memberId);
     await this.wake(plan, run, member, this.sentBackText(plan, run, text, from));
     await this.advance(run);
+  }
+
+  /** A script's run that no longer counts stops: the step waits to run again, after the user's go when it is behind one. */
+  private rewind(run: TeamRun, member: TeamRunMember, own: TeamMember) {
+    this.stopScript(run, member);
+    member.step = 'waiting';
+    if (waitsForUser(own)) delete member.approved;
+  }
+
+  /**
+   * The scripts after a step that redoes its work run again once it is redone, not on the work as it was: when it is sent
+   * back, and when it is done, for those started meanwhile. `except`: the one that takes the work back, started again by that.
+   */
+  private rewindAfter(plan: TeamPlan, run: TeamRun, redone: string, except?: string) {
+    for (const member of run.members) {
+      const own = plan.members.find((each) => each.id === member.memberId);
+      const stale = member.memberId !== except && (member.step === 'started' || member.step === 'interrupted');
+      if (own?.script && stale && isDownstream(plan.members, redone, own.id)) this.rewind(run, member, own);
+    }
   }
 
   /** What the one sent back reads; from a script that ended KO, its reason comes with its output. */
@@ -515,9 +536,7 @@ export class Teams {
     const own = plan.members.find((each) => each.id === member.memberId);
     // behind the user's go, each run of a script asks for it again: advance then says it waits
     if (own?.script && waitsForUser(own)) {
-      this.stopScript(run, member);
-      member.step = 'waiting';
-      delete member.approved;
+      this.rewind(run, member, own);
       return;
     }
     if (member.sessionId && this.options.sessionState(member.sessionId) !== null) {
@@ -1016,6 +1035,7 @@ export class Teams {
 
   /** What follows a finished step: those who look at it again, those its KO starts, the next ones, and who sent it back. */
   private async passOn(plan: TeamPlan, run: TeamRun, member: TeamRunMember, { name, told, recheck, targets, note }: { name: string; told: string; recheck: TeamRunMember[]; targets: TeamMember[]; note: string }) {
+    if (member.sentBack) this.rewindAfter(plan, run, member.memberId, member.returnTo);
     for (const each of recheck) await this.wake(plan, run, each, this.words(run).returned(name, told));
     for (const target of targets) {
       const live = run.members.find((each) => each.memberId === target.id);
