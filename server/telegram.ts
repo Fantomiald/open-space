@@ -9,6 +9,10 @@ const API = 'https://api.telegram.org';
 export const POLL_SECONDS = 30;
 /** Telegram's limit for a message's text. */
 export const MAX_TEXT = 4096;
+/** A numbered message of a long text: under MAX_TEXT so that the last piece keeps room for what was decided, and the header fits. */
+export const PIECE = 3800;
+/** Between two messages to one chat: Telegram advises one per second (core.telegram.org/bots/faq). */
+export const GAP_MS: number = 1000;
 /** Telegram's limit for a caption. */
 export const MAX_CAPTION = 1024;
 /** What a bot can download from Telegram. */
@@ -172,22 +176,55 @@ export function formatted(source: string, max = MAX_TEXT): Formatted {
   return entities.length ? { text: cut, entities } : { text: cut };
 }
 
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** Where to cut a text longer than `max` when no line nor space allows it: between two characters as they are seen. */
+function cutInWord(text: string, max: number): number {
+  // a little past the limit, to know whether the character at the limit goes on
+  const at = GRAPHEMES.segment(text.slice(0, max + 64)).containing(max)!.index;
+  if (at > 0) return at;
+  // one character longer than a message: cut inside it, but not inside a surrogate pair
+  const inPair = text.codePointAt(max - 1)! > 0xFFFF;
+  return inPair ? Math.max(1, max - 1) : max;
+}
+
+/** Where the first piece of a text longer than `max` ends: after a paragraph, a line or a word, never inside a link. */
+function cutAt(text: string, max: number): number {
+  const window = text.slice(0, max);
+  const paragraph = window.lastIndexOf('\n\n');
+  const line = window.lastIndexOf('\n');
+  const space = Math.max(window.lastIndexOf(' '), line);
+  let at: number;
+  if (paragraph > max / 2) at = paragraph + 2;
+  else if (line > max / 2) at = line + 1;
+  else if (space >= 0) at = space + 1;
+  else at = cutInWord(text, max);
+  for (const found of text.matchAll(MARKDOWN_LINK)) {
+    if (found.index >= at) break;
+    if (found.index > 0 && found.index + found[0].length > at) return found.index;
+  }
+  return at;
+}
+
+/** A text in pieces of at most `max` characters that, put together, are the text to the character. */
 export function split(source: string, max = MAX_TEXT): string[] {
   const parts: string[] = [];
-  let rest = source.trim();
+  let rest = source;
   while (rest.length > max) {
-    const window = rest.slice(0, max);
-    let at = [window.lastIndexOf('\n\n'), window.lastIndexOf('\n'), window.lastIndexOf(' ')].find((index) => index > max / 2) ?? max;
-    for (const found of rest.matchAll(MARKDOWN_LINK)) {
-      if (found.index >= at) break;
-      if (found.index > 0 && found.index + found[0].length > at) at = found.index;
-    }
-    if (at === max && /[\uD800-\uDBFF]/.test(rest[at - 1] ?? '')) at -= 1;
-    parts.push(rest.slice(0, at).trimEnd());
-    rest = rest.slice(at).trimStart();
+    const at = cutAt(rest, max);
+    parts.push(rest.slice(0, at));
+    rest = rest.slice(at);
   }
   if (rest) parts.push(rest);
   return parts;
+}
+
+/** The messages a text takes: itself when Telegram takes it whole, else numbered ones. */
+export function pieces(text: string): string[] {
+  if (text.length <= MAX_TEXT) return [text];
+  // 8 characters for the header, "999/999" and its line break; it comes first because Telegram trims the start of a message
+  const parts = split(text, PIECE - 8);
+  return parts.map((part, index) => `${index + 1}/${parts.length}\n${part}`);
 }
 
 /** A command and what follows it: "/run ticket PROJ-12" gives ['run', 'ticket PROJ-12']; null for plain words. */

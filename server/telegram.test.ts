@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { call, formatted, split, TelegramError } from './telegram.ts';
+import { call, formatted, GAP_MS, MAX_TEXT, PIECE, pieces, split, TelegramError } from './telegram.ts';
 
 describe('a message for Telegram', () => {
   it('turns a Markdown link into a tappable label and leaves the rest as it is', () => {
@@ -36,29 +36,103 @@ describe('a message for Telegram', () => {
 });
 
 describe('a long text for Telegram', () => {
-  it('leaves a short text whole', () => {
-    assert.deepEqual(split('Done.'), ['Done.']);
+  const whole = (parts: string[], source: string, max: number) => {
+    assert.equal(parts.join(''), source);
+    assert.ok(parts.every((part) => part.length > 0 && part.length <= max), parts.map((part) => part.length).join(' '));
+  };
+
+  it('leaves a short text whole, spaces around it included, and gives nothing for an empty one', () => {
+    assert.deepEqual(split('  Done.\n'), ['  Done.\n']);
+    assert.deepEqual(split(''), []);
   });
 
-  it('cuts between paragraphs, then lines, then words, never past the limit', () => {
-    const paragraphs = `${'a'.repeat(60)}\n\n${'b'.repeat(30)} ${'c'.repeat(30)}`;
-    assert.deepEqual(split(paragraphs, 80), ['a'.repeat(60), `${'b'.repeat(30)} ${'c'.repeat(30)}`]);
+  it('cuts after a paragraph, else a line, else a word, and keeps the separator before the cut', () => {
+    assert.deepEqual(split(`${'a'.repeat(50)}\n\n${'b'.repeat(10)}\n${'c'.repeat(30)}`, 80), [`${'a'.repeat(50)}\n\n`, `${'b'.repeat(10)}\n${'c'.repeat(30)}`]);
+    assert.deepEqual(split(`${'a'.repeat(50)}\n${'b'.repeat(20)} ${'c'.repeat(30)}`, 80), [`${'a'.repeat(50)}\n`, `${'b'.repeat(20)} ${'c'.repeat(30)}`]);
+    assert.deepEqual(split(`${'a'.repeat(50)} ${'b'.repeat(40)}`, 80), [`${'a'.repeat(50)} `, 'b'.repeat(40)]);
+  });
+
+  it('does not cut a word that fits in a message, even when the only space is near the start', () => {
+    assert.deepEqual(split(`ab ${'c'.repeat(18)}`, 20), ['ab ', 'c'.repeat(18)]);
+    assert.deepEqual(split(`ab\ncd ${'e'.repeat(18)}`, 20), ['ab\ncd ', 'e'.repeat(18)]);
+  });
+
+  it('gives back every character of words, lines and indentation', () => {
     const words = Array.from({ length: 300 }, (_, index) => `word${index}`).join(' ');
-    const parts = split(words, 100);
-    assert.ok(parts.every((part) => part.length <= 100 && !part.startsWith(' ') && !part.endsWith(' ')));
-    assert.equal(parts.join(' '), words);
+    whole(split(words, 100), words, 100);
+    assert.ok(split(words, 100).slice(0, -1).every((part) => part.endsWith(' ')));
+    const numbered = Array.from({ length: 200 }, (_, index) => `  line ${index}`).join('\n');
+    const lines = `\n  ${numbered}\n\n\n  end  \n`;
+    whole(split(lines, 90), lines, 90);
   });
 
   it('keeps a Markdown link in one piece', () => {
-    const text = `${'a'.repeat(40)} see [the pull request](https://github.com/acme/app/pull/12) now`;
+    const link = '[the pull request](https://github.com/acme/app/pull/12)';
+    const text = `${'a'.repeat(40)} see ${link} now`;
     const parts = split(text, 60);
-    assert.ok(parts.some((part) => part.includes('[the pull request](https://github.com/acme/app/pull/12)')), parts.join('|'));
+    assert.ok(parts.some((part) => part.includes(link)), parts.join('|'));
+    whole(parts, text, 60);
   });
 
-  it('cuts a text without spaces at the limit, without splitting an emoji', () => {
-    const parts = split(`${'a'.repeat(9)}🚀${'b'.repeat(10)}`, 10);
-    assert.equal(parts[0], 'a'.repeat(9));
-    assert.ok(parts[1]!.startsWith('🚀'));
+  it('cuts a link longer than a message rather than looping on it', () => {
+    const text = `[long](https://example.com/${'a'.repeat(100)}) end`;
+    const parts = split(text, 30);
+    assert.equal(parts[0], text.slice(0, 30));
+    whole(parts, text, 30);
+  });
+
+  it('cuts a text without spaces at the limit, never inside a character', () => {
+    assert.deepEqual(split(`${'a'.repeat(9)}🚀${'b'.repeat(10)}`, 10), ['a'.repeat(9), `🚀${'b'.repeat(8)}`, 'bb']);
+    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    for (const character of ['👨‍👩‍👧‍👦', '🇫🇷', 'é', 'x']) {
+      const text = `a${character.repeat(100)}`;
+      const boundaries = new Set([...segmenter.segment(text)].map((segment) => segment.index));
+      const parts = split(text, 30);
+      whole(parts, text, 30);
+      let at = 0;
+      for (const part of parts) {
+        assert.ok(boundaries.has(at), `${character} cut at ${at}`);
+        at += part.length;
+      }
+    }
+  });
+
+  it('cuts a character bigger than a message, but not inside a surrogate pair, and always moves on', () => {
+    const giant = `e${'\u0301'.repeat(50)}`;
+    whole(split(giant, 10), giant, 10);
+    const joined = Array.from({ length: 10 }, () => '👩').join('\u200d');
+    const parts = split(joined, 10);
+    whole(parts, joined, 10);
+    assert.ok(parts.every((part) => !/\p{Surrogate}/u.test(part)));
+    assert.equal(split('🚀🚀', 1).join(''), '🚀🚀');
+  });
+});
+
+describe('a text in numbered messages', () => {
+  const body = (piece: string) => piece.slice(piece.indexOf('\n') + 1);
+
+  it('goes as it is when Telegram takes it whole', () => {
+    const text = 'a'.repeat(MAX_TEXT);
+    assert.deepEqual(pieces(text), [text]);
+  });
+
+  it('goes as numbered messages, the header first, when it is one character too long', () => {
+    const parts = pieces('a'.repeat(MAX_TEXT + 1));
+    assert.equal(parts.length, 2);
+    assert.deepEqual(parts.map((part) => part.slice(0, part.indexOf('\n'))), ['1/2', '2/2']);
+    assert.equal(parts.map(body).join(''), 'a'.repeat(MAX_TEXT + 1));
+  });
+
+  it('gives six messages for 20,000 characters, each with room left on it', () => {
+    const text = 'word '.repeat(4000);
+    const parts = pieces(text);
+    assert.equal(parts.length, 6);
+    assert.ok(parts.every((part) => part.length <= PIECE));
+    assert.equal(parts.map(body).join(''), text);
+  });
+
+  it('leaves a second between two messages to the same chat', () => {
+    assert.equal(GAP_MS, 1000);
   });
 });
 
