@@ -901,6 +901,102 @@ mod tests {
         assert!(marks(&rt).is_empty());
     }
 
+    /// Presses on the first row in view and drags under the conversation, the button still held.
+    fn hold_past_the_edge(rt: &mut Window, from: usize, frames: usize) {
+        up_to(rt, from);
+        let start = bounds(rt, &key_of(from));
+        let [left, _, right, bottom] = bounds(rt, "conversation");
+        rt.pointer_down(start[0] + 14.0, start[1] + 10.0);
+        rt.pointer_move(start[0] + 44.0, start[1] + 10.0);
+        for _ in 0..frames {
+            rt.pointer_move(f32::midpoint(left, right), bottom + 60.0);
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    /// The first row in view and where it is: what moves when something scrolls.
+    fn view_at(rt: &Window) -> Option<(usize, f32)> {
+        let top = bounds(rt, "conversation")[1];
+        (0..100).find(|i| drawn(rt, &key_of(*i)) && bounds(rt, &key_of(*i))[3] > top).map(|i| (i, bounds(rt, &key_of(i))[1]))
+    }
+
+    #[test]
+    fn text_arriving_while_the_selection_is_still_held_takes_nothing_from_it() {
+        let (events, mut read) = talk(62);
+        let mut rt = window(events);
+        hold_past_the_edge(&mut rt, 3, 20);
+        // still under the pointer, it may be taken in with the rest
+        read.push("More is coming.".into());
+        partial(&mut rt, "More is coming.");
+        live(&mut rt, 63, say("More is coming."));
+        let [left, _, right, bottom] = bounds(&rt, "conversation");
+        rt.pointer_up(f32::midpoint(left, right), bottom + 60.0);
+        draw(&mut rt);
+        let text = copied(&mut rt);
+        let got = lines(&text);
+        assert!(got.len() > 20, "{got:?}");
+        assert_eq!(got, read[3..3 + got.len()]);
+    }
+
+    #[test]
+    fn a_window_left_while_the_button_is_held_stops_scrolling() {
+        let (events, _) = talk(99);
+        let mut rt = window(events);
+        hold_past_the_edge(&mut rt, 3, 20);
+        rt.window_focus(false);
+        draw(&mut rt);
+        let at = view_at(&rt);
+        for _ in 0..5 {
+            draw(&mut rt);
+        }
+        assert_eq!(view_at(&rt), at, "nothing goes on by itself");
+    }
+
+    #[test]
+    fn a_server_that_goes_while_the_button_is_held_loses_nothing() {
+        let (events, read) = talk(62);
+        let mut rt = window(events);
+        hold_past_the_edge(&mut rt, 3, 30);
+        rt.update(|app, tx| app.hear(News::Gone, tx));
+        draw(&mut rt);
+        let [left, _, right, bottom] = bounds(&rt, "conversation");
+        rt.pointer_up(f32::midpoint(left, right), bottom + 60.0);
+        draw(&mut rt);
+        let text = copied(&mut rt);
+        assert!(lines(&text).len() > 20 && lines(&text) == read[3..3 + lines(&text).len()], "{text}");
+    }
+
+    #[test]
+    fn a_session_removed_while_the_button_is_held_leaves_no_selection_behind() {
+        let (events, _) = talk(62);
+        let mut rt = window(events);
+        hold_past_the_edge(&mut rt, 3, 20);
+        server(&mut rt, json!({ "t": "forgotten", "sessionId": "a" }));
+        rt.update(|app, tx| app.open("b", tx));
+        server(&mut rt, log("b", long(40)));
+        assert_eq!(rt.scroll_at_bottom("feed-b"), Some(true), "nothing scrolls the next one");
+        let [left, _, right, bottom] = bounds(&rt, "conversation");
+        rt.pointer_up(f32::midpoint(left, right), bottom + 60.0);
+        draw(&mut rt);
+        assert_eq!(rt.scroll_at_bottom("feed-b"), Some(true));
+        assert_eq!(copied(&mut rt), "");
+    }
+
+    #[test]
+    fn a_server_that_goes_takes_the_matches_of_the_text_being_written_and_gives_them_back() {
+        let mut rt = window(vec![say("needle")]);
+        partial(&mut rt, "needle, needle");
+        find_in(&mut rt, "needle");
+        assert_eq!(count(&rt), "3 of 3");
+        rt.update(|app, tx| app.hear(News::Gone, tx));
+        draw(&mut rt);
+        assert_eq!(count(&rt), "1 of 1");
+        server(&mut rt, json!({ "t": "hello", "sessions": [{ "id": "a", "name": "a", "title": "Work", "state": "wait" }] }));
+        // what was asked again comes as a log
+        server(&mut rt, json!({ "t": "log", "sessionId": "a", "events": [{ "seq": 2, "ev": say("needle, needle") }] }));
+        assert_eq!(count(&rt), "1 of 3");
+    }
+
     #[test]
     fn a_selection_stays_on_a_message_while_it_is_written() {
         let mut rt = window(vec![start("go")]);
