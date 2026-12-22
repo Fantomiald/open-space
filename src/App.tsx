@@ -10,6 +10,8 @@ import { ModsDialog } from './command/ModsPanel.tsx';
 import { ModWindows } from './command/ModWindows.tsx';
 import { Dashboards } from './command/Dashboards.tsx';
 import { BrowserPip } from './command/BrowserPip.tsx';
+import { ComputerBar } from './command/ComputerBar.tsx';
+import { barSession } from './state/computer.ts';
 import { SearchPalette } from './command/SearchPalette.tsx';
 import { CopyOnSelect } from './command/CopyOnSelect.tsx';
 import { Onboarding } from './command/Onboarding.tsx';
@@ -77,6 +79,7 @@ export function App() {
   const recapPage = useSessions((s) => s.recapOpen && s.view === 'focus');
   const page = automataPage || teamsPage || recapPage;
   const covered = useSessions(selectSessionsCovered);
+  const computerBar = useSessions((s) => barSession(s.computers));
   usePageStyle();
   useCacheAlerts();
 
@@ -274,9 +277,10 @@ export function App() {
   if (known && !onboarded) return <div className="cp-app"><Notices /><Onboarding /></div>;
 
   return (
-    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={aquarium || undefined}>
+    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={aquarium || undefined} data-computer={computerBar ? true : undefined}>
       <Header />
       <Notices />
+      {computerBar && <ComputerBar sessionId={computerBar} />}
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
       <main className="cp-main" data-detail={view !== 'dashboards' && !page && selectedId !== null} data-view={view} data-page={page ? 'automata' : undefined}>
         <div className="cp-main__content">

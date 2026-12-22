@@ -2,9 +2,11 @@ import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { darkEnoughForWhite, tagColor } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
-import { computerView, type ComputerViewKind, showsPicture } from '../state/computer.ts';
+import { computerView, type ComputerViewKind, phaseWord, showsPicture } from '../state/computer.ts';
 import { displayName } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
+import { ComputerCard } from './ComputerCard.tsx';
+import { ComputerGuide } from './ComputerGuide.tsx';
 import { MacAppsIcon, SquareStopIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 
@@ -24,13 +26,17 @@ export function ComputerView({ session }: { session: SessionInfo }) {
     ? <p>{words.turnOnAtComputer}</p>
     : <button type="button" className="cp-button" data-variant="primary" onClick={turn('on')}>{words.turnOn}</button>;
   const on = !!state?.on;
+  let body = <Note view={view} holder={state?.holder ?? null} failure={state?.failure}>{(view === 'off' || (view === 'failure' && !on)) && turnOn}</Note>;
+  if (showsPicture(view, state)) body = <Picture session={session} app={state?.app?.name ?? ''} acting={state?.phase === 'acting'} />;
+  // a linked phone can do nothing about what is missing: it reads that something is
+  else if (view === 'setup' && state && !onDevice) body = <ComputerGuide sessionId={session.id} state={state} />;
   return (
     <section className="cp-panel-view cp-computer" aria-label={words.tab}>
       {on && !onDevice && (
         <header className="cp-panel-view__head cp-computer__bar">
           {state.app && <span className="cp-computer__letter" aria-hidden="true">{state.app.name.charAt(0).toUpperCase()}</span>}
           <span className="cp-computer__app">{state.app?.name ?? words.noApp}</span>
-          <span className="cp-computer__state" role="status">{words.phases[state.phase]}</span>
+          <span className="cp-computer__state" role="status">{words.phases[phaseWord(state)]}</span>
           <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={turn('off')}>{words.turnOff}</button>
         </header>
       )}
@@ -40,11 +46,8 @@ export function ComputerView({ session }: { session: SessionInfo }) {
           {!onDevice && <button type="button" className="cp-button" data-size="small" data-variant="primary" onClick={turn('resume')}>{words.resume}</button>}
         </div>
       )}
-      <div className="cp-computer__body">
-        {showsPicture(view, state)
-          ? <Picture session={session} app={state?.app?.name ?? ''} acting={state?.phase === 'acting'} />
-          : <Note view={view} holder={state?.holder ?? null} failure={state?.failure}>{(view === 'off' || (view === 'failure' && !on)) && turnOn}</Note>}
-      </div>
+      <div className="cp-computer__body">{body}</div>
+      {state?.card && <ComputerCard key={state.card.id} session={session} card={state.card} />}
       {on && (
         <footer className="cp-computer__foot">
           <button type="button" className="cp-button cp-computer__stop" data-variant="danger" onClick={() => send({ t: 'computerStop', sessionId: session.id })}><SquareStopIcon />{words.stop}</button>

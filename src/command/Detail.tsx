@@ -16,6 +16,7 @@ import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
 import { ComputerView } from './ComputerView.tsx';
+import { ComputerCard } from './ComputerCard.tsx';
 import { hasComputerTab } from '../state/computer.ts';
 import { SessionPin } from './SessionFace.tsx';
 import { ResizeHandle } from './ResizeHandle.tsx';
@@ -176,6 +177,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const computerTab = useSessions((s) => !!session && hasComputerTab(s.computerSupport, session));
   const acting = useSessions((s) => s.computers[sessionId]?.phase === 'acting');
   const computer = computerTab ? acting : undefined;
+  const computerCard = useSessions((s) => s.computers[sessionId]?.card);
   const chosenView = (askedView === 'computer' && !computerTab) || (askedView === 'files' && !browsesFiles) || ((askedView === 'mcp' || askedView === 'context' || askedView === 'usage') && !inspects) ? 'thread' : askedView;
   const showPanel = useSessions((s) => s.showPanel);
   const panel = useRef<HTMLElement>(null);
@@ -259,6 +261,8 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       {first && (first.secrets ? <SecretPrompt key={first.requestId} sessionId={session.id} prompt={first} />
         : first.questions ? <QuestionPrompt key={first.requestId} sessionId={session.id} prompt={first} session={session} />
         : <PermissionPrompt key={first.requestId} sessionId={session.id} prompt={first} more={others.length} session={session} />)}
+      {/* the Mac apps view holds the card itself */}
+      {computerCard && panelView !== 'computer' && <ComputerCard key={computerCard.id} session={session} card={computerCard} />}
       <Composer key={session.id} session={session} attachments={attachments} />
     </>
   );
