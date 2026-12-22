@@ -361,7 +361,12 @@ export function newWait(team: TeamInput, id: string, kind: TeamWait['kind']): Te
 
 export function linkKo(team: TeamInput, from: string, to: string): TeamInput | null {
   if (linkRefusal(team, from, to, true)) return null;
-  return { ...team, members: team.members.map((member) => (member.id === to ? { ...member, afterKo: [...(member.afterKo ?? []), from] } : member)) };
+  return { ...team, members: team.members.map((member) => {
+    if (member.id === to) return { ...member, afterKo: [...(member.afterKo ?? []), from] };
+    if (member.id !== from) return member;
+    const { onKo: _onKo, ...rest } = member;
+    return rest;
+  }) };
 }
 
 export function unlinkKo(team: TeamInput, from: string, to: string): TeamInput {

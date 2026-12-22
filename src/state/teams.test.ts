@@ -1,7 +1,7 @@
 import type { SessionInfo } from '../../shared/protocol.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentCopy, DEFAULT_TEAM, LEAD, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
+import { agentCopy, DEFAULT_TEAM, LEAD, nextSteps, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
 import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns, linkRefusal, moveKo } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
@@ -351,4 +351,12 @@ test('moveKo gives the KO to another step, or nothing when it is refused', () =>
   assert.deepEqual(moved.members[1].afterKo, ['qa']);
   assert.equal(moveKo(sent, 'qa', 'dev', 'qa'), null);
   assert.deepEqual(moveKo(sent, 'qa', 'dev', 'dev')!.members[0].afterKo, ['qa']);
+});
+
+test('a KO link replaces the choice made before: Go on no longer starts the next steps', () => {
+  const base = team([member('dev'), { ...member('qa', ['dev']), onKo: 'continue' }, member('ship', ['qa']), member('fix')]);
+  const sent = moveKo(base, 'qa', undefined, 'fix')!;
+  assert.equal(sent.members[1].onKo, undefined);
+  const live = [{ memberId: 'dev', step: 'done' }, { memberId: 'qa', step: 'done', verdict: 'ko' }, { memberId: 'ship', step: 'waiting' }, { memberId: 'fix', step: 'waiting' }] as TeamRun['members'];
+  assert.deepEqual(nextSteps(sent, live).start, ['fix']);
 });
