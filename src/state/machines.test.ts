@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'window', { configurable: true, value: { inner
 
 const { commandsIn, outdatedSessions, useSessions } = await import('./sessions.ts');
 const { folderChoices } = await import('./triggers.ts');
-const { awaySince, fileUrl, homeOf, offlineName, placeOf, reachOf, windowAsks } = await import('./machines.ts');
+const { awaySince, fileUrl, homeOf, offlineName, onComputer, startState, placeOf, projectFolder, reachOf, uploadUrl, windowAsks } = await import('./machines.ts');
 const { readDraft, writeDraft } = await import('./drafts.ts');
 const { useLineComments } = await import('./line-comments.ts');
 const { projectsOf } = await import('./projects.ts');
@@ -344,5 +344,115 @@ describe('since when a machine is out of reach', () => {
 
   it('is offline with no time when it was never reached', () => {
     assert.equal(awaySince({ state: 'offline' }, at), '');
+  });
+});
+
+describe('a session asked of a machine', () => {
+  beforeEach(() => { fresh(); useSessions.setState({ awaitingNew: false, startingOn: null, toasts: [] }); });
+
+  const options = { cwd: '/srv/app', permissionMode: 'auto' as const };
+  let started = 0;
+  const ask = () => {
+    linked();
+    started = 0;
+    sent.length = 0;
+    assert.equal(state().createSession(options, M, () => { started += 1; }), true);
+  };
+  const appears = (id: string, more: Partial<SessionInfo> = {}) => receive({ t: 'session', session: session(id, more) } as ServerMessage);
+  const waiting = () => state().awaitingNew && state().startingOn === M;
+
+  it('names the machine, and waits until the session shows there', () => {
+    ask();
+    assert.deepEqual(sent, [{ t: 'create', options, machine: M }]);
+    assert.equal(waiting(), true);
+    appears('mine');
+    assert.equal(started, 0, 'a session of this computer is not the one asked for');
+    appears(`${M}_s9`);
+    assert.equal(started, 1);
+    assert.equal(waiting(), false);
+    assert.equal(state().selectedId, `${M}_s9`);
+  });
+
+  it('waits no more after an error from that machine, and keeps what was to be cleared', () => {
+    ask();
+    receive({ t: 'toast', kind: 'info', text: 'fyi', machine: M } as ServerMessage);
+    assert.equal(waiting(), true);
+    receive({ t: 'toast', kind: 'error', text: 'no such folder', machine: M } as ServerMessage);
+    assert.equal(waiting(), false);
+    appears(`${M}_s9`);
+    assert.equal(started, 0);
+  });
+
+  it('finds it in what the machine says once the link is back', () => {
+    ask();
+    receive(snapshot([session(THERE), session(`${M}_s9`, { createdAt: 5 })]));
+    assert.equal(started, 1);
+    assert.equal(state().selectedId, `${M}_s9`);
+  });
+
+  it('says it may not have started when this computer’s server is found again', () => {
+    ask();
+    receive(hello([session('here')], [info('online')]));
+    assert.equal(waiting(), false);
+    assert.equal(started, 0);
+    assert.match(state().toasts.at(-1)?.text ?? '', /Studio/);
+  });
+
+  it('asks before trusting a folder of the machine, and sends the answer there', () => {
+    ask();
+    const code = { hooks: ['SessionStart'], mcpServers: [], settings: [], instructions: false };
+    receive({ t: 'trustNeeded', cwd: '/srv/app', code, machine: M } as ServerMessage);
+    assert.equal(state().trustRequest?.machine, M);
+    sent.length = 0;
+    state().answerTrust('folder');
+    assert.deepEqual(sent, [{ t: 'create', options: { ...options, trust: 'folder' }, machine: M }]);
+    appears(`${M}_s9`);
+    assert.equal(started, 1);
+  });
+
+  it('takes no question of trust from a machine nothing was asked of', () => {
+    linked();
+    const code = { hooks: ['SessionStart'], mcpServers: [], settings: [], instructions: false };
+    state().createSession(options);
+    receive({ t: 'trustNeeded', cwd: '/srv/app', code, machine: M } as ServerMessage);
+    assert.equal(state().trustRequest, null);
+  });
+});
+
+describe('what a new session on a computer is offered', () => {
+  it('is only what that computer has', () => {
+    const all = [session('here'), session(THERE)];
+    assert.deepEqual(onComputer(all).map((each) => each.id), ['here']);
+    assert.deepEqual(onComputer(all, M).map((each) => each.id), [THERE]);
+  });
+
+  it('takes the project picked in the header only when it is a folder of that computer', () => {
+    assert.equal(projectFolder('/work/app'), '/work/app');
+    assert.equal(projectFolder('/work/app', M), '');
+    assert.equal(projectFolder(`${M}:/srv/app`, M), '/srv/app');
+    assert.equal(projectFolder(`${M}:/srv/app`), '');
+    assert.equal(projectFolder('C:\\work'), 'C:\\work');
+  });
+
+  it('receives the files attached for it', () => {
+    assert.equal(uploadUrl('a b.txt'), '/upload?name=a%20b.txt');
+    assert.equal(uploadUrl('a b.txt', M), `/machines/${M}/upload?name=a%20b.txt`);
+  });
+});
+
+describe('whether a session can start on a machine', () => {
+  beforeEach(fresh);
+
+  it('not before this page has heard it, even once it is listed as online', () => {
+    receive(hello([session('here')], [info('online')]));
+    assert.equal(startState(state().machines[M]), 'connecting', 'no folder of it is known yet');
+    receive(snapshot([session(THERE)]));
+    assert.equal(startState(state().machines[M]), null);
+  });
+
+  it('not while it is away', () => {
+    linked();
+    receive({ t: 'machines', machines: [{ id: M, name: 'Studio', state: 'offline' }], linking: null } as ServerMessage);
+    assert.equal(startState(state().machines[M]), 'offline');
   });
 });

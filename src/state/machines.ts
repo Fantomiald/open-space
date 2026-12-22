@@ -35,8 +35,29 @@ const UNHEARD: Home = {
   claude: null, quota: null, preferences: null,
 };
 
+/** What keeps a session from starting on a machine, null when one can: listed as online, it may not have spoken to this page yet. */
+export function startState(machine: Pick<Machine, 'state' | 'home'>): Exclude<Machine['state'], 'online'> | null {
+  if (machine.state !== 'online') return machine.state;
+  return machine.home ? null : 'connecting';
+}
+
 /** A folder as the page keys it: its path here, under its machine's id there. */
 export const placeOf = (machine: string | null | undefined, cwd: string) => (machine ? `${machine}:${cwd}` : cwd);
+
+/** The sessions of one computer: this one (no machine), or a machine. */
+export const onComputer = <T extends { machine?: string }>(sessions: readonly T[], machine?: string): T[] => sessions.filter((session) => session.machine === machine);
+
+/** The folder of the project picked in the header (a placeOf), when it is on that computer; '' for another's. */
+export function projectFolder(project: string, machine?: string): string {
+  const [, id, path = project] = /^([a-z0-9]{8}):(.*)$/s.exec(project) ?? [];
+  return id === machine ? path : '';
+}
+
+/** Where a file attached for a session of that computer is sent: through this computer for a machine. */
+export function uploadUrl(name: string, machine?: string) {
+  const through = machine ? `/machines/${machine}` : '';
+  return `${through}/upload?name=${encodeURIComponent(name)}`;
+}
 
 /** The computer of a session (or of a machine picked for a new one): the same object until what it offers changes. */
 export const homeOf = (state: Home & { machines: Machines }, session?: { machine?: string }): Home =>

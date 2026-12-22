@@ -76,6 +76,7 @@ export const composer: Dictionary['composer'] = {
     pipeline: (lead: string) => `pipeline, goes to ${lead}`,
   },
   tune: {
+    runsOn: 'Runs on',
     title: 'Model, effort, permissions, ultracode and fast mode',
     provider: 'Runs on',
     providerUntrusted: 'Another agent only runs in a trusted folder. This one runs without its settings, so the session stays on Claude.',
@@ -148,6 +149,20 @@ export const composer: Dictionary['composer'] = {
     startPipeline: 'Start the pipeline',
     pipelineFolder: 'The pipeline works in its own folder, set in its settings',
     pipelineTask: 'Write the pipeline’s request first',
+    computer: 'Computer',
+    thisComputer: 'This computer',
+    machineOption: { offline: 'offline', connecting: 'connecting', older: 'update it', newer: 'newer version', revoked: 'unlinked' },
+    offline: (name: string, since: string) => {
+      const when = since ? ` since ${since}` : '';
+      return `${name} is offline${when}: a session cannot start there for now.`;
+    },
+    connecting: (name: string) => `Connecting to ${name}…`,
+    older: (name: string) => `Update Atrium on ${name} to start sessions there.`,
+    newer: (name: string) => `Update Atrium on this computer to start sessions on ${name}.`,
+    revoked: (name: string) => `${name} no longer knows this computer: link it again in Settings.`,
+    startingOn: (name: string) => `Starting on ${name}… What you typed stays here until the session shows.`,
+    startingAway: (name: string) => `${name} is offline: the session starts once it is back, unless it restarted meanwhile. What you typed stays here.`,
+    mayNotHaveStarted: (name: string) => `The session asked of ${name} may not have started. What you typed is still in the field.`,
   },
   folderMenu: {
     search: 'Search a folder or a path',
@@ -194,6 +209,7 @@ export const composer: Dictionary['composer'] = {
     tooBig: (name: string) => `${name} is too big: 200 MB at most.`,
     unreadable: (name: string) => `Couldn’t attach ${name || 'this file'}.`,
     screenshotName: 'screenshot',
+    notSent: (name: string, machine: string) => `Couldn’t send ${name || 'this file'} to ${machine}.`,
   },
   permission: {
     label: (tool: string) => `Permission requested for ${tool}`,
@@ -273,6 +289,7 @@ export const composer: Dictionary['composer'] = {
   },
   trust: {
     title: 'This folder runs its own code',
+    onMachine: (name: string) => `on ${name}`,
     neverTrusted: 'has never been trusted, here or in Claude Code. A session would start automatically:',
     hooks: 'Hooks',
     mcpServers: 'MCP servers',

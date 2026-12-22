@@ -3,11 +3,18 @@
 import { create } from 'zustand';
 import type { PathEntry } from '../../shared/file-mentions.ts';
 import type { ClientMessage } from '../../shared/protocol.ts';
+import { machineOf, placeOf } from './machines.ts';
 
 /** Where "@" looks: a session's folder (its own, the server knows it), or the launcher's folder before its session exists. */
-export type PathScope = { sessionId: string } | { cwd: string };
+export type PathScope = { sessionId: string } | { cwd: string; machine?: string };
 
-export const scopeKey = (scope: PathScope) => ('sessionId' in scope ? `session:${scope.sessionId}` : `folder:${scope.cwd}`);
+/** The machine that folder or that session is on; undefined: this computer. */
+export function machineOfScope(scope: PathScope | undefined): string | undefined {
+  if (!scope) return undefined;
+  return 'sessionId' in scope ? (machineOf(scope.sessionId) ?? undefined) : scope.machine;
+}
+
+export const scopeKey = (scope: PathScope) => ('sessionId' in scope ? `session:${scope.sessionId}` : `folder:${placeOf(scope.machine, scope.cwd)}`);
 
 /** The latest question sent: an answer to an older one, overtaken by what was typed since, is dropped. */
 let asked = { id: 0, scope: '' };

@@ -92,7 +92,8 @@ export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: s
 /** What the palette or the "new session" dialog starts with. */
 /** What the launcher starts with: a command in its field, someone of the crew to take it (a click on a visitor). */
 /** `resumeIn`: the launcher opens on that folder's conversations (/resume); `folder`: the folder it starts in (a project's +) */
-export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string }
+/** `machine`: the computer `folder` or `resumeIn` is on (none: this one) */
+export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string; machine?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
 export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
@@ -294,7 +295,7 @@ export interface CommandPostState {
   /** what the search palette's field starts with ("/" for the commands) */
   paletteQuery: string;
   /** a session asked for in a folder that runs code of its own and was never trusted, waiting for the user's answer */
-  trustRequest: { cwd: string; code: FolderCode; options: SessionOptions } | null;
+  trustRequest: { cwd: string; code: FolderCode; options: SessionOptions; /** the machine that asks, to answer there */ machine?: string } | null;
   /** the search bar of the open session's thread */
   searchOpen: boolean;
   /** what the thread's search bar starts with (a match picked in the search palette), '' for nothing */
@@ -475,7 +476,10 @@ export interface CommandPostState {
   clearLogs: () => void;
 
   /** false when the message could not leave (too long, not connected): the Launcher then keeps what was typed */
-  createSession: (options: SessionOptions) => boolean;
+  /** `machine`: asked of it instead of this computer; `onStarted` once the session shows there, for what waited for that */
+  createSession: (options: SessionOptions, machine?: string, onStarted?: () => void) => boolean;
+  /** the machine the session awaited was asked of; null: this computer */
+  startingOn: string | null;
   describeTeam: (teamId: string, request: string, options: SessionOptions) => boolean;
   /** a new session going on from this one's conversation; it opens like a new one */
   duplicateSession: (sessionId: string) => void;
@@ -501,7 +505,9 @@ let toastId = 0;
 /** the machine the session asked for is on (undefined: this computer): one of another, appearing meanwhile, is not it */
 let awaitedOn: string | undefined;
 /** the last session asked for: asked again with the user's answer when its folder needs trusting */
-let lastCreate: SessionOptions | null = null;
+let lastCreate: { options: SessionOptions; machine?: string } | null = null;
+/** what waits for the session asked of a machine to show: the launcher keeps what was typed until then */
+let onStarted: (() => void) | undefined;
 
 const MAX_SENT = 20;
 const sentTeams = new Map<string, string[]>();
@@ -613,11 +619,30 @@ function letGo(gone: (id: string) => boolean, forever: boolean) {
 /** counts the times a machine spoke (Machine.heard): no two connections share a number */
 let snapshots = 0;
 
+/** The session the user asked for showed up: it opens, and what waited for it goes on. */
+function openAwaited(session: SessionInfo) {
+  const s = useSessions.getState();
+  if (s.startingOn) onStarted?.();
+  // a new session with several open joins them when there is room, else takes the place of the one in use
+  // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
+  useSessions.setState({ awaitingNew: false, startingOn: null, launcherOpen: false, newSessionSection: null });
+  const { listSections } = s.preferences;
+  if (s.newSessionSection && listSections?.sections.some((section) => section.id === s.newSessionSection)) s.setPreferences({ listSections: placeSession(listSections, session.id, s.newSessionSection) });
+  // started in another project than the one in sight: the filter follows it, so it does not arrive as a ghost
+  const project = projectOf(session);
+  if (s.project && s.project !== project) useSessions.getState().setProject(project);
+  const fits = s.openIds.length > 1 && addTo(s.columns, session.id, maxColumnsHere(), TILING);
+  if (fits) useSessions.getState().toggleOpen(session.id);
+  else useSessions.getState().show(session.id);
+}
+
 /** A machine told its sessions anew: they take the place of the ones it had here, and of no other. */
 function heardSnapshot({ id, sessions, hello }: MachineSnapshot) {
   const theirs = Object.fromEntries(sessions.map((session) => [session.id, session]));
   const ofIt = (key: string) => machineOf(key) === id;
-  const { seen } = useSessions.getState();
+  const { seen, awaitingNew, startingOn, sessions: before } = useSessions.getState();
+  // the session asked of it may have started while the link was away: then only this says so
+  const awaited = awaitingNew && startingOn === id ? sessions.filter((session) => !before[session.id]).sort((a, b) => b.createdAt - a.createdAt)[0] : undefined;
   const gone = (key: string) => ofIt(key) && !(key in theirs);
   letGo(gone, true);
   const state = useSessions.getState();
@@ -639,6 +664,7 @@ function heardSnapshot({ id, sessions, hello }: MachineSnapshot) {
   // what was missed while it was away
   for (const sessionId of followed) state.send({ t: 'log', sessionId, after: state.logs[sessionId].at(-1)?.seq ?? 0 });
   reopenAwaited();
+  if (awaited) openAwaited(awaited);
   const { selectedId, markSeen, recapOpen } = useSessions.getState();
   if (selectedId && selectedId in theirs && isVisible() && !recapOpen) markSeen(selectedId);
 }
@@ -661,8 +687,15 @@ function heardFrom(machine: string, message: ServerMessage) {
     case 'branches': useSessions.setState({ branchLists: { ...state.branchLists, [placeOf(machine, message.cwd)]: branchList(message) } }); break;
     case 'conversations': useSessions.setState({ conversations: { cwd: placeOf(machine, message.cwd), query: message.query ?? '', list: message.conversations } }); break;
     case 'paths': heardPaths(message.id, message.query, message.paths); break;
+    // only for what was just asked of it: the answer then goes back there, never to this computer
+    case 'trustNeeded':
+      if (state.awaitingNew && state.startingOn === machine && lastCreate?.machine === machine) useSessions.setState({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate.options, machine } });
+      break;
     // named, so that it does not read as this computer's
-    case 'toast': state.toast(message.kind, `${known.name}: ${message.text}`); break;
+    case 'toast':
+      if (message.kind === 'error' && state.startingOn === machine) useSessions.setState({ awaitingNew: false });
+      state.toast(message.kind, `${known.name}: ${message.text}`);
+      break;
   }
 }
 
@@ -807,6 +840,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   shownToasts: [],
   serverLogs: null,
   awaitingNew: false,
+  startingOn: null,
   modHere: false,
   madeHere: null,
   modsInMaking: [],
@@ -835,6 +869,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         const machines = listed(message.machines ?? [], s.machines);
         // none has spoken to this connection yet
         for (const machine of Object.values(machines)) delete machine.heard;
+        // the link that held what was asked of a machine went with the connection: say it, the text is still there
+        if (s.awaitingNew && s.startingOn) s.toast('error', t.composer.launcher.mayNotHaveStarted(machines[s.startingOn]?.name ?? ''));
         // the sessions of each machine: as this computer's server last knew them, else as the page still has them
         const theirs = (message.machines ?? []).flatMap((machine) => {
           if (isShut(machine)) return [];
@@ -910,19 +946,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (seenElsewhere !== s.seen) writePreference('seen', seenElsewhere);
         set({ sessions: { ...previous, [message.session.id]: message.session }, seen: seenElsewhere });
         followTeamWriter(previous[message.session.id], message.session);
-        if (s.awaitingNew && !previous[message.session.id] && message.session.machine === awaitedOn) {
-          // a new session with several open joins them when there is room, else takes the place of the one in use
-          // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
-          set({ awaitingNew: false, launcherOpen: false, newSessionSection: null });
-          const { listSections } = s.preferences;
-          if (s.newSessionSection && listSections?.sections.some((section) => section.id === s.newSessionSection)) s.setPreferences({ listSections: placeSession(listSections, message.session.id, s.newSessionSection) });
-          // started in another project than the one in sight: the filter follows it, so it does not arrive as a ghost
-          const project = projectOf(message.session);
-          if (s.project && s.project !== project) get().setProject(project);
-          const fits = s.openIds.length > 1 && addTo(s.columns, message.session.id, maxColumnsHere(), TILING);
-          if (fits) get().toggleOpen(message.session.id);
-          else get().show(message.session.id);
-        }
+        if (s.awaitingNew && !previous[message.session.id] && message.session.machine === awaitedOn) openAwaited(message.session);
         // only the window the user is in: another open one that finishes still rings and waits to be seen
         if (s.selectedId === message.session.id && isVisible() && !s.recapOpen) get().markSeen(message.session.id);
         const waiting = newlyWaiting(previous, [message.session], get().seen);
@@ -947,7 +971,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'setup': set((s) => ({ setupGit: message.git, setupChecks: s.setupChecks + 1 })); break;
       case 'terminals': set({ terminals: message.choices }); break;
       case 'forges': set({ forges: message.forges }); break;
-      case 'trustNeeded': if (lastCreate) set({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate } }); break;
+      case 'trustNeeded': if (lastCreate && !lastCreate.machine) set({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate.options } }); break;
       case 'forgotten': letGo((id) => id === message.sessionId, true); break;
       case 'aside': {
         const { [message.sessionId]: _old, ...asides } = s.asides;
@@ -1293,7 +1317,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   createMod: (text, here = false) => {
     if (!get().send({ t: 'createMod', text, ...(here ? { background: true as const } : {}) })) return false;
     awaitedOn = undefined;
-    set(here ? { modHere: true, modsOpen: false } : { awaitingNew: true, modsOpen: false });
+    set(here ? { modHere: true, modsOpen: false } : { awaitingNew: true, startingOn: null, modsOpen: false });
     return true;
   },
 
@@ -1540,12 +1564,12 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   duplicateSession: (sessionId) => {
     if (!get().send({ t: 'duplicate', sessionId })) return;
     awaitedOn = machineOf(sessionId) ?? undefined;
-    set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null });
+    set({ awaitingNew: true, startingOn: null, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null });
   },
-  createSession: (options) => {
-    if (!get().send({ t: 'create', options })) return false;
-    if (!options.background) { get().openModPage(null); awaitedOn = undefined; set({ awaitingNew: true }); }
-    lastCreate = options;
+  createSession: (options, machine, then) => {
+    if (!get().send({ t: 'create', options, ...(machine ? { machine } : {}) })) return false;
+    if (!options.background) { get().openModPage(null); awaitedOn = machine; onStarted = then; set({ awaitingNew: true, startingOn: machine ?? null }); }
+    lastCreate = { options, machine };
     return true;
   },
 
@@ -1560,7 +1584,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     set({ trustRequest: null });
     if (!request || !choice) { set({ awaitingNew: false, teamWriters: withoutPending(get().teamWriters) }); return; }
     const agent = request.options.provider !== undefined && request.options.provider !== 'claude';
-    get().createSession({ ...request.options, ...(agent && choice === 'restricted' ? { provider: 'claude' as const, providerModel: undefined } : {}), trust: choice });
+    get().createSession({ ...request.options, ...(agent && choice === 'restricted' ? { provider: 'claude' as const, providerModel: undefined } : {}), trust: choice }, request.machine, onStarted);
   },
   sendText: (sessionId, text, images, files) => get().send({ t: 'send', sessionId, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) }),
   answerPermission: (sessionId, requestId, decision) => {
