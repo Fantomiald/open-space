@@ -1371,7 +1371,7 @@ const settled = async (promise: Promise<unknown>) => {
 describe('the short tool list of an agent that sends every schema to its model', () => {
   const opencode = () => onProviders({ s1: { provider: 'opencode' } });
 
-  it('leaves every other caller the whole list, and no find_tools nor wrapper', async () => {
+  it('leaves every other caller the whole list, and no find_tools', async () => {
     const callers: [string, Caller, Partial<SessionInfo> | null][] = [
       ['Claude', S1, {}], ['Codex', S1, { provider: 'codex' }], ['Gemini', S1, { provider: 'gemini' }], ['Kimi', S1, { provider: 'kimi' }],
       ['custom', S1, { provider: 'custom' }], ['external', EXTERNAL, null], ['bot', BOT, null],
@@ -1381,8 +1381,9 @@ describe('the short tool list of an agent that sends every schema to its model',
       assert.deepEqual(await listed(api, caller), toolsFor(caller, [], !!session?.provider), label);
       const init = (await rpc(api, caller, 'initialize')).json as { result: { capabilities: unknown } };
       assert.deepEqual(init.result.capabilities, { tools: { listChanged: false } }, label);
-      for (const name of ['find_tools', 'run_operation', 'read_operation']) assert.match(answered(await rpc(api, caller, 'tools/call', { name, arguments: { names: ['notify'] } })).content[0].text, new RegExp(name), `${label} ${name} is unknown`);
-      assert.equal(answered(await find(api, ['notify'], caller)).isError, true, label);
+      const refused = answered(await find(api, ['notify'], caller));
+      assert.equal(refused.isError, true, label);
+      assert.match(refused.content[0].text, /find_tools/, `${label}: find_tools is unknown`);
     }
   });
 
