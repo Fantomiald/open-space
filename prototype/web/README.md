@@ -1,6 +1,6 @@
 # The Rune window in a phone browser (prototype)
 
-The program of [prototype/rune](../rune) built for the web. On a screen narrower than 700 px it shows one thing at a time: the list of sessions, then one conversation and its message box. What it took and how it compares with the React page is in [notes/phone.md](../notes/phone.md).
+The program of [prototype/rune](../rune) built for the web. On a screen narrower than 700 px it shows one thing at a time: the list of sessions, then one conversation and its message box. The address names the conversation read (`#session=`), so the phone's back, a reload and a link work as on the React page. What it took and how it compares with the React page is in [notes/phone.md](../notes/phone.md).
 
 ## Build
 

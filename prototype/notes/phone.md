@@ -6,7 +6,7 @@ The program of `prototype/rune`, built for the web and opened at a phone's size 
 
 ## The answer
 
-**Rune should not replace the React page on phones today.** What a finger does works. The price is the download: about ten times that of the React page, and a list that shows after 40 s instead of 5 on a slow network. That does not go away with more work on our side: the smallest build made here is still seven times the React page. A screen reader also gets less. If Rune draws the desktop window, phones should keep the React page.
+**Rune should not replace the React page on phones today.** What a finger does works. The price is the download: about ten times that of the React page, and a list that shows after 40 s instead of 5 on a slow network. That does not go away with more work on our side: the smallest build made here is still about nine times the React page. A screen reader also gets less. If Rune draws the desktop window, phones should keep the React page.
 
 ## What it costs to download
 
@@ -32,6 +32,8 @@ Until the list shows, in MB (millions of bytes):
 | --- | --- | --- |
 | The list scrolls under a finger | yes | yes, and glides further |
 | A tap opens a conversation, back returns to the list | yes | yes, the phone's own back too |
+| Back from the list leaves the page, however many conversations were opened | not tried | yes |
+| A reload while reading shows the same conversation, and so does a link to it | not tried | yes |
 | The conversation scrolls under a finger | yes | yes |
 | A message with é and a Japanese composition is sent whole | yes, with its button | yes, with Return |
 | Server gone: said, the text stays in the box, sent only when asked again | not tried | yes |
@@ -60,13 +62,14 @@ The third line from the end is the serious one: what is scrolled out of view doe
 | --- | --- |
 | Time from the first line to the list drawn in a browser | about 10 minutes, after about 5 of reading Rune's web notes and script |
 | Failed builds | none in Rust; 2 type errors in the TypeScript |
-| Corrections after it built | 3, below |
-| Lines, without tests | the phone layout 80, the browser's WebSocket 87, the server 138, the build script 37; the measure 309 |
-| Tests | 5 of the layout (headless, without a window), 9 of the server, and the walk of `measure.ts` |
+| Corrections after it built | 4, below |
+| Lines, without tests | the phone layout 146, the browser's WebSocket 87, the server 138, the build script 37; the measure 355 |
+| Tests | 11 of the layout (headless, without a window), 9 of the server, and the walk of `measure.ts` |
 
 1. A tap on a row of the list is not heard by what surrounds it: the list tells the page which was tapped (two lines in `list.rs`).
 2. The page took note of an open socket a moment too late. What the first message made it ask was refused, so after a reconnection the conversation stopped moving, without a word. Found by using it, then held by the walk.
 3. The `--opt` build did not load: the `wasm-opt` of Debian bookworm (version 108) writes a program the browser refuses. The script builds version 116 instead.
+4. The address said that a conversation was read, not which one, and the button back added a step to the history. A reload showed the first session, ready to be written to, and the phone's back walked the closed conversations again. The address now names the session (`#session=`, as the React page's links do) and the button steps back.
 
 ## What Rune gave (tried)
 
@@ -91,6 +94,7 @@ Buildable, none of it built here:
 - A linked phone cannot use it: under its https address the server asks for a proof signed by the device, which this page does not give (read, `src/net/connection.ts`). Notifications, the offline page and installing are not there either.
 - A page opened without the pair link says the server is gone, not that the browser is not paired.
 - No words in the empty message box.
+- A phone turned sideways (844 × 390) gets the three columns of the window, made for a desktop: the layout goes by the width alone.
 
 ## For a real iPhone to confirm
 
