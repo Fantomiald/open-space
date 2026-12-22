@@ -768,7 +768,11 @@ export const fr = {
     taken: (name: string) => `${name} est pris par une autre session: choisis un autre appareil.`,
     notStarted: (name: string, detail: string) => `${name} n’a pas démarré.${detail ? ` ${detail}` : ''}`,
     outside: (width: number, height: number) => `Donne des points de l’image: x de 0 à ${width}, y de 0 à ${height}.`,
-    planning: 'En mode plan, le simulateur se regarde seulement: devices ou screenshot.',
+    noApp: 'Aucune app iOS dans le dossier de cette session, ou un dossier que l’utilisateur n’a pas approuvé.',
+    unknownAppAction: 'Action inconnue: launch, reload, close, log ou state.',
+    stillBuilding: 'La compilation continue: action "state" dit où elle en est.',
+    noLog: 'Rien dans le journal pour l’instant.',
+    planning: 'En mode plan, le simulateur se regarde seulement: devices et screenshot, ou log et state pour l’app.',
     unknownAction: 'Action inconnue: devices, start, stop, screenshot, touch, swipe, type, home ou rotate.',
   },
   workers: {

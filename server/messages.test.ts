@@ -226,6 +226,19 @@ describe('the integrated terminal’s messages', () => {
   });
 });
 
+describe('the messages of the simulator’s app', () => {
+  const action = (value: unknown) => parseClientMessage({ t: 'simulatorApp', sessionId: 's1', action: value });
+  const upload = '11111111-2222-3333-4444-555555555555';
+
+  it('keeps what is known, and drops the rest', () => {
+    for (const kept of [{ kind: 'launch' }, { kind: 'choose', app: '.:Randos', configuration: 'Release', relaunch: true }, { kind: 'open', bundleId: 'com.exemple.randos' }, { kind: 'install', upload }]) assert.deepEqual(action({ ...kept, extra: 1 }), { t: 'simulatorApp', sessionId: 's1', action: kept });
+  });
+
+  it('refuses what could read as an option or a path', () => {
+    for (const bad of [{ kind: 'exec' }, { kind: 'open', bundleId: '--console' }, { kind: 'uninstall', bundleId: 'a b' }, { kind: 'install', upload: '../x' }, { kind: 'choose', configuration: 'Debug; ls' }, { kind: 'choose', relaunch: 'yes' }, null]) assert.equal(action(bad), null, JSON.stringify(bad));
+  });
+});
+
 describe('the simulator’s messages', () => {
   const udid = 'AAAAAAAA-0000-0000-0000-000000000001';
   const action = (value: unknown) => parseClientMessage({ t: 'simulator', sessionId: 's1', action: value });

@@ -26,6 +26,8 @@ import type { MessengerInput } from '../../shared/messengers.ts';
 import { create } from 'zustand';
 import { floatsOutOfSight } from './browser.ts';
 import { browserId, type BrowserState } from '../../shared/browser.ts';
+import type { AppLog, InstalledApp, SimulatorApp } from '../../shared/simulator-app.ts';
+import { mergeLogs } from './simulator-app.ts';
 import { SIMULATOR_LANE, type SimulatorDevice, type SimulatorState, type SimulatorSupport } from '../../shared/simulator.ts';
 import { isRunning } from './labels.ts';
 import { wentToPage } from './pip.ts';
@@ -39,7 +41,7 @@ import type { AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { keepDrafts, writeDraft } from './drafts.ts';
+import { keepDrafts, readDraft, writeDraft } from './drafts.ts';
 import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
@@ -197,6 +199,12 @@ export interface CommandPostState {
   simulatorSupport: SimulatorSupport;
   /** the devices to pick from, null until asked for */
   simulatorDevices: SimulatorDevice[] | null;
+  /** the app of each session's folder on its simulator, its log, and the apps its device holds (shared/simulator-app.ts) */
+  simulatorApps: Record<string, SimulatorApp>;
+  simulatorLogs: Record<string, AppLog[]>;
+  installedApps: Record<string, InstalledApp[]>;
+  /** how many times a draft was filled from outside its field, by session: the field reads it again */
+  filledDrafts: Record<string, number>;
   /** the sessions' folders that hold an iOS app */
   iosFolders: string[];
   /** the code editors the server found, for the session menu's Open in… */
@@ -472,6 +480,8 @@ export interface CommandPostState {
   removeAgent: (id: string) => boolean;
   resetAgent: (id: string) => boolean;
   openNewSession: (draft: NewSessionDraft | null) => void;
+  /** adds to what is typed in a session's field, for the user to read and send */
+  fillDraft: (sessionId: string, text: string) => void;
   closeLauncher: () => void;
   /** `fromServer`: a toast the server sent, which it keeps among its own lines (so the page does not) */
   toast: (kind: Toast['kind'], text: string, fromServer?: boolean) => void;
@@ -606,6 +616,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   simulators: {},
   simulatorSupport: 'notMac',
   simulatorDevices: null,
+  simulatorApps: {},
+  simulatorLogs: {},
+  installedApps: {},
+  filledDrafts: {},
   iosFolders: [],
   editors: [],
   browserLanes: {},
@@ -742,7 +756,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorSupport: message.simulatorSupport ?? 'notMac', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, editors: message.editors ?? [],
+          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, editors: message.editors ?? [],
           awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, sessions),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -892,6 +906,16 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (!message.simulator && s.pip?.sessionId === message.sessionId && s.pip.lane === SIMULATOR_LANE) get().closePip();
         break;
       }
+      case 'simulatorApp': {
+        const { [message.sessionId]: _gone, ...simulatorApps } = s.simulatorApps;
+        if (message.app) { set({ simulatorApps: { ...simulatorApps, [message.sessionId]: message.app } }); break; }
+        const { [message.sessionId]: _log, ...simulatorLogs } = s.simulatorLogs;
+        const { [message.sessionId]: _apps, ...installedApps } = s.installedApps;
+        set({ simulatorApps, simulatorLogs, installedApps });
+        break;
+      }
+      case 'simulatorLog': set({ simulatorLogs: { ...s.simulatorLogs, [message.sessionId]: mergeLogs(message.cleared ? [] : s.simulatorLogs[message.sessionId] ?? [], message.entries) } }); break;
+      case 'installedApps': set({ installedApps: { ...s.installedApps, [message.sessionId]: message.apps } }); break;
       case 'simulatorDevices': set({ simulatorDevices: message.devices }); break;
       case 'simulatorSupport': set({ simulatorSupport: message.support }); break;
       case 'iosFolders': set({ iosFolders: message.folders }); break;
@@ -1192,6 +1216,12 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   placedHere: () => set({ madeHere: null }),
+
+  fillDraft: (sessionId, text) => {
+    const typed = readDraft(sessionId).trimEnd();
+    writeDraft(sessionId, typed ? `${typed}\n\n${text}` : text);
+    set((s) => ({ filledDrafts: { ...s.filledDrafts, [sessionId]: (s.filledDrafts[sessionId] ?? 0) + 1 } }));
+  },
 
   deleteMod: (id) => {
     get().closeMod(id);

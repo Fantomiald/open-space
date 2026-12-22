@@ -104,8 +104,12 @@ import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
 import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, openUserChrome, testerAgents, testerLane, userMcpServers } from './browser.ts';
 import { IosProjects } from './ios-projects.ts';
-import { run, runDetached, simulatorHost, Simulators } from './simulators.ts';
+import { DroppedApps } from './dropped-apps.ts';
+import { SimulatorApps, starter } from './simulator-apps.ts';
+import { sourceMark } from './source-mark.ts';
+import { run, runDetached, runIn, simulatorHost, Simulators } from './simulators.ts';
 import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/browser.ts';
+import type { SimulatorAppAction } from '../shared/simulator-app.ts';
 import { maskKnown, redact } from '../shared/redact.ts';
 import { ServerLog } from './server-log.ts';
 
@@ -271,10 +275,26 @@ const simulators = new Simulators({
   file: path.join(config.dataDir, 'simulators.json'),
   host: simulatorHost(path.join(import.meta.dirname, 'simulator-host.ts')),
   run, runDetached,
-  onState: (sessionId, simulator) => broadcast({ t: 'simulator', sessionId, simulator }),
+  onState: (sessionId, simulator) => {
+    broadcast({ t: 'simulator', sessionId, simulator });
+    simulatorApps.deviceChanged(sessionId, simulator);
+  },
   onSupport: (support) => broadcast({ t: 'simulatorSupport', support }),
   log,
 });
+/** what a build of a project may read: never the server's own environment */
+const codeEnvironment = { ...withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough)), EXPO_NO_TELEMETRY: '1' };
+const simulatorApps: SimulatorApps = new SimulatorApps({
+  run: runIn(codeEnvironment), start: starter(codeEnvironment),
+  folderOf: (sessionId) => (sessions.list().some((session) => session.id === sessionId && !isOver(session)) ? sessions.codeFolder(sessionId) : null),
+  device: (sessionId) => simulators.ensure(sessionId),
+  liveDevice: (sessionId) => { const shown = simulators.states()[sessionId]; return shown?.phase === 'live' ? shown.udid : null; },
+  mark: sourceMark,
+  onState: (sessionId, app) => broadcast({ t: 'simulatorApp', sessionId, app }),
+  onLog: (sessionId, entries, cleared) => broadcast({ t: 'simulatorLog', sessionId, entries, cleared }),
+  log,
+});
+const droppedApps = new DroppedApps();
 simulators.init().catch((error: unknown) => log('cannot look for the simulators', error));
 /** the sessions' folders with an iOS app: their windows show the Simulator tab */
 const iosProjects = new IosProjects();
@@ -288,7 +308,7 @@ function lookForIosFolders() {
 const mcpServers = userMcpServers(path.join(os.homedir(), '.claude.json'));
 /** A session at rest or ended: no simulator for it, nothing would shut it down. */
 const isOver = (session: SessionInfo) => session.state === 'closed' || session.resting === true;
-const stopSimulator = (sessionId: string) => { simulators.stop(sessionId).catch((error: unknown) => log('cannot stop the simulator of a session', error)); };
+const stopSimulator = (sessionId: string) => { simulatorApps.leave(sessionId, true); simulators.stop(sessionId).catch((error: unknown) => log('cannot stop the simulator of a session', error)); };
 /** the key to the shared browser (server/shared-browser.ts), apart from the session's own: a restricted session never gets it */
 const sharedKey = (sessionId: string) => browserKey(secret, `shared:${sessionId}`);
 /**
@@ -521,6 +541,7 @@ const sessions = new SessionManager({
   secrets: { store: secretStore, env: secretsEnv },
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
   onTurnEnd: (sessionId, how) => {
+    simulatorApps.turnEnded(sessionId).catch((error: unknown) => log('cannot launch the app again', error));
     void teamsLater?.turnEnded(sessionId, how);
     refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
   },
@@ -1297,7 +1318,7 @@ const mcpApi: OpenSpaceApi = {
   rest: async (sessionId) => { await sessions.rest(sessionId); await browsers.stopSession(sessionId); },
   simulators: {
     offeredTo: (sessionId) => simulators.support === 'ready' && sessions.list().some((session) => session.id === sessionId && (iosProjects.has(session.cwd) || simulators.states()[sessionId])),
-    use: simulators,
+    use: simulators, apps: simulatorApps,
   },
   remote: (sessionId, enabled) => { void sessions.remoteControl(sessionId, enabled); },
   rename: (sessionId, name) => sessions.rename(sessionId, name),
@@ -1487,7 +1508,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
   browser: { watch: (sessionId, lane, res) => browsers.watch(browserId(sessionId, lane), res), version: (sessionId, lane) => browsers.version(sessionId, lane), key: (sessionId) => browserKey(secret, sessionId), known: (sessionId) => sessions.list().some((session) => session.id === sessionId),
     socket: (sessionId, lane) => browsers.socket(sessionId, lane), connect: (client, upstream, sessionId, lane) => browsers.connect(client, upstream, browserId(sessionId, lane)),
     shared: { key: sharedKey, version: () => browsers.sharedVersion(), socket: () => browsers.sharedSocket(), connect: (client, upstream, owner) => browsers.relay(client, upstream, owner) } },
-  simulators: { watch: (sessionId, res) => simulators.watch(sessionId, res), capture: (sessionId) => simulators.capture(sessionId) },
+  simulators: { watch: (sessionId, res) => simulators.watch(sessionId, res), capture: (sessionId) => simulators.capture(sessionId), drop: (upload, name, bytes) => droppedApps.add(upload, name, bytes) },
   mods: { kitDir: MOD_KIT, port: config.modsPort, key: (id) => modKey(secret, id), file: (id, relative) => mods.file(id, relative) },
   secrets: {
     key: (sessionId) => secretsKey(secret, sessionId),
@@ -1565,7 +1586,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, absence: absences.absence, activeAt: absences.activeAt, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, catalogFound, limitQuestions: sessions.openLimitQuestions(),
-    browsers: browsers.states(), browserAvailable: browsers.available, simulators: simulators.states(), simulatorSupport: simulators.support, iosFolders, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
+    browsers: browsers.states(), browserAvailable: browsers.available, simulators: simulators.states(), simulatorApps: simulatorApps.states(), simulatorSupport: simulators.support, iosFolders, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
   if (caller.kind === 'master' || devicePermissions().full) send(devicesMessage());
@@ -1747,6 +1768,16 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
         if (message.action.kind === 'devices') send({ t: 'simulatorDevices', devices: await simulators.devices() });
       } catch (error) {
         log('simulator', error);
+        send({ t: 'toast', kind: 'error', text: st.simulator.failed(error instanceof Error ? error.message : String(error)) });
+      }
+      break;
+    case 'simulatorApp':
+      if (!sessions.list().some((session) => session.id === message.sessionId && !isOver(session))) break;
+      try {
+        await onSimulatorApp(message.sessionId, message.action);
+        if (['installed', 'open', 'close', 'uninstall', 'install', 'pick'].includes(message.action.kind)) send({ t: 'installedApps', sessionId: message.sessionId, apps: await simulatorApps.installed(message.sessionId) });
+      } catch (error) {
+        log('simulator app', error);
         send({ t: 'toast', kind: 'error', text: st.simulator.failed(error instanceof Error ? error.message : String(error)) });
       }
       break;
@@ -2254,6 +2285,25 @@ function openPage(link: string) {
   execFile('/usr/bin/osascript', [path.join(ROOT, 'scripts', 'open-in-arc.applescript'), link, `http://127.0.0.1:${config.port}`], (error) => { if (error) inBrowser(); });
 }
 
+const PICK_APP = 'POSIX path of (choose file of type {"com.apple.application-bundle"})';
+
+/** The buttons of the simulator's app; an app to install comes from the page's drop, or from a window of macOS on this computer. */
+async function onSimulatorApp(sessionId: string, action: SimulatorAppAction) {
+  if (action.kind === 'install') {
+    const app = await droppedApps.path(action.upload);
+    if (!app) throw new Error('this is no iOS app');
+    try { await simulatorApps.install(sessionId, app); } finally { await droppedApps.drop(action.upload); }
+    return;
+  }
+  if (action.kind === 'pick') {
+    const picked = await run('/usr/bin/osascript', ['-e', PICK_APP], { timeout: 10 * 60_000 });
+    const app = picked.stdout.toString().trim();
+    if (picked.code === 0 && app) await simulatorApps.install(sessionId, app);
+    return;
+  }
+  await simulatorApps.act(sessionId, action);
+}
+
 async function shutdown() {
   if (stopping) return;
   stopping = true;
@@ -2262,6 +2312,8 @@ async function shutdown() {
   absences.save();
   terminals.shutdown();
   browsers.shutdown();
+  simulatorApps.shutdown();
+  droppedApps.shutdown();
   simulators.shutdown();
   automata.stop();
   triggers.stop();

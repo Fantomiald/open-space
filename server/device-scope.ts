@@ -134,6 +134,8 @@ const DEVICE_SEES = {
   devices: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny',
   // the answer to `simulator`, which a device does not send: it only watches
   simulatorDevices: 'deny',
+  // the build and the log of an app: the computer's paths, and whatever the app prints
+  simulatorApp: 'deny', simulatorLog: 'deny', installedApps: 'deny',
   // the answers to automatonLog, saveTrigger and updateClaude, never a device's (a failed update's text may name Claude Code's path)
   automatonLog: 'deny', triggerError: 'deny', claudeUpdate: 'deny',
   agentRoles: 'deny',
@@ -169,7 +171,7 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
       };
     }
     case 'simulator': return { ...message, simulator: message.simulator && withoutDetail(message.simulator) };
-    case 'hello': return { ...message, ...(message.simulators ? { simulators: Object.fromEntries(Object.entries(message.simulators).map(([id, simulator]) => [id, withoutDetail(simulator)])) } : {}), claude: withoutPath(message.claude), preferences: withoutCommand(message.preferences) };
+    case 'hello': return { ...message, simulatorApps: undefined, ...(message.simulators ? { simulators: Object.fromEntries(Object.entries(message.simulators).map(([id, simulator]) => [id, withoutDetail(simulator)])) } : {}), claude: withoutPath(message.claude), preferences: withoutCommand(message.preferences) };
     case 'preferences': return { ...message, preferences: withoutCommand(message.preferences) };
     case 'claude': return { t: 'claude', claude: withoutPath(message.claude) };
     case 'claudeAccount': {

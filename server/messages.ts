@@ -16,6 +16,7 @@ import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type Secret
 import { MAX_TAG, storedTags } from '../shared/tags.ts';
 import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
+import { APP_UPLOAD, BUNDLE_ID, type SimulatorAppAction } from '../shared/simulator-app.ts';
 import { MAX_SIMULATOR_TEXT, SIMULATOR_KEYS, SIMULATOR_UDID, type SimulatorAction, type SimulatorInput } from '../shared/simulator.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
@@ -611,6 +612,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const input = parseSimulatorInput(raw.input);
       return sessionId && input ? { t: 'simulatorInput', sessionId, input } : null;
     }
+    case 'simulatorApp': {
+      const action = parseSimulatorAppAction(raw.action);
+      return sessionId && action ? { t: 'simulatorApp', sessionId, action } : null;
+    }
     case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) ? { t: 'deviceOffer', via: raw.via as DeviceVia } : null;
     case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': return { t: raw.t };
     case 'deviceDecide': return typeof raw.requestId === 'string' && DEVICE_SECRET.test(raw.requestId) && typeof raw.allow === 'boolean' ? { t: 'deviceDecide', requestId: raw.requestId, allow: raw.allow } : null;
@@ -694,6 +699,21 @@ function parseSimulatorAction(value: unknown): SimulatorAction | null {
   switch (value.kind) {
     case 'start': case 'copy': return typeof value.udid === 'string' && SIMULATOR_UDID.test(value.udid) ? { kind: value.kind, udid: value.udid } : null;
     case 'stop': case 'home': case 'rotate': case 'devices': case 'check': return { kind: value.kind };
+    default: return null;
+  }
+}
+
+function parseSimulatorAppAction(value: unknown): SimulatorAppAction | null {
+  if (!isJson(value)) return null;
+  switch (value.kind) {
+    case 'look': case 'launch': case 'reload': case 'stop': case 'installed': case 'pick': case 'clearLog': case 'readLog': return { kind: value.kind };
+    case 'choose': {
+      const app = value.app === undefined ? undefined : boundedString(value.app, 1000);
+      if (app === null || (value.configuration !== undefined && value.configuration !== 'Debug' && value.configuration !== 'Release') || (value.relaunch !== undefined && typeof value.relaunch !== 'boolean')) return null;
+      return { kind: 'choose', ...(app ? { app } : {}), ...(value.configuration ? { configuration: value.configuration } : {}), ...(typeof value.relaunch === 'boolean' ? { relaunch: value.relaunch } : {}) };
+    }
+    case 'open': case 'close': case 'uninstall': return typeof value.bundleId === 'string' && BUNDLE_ID.test(value.bundleId) ? { kind: value.kind, bundleId: value.bundleId } : null;
+    case 'install': return typeof value.upload === 'string' && APP_UPLOAD.test(value.upload) ? { kind: 'install', upload: value.upload } : null;
     default: return null;
   }
 }

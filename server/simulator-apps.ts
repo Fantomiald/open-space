@@ -1,0 +1,607 @@
+// The app of a session's folder on its simulator: built by Xcode, installed, opened, its log followed, opened again when
+// the session changed its code. The user and the agent launch the same one and read the same log.
+//
+// Building runs the code of the project (build scripts, packages), on the user's click or the agent's asking: never in a
+// session held without its folder's settings (server/trust.ts), and with an environment of its own. Everything started for a
+// session (the build, Metro, the log) is in process groups of its own, gone with its simulator.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { type AppConfiguration, type AppFailure, type AppLog, type AppStep, BUNDLE_ID, type InstalledApp, type LogLevel, MAX_APP_LOGS, reloadsCode, type SimulatorApp, type SimulatorAppAction } from '../shared/simulator-app.ts';
+import { type BuiltApp, buildErrors, builtApp, compiledFile, installedApps, logPredicate, metroLine, printedLine, runningApps, type Said, schemeFor, schemesOf, systemLine } from './ios-build.ts';
+import { findApps, type IosApp, projectIn, xcodeArguments } from './ios-apps.ts';
+import { freePort, metroAt, metroCommand, packageBin, real, reloadApps, runningMetro } from './metro.ts';
+import type { SimulatorState } from '../shared/simulator.ts';
+import type { Run } from './simulators.ts';
+
+const XCRUN = '/usr/bin/xcrun';
+const XCODEBUILD = '/usr/bin/xcodebuild';
+const PLUTIL = '/usr/bin/plutil';
+const BUILD_MS = 60 * 60 * 1000;
+const PREPARE_MS = 20 * 60 * 1000;
+const METRO_MS = 60_000;
+const SETTINGS_MS = 120_000;
+const KILL_MS = 3000;
+const LISTEN_MS = 5000;
+/** log lines go to the pages at this pace, at most this many at a time: an app in a loop does not flood them */
+const LOG_EVERY_MS = 200;
+const MAX_BATCH = 200;
+const MAX_OUTPUT = 6000;
+const MAX_SOURCE = 5 * 1024 * 1024;
+/** how far apart Metro and the system's log may tell the same line, whichever comes first */
+const SAME_LINE_MS = 4000;
+const LANGUAGE = 'en_US.UTF-8';
+
+export interface Started { child: ChildProcess; stop(): void; done: Promise<number | null> }
+export type Start = (program: string, args: readonly string[], options: { cwd?: string; onLine: (line: string) => void }) => Started;
+
+/** Runs a program in a process group of its own, its lines given as they come. */
+export function starter(environment: NodeJS.ProcessEnv): Start {
+  return (program, args, { cwd, onLine }) => {
+    // CocoaPods refuses to run without a UTF-8 language, which an app opened from the Dock has not
+    const child = spawn(program, args, { cwd, env: { ...environment, LANG: environment.LANG?.includes('UTF-8') ? environment.LANG : LANGUAGE }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    for (const stream of [child.stdout, child.stderr]) {
+      let rest = '';
+      stream?.setEncoding('utf8').on('data', (text: string) => {
+        const lines = (rest + text).split('\n');
+        rest = lines.pop() ?? '';
+        if (rest.length > 100_000) rest = '';
+        for (const line of lines) onLine(line);
+      });
+      stream?.on('end', () => { if (rest) onLine(rest); });
+    }
+    const signal = (name: NodeJS.Signals) => { try { if (child.pid) process.kill(-child.pid, name); } catch { /* gone */ } };
+    const done = new Promise<number | null>((resolve) => { child.once('error', () => resolve(-1)); child.once('close', resolve); });
+    return { child, done, stop: () => { signal('SIGTERM'); setTimeout(() => signal('SIGKILL'), KILL_MS).unref(); } };
+  };
+}
+
+/** A Metro of ours: one per folder, shared by the sessions that run it, gone with the last of them. */
+interface Metro { process: Started; port: number; root: string; users: Set<string>; said: string; ended: boolean }
+
+interface Session {
+  folder: string;
+  found: IosApp[];
+  state: SimulatorApp;
+  /** which launch is under way: an older one gives up at its next step */
+  turn: number;
+  /** the build, or what prepares it */
+  work: Started | null;
+  /** the end of the build stopped last: the next one waits for it, both write in the same folders */
+  ending: Promise<unknown>;
+  metro: Metro | null;
+  port: number | null;
+  /** the device the launch is for */
+  udid: string | null;
+  /** the app open: its process, and the log of its system */
+  open: { app: BuiltApp; id: string; configuration: AppConfiguration; process: Started; log: Started } | null;
+  logs: AppLog[];
+  waiting: AppLog[];
+  /** warnings Metro told before the system's log did, until when each is waited for */
+  warnings: { text: string; until: number }[];
+  sending?: NodeJS.Timeout;
+  number: number;
+  /** its files when the app was last launched, and whether a turn ended while it was */
+  mark: string;
+  again: boolean;
+}
+
+export interface SimulatorAppsDeps {
+  run: Run;
+  start: Start;
+  /** the session's folder, null for one that may not run its code (not trusted, over, unknown) */
+  folderOf: (sessionId: string) => string | null;
+  /** the device live in a session, started if it has none; throws why it cannot */
+  device: (sessionId: string) => Promise<string>;
+  /** the device live in a session now */
+  liveDevice: (sessionId: string) => string | null;
+  /** a folder's files as one text: another one means they changed */
+  mark: (folder: string) => Promise<string>;
+  onState: (sessionId: string, app: SimulatorApp | null) => void;
+  onLog: (sessionId: string, entries: AppLog[], cleared: boolean) => void;
+  log: (message: string, error?: unknown) => void;
+  now?: () => number;
+}
+
+/** A step of a launch that did not go through, told in the app's state. */
+class LaunchError extends Error {
+  readonly failure: AppFailure;
+  constructor(failure: AppFailure, output = '') { super(output || failure); this.failure = failure; }
+}
+/** The launch was stopped, or another one took its place: nothing to tell. */
+class CalledOff extends Error {}
+
+export class SimulatorApps {
+  private readonly deps: SimulatorAppsDeps;
+  private readonly sessions = new Map<string, Session>();
+  private readonly now: () => number;
+  private readonly metros = new Map<string, Metro>();
+  /** the last build of each native project: the next one in the same folder waits for it */
+  private readonly builds = new Map<string, Promise<unknown>>();
+
+  constructor(deps: SimulatorAppsDeps) {
+    this.deps = deps;
+    this.now = deps.now ?? Date.now;
+  }
+
+  states(): Record<string, SimulatorApp> {
+    return Object.fromEntries([...this.sessions].map(([id, session]) => [id, session.state]));
+  }
+
+  logs(sessionId: string): AppLog[] { return this.sessions.get(sessionId)?.logs ?? []; }
+
+  /** The user's buttons; the apps installed are answered apart (`installed`). */
+  async act(sessionId: string, action: SimulatorAppAction): Promise<void> {
+    switch (action.kind) {
+      case 'look': this.look(sessionId); return;
+      case 'choose': this.choose(sessionId, action); return;
+      case 'launch': await this.launch(sessionId); return;
+      case 'reload': await this.reload(sessionId); return;
+      case 'stop': this.stop(sessionId); return;
+      case 'readLog': this.deps.onLog(sessionId, this.logs(sessionId), true); return;
+      case 'clearLog': this.clearLog(sessionId); return;
+      case 'open': case 'close': case 'uninstall': await this.manage(sessionId, action.kind, action.bundleId); return;
+      case 'install': case 'pick': case 'installed': return;
+    }
+  }
+
+  /** Looks for the apps of the session's folder; the one chosen stays while it is there. */
+  look(sessionId: string): SimulatorApp | null {
+    const folder = this.deps.folderOf(sessionId);
+    if (!folder) return null;
+    const found = findApps(folder);
+    const apps = found.map(({ id, name, kind }) => ({ id, name, kind }));
+    const known = this.sessions.get(sessionId);
+    if (known) {
+      known.found = found;
+      this.change(sessionId, known, { apps, chosen: apps.some((app) => app.id === known.state.chosen) ? known.state.chosen : apps[0]?.id ?? null });
+      return known.state;
+    }
+    const session: Session = {
+      folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, logs: [], waiting: [], warnings: [], number: 0, mark: '', again: false,
+      state: { apps, chosen: apps[0]?.id ?? null, configuration: 'Debug', relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: this.now(), took: 0, failure: null, errors: [], output: '', metro: null, warned: 0, failed: 0 },
+    };
+    this.sessions.set(sessionId, session);
+    this.deps.onState(sessionId, session.state);
+    return session.state;
+  }
+
+  private choose(sessionId: string, { app, configuration, relaunch }: Extract<SimulatorAppAction, { kind: 'choose' }>) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    this.change(sessionId, session, {
+      ...(app !== undefined && session.found.some((each) => each.id === app) ? { chosen: app } : {}),
+      ...(configuration ? { configuration } : {}), ...(relaunch === undefined ? {} : { relaunch }),
+    });
+    this.change(sessionId, session, { outdated: !!session.open && !this.isOpen(session) });
+  }
+
+  /** Whether the app open is the one chosen, in the version chosen. */
+  private isOpen({ open, state }: Session) { return open?.id === state.chosen && open?.configuration === state.configuration; }
+
+  /** Builds and opens the app chosen, on the session's device, started if need be. Resolves once it runs or has failed, its state saying which. */
+  async launch(sessionId: string): Promise<SimulatorApp> {
+    const session = this.look(sessionId) && this.sessions.get(sessionId);
+    if (!session) throw new Error('this session may not run the code of its folder');
+    const app = session.found.find((each) => each.id === session.state.chosen);
+    if (!app) throw new Error('no iOS app in this folder');
+    this.close(session);
+    this.halt(session);
+    session.udid = null;
+    session.again = false;
+    const turn = ++session.turn;
+    const step = (next: AppStep) => {
+      if (session.turn !== turn) throw new CalledOff();
+      this.change(sessionId, session, { step: next, file: '' });
+    };
+    this.wipe(sessionId, session);
+    this.change(sessionId, session, { phase: 'launching', step: 'device', file: '', since: this.now(), failure: null, errors: [], output: '', outdated: false, warned: 0, failed: 0 });
+    try {
+      await session.ending;
+      step('device');
+      const udid = await this.deps.device(sessionId).catch((error: unknown) => { throw new LaunchError('device', error instanceof Error ? error.message : String(error)); });
+      session.udid = udid;
+      const current = () => session.turn === turn;
+      if (app.kind !== 'xcode') await this.alone(app.native, () => this.prepare(session, app, step));
+      session.mark = await this.deps.mark(session.folder).catch(() => '');
+      const reloads = reloadsCode(app, session.state.configuration);
+      if (reloads) {
+        step('metro');
+        await this.serve(sessionId, session, app, current);
+      }
+      step('compile');
+      const configuration = session.state.configuration;
+      const built = await this.alone(app.native, () => {
+        if (!current()) throw new CalledOff();
+        return this.build(sessionId, session, app, udid, configuration, current);
+      });
+      step('install');
+      await this.must('install', XCRUN, ['simctl', 'install', udid, built.path]);
+      step('open');
+      if (reloads) await this.deps.run(XCRUN, ['simctl', 'spawn', udid, 'defaults', 'write', built.bundleId, 'RCT_jsLocation', `localhost:${session.port}`]);
+      await this.open(sessionId, session, app, udid, built, configuration, reloads, current);
+      if (current() && session.state.phase === 'launching') this.change(sessionId, session, { phase: 'running', step: null, since: this.now() });
+    } catch (error) {
+      if (error instanceof CalledOff || session.turn !== turn) return session.state;
+      const failure = error instanceof LaunchError ? error.failure : session.state.step ?? 'tool';
+      if (!(error instanceof LaunchError)) this.deps.log('cannot launch the app', error);
+      this.change(sessionId, session, { phase: 'failed', step: null, took: this.now() - session.state.since, failure, output: (error instanceof Error ? error.message : String(error)).slice(-MAX_OUTPUT) });
+    }
+    if (session.again) void this.turnEnded(sessionId).catch((error: unknown) => this.deps.log('cannot launch the app again', error));
+    return session.state;
+  }
+
+  /** Runs what writes in a native project once nothing else of ours does. */
+  private alone<T>(native: string, task: () => Promise<T>): Promise<T> {
+    const mine = (this.builds.get(native) ?? Promise.resolve()).then(task);
+    const over = mine.catch(() => {}).then(() => { if (this.builds.get(native) === over) this.builds.delete(native); });
+    this.builds.set(native, over);
+    return mine;
+  }
+
+  /** The iOS project of a JavaScript app: written when Expo has not yet, its libraries installed when they changed. */
+  private async prepare(session: Session, app: IosApp, step: (next: AppStep) => void) {
+    if (!packageBin(app.root, app.kind === 'expo' ? 'expo' : 'react-native')) throw new LaunchError('modules');
+    if (app.kind === 'expo' && !projectIn(app.native)) {
+      step('project');
+      await this.work(session, 'project', packageBin(app.root, 'expo')!, ['prebuild', '-p', 'ios', '--no-install'], app.root);
+    }
+    const podfile = path.join(app.native, 'Podfile');
+    const lock = (file: string) => { try { return readFileSync(path.join(app.native, file), 'utf8'); } catch { return null; } };
+    if (existsSync(podfile) && (lock('Podfile.lock') === null || lock('Podfile.lock') !== lock('Pods/Manifest.lock'))) {
+      step('pods');
+      await this.work(session, 'pods', 'pod', ['install'], app.native);
+    }
+    app.target = projectIn(app.native)?.targets[0] ?? '';
+  }
+
+  /** The app's code served: by the user's own Metro when one serves this folder, else by ours, kept from a launch to the next. */
+  private async serve(sessionId: string, session: Session, app: IosApp, current: () => boolean) {
+    const root = real(app.root);
+    if (session.metro && session.metro.root !== root) this.release(sessionId, session);
+    let metro = this.metros.get(root);
+    while (!metro) {
+      const theirs = await runningMetro(app.root);
+      if (theirs !== null && !this.metros.has(root)) {
+        session.port = theirs;
+        this.change(sessionId, session, { metro: 'theirs' });
+        return;
+      }
+      const taken = () => new Set([...this.metros.values()].map((each) => each.port));
+      const port = await freePort(taken());
+      if (!current()) throw new CalledOff();
+      metro = this.metros.get(root) ?? (taken().has(port) ? undefined : this.startMetro(app, root, port));
+    }
+    metro.users.add(sessionId);
+    session.metro = metro;
+    session.port = metro.port;
+    const deadline = this.now() + METRO_MS;
+    for (;;) {
+      const served = metro.ended ? null : await metroAt(metro.port);
+      if (!current()) throw new CalledOff();
+      if (metro.ended || this.now() > deadline) throw new LaunchError('metro', metro.said);
+      if (served === '' || (served !== null && real(served) === root)) break;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    this.change(sessionId, session, { metro: 'ours' });
+  }
+
+  private startMetro(app: IosApp, root: string, port: number): Metro {
+    const command = metroCommand(app, port);
+    if (!command) throw new LaunchError('modules');
+    const users = new Set<string>();
+    const each = (tell: (sessionId: string, session: Session) => void) => { for (const id of users) { const session = this.sessions.get(id); if (session) tell(id, session); } };
+    const process = this.deps.start(command[0], command[1], { cwd: app.root, onLine: (line) => {
+      metro.said = `${metro.said}${line}\n`.slice(-MAX_OUTPUT);
+      const heard = metroLine(line);
+      if (heard) each((id, session) => this.hearMetro(id, session, heard));
+    } });
+    const metro: Metro = { process, port, root, users, said: '', ended: false };
+    this.metros.set(root, metro);
+    void process.done.then(() => {
+      metro.ended = true;
+      if (this.metros.get(root) === metro) this.metros.delete(root);
+      each((id, session) => {
+        if (session.metro !== metro) return;
+        session.metro = null;
+        this.change(id, session, { metro: null });
+      });
+    });
+    return metro;
+  }
+
+  private async build(sessionId: string, session: Session, app: IosApp, udid: string, configuration: AppConfiguration, current: () => boolean): Promise<BuiltApp> {
+    const container = xcodeArguments(app.native);
+    if (!container) throw new LaunchError('project');
+    const project = projectIn(app.native);
+    const listed = await this.deps.run(XCODEBUILD, ['-list', '-json', ...(project ? ['-project', project.project] : container)], { timeout: SETTINGS_MS });
+    const scheme = listed.code === 0 ? schemeFor(app.target, schemesOf(listed.stdout.toString())) : null;
+    if (!scheme) throw new LaunchError('tool', listed.stderr);
+    if (!current()) throw new CalledOff();
+    const what = [...container, '-scheme', scheme, '-configuration', configuration, '-destination', `id=${udid}`];
+    const results = await mkdtemp(path.join(os.tmpdir(), 'atrium-build-'));
+    try {
+      if (!current()) throw new CalledOff();
+      const bundle = path.join(results, 'build.xcresult');
+      let output = '', shown = 0;
+      const process = this.deps.start(XCODEBUILD, [...what, '-resultBundlePath', bundle, 'build'], { cwd: app.native, onLine: (line) => {
+        output = `${output}${line}\n`.slice(-MAX_OUTPUT);
+        const file = compiledFile(line);
+        if (!file || !current() || this.now() - shown < LOG_EVERY_MS) return;
+        shown = this.now();
+        this.change(sessionId, session, { file });
+      } });
+      session.work = process;
+      const timer = setTimeout(() => process.stop(), BUILD_MS);
+      const code = await process.done;
+      clearTimeout(timer);
+      if (session.work === process) session.work = null;
+      if (!current()) throw new CalledOff();
+      if (code !== 0) {
+        const read = await this.deps.run(XCRUN, ['xcresulttool', 'get', 'build-results', '--path', bundle, '--compact'], { timeout: SETTINGS_MS });
+        let errors: SimulatorApp['errors'] = [];
+        try { errors = buildErrors(read.stdout.toString(), folderNames(session.folder), (file) => readSource(session.folder, file)); } catch { /* the output says what went wrong */ }
+        this.change(sessionId, session, { errors });
+        throw new LaunchError('build', output);
+      }
+      const settings = await this.deps.run(XCODEBUILD, [...what, '-showBuildSettings', '-json'], { timeout: SETTINGS_MS });
+      const built = settings.code === 0 ? builtApp(settings.stdout.toString(), app.target) : null;
+      if (!built || !BUNDLE_ID.test(built.bundleId)) throw new LaunchError('tool', settings.stderr);
+      return built;
+    } finally {
+      await rm(results, { recursive: true, force: true });
+    }
+  }
+
+  /** Opens the app, its lines followed until it ends. */
+  private async open(sessionId: string, session: Session, app: IosApp, udid: string, built: BuiltApp, configuration: AppConfiguration, reloads: boolean, current: () => boolean) {
+    const script = app.kind !== 'xcode';
+    let listens = () => {};
+    const listening = new Promise<void>((resolve) => { listens = resolve; });
+    const log = this.deps.start(XCRUN, ['simctl', 'spawn', udid, 'log', 'stream', '--style', 'ndjson', '--level', 'info', '--predicate', logPredicate(built.executable, script)], { onLine: (line) => {
+      if (line.startsWith('Filtering the log data')) listens();
+      const said = systemLine(line);
+      if (said) this.say(sessionId, session, said);
+    } });
+    // the stream says its filter once it listens: opened before, the app's first lines would be lost
+    await Promise.race([listening, new Promise((resolve) => setTimeout(resolve, LISTEN_MS))]);
+    if (!current()) { log.stop(); throw new CalledOff(); }
+    let printed = '';
+    const process = this.deps.start(XCRUN, ['simctl', 'launch', '--console-pty', '--terminate-running-process', udid, built.bundleId], { onLine: (line) => {
+      printed = `${printed}${line}\n`.slice(-MAX_OUTPUT);
+      const said = printedLine(line);
+      // a JavaScript app's own words come through its console: what else it prints is its libraries'
+      if (said && (!script || said.level === 'error')) this.say(sessionId, session, said);
+    } });
+    const open = { app: built, id: app.id, configuration, process, log };
+    session.open = open;
+    void process.done.then(async (code) => {
+      if (session.open !== open) return;
+      session.open = null;
+      log.stop();
+      const crashed = code !== 0 || session.logs.some((entry) => entry.level === 'error' && this.now() - entry.at < 3000);
+      this.change(sessionId, session, { phase: crashed ? 'crashed' : 'stopped', step: null, since: this.now(), outdated: false, output: crashed ? printed : '' });
+    });
+    if (reloads && app.kind === 'expo') await this.openDevClient(udid, built, session.port!);
+  }
+
+  /** An app with Expo's development client opens on a list of servers: it is sent to ours. */
+  private async openDevClient(udid: string, built: BuiltApp, port: number) {
+    const info = await this.deps.run(PLUTIL, ['-extract', 'CFBundleURLTypes', 'json', '-o', '-', path.join(built.path, 'Info.plist')]);
+    const scheme = /"(exp\+[\w.-]+)"/.exec(info.stdout.toString())?.[1];
+    if (scheme) await this.deps.run(XCRUN, ['simctl', 'openurl', udid, `${scheme}://expo-development-client/?url=${encodeURIComponent(`http://localhost:${port}`)}`]);
+  }
+
+  /** The code read again without a build, or a new launch where that cannot be. */
+  async reload(sessionId: string): Promise<SimulatorApp> {
+    const session = this.sessions.get(sessionId);
+    const app = session?.found.find((each) => each.id === session.state.chosen);
+    if (session?.open && this.isOpen(session) && session.port !== null && reloadsCode(app, session.state.configuration) && await reloadApps(session.port)) return session.state;
+    return this.launch(sessionId);
+  }
+
+  /** The launch under way is called off, or the app closed; Metro stays for the next launch. */
+  stop(sessionId: string) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    session.turn++;
+    session.again = false;
+    this.halt(session);
+    this.close(session);
+    if (session.state.phase === 'launching' || session.state.phase === 'running') this.change(sessionId, session, { phase: 'stopped', step: null, file: '', outdated: false, since: this.now() });
+  }
+
+  /** The session's simulator is gone, or the session itself (`forget`): nothing started for it stays. */
+  leave(sessionId: string, forget = false) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    this.stop(sessionId);
+    this.release(sessionId, session);
+    session.port = null;
+    session.udid = null;
+    if (!forget) { this.change(sessionId, session, { metro: null }); return; }
+    clearTimeout(session.sending);
+    this.sessions.delete(sessionId);
+    this.deps.onState(sessionId, null);
+  }
+
+  shutdown() { for (const sessionId of [...this.sessions.keys()]) this.leave(sessionId, true); }
+
+  /** A turn of the session ended: its app is launched again if the user asked for it and its files changed since. */
+  async turnEnded(sessionId: string) {
+    const session = this.sessions.get(sessionId);
+    if (!session?.state.relaunch) return;
+    if (session.state.phase === 'launching') { session.again = true; return; }
+    if (!['running', 'crashed', 'failed'].includes(session.state.phase)) return;
+    const { turn, mark } = session;
+    const now = await this.deps.mark(session.folder).catch(() => mark);
+    if (now === mark || session.turn !== turn || session.state.phase === 'stopped' || !this.deps.liveDevice(sessionId)) return;
+    session.mark = now;
+    await this.reload(sessionId);
+  }
+
+  async installed(sessionId: string): Promise<InstalledApp[]> {
+    const udid = this.needDevice(sessionId);
+    const [listed, running] = await Promise.all([this.deps.run(XCRUN, ['simctl', 'listapps', udid]), this.deps.run(XCRUN, ['simctl', 'spawn', udid, 'launchctl', 'list'])]);
+    if (listed.code) throw new Error(listed.stderr || 'simctl does not answer');
+    const json = await this.deps.run(PLUTIL, ['-convert', 'json', '-o', '-', '-'], { input: listed.stdout.toString() });
+    if (json.code) throw new Error(json.stderr || 'the apps could not be read');
+    return installedApps(json.stdout.toString(), runningApps(running.stdout.toString()));
+  }
+
+  /** Installs an app built elsewhere, and opens it. */
+  async install(sessionId: string, app: string) {
+    const udid = this.needDevice(sessionId);
+    const read = await this.deps.run(PLUTIL, ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(app, 'Info.plist')]);
+    const bundleId = read.stdout.toString().trim();
+    if (read.code || !BUNDLE_ID.test(bundleId)) throw new Error('this is no iOS app');
+    if (this.sessions.get(sessionId)?.open?.app.bundleId === bundleId) this.stop(sessionId);
+    await this.must('install', XCRUN, ['simctl', 'install', udid, app]);
+    await this.manage(sessionId, 'open', bundleId);
+  }
+
+  private async manage(sessionId: string, what: 'open' | 'close' | 'uninstall', bundleId: string) {
+    const udid = this.needDevice(sessionId);
+    const session = this.sessions.get(sessionId);
+    // the app launched here ends by its own process: its state then says stopped, not crashed
+    if (what !== 'open' && session?.open?.app.bundleId === bundleId) this.stop(sessionId);
+    const verb = what === 'open' ? 'launch' : what === 'close' ? 'terminate' : 'uninstall';
+    const done = await this.deps.run(XCRUN, ['simctl', verb, udid, bundleId]);
+    if (done.code && what !== 'close') throw new Error(done.stderr || `simctl ${verb}`);
+  }
+
+  private needDevice(sessionId: string): string {
+    const udid = this.deps.liveDevice(sessionId);
+    if (!udid) throw new Error('no simulator is live in this session');
+    return udid;
+  }
+
+  /** Stops the build under way; the next one waits for its end. */
+  private halt(session: Session) {
+    if (!session.work) return;
+    session.work.stop();
+    session.ending = session.work.done;
+    session.work = null;
+  }
+
+  /** The session no longer runs its Metro, which ends with the last that does. */
+  private release(sessionId: string, session: Session) {
+    const { metro } = session;
+    session.metro = null;
+    if (!metro) return;
+    metro.users.delete(sessionId);
+    if (metro.users.size) return;
+    if (this.metros.get(metro.root) === metro) this.metros.delete(metro.root);
+    metro.process.stop();
+  }
+
+  /** The device of a session as it is now: what was launched on another one, or on one that failed, is over. */
+  deviceChanged(sessionId: string, simulator: Pick<SimulatorState, 'udid' | 'phase'> | null) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    const waiting = session.state.phase === 'launching' && session.udid === null;
+    if (simulator && waiting) return;
+    if (!simulator || simulator.phase === 'failed' || (session.udid !== null && simulator.udid !== session.udid)) this.leave(sessionId);
+  }
+
+  private close(session: Session) {
+    const { open } = session;
+    if (!open) return;
+    session.open = null;
+    open.log.stop();
+    // simctl passes the signal on: the app ends with it
+    open.process.stop();
+  }
+
+  private async work(session: Session, step: AppFailure, program: string, args: readonly string[], cwd: string) {
+    let output = '';
+    const process = this.deps.start(program, args, { cwd, onLine: (line) => { output = `${output}${line}\n`.slice(-MAX_OUTPUT); } });
+    session.work = process;
+    const timer = setTimeout(() => process.stop(), PREPARE_MS);
+    const code = await process.done;
+    clearTimeout(timer);
+    if (session.work === process) session.work = null;
+    if (code !== 0) throw new LaunchError(step, output);
+  }
+
+  private async must(step: AppFailure, program: string, args: readonly string[]) {
+    const done = await this.deps.run(program, args, { timeout: SETTINGS_MS });
+    if (done.code) throw new LaunchError(step, done.stderr);
+  }
+
+  /** Metro knows a warning from a plain line, which the system's log does not; and it alone tells code that does not read. */
+  private hearMetro(sessionId: string, session: Session, { level, text, broken }: Said & { broken?: boolean }) {
+    if (broken) { this.say(sessionId, session, { level, text }); return; }
+    if (level !== 'warn') return;
+    const entry = session.logs.findLast((each) => each.level === 'info' && each.text === text && this.now() - each.at < SAME_LINE_MS);
+    if (!entry) {
+      session.warnings = [...session.warnings.filter((each) => each.until > this.now()), { text, until: this.now() + SAME_LINE_MS }].slice(-MAX_BATCH);
+      return;
+    }
+    entry.level = 'warn';
+    this.send(sessionId, session, entry);
+    this.change(sessionId, session, { warned: session.state.warned + 1 });
+  }
+
+  private say(sessionId: string, session: Session, { level: told, text }: Said) {
+    const known = told === 'info' ? session.warnings.findIndex((each) => each.text === text && each.until > this.now()) : -1;
+    if (known >= 0) session.warnings.splice(known, 1);
+    const level = known >= 0 ? 'warn' : told;
+    const entry: AppLog = { n: ++session.number, at: this.now(), level, text };
+    session.logs.push(entry);
+    if (session.logs.length > MAX_APP_LOGS) session.logs.splice(0, session.logs.length - MAX_APP_LOGS);
+    this.send(sessionId, session, entry);
+    const counted: Partial<Record<LogLevel, 'warned' | 'failed'>> = { warn: 'warned', error: 'failed' };
+    const count = counted[level];
+    if (count) session.state = { ...session.state, [count]: session.state[count] + 1 };
+  }
+
+  private send(sessionId: string, session: Session, entry: AppLog) {
+    if (!session.waiting.includes(entry)) session.waiting.push(entry);
+    if (session.waiting.length > MAX_APP_LOGS) session.waiting.shift();
+    session.sending ??= setTimeout(() => {
+      session.sending = undefined;
+      const entries = session.waiting.splice(0, MAX_BATCH);
+      this.deps.onLog(sessionId, entries, false);
+      if (entries.some((each) => each.level !== 'info')) this.deps.onState(sessionId, session.state);
+      if (session.waiting.length) this.send(sessionId, session, session.waiting[0]);
+    }, LOG_EVERY_MS);
+  }
+
+  private clearLog(sessionId: string) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    this.wipe(sessionId, session);
+    this.change(sessionId, session, { warned: 0, failed: 0 });
+  }
+
+  private wipe(sessionId: string, session: Session) {
+    session.logs = [];
+    session.waiting = [];
+    this.deps.onLog(sessionId, [], true);
+  }
+
+  private change(sessionId: string, session: Session, changes: Partial<SimulatorApp>) {
+    if (this.sessions.get(sessionId) !== session) return;
+    session.state = { ...session.state, ...changes };
+    this.deps.onState(sessionId, session.state);
+  }
+}
+
+/** A folder as given and by its real path: Xcode names files by either. */
+function folderNames(folder: string): string[] {
+  let real = folder;
+  try { real = realpathSync(folder); } catch { /* as given */ }
+  // /private/tmp and /tmp are one folder, and Xcode says the short one
+  return [...new Set([folder, real, real.replace(/^\/private(?=\/)/, '')])];
+}
+
+/** A source the compiler names, when it is a plain file of the session's folder: a project can make it name any other. */
+function readSource(folder: string, named: string): string | null {
+  try {
+    const file = realpathSync(named), { size } = statSync(file);
+    return file.startsWith(`${realpathSync(folder)}${path.sep}`) && statSync(file).isFile() && size < MAX_SOURCE ? readFileSync(file, 'utf8') : null;
+  } catch { return null; }
+}

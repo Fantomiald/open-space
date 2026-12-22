@@ -107,6 +107,8 @@ export interface WebServerOptions {
   simulators?: {
     watch: (sessionId: string, res: http.ServerResponse) => Promise<void>;
     capture: (sessionId: string) => Promise<Buffer>;
+    /** a file of an app dropped on the page (dropped-apps.ts), false when it is refused */
+    drop: (upload: string, name: string, bytes: Buffer) => Promise<boolean>;
   };
   browser?: {
     watch: (sessionId: string, lane: number, res: http.ServerResponse) => Promise<void>;
@@ -339,6 +341,21 @@ export function createWebServer(options: WebServerOptions) {
       'Cache-Control': 'private, max-age=31536000, immutable',
       ...(name.endsWith('.svg') ? { 'Content-Security-Policy': SVG_CSP } : {}),
     });
+  }
+
+  /** POST /simulator-app?upload=<id>&name=<path>: a file of an app (.app) dropped on a simulator, from Open Space's own page on this computer. */
+  async function dropApp(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    if (!options.simulators || req.method !== 'POST' || principalOfRequest(req)?.kind !== 'master') { res.writeHead(404).end(); return; }
+    if (!originAllowed(policy, req)) { res.writeHead(403).end(); return; }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > MAX_UPLOAD_BYTES) { res.writeHead(413, { Connection: 'close' }).end(); return; }
+      chunks.push(chunk);
+    }
+    const kept = await options.simulators.drop(url.searchParams.get('upload') ?? '', url.searchParams.get('name') ?? '', Buffer.concat(chunks));
+    res.writeHead(kept ? 204 : 400).end();
   }
 
   /** /simulator/<session>/view: the live picture of a session's iOS simulator, /shot: its screen now, to a page holding the session cookie. */
@@ -701,6 +718,7 @@ export function createWebServer(options: WebServerOptions) {
     }
     if (url.pathname.startsWith('/pages/')) { await servePage(req, res, url); return; }
     if (url.pathname.startsWith('/browser/')) { await serveBrowser(req, res, url); return; }
+    if (url.pathname === '/simulator-app') { await dropApp(req, res, url); return; }
     if (url.pathname.startsWith('/simulator/')) { await serveSimulator(req, res, url); return; }
     if (url.pathname.startsWith('/secrets/')) { await serveSecrets(req, res, url); return; }
     if (url.pathname.startsWith('/sounds/')) {

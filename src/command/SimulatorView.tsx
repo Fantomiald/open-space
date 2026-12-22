@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
+import type { SimulatorApp } from '../../shared/simulator-app.ts';
 import { SIMULATOR_LANE, type SimulatorAction, type SimulatorDevice, type SimulatorInput, type SimulatorState } from '../../shared/simulator.ts';
 import { darkEnoughForWhite, tagColor } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
@@ -7,8 +8,9 @@ import { displayName } from '../state/queue.ts';
 import { outKey } from '../state/out.ts';
 import { useSessions } from '../state/sessions.ts';
 import { deviceGroups, keyInput, proposedDevice, screenFraction } from '../state/simulator.ts';
-import { BackIcon, CaptureIcon, CheckIcon, ChevronDownIcon, CopyIcon, CursorIcon, DeskIcon, DownloadIcon, FailedIcon, GlobeIcon, HomeIcon, PhoneIcon, PipIcon, PopOutIcon, PowerIcon, RefreshIcon, RotateDeviceIcon, SearchIcon, StartingIcon, TabletIcon } from './Icons.tsx';
+import { BackIcon, CaptureIcon, CheckIcon, ChevronDownIcon, CopyIcon, CursorIcon, DeskIcon, DownloadIcon, FailedIcon, GlobeIcon, HomeIcon, PhoneIcon, PipIcon, PlayIcon, PopOutIcon, PowerIcon, RefreshIcon, RotateDeviceIcon, SearchIcon, StartingIcon, TabletIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
+import { AppBar, AppDrop, AppLogView, AppTrouble, chosenApp, InstalledApps, useApp, useAppAct } from './SimulatorApp.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 import { useCan } from './useCan.ts';
 
@@ -17,16 +19,30 @@ const MOVE_EVERY_MS = 16;
 
 /**
  * The session's iOS simulator beside its thread: what is missing to run one, a device to pick, its start, then its
- * screen live, which the user touches as the agent does. `onCapture`: takes a picture of it to the next message.
+ * screen live, which the user touches as the agent does. The app of the folder is launched on it, its log under the
+ * screen. `onCapture`: takes a picture of it to the next message; `onAsk`: writes in the message field, without sending.
  */
-export function SimulatorView({ session, onCapture }: { session: SessionInfo; onCapture?: (picture: File) => void }) {
+export function SimulatorView({ session, onCapture, onAsk }: { session: SessionInfo; onCapture?: (picture: File) => void; onAsk?: (text: string) => void }) {
   const support = useSessions((s) => s.simulatorSupport);
   const simulator = useSessions((s) => s.simulators[session.id]);
   const elsewhere = useElsewhere(session.id);
   const [picking, setPicking] = useState(false);
+  const [listing, setListing] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [closed, setClosed] = useState(0);
   const words = t.session.simulator;
   const act = useAct(session.id);
   const drives = useCan('simulator');
+  const app = useApp(session);
+  const shownApp = chosenApp(app) ? app : undefined;
+  const live = simulator?.phase === 'live';
+  const troubled = !!shownApp && (shownApp.phase === 'failed' || shownApp.phase === 'crashed');
+  const trouble = { shown: troubled && closed !== shownApp.since, toggle: () => setClosed((since) => (since === shownApp?.since ? 0 : shownApp?.since ?? 0)) };
+  const toggleLog = () => {
+    if (trouble.shown) trouble.toggle();
+    setLogOpen(trouble.shown || !logOpen);
+  };
+  useEffect(() => { if (!live) setListing(false); }, [live]);
   useEffect(() => { if (simulator?.phase !== 'failed') setPicking(false); }, [simulator?.udid, simulator?.phase]);
   const pick = (device: SimulatorDevice, kind: 'start' | 'copy') => {
     setPicking(false);
@@ -36,15 +52,29 @@ export function SimulatorView({ session, onCapture }: { session: SessionInfo; on
     <section className="cp-panel-view cp-browser cp-sim" aria-label={words.label}>
       {support !== 'ready' && drives ? <Missing sessionId={session.id} support={support} />
         : picking ? <DevicePicker session={session} onPick={pick} onBack={() => setPicking(false)} />
-        : !simulator ? <NoSimulator session={session} onStart={(device) => pick(device, 'start')} onChoose={() => setPicking(true)} />
+        : !simulator ? <NoSimulator session={session} app={shownApp} onStart={(device) => pick(device, 'start')} onChoose={() => setPicking(true)} />
         : (
           <>
             <SimulatorBar session={session} simulator={simulator} onChoose={() => setPicking(true)} onCapture={onCapture} />
-            {elsewhere ? <Elsewhere sessionId={session.id} where={elsewhere} /> : <SimulatorStage session={session} onChoose={() => setPicking(true)} />}
+            {listing && live ? <InstalledApps session={session} onBack={() => setListing(false)} /> : (
+              <>
+                {shownApp && <AppBar session={session} app={shownApp} logOpen={logOpen && !trouble.shown} onLog={toggleLog} onApps={live ? () => setListing(true) : undefined} trouble={trouble} />}
+                <Screen session={session} simulator={simulator} drops={drives && live && !elsewhere}>
+                  {elsewhere ? <Elsewhere sessionId={session.id} where={elsewhere} /> : <SimulatorStage session={session} onChoose={() => setPicking(true)} />}
+                </Screen>
+                {shownApp && trouble.shown && <AppTrouble key={shownApp.since} session={session} app={shownApp} onClose={trouble.toggle} onAsk={onAsk} />}
+                {shownApp && logOpen && !trouble.shown && <AppLogView session={session} app={shownApp} onClose={() => setLogOpen(false)} onAsk={onAsk} />}
+              </>
+            )}
           </>
         )}
     </section>
   );
+}
+
+/** The simulator's place in the panel, which takes an app dropped on it while it is live. */
+function Screen({ session, simulator, drops, children }: { session: SessionInfo; simulator: SimulatorState; drops: boolean; children: ReactNode }) {
+  return drops ? <AppDrop session={session} device={simulator.name}>{children}</AppDrop> : children;
 }
 
 function useAct(sessionId: string) {
@@ -113,13 +143,27 @@ function useDevices(sessionId: string): SimulatorDevice[] | null {
   return useSessions((s) => s.simulatorDevices);
 }
 
-function NoSimulator({ session, onStart, onChoose }: { session: SessionInfo; onStart: (device: SimulatorDevice) => void; onChoose: () => void }) {
+function NoSimulator({ session, app, onStart, onChoose }: { session: SessionInfo; app?: SimulatorApp; onStart: (device: SimulatorDevice) => void; onChoose: () => void }) {
   const devices = useDevices(session.id);
   const words = t.session.simulator;
   const proposed = proposedDevice(devices ?? []);
+  const act = useAppAct(session.id);
+  const name = chosenApp(app)?.name;
+  if (name && proposed) {
+    return (
+      <Note>
+        <EmptyState icon={<PhoneIcon />} title={words.app.ready(name)} text={words.app.readyText(proposed.name)}>
+          <div className="cp-sim__buttons">
+            <button type="button" className="cp-button" data-variant="primary" onClick={() => act({ kind: 'launch' })}><PlayIcon />{words.app.launch}</button>
+            <button type="button" className="cp-button" onClick={onChoose}>{words.choose}</button>
+          </div>
+        </EmptyState>
+      </Note>
+    );
+  }
   return (
     <Note>
-      <EmptyState icon={<PhoneIcon />} title={words.noneTitle} text={words.noneText}>
+      <EmptyState icon={<PhoneIcon />} title={words.noneTitle} text={session.untrusted ? words.app.untrusted : words.noneText}>
         <div className="cp-sim__buttons">
           {proposed && <button type="button" className="cp-button" data-variant="primary" onClick={() => onStart(proposed)}>{words.start(proposed.name)}</button>}
           <button type="button" className="cp-button" onClick={onChoose}>{words.choose}</button>

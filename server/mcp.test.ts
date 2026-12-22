@@ -6,6 +6,7 @@ import { after, describe, it, mock } from 'node:test';
 import type { LibraryAgent } from '../shared/agents.ts';
 import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
+import type { SimulatorApp } from '../shared/simulator-app.ts';
 import type { SimulatorState } from '../shared/simulator.ts';
 import type { Team, TeamRun } from '../shared/teams.ts';
 import type { DelegateRequest } from './workers/registry.ts';
@@ -42,6 +43,26 @@ function fakeSimulator() {
   return { use, asked };
 }
 const noSimulator = fakeSimulator().use;
+
+/** The app of a session's folder: launched, it runs, or fails with an error of the compiler when `broken`. */
+function fakeApps(broken = false) {
+  const asked: string[] = [];
+  const base: SimulatorApp = {
+    apps: [{ id: '.:expo', name: 'Randos', kind: 'expo' }], chosen: '.:expo', configuration: 'Debug', relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: 0, took: 0,
+    failure: null, errors: [], output: '', metro: null, warned: 0, failed: 0,
+  };
+  let app = base;
+  const start = (what: string) => async () => {
+    asked.push(what);
+    app = broken ? { ...base, phase: 'failed', failure: 'build', errors: [{ file: 'App.swift', line: 15, message: 'Cannot find x', code: 'x' }], output: 'long' } : { ...base, phase: 'running', failed: 1 };
+    return app;
+  };
+  const apps: OpenSpaceApi['simulators']['apps'] = {
+    look: () => app, launch: start('launch'), reload: start('reload'), stop: () => { asked.push('stop'); }, states: () => ({ s1: app }),
+    logs: () => [{ n: 1, at: 0, level: 'info', text: 'ready' }, { n: 2, at: 0, level: 'error', text: 'no rando' }],
+  };
+  return { apps, asked };
+}
 
 function fakeApi() {
   const triggers: Trigger[] = [];
@@ -153,7 +174,7 @@ function fakeApi() {
     linkPullRequest: async (id, asked, watch) => { done.push(`link ${id} ${JSON.stringify(asked)} ${watch}`); return { url: 'url' in asked ? asked.url : '', watched: watch } as PullRequestLink; },
     // only #12 is linked
     watchPullRequest: (id, url, watched) => { done.push(`watch ${id} ${url} ${watched}`); return url.endsWith('/pull/12') ? { url, watched } as PullRequestLink : null; },
-    simulators: { offeredTo: () => false, use: noSimulator },
+    simulators: { offeredTo: () => false, use: noSimulator, apps: fakeApps().apps },
     workers: {
       available: () => available,
       imageWorkers: () => (['opencode', 'gemini', 'codex'] as WorkerCli[]).filter((cli) => available.includes(cli)),
@@ -200,7 +221,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 23, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers, its simulator and generate_image included');
+    assert.equal(external.length, TOOLS.length - 24, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers, its simulator and generate_image included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -1991,15 +2012,32 @@ describe('scripts over MCP', () => {
 
 describe('the simulator tool', () => {
   const drive = (api: OpenSpaceApi, args: Record<string, unknown>, caller: Caller = S1) => callTool(api, caller, 'simulator', args) as Promise<{ isError?: boolean; content: { type: string; text?: string; data?: string }[] }>;
+  const run = (api: OpenSpaceApi, args: Record<string, unknown>) => callTool(api, S1, 'simulator_app', args) as ReturnType<typeof drive>;
   const withSimulator = () => {
     const { use, asked } = fakeSimulator();
-    return { api: { ...fakeApi().api, simulators: { offeredTo: (id: string) => id === 's1', use } } satisfies OpenSpaceApi, asked };
+    return { api: { ...fakeApi().api, simulators: { offeredTo: (id: string) => id === 's1', use, apps: fakeApps().apps } } satisfies OpenSpaceApi, asked };
   };
 
+  it('launches the app, tells why it does not run, and reads its log', async () => {
+    const at = (apps: OpenSpaceApi['simulators']['apps']) => ({ ...fakeApi().api, simulators: { offeredTo: () => true, use: noSimulator, apps } }) satisfies OpenSpaceApi;
+    const good = fakeApps(), ran = await run(at(good.apps), { action: 'launch' });
+    assert.ok(!ran.isError);
+    assert.match(ran.content[0].text!, /"state": "running"/);
+    assert.match((await run(at(good.apps), { action: 'log' })).content[0].text!, /info ready\n.*error no rando/);
+    assert.doesNotMatch((await run(at(good.apps), { action: 'log', level: 'error' })).content[0].text!, /ready/);
+    const failed = await run(at(fakeApps(true).apps), { action: 'launch' });
+    assert.equal(failed.isError, true);
+    assert.match(failed.content[0].text!, /Cannot find x/);
+    await run(at(good.apps), { action: 'close' });
+    assert.equal((await run(at(good.apps), { action: 'exec' })).isError, true);
+    assert.equal((await drive(at(good.apps), { action: 'launch' })).isError, true, 'the touches’ tool runs no code');
+    assert.deepEqual(good.asked, ['launch', 'stop']);
+  });
+
   it('is given to the sessions with an iOS app only', async () => {
-    assert.ok(!toolsFor(S1).some((each) => each.name === 'simulator'));
-    assert.ok(toolsFor(S1, [], false, [], true).some((each) => each.name === 'simulator'));
-    for (const caller of [EXTERNAL, BOT]) assert.ok(!toolsFor(caller, [], false, [], true).some((each) => each.name === 'simulator'));
+    assert.ok(!toolsFor(S1).some((each) => each.name.startsWith('simulator')));
+    assert.ok(toolsFor(S1, [], false, [], true).some((each) => each.name.startsWith('simulator')));
+    for (const caller of [EXTERNAL, BOT]) assert.ok(!toolsFor(caller, [], false, [], true).some((each) => each.name.startsWith('simulator')));
     const { api } = withSimulator();
     assert.equal((await drive(api, { action: 'devices' }, EXTERNAL)).isError, true);
     assert.equal((await drive({ ...api, simulators: { ...api.simulators, offeredTo: () => false } }, { action: 'devices' })).isError, true);
@@ -2022,6 +2060,8 @@ describe('the simulator tool', () => {
     asked.length = 0;
     for (const args of [{ action: 'start' }, { action: 'stop' }, { action: 'touch', x: 1, y: 1 }, { action: 'type', text: 'a' }, { action: 'home' }]) assert.equal((await drive(planning, args)).isError, true, args.action);
     for (const action of ['devices', 'screenshot']) assert.ok(!(await drive(planning, { action })).isError, action);
+    for (const action of ['launch', 'reload', 'close']) assert.equal((await run(planning, { action })).isError, true, action);
+    for (const action of ['log', 'state']) assert.ok(!(await run(planning, { action })).isError, action);
     assert.deepEqual(asked, []);
   });
 

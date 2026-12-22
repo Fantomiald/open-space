@@ -733,7 +733,11 @@ export const en: ServerDictionary = {
     taken: (name: string) => `${name} is used by another session: pick another device.`,
     notStarted: (name: string, detail: string) => `${name} did not start.${detail ? ` ${detail}` : ''}`,
     outside: (width: number, height: number) => `Give points of the picture: x from 0 to ${width}, y from 0 to ${height}.`,
-    planning: 'In plan mode the simulator is only looked at: devices or screenshot.',
+    noApp: 'No iOS app in this session’s folder, or a folder the user did not trust.',
+    unknownAppAction: 'Unknown action: launch, reload, close, log or state.',
+    stillBuilding: 'The build goes on: action "state" says where it is.',
+    noLog: 'Nothing in the log yet.',
+    planning: 'In plan mode the simulator is only looked at: devices and screenshot, or log and state for the app.',
     unknownAction: 'Unknown action: devices, start, stop, screenshot, touch, swipe, type, home or rotate.',
   },
   workers: {

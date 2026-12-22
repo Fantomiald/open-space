@@ -31,6 +31,7 @@ let connections = 0;
 const HOOK_ID = 'abcdef1234';
 const HOOK_TOKEN = 't'.repeat(43);
 const hooked: string[] = [];
+const droppedFiles: string[] = [];
 let externalKey: string | null = null;
 /** what the MCP server's answer adds to the echo, set by a test */
 let mcpExtra: Partial<McpReply> = {};
@@ -124,7 +125,7 @@ before(async () => {
   hooksPort = await freePort();
   modsPort = await freePort();
   const created = createWebServer({
-    simulators: { watch: async (id, res) => { res.writeHead(200).end(`live ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); } },
+    simulators: { watch: async (id, res) => { res.writeHead(200).end(`live ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); }, drop: async (upload, name, bytes) => { droppedFiles.push(`${upload} ${name} ${bytes}`); return name !== 'refused'; } },
     policy: loopbackPolicy([port], SECRET), distDir, soundsDir: path.join(base, 'sounds'), attachmentsDir: path.join(base, 'attachments'), uploadsDir: path.join(base, 'uploads'), dev: false, devPort: 5174,
     onConnection: () => { connections++; }, log: () => {},
     transcribe: async (bytes, locale) => {
@@ -409,6 +410,19 @@ describe('WebSocket upgrade', () => {
     assert.equal(await (await get('/simulator/s1/view')).text(), 'live s1');
     assert.equal((await get('/simulator/s1/shot')).headers.get('content-type'), 'image/png');
     for (const target of ['/simulator/s2/shot', '/simulator/s1/exec', '/simulator/s1']) assert.equal((await get(target)).status, 404, target);
+  });
+
+  it('takes the files of an app from Open Space’s own page only', async () => {
+    const url = `${origin()}/simulator-app?upload=u1&name=Randos.app/Info.plist`;
+    const post = (headers: Record<string, string>, target = url, method = 'POST') => fetch(target, { method, headers, ...(method === 'POST' ? { body: 'plist' } : {}) });
+    droppedFiles.length = 0;
+    assert.ok([401, 404].includes((await post({ Origin: origin() })).status));
+    assert.equal((await post({ Cookie: COOKIE, Origin: 'https://evil.example' })).status, 403);
+    assert.equal((await post({ Cookie: COOKIE, Origin: origin() }, url, 'GET')).status, 404);
+    assert.deepEqual(droppedFiles, []);
+    assert.equal((await post({ Cookie: COOKIE, Origin: origin() })).status, 204);
+    assert.deepEqual(droppedFiles, ['u1 Randos.app/Info.plist plist']);
+    assert.equal((await post({ Cookie: COOKIE, Origin: origin() }, `${origin()}/simulator-app?upload=u1&name=refused`)).status, 400);
   });
 
   it('accepts the session cookie from the app origin', async () => {

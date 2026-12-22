@@ -20,6 +20,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
 import { MAX_SIMULATOR_TEXT } from '../shared/simulator.ts';
+import type { LogLevel, SimulatorApp } from '../shared/simulator-app.ts';
+import type { SimulatorApps } from './simulator-apps.ts';
 import type { Simulators } from './simulators.ts';
 import { BUILT_IN_CLIS, isBuiltIn } from '../shared/providers.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
@@ -185,7 +187,7 @@ export interface OpenSpaceApi {
   /** watches a pull request linked to the session, or stops; null when it is not linked */
   watchPullRequest: (sessionId: string, url: string, watched: boolean) => PullRequestLink | null;
   /** the iOS simulator of a session (server/simulators.ts), offered where its folder holds an iOS app */
-  simulators: { offeredTo: (sessionId: string) => boolean; use: SimulatorUse };
+  simulators: { offeredTo: (sessionId: string) => boolean; use: SimulatorUse; apps: SimulatorAppUse };
   /** the Codex and Gemini workers a session delegates to (server/workers/registry.ts) */
   workers: {
     available(): WorkerCli[];
@@ -225,6 +227,8 @@ const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
 const DELEGATE = 'delegate';
 const GENERATE_IMAGE = 'generate_image';
 const SIMULATOR = 'simulator';
+/** apart from the simulator's touches: it runs the project's code, so allowing one never allows the other */
+const SIMULATOR_APP = 'simulator_app';
 const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session', 'list_pipelines', 'launch_pipeline']);
 
 const restrictField: Json = {
@@ -481,7 +485,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: SIMULATOR, for: ['session'], needs: 'simulator',
-    description: 'Drives the iOS simulator of your session, which the user watches live and can touch too. "devices" lists them; "start" boots one (up to a minute) and answers with its udid: build, install and launch the app yourself with xcodebuild and `xcrun simctl install|launch|openurl <udid>`. "screenshot" gives the screen; touch (x, y) and swipe (x, y to toX, toY) take pixels of that picture. "type" writes in the field in focus. Use this device only, never `simctl boot` another: Atrium shuts it down when the session rests.',
+    description: 'Drives the iOS simulator of your session, which the user watches live and can touch too. "devices" lists them; "start" boots one (up to a minute) and answers with its udid. To build and run the app of your folder on it, use simulator_app. "screenshot" gives the screen; touch (x, y) and swipe (x, y to toX, toY) take pixels of that picture. "type" writes in the field in focus. Use this device only, never `simctl boot` another: Atrium shuts it down when the session rests.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -490,6 +494,19 @@ export const TOOLS: Tool[] = [
         x: { type: 'number' }, y: { type: 'number' }, toX: { type: 'number' }, toY: { type: 'number' },
         ms: { type: 'number', description: 'How long a touch is held or a swipe lasts, 5000 at most' },
         text: { type: 'string', description: 'For type; a new line presses Return' },
+      },
+      required: ['action'],
+    },
+    annotations: write,
+  },
+  {
+    name: SIMULATOR_APP, for: ['session'], needs: 'simulator',
+    description: 'Runs the iOS app of your folder on your session\'s simulator, rather than xcodebuild and simctl by hand. "launch" builds it, installs it and opens it, with the device and Metro started if need be: it answers once the app runs, or with the compiler\'s errors. "reload" reads its JavaScript again, or builds a native app again. "log" gives what the app printed since its launch, "state" how it runs, "close" ends it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['launch', 'reload', 'close', 'log', 'state'] },
+        level: { type: 'string', enum: ['info', 'warn', 'error'], description: 'For log: the least serious lines wanted (default info)' },
       },
       required: ['action'],
     },
@@ -907,11 +924,54 @@ async function saveRules(api: OpenSpaceApi, rules: TagRules, actions: readonly R
 const text = (value: unknown) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
 const failure = (message: string) => ({ ...text(message), isError: true });
 
+type SimulatorAppUse = Pick<SimulatorApps, 'look' | 'launch' | 'reload' | 'stop' | 'logs' | 'states'>;
 type SimulatorUse = Pick<Simulators, 'states' | 'devices' | 'start' | 'stop' | 'touch' | 'swipe' | 'write' | 'button' | 'look' | 'agentSize'>;
 const MAX_TOUCH_MS = 5000;
+/** under the five minutes a client waits for an answer: a longer build is told as going on */
+const LAUNCH_MS = 4 * 60_000;
+const LOG_LEVELS: readonly LogLevel[] = ['info', 'warn', 'error'];
+const MAX_TOLD_LOGS = 200;
+
+/** The app of the simulator as told to the agent: how it runs, or why it does not. */
+function toldApp(app: SimulatorApp, asked = false): Json {
+  const chosen = app.apps.find((each) => each.id === app.chosen);
+  const told = {
+    app: chosen?.name, kind: chosen?.kind, configuration: app.configuration, state: app.phase, ...(app.step ? { step: app.step } : {}),
+    ...(app.warned || app.failed ? { log: `${app.failed} errors, ${app.warned} warnings: action "log"` } : {}),
+    ...(app.failure ? { failed: app.failure } : {}), ...(app.errors.length ? { errors: app.errors } : app.output ? { output: app.output } : {}),
+  };
+  return app.phase === 'failed' && !asked ? failure(JSON.stringify(told, null, 2)) : text(told);
+}
+
+/** The simulator_app tool: in plan mode the app is only looked at, its build runs code. */
+async function runAppTool({ apps }: OpenSpaceApi['simulators'], sessionId: string, args: Json, planning: boolean): Promise<Json> {
+  const words = st.simulator;
+  switch (args.action) {
+    case 'launch': case 'reload': {
+      if (planning) return failure(words.planning);
+      if (!apps.look(sessionId)?.chosen) return failure(words.noApp);
+      let timer: NodeJS.Timeout | undefined;
+      const long = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), LAUNCH_MS); });
+      const app = await Promise.race([apps[args.action](sessionId), long]).finally(() => clearTimeout(timer));
+      return app ? toldApp(app) : text(words.stillBuilding);
+    }
+    case 'close': {
+      if (planning) return failure(words.planning);
+      apps.stop(sessionId);
+      return text('closed');
+    }
+    case 'state': { const app = apps.states()[sessionId] ?? apps.look(sessionId); return app ? toldApp(app, true) : failure(words.noApp); }
+    case 'log': {
+      const least = LOG_LEVELS.indexOf(args.level as LogLevel);
+      const lines = apps.logs(sessionId).filter((entry) => LOG_LEVELS.indexOf(entry.level) >= least).slice(-MAX_TOLD_LOGS);
+      return text(lines.length ? lines.map((entry) => `${new Date(entry.at).toLocaleTimeString('en-GB')} ${entry.level} ${entry.text}`).join('\n') : words.noLog);
+    }
+    default: return failure(words.unknownAppAction);
+  }
+}
 
 /** The simulator tool: its touches are pixels of the picture the agent was given, fractions of the screen for the simulator. In plan mode it only looks. */
-async function runSimulatorTool(simulators: SimulatorUse, sessionId: string, args: Json, planning: boolean): Promise<Json> {
+async function runSimulatorTool({ use: simulators }: OpenSpaceApi['simulators'], sessionId: string, args: Json, planning: boolean): Promise<Json> {
   const words = st.simulator;
   if (planning && args.action !== 'devices' && args.action !== 'screenshot') return failure(words.planning);
   const shown = () => simulators.states()[sessionId];
@@ -1076,7 +1136,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const given = api.workers.delegate(caller.session, { worker, kind: 'image', task: prompt, ...(model ? { model } : {}), scope: { uncommitted: true } });
       return 'error' in given ? failure(given.error) : text(given);
     }
-    case SIMULATOR: return 'session' in caller ? runSimulatorTool(api.simulators.use, caller.session, args, calling?.permissionMode === 'plan') : failure(st.triggers.mcp.unknownTool(name));
+    case SIMULATOR_APP: return 'session' in caller ? runAppTool(api.simulators, caller.session, args, calling?.permissionMode === 'plan') : failure(st.triggers.mcp.unknownTool(name));
+    case SIMULATOR: return 'session' in caller ? runSimulatorTool(api.simulators, caller.session, args, calling?.permissionMode === 'plan') : failure(st.triggers.mcp.unknownTool(name));
     case DELEGATE: case 'list_workers': case 'stop_worker': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       if (name === 'list_workers') return text(api.workers.list(caller.session));

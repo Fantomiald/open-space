@@ -216,6 +216,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const { leave, dialog } = useLeaving(hide);
   const secretsOpen = useSessions((s) => (s.secretsOpen?.sessionId === session.id ? s.secretsOpen : null));
   const openSecrets = useSessions((s) => s.openSecrets);
+  const fillDraft = useSessions((s) => s.fillDraft);
   // the sub-agent whose thread is shown, null for the conversation
   const [agent, setAgent] = useState<string | null>(null);
   // the pictures of the next message: dropped anywhere on the panel, pasted or picked in the composer (App keys the
@@ -245,7 +246,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
 
   const sideContent = panelView === 'flow' ? <RunFlowView sessionId={session.id} />
     : panelView === 'browser' ? <BrowserView session={session} />
-    : panelView === 'simulator' ? <SimulatorView session={session} onCapture={(file) => attachments.add([file])} />
+    : panelView === 'simulator' ? <SimulatorView session={session} onCapture={(file) => attachments.add([file])} onAsk={(text) => fillDraft(session.id, text)} />
     : panelView === 'pages' ? <PagesView session={session} pages={pages} />
     : panelView === 'files' ? <FilesView session={session} />
     : panelView === 'agents' ? <AgentsPanel agents={agents} onOpen={(agentId) => { setAgent(agentId); if (!split) back(); }} />

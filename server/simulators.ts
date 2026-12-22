@@ -39,16 +39,19 @@ const TOUCH = 0x03, BUTTON = 0x04, KEY = 0x06, ORIENTATION = 0x07, SCROLL = 0x0b
 const RUNTIME = /SimRuntime\.iOS-(\d+)-(\d+)/;
 
 export interface Ran { code: number; stdout: Buffer; stderr: string }
-export type Run = (program: string, args: readonly string[], options?: { input?: string; timeout?: number }) => Promise<Ran>;
+export type Run = (program: string, args: readonly string[], options?: { input?: string; timeout?: number; env?: NodeJS.ProcessEnv }) => Promise<Ran>;
 
-export const run: Run = (program, args, { input, timeout = COMMAND_MS } = {}) => new Promise((resolve) => {
-  const child = execFile(program, args, { timeout, encoding: 'buffer', maxBuffer: MAX_OUTPUT }, (error, stdout, stderr) => {
+export const run: Run = (program, args, { input, timeout = COMMAND_MS, env } = {}) => new Promise((resolve) => {
+  const child = execFile(program, args, { timeout, env, encoding: 'buffer', maxBuffer: MAX_OUTPUT }, (error, stdout, stderr) => {
     const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
     resolve({ code, stdout, stderr: error?.killed ? 'timeout' : stderr.toString().trim() });
   });
   child.stdin?.on('error', () => {});
   child.stdin?.end(input ?? '');
 });
+
+/** The same with an environment of its own: for a program that runs a project's code, which must not read the server's. */
+export const runIn = (env: NodeJS.ProcessEnv): Run => (program, args, options) => run(program, args, { ...options, env });
 
 /** Runs a program that outlives Open Space, which does not wait for it. */
 export function runDetached(program: string, args: readonly string[]) {
@@ -268,6 +271,22 @@ export class Simulators {
     } catch (error) {
       if (this.live.get(sessionId) === live) this.fail(sessionId, live, 'picture', error instanceof Error ? error.message : String(error));
     }
+  }
+
+  /** The session's live device, started if it has none: the last one used, else the newest iPhone that is off. Throws why it cannot. */
+  async ensure(sessionId: string): Promise<string> {
+    const shown = this.live.get(sessionId)?.state;
+    if (shown?.phase !== 'live') {
+      const free = (await this.devices()).filter((device) => !device.booted && (!device.sessionId || device.sessionId === sessionId));
+      const device = shown ? { udid: shown.udid } : free.find((each) => each.last) ?? free.find((each) => each.family === 'iphone') ?? free[0];
+      if (!device) throw new Error('no device to start');
+      await this.start(sessionId, device.udid);
+      // a start asked just before by someone else: the same one is waited for
+      for (let waited = 0; this.live.get(sessionId)?.state.phase === 'starting' && waited < BOOT_MS; waited += 250) await this.pause(250);
+    }
+    const state = this.live.get(sessionId)?.state;
+    if (state?.phase !== 'live') throw new Error(state?.failure?.detail || state?.failure?.reason || 'the simulator was stopped');
+    return state.udid;
   }
 
   /** The device leaves the session, shut down if Open Space booted it; a start still under way is called off. */

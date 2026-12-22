@@ -1,0 +1,65 @@
+// The app of a session's folder, built and run on its simulator (server/simulator-apps.ts): what the page shows of it.
+
+export type AppKind = 'expo' | 'react-native' | 'xcode';
+export type AppConfiguration = 'Debug' | 'Release';
+
+/** An app found in the session's folder. `id`: where it is, then its target: how the page names it. */
+export interface FoundApp { id: string; name: string; kind: AppKind }
+
+/** What a launch is doing: the device starting, the iOS project written, its libraries, the code's server, then the build. */
+export type AppStep = 'device' | 'project' | 'pods' | 'metro' | 'compile' | 'install' | 'open';
+
+/** An error of the compiler; `file` relative to the session's folder, '' when it names none. */
+export interface BuildError { file: string; line: number; message: string; code: string }
+
+/** Why a launch failed: the compiler's errors, or the step that did not go through. */
+export type AppFailure = 'build' | 'modules' | 'tool' | AppStep;
+
+export interface SimulatorApp {
+  apps: FoundApp[];
+  /** the one the button launches, null when the folder has none */
+  chosen: string | null;
+  configuration: AppConfiguration;
+  /** launched again once a turn of the session changed its files */
+  relaunch: boolean;
+  /** the app open is not the one chosen, or not in this version: only a launch shows the choice */
+  outdated: boolean;
+  phase: 'idle' | 'launching' | 'running' | 'stopped' | 'crashed' | 'failed';
+  step: AppStep | null;
+  /** the file being compiled, '' between two */
+  file: string;
+  since: number;
+  /** how long the launch that failed ran, in ms */
+  took: number;
+  failure: AppFailure | null;
+  errors: BuildError[];
+  /** the end of what the failed step printed */
+  output: string;
+  /** the code's server is Open Space's, the user's own (never stopped), or none */
+  metro: 'ours' | 'theirs' | null;
+  /** what the log holds since the launch */
+  warned: number;
+  failed: number;
+}
+
+export type LogLevel = 'info' | 'warn' | 'error';
+export interface AppLog { n: number; at: number; level: LogLevel; text: string }
+
+/** An app on the device. */
+export interface InstalledApp { bundleId: string; name: string; version: string; own: boolean; running: boolean }
+
+export type SimulatorAppAction =
+  | { kind: 'look' | 'launch' | 'reload' | 'stop' | 'installed' | 'pick' | 'clearLog' | 'readLog' }
+  | { kind: 'choose'; app?: string; configuration?: AppConfiguration; relaunch?: boolean }
+  | { kind: 'open' | 'close' | 'uninstall'; bundleId: string }
+  | { kind: 'install'; upload: string };
+
+/** An app's identifier: letters, digits, dots and dashes, never an option of a command. */
+export const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,254}$/;
+/** An app dropped on the page: the folder its files were sent under (server/dropped-apps.ts). */
+export const APP_UPLOAD = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** The lines the page and the server keep. */
+export const MAX_APP_LOGS = 1000;
+/** Whether the code reloads without a build: a JavaScript app in Debug. */
+export const reloadsCode = (app: FoundApp | undefined, configuration: AppConfiguration) => !!app && app.kind !== 'xcode' && configuration === 'Debug';

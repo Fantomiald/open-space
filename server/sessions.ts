@@ -1247,6 +1247,12 @@ export class SessionManager {
     return !runsCode(code) || trustedInClaudeCode(cwd, this.deps.home) || this.trusted.has(cwd);
   }
 
+  /** The folder of a session whose code may be run for it: one still trusted now, not only when it started. */
+  codeFolder(id: string): string | null {
+    const info = this.sessions.get(id)?.snapshot();
+    return info && !info.untrusted && this.sessionTrusted(info) ? info.cwd : null;
+  }
+
   private sessionTrusted(info: Pick<SessionInfo, 'cwd' | 'worktree'>): boolean {
     if (this.folderTrusted(info.cwd)) return true;
     const home = info.worktree?.home;
