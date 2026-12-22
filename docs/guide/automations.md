@@ -159,7 +159,7 @@ Webhook data and the words of agents only arrive there, never inside the command
 
 A script step has no session: the pipeline view shows its state, and opening it shows its exit code, duration and the end of its output (both streams, 4,000 characters). The agents that wait for it get that too, as data. It waits like an agent does: after other steps, for your go, for a delay, for a pull request an agent opened, or for the lead. An agent or the lead never sends it back, and the lead starts it only when it waits for the lead.
 
-On a KO, **If its verdict is KO** applies as for an agent: the pipeline stops (the default), the lead decides, or it goes on. Or link its KO output to an agent: that agent gets the output and goes back to work, and the script runs again once it is done (10 times at most).
+On a KO, **If its verdict is KO** applies as for an agent: the pipeline stops (the default), the lead decides, or it goes on. Or link its KO to an agent: that agent gets the output and goes back to work, and the script runs again once it is done (10 times at most). To link it, drag the step's red dot onto the agent, or pick **Send back** in the step's panel (a click on the dot takes you there). The same goes for an agent's step.
 
 A script that had passed runs again when the work before it is redone, whoever sent it back: a review, another script, the lead or you. The agent that sent the work back looks at it again only once the scripts between them have passed, and it gets their output. This goes for every script after that work, a push included: put **Your go** on one that must not run again by itself.
 

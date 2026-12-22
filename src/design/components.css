@@ -4168,9 +4168,12 @@ select:disabled { cursor: default; opacity: 0.6; }
 .cp-flow .react-flow__node.dragging { cursor: grabbing; }
 
 .cp-flow__handle.react-flow__handle { width: 0.7rem; height: 0.7rem; border: var(--border-width) solid var(--panel-edge); background: var(--panel-raised); border-radius: 50%; transition: transform 120ms var(--easing), background 120ms var(--easing); }
-.cp-flow__handle.react-flow__handle:hover, .cp-flow__handle.react-flow__handle.connectingto { transform: translate(var(--handle-shift, 0), -50%) scale(1.35); background: var(--color-accent); border-color: var(--color-accent); }
-.cp-flow__handle.react-flow__handle-left { --handle-shift: -50%; }
-.cp-flow__handle.react-flow__handle-right { --handle-shift: 50%; }
+.cp-flow__handle.react-flow__handle:hover, .cp-flow__handle.react-flow__handle.connectingto { transform: translate(var(--handle-x), var(--handle-y)) scale(1.35); background: var(--color-accent); border-color: var(--color-accent); }
+/* each side's own place, as React Flow sets it: a dot that moved on hover would leave the pointer behind */
+.cp-flow__handle.react-flow__handle-left { --handle-x: -50%; --handle-y: -50%; }
+.cp-flow__handle.react-flow__handle-right { --handle-x: 50%; --handle-y: -50%; }
+.cp-flow__handle.react-flow__handle-top { --handle-x: -50%; --handle-y: -50%; }
+.cp-flow__handle.react-flow__handle-bottom { --handle-x: -50%; --handle-y: 50%; }
 
 .cp-flow__node { position: relative; width: 15.5rem; border-radius: var(--radius-lg); background: var(--panel-raised); box-shadow: inset 0 0 0 var(--border-width) var(--panel-line), var(--shadow-raised); transition: box-shadow 120ms var(--easing); }
 .cp-flow__node:hover { box-shadow: inset 0 0 0 var(--border-width) var(--color-border-strong), var(--shadow-raised); }
@@ -4512,7 +4515,7 @@ button.cp-flow__gate-dot:hover { transform: scale(1.08); }
 .cp-flow .react-flow__edge-path.cp-flow__edge--route { stroke: color-mix(in srgb, var(--tone-error) 80%, transparent); stroke-dasharray: 6 4; }
 .cp-flow__node[data-outs='1'] .cp-flow__handle.react-flow__handle-right[data-out='ko'] { top: 82%; }
 .cp-flow__node[data-outs='1'] .cp-flow__handle.react-flow__handle-bottom[data-out='ko'] { left: 82%; }
-.cp-flow__node[data-outs='1']:not(:hover, [data-selected]) .cp-flow__handle.react-flow__handle[data-out='ko'] { opacity: 0; }
+.cp-flow__node[data-outs='1']:not(:hover, [data-selected], [data-open]) .cp-flow__handle.react-flow__handle[data-out='ko'] { opacity: 0.55; }
 .cp-flow__status[data-tone='wait'] { --status: var(--tone-peer); --status-soft: color-mix(in srgb, var(--tone-peer) 16%, transparent); }
 .cp-flow__waits[data-ko] li span { color: var(--tone-error); }
 @media (prefers-reduced-motion: reduce) { .cp-flow__gate[data-state='ask'] .cp-flow__gate-dot { animation: none; } }

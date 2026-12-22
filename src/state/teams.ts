@@ -293,12 +293,30 @@ export function flowSpots(team: Pick<TeamInput, 'lead' | 'members' | 'start'>): 
   return spots;
 }
 
+export type LinkRefusal = 'self' | 'place' | 'linked' | 'next' | 'swap' | 'loop' | 'ko';
+
+/** Why an OK link, or a KO link, cannot be made from one step to another: null when it can. */
+export function linkRefusal(team: TeamInput, from: string, to: string, ko: boolean): LinkRefusal | null {
+  if (from === to) return 'self';
+  const source = team.members.find((member) => member.id === from);
+  const target = team.members.find((member) => member.id === to);
+  // only Launch may start an OK link without being a step
+  if (!target || (!source && (ko || from !== FLOW_START))) return 'place';
+  if (!source) return null;
+  if (ko) {
+    if (target.afterKo?.includes(from)) return 'linked';
+    if (target.after.includes(from)) return 'next';
+    return source.afterKo?.includes(to) ? 'swap' : null;
+  }
+  if (target.after.includes(from)) return 'linked';
+  if (target.afterKo?.includes(from)) return 'ko';
+  return waitsOn(team, from, to) ? 'loop' : null;
+}
+
 export function linkAfter(team: TeamInput, from: string, to: string): TeamInput | null {
-  if (from === to || !team.members.some((member) => member.id === to)) return null;
+  if (linkRefusal(team, from, to, false)) return null;
   if (from === FLOW_START) return { ...team, members: team.members.map((member) => (member.id === to ? { ...member, after: [] } : member)) };
-  if (!team.members.some((member) => member.id === from) || waitsOn(team, from, to)) return null;
-  const target = team.members.find((member) => member.id === to)!;
-  return target.after.includes(from) || target.afterKo?.includes(from) ? null : toggleAfter(team, to, from);
+  return toggleAfter(team, to, from);
 }
 
 export const PAUSE_PREFIX = 'pause:';
@@ -342,10 +360,7 @@ export function newWait(team: TeamInput, id: string, kind: TeamWait['kind']): Te
 }
 
 export function linkKo(team: TeamInput, from: string, to: string): TeamInput | null {
-  if (from === to || from === FLOW_START || !team.members.some((member) => member.id === from)) return null;
-  const target = team.members.find((member) => member.id === to);
-  const source = team.members.find((member) => member.id === from)!;
-  if (!target || target.afterKo?.includes(from) || target.after.includes(from) || source.afterKo?.includes(to)) return null;
+  if (linkRefusal(team, from, to, true)) return null;
   return { ...team, members: team.members.map((member) => (member.id === to ? { ...member, afterKo: [...(member.afterKo ?? []), from] } : member)) };
 }
 
@@ -356,6 +371,11 @@ export function unlinkKo(team: TeamInput, from: string, to: string): TeamInput {
     const kept = afterKo?.filter((each) => each !== from) ?? [];
     return kept.length ? { ...rest, afterKo: kept } : rest;
   }) };
+}
+
+/** The KO of a step given to another one, in one change. */
+export function moveKo(team: TeamInput, from: string, old: string | undefined, to: string): TeamInput | null {
+  return linkKo(old ? unlinkKo(team, from, old) : team, from, to);
 }
 
 export function placeUpright(team: TeamInput, id: string, spot: TeamSpot): TeamInput {
