@@ -1,7 +1,8 @@
 // Checkpoints per turn, on real throwaway repositories.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -306,6 +307,81 @@ test('no checkpoint past a size of modified tracked files, nor any restore over 
   assert.ok(await failureOf(restoreCheckpoint(root, 'z', 1)) instanceof CheckpointTooBig);
   assert.equal(read(path.join(root, 'data.db'))[0], 'y');
   assert.deepEqual(await checkpointNumbers(root, 'z'), [1, 2]);
+});
+
+test('a file renamed by its case alone comes back under its old name, on a disk that ignores case too', async () => {
+  for (const text of ['one\n', 'changed as well\n']) {
+    const root = repository();
+    await takeCheckpoint(root, 'c');
+    sh(root, 'mv', 'app.ts', 'App.ts');
+    write(path.join(root, 'App.ts'), text);
+    await takeCheckpoint(root, 'c');
+    const restored = await restoreCheckpoint(root, 'c', 1);
+    assert.deepEqual(readdirSync(root).filter((name) => /^app\.ts$/i.test(name)), ['app.ts']);
+    assert.equal(read(path.join(root, 'app.ts')), 'one\n');
+    await restoreCheckpoint(root, 'c', restored.before.number);
+    assert.equal(readdirSync(root).filter((name) => /^app\.ts$/i.test(name)).length, 1);
+    assert.equal(read(path.join(root, 'App.ts')), text);
+  }
+});
+
+test('the files of a folder renamed by its case alone all come back', async () => {
+  const root = repository();
+  await takeCheckpoint(root, 'd');
+  sh(root, 'mv', 'lib', 'moving');
+  sh(root, 'mv', 'moving', 'Lib');
+  await takeCheckpoint(root, 'd');
+  await restoreCheckpoint(root, 'd', 1);
+  assert.deepEqual(readdirSync(root).filter((name) => /^lib$/i.test(name)), ['lib']);
+  assert.equal(read(path.join(root, 'lib', 'util.ts')), 'util\n');
+});
+
+test('a name git holds twice, by its case, is not removed with the one that goes', async () => {
+  const root = repository();
+  await takeCheckpoint(root, 'e');
+  const blob = sh(root, 'rev-parse', 'HEAD:app.ts').trim();
+  sh(root, 'update-index', '--add', '--cacheinfo', `100644,${blob},App.ts`);
+  await takeCheckpoint(root, 'e');
+  await restoreCheckpoint(root, 'e', 1);
+  assert.equal(read(path.join(root, 'app.ts')), 'one\n');
+});
+
+test('an ignored file that differs by its case alone from one git holds is never written over', async (t) => {
+  const root = repository();
+  if (existsSync(path.join(root, 'APP.TS'))) return t.skip('this disk ignores case');
+  write(path.join(root, '.env'), 'KEY=1\n');
+  write(path.join(root, '.ENV'), 'held\n');
+  await takeCheckpoint(root, 'j');
+  await restoreCheckpoint(root, 'j', 1);
+  assert.equal(read(path.join(root, '.env')), 'KEY=1\n');
+});
+
+test('past a total size in the repository, a session gives up its oldest checkpoints, never its last nor another’s', async () => {
+  const root = repository();
+  const size = 256 * 1024;
+  const fill = () => writeFileSync(path.join(root, 'blob.bin'), randomBytes(size));
+  fill();
+  await takeCheckpoint(root, 'other');
+  const guard = { totalLimit: size * 3.5 };
+  for (let turn = 1; turn <= 4; turn++) {
+    fill();
+    assert.equal((await takeCheckpoint(root, 'v', CHECKPOINT_LIMIT, guard))?.oldest, Math.max(1, turn - 1));
+  }
+  assert.deepEqual(await checkpointNumbers(root, 'v'), [3, 4]);
+  assert.deepEqual(await checkpointNumbers(root, 'other'), [1]);
+  fill();
+  assert.equal((await takeCheckpoint(root, 'v', CHECKPOINT_LIMIT, { totalLimit: 1 }))?.oldest, 5);
+  assert.deepEqual(await checkpointNumbers(root, 'v'), [5]);
+});
+
+test('what is committed on a branch does not count in the size of the checkpoints', async () => {
+  const root = repository();
+  writeFileSync(path.join(root, 'blob.bin'), randomBytes(512 * 1024));
+  sh(root, 'add', '.');
+  sh(root, 'commit', '-q', '-m', 'blob');
+  const guard = { totalLimit: 64 * 1024 };
+  for (let turn = 1; turn <= 3; turn++) await takeCheckpoint(root, 'y', CHECKPOINT_LIMIT, guard);
+  assert.deepEqual(await checkpointNumbers(root, 'y'), [1, 2, 3]);
 });
 
 test('a repository is found on Windows, where git prints forward slashes', () => {

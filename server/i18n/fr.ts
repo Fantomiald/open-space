@@ -224,7 +224,7 @@ export const fr = {
   },
   checkpoints: {
     working: (name: string) => `${name} travaille encore: attends la fin de son tour pour revenir en arrière.`,
-    gone: 'Ce point de retour n’existe plus (seuls les 50 derniers sont gardés).',
+    gone: 'Ce point de retour n’existe plus (seuls les 50 derniers sont gardés, moins quand ils pèsent trop lourd).',
     elsewhere: 'Ce point de retour a été gardé dans un autre dossier que celui où la session travaille maintenant : rien n’a été changé.',
     interrupted: (reason: string) => `Le retour s’est arrêté en route : ${reason}. Une partie des fichiers a pu changer ; « Annuler le retour » les remet comme avant.`,
     tooBig: (megabytes: number) => `Les fichiers suivis modifiés pèsent plus de ${megabytes} Mo : leur état actuel ne peut pas être gardé, rien n’a été changé. Commite-les d’abord.`,

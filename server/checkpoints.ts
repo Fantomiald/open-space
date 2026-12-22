@@ -22,6 +22,11 @@ export const UNTRACKED_COUNT_LIMIT = 5000;
 export const UNTRACKED_TOTAL_LIMIT = 64 * 1024 * 1024;
 /** Past this many bytes of modified tracked files, no checkpoint is kept: each one would copy them whole into `.git`. */
 export const TRACKED_TOTAL_LIMIT = 32 * 1024 * 1024;
+/**
+ * Past this many bytes held by the checkpoints of a repository alone (all its sessions, compressed, what a branch, a tag
+ * or a stash also holds not counted), the session that keeps one gives up its oldest ones, never the last.
+ */
+export const CHECKPOINT_TOTAL_LIMIT = 512 * 1024 * 1024;
 /** The untracked files left out that a checkpoint names, at most: past it, it only says there were more. */
 const SKIPPED_NAMED_LIMIT = 5000;
 /** The mode git gives a submodule: a commit of another repository, never a file to write or remove. */
@@ -46,8 +51,13 @@ export interface Checkpoint {
 
 interface GitOptions { env?: Readonly<Record<string, string>>; input?: string }
 
-/** What a checkpoint stays out of: a repository that is the user's home folder, or that holds Atrium's data folder. */
-export interface CheckpointGuard { home?: string; dataDir?: string }
+/** What a checkpoint stays out of (a repository that is the user's home folder, or that holds Atrium's data folder), and the size it stays under. */
+export interface CheckpointGuard {
+  home?: string;
+  dataDir?: string;
+  /** the bytes the checkpoints of a repository may hold; absent: CHECKPOINT_TOTAL_LIMIT */
+  totalLimit?: number;
+}
 
 /** A restore that would overwrite or remove files the state before does not hold (ignored, too big, past the caps). */
 export class RestoreBlocked extends Error {
@@ -308,28 +318,83 @@ async function differences(top: string, from: string, to: string): Promise<Chang
   return found;
 }
 
+/** The bytes the commits `refs` name take on disk, without what a branch, a tag, a stash or HEAD also holds. */
+async function sizeOf(top: string, refs: readonly string[]): Promise<number> {
+  if (!refs.length) return 0;
+  const size = await git(top, ['rev-list', '--objects', '--disk-usage', '--stdin', '--not', `--exclude=${NAMESPACE}/*`, '--all'], { input: `${refs.join('\n')}\n` });
+  return Number(size.trim());
+}
+
+/** Those of a session's checkpoints (`numbers`, oldest first) that fit under `limit` with the others of the repository: the latest ones, one at least. */
+async function fitting(top: string, sessionId: string, numbers: readonly number[], limit: number): Promise<readonly number[]> {
+  const own = new Set(numbers.map((number) => refOf(sessionId, number)));
+  const others = (await git(top, ['for-each-ref', '--format=%(refname)', `${NAMESPACE}/`])).split('\n').filter((ref) => ref && !own.has(ref));
+  const fits = async (from: number) => await sizeOf(top, [...others, ...numbers.slice(from).map((number) => refOf(sessionId, number))]) <= limit;
+  if (numbers.length < 2 || await fits(0)) return numbers;
+  let low = 1;
+  let high = numbers.length - 1;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (await fits(middle)) high = middle;
+    else low = middle + 1;
+  }
+  return numbers.slice(low);
+}
+
 /**
- * Keeps the last `keep` checkpoints of a session made in the repository at `top`, deleting the older ones and those made
- * in another folder; returns the oldest kept (0: none).
+ * Keeps the last `keep` checkpoints of a session made in the repository at `top`, fewer when those of the repository
+ * hold more than `totalLimit` bytes, deleting the older ones and those made in another folder; returns the oldest kept
+ * (0: none).
  */
-export async function pruneCheckpoints(top: string, sessionId: string, keep = CHECKPOINT_LIMIT): Promise<number> {
+export async function pruneCheckpoints(top: string, sessionId: string, keep = CHECKPOINT_LIMIT, totalLimit = CHECKPOINT_TOTAL_LIMIT): Promise<number> {
   const refs = await sessionRefs(top, sessionId);
   const numbers = numbersOf(refs, true);
-  const kept = numbers.slice(Math.max(0, numbers.length - keep));
+  const kept = await fitting(top, sessionId, numbers.slice(Math.max(0, numbers.length - keep)), totalLimit);
   const dropped = [...numbers.slice(0, numbers.length - kept.length), ...numbersOf(refs, false)];
   if (dropped.length) await git(top, ['update-ref', '--stdin'], { input: dropped.map((number) => `delete ${refOf(sessionId, number)}\n`).join('') });
   return kept[0] ?? 0;
 }
+
+/** A path as a disk that ignores case (macOS, Windows) compares it. */
+const folded = (file: string) => file.normalize('NFC').toLowerCase();
+
+/** The paths of a commit, by their folded name: two of them may differ by their case alone. */
+function byFoldedName(files: Iterable<string>): Map<string, string[]> {
+  const names = new Map<string, string[]>();
+  for (const file of files) {
+    const name = folded(file);
+    const same = names.get(name);
+    if (same) same.push(file);
+    else names.set(name, [file]);
+  }
+  return names;
+}
+
+/** Whether two paths of the repository are one file on disk, told apart by their case alone. */
+async function sameOnDisk(top: string, one: string, other: string): Promise<boolean> {
+  const [first, second] = await Promise.all([one, other].map((file) => lstat(path.join(top, file), { bigint: true }).catch(() => null)));
+  return !!first && !!second && first.dev === second.dev && first.ino === second.ino;
+}
+
+/** Whether one of the files `names` holds under another case is, on disk, the file at `file`. */
+async function underAnotherCase(top: string, file: string, names: ReadonlyMap<string, readonly string[]>): Promise<boolean> {
+  for (const other of names.get(folded(file)) ?? []) if (other !== file && await sameOnDisk(top, file, other)) return true;
+  return false;
+}
+
+const filesOf = async (top: string, commit: string) => (await git(top, ['ls-tree', '-r', '-z', '--name-only', commit])).split('\0').filter(Boolean);
 
 /** What is in the way of a restore: on disk, but not in the state before. `folder`: it is on the path of the file. */
 interface Obstacle { step: string; folder: boolean; plain: boolean }
 
 /**
  * The files a restore would write or remove whose path exists on disk while the state before (`current`) does not hold
- * it, a folder on their way included: files git ignores, untracked ones past the caps, `hidden` ones.
+ * it, a folder on their way included: files git ignores, untracked ones past the caps, `hidden` ones. A file it holds
+ * under another case is not in the way: on a disk that ignores case, it answers to both names.
  */
 async function obstacles(top: string, current: string, hidden: ReadonlySet<string>, files: readonly string[]): Promise<Map<string, Obstacle>> {
-  const held = new Set((await git(top, ['ls-tree', '-r', '-z', '--name-only', current])).split('\0').filter((file) => file && !hidden.has(file)));
+  const held = new Set((await filesOf(top, current)).filter((file) => !hidden.has(file)));
+  const names = byFoldedName(held);
   const found = new Map<string, Obstacle>();
   for (const file of files) {
     const parts = file.split('/');
@@ -338,6 +403,7 @@ async function obstacles(top: string, current: string, hidden: ReadonlySet<strin
       if (held.has(step)) continue;
       const info = await lstat(path.join(top, step)).catch(() => null);
       if (!info) break;
+      if (!info.isDirectory() && await underAnotherCase(top, step, names)) continue;
       if (depth === parts.length || !info.isDirectory()) { found.set(file, { step, folder: depth < parts.length, plain: info.isFile() }); break; }
     }
   }
@@ -355,7 +421,7 @@ async function alreadyThere(top: string, changes: readonly Change[]): Promise<Se
 /** Those of `files` the .gitignore files of a commit ignore (and the user's own excludes), whatever the ones on disk say now. */
 async function ignoredAt(top: string, commit: string, files: readonly string[]): Promise<Set<string>> {
   if (!files.length) return new Set();
-  const rules = (await git(top, ['ls-tree', '-r', '-z', '--name-only', commit])).split('\0').filter((file) => path.posix.basename(file) === '.gitignore');
+  const rules = (await filesOf(top, commit)).filter((file) => path.posix.basename(file) === '.gitignore');
   const repository = (await git(top, ['rev-parse', '--absolute-git-dir'])).trim();
   return withIndex(async (index) => {
     const tree = path.join(path.dirname(index), 'tree');
@@ -370,10 +436,20 @@ async function ignoredAt(top: string, commit: string, files: readonly string[]):
   });
 }
 
+/** Those of `files`, gone from `target`, that are on disk a file `target` still has under another case and that is not `written` again. */
+async function keptUnderAnotherCase(top: string, target: string, files: readonly string[], written: ReadonlySet<string>): Promise<Set<string>> {
+  if (!files.length) return new Set();
+  const names = byFoldedName((await filesOf(top, target)).filter((file) => !written.has(file)));
+  const found = new Set<string>();
+  for (const file of files) if (await underAnotherCase(top, file, names)) found.add(file);
+  return found;
+}
+
 /**
  * What a restore has to write and remove to go from the working tree (`current`, a commit of it) to `target`. Left as
  * they are: submodules, the files that were there at `target` without being kept (ignored then, or too big), those
- * already as they should be, and the hidden ones missing on disk (a sparse checkout). Throws RestoreBlocked.
+ * already as they should be, the hidden ones missing on disk (a sparse checkout), and those `target` holds under another
+ * case, on a disk that ignores it. Throws RestoreBlocked.
  */
 async function restorePlan(top: string, current: string, target: string): Promise<{ written: string[]; removed: string[]; files: number }> {
   const hidden = await hiddenFiles(top);
@@ -393,9 +469,11 @@ async function restorePlan(top: string, current: string, target: string): Promis
   }));
   const blocked = new Set([...inTheWay].filter(([file]) => !same.has(file)).map(([, obstacle]) => obstacle.step));
   if (blocked.size) throw new RestoreBlocked([...blocked]);
-  const kept = wanted.filter((change) => !same.has(change.file));
+  const written = new Set(wanted.filter((change) => change.status !== 'D' && !same.has(change.file)).map((change) => change.file));
+  const recased = await keptUnderAnotherCase(top, target, wanted.filter((change) => change.status === 'D').map((change) => change.file), written);
+  const kept = wanted.filter((change) => !same.has(change.file) && !recased.has(change.file));
   return {
-    written: kept.filter((change) => change.status !== 'D').map((change) => change.file),
+    written: [...written],
     removed: kept.filter((change) => change.status === 'D' || change.status === 'T').map((change) => change.file),
     files: kept.length,
   };
@@ -411,14 +489,14 @@ export async function dropCheckpoints(cwd: string, sessionId: string): Promise<v
 }
 
 /** Names `commit` the session's next checkpoint, past `floor` when it has none left (its thread may name older ones). */
-async function record(top: string, sessionId: string, commit: string, head: string | null, keep: number, floor: () => Promise<number>): Promise<Checkpoint> {
+async function record(top: string, sessionId: string, commit: string, head: string | null, keep: number, floor: () => Promise<number>, totalLimit?: number): Promise<Checkpoint> {
   const refs = await sessionRefs(top, sessionId);
   const known = [...numbersOf(refs, true), ...numbersOf(refs, false)];
   const before = (refs.get(CURRENT)?.own ? await resolveCommit(top, refOf(sessionId, CURRENT)) : null) ?? head ?? EMPTY_TREE;
   const files = (await differences(top, before, commit)).length;
   const number = (known.length ? Math.max(...known) : await floor()) + 1;
   await git(top, ['update-ref', '--stdin'], { input: `update ${refOf(sessionId, number)} ${commit}\nupdate ${refOf(sessionId, CURRENT)} ${commit}\n` });
-  return { number, files, oldest: await pruneCheckpoints(top, sessionId, keep) };
+  return { number, files, oldest: await pruneCheckpoints(top, sessionId, keep, totalLimit) };
 }
 
 const NO_FLOOR = () => Promise.resolve(0);
@@ -433,7 +511,7 @@ export async function takeCheckpoint(cwd: string, sessionId: string, keep = CHEC
   const top = await repositoryOf(cwd);
   if (!top || !(await checkpointable(top, guard))) return null;
   const head = await resolveCommit(top, 'HEAD');
-  return record(top, sessionId, await commitWorkingTree(top, head), head, keep, floor);
+  return record(top, sessionId, await commitWorkingTree(top, head), head, keep, floor, guard.totalLimit);
 }
 
 /** Removes a file and the folders it leaves empty, up to the repository's root. */
@@ -472,7 +550,7 @@ export async function restoreCheckpoint(cwd: string, sessionId: string, number: 
   const head = await resolveCommit(top, 'HEAD');
   const current = await commitWorkingTree(top, head);
   const { written, removed, files } = await restorePlan(top, current, target);
-  const before = await record(top, sessionId, current, head, keep + 1, NO_FLOOR);
+  const before = await record(top, sessionId, current, head, keep + 1, NO_FLOOR, guard.totalLimit);
   try {
     for (const file of removed) await removeFile(top, file);
     if (written.length) {
@@ -483,7 +561,7 @@ export async function restoreCheckpoint(cwd: string, sessionId: string, number: 
       });
     }
     await git(top, ['update-ref', refOf(sessionId, CURRENT), target]);
-    const oldest = await pruneCheckpoints(top, sessionId, keep);
+    const oldest = await pruneCheckpoints(top, sessionId, keep, guard.totalLimit);
     return { before: { ...before, oldest }, files };
   } catch (error) {
     throw new RestoreInterrupted({ before, files }, error);

@@ -293,7 +293,7 @@ export const settings = {
       accountsBrowser: { title: 'Navigateur pour tes comptes', hint: '« Mon Chrome »: ton vrai Chrome, connecté partout, par l’extension Claude in Chrome. Dossiers approuvés seulement, au prochain lancement.', options: { shared: 'Navigateur partagé', chrome: 'Mon Chrome' } },
       keptSites: { title: 'Sites gardés connectés', hint: 'Le navigateur partagé y reste connecté, sous-domaines compris. Un site par ligne, Google et YouTube le sont déjà.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Mini-fenêtre automatique', hint: 'Le navigateur d’un testeur s’ouvre en mini-fenêtre quand tu quittes la vue Navigateur.' },
-      keepCheckpoints: { title: 'Garder un point de retour par tour', hint: 'Les fichiers du repo à la fin de chaque tour, 50 par session, rangés dans son .git : c’est ce que « Revenir ici » ramène. Éteint, les prochains tours n’en gardent plus.' },
+      keepCheckpoints: { title: 'Garder un point de retour par tour', hint: 'Les fichiers du repo à la fin de chaque tour, 50 par session et 512 Mo par repo au plus, rangés dans son .git : c’est ce que « Revenir ici » ramène. Éteint, les prochains tours n’en gardent plus.' },
       agentCursor: { title: 'Curseur de l’agent', hint: 'Quand un agent travaille dans un navigateur, son curseur et un liseré à sa couleur montrent où il agit.' },
       roots: { title: 'Dossiers autorisés', hint: 'Coche ceux où tu ranges tes projets.' },
       defaultFolder: { title: 'Dossier par défaut', hint: 'Maj+N lance une session dedans.' },

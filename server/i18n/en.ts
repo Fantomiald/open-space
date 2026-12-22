@@ -203,7 +203,7 @@ export const en: ServerDictionary = {
   },
   checkpoints: {
     working: (name: string) => `${name} is still working: wait for the end of its turn to go back.`,
-    gone: 'This checkpoint no longer exists (only the last 50 are kept).',
+    gone: 'This checkpoint no longer exists (only the last 50 are kept, fewer when they weigh too much).',
     elsewhere: 'This checkpoint was kept in another folder than the one the session works in now: nothing was changed.',
     interrupted: (reason: string) => `Going back stopped halfway: ${reason}. Some files may have changed; “Undo going back” puts them back as before.`,
     tooBig: (megabytes: number) => `The modified tracked files weigh more than ${megabytes} MB: their current state cannot be kept, nothing was changed. Commit them first.`,
