@@ -8,6 +8,9 @@ import { throwaway } from '../throwaway.ts';
 import { baseCommit, compare, parseOptions, type Tools } from './compare.ts';
 import { FIGURES } from './figures.ts';
 
+// what is said differs on a GitHub runner: the tests that want that set it themselves
+delete process.env.GITHUB_ACTIONS;
+
 const scratch = mkdtempSync(path.join(os.tmpdir(), 'compare-test-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -191,7 +194,7 @@ describe('the command', unix, () => {
     refused(command(['--fast']), /--fast/);
     refused(command(['--base', 'nothing-like-this'], { OFFICE_CHROME: process.execPath }), /nothing-like-this/);
     refused(command([], { OFFICE_CHROME: '/no/chrome' }), /Chrome/);
-    refused(command(['--description', '/no/file'], { OFFICE_CHROME: process.execPath }), /no\/file/);
+    refused(command(['--base', 'HEAD', '--description', '/no/file'], { OFFICE_CHROME: process.execPath }), /no\/file/);
     // a checkout that never had npm ci
     const bare = path.join(scratch, 'bare');
     for (const folder of ['scripts/bench', 'server', 'shared']) cpSync(path.join(root, folder), path.join(bare, folder), { recursive: true });

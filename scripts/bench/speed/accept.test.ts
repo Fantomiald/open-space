@@ -36,3 +36,10 @@ test('ignores without a word what is inside an HTML comment, closed or not', () 
 test('ignores a sentence that only mentions the words', () => {
   assert.deepEqual(accepted('Add "Slower on purpose: memory, why" to accept it'), { accepted: new Map(), refused: [] });
 });
+
+test('a comment opening written as code hides nothing: the reviewer reads what follows', () => {
+  for (const code of ['`<!--`', '```\n<!--\n```']) {
+    const read = accepted(`Drops the ${code} lines.\nSlower on purpose: memory, a \`cache\``);
+    assert.deepEqual([...read.accepted], [['memory', 'a `cache`']]);
+  }
+});
