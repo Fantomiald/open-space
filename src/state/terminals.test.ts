@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { TerminalTab } from '../../shared/terminal.ts';
-import { afterOpened, afterTabs, chunkInput, EMPTY_BOOK, openingFor, type TerminalBook } from './terminals.ts';
+import { afterOpened, afterTabs, chunkInput, EMPTY_BOOK, openingFor, type TerminalBook, useTerminals } from './terminals.ts';
 
 const tab = (id: string, sessionId = 's1'): TerminalTab => ({ id, sessionId, title: id });
 const book = (over: Partial<TerminalBook>): TerminalBook => ({ ...EMPTY_BOOK, ...over });
@@ -45,6 +45,20 @@ describe('the tabs of the integrated terminal', () => {
     const before = book({ tabs: [tab('a'), tab('b', 's2')], active: { s1: 'a', s2: 'b' }, pastes: { a: { text: 'ls', run: true } } });
     const after = afterTabs(before, [tab('b', 's2')]);
     assert.deepEqual([after.active, after.pastes], [{ s2: 'b' }, {}]);
+  });
+});
+
+describe('the tabs of a machine’s terminals', () => {
+  it('are listed apart: neither computer’s list takes the other’s tabs, nor says it has no terminal', () => {
+    const tabs = () => useTerminals.getState().tabs.map((each) => each.id).sort();
+    const there = tab('abcd1234_t1', 'abcd1234_s1');
+    useTerminals.getState().receive({ t: 'terminalTabs', available: true, tabs: [tab('a')] });
+    useTerminals.getState().receive({ t: 'terminalTabs', available: false, tabs: [there], machine: 'abcd1234' });
+    assert.deepEqual([tabs(), useTerminals.getState().available], [['a', 'abcd1234_t1'], true]);
+    useTerminals.getState().receive({ t: 'terminalTabs', available: true, tabs: [tab('b')] });
+    assert.deepEqual(tabs(), ['abcd1234_t1', 'b']);
+    useTerminals.getState().receive({ t: 'terminalTabs', available: true, tabs: [], machine: 'abcd1234' });
+    assert.deepEqual(tabs(), ['b']);
   });
 });
 

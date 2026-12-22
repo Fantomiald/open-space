@@ -38,7 +38,7 @@ import type { AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { keepDrafts, writeDraft } from './drafts.ts';
+import { keepDrafts } from './drafts.ts';
 import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
@@ -49,7 +49,9 @@ import { dock, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessio
 import type { Box } from './room-frame.ts';
 import { adoptSeen, concernsUser, newlyWaiting, type SeenSequences } from './queue.ts';
 import { projectOf } from './projects.ts';
-import { changedElsewhere, isWriting, markChanged, newTeamWriter, teamKey, type TeamWriter, withoutPending, withoutSession, writerEnd, writtenBy, writtenTeam } from './team-writer.ts';
+import { homeOf, isShut, listed, machineOf, placeOf, saidOfItself, type Home, type Machines } from './machines.ts';
+import type { MachineLinking, MachineSnapshot } from '../../shared/machines.ts';
+import { changedElsewhere, isWriting, markChanged, newTeamWriter, teamKey, type TeamWriter, withoutPending, writerEnd, writtenBy, writtenTeam } from './team-writer.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 import { openOut } from '../net/out.ts';
 import { outKey, outSize, outTarget, parseOut, type OutTarget } from './out.ts';
@@ -209,7 +211,7 @@ export interface CommandPostState {
   keptViews: Record<string, KeptView>;
   /** the Claude Code conversations found for a folder, to resume one (the last folder and search asked for) */
   conversations: { cwd: string; query: string; list: Conversation[] } | null;
-  /** what each folder asked for by the launcher is in git (null: not in a repository) */
+  /** what each folder asked for by the launcher is in git (null: not in a repository), by placeOf(machine, folder) */
   folderRepos: Record<string, FolderRepo | null>;
   /** the branches panel: the folder whose repository it shows (null: closed), and the branches of each folder asked for */
   branchesFor: string | null;
@@ -219,6 +221,9 @@ export interface CommandPostState {
   openBranches: (cwd: string | null) => void;
   snoozeBranch: (sessionId: string, signature: string) => void;
   sessions: Record<string, SessionInfo>;
+  /** the machines this computer drives (machines.ts), and the link being made to one */
+  machines: Machines;
+  machineLinking: MachineLinking | null;
   /** events of the sessions being followed (selected ones), by session id */
   logs: Record<string, LoggedEvent[]>;
   /** sessions whose log answer has arrived (before that the log is empty because unknown, not because empty) */
@@ -493,6 +498,8 @@ export interface CommandPostState {
 }
 
 let toastId = 0;
+/** the machine the session asked for is on (undefined: this computer): one of another, appearing meanwhile, is not it */
+let awaitedOn: string | undefined;
 /** the last session asked for: asked again with the user's answer when its folder needs trusting */
 let lastCreate: SessionOptions | null = null;
 
@@ -540,14 +547,123 @@ function languageState(preferences: Preferences): { language: Language } {
  * What a reconnection keeps of what was held by session: only that of the sessions the server still has. A session
  * removed while the page was away (from another screen) never sends `forgotten` to this page.
  */
-function keptAcrossReconnection(state: CommandPostState, sessions: Readonly<Record<string, SessionInfo>>) {
-  const kept = <T>(record: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(record).filter(([id]) => id in sessions)) as Record<string, T>;
+function keptAcrossReconnection(state: CommandPostState, keeps: (id: string) => boolean) {
   return {
-    logs: kept(state.logs), logLoaded: kept(state.logLoaded), closedLogIds: state.closedLogIds.filter((id) => id in sessions),
-    changes: kept(state.changes), inspections: kept(state.inspections), asides: kept(state.asides),
-    teamWriters: Object.fromEntries(Object.entries(state.teamWriters).filter(([, writer]) => writer.sessionId === null || writer.sessionId in sessions)),
+    logs: only(state.logs, keeps), logLoaded: only(state.logLoaded, keeps), closedLogIds: state.closedLogIds.filter(keeps),
+    changes: only(state.changes, keeps), inspections: only(state.inspections, keeps), asides: only(state.asides, keeps),
+    teamWriters: Object.fromEntries(Object.entries(state.teamWriters).filter(([, writer]) => writer.sessionId === null || keeps(writer.sessionId))),
   };
 }
+
+/** The entries of a record whose key passes. */
+const only = <T>(record: Readonly<Record<string, T>>, keeps: (key: string) => boolean) =>
+  Object.fromEntries(Object.entries(record).filter(([key]) => keeps(key))) as Record<string, T>;
+
+/** The windows of sessions of a machine not heard of yet, each with its box when it floated: kept in this browser until it is. */
+type AwaitedWindows = Record<string, Box | null>;
+const readAwaited = () => readPreference<AwaitedWindows>('awaited', {});
+const writeAwaited = (awaited: AwaitedWindows) => writePreference('awaited', awaited);
+
+/** Opens again the windows that waited for their machine, now that their sessions are there. */
+function reopenAwaited() {
+  const awaited = readAwaited();
+  const back = Object.keys(awaited).filter((id) => useSessions.getState().sessions[id]);
+  if (!back.length) return;
+  for (const id of back) {
+    const { columns, placeWindow, arrange } = useSessions.getState();
+    const box = awaited[id];
+    const beside = box ? null : addTo(columns, id, maxColumnsHere(), TILING);
+    if (box) placeWindow(id, box);
+    else if (beside) arrange(beside);
+    delete awaited[id];
+  }
+  writeAwaited(awaited);
+  const { selectedId, openIds, focus } = useSessions.getState();
+  if (!selectedId && openIds[0]) focus(openIds[0]);
+}
+
+/**
+ * Takes the sessions `gone` names out of the page. `forever`: with what this browser keeps of them (draft, comments,
+ * seen mark); else their machine is only closed to this computer for now, and their windows wait for it.
+ */
+function letGo(gone: (id: string) => boolean, forever: boolean) {
+  const keeps = (id: string) => !gone(id);
+  const awaited = forever ? only(readAwaited(), keeps) : readAwaited();
+  for (const id of useSessions.getState().openIds.filter(gone)) {
+    if (!forever) awaited[id] = useSessions.getState().free.boxes[id] ?? null;
+    useSessions.getState().closeOpen(id);
+  }
+  writeAwaited(awaited);
+  const state = useSessions.getState();
+  if (forever) {
+    keepDrafts(keeps);
+    const comments = useLineComments.getState();
+    comments.keep(Object.keys(comments.bySession).filter(keeps));
+    writePreference('seen', only(state.seen, keeps));
+    writePreference('branchSnoozes', only(state.branchSnoozes, keeps));
+    useSessions.setState({ seen: only(state.seen, keeps), branchSnoozes: only(state.branchSnoozes, keeps) });
+  }
+  useSessions.setState({
+    sessions: only(state.sessions, keeps), partials: only(state.partials, keeps), ...keptAcrossReconnection(state, keeps),
+    free: Object.keys(state.free.boxes).filter(gone).reduce(withoutWindow, state.free),
+  });
+  writeWindows(useSessions.getState());
+}
+
+/** A machine told its sessions anew: they take the place of the ones it had here, and of no other. */
+function heardSnapshot({ id, sessions, hello }: MachineSnapshot) {
+  const theirs = Object.fromEntries(sessions.map((session) => [session.id, session]));
+  const ofIt = (key: string) => machineOf(key) === id;
+  const { seen } = useSessions.getState();
+  const gone = (key: string) => ofIt(key) && !(key in theirs);
+  letGo(gone, true);
+  const state = useSessions.getState();
+  const seenElsewhere = adoptSeen(state.seen, sessions);
+  if (seenElsewhere !== seen) writePreference('seen', seenElsewhere);
+  const { device, folderCommands, ...said } = hello;
+  const home: Home = {
+    ...said, folderCommands: Object.fromEntries(Object.entries(folderCommands).map(([cwd, commands]) => [placeOf(id, cwd), commands])),
+    directories: [], workerStatus: said.workerStatus ?? {}, workerDetails: said.workerDetails ?? {},
+  };
+  const followed = Object.keys(state.logs).filter(ofIt);
+  useSessions.setState({
+    sessions: { ...only(state.sessions, (key) => !ofIt(key)), ...theirs }, seen: seenElsewhere,
+    partials: only(state.partials, (key) => !ofIt(key)),
+    browsers: { ...only(state.browsers, (key) => !ofIt(key)), ...hello.browsers },
+    // this page's link to it just spoke: what it missed must not be refused because the list of machines is behind
+    machines: { ...state.machines, [id]: { ...(state.machines[id] ?? { id, name: id }), state: 'online', home, scope: device.scope } },
+  });
+  // what was missed while it was away
+  for (const sessionId of followed) state.send({ t: 'log', sessionId, after: state.logs[sessionId].at(-1)?.seq ?? 0 });
+  reopenAwaited();
+  const { selectedId, markSeen, recapOpen } = useSessions.getState();
+  if (selectedId && selectedId in theirs && isVisible() && !recapOpen) markSeen(selectedId);
+}
+
+/**
+ * A message a machine sent about its own computer. It is kept apart, under its id or under its folders' places, and
+ * what is not kept there is dropped: never read as this computer's (its settings, its folders, a question of trust).
+ */
+function heardFrom(machine: string, message: ServerMessage) {
+  const state = useSessions.getState();
+  const known = state.machines[machine];
+  if (!known) return;
+  const home = saidOfItself(homeOf(state, { machine }), machine, message);
+  if (home) {
+    useSessions.setState({ machines: { ...state.machines, [machine]: { ...known, home: { ...homeOf(state, { machine }), ...home } } } });
+    return;
+  }
+  switch (message.t) {
+    case 'folderInfo': useSessions.setState({ folderRepos: { ...state.folderRepos, [placeOf(machine, message.cwd)]: message.repo } }); break;
+    case 'branches': useSessions.setState({ branchLists: { ...state.branchLists, [placeOf(machine, message.cwd)]: branchList(message) } }); break;
+    case 'conversations': useSessions.setState({ conversations: { cwd: placeOf(machine, message.cwd), query: message.query ?? '', list: message.conversations } }); break;
+    case 'paths': heardPaths(message.id, message.query, message.paths); break;
+    // named, so that it does not read as this computer's
+    case 'toast': state.toast(message.kind, `${known.name}: ${message.text}`); break;
+  }
+}
+
+const branchList = ({ root, branches, failed }: Extract<ServerMessage, { t: 'branches' }>) => ({ root, rows: branches, ...(failed ? { failed } : {}) });
 
 export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   connection: 'connecting',
@@ -633,6 +749,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   branchLists: {},
   branchSnoozes: readPreference<Record<string, string>>('branchSnoozes', {}),
   sessions: {},
+  machines: {},
+  machineLinking: null,
   logs: {},
   logLoaded: {},
   closedLogIds: [],
@@ -707,14 +825,25 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   receive: (message) => {
+    if (message.t !== 'machine' && message.machine !== undefined) { heardFrom(message.machine, message); return; }
     const s = get();
     switch (message.t) {
       case 'hello': {
-        const sessions = Object.fromEntries(message.sessions.map((session) => [session.id, session]));
-        keepDrafts(Object.keys(sessions));
-        useLineComments.getState().keep(Object.keys(sessions));
+        const machines = listed(message.machines ?? [], s.machines);
+        // the sessions of each machine: as this computer's server last knew them, else as the page still has them
+        const theirs = (message.machines ?? []).flatMap((machine) => {
+          if (isShut(machine)) return [];
+          return machine.sessions.length ? machine.sessions : Object.values(s.sessions).filter((session) => session.machine === machine.id);
+        });
+        const sessions = Object.fromEntries([...message.sessions, ...theirs].map((session) => [session.id, session]));
+        // a machine has not spoken to this connection yet: nothing of its own is let go before it says its sessions
+        const away = (id: string) => (machineOf(id) ?? '') in machines;
+        const held = (id: string) => id in sessions || away(id);
+        keepDrafts(held);
+        const comments = useLineComments.getState();
+        comments.keep(Object.keys(comments.bySession).filter(held));
         if (message.activeAt) resumeFrom(message.activeAt);
-        const seenElsewhere = adoptSeen(s.seen, message.sessions);
+        const seenElsewhere = adoptSeen(s.seen, Object.values(sessions));
         if (seenElsewhere !== s.seen) { writePreference('seen', seenElsewhere); set({ seen: seenElsewhere }); }
         // the browser's language becomes the setting until the user picks one: the server speaks it too (a device may not set it)
         if (!message.preferences.language && !message.device) s.send({ t: 'preferences', preferences: { language: languageOf(navigator.languages) } });
@@ -723,14 +852,21 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           push: message.device?.push ?? null,
           scope: message.device?.scope ?? null,
           ...languageState(message.preferences),
-          claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
+          claude: message.claude, roots: message.roots, crew: message.crew, sessions, machines, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
-          awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, sessions),
+          browsers: { ...only(s.browsers, away), ...message.browsers }, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
+          awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, held),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
-        const kept = s.selectedId && sessions[s.selectedId] ? { columns: s.columns, selectedId: s.selectedId } : s.selectedId ? null : readLayout();
+        const saved = s.selectedId ? null : readLayout();
+        const kept = s.selectedId && held(s.selectedId) ? { columns: s.columns, selectedId: s.selectedId } : saved;
+        // the windows of a machine's sessions not known yet wait for it
+        const awaited = only(readAwaited(), away);
+        for (const id of [...(Array.isArray(kept?.columns) ? kept.columns.flat() : []), ...Object.keys(s.free.boxes)]) {
+          if (typeof id === 'string' && !sessions[id] && away(id)) awaited[id] = s.free.boxes[id] ?? null;
+        }
+        writeAwaited(awaited);
         // the floating windows of sessions still there (none when the layout is gone), out of the grid
         const prune = (layout: FreeLayout): FreeLayout => {
           const boxes = Object.fromEntries(Object.entries(layout.boxes).filter(([id]) => kept && sessions[id]));
@@ -746,10 +882,21 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         const focused = kept?.selectedId && open.includes(kept.selectedId) ? kept.selectedId : open[0];
         if (focused) get().focus(focused);
         else set({ selectedId: null });
-        // resynchronise the followed sessions: ask for what was missed while disconnected
+        // resynchronise the followed sessions: ask for what was missed while disconnected (a machine's once it speaks)
         for (const id of Object.keys(s.logs)) {
-          if (sessions[id]) s.send({ t: 'log', sessionId: id, after: s.logs[id].at(-1)?.seq ?? 0 });
+          if (sessions[id] && !machineOf(id)) s.send({ t: 'log', sessionId: id, after: s.logs[id].at(-1)?.seq ?? 0 });
         }
+        reopenAwaited();
+        break;
+      }
+      case 'machine': heardSnapshot(message); break;
+      case 'machines': {
+        const machines = listed(message.machines, s.machines);
+        const removed = new Set(Object.keys(s.machines).filter((id) => !(id in machines)));
+        const shut = new Set(message.machines.filter(isShut).map((machine) => machine.id));
+        set({ machines, machineLinking: message.linking });
+        if (removed.size) letGo((id) => removed.has(machineOf(id) ?? ''), true);
+        if (Object.keys(get().sessions).some((id) => shut.has(machineOf(id) ?? ''))) letGo((id) => shut.has(machineOf(id) ?? ''), false);
         break;
       }
       case 'session': {
@@ -758,7 +905,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (seenElsewhere !== s.seen) writePreference('seen', seenElsewhere);
         set({ sessions: { ...previous, [message.session.id]: message.session }, seen: seenElsewhere });
         followTeamWriter(previous[message.session.id], message.session);
-        if (s.awaitingNew && !previous[message.session.id]) {
+        if (s.awaitingNew && !previous[message.session.id] && message.session.machine === awaitedOn) {
           // a new session with several open joins them when there is room, else takes the place of the one in use
           // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
           set({ awaitingNew: false, launcherOpen: false, newSessionSection: null });
@@ -796,29 +943,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'terminals': set({ terminals: message.choices }); break;
       case 'forges': set({ forges: message.forges }); break;
       case 'trustNeeded': if (lastCreate) set({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate } }); break;
-      case 'forgotten': {
-        const { [message.sessionId]: _removed, ...sessions } = s.sessions;
-        const gone = message.sessionId;
-        const without = <T>(record: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(record).filter(([id]) => id !== gone)) as Record<string, T>;
-        const { [message.sessionId]: _seen, ...seen } = s.seen;
-        writePreference('seen', seen);
-        if (s.branchSnoozes[message.sessionId]) {
-          const { [message.sessionId]: _snooze, ...branchSnoozes } = s.branchSnoozes;
-          writePreference('branchSnoozes', branchSnoozes);
-          set({ branchSnoozes });
-        }
-        writeDraft(message.sessionId, '');
-        if (s.openIds.includes(message.sessionId)) get().closeOpen(message.sessionId);
-        const after = get();
-        set({
-          sessions, seen, free: withoutWindow(after.free, gone),
-          logs: without(after.logs), logLoaded: without(after.logLoaded), closedLogIds: after.closedLogIds.filter((id) => id !== gone),
-          teamWriters: withoutSession(after.teamWriters, gone),
-          changes: without(after.changes), inspections: without(after.inspections), partials: without(after.partials), asides: without(after.asides),
-        });
-        writeWindows(get());
-        break;
-      }
+      case 'forgotten': letGo((id) => id === message.sessionId, true); break;
       case 'aside': {
         const { [message.sessionId]: _old, ...asides } = s.asides;
         set({ asides: message.aside ? { ...asides, [message.sessionId]: message.aside } : asides });
@@ -878,7 +1003,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       }
       case 'conversations': set({ conversations: { cwd: message.cwd, query: message.query ?? '', list: message.conversations } }); break;
       case 'folderInfo': set({ folderRepos: { ...s.folderRepos, [message.cwd]: message.repo } }); break;
-      case 'branches': set({ branchLists: { ...s.branchLists, [message.cwd]: { root: message.root, rows: message.branches, ...(message.failed ? { failed: message.failed } : {}) } } }); break;
+      case 'branches': set({ branchLists: { ...s.branchLists, [message.cwd]: branchList(message) } }); break;
       case 'crew': set({ crew: message.crew }); break;
       case 'agents': set({ agents: message.agents }); break;
       case 'quota': set({ quota: message.quota }); break;
@@ -1162,6 +1287,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   createMod: (text, here = false) => {
     if (!get().send({ t: 'createMod', text, ...(here ? { background: true as const } : {}) })) return false;
+    awaitedOn = undefined;
     set(here ? { modHere: true, modsOpen: false } : { awaitingNew: true, modsOpen: false });
     return true;
   },
@@ -1178,7 +1304,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const mod = s.mods?.find((each) => each.id === id);
     if (!mod) return;
     set({ modsOpen: false });
-    const session = Object.values(s.sessions).find((each) => each.cwd === mod.folder);
+    const session = Object.values(s.sessions).find((each) => !each.machine && each.cwd === mod.folder);
     if (session) s.show(session.id);
     else s.createSession({ cwd: mod.folder, model: s.preferences.model || undefined, permissionMode: s.preferences.permissionMode });
   },
@@ -1405,10 +1531,14 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   openTerminal: (sessionId) => get().send(sessionId ? { t: 'openTerminal', sessionId } : { t: 'openTerminal' }),
-  duplicateSession: (sessionId) => { if (get().send({ t: 'duplicate', sessionId })) set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null }); },
+  duplicateSession: (sessionId) => {
+    if (!get().send({ t: 'duplicate', sessionId })) return;
+    awaitedOn = machineOf(sessionId) ?? undefined;
+    set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null });
+  },
   createSession: (options) => {
     if (!get().send({ t: 'create', options })) return false;
-    if (!options.background) { get().openModPage(null); set({ awaitingNew: true }); }
+    if (!options.background) { get().openModPage(null); awaitedOn = undefined; set({ awaitingNew: true }); }
     lastCreate = options;
     return true;
   },
@@ -1451,10 +1581,16 @@ export const selectSessionsCovered = (state: Pages) => !!state.modPage || state.
 /** Whether Escape is the selected session's (interrupt it, close a side view, close it): not while Settings or a page lies over it. */
 export const escapeReachesSessions = (state: Pages & Pick<CommandPostState, 'settingsOpen'>) => !state.settingsOpen && !selectSessionsCovered(state);
 
-/** The commands offered in a session folder (the ones of no folder until it was probed), or with no folder. */
-export const commandsIn = (state: Pick<CommandPostState, 'commands' | 'folderCommands'>, cwd?: string): SlashCommand[] => (cwd && state.folderCommands[cwd]) || state.commands;
+/** The commands offered in a session folder (the ones of no folder until it was probed), or with no folder, on its computer. */
+export const commandsIn = (state: CommandPostState, cwd?: string, machine?: string): SlashCommand[] => {
+  const home = homeOf(state, { machine });
+  return (cwd && home.folderCommands[placeOf(machine, cwd)]) || home.commands;
+};
 
-/** The sessions whose process runs another Claude Code than the one installed (`version`): the next launch takes it. */
+/**
+ * The sessions whose process runs another Claude Code than the one installed here (`version`): the next launch takes it.
+ * A machine's run its own.
+ */
 export const outdatedSessions = (sessions: readonly SessionInfo[], version: string | undefined) =>
-  version ? sessions.filter((session) => session.claudeVersion !== undefined && session.claudeVersion !== version) : [];
+  version ? sessions.filter((session) => !session.machine && session.claudeVersion !== undefined && session.claudeVersion !== version) : [];
 export const selectOutdatedCount = (state: CommandPostState) => outdatedSessions(Object.values(state.sessions), state.claude?.version).length;

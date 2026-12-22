@@ -2,6 +2,7 @@
 // its panel is open, and what a code block's Run button pastes into it. The server owns the tabs (`terminalTabs`); the
 // page only keeps which one it shows. A panel's views (src/command/TerminalPanel.tsx) hear their tab's output here.
 import { create } from 'zustand';
+import { machineOf } from '../../shared/machines.ts';
 import type { ServerMessage } from '../../shared/protocol.ts';
 import { actionOf, comboOf, resolveShortcuts } from '../../shared/shortcuts.ts';
 import { MAX_TERMINAL_INPUT, type TerminalTab } from '../../shared/terminal.ts';
@@ -137,7 +138,10 @@ export const useTerminals = create<TerminalsState>((set, get) => ({
       set(afterOpened(get(), message.requestId, 'error' in message ? null : message.terminalId));
       return;
     }
-    const book = afterTabs(get(), message.tabs);
+    // each computer lists its own tabs (this one, or a machine): the others' stay
+    const others = get().tabs.filter((tab) => (machineOf(tab.id) ?? undefined) !== message.machine);
+    const book = afterTabs(get(), [...others, ...message.tabs]);
+    if (message.machine) { set(book); return; }
     // without a terminal on the server, nothing asked for will come
     set({ ...book, available: message.available, ...(message.available ? {} : { opening: {} }) });
   },

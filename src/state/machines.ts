@@ -1,0 +1,77 @@
+// The machines this computer drives (shared/machines.ts) as the page knows them: their state, what each said of itself,
+// and which computer a session, a folder or a file is on. A machine's settings, models and folders are kept apart from
+// this computer's, and a folder of a machine never stands for the folder of the same path here.
+import type { DeviceScope } from '../../shared/devices.ts';
+import { machineOf, namedMachine, type MachineInfo, type MachineKnown } from '../../shared/machines.ts';
+import type { ClaudeInfo, ClientMessage, ModelChoice, Preferences, Quota, ServerMessage, SlashCommand, WorkerCli, WorkerDetails, WorkerSignIn } from '../../shared/protocol.ts';
+
+export { machineOf };
+
+/** What one computer offers its sessions: for this one the store itself, for a machine what it said of itself. */
+export interface Home {
+  models: ModelChoice[];
+  commands: SlashCommand[];
+  /** by placeOf(machine, folder) */
+  folderCommands: Record<string, SlashCommand[]>;
+  roots: string[];
+  directories: string[];
+  browserAvailable: boolean;
+  workerStatus: Partial<Record<WorkerCli, WorkerSignIn>>;
+  workerDetails: Partial<Record<WorkerCli, WorkerDetails>>;
+  claude: ClaudeInfo | null;
+  quota: Quota | null;
+  preferences: Preferences | null;
+}
+
+/** A machine; `home` and `scope` (what it lets this computer do) once it spoke to this page. */
+export interface Machine extends Omit<MachineInfo, 'address'> { address?: string; home?: Home; scope?: DeviceScope }
+export type Machines = Readonly<Record<string, Machine>>;
+
+/** A machine not heard yet offers nothing: never what this computer offers. */
+const UNHEARD: Home = {
+  models: [], commands: [], folderCommands: {}, roots: [], directories: [], browserAvailable: false, workerStatus: {}, workerDetails: {},
+  claude: null, quota: null, preferences: null,
+};
+
+/** A folder as the page keys it: its path here, under its machine's id there. */
+export const placeOf = (machine: string | null | undefined, cwd: string) => (machine ? `${machine}:${cwd}` : cwd);
+
+/** The computer of a session (or of a machine picked for a new one): the same object until what it offers changes. */
+export const homeOf = (state: Home & { machines: Machines }, session?: { machine?: string }): Home =>
+  session?.machine ? (state.machines[session.machine]?.home ?? UNHEARD) : state;
+
+/** Where the page gets a file of a session: from this computer, which fetches it from the session's machine. */
+export function fileUrl(sessionId: string, path: string) {
+  const machine = machineOf(sessionId);
+  return machine ? `/machines/${machine}${path}` : path;
+}
+
+/** The machines as just listed, each keeping what it already said of itself. */
+export function listed(machines: readonly (Omit<MachineKnown, 'address' | 'sessions'> & { address?: string; sessions?: unknown })[], known: Machines): Record<string, Machine> {
+  return Object.fromEntries(machines.map(({ sessions: _sessions, ...machine }) => [machine.id, { home: known[machine.id]?.home, scope: known[machine.id]?.scope, ...machine }]));
+}
+
+/** Whether nothing of this machine is shown: its Atrium does not speak what this one does, or it no longer knows this computer. */
+export const isShut = ({ state }: Pick<Machine, 'state'>) => state === 'older' || state === 'newer' || state === 'revoked';
+
+/** The name of the machine a message is for while that one cannot take it; null when it may leave. */
+export function offlineName(machines: Machines, message: ClientMessage): string | null {
+  const id = namedMachine(message);
+  const machine = id ? machines[id] : undefined;
+  return machine && machine.state !== 'online' ? machine.name : null;
+}
+
+/** What a machine says of its own computer, as the changes to its `home`; null for anything else it sends. */
+export function saidOfItself(home: Home, machine: string, message: ServerMessage): Partial<Home> | null {
+  switch (message.t) {
+    case 'commands': return { commands: message.commands };
+    case 'folderCommands': return { folderCommands: { ...home.folderCommands, [placeOf(machine, message.cwd)]: message.commands } };
+    case 'models': return { models: message.models };
+    case 'directories': return { directories: message.directories };
+    case 'quota': return { quota: message.quota };
+    case 'claude': return { claude: message.claude };
+    case 'workerStatus': return { workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}) };
+    case 'preferences': return { preferences: message.preferences, roots: message.roots };
+    default: return null;
+  }
+}

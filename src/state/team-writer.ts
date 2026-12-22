@@ -43,9 +43,6 @@ export const markChanged = (writers: TeamWriters, teamIds: readonly string[]): T
 export const withoutPending = (writers: TeamWriters): TeamWriters =>
   Object.fromEntries(Object.entries(writers).filter(([, writer]) => writer.sessionId !== null || !isWriting(writer)));
 
-export const withoutSession = (writers: TeamWriters, sessionId: string): TeamWriters =>
-  Object.fromEntries(Object.entries(writers).filter(([, writer]) => writer.sessionId !== sessionId));
-
 export function writtenBy(writers: TeamWriters, previous: SessionInfo | undefined, session: SessionInfo): string | null {
   const writing = Object.entries(writers).filter(([, writer]) => isWriting(writer));
   const known = writing.find(([, writer]) => writer.sessionId === session.id);
