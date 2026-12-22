@@ -36,18 +36,27 @@ export async function startServer(here: Throwaway, project: string, data: Seeded
     OFFICE_DIR: data.office, OFFICE_ROOTS: data.roots, ...(maxLive === null ? {} : { OFFICE_MAX_LIVE: maxLive }),
     CLAUDE_BIN: path.join(import.meta.dirname, 'fake-claude.ts'),
   };
+  const from = performance.now();
+  let startedMs: number | undefined;
+  const link = /http:\S+pair\?secret=\S+/;
   const server = here.run(process.execPath, ['--import', pathToFileURL(path.join(import.meta.dirname, 'probe.ts')).href, 'server/index.ts'], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   let said = '';
-  const hear = (chunk: Buffer) => { said = `${said}${chunk.toString()}`.slice(-10_000); };
+  const hear = (chunk: Buffer) => {
+    said = `${said}${chunk.toString()}`.slice(-10_000);
+    // here and not where it is awaited, which looks every 100 ms
+    if (link.test(said)) startedMs ??= performance.now() - from;
+  };
   server.stdout!.on('data', hear);
   server.stderr!.on('data', hear);
   const pair = await until('the server to print its link', 60, () => {
     if (server.exitCode !== null) throw new Error(`the server stopped:\n${said}`);
-    return /http:\S+pair\?secret=\S+/.exec(said)?.[0];
+    return link.exec(said)?.[0];
   });
   return {
     port,
     pair,
+    pid: server.pid!,
+    startedMs: startedMs!,
     start: () => ask(server, 'bench:start'),
     read: async () => await ask(server, 'bench:read') as ServerNumbers,
   };
