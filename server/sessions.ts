@@ -2123,6 +2123,8 @@ export class SessionManager {
   }
   /** The user saw the session up to `seq`, on one of their screens (SessionInfo.seenSeq); nothing for a session gone meanwhile. */
   markSeen(id: string, seq: number) { this.sessions.get(id)?.markSeen(seq); }
+
+  markUnread(id: string) { this.sessions.get(id)?.markUnread(); }
   showResult(id: string, ...args: Parameters<Session['showResult']>) { return this.session(id).showResult(...args); }
   setPending(id: string, items: readonly unknown[]): string[] { return this.session(id).setPending(items); }
   dismissPending(id: string, itemId: string) { this.session(id).dismissPending(itemId); }
@@ -2314,6 +2316,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     cache: parseCache(raw.cache),
     tags: storedTags(raw).length ? storedTags(raw) : undefined,
     seenSeq: typeof raw.seenSeq === 'number' && Number.isInteger(raw.seenSeq) && raw.seenSeq > 0 ? raw.seenSeq : undefined,
+    unread: raw.unread === true || undefined,
     suggestedTag: storedTags({ tag: raw.suggestedTag })[0],
     pending: parsePending(raw.pending),
     dismissedPending: parseDismissed(raw.dismissedPending),

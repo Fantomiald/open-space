@@ -102,6 +102,17 @@ describe('what the user has seen, on every screen', () => {
     useSessions.getState().markSeen('mac');
     assert.equal(sent.filter((message) => message.t === 'seen').length, 1, 'nothing new seen, nothing sent');
   });
+
+  it('keeps the open session marked as unread until the user goes back to it', () => {
+    const sent: ClientMessage[] = [];
+    const marked = { ...session('mac'), seenSeq: 5, unread: true as const };
+    useSessions.setState({ send: (message) => { sent.push(message); return true; }, seen: { mac: 5 }, selectedId: 'mac' });
+    useSessions.getState().receive({ t: 'session', session: marked });
+    useSessions.getState().markSeen('mac');
+    assert.deepEqual(sent.filter((message) => message.t === 'seen'), []);
+    useSessions.getState().focus('mac');
+    assert.deepEqual(sent.filter((message) => message.t === 'seen'), [{ t: 'seen', sessionId: 'mac', seq: 5 }]);
+  });
 });
 
 describe('the count of sessions waiting for the user (the Sessions tab, the badge)', () => {

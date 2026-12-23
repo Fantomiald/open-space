@@ -246,7 +246,7 @@ function shapes(machine: string) {
     workers: may(list(z.object({ id: str, name: str, worker: cli, kind: z.enum(['review', 'task', 'image']), since: num } satisfies Shape<WorkerInfo>))),
     background: may(list(z.object({ id: str, description: str, kind: may(z.enum(['shell', 'monitor'])) } satisfies Shape<BackgroundTask>))),
     scheduled: may(num), pausedUntil: may(num), pausedCrons: may(num), command: str, lastMessage: str, lastWords: may(str), result: may(z.object({ text: str, turn: num })), error: may(str), turnFailed: may(yes), signedOut: may(yes),
-    resumable: bool, lastSeq: num, seenSeq: may(num), conversationId: may(rawId), context: may(z.object({ used: num, max: num })), agentCostUsd: may(num),
+    resumable: bool, lastSeq: num, seenSeq: may(num), unread: may(yes), conversationId: may(rawId), context: may(z.object({ used: num, max: num })), agentCostUsd: may(num),
     cache: may(z.object({ requests: list(cacheRequest), totals: z.object({ requests: num, read: num, write: num, uncached: num, output: num, rebuilds: num, rebuildUsd: num }) } satisfies Shape<SessionCache>)),
     remote: may(z.object({ url: z.union([z.literal(''), url]), state: z.enum(['connecting', 'connected', 'failed']) })),
     chrome: may(z.object({ url, title: str, at: num, picture: may(z.object({ name: stored, url: str, at: num })) } satisfies Shape<ChromeView>)),

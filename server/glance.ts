@@ -18,7 +18,7 @@ const oneLine = (text: string) => cut(text.trim().split('\n')[0] ?? '', LINE);
 /** The first line of an agent's message, without its Markdown marks. */
 const firstWords = (text: string) => oneLine(withoutFormats(text).replace(/\*\*|`+|^\s*(?:#{1,6}|[-*])\s+/gm, ''));
 const isPaused = (session: SessionInfo) => session.state === 'wait' && session.pausedUntil !== undefined;
-const unread = (session: SessionInfo) => (session.quietFrom ?? session.lastSeq) > (session.seenSeq ?? 0);
+const unread = (session: SessionInfo) => session.unread === true || (session.quietFrom ?? session.lastSeq) > (session.seenSeq ?? 0);
 const broke = (session: SessionInfo) => (session.state === 'error' || (session.state === 'wait' && session.turnFailed === true)) && unread(session);
 const asks = (session: SessionInfo) => session.permissions.length > 0;
 const works = (session: SessionInfo) => session.state === 'work' || session.state === 'starting'

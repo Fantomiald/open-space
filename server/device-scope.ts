@@ -31,7 +31,7 @@ const ALWAYS: readonly MessageType[] = [
   // stopping a session's use of the Mac's apps: turning it on and agreeing to an app are the computer's (deviceMay)
   'computerStop',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
-  'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
+  'rename', 'tags', 'dismissSuggestedTag', 'seen', 'unread', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
   'create', 'directories', 'folderInfo', 'conversations',
   // what a session changed, a folder's branches, what Claude Code spent: read only

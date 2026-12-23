@@ -388,7 +388,7 @@ export interface CommandPostState {
   toggleOpen: (sessionId: string) => void;
   zoom: (sessionId: string | null) => void;
   /** one of the open sessions takes the keyboard (the user clicked in it) */
-  focus: (sessionId: string) => void;
+  focus: (sessionId: string, restored?: boolean) => void;
   /** asks the server for a session's conversation, once: its events keep it up to date from then on */
   follow: (sessionId: string) => void;
   /** takes one of the open sessions out */
@@ -453,7 +453,7 @@ export interface CommandPostState {
   /** a window out goes back into this page */
   putBack: (target: OutTarget) => void;
   /** the user is looking at this session: what it shows now is no longer news */
-  markSeen: (sessionId: string) => void;
+  markSeen: (sessionId: string, opened?: boolean) => void;
   setView: (view: View) => void;
   setProject: (project: string) => void;
   toggleNotifications: () => void;
@@ -1048,7 +1048,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         get().arrange(columns, floating);
         const open = get().openIds;
         const focused = kept?.selectedId && open.includes(kept.selectedId) ? kept.selectedId : open[0];
-        if (focused) get().focus(focused);
+        if (focused) get().focus(focused, true);
         else set({ selectedId: null });
         // resynchronise the followed sessions: ask for what was missed while disconnected (a machine's once it speaks)
         for (const id of Object.keys(s.logs)) {
@@ -1355,14 +1355,14 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   zoom: (sessionId) => set({ zoomedId: sessionId && get().openIds.length > 1 ? sessionId : null }),
 
-  focus: (sessionId) => {
+  focus: (sessionId, restored = false) => {
     const s = get();
     if (sessionId !== s.selectedId) {
       const { [sessionId]: kept, ...others } = s.keptViews;
       const keptViews = s.selectedId && isKept(s.panelView) ? { ...others, [s.selectedId]: s.panelView } : others;
       set({ selectedId: sessionId, searchOpen: false, panelView: kept ?? 'thread', keptViews });
     }
-    s.markSeen(sessionId);
+    s.markSeen(sessionId, !restored);
     writeLayout(get().columns, sessionId);
     s.follow(sessionId);
   },
@@ -1627,15 +1627,16 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (target.kind === 'browser' && s.sessions[target.sessionId]) s.openPip({ sessionId: target.sessionId, lane: target.lane });
   },
 
-  markSeen: (sessionId) => {
+  markSeen: (sessionId, opened = false) => {
     const s = get();
     const session = s.sessions[sessionId];
-    if (!userHere() || !session || (s.seen[sessionId] ?? 0) >= session.lastSeq) return;
+    if (!userHere() || !session) return;
+    if (session.unread ? !opened : (s.seen[sessionId] ?? 0) >= session.lastSeq) return;
     const seen = { ...s.seen, [sessionId]: session.lastSeq };
     writePreference('seen', seen);
     set({ seen });
     // the user's other screens count it as seen too (SessionInfo.seenSeq)
-    if ((session.seenSeq ?? 0) < session.lastSeq) s.send({ t: 'seen', sessionId, seq: session.lastSeq });
+    if (session.unread || (session.seenSeq ?? 0) < session.lastSeq) s.send({ t: 'seen', sessionId, seq: session.lastSeq });
   },
 
   setProject: (project) => {

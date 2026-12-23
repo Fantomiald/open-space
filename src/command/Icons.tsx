@@ -230,6 +230,7 @@ export const InstructionsOffIcon = icon(FileX);
 export const SkillOffIcon = icon(LightbulbOff);
 export const MemoryOffIcon = icon(BookX);
 export const InboxIcon = icon(Inbox);
+export const UnreadIcon = icon(CircleCheck);
 export const PeakIcon = icon(Zap);
 export const ChevronLeftIcon = icon(ChevronLeft);
 export const ChevronRightIcon = icon(ChevronRight);

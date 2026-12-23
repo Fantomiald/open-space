@@ -2204,6 +2204,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'rename': sessions.rename(message.sessionId, message.name); break;
     case 'tags': sessions.setTags(message.sessionId, message.tags, true); break;
     case 'seen': sessions.markSeen(message.sessionId, message.seq); break;
+    case 'unread': sessions.markUnread(message.sessionId); break;
     case 'dismissPending': sessions.dismissPending(message.sessionId, message.id); break;
     case 'dismissSuggestedTag': sessions.dismissSuggestedTag(message.sessionId); break;
     case 'renameTag': await renameTag(message.from, message.to); break;

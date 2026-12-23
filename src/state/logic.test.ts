@@ -9,7 +9,7 @@ import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placeme
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, pageCopy, threadOf, currentTurn, turnPhase, turnWord, runningDrawings, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
-import { attentionKind, attentionQueue, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, relaysAtLimit, sessionsSignal, tabTitle } from './queue.ts';
+import { attentionKind, attentionQueue, canMarkUnread, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, relaysAtLimit, sessionsSignal, tabTitle } from './queue.ts';
 import { sessionStatus } from './status.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
@@ -145,6 +145,16 @@ describe('attention queue', () => {
     const before = { a: session('a', 'work'), b: session('b', 'wait'), c: session('c', 'work') };
     const after = [session('a', 'wait'), session('b', 'wait'), session('c', 'error'), session('d', 'perm')];
     assert.deepEqual(newlyWaiting(before, after).map((item) => item.session.id), ['d', 'a']);
+  });
+
+  it('a session marked as unread waits for the user again, without ringing', () => {
+    const read = session('a', 'wait', { lastSeq: 7 }), marked = { ...read, unread: true as const };
+    assert.equal(canMarkUnread(read, { a: 7 }), true);
+    assert.equal(attentionKind(marked, { a: 7 }), 'finished');
+    assert.deepEqual(newlyWaiting({ a: read }, [marked], { a: 7 }), []);
+    assert.equal(canMarkUnread(marked, { a: 7 }), false, 'already unread');
+    assert.equal(canMarkUnread(session('w', 'work'), { w: 9 }), false);
+    assert.equal(canMarkUnread(session('n', 'wait', { turns: 0 }), { n: 9 }), false, 'nothing to read yet');
   });
 
   it('puts the count in the tab title', () => {
