@@ -1,5 +1,6 @@
 //! Keys of a session and the vault.
 
+pub mod app_port;
 pub mod key_file;
 pub mod secrets;
 pub mod vault;
