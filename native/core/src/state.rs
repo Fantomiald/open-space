@@ -1,4 +1,4 @@
-//! What the server said: the sessions, one conversation as rows, and the mods. No GPUI here.
+//! What the server said: the sessions, one conversation as rows, and the mods. No user interface here.
 
 use serde::Deserialize;
 use serde_json::{Map, Value};

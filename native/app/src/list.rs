@@ -48,7 +48,6 @@ fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Enter => {
             if let Some(id) = app.list.cursor.clone() {
                 app.open(&id, tx);
-                crate::web::picked(&id, tx);
             }
         }
         _ => return false,
@@ -86,7 +85,6 @@ impl Place for List {
                 let line = line.on_press(move |app: &mut Atrium, tx: &mut Tx| {
                     app.list.cursor = Some(id.clone());
                     app.open(&id, tx);
-                    crate::web::picked(&id, tx);
                 });
                 aria_option(line, Some(&row_.label()), under, under, false, Some((index + 1, list.rows.len())))
             },

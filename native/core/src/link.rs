@@ -1,5 +1,4 @@
-//! The wire to the server: the pair link, the cookie, and the WebSocket on a thread of its own. A browser page has no
-//! socket of its own: there only what is read and what is sent is here, and `link_web` carries it.
+//! The wire to the server: the pair link, the cookie, and the WebSocket on a thread of its own.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +8,6 @@ use serde_json::{Value, json};
 
 use crate::state::Message;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub use socket::start;
 
 const VARIABLE: &str = "ATRIUM_PAIR";
@@ -19,8 +17,6 @@ const WRONG: &str = "not a pair link: expected http://127.0.0.1:<port>/pair?secr
 
 /// A pair link of a server of this computer. No Debug: it holds the secret.
 #[derive(Clone)]
-// without a socket, nothing here reads where the link leads
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub struct Link {
     pub(crate) host: &'static str,
     pub(crate) port: u16,
@@ -83,7 +79,7 @@ impl Link {
         let host = ["127.0.0.1", "localhost"].into_iter().find(|own| *own == host).ok_or("only a server of this computer is accepted: 127.0.0.1 or localhost")?;
         let port: u16 = port.parse().ok().filter(|port| *port != 0).ok_or_else(wrong)?;
         if port == EVERYDAY_PORT {
-            return Err(format!("port {EVERYDAY_PORT} is the everyday Atrium: the prototype only runs against a test server"));
+            return Err(format!("port {EVERYDAY_PORT} is the everyday Atrium: this window only runs against a test server"));
         }
         let secret = path.strip_prefix("pair?secret=").ok_or_else(wrong)?;
         if secret.is_empty() || !secret.bytes().all(|byte| byte.is_ascii_graphic()) {
@@ -93,7 +89,6 @@ impl Link {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 mod socket {
     use std::io::{ErrorKind, Read, Write};
     use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -273,7 +268,7 @@ mod tests {
     #[test]
     fn the_everyday_port_is_refused() {
         for link in ["http://127.0.0.1:4848/pair?secret=abc", "http://localhost:4848/pair?secret=abc", "http://127.0.0.1:04848/pair?secret=abc"] {
-            assert_eq!(refused(Some(link)), "port 4848 is the everyday Atrium: the prototype only runs against a test server");
+            assert_eq!(refused(Some(link)), "port 4848 is the everyday Atrium: this window only runs against a test server");
         }
     }
 

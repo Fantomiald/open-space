@@ -1,13 +1,11 @@
 //! The Rune window on an Atrium server: how it is started.
-// a browser page is not started from here, and reads none of this
-#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
 use std::process::ExitCode;
 
 use atrium_core::Part;
-use atrium_rune::{Atrium, app, bench};
+use atrium_rune::{Atrium, app};
 
-const USAGE: &str = "usage: ATRIUM_PAIR=<pair link> atrium-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>] [--bench]";
+const USAGE: &str = "usage: ATRIUM_PAIR=<pair link> atrium-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>]";
 
 #[derive(Debug, Default, PartialEq)]
 struct Args {
@@ -16,16 +14,14 @@ struct Args {
     /// how long the server has to speak before the picture and the tree are taken
     after: Option<f64>,
     part: Option<Part>,
-    bench: bool,
 }
 
-/// `tooling` and `bench`: whether this build has them.
-fn args(mut given: impl Iterator<Item = String>, tooling: bool, bench: bool) -> Result<Args, String> {
+/// `tooling`: whether this build has Rune's headless tools.
+fn args(mut given: impl Iterator<Item = String>, tooling: bool) -> Result<Args, String> {
     let mut args = Args::default();
     while let Some(arg) = given.next() {
         match arg.as_str() {
             "--shot" | "--tree" if !tooling => return Err(format!("{arg} needs a build with --features tooling (headless.sh makes one)")),
-            "--bench" if !bench => return Err("--bench needs a build with --features bench".into()),
             "--shot" => args.shot = Some(given.next().ok_or(USAGE)?),
             "--tree" => args.tree = Some(given.next().ok_or(USAGE)?),
             "--after" => {
@@ -33,11 +29,10 @@ fn args(mut given: impl Iterator<Item = String>, tooling: bool, bench: bool) -> 
                 args.after = Some(seconds.ok_or(USAGE)?);
             }
             "--part" => args.part = Some(Part::parse(&given.next().ok_or(USAGE)?)?),
-            "--bench" => args.bench = true,
             _ => return Err(USAGE.into()),
         }
     }
-    if (args.after.is_some() && args.shot.is_none() && args.tree.is_none()) || (args.bench && args.part.is_some()) {
+    if args.after.is_some() && args.shot.is_none() && args.tree.is_none() {
         return Err(USAGE.into());
     }
     Ok(args)
@@ -52,12 +47,11 @@ fn headless_flags(args: &Args) -> Vec<String> {
     flags
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn main() -> ExitCode {
     use atrium_core::link::{self, Link};
 
     let tooling = cfg!(any(debug_assertions, feature = "tooling"));
-    let started = args(std::env::args().skip(1), tooling, cfg!(feature = "bench")).and_then(|args| Ok((args, Link::pair()?)));
+    let started = args(std::env::args().skip(1), tooling).and_then(|args| Ok((args, Link::pair()?)));
     let (args, link) = match started {
         Ok(started) => started,
         Err(why) => {
@@ -67,17 +61,10 @@ fn main() -> ExitCode {
     };
     let (outbox, news) = link::start(link.clone());
     let atrium = app(Atrium::new(outbox, news, Some(link), args.part));
-    if args.bench {
-        return bench::run(atrium);
-    }
     // never the process's own arguments: the ones above are all it takes
     atrium.args(headless_flags(&args)).run();
     ExitCode::SUCCESS
 }
-
-/// A browser page starts in `web`, not here.
-#[cfg(target_arch = "wasm32")]
-fn main() {}
 
 #[cfg(test)]
 mod tests {
@@ -85,7 +72,7 @@ mod tests {
     use atrium_core::Part;
 
     fn read(given: &[&str], tooling: bool) -> Result<Args, String> {
-        args(given.iter().map(|arg| (*arg).to_owned()), tooling, false)
+        args(given.iter().map(|arg| (*arg).to_owned()), tooling)
     }
 
     #[test]
@@ -108,8 +95,6 @@ mod tests {
             assert_eq!(read(given, true), Err(USAGE.into()), "{given:?}");
         }
         assert_eq!(read(&["--part", "list"], true), Err("no part \"list\": graph, terminal, picture or diff".into()));
-        assert_eq!(read(&["--bench"], true), Err("--bench needs a build with --features bench".into()));
-        assert_eq!(args(["--bench", "--part", "diff"].map(str::to_owned).into_iter(), true, true), Err(USAGE.into()));
     }
 
     #[test]

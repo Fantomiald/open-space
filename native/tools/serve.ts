@@ -1,11 +1,11 @@
-// A throwaway Atrium with made up data and one demo mod, to run the prototype against. Ctrl+C removes it.
+// A throwaway Atrium with made up data and one demo mod, to run the native window against. Ctrl+C removes it.
 //
-//   node prototype/gpui/bench/serve.ts [number of sessions]
+//   node native/tools/serve.ts [number of sessions]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { seed } from '../../../scripts/bench/seed.ts';
-import { startServer } from '../../../scripts/bench/server.ts';
-import { throwaway } from '../../../scripts/bench/throwaway.ts';
+import { seed } from '../../scripts/bench/seed.ts';
+import { startServer } from '../../scripts/bench/server.ts';
+import { throwaway } from '../../scripts/bench/throwaway.ts';
 
 /** the pipelines and the open conversations of the made up data take this many */
 const FEWEST = 130;
@@ -40,12 +40,12 @@ try {
   mkdirSync(mod, { recursive: true });
   writeFileSync(path.join(mod, 'mod.json'), JSON.stringify({ name: 'Demo', description: 'Says what the window gave it', icon: 'chart', width: 320, height: 400 }));
   writeFileSync(path.join(mod, 'index.html'), MOD_PAGE);
-  const server = await startServer(here, path.join(import.meta.dirname, '..', '..', '..'), data);
+  const server = await startServer(here, path.join(import.meta.dirname, '..', '..'), data);
   console.log(`A throwaway Atrium with ${count} made up sessions and a demo mod is running. Ctrl+C removes it.
 
-Its data is under ${here.root}. In another terminal, from prototype/gpui:
+Its data is under ${here.root}. In another terminal, from the root of the repository:
 
-  ATRIUM_PAIR='${server.pair}' cargo run --release
+  ATRIUM_PAIR='${server.pair}' native/headless.sh --shot window.png
 `);
   // the server is what keeps this running
 } catch (error) {

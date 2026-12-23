@@ -3,13 +3,11 @@
 //! What is not drawing is in `atrium_core`. Here: what the whole screen keeps, how news reaches it, and where each
 //! place plugs in. A place is one file: it draws itself, and may listen to what changes.
 
-pub mod bench;
 pub mod composer;
 pub mod feed;
 pub mod list;
 pub mod modview;
 pub mod parts;
-pub mod web;
 
 use std::sync::mpsc::{Receiver, Sender};
 
@@ -54,7 +52,7 @@ const PLACES: [Hooks; 8] = [hooks::<List>(), hooks::<Feed>(), hooks::<Composer>(
 pub struct Atrium {
     pub state: State,
     pub outbox: Outbox,
-    /// the pair link, for what is fetched over HTTP; a browser page has none
+    /// the pair link, for what is fetched over HTTP; none in most tests
     pub link: Option<Link>,
     /// `--part`: shown alone
     pub part: Option<Part>,
@@ -73,7 +71,6 @@ pub struct Atrium {
     pub terminal: Terminal,
     pub picture: Picture,
     pub diff: Diff,
-    pub bench: bench::Bench,
 }
 
 impl Atrium {
@@ -97,7 +94,6 @@ impl Atrium {
             terminal: Default::default(),
             picture: Default::default(),
             diff: Default::default(),
-            bench: Default::default(),
         }
     }
 
@@ -138,9 +134,9 @@ impl Atrium {
     }
 }
 
-/// The app on a window: what `main`, the tests, the bench and the web build start.
+/// The app on a window: what `main` and the tests start.
 pub fn app(atrium: Atrium) -> App<Atrium> {
-    let mut spec = AppSpec::<Atrium>::without_init("Atrium (Rune prototype)", (1200., 800.), view);
+    let mut spec = AppSpec::<Atrium>::without_init("Atrium", (1200., 800.), view);
     spec.setup = Some(setup);
     spec.poll = Some(poll);
     spec.on_key = Some(feed::key);
@@ -155,23 +151,9 @@ fn setup(app: &mut Atrium, waker: Waker) {
 }
 
 /// Brings the news to the frame: queued for `poll`, and the window woken.
-#[cfg(not(target_arch = "wasm32"))]
 fn pump(news: UnboundedReceiver<News>, queue: Sender<News>, waker: Waker) {
     std::thread::spawn(move || {
         for one in futures::executor::block_on_stream(news) {
-            if queue.send(one).is_err() {
-                return;
-            }
-            waker();
-        }
-    });
-}
-
-#[cfg(target_arch = "wasm32")]
-fn pump(mut news: UnboundedReceiver<News>, queue: Sender<News>, waker: Waker) {
-    use futures::StreamExt;
-    wasm_bindgen_futures::spawn_local(async move {
-        while let Some(one) = news.next().await {
             if queue.send(one).is_err() {
                 return;
             }
@@ -189,7 +171,7 @@ fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
     for place in &PLACES {
         changed |= (place.poll)(app, now, tx);
     }
-    changed | bench::poll(app, now, tx)
+    changed
 }
 
 fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {

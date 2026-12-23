@@ -1,11 +1,10 @@
-//! What the native windows share: the wire to the server, what the server said, and the logic of each place. No user
+//! What is not drawing: the wire to the server, what the server said, and the logic of each place. No user
 //! interface here.
 
 pub mod composer;
 pub mod diff;
 pub mod graph;
 pub mod link;
-pub mod link_web;
 pub mod list;
 pub mod modview;
 pub mod picture;

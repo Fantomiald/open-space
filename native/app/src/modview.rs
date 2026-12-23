@@ -281,7 +281,6 @@ impl Place for ModView {
 mod proof;
 
 /// The web view itself, and what it tells.
-#[cfg(not(target_arch = "wasm32"))]
 mod web {
     use std::sync::mpsc::{Receiver, channel};
     use std::time::Duration;
@@ -379,34 +378,6 @@ mod web {
             // a page that is going away hears nothing
             let _ = self.view.evaluate_script(script);
         }
-    }
-}
-
-/// In a browser the mod would be a frame of the page: not written, so the panel says it cannot be shown.
-#[cfg(target_arch = "wasm32")]
-mod web {
-    use rune::{NativeView, Waker};
-
-    #[allow(dead_code)]
-    pub enum Heard {
-        Said(String),
-        Left(String),
-        Loaded,
-        Stopped,
-    }
-
-    pub struct Web;
-
-    impl Web {
-        pub fn open(_: &NativeView, _: &str, _: Option<Waker>) -> Result<Self, &'static str> {
-            Err("not written for a browser")
-        }
-
-        pub fn heard(&self) -> Option<Heard> {
-            None
-        }
-
-        pub fn tell(&self, _: &str) {}
     }
 }
 
