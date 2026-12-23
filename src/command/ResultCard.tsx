@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { CheckStatus, ResultCheck, ResultInfo, SentFile } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import type { FeedItem } from '../state/feed.ts';
 import { AlertIcon, CheckIcon, ChevronDownIcon, FailedIcon, ImageIcon, MaximizeIcon, PendingIcon, PlayIcon, TerminalIcon } from './Icons.tsx';
 import type { Viewed } from './Viewer.tsx';
 
@@ -62,10 +61,6 @@ function Check({ check }: { check: ResultCheck }) {
       {open && <pre className="cp-result__output"><span className="cp-result__command">{`$ ${check.command}\n`}</span>{written.join('\n')}</pre>}
     </li>
   );
-}
-
-export function ResultItem({ item, onView }: { item: FeedItem & { kind: 'files' } & { result: ResultInfo }; onView: OnView }) {
-  return <li className="cp-feed__item" data-kind="result"><ResultCard files={item.files} result={item.result} version={item.version} replaced={item.replaced} onView={onView} /></li>;
 }
 
 export function ResultCard({ files, result, version = 1, replaced, onView }: { files: readonly SentFile[]; result: ResultInfo; version?: number; replaced?: boolean; onView: OnView }) {

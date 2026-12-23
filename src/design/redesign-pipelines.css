@@ -549,3 +549,9 @@
 .cp-flow:not([data-run]) .cp-flow__gate:not([data-open]) .cp-flow__gate-dot { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wait-tone) 45%, transparent), 0 0 0 3px var(--float-canvas, var(--panel)); }
 .cp-flow:not([data-run]) .cp-flow__gate .cp-flow__gate-name { left: calc(100% + 0.25rem); font-weight: var(--weight-medium); }
 @media (prefers-reduced-motion: reduce) { .cp-flow__handle.react-flow__handle::before, .cp-flow__node { transition: none; } }
+.cp-chat__body > .cp-feed__images { justify-content: flex-start; margin-block: var(--space-2); }
+.cp-chat__body > .cp-feed__images + .cp-feed__files { margin-top: 0; }
+.cp-chat__body > :is(.cp-artifact, .cp-pictures) { margin-block: var(--space-2); }
+.cp-chat__rest { display: inline-flex; align-items: center; gap: 0.25rem; margin-top: 0.25rem; }
+.cp-chat__rest > .cp-icon { width: 0.75rem; height: 0.75rem; }
+.cp-chat__rest:disabled { cursor: default; }

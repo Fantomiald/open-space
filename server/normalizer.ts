@@ -77,7 +77,7 @@ export function chromeSight(content: unknown): ChromeSight | null {
 }
 
 /** What a session on an agent says of a picture its agent made (server/workers/acp-session.ts), when it is well formed. */
-function generatedOf(value: unknown): GeneratedPicture | undefined {
+export function generatedOf(value: unknown): GeneratedPicture | undefined {
   const generated = asJson(value);
   if (!isWorkerCli(generated.by)) return undefined;
   const width = asNumber(generated.width);

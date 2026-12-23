@@ -1,28 +1,28 @@
-import { memo, use, useEffect, useState } from 'react';
+import { memo, use, useState } from 'react';
 import type { Provider } from '../../shared/providers.ts';
 import { MAIN_ACCOUNT, needsSignIn, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
-import { withDictated } from '../state/dictation.ts';
-import { readDraft, writeDraft } from '../state/drafts.ts';
 import { contextLevel, isRunning, pauseTime } from '../state/labels.ts';
 import { displayName, isPaused } from '../state/queue.ts';
 import { closeCompact, compactClosed } from '../state/hints.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useNow } from '../lib/useNow.ts';
-import { AddMenu, AttachmentStrip } from './Attachments.tsx';
+import { AttachmentStrip } from './Attachments.tsx';
+import { ComposerTools, useDraftDictation } from './ComposerTools.tsx';
 import { CacheBand } from './CacheBand.tsx';
 import { ContextMeter } from './ClaudeViews.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
 import { useNamedTools } from './useNamedTools.ts';
-import { Dictation, DictationNote, useDictation } from './Dictation.tsx';
+import { DictationNote } from './Dictation.tsx';
 import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
 import { useCan } from './useCan.ts';
 import { runOwnCommand } from './ownCommands.ts';
 import { TuneMenu } from './TuneMenu.tsx';
 import type { Attachments } from './useAttachments.ts';
+import { useDraft } from './useDraft.ts';
 import { WindowCompactContext } from './useWindowDrag.ts';
 import { usePhone } from '../lib/phone.ts';
 import { agentName } from '../state/agent-name.ts';
@@ -40,12 +40,9 @@ const NO_COMMANDS: readonly SlashCommand[] = [];
  */
 export const Composer = memo(function Composer({ session, attachments }: { session: SessionInfo; attachments: Attachments }) {
   // kept per session while it is not sent (App keys the composer by session)
-  const [text, setTyped] = useState(() => readDraft(session.id));
-  const setText = (next: string | ((current: string) => string)) => setTyped((current) => {
-    const value = typeof next === 'function' ? next(current) : next;
-    writeDraft(session.id, value);
-    return value;
-  });
+  const fieldId = `composer-field-${session.id}`;
+  const draft = useDraft(session.id, fieldId);
+  const { text, setText } = draft;
   const sendText = useSessions((s) => s.sendText);
   const send = useSessions((s) => s.send);
   const openPalette = useSessions((s) => s.openPalette);
@@ -113,15 +110,6 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
         : stacked || phone ? words.placeholderShort : words.placeholder);
 
   const sendLabel = shellCommand !== null ? words.run : providerCan(session.provider, 'aside') && asideQuestion(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
-  const fieldId = `composer-field-${session.id}`;
-  const filled = useSessions((s) => s.filledDrafts[session.id] ?? 0);
-  const [read, setRead] = useState(filled);
-  useEffect(() => {
-    if (filled === read) return;
-    setRead(filled);
-    setTyped(readDraft(session.id));
-    requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
-  }, [filled, read, session.id, fieldId]);
   const field = (
     <CommandField
       id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
@@ -129,22 +117,12 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
   );
-  const mention = () => {
-    setText((current) => (current === '' || /\s$/.test(current) ? `${current}@` : `${current} @`));
-    requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
-  };
-  const dictated = (heard: string) => {
-    setText((current) => withDictated(current, heard));
-    requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
-  };
-  const dictation = useDictation(dictated);
+  const dictation = useDraftDictation(draft);
   const tools = (
-    <div className="cp-composer__tools" data-dictating={dictation.phase !== 'idle' || undefined}>
-      <AddMenu attachments={attachments} onCommands={() => openPalette(true, '/')} onMention={mention} />
-      <Dictation dictation={dictation} />
+    <ComposerTools attachments={attachments} draft={draft} dictation={dictation} onCommands={() => openPalette(true, '/')}>
       <TuneMenu tuning={session.provider ? { ...session, model: session.providerModels?.[session.provider] ?? '', chosen: session.providerOptions?.[session.provider] } : session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={displayName(session)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={{ value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true, ...(session.untrusted ? { blocked: t.composer.tune.providerUntrusted } : {}) }} />
       {inspects && session.context?.max ? <ContextMeter sessionId={session.id} context={session.context} /> : null}
-    </div>
+    </ComposerTools>
   );
   return (
     <form className="cp-composer" data-compact={stacked} onSubmit={(e) => { e.preventDefault(); submit(); }}>

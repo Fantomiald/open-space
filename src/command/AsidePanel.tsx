@@ -2,8 +2,7 @@ import { useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { copyCodeOnClick } from './copyCode.ts';
-import { copyWithLinks } from './copyLinks.ts';
+import { PROSE_ACTIONS } from './proseActions.ts';
 import { Prose } from './Prose.tsx';
 import { CloseIcon } from './Icons.tsx';
 import { displayName } from '../state/queue.ts';
@@ -20,7 +19,7 @@ export function AsidePanel({ session }: { session: SessionInfo }) {
   if (!aside) return null;
   const earlier = aside.earlier ?? [];
   return (
-    <section className="cp-aside" data-state={aside.state} aria-label={t.session.aside.label} aria-live="polite" onClick={(e) => copyCodeOnClick(e.target)} onCopy={copyWithLinks}>
+    <section className="cp-aside" data-state={aside.state} aria-label={t.session.aside.label} aria-live="polite" {...PROSE_ACTIONS}>
       <header className="cp-aside__head">
         <span className="cp-aside__label">{t.session.aside.title}</span>
         <p className="cp-aside__question">{earlier[0]?.question ?? aside.question}</p>

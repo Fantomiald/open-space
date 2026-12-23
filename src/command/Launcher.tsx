@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BRANCH_PREFIX, workSlug } from '../../shared/worktrees.ts';
 import { providerCan, type Effort, type PermissionMode, type TuneChange, agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
 import { newSessionProvider } from '../../shared/providers.ts';
@@ -8,7 +8,7 @@ import { useProjects } from '../state/useProjects.ts';
 import { useSessions } from '../state/sessions.ts';
 import { agentName } from '../state/agent-name.ts';
 import { can, isLimited } from '../state/scope.ts';
-import { LAUNCHER_DRAFT, readDraft, writeDraft } from '../state/drafts.ts';
+import { LAUNCHER_DRAFT } from '../state/drafts.ts';
 import { isolationOffer, occupants } from '../state/worktrees.ts';
 import { BranchName } from './BranchCard.tsx';
 import { Switch } from './Switch.tsx';
@@ -17,6 +17,7 @@ import { CommandField, useMentionable } from './CommandField.tsx';
 import { useNamedTools } from './useNamedTools.ts';
 import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
+import { useDraft } from './useDraft.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, InboxIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -80,8 +81,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   // the settings arrive with the server's hello, maybe after the launcher showed
   useEffect(() => { setModel(preferences.model); setEffort(preferences.effort || undefined); setPermissionMode(preferences.permissionMode); }, [preferences.model, preferences.effort, preferences.permissionMode]);
   // kept while a session is open in its place: going back finds it again
-  const [text, setTyped] = useState(() => readDraft(LAUNCHER_DRAFT));
-  const setText = useCallback((value: string) => { writeDraft(LAUNCHER_DRAFT, value); setTyped(value); }, []);
+  const { text, setText } = useDraft(LAUNCHER_DRAFT);
   const [resumeId, setResumeId] = useState<string | null>(null);
   // words to find in the folder's conversations (their messages, not only their titles)
   const [query, setQuery] = useState('');

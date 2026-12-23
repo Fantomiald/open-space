@@ -3816,6 +3816,32 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     await manager.shutdown();
   });
 
+  it('the last words of a session are its own agent\'s, not those of a sub-agent still talking', async () => {
+    const { manager, processes } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('simple-turn');
+    const own = manager.lastSaid(id);
+    assert.ok(own);
+    manager.workerHost(id)?.record(workerHire);
+    manager.workerHost(id)?.record({ k: 'say', who: workerHire.id, text: 'still reading the files' });
+    assert.equal(manager.lastSaid(id), own);
+    await manager.shutdown();
+  });
+
+  it('tells of a picture an agent generated, for the room of its pipeline', async () => {
+    const heard: unknown[] = [];
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { onFiles: (...sent: unknown[]) => heard.push(sent) });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('simple-turn');
+    const generated = { by: 'codex' as const, prompt: 'un phare' };
+    const files = [{ title: 'p.png', stored: 'p.png', image: true, size: 9 }];
+    manager.workerHost(id)?.record({ k: 'files', who: 'chef', caption: 'Générée par Codex', generated, files });
+    assert.deepEqual(heard, [[id, 'Générée par Codex', files, undefined, generated]]);
+    await manager.shutdown();
+  });
+
   it('a picture an agent generated goes into the conversation\'s thread', async () => {
     const { manager, processes, messages } = setup();
     await manager.init();

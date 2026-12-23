@@ -8,7 +8,8 @@ import { cut, permissionDetail, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AnswerVersion, ConversationPlace, LoggedEvent, AccountsBrowser, AttentionKind, ResultCheck, ResultInfo, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { PostPage } from '../shared/teams.ts';
+import type { AnswerVersion, ConversationPlace, LoggedEvent, AccountsBrowser, AttentionKind, ResultCheck, ResultInfo, GeneratedPicture, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import { effortOption, speedOption, switchOf } from '../shared/agent-options.ts';
 import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
@@ -56,7 +57,8 @@ export interface SessionDeps {
   /** a sub-agent is done, its task finished or stopped (`type`: its subagent_type) */
   onSubagentLeft?: (type: string) => void;
   /** files Claude sent the user (its SendUserFile), once stored */
-  onFiles?: (caption: string, files: SentFile[], result?: ResultInfo) => void;
+  onFiles?: (caption: string, files: SentFile[], result?: ResultInfo, generated?: GeneratedPicture) => void;
+  onPage?: (page: PostPage) => void;
   /** whether the session's process was launched with the shared browser (server/shared-browser.ts) */
   sharedBrowser?: () => boolean;
   /** whether the session's process was launched with the user's own Chrome (claude --chrome) */
@@ -785,7 +787,15 @@ export class Session {
   announce(ev: Extract<OfficeEvent, { k: 'note' } | { k: 'branch' }>) { this.record(ev); }
 
   /** What a worker it delegated to does (server/workers/registry.ts): in the thread, but neither a sub-agent nor activity of its own. */
-  recordWorker(ev: Extract<OfficeEvent, { k: 'hire' | 'act' | 'act_done' | 'say' | 'report' | 'leave' | 'files' }>) { this.record(ev); }
+  recordWorker(ev: Extract<OfficeEvent, { k: 'hire' | 'act' | 'act_done' | 'say' | 'report' | 'leave' | 'files' }>) {
+    this.tellShown(ev);
+    this.record(ev);
+  }
+
+  private tellShown(ev: OfficeEvent) {
+    if (ev.k === 'files') this.deps.onFiles?.(ev.caption ?? '', ev.files, ev.result, ev.generated);
+    if (ev.k === 'artifact') this.deps.onPage?.({ title: ev.title, url: ev.url, stored: ev.stored, bundle: ev.bundle ?? null });
+  }
 
   /** The workers at work for it now. */
   setWorkers(list: WorkerInfo[]) {
@@ -1397,7 +1407,7 @@ export class Session {
       // the last sub-agent working in the background is done: the idle process may now be released
       if (!this.info.subagents.length && this.context.state === 'wait') this.armIdleTimer();
     }
-    if (ev.k === 'files') this.deps.onFiles?.(ev.caption ?? '', ev.files, ev.result);
+    this.tellShown(ev);
     this.record(ev);
     if (ev.k === 'hire' || ev.k === 'leave' || ev.k === 'say') this.publish();
     if (ev.k === 'leave') this.retrySwitch();

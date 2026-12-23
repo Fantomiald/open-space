@@ -34,6 +34,12 @@ export function saveAttachment(folder: string, image: ImageUpload): string {
   return name;
 }
 
+export function keptImage(folder: string, name: string): ImageUpload | null {
+  const type = Object.entries(IMAGE_EXTENSIONS).find(([, extension]) => name.endsWith(`.${extension}`))?.[0];
+  if (!type || !ATTACHMENT_NAME.test(name)) return null;
+  try { return { mediaType: type as ImageType, data: readFileSync(path.join(folder, name)).toString('base64') }; } catch { return null; }
+}
+
 /** Keeps a copy of a file a session sent; returns its stored name, or null when it cannot be read or is too big. */
 export async function copyAttachment(folder: string, source: string): Promise<string | null> {
   try {
@@ -113,18 +119,20 @@ export const ATTACHMENT_PATTERN = /[0-9a-f]{64}\.[a-z0-9]{1,8}/g;
  * Everything the session logs hold that matches each of `patterns` (global). The logs are read as text: a stored name is
  * distinctive enough to be found wherever an event holds it.
  */
-export async function namedInLogs(logsDir: string, patterns: readonly RegExp[]): Promise<Set<string>[]> {
+export async function namedInLogs(logsDir: string, patterns: readonly RegExp[], beside: readonly string[] = []): Promise<Set<string>[]> {
   const named = patterns.map(() => new Set<string>());
   const readLog = async (file: string) => {
     for await (const line of createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity })) {
       for (const [index, pattern] of patterns.entries()) for (const [name] of line.matchAll(pattern)) named[index].add(name);
     }
   };
+  const readKept = (file: string) => readLog(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
   for (const folder of [logsDir, switchedOffFolder(logsDir)]) {
     for (const log of (await readdir(folder).catch(() => [] as string[])).filter((name) => name.endsWith('.jsonl'))) {
-      await readLog(path.join(folder, log)).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
+      await readKept(path.join(folder, log));
     }
   }
+  for (const file of beside) await readKept(file);
   return named;
 }
 
@@ -145,10 +153,4 @@ export async function sweepAttachments(folder: string, named: ReadonlySet<string
     removed++;
   }
   return removed;
-}
-
-export function readAttachment(folder: string, name: string): ImageUpload | null {
-  const type = (Object.keys(IMAGE_EXTENSIONS) as ImageType[]).find((each) => name.endsWith(`.${IMAGE_EXTENSIONS[each]}`));
-  if (!type || !ATTACHMENT_PATTERN.test(name)) return null;
-  try { return { mediaType: type, data: readFileSync(path.join(folder, name)).toString('base64') }; } catch { return null; }
 }

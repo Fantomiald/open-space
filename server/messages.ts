@@ -586,7 +586,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'teamSay': {
       const images = parseImages(raw.images);
       const files = parseFiles(raw.files);
-      if (typeof raw.runId !== 'string' || !TEAM_ID.test(raw.runId) || typeof raw.text !== 'string' || !raw.text.trim() || images === null || files === null) return null;
+      if (typeof raw.runId !== 'string' || !TEAM_ID.test(raw.runId) || typeof raw.text !== 'string' || images === null || files === null || (!raw.text.trim() && !images && !files)) return null;
       return { t: 'teamSay', runId: raw.runId, text: raw.text.slice(0, MAX_TEAM_TASK), ...(images ? { images } : {}), ...(files ? { files } : {}) };
     }
     case 'forgetTeamRun': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) ? { t: 'forgetTeamRun', runId: raw.runId } : null;

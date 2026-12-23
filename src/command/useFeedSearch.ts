@@ -28,7 +28,7 @@ function rangesOf(root: HTMLElement, query: string): Range[] {
     places = [];
   };
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    const owner = node.parentElement?.closest('.cp-feed__item') ?? null;
+    const owner = node.parentElement?.closest('.cp-feed__item, .cp-chat > li') ?? null;
     if (owner !== item) { flush(); item = owner; }
     const { folded, origin } = fold(node.data);
     haystack += folded;

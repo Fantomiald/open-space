@@ -2,7 +2,7 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentCopy, DEFAULT_TEAM, LEAD, nextSteps, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
-import { addressedParts, FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns, linkRefusal, moveKo } from './teams.ts';
+import { addressedParts, handedIn, roomPages, FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns, linkRefusal, moveKo } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
@@ -367,4 +367,22 @@ test('addressedParts sets apart each paragraph that opens on a name', () => {
   assert.deepEqual(addressedParts('@Review relis.', names), ['@Review relis.']);
   assert.deepEqual(addressedParts('Voir @QA.\n\n@inconnu rien.\n@QA même paragraphe.', names), ['Voir @QA.\n\n@inconnu rien.\n@QA même paragraphe.']);
   assert.deepEqual(addressedParts('```\na\n\n@QA code\n```\n\n@QA vrai', names), ['```\na\n\n@QA code\n```', '@QA vrai']);
+});
+
+test('handedIn gives an agent\'s last words whole, not the file or the page it sent after', () => {
+  const report = `${'line\n'.repeat(300)}end`;
+  const feed: TeamPost[] = [
+    { id: 1, at: 1, kind: 'say', from: 'a', text: 'first' }, { id: 2, at: 2, kind: 'say', from: 'a', text: report },
+    { id: 3, at: 3, kind: 'message', from: 'a', text: 'the shot', files: [{ title: 'a.png', stored: null, image: true, size: 1 }] }, { id: 4, at: 4, kind: 'say', from: 'b', text: 'other' },
+  ];
+  const run = { id: 'r', teamId: 't', teamName: 'T', at: 1, task: '', members: [], feed };
+  assert.equal(handedIn(run, 'a'), report);
+  assert.equal(handedIn(run, 'c'), undefined);
+});
+
+test('roomPages lists the pages the agents published, the latest first, with Atrium\'s copy', () => {
+  const page = (id: number, name: string): TeamPost => ({ id, at: id, kind: 'message', from: 'a', page: { title: name, url: `https://claude.ai/artifact/${name}`, stored: `${name}.html`, bundle: null } });
+  assert.deepEqual(roomPages([page(1, 'one'), { id: 2, at: 2, kind: 'say', from: 'a', text: 'x' }, page(3, 'two')]), [
+    { url: 'https://claude.ai/artifact/two', title: 'two', copy: '/attachments/two.html' }, { url: 'https://claude.ai/artifact/one', title: 'one', copy: '/attachments/one.html' },
+  ]);
 });
