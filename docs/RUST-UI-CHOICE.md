@@ -1,9 +1,9 @@
 # A native interface in Rust: the toolkit and the plan of the move
 
-**The choice is [Rune](https://github.com/anomalyco/rune).** Nothing rules it out: typing with accents, a mod with a menu above it and a selection past the screen work as far as they could be tried without a lit screen, it freezes less and holds less memory than today's React screen, and what it costs to keep up, the weakest point, can be carried with a pinned revision.
+**The choice is [Rune](https://github.com/anomalyco/rune).** Nothing rules it out: typing with accents and a mod with a menu above it work, tried by hand on a real screen, a selection past the screen works in tests without one, it freezes less and holds less memory than today's React screen, and what it costs to keep up, the weakest point, can be carried with a pinned revision.
 **Stays a web view:** mods, the claude.ai pages beside a session, and the HTML pages and PDF files a session sends or saves.
 **Phones keep the React page:** Rune should not replace it today, so there will be two interfaces to maintain.
-**Two things to check by hand first:** accents on a real keyboard and the menu over a mod on a real screen. If either cannot be made to work, the choice becomes GPUI.
+**Tried by hand on one Mac:** accents with a French keyboard's dead key, and the menu over a mod. A Japanese keyboard, Windows and Linux were not tried.
 
 ## The rule, condition by condition
 
@@ -11,8 +11,8 @@ Set before the figures: Rune is chosen unless something rules it out, and then i
 
 | Condition | What was found | How | Rules Rune out |
 | --- | --- | --- | --- |
-| Typing with accents | é, dead keys and compositions are kept whole and sent, in [tests of the message box](../prototype/notes/rune-list-composer.md) and in a [phone sized browser](../prototype/notes/phone.md). No real keyboard or input method. | tried without a screen | no |
-| A mod with a menu above it | The real page [runs in a hidden window](../prototype/notes/mods.md). The menu takes its rectangle out of the page, and a click in it reaches the menu. That macOS applies the cut on screen is read, not seen. | tried without a screen | no |
+| Typing with accents | é, dead keys and compositions are kept whole and sent, in [tests of the message box](../prototype/notes/rune-list-composer.md) and in a [phone sized browser](../prototype/notes/phone.md). By hand, accents and the dead key ^ then e work in the message box of the window (macOS 27.2.1). A Japanese keyboard was not tried. | tried, by hand too | no |
+| A mod with a menu above it | The real page [runs in a hidden window](../prototype/notes/mods.md). The menu takes its rectangle out of the page, and a click in it reaches the menu. By hand, the menu over the mod is whole and clickable on screen (macOS 27.2.1). Windows and Linux were not tried. | tried, by hand too | no |
 | A selection past the screen | A drag [scrolls and copies the whole of it](../prototype/notes/selection-search.md), with no code of ours, up to 10,000 rows or 4 MiB (read). | tried | no |
 | Upkeep and licence | MIT. No release, two people write 96 % of it, breaking changes are frequent. See [living with it](#living-with-it). | read, and an old revision built | no |
 | Freezes and memory against the React screen | Longest pause 12.9 ms against 63.8, memory after 10 minutes 104 MiB against 804. See [the measures](#the-measures). | tried, without a window | no |
@@ -105,7 +105,7 @@ Look again if a pinned revision has a fault with no way around it, or if the pro
 
 ## The server
 
-**Straight to Rust, with no step through Bun.** Bun runs today's server and packs it as one program, but what ships is 18 MiB bigger than with Node (145.3 against 127.1) and 28 MiB bigger to download. It holds about 31 MiB less memory when idle, with the same delay, and needs four changes, its terminal library among them ([the note](../prototype/notes/server-bun.md)). The work would be thrown away once the server is in Rust. A server in Rust was not built or measured.
+**Straight to Rust, with no step through Bun.** Bun runs today's server and packs it as one program, but what ships is 18 MiB bigger than with Node (145.3 against 127.1) and 28 MiB bigger to download. It holds about 25 to 31 MiB less memory when idle (the note and [the later measures](../prototype/notes/measures.md#the-server-on-node-and-on-bun)), with the same delay, and needs four changes, its terminal library among them ([the note](../prototype/notes/server-bun.md)). The work would be thrown away once the server is in Rust. A server in Rust was not built or measured.
 
 **The Codex adapter and Playwright need Node either way.** Under Bun the packed program can pose as Node (tried for the adapter's first request and Playwright's server; `npx` is not there). A server in Rust has no Node of its own: it has to use the one on the computer, or fetch one when the user turns such a feature on. Neither was tried. With that server, no Node ships in the install.
 
@@ -122,7 +122,7 @@ One branch and one pull request for the whole interface. The new code lives in `
 
 ### First: what was not tried
 
-The four pieces that could bring a bad surprise, in the prototype, at once. The two hand checks on a lit screen are made now too.
+The four pieces that could bring a bad surprise, in the prototype, at once.
 
 | Piece | Size | Files |
 | --- | --- | --- |
@@ -237,14 +237,16 @@ In all: 72 parts (3 S, 23 M, 46 L), about 54 hours of building. The last step co
 
 - The graph, the terminal, the live browser picture and the diff, in Rune or in GPUI.
 - A server in Rust.
-- A Rune window on a lit screen: every figure and test is without one.
+- A Rune window on a lit screen, beyond two checks by hand: accents and the menu over a mod. Every figure and automated test is taken without a screen.
 - Windows and Linux: nothing built or run. On Linux Wayland a window cannot show a mod, with either toolkit.
 - A real phone, and a screen reader on any of the native windows.
 
 ## What needs a lit screen or a real phone
 
-1. Accents, dead keys and a Japanese keyboard typed in the message box. **Rules Rune out if it cannot work.**
-2. A menu over a mod: whole, clickable, and the page follows a resize ([the checks](../prototype/notes/mods.md#checks-for-a-person-on-a-lit-screen)). **Rules Rune out if it cannot work.**
+Accents with a French keyboard's dead key and the menu over a mod, whole and clickable, were tried by hand on one Mac and work. Left to try:
+
+1. A Japanese keyboard in the message box.
+2. The rest of [the checks on a mod](../prototype/notes/mods.md#checks-for-a-person-on-a-lit-screen): the page following a resize, closing the menu, typing in the mod.
 3. A selection dragged past the screen with a trackpad.
 4. Pauses and memory of a real window, on the same scenario.
 5. VoiceOver through the list, a conversation and the message box.
