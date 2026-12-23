@@ -216,7 +216,13 @@ pub fn team_fronts<'a>(all: impl IntoIterator<Item = &'a Session>, seen: &Seen) 
     let mut fronts: HashMap<&str, ((u8, bool, f64), &Session)> = HashMap::new();
     for session in all {
         let Some(team) = session.team.as_ref().filter(|_| session.state != Closed) else { continue };
-        let weight = if attention_kind(session, seen).is_some() { 0 } else if is_working(session) { 1 } else { 2 };
+        let weight = if attention_kind(session, seen).is_some() {
+            0
+        } else if is_working(session) {
+            1
+        } else {
+            2
+        };
         let order = (weight, team.member != "lead", -session.state_since);
         let front = fronts.entry(&team.run_id).or_insert((order, session));
         if order < front.0 {

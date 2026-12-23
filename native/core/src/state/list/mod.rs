@@ -4,11 +4,14 @@
 pub mod folders;
 pub mod labels;
 pub mod list_groups;
+pub mod machines;
 pub mod pending;
 pub mod pending_later;
 pub mod projects;
 pub mod queue;
 pub mod recap;
+pub mod search;
+pub mod settings_index;
 pub mod status;
 pub mod worktrees;
 

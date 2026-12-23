@@ -1,7 +1,8 @@
 //! Words and tones for session states (src/state/labels.ts). One place, so that a screen restyles the tones without
 //! touching the logic. The words follow the language chosen ([`crate::words`]); the clock and the time zone are given.
 
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::civil::Date;
+use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 
 use super::queue::{AttentionKind, display_name, is_paused, is_working};
 use crate::help::format::{self, Locale, TimeWords};
@@ -102,11 +103,19 @@ pub fn locale() -> Locale {
     if words::language() == "fr" { Locale::Fr } else { Locale::En }
 }
 
+fn zoned(at: i64, zone: &TimeZone) -> ZonedDateTime {
+    Timestamp::from_millisecond(at).unwrap_or_default().to_zoned_datetime(zone.clone())
+}
+
+/// The day a time in milliseconds falls on.
+pub(super) fn date_of(at: i64, zone: &TimeZone) -> Date {
+    zoned(at, zone).date()
+}
+
 /// Until when the usage limit pauses a session: the time alone today, with its day otherwise. Both in milliseconds.
 pub fn pause_time(until: i64, now: i64, zone: &TimeZone) -> String {
-    let date = |at: i64| Timestamp::from_millisecond(at).unwrap_or_default().to_zoned_datetime(zone.clone());
-    let then = date(until);
-    if then.date() == date(now).date() {
+    if date_of(until, zone) == date_of(now, zone) {
+        let then = zoned(until, zone);
         return format!("{:02}:{:02}", then.hour(), then.minute());
     }
     format::reset_label(&Words, locale(), zone, until, now)
@@ -128,7 +137,7 @@ pub fn mode_label(mode: PermissionMode, short: bool) -> &'static str {
     found.unwrap_or_default()
 }
 
-pub fn state_label<'a>(session: &'a Session, kind: Option<AttentionKind>) -> &'a str {
+pub fn state_label(session: &Session, kind: Option<AttentionKind>) -> &str {
     state_words(session, kind).unwrap_or_else(|| session.state.as_str())
 }
 

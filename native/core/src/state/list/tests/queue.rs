@@ -37,8 +37,16 @@ fn knows_why_a_session_needs_the_user() {
     let kind = |session: Session| attention_kind(&session, &none());
     assert_eq!(kind(session("a", "perm", json!({ "permissions": [asked("chef", "Bash", json!({}))] }))), Some(AttentionKind::Permission));
     assert_eq!(kind(session("a", "perm", json!({ "permissions": [asked("chef", "AskUserQuestion", question.clone())] }))), Some(AttentionKind::Question));
-    assert_eq!(kind(session("a", "perm", json!({ "permissions": [asked("chef", "Bash", json!({ "secrets": ["KEY"] }))] }))), Some(AttentionKind::Question), "keys asked by os-secret");
-    assert_eq!(kind(waits("a", json!({ "permissions": [asked("t1", "AskUserQuestion", question)] }))), Some(AttentionKind::Question), "a background sub-agent asks after the turn ended");
+    assert_eq!(
+        kind(session("a", "perm", json!({ "permissions": [asked("chef", "Bash", json!({ "secrets": ["KEY"] }))] }))),
+        Some(AttentionKind::Question),
+        "keys asked by os-secret"
+    );
+    assert_eq!(
+        kind(waits("a", json!({ "permissions": [asked("t1", "AskUserQuestion", question)] }))),
+        Some(AttentionKind::Question),
+        "a background sub-agent asks after the turn ended"
+    );
     assert_eq!(kind(waits("a", json!({}))), Some(AttentionKind::Finished));
     assert_eq!(kind(waits("a", json!({ "lastMessage": "Tu veux que je continue ?" }))), Some(AttentionKind::Finished));
     assert_eq!(kind(session("a", "error", json!({}))), Some(AttentionKind::Error));
@@ -73,7 +81,14 @@ fn a_finished_turn_or_an_error_leaves_the_queue_once_seen() {
 #[test]
 fn puts_permissions_first_then_finished_turns_then_errors() {
     let at = |id: &str, state: &str, since: u64| session(id, state, json!({ "stateSince": since }));
-    let all = [at("error", "error", 1), at("finished-new", "wait", 900), at("perm-new", "perm", 800), at("finished-old", "wait", 100), at("perm-old", "perm", 50), at("working", "work", 0)];
+    let all = [
+        at("error", "error", 1),
+        at("finished-new", "wait", 900),
+        at("perm-new", "perm", 800),
+        at("finished-old", "wait", 100),
+        at("perm-old", "perm", 50),
+        at("working", "work", 0),
+    ];
     let queue: Vec<&str> = attention_queue(&all, &none()).iter().map(|item| item.session.id.as_str()).collect();
     assert_eq!(queue, ["perm-old", "perm-new", "finished-old", "finished-new", "error"]);
 }
@@ -81,7 +96,14 @@ fn puts_permissions_first_then_finished_turns_then_errors() {
 /// groups the others: working, ready, stopped
 #[test]
 fn groups_the_others_working_ready_stopped() {
-    let all = [session("w", "work", json!({})), session("s", "starting", json!({})), waits("ready", json!({ "turns": 0 })), session("c", "closed", json!({})), session("d", "done", json!({})), session("q", "perm", json!({}))];
+    let all = [
+        session("w", "work", json!({})),
+        session("s", "starting", json!({})),
+        waits("ready", json!({ "turns": 0 })),
+        session("c", "closed", json!({})),
+        session("d", "done", json!({})),
+        session("q", "perm", json!({})),
+    ];
     let groups = other_sessions(&all, &none());
     let sorted = |sessions: &[&Session]| {
         let mut ids: Vec<String> = sessions.iter().map(|session| session.id.clone()).collect();

@@ -56,7 +56,9 @@ fn in_sections<'a>(sections: &'a ListSections) -> ListOptions<'a> {
 #[test]
 fn puts_the_sessions_in_no_section_first_then_every_section() {
     let all = three();
-    let sections = sections(json!({ "sections": [{ "id": "one", "name": "One" }, { "id": "two", "name": "Two" }, { "id": "none", "name": "None" }], "placed": { "b": "two", "c": "one", "a": "gone" } }));
+    let sections = sections(
+        json!({ "sections": [{ "id": "one", "name": "One" }, { "id": "two", "name": "Two" }, { "id": "none", "name": "None" }], "placed": { "b": "two", "c": "one", "a": "gone" } }),
+    );
     let groups = list_groups(&all, &read_ones(), &in_sections(&sections));
     assert_eq!(keys(&groups), [group("section:", &["a"]), group("section:one", &["c"]), group("section:two", &["b"]), group("section:none", &[])]);
     assert_eq!((groups[1].kind, groups[1].section, groups[1].label), (GroupKind::Section, Some("one"), Some("One")));
@@ -115,7 +117,11 @@ fn files_by_tag_when_asked_wherever_it_was_put() {
     let all = three();
     let by_tag = ListOptions { by_tag: true, ..in_sections(&sections) };
     assert_eq!(keys(&list_groups(&all, &read_ones(), &by_tag)), [group("section:blog", &["c"]), group("section:shop", &["a", "b"])]);
-    assert_eq!(keys(&list_groups(&all, &read_ones(), &in_sections(&sections))), [group("section:", &["b", "c"]), group("section:blog", &["a"]), group("section:shop", &[])], "by hand only");
+    assert_eq!(
+        keys(&list_groups(&all, &read_ones(), &in_sections(&sections))),
+        [group("section:", &["b", "c"]), group("section:blog", &["a"]), group("section:shop", &[])],
+        "by hand only"
+    );
 }
 
 /// keeps the session just opened where it was
@@ -149,7 +155,13 @@ fn sorts_inside_each_section_by_tag_name_or_creation() {
 /// sorts by tag in the order of the saved tags, then the other tags by name, then no tag
 #[test]
 fn sorts_by_tag_in_the_order_of_the_saved_tags() {
-    let all = [session("a", json!({ "tags": ["Web"] })), session("b", json!({})), session("c", json!({ "tags": ["zed"] })), session("d", json!({ "tags": ["global", "Web"] })), session("e", json!({ "tags": ["api"] }))];
+    let all = [
+        session("a", json!({ "tags": ["Web"] })),
+        session("b", json!({})),
+        session("c", json!({ "tags": ["zed"] })),
+        session("d", json!({ "tags": ["global", "Web"] })),
+        session("e", json!({ "tags": ["api"] })),
+    ];
     let saved: Vec<SavedTag> = read(json!([{ "name": "Global", "hint": "" }, { "name": "Web", "hint": "" }]));
     let options = ListOptions { sort: ListSort::Tag, saved_tags: &saved, ..ListOptions::default() };
     assert_eq!(keys(&list_groups(&all, &seen(&["a", "b", "c", "d", "e"]), &options)), [group("section:", &["d", "a", "e", "c", "b"])]);

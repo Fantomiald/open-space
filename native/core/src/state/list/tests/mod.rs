@@ -1,10 +1,13 @@
 //! The cases of the page's tests (src/state/*.test.ts), each with its title, on made up sessions.
 
 mod list_groups;
+mod machines;
 mod pending;
 mod projects;
 mod queue;
 mod recap;
+mod search;
+mod settings_index;
 mod status;
 mod worktrees;
 

@@ -15,11 +15,21 @@ const FINISHED_TO_OPEN: usize = 3;
 
 #[derive(Debug)]
 pub enum AskKind<'a> {
-    Question { prompt: &'a PermissionPrompt, question: &'a Question },
-    Permission { prompt: &'a PermissionPrompt },
+    Question {
+        prompt: &'a PermissionPrompt,
+        question: &'a Question,
+    },
+    Permission {
+        prompt: &'a PermissionPrompt,
+    },
     /// answered in the session: `reason` says whether a question or a permission
-    Elsewhere { reason: AttentionKind, text: &'a str },
-    Pending { items: Vec<&'a str> },
+    Elsewhere {
+        reason: AttentionKind,
+        text: &'a str,
+    },
+    Pending {
+        items: Vec<&'a str>,
+    },
 }
 
 #[derive(Debug)]
@@ -34,7 +44,11 @@ pub struct RecapAsk<'a> {
 pub enum Failure<'a> {
     Session(&'a Session),
     /// the last run of a trigger, and its session when it is still there
-    Run { trigger: &'a Trigger, run: &'a TriggerRun, session_id: Option<&'a str> },
+    Run {
+        trigger: &'a Trigger,
+        run: &'a TriggerRun,
+        session_id: Option<&'a str>,
+    },
 }
 
 #[derive(Debug)]
@@ -68,7 +82,8 @@ pub enum RunVerdict {
     Other,
 }
 
-pub struct RecapInput<'a> {
+/// `'f`: `reason` and `judge` are only asked while the recap is made.
+pub struct RecapInput<'a, 'f> {
     pub sessions: &'a [Session],
     pub team_runs: &'a [TeamRun],
     pub seen: &'a Seen,
@@ -77,8 +92,8 @@ pub struct RecapInput<'a> {
     /// the keys ([`run_key`]) of the failed runs put away
     pub dismissed: &'a [String],
     pub absence: Absence,
-    pub reason: &'a dyn Fn(&TeamRun) -> RunReason,
-    pub judge: &'a dyn Fn(&TriggerRun, Option<&Session>) -> RunVerdict,
+    pub reason: &'f dyn Fn(&TeamRun) -> RunReason,
+    pub judge: &'f dyn Fn(&TriggerRun, Option<&Session>) -> RunVerdict,
 }
 
 /// The day before `now`, in milliseconds: the absence when the server knows none.
@@ -131,7 +146,7 @@ fn name_of(session: &Session) -> &str {
     display_name(&session.name, session.title.as_deref())
 }
 
-pub fn recap_of<'a>(input: &RecapInput<'a>) -> Recap<'a> {
+pub fn recap_of<'a>(input: &RecapInput<'a, '_>) -> Recap<'a> {
     let during = |at: f64| at >= input.absence.from && at <= input.absence.to;
     let by_id: HashMap<&str, &'a Session> = input.sessions.iter().map(|session| (session.id.as_str(), session)).collect();
     let shown: Vec<&'a Session> = input.sessions.iter().filter(|session| not_hidden(session)).collect();
@@ -194,7 +209,11 @@ pub fn recap_of<'a>(input: &RecapInput<'a>) -> Recap<'a> {
         let session = last.session_id.as_deref().and_then(|id| by_id.get(id).copied());
         match (input.judge)(last, session) {
             RunVerdict::Failed if !input.dismissed.contains(&run_key(last)) => {
-                failures.push(RecapFailure { name: &trigger.input.name, at: last.at, what: Failure::Run { trigger, run: last, session_id: session.map(|session| session.id.as_str()) } });
+                failures.push(RecapFailure {
+                    name: &trigger.input.name,
+                    at: last.at,
+                    what: Failure::Run { trigger, run: last, session_id: session.map(|session| session.id.as_str()) },
+                });
             }
             RunVerdict::Ok => quiet_triggers += 1,
             RunVerdict::Failed | RunVerdict::Other => {}

@@ -4,9 +4,9 @@ use serde_json::{Value, json};
 
 use super::{read, with};
 use crate::protocol::Session;
-use crate::state::{Effects, State};
 use crate::state::list::Change;
 use crate::state::list::pending::pending_entries;
+use crate::state::{Effects, State};
 
 fn session(id: &str, more: Value) -> Session {
     read(with(json!({ "id": id, "name": id, "cwd": format!("/work/{id}"), "state": "wait", "turns": 1, "createdAt": 0 }), more))
@@ -76,7 +76,11 @@ fn what_is_put_off_waits_until_the_lines_or_git_change() {
     assert!(effects.send.is_empty());
     assert!(state.list.is_put_off(&before));
     assert!(put_off(&mut state).changes.is_empty(), "nothing new to remember");
-    for changed in [json!({ "pending": [item("p2", "choose", 1)], "git": git(1, 0, false) }), json!({ "pending": [item("p1", "choose", 1)], "git": git(2, 0, false) }), json!({ "pending": [item("p1", "choose", 1)] })] {
+    for changed in [
+        json!({ "pending": [item("p2", "choose", 1)], "git": git(1, 0, false) }),
+        json!({ "pending": [item("p1", "choose", 1)], "git": git(2, 0, false) }),
+        json!({ "pending": [item("p1", "choose", 1)] }),
+    ] {
         assert!(!state.list.is_put_off(&session("a", changed)));
     }
     assert!(!state.list.is_put_off(&session("b", json!({ "pending": [item("p1", "choose", 1)], "git": git(1, 0, false) }))), "one by one");

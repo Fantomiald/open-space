@@ -11,7 +11,8 @@ use crate::rules::worktrees::{is_inside, worktree_names};
 
 /// The sessions that work in a repository's main checkout (resting ones too: their folder is the same), the latest first.
 pub fn occupants<'a>(sessions: impl IntoIterator<Item = &'a Session>, root: &str, except: Option<&str>) -> Vec<&'a Session> {
-    let mut there: Vec<&Session> = sessions.into_iter().filter(|session| Some(session.id.as_str()) != except && session.worktree.is_none() && is_inside(&session.cwd, root)).collect();
+    let mut there: Vec<&Session> =
+        sessions.into_iter().filter(|session| Some(session.id.as_str()) != except && session.worktree.is_none() && is_inside(&session.cwd, root)).collect();
     there.sort_by(|a, b| b.state_since.total_cmp(&a.state_since));
     there
 }
@@ -29,11 +30,11 @@ pub fn isolation_offer(mode: &Isolate, repo: Option<&FolderRepo>, taken: usize) 
     if repo.is_none_or(|repo| repo.branch.is_empty()) {
         return Isolation::default();
     }
+    // the server says `busy` when the setting was never written
     match mode {
         Isolate::Always => Isolation { shown: true, checked: true },
-        // the page's default, `busy`, for a setting never written
-        Isolate::Never => Isolation { shown: taken > 0, checked: false },
-        _ => Isolation { shown: taken > 0, checked: taken > 0 },
+        Isolate::Busy => Isolation { shown: taken > 0, checked: taken > 0 },
+        _ => Isolation { shown: taken > 0, checked: false },
     }
 }
 
@@ -145,5 +146,8 @@ pub struct Loss {
 }
 
 pub fn loss(lines: &[BranchLine], checked: &HashSet<String>) -> Loss {
-    lines.iter().filter(|line| checked.contains(&key_of(line))).fold(Loss::default(), |loss, line| Loss { commits: loss.commits + line.row.ahead, files: loss.files + line.row.dirty })
+    lines
+        .iter()
+        .filter(|line| checked.contains(&key_of(line)))
+        .fold(Loss::default(), |loss, line| Loss { commits: loss.commits + line.row.ahead, files: loss.files + line.row.dirty })
 }

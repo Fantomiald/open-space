@@ -194,11 +194,7 @@ pub fn relays_at_limit(relays: &Relays) -> Vec<Provider> {
     let mut order = providers::relay_order(&order, preferences.default_provider.as_deref().unwrap_or("claude"));
     order.retain(|each| {
         each != relays.from
-            && if each == "claude" {
-                relays.claude
-            } else {
-                relays.status.get(each) == Some(&WorkerSignIn::Ready) && agent_on(each, preferences) && !relays.limited.contains(each)
-            }
+            && if each == "claude" { relays.claude } else { relays.status.get(each) == Some(&WorkerSignIn::Ready) && agent_on(each, preferences) && !relays.limited.contains(each) }
     });
     order
 }

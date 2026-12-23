@@ -40,9 +40,11 @@ fn a_live_run_is_one_line_of_your_turn_and_its_agents_are_not_listed_apart() {
     let runs: Vec<TeamRun> = read(json!([{ "id": "r", "leadSessionId": "lead", "members": [{ "memberId": "m1", "sessionId": "m1" }] }]));
     let queue = |reason: RunReason| user_queue(&all, &runs, &Seen::new(), |_| reason).iter().map(|item| (item.session.id.clone(), item.kind)).collect::<Vec<_>>();
     let alone = ("alone".to_owned(), AttentionKind::Permission);
-    assert_eq!(queue(RunReason::Working), [alone.clone()]);
-    assert_eq!(queue(RunReason::Halted), [alone.clone()]);
-    for (reason, kind) in [(RunReason::Go, AttentionKind::Question), (RunReason::Ko, AttentionKind::Error), (RunReason::Failed, AttentionKind::Error), (RunReason::Finished, AttentionKind::Finished)] {
+    assert_eq!(queue(RunReason::Working), std::slice::from_ref(&alone));
+    assert_eq!(queue(RunReason::Halted), std::slice::from_ref(&alone));
+    for (reason, kind) in
+        [(RunReason::Go, AttentionKind::Question), (RunReason::Ko, AttentionKind::Error), (RunReason::Failed, AttentionKind::Error), (RunReason::Finished, AttentionKind::Finished)]
+    {
         assert_eq!(queue(reason), [alone.clone(), ("lead".to_owned(), kind)]);
     }
 }

@@ -55,6 +55,7 @@ fn offers_isolation_when_the_folder_is_taken() {
     assert_eq!(offer(Isolate::Busy, Some("main"), 1), (true, true));
     assert_eq!(offer(Isolate::Always, Some("main"), 0), (true, true));
     assert_eq!(offer(Isolate::Never, Some("main"), 2), (true, false));
+    assert_eq!(offer(Isolate::from("ask"), Some("main"), 2), (true, false), "a word this window does not know ticks nothing");
     assert_eq!(offer(Isolate::Busy, None, 2), (false, false));
     assert_eq!(offer(Isolate::Always, Some(""), 2), (false, false), "a detached checkout has no base");
 }
@@ -121,7 +122,8 @@ fn panel() -> (Vec<BranchRow>, Vec<Session>) {
 #[test]
 fn finds_the_session_on_each_branch() {
     let (rows, sessions) = panel();
-    let lines: Vec<(&str, Option<&str>, RowSession, bool)> = branch_lines(&rows, &sessions, None).iter().map(|line| (line.row.branch.as_str(), line.name, line.state, line.locked)).collect();
+    let lines: Vec<(&str, Option<&str>, RowSession, bool)> =
+        branch_lines(&rows, &sessions, None).iter().map(|line| (line.row.branch.as_str(), line.name, line.state, line.locked)).collect();
     assert_eq!(
         lines,
         [

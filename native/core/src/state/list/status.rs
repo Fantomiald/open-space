@@ -124,7 +124,8 @@ pub fn run_sessions<'a>(run: &TeamRun, by_id: &HashMap<&str, &'a Session>) -> Ve
 pub fn user_queue<'a>(all: impl IntoIterator<Item = &'a Session>, runs: &[TeamRun], seen: &Seen, reason: impl Fn(&TeamRun) -> RunReason) -> Vec<AttentionItem<'a>> {
     let all: Vec<&Session> = all.into_iter().collect();
     let by_id: HashMap<&str, &Session> = all.iter().map(|&session| (session.id.as_str(), session)).collect();
-    let live: Vec<(&TeamRun, Vec<&Session>)> = runs.iter().filter(|run| run.ended != Some(true)).map(|run| (run, run_sessions(run, &by_id))).filter(|(_, own)| !own.is_empty()).collect();
+    let live: Vec<(&TeamRun, Vec<&Session>)> =
+        runs.iter().filter(|run| run.ended != Some(true)).map(|run| (run, run_sessions(run, &by_id))).filter(|(_, own)| !own.is_empty()).collect();
     let known: HashSet<&str> = live.iter().map(|(run, _)| run.id.as_str()).collect();
     let alone = outside_ended_runs(all, runs, &HashSet::new()).into_iter().filter(|session| session.team.as_ref().is_none_or(|team| !known.contains(team.run_id.as_str())));
     let mut queue = attention_queue(alone, seen);

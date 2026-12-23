@@ -45,7 +45,14 @@ pub fn projects_of<'a>(all: &[Session], seen: &Seen, runs: &[TeamRun], machine_n
             let folder = project_of(session);
             let index = *at.entry(folder.clone()).or_insert_with(|| {
                 let (path, machine) = (shown_folder(session), session.machine.as_deref());
-                projects.push(Project { folder, path: path.to_owned(), machine: machine.map(str::to_owned), name: format!("{}{}", folder_name(path), on(machine)), count: 0, waiting: false });
+                projects.push(Project {
+                    folder,
+                    path: path.to_owned(),
+                    machine: machine.map(str::to_owned),
+                    name: format!("{}{}", folder_name(path), on(machine)),
+                    count: 0,
+                    waiting: false,
+                });
                 projects.len() - 1
             });
             projects[index].count += 1;
