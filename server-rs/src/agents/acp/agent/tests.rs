@@ -6,7 +6,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use agent_client_protocol_schema::v1::{
-    ContentBlock, CreateElicitationRequest, CreateElicitationResponse, McpServer, PermissionOptionKind, RequestPermissionRequest, RequestPermissionResponse, SessionUpdate, ToolCallUpdate, ToolKind,
+    ContentBlock, CreateElicitationRequest, CreateElicitationResponse, McpServer, PermissionOptionKind, RequestPermissionRequest, RequestPermissionResponse, SessionUpdate,
+    ToolCallUpdate, ToolKind,
 };
 use futures_util::future::{FutureExt, LocalBoxFuture};
 use serde_json::{Value, json};
@@ -51,15 +52,36 @@ impl Host {
     }
 
     fn acts(&self) -> Vec<(String, String)> {
-        self.events.borrow().iter().filter_map(|event| match event { WorkerEvent::Act { tool, detail, .. } => Some((tool.clone(), detail.clone())), _ => None }).collect()
+        self.events
+            .borrow()
+            .iter()
+            .filter_map(|event| match event {
+                WorkerEvent::Act { tool, detail, .. } => Some((tool.clone(), detail.clone())),
+                _ => None,
+            })
+            .collect()
     }
 
     fn dones(&self) -> Vec<(String, bool)> {
-        self.events.borrow().iter().filter_map(|event| match event { WorkerEvent::ActDone { id, ok, .. } => Some((id.clone(), *ok)), _ => None }).collect()
+        self.events
+            .borrow()
+            .iter()
+            .filter_map(|event| match event {
+                WorkerEvent::ActDone { id, ok, .. } => Some((id.clone(), *ok)),
+                _ => None,
+            })
+            .collect()
     }
 
     fn says(&self) -> Vec<String> {
-        self.events.borrow().iter().filter_map(|event| match event { WorkerEvent::Say { text } => Some(text.clone()), _ => None }).collect()
+        self.events
+            .borrow()
+            .iter()
+            .filter_map(|event| match event {
+                WorkerEvent::Say { text } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -68,7 +90,12 @@ impl AcpHost for Host {
         self.events.borrow_mut().push(event);
     }
     fn output(&self, text: &str) -> Option<ToolOutput> {
-        (!text.trim().is_empty()).then(|| ToolOutput { lines: text.trim_end().split('\n').map(str::to_owned).collect(), total: Num(text.trim_end().split('\n').count() as f64), read: false, image: None })
+        (!text.trim().is_empty()).then(|| ToolOutput {
+            lines: text.trim_end().split('\n').map(str::to_owned).collect(),
+            total: Num(text.trim_end().split('\n').count() as f64),
+            read: false,
+            image: None,
+        })
     }
     fn allow(&self, call: &ToolCallUpdate) -> bool {
         self.allow.as_ref().is_some_and(|allow| allow(call))
@@ -407,12 +434,16 @@ async fn a_turn_the_agent_leaves_ends_its_message_and_its_calls() {
                 }
             });
             let initialize = next(&mut heard).await;
-            say.write_all(format!("{}\n", json!({ "jsonrpc": "2.0", "id": initialize["id"], "result": { "protocolVersion": 1, "agentCapabilities": {} } })).as_bytes()).await.unwrap();
+            say.write_all(format!("{}\n", json!({ "jsonrpc": "2.0", "id": initialize["id"], "result": { "protocolVersion": 1, "agentCapabilities": {} } })).as_bytes())
+                .await
+                .unwrap();
             let new = next(&mut heard).await;
             say.write_all(format!("{}\n", json!({ "jsonrpc": "2.0", "id": new["id"], "result": { "sessionId": "s1" } })).as_bytes()).await.unwrap();
             next(&mut heard).await;
             let update = |update: Value| format!("{}\n", json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": update } }));
-            say.write_all(update(json!({ "sessionUpdate": "tool_call", "toolCallId": "c", "title": "ls", "kind": "execute", "rawInput": { "command": "ls" } })).as_bytes()).await.unwrap();
+            say.write_all(update(json!({ "sessionUpdate": "tool_call", "toolCallId": "c", "title": "ls", "kind": "execute", "rawInput": { "command": "ls" } })).as_bytes())
+                .await
+                .unwrap();
             say.write_all(update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "half a" } })).as_bytes()).await.unwrap();
             say.shutdown().await.unwrap();
             let gone = turn.await.unwrap();
@@ -450,11 +481,20 @@ async fn keeps_what_a_terminal_printed_and_a_late_update_is_no_new_call() {
         let prompt = next(&mut heard).await;
         let update = |update: Value| format!("{}\n", json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "s1", "update": update } }));
         // nothing but its folder: not told yet
-        say.write_all(update(json!({ "sessionUpdate": "tool_call", "toolCallId": "c", "title": "Run", "kind": "execute", "rawInput": { "cwd": "/work" } })).as_bytes()).await.unwrap();
+        say.write_all(update(json!({ "sessionUpdate": "tool_call", "toolCallId": "c", "title": "Run", "kind": "execute", "rawInput": { "cwd": "/work" } })).as_bytes())
+            .await
+            .unwrap();
         for piece in ["one\n", "two"] {
-            say.write_all(update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c", "_meta": { "terminal_output_delta": { "data": piece } } })).as_bytes()).await.unwrap();
+            say.write_all(update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c", "_meta": { "terminal_output_delta": { "data": piece } } })).as_bytes())
+                .await
+                .unwrap();
         }
-        say.write_all(update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "big", "title": "Big", "_meta": { "terminal_output_delta": { "data": "é".repeat(100_001) } } })).as_bytes()).await.unwrap();
+        say.write_all(
+            update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "big", "title": "Big", "_meta": { "terminal_output_delta": { "data": "é".repeat(100_001) } } }))
+                .as_bytes(),
+        )
+        .await
+        .unwrap();
         say.write_all(update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "big", "status": "completed" })).as_bytes()).await.unwrap();
         say.write_all(update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c", "status": "completed" })).as_bytes()).await.unwrap();
         say.write_all(update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c", "status": "failed" })).as_bytes()).await.unwrap();
@@ -462,7 +502,15 @@ async fn keeps_what_a_terminal_printed_and_a_late_update_is_no_new_call() {
         assert_eq!(turn.await.unwrap(), Ok("end_turn".to_owned()));
         assert_eq!(host.acts(), [("Big".to_owned(), "Big".to_owned()), ("Bash".to_owned(), "Run".to_owned())], "each told once, with what was known then");
         assert_eq!(host.dones(), [("big".to_owned(), true), ("c".to_owned(), true)]);
-        let outputs: Vec<ToolOutput> = host.events.borrow().iter().filter_map(|event| match event { WorkerEvent::ActDone { output, .. } => output.clone(), _ => None }).collect();
+        let outputs: Vec<ToolOutput> = host
+            .events
+            .borrow()
+            .iter()
+            .filter_map(|event| match event {
+                WorkerEvent::ActDone { output, .. } => output.clone(),
+                _ => None,
+            })
+            .collect();
         assert_eq!(outputs[0].lines[0].chars().count(), 100_000, "no more of a terminal is kept");
         assert_eq!(outputs[1].lines, ["one", "two"]);
         assert_eq!(host.calls.borrow().last(), Some(&("c".to_owned(), true)), "the late update is told as of an ended call");
@@ -522,11 +570,7 @@ async fn play_whole(fixture: &str) {
                 let content: Vec<ContentBlock> = serde_json::from_value(params["prompt"].clone()).unwrap();
                 let cancels = out.get(at + 1).is_some_and(|next| next["method"] == "session/cancel");
                 let turn = agent.prompt(content, true);
-                let turn = if cancels {
-                    tokio::join!(turn, async { agent.cancel() }).0
-                } else {
-                    turn.await
-                };
+                let turn = if cancels { tokio::join!(turn, async { agent.cancel() }).0 } else { turn.await };
                 if let Err(error) = turn {
                     assert!(matches!(error, AcpError::Agent { .. }), "{fixture}: {error}");
                 }
@@ -680,13 +724,21 @@ async fn a_whole_turn_on_a_real_agent_process() {
         assert_eq!(host.acts().iter().map(|(tool, _)| tool.as_str()).collect::<Vec<_>>(), ["Bash", "Edit", "mcp__open-space__set_pending"]);
         let asked: Vec<(Value, Value)> = asked.borrow().iter().map(|message| (message["method"].clone(), message["params"]["name"].clone())).collect();
         assert_eq!(asked, [(json!("initialize"), Value::Null), (json!("tools/call"), json!("set_pending"))], "it reached the server it was given");
-        let printed: Vec<String> = host.events.borrow().iter().filter_map(|event| match event { WorkerEvent::ActDone { ok: true, output: Some(output), .. } => Some(output.lines.join("\n")), _ => None }).collect();
+        let printed: Vec<String> = host
+            .events
+            .borrow()
+            .iter()
+            .filter_map(|event| match event {
+                WorkerEvent::ActDone { ok: true, output: Some(output), .. } => Some(output.lines.join("\n")),
+                _ => None,
+            })
+            .collect();
         assert!(printed.iter().any(|lines| lines.contains("pending: none")), "with the server's answer: {printed:?}");
         assert!(printed.iter().any(|lines| lines.contains("hello")), "the command's output: {printed:?}");
         assert_eq!(agent.files(), ["notes.txt"]);
         assert_eq!(agent.report(), "fake-small planned, ran echo hello, wrote notes.txt, called set_pending.");
         assert_eq!(agent.cost().map(|cost| cost.amount), Some(0.01));
-        assert_eq!(session.session_id.starts_with("fake-"), true);
+        assert!(session.session_id.starts_with("fake-"));
         agent.shut().await;
         timeout(Duration::from_secs(10), agent.exited()).await.expect("the process ends");
     })

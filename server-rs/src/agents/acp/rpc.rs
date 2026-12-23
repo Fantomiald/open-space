@@ -221,7 +221,9 @@ fn answer(versioned: bool, mut message: json::Json) -> Result<Value, AcpError> {
     let said = error.as_ref().and_then(|error| Some((error.get("code")?.as_i64()?, error.get("message")?.as_str()?)));
     match (versioned, result, said) {
         (true, Some(result), None) if error.is_none() => Ok(result),
-        (true, None, Some((code, text))) => Err(AcpError::Agent { code, message: text.to_owned(), data: error.as_ref().and_then(|error| error.get("data")).cloned().unwrap_or_default() }),
+        (true, None, Some((code, text))) => {
+            Err(AcpError::Agent { code, message: text.to_owned(), data: error.as_ref().and_then(|error| error.get("data")).cloned().unwrap_or_default() })
+        }
         _ => Err(AcpError::Agent { code: INVALID_REQUEST, message: "Invalid request".to_owned(), data: Value::Null }),
     }
 }

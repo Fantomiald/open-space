@@ -7,8 +7,8 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use agent_client_protocol_schema::v1::{
-    ContentBlock, Cost, CreateElicitationRequest, CreateElicitationResponse, ElicitationAction, McpServer, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SessionNotification, SessionUpdate, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
+    ContentBlock, Cost, CreateElicitationRequest, CreateElicitationResponse, ElicitationAction, McpServer, PermissionOptionKind, RequestPermissionOutcome,
+    RequestPermissionRequest, RequestPermissionResponse, SessionNotification, SessionUpdate, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
 };
 use futures_util::future::{FutureExt, LocalBoxFuture};
 use serde_json::{Value, json};
@@ -240,7 +240,8 @@ impl Inner {
             "elicitation/create" => {
                 let Ok(request) = serde_json::from_value(params) else { return invalid() };
                 let host = &self.setup.host;
-                let answer = if host.asks_questions() { host.elicitation(request) } else { std::future::ready(CreateElicitationResponse::new(ElicitationAction::Decline)).boxed_local() };
+                let answer =
+                    if host.asks_questions() { host.elicitation(request) } else { std::future::ready(CreateElicitationResponse::new(ElicitationAction::Decline)).boxed_local() };
                 Reply::Later(answer.map(|answer| serde_json::to_value(answer).unwrap_or_default()).boxed_local())
             }
             _ => Reply::Now(Err(refusal(METHOD_NOT_FOUND, &format!("\"Method not found\": {method}"), json!({ "method": method })))),
@@ -485,7 +486,8 @@ impl Inner {
             capabilities["elicitation"] = json!({ "form": {} });
         }
         let client = &self.setup.client;
-        let init = self.ask("initialize", json!({ "protocolVersion": 1, "clientCapabilities": capabilities, "clientInfo": { "name": client.name, "version": client.version } })).await?;
+        let init =
+            self.ask("initialize", json!({ "protocolVersion": 1, "clientCapabilities": capabilities, "clientInfo": { "name": client.name, "version": client.version } })).await?;
         let capabilities = &init["agentCapabilities"];
         let mut state = self.state.borrow_mut();
         state.can_load = capabilities["loadSession"] == true;

@@ -100,7 +100,8 @@ pub fn mcp_tool_name(call: &ToolCallUpdateFields, servers: &[impl AsRef<str>]) -
     let labels: Vec<&str> = [&call.title, &call.name].into_iter().flatten().map(|label| text::trim(label)).filter(|label| !label.is_empty()).collect();
     servers.sort_by_key(|server| Reverse(server.len()));
     let in_claudes_form = |label: &&str| {
-        servers.iter().any(|server| label.strip_prefix("mcp__").and_then(|rest| rest.strip_prefix(server)).and_then(|rest| rest.strip_prefix("__")).is_some_and(is_mcp_word)) && is_mcp_word(label)
+        servers.iter().any(|server| label.strip_prefix("mcp__").and_then(|rest| rest.strip_prefix(server)).and_then(|rest| rest.strip_prefix("__")).is_some_and(is_mcp_word))
+            && is_mcp_word(label)
     };
     if let Some(named) = labels.iter().find(|label| in_claudes_form(label)) {
         return Some((*named).to_owned());
@@ -265,7 +266,10 @@ mod tests {
     #[test]
     fn never_names_a_shell_command_as_an_mcp_tool() {
         // codex-acp and agy title a command with the command itself
-        assert_eq!(named(json!({ "kind": "execute", "title": "open-space/set_pending", "rawInput": { "command": "/bin/zsh -lc 'open-space/set_pending'", "cwd": "/work" } })), None);
+        assert_eq!(
+            named(json!({ "kind": "execute", "title": "open-space/set_pending", "rawInput": { "command": "/bin/zsh -lc 'open-space/set_pending'", "cwd": "/work" } })),
+            None
+        );
         assert_eq!(named(json!({ "kind": "execute", "name": "run_command", "title": "open-space/set_pending", "rawInput": { "CommandLine": "open-space/set_pending" } })), None);
         assert_eq!(named(json!({ "kind": "execute", "title": "mcp__open-space__set_pending" })), None);
         assert_eq!(named(json!({ "title": "open-space.set_pending", "rawInput": { "command": "open-space.set_pending" } })), None);
@@ -278,7 +282,11 @@ mod tests {
     #[test]
     fn never_names_a_file_call_as_an_mcp_tool() {
         for kind in ["edit", "delete", "move", "read", "search", "fetch"] {
-            assert_eq!(named(json!({ "kind": kind, "title": "open-space/set_pending", "rawInput": { "filePath": "open-space/set_pending" } })), None, "{kind} titled as a server's tool");
+            assert_eq!(
+                named(json!({ "kind": kind, "title": "open-space/set_pending", "rawInput": { "filePath": "open-space/set_pending" } })),
+                None,
+                "{kind} titled as a server's tool"
+            );
             assert_eq!(named(json!({ "kind": kind, "title": "open-space: set_pending" })), None, "{kind} titled as codex's MCP call");
             assert_eq!(named(json!({ "kind": kind, "title": "mcp__open-space__set_pending" })), None, "{kind} titled in Claude's form");
             assert_eq!(named(json!({ "kind": kind, "title": "x", "rawInput": { "server": "open-space", "tool": "set_pending" } })), None, "{kind} with codex's MCP input");
@@ -303,10 +311,14 @@ mod tests {
         assert_eq!(command_of(Some(&json!({ "command": 1 }))), "");
         assert_eq!((tool_of_kind(ToolKind::Execute), tool_of_kind(ToolKind::Move), tool_of_kind(ToolKind::Think)), (Some("Bash"), Some("Edit"), None));
         assert!(writes(ToolKind::Delete) && !writes(ToolKind::Read));
-        let paths = call(json!({ "locations": [{ "path": "/a" }, { "path": "/b" }], "content": [{ "type": "diff", "path": "/b", "newText": "x" }, { "type": "diff", "path": "/c", "newText": "y" }] }));
+        let paths = call(
+            json!({ "locations": [{ "path": "/a" }, { "path": "/b" }], "content": [{ "type": "diff", "path": "/b", "newText": "x" }, { "type": "diff", "path": "/c", "newText": "y" }] }),
+        );
         assert_eq!(call_paths(&paths), ["/a", "/b", "/c"]);
         // its text content, else what its terminal printed, else its raw output's text
-        let said = call(json!({ "content": [{ "type": "content", "content": { "type": "text", "text": "one" } }, { "type": "content", "content": { "type": "text", "text": "two" } }], "rawOutput": "raw" }));
+        let said = call(
+            json!({ "content": [{ "type": "content", "content": { "type": "text", "text": "one" } }, { "type": "content", "content": { "type": "text", "text": "two" } }], "rawOutput": "raw" }),
+        );
         assert_eq!(output_of(&said, "printed"), "one\ntwo");
         assert_eq!(output_of(&call(json!({ "rawOutput": "raw" })), "printed"), "printed");
         assert_eq!(output_of(&call(json!({ "rawOutput": "raw" })), ""), "raw");

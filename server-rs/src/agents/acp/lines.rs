@@ -2,8 +2,8 @@
 //! tool's input and result as Claude's own tools give them, a plan as a TodoWrite call, the commands of a session.
 
 use agent_client_protocol_schema::v1::{
-    AvailableCommand, AvailableCommandInput, EnvVariable, HttpHeader, McpServer, McpServerHttp, McpServerStdio, PermissionOption, PermissionOptionKind, PlanEntry, RequestPermissionOutcome,
-    RequestPermissionResponse, SelectedPermissionOutcome, ToolCallContent, ToolCallUpdateFields, ToolKind,
+    AvailableCommand, AvailableCommandInput, EnvVariable, HttpHeader, McpServer, McpServerHttp, McpServerStdio, PermissionOption, PermissionOptionKind, PlanEntry,
+    RequestPermissionOutcome, RequestPermissionResponse, SelectedPermissionOutcome, ToolCallContent, ToolCallUpdateFields, ToolKind,
 };
 use serde_json::{Value, json};
 use shared::accounts::usage::total_tokens;
@@ -109,7 +109,9 @@ pub fn commands_of(commands: &[AvailableCommand]) -> Vec<SlashCommand> {
 /// The option of the kinds wanted, the first one the agent offers; cancelled when it offers none of them.
 pub fn choose(options: &[PermissionOption], kinds: &[PermissionOptionKind]) -> RequestPermissionResponse {
     let option = kinds.iter().find_map(|kind| options.iter().find(|each| each.kind == *kind));
-    RequestPermissionResponse::new(option.map_or(RequestPermissionOutcome::Cancelled, |option| RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(option.option_id.clone()))))
+    RequestPermissionResponse::new(
+        option.map_or(RequestPermissionOutcome::Cancelled, |option| RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(option.option_id.clone()))),
+    )
 }
 
 /// The servers of a Claude Code --mcp-config (JSON text) in ACP's form: a command with its arguments and its environment as
@@ -171,7 +173,9 @@ mod tests {
 
     #[test]
     fn gives_a_calls_input_as_claudes_tool_takes_it() {
-        let diffs = call(json!({ "kind": "edit", "content": [{ "type": "diff", "path": "/w/a", "oldText": "1\n", "newText": "2\n" }, { "type": "diff", "path": "/w/b", "newText": "n" }] }));
+        let diffs = call(
+            json!({ "kind": "edit", "content": [{ "type": "diff", "path": "/w/a", "oldText": "1\n", "newText": "2\n" }, { "type": "diff", "path": "/w/b", "newText": "n" }] }),
+        );
         assert_eq!(input_of(&diffs, "Edit"), json!({ "file_path": "/w/a", "old_string": "1\n", "new_string": "2\n", "others": [{ "file_path": "/w/b", "content": "n" }] }));
         assert_eq!(asked_tool("Edit", diffs.content.as_deref()), "Edit");
         let new = call(json!({ "content": [{ "type": "diff", "path": "/w/b", "newText": "n" }] }));
@@ -197,7 +201,9 @@ mod tests {
         assert_eq!(edit_result(&change, hunk), json!({ "filePath": "/w/a", "structuredPatch": [{ "oldStart": 1, "newStart": 1, "lines": ["a|b", "a|c"] }] }));
         let new = Change { path: "/w/b".into(), old_text: None, new_text: "n".into() };
         assert_eq!(edit_result(&new, hunk), json!({ "type": "create", "filePath": "/w/b", "content": "n", "structuredPatch": [] }));
-        let entries: Vec<PlanEntry> = serde_json::from_value(json!([{ "content": "one", "priority": "high", "status": "completed" }, { "content": "two", "priority": "low", "status": "in_progress" }])).unwrap();
+        let entries: Vec<PlanEntry> =
+            serde_json::from_value(json!([{ "content": "one", "priority": "high", "status": "completed" }, { "content": "two", "priority": "low", "status": "in_progress" }]))
+                .unwrap();
         assert_eq!(plan_input(&entries), json!({ "todos": [{ "content": "one", "status": "completed" }, { "content": "two", "status": "in_progress" }] }));
     }
 
@@ -215,7 +221,8 @@ mod tests {
 
     #[test]
     fn chooses_the_first_option_of_the_kinds_wanted() {
-        let options: Vec<PermissionOption> = serde_json::from_value(json!([{ "optionId": "once", "name": "", "kind": "allow_once" }, { "optionId": "no", "name": "", "kind": "reject_once" }])).unwrap();
+        let options: Vec<PermissionOption> =
+            serde_json::from_value(json!([{ "optionId": "once", "name": "", "kind": "allow_once" }, { "optionId": "no", "name": "", "kind": "reject_once" }])).unwrap();
         let chosen = |kinds: &[PermissionOptionKind]| serde_json::to_value(choose(&options, kinds)).unwrap();
         assert_eq!(chosen(&[PermissionOptionKind::AllowAlways, PermissionOptionKind::AllowOnce]), json!({ "outcome": { "outcome": "selected", "optionId": "once" } }));
         assert_eq!(chosen(&[PermissionOptionKind::RejectAlways]), json!({ "outcome": { "outcome": "cancelled" } }));
@@ -249,7 +256,11 @@ mod tests {
             [tokens.input.0, tokens.output.0, tokens.cache_read.0, tokens.cache_write_5m.0, tokens.cache_write_1h.0]
         };
         assert_eq!(counted(json!({ "inputTokens": 10, "outputTokens": 5, "cachedReadTokens": 3, "totalTokens": 18 })), [10.0, 5.0, 3.0, 0.0, 0.0]);
-        assert_eq!(counted(json!({ "inputTokens": 10, "outputTokens": 5, "thoughtTokens": 4, "totalTokens": 25 })), [10.0, 9.0, 0.0, 0.0, 0.0], "thoughts counted apart are output");
+        assert_eq!(
+            counted(json!({ "inputTokens": 10, "outputTokens": 5, "thoughtTokens": 4, "totalTokens": 25 })),
+            [10.0, 9.0, 0.0, 0.0, 0.0],
+            "thoughts counted apart are output"
+        );
         assert_eq!(counted(json!({ "outputTokens": 5, "totalTokens": 25 })), [20.0, 5.0, 0.0, 0.0, 0.0], "what the total has beyond the parts is input when it is not said");
         assert_eq!(counted(json!({})), [0.0; 5]);
     }

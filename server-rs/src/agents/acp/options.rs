@@ -110,7 +110,10 @@ pub fn offered_modes(session: &AcpSession) -> Vec<OfferedMode> {
         Some(option) => (entries(option).into_iter().filter(|entry| !text(entry, "value").is_empty()).collect(), "value"),
         None => (list(&session.modes, "availableModes").iter().collect(), "id"),
     };
-    offered.into_iter().map(|entry| OfferedMode { id: text(entry, id).to_owned(), name: text(entry, "name").to_owned(), description: text(entry, "description").to_owned() }).collect()
+    offered
+        .into_iter()
+        .map(|entry| OfferedMode { id: text(entry, id).to_owned(), name: text(entry, "name").to_owned(), description: text(entry, "description").to_owned() })
+        .collect()
 }
 
 /// The first of the wanted modes the session offers, or None when it offers none of them.

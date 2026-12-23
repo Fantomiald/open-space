@@ -19,14 +19,35 @@ pub enum WorkerScope {
 /// One thing a worker did, in the shape the registry writes into its session's thread.
 #[derive(Debug, Clone, PartialEq)]
 pub enum WorkerEvent {
-    Act { id: String, tool: String, detail: String },
+    Act {
+        id: String,
+        tool: String,
+        detail: String,
+    },
     /// `pictures`: where the pictures the call made are (an image generation), resolved by the run before it ends
-    ActDone { id: String, ok: bool, output: Option<ToolOutput>, pictures: Vec<PictureRef> },
+    ActDone {
+        id: String,
+        ok: bool,
+        output: Option<ToolOutput>,
+        pictures: Vec<PictureRef>,
+    },
     /// a picture an image run made, read and checked (pictures.rs): the registry keeps it and shows it
-    Picture { picture: ImageUpload },
-    Say { text: String },
+    Picture {
+        picture: ImageUpload,
+    },
+    Say {
+        text: String,
+    },
     /// the run is over: `text` is its report
-    End { ok: bool, text: String, error: Option<String>, cause: Option<ImageFailureCause>, files: Vec<String>, denied: u32, cost: Option<Cost> },
+    End {
+        ok: bool,
+        text: String,
+        error: Option<String>,
+        cause: Option<ImageFailureCause>,
+        files: Vec<String>,
+        denied: u32,
+        cost: Option<Cost>,
+    },
 }
 
 #[derive(Debug, Clone)]

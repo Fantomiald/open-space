@@ -118,7 +118,11 @@ pub fn play(recording: Vec<Value>) -> (Transport, Played) {
                 let notification = message.get("id").is_none();
                 let request = loop {
                     let Some(request) = inbox.recv().await else { return };
-                    let wanted = if notification { request["method"] == message["method"] && request.get("id").is_none() } else { request.get("id").is_some() && request.get("method").is_some() };
+                    let wanted = if notification {
+                        request["method"] == message["method"] && request.get("id").is_none()
+                    } else {
+                        request.get("id").is_some() && request.get("method").is_some()
+                    };
                     if wanted {
                         break request;
                     }

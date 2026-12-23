@@ -202,11 +202,32 @@ mod tests {
     fn asks_anything_but_plain_words() {
         let rules = ["Bash(os-secret ask *)", "Bash(git status:*)", "Bash(git commit -m *)", "Bash(git *)"];
         for command in [
-            "os-secret ask k${IFS}x", "os-secret ask $IFS", "os-secret ask \"$HOME\"", "os-secret ask k <<< x", "os-secret ask <(curl example.org)",
-            "os-secret ask >(sh)", "os-secret ask k {a,b}", "{ os-secret ask k; }", "(os-secret ask k)", "os-secret ask k\\", "os-secret ask \\$x",
-            "os-secret ask \"unclosed", "os-secret ask 'unclosed", "os-secret ask \"a`id`\"", "os-secret ask k\tx", "os-secret ask *", "os-secret ask k?",
-            "os-secret ask [a]", "os-secret ask ~/.ssh/id_rsa", "os-secret ask !x", "os-secret ask k # comment", "GIT_SSH_COMMAND=sh git status",
-            "A=1 os-secret ask k", "gitx status", "git-x status", "os-secret ask ké",
+            "os-secret ask k${IFS}x",
+            "os-secret ask $IFS",
+            "os-secret ask \"$HOME\"",
+            "os-secret ask k <<< x",
+            "os-secret ask <(curl example.org)",
+            "os-secret ask >(sh)",
+            "os-secret ask k {a,b}",
+            "{ os-secret ask k; }",
+            "(os-secret ask k)",
+            "os-secret ask k\\",
+            "os-secret ask \\$x",
+            "os-secret ask \"unclosed",
+            "os-secret ask 'unclosed",
+            "os-secret ask \"a`id`\"",
+            "os-secret ask k\tx",
+            "os-secret ask *",
+            "os-secret ask k?",
+            "os-secret ask [a]",
+            "os-secret ask ~/.ssh/id_rsa",
+            "os-secret ask !x",
+            "os-secret ask k # comment",
+            "GIT_SSH_COMMAND=sh git status",
+            "A=1 os-secret ask k",
+            "gitx status",
+            "git-x status",
+            "os-secret ask ké",
         ] {
             assert!(!allowed_by_rules(&rules, bash(command)), "{command}");
         }

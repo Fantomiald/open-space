@@ -95,7 +95,15 @@ fn code(status: std::io::Result<ExitStatus>) -> String {
     };
     #[cfg(unix)]
     if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
-        let names = [(libc::SIGHUP, "SIGHUP"), (libc::SIGINT, "SIGINT"), (libc::SIGABRT, "SIGABRT"), (libc::SIGKILL, "SIGKILL"), (libc::SIGSEGV, "SIGSEGV"), (libc::SIGPIPE, "SIGPIPE"), (libc::SIGTERM, "SIGTERM")];
+        let names = [
+            (libc::SIGHUP, "SIGHUP"),
+            (libc::SIGINT, "SIGINT"),
+            (libc::SIGABRT, "SIGABRT"),
+            (libc::SIGKILL, "SIGKILL"),
+            (libc::SIGSEGV, "SIGSEGV"),
+            (libc::SIGPIPE, "SIGPIPE"),
+            (libc::SIGTERM, "SIGTERM"),
+        ];
         return names.iter().find(|(number, _)| *number == signal).map_or_else(|| format!("code {signal}"), |(_, name)| format!("code {name}"));
     }
     format!("code {}", status.code().unwrap_or_default())
@@ -117,9 +125,7 @@ pub fn spawn_transport(file: &str, args: &[String], cwd: &Path, env: &Environmen
             return gone(masked(&format!("spawn {file} {why}"), secrets));
         }
     };
-    let (Some(stdin), Some(stdout), Some(mut stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
-        unreachable!("the three were asked as pipes")
-    };
+    let (Some(stdin), Some(stdout), Some(mut stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else { unreachable!("the three were asked as pipes") };
     let tree = Rc::new(tree);
     // the process ended and nothing holds its pipes any more: there is nothing left to stop
     let closed = Rc::new(Cell::new(false));
@@ -232,7 +238,17 @@ mod tests {
                 let missing = spawn_transport("/nowhere/at/all", &[], Path::new("."), &env, &[]);
                 assert_eq!(why(&missing).await, "spawn /nowhere/at/all ENOENT");
                 // only the variables given: nothing of this process's own
-                assert_eq!(why(&spawn_transport("node", &["-e".to_owned(), "process.stderr.write(String(process.env.HOME));process.exit(1)".to_owned()], Path::new("."), &Environment::from([("PATH".to_owned(), env["PATH"].clone())]), &[])).await, "undefined");
+                assert_eq!(
+                    why(&spawn_transport(
+                        "node",
+                        &["-e".to_owned(), "process.stderr.write(String(process.env.HOME));process.exit(1)".to_owned()],
+                        Path::new("."),
+                        &Environment::from([("PATH".to_owned(), env["PATH"].clone())]),
+                        &[]
+                    ))
+                    .await,
+                    "undefined"
+                );
             })
             .await;
     }
@@ -259,7 +275,8 @@ mod tests {
         LocalSet::new()
             .run_until(async {
                 // the agent ends, a program of its own keeps its stderr open
-                let transport = spawn_transport("/bin/sh", &["-c".to_owned(), "echo broke >&2; sleep 30 >/dev/null & exit 2".to_owned()], Path::new("."), &environment::current(), &[]);
+                let transport =
+                    spawn_transport("/bin/sh", &["-c".to_owned(), "echo broke >&2; sleep 30 >/dev/null & exit 2".to_owned()], Path::new("."), &environment::current(), &[]);
                 assert_eq!(timeout(Duration::from_secs(10), transport.exited.clone()).await.expect("it does not wait for the other program"), "broke");
                 // and killing takes that program too
                 (transport.kill)();

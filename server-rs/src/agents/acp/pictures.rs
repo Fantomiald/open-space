@@ -9,8 +9,8 @@ use std::time::Duration;
 use agent_client_protocol_schema::v1::{ContentBlock, ToolCallContent, ToolCallUpdateFields, ToolKind};
 use base64::Engine;
 use base64::alphabet;
-use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD};
 use base64::engine::DecodePaddingMode;
+use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD};
 use fancy_regex::Regex;
 use serde_json::Value;
 use shared::types::{ImageType, ImageUpload};
@@ -104,7 +104,8 @@ fn picture_of_base64(data: &str) -> Option<ImageUpload> {
         return None;
     }
     // as Node's Buffer.from: padding or none, bits left over ignored
-    const LENIENT: GeneralPurpose = GeneralPurpose::new(&alphabet::STANDARD, GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent).with_decode_allow_trailing_bits(true));
+    const LENIENT: GeneralPurpose =
+        GeneralPurpose::new(&alphabet::STANDARD, GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent).with_decode_allow_trailing_bits(true));
     let head = LENIENT.decode(data.get(..16).unwrap_or(data)).ok()?;
     Some(ImageUpload { media_type: picture_type(&head)?, data: data.to_owned() })
 }
@@ -442,8 +443,16 @@ mod tests {
         );
         assert_eq!(text_pictures("[x](file:///Users/u/My%20Pictures/a%20b.png)", &[]), files(&["/Users/u/My Pictures/a b.png"]));
         assert_eq!(text_pictures("/tmp/100%.png /tmp/%ff.png", &[]), files(&["/tmp/100%.png", "/tmp/%ff.png"]), "kept as written when it cannot be decoded");
-        assert_eq!(text_pictures("[x](file:///C:/Users/u/.gemini/antigravity-cli/brain/b/fox.jpg)", &[]), files(&["C:/Users/u/.gemini/antigravity-cli/brain/b/fox.jpg"]), "a Windows file:// link");
-        assert_eq!(text_pictures(r"Saved: C:\Users\u\.gemini\antigravity-cli\brain\b\fox.png", &[]), files(&[r"C:\Users\u\.gemini\antigravity-cli\brain\b\fox.png"]), "a bare Windows path");
+        assert_eq!(
+            text_pictures("[x](file:///C:/Users/u/.gemini/antigravity-cli/brain/b/fox.jpg)", &[]),
+            files(&["C:/Users/u/.gemini/antigravity-cli/brain/b/fox.jpg"]),
+            "a Windows file:// link"
+        );
+        assert_eq!(
+            text_pictures(r"Saved: C:\Users\u\.gemini\antigravity-cli\brain\b\fox.png", &[]),
+            files(&[r"C:\Users\u\.gemini\antigravity-cli\brain\b\fox.png"]),
+            "a bare Windows path"
+        );
     }
 
     /// never takes a web address nor another computer for a file
