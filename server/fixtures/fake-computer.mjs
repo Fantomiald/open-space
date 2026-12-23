@@ -185,7 +185,9 @@ function watch() {
   const tick = () => {
     const { front, windows, usable, secure, die } = screen();
     if (die) process.exit(1);
-    send({ at: Date.now(), pointer: pointer(), front, windows, usable, secure, ...(first ? { secureName: 'secure text field' } : {}) });
+    // stamped a little in the past: on Windows the clock of this process can be a few ms ahead of the reader's, and
+    // a reading from the future is refused as stale
+    send({ at: Date.now() - 20, pointer: pointer(), front, windows, usable, secure, ...(first ? { secureName: 'secure text field' } : {}) });
     first = false;
   };
   tick();

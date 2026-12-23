@@ -81,7 +81,7 @@ async function computer(over: Partial<ComputersDeps> = {}, wrap = (driver: Compu
       if (!mac.state(id)?.on) await mac.turnOn(id);
       const opening = mac.act(id, { kind: 'open', app: 'TextEdit' });
       await at.answer('allow', id);
-      assert.equal((await opening).done, 'ok');
+      ok(await opening);
     },
   };
   await mac.turnOn('a');
