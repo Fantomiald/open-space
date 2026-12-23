@@ -78,6 +78,34 @@ test('a title made of a template is carried by any of the titles it can give', (
   assert.deepEqual(compare(['${name}'], [rust]).missing, ['${name}']);
 });
 
+test('spaces around a title do not count, since rustfmt strips them from a doc comment', () => {
+  const titles = titlesOf(source(`${it}('keeps a preset, ', () => {});`, `${it}(' needs a browser ', () => {});`)).titles;
+  const found = compare(titles, ['/// keeps a preset,\n#[test]\nfn a() {}\n// not carried: needs a browser \n// because: no page here']);
+  assert.deepEqual(found.missing, []);
+  assert.deepEqual(found.excused, [['needs a browser', 'no page here']]);
+});
+
+test('an attribute written over several lines keeps the doc comment above it', () => {
+  const rust = source(
+    '/// slow one',
+    '#[tokio::test(',
+    '    start_paused = true',
+    ')]',
+    'async fn a() {}',
+    '/// not on every system',
+    '#[cfg(any(',
+    '    target_os = "linux",',
+    '))]',
+    '#[test] // a note',
+    'fn b() {}',
+    '/// only a list in a function',
+    'const C: [u8; 1] = [0];',
+    '#[test]',
+    'fn d() {}',
+  );
+  assert.deepEqual(carried(rust).titles, ['slow one', 'not on every system']);
+});
+
 /** Runs the script on these files and gives its exit code and everything it said. */
 function run(...args: string[]): { code: number; said: string } {
   try {

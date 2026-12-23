@@ -31,11 +31,15 @@ export function titlesOf(source: string): { titles: string[]; unread: number[] }
   const unread: number[] = [];
   for (const call of source.matchAll(CALL)) {
     const string = STRING.exec(source.slice(call.index + call[0].length));
-    if (string) titles.push(string[2].replaceAll(/\\(.)/g, '$1'));
+    // trimmed as a doc line is: rustfmt takes away the space a title may end with
+    if (string) titles.push(string[2].replaceAll(/\\(.)/g, '$1').trim());
     else unread.push(source.slice(0, call.index).split('\n').length);
   }
   return { titles, unread };
 }
+
+/** How many more brackets a line opens than it closes. */
+const opened = (line: string) => line.split('[').length - line.split(']').length;
 
 /** What one Rust file carries: the titles above its tests, and the titles it excuses with their reasons. */
 export function carried(rust: string): { titles: string[]; excused: Map<string, string> } {
@@ -45,10 +49,16 @@ export function carried(rust: string): { titles: string[]; excused: Map<string, 
   let doc: string[] = [];
   let isTest = false;
   let excusing = '';
+  // brackets left open by an attribute written over several lines
+  let open = 0;
   for (const raw of rust.split('\n')) {
     const line = raw.trim();
-    if (line.startsWith('///')) doc.push(line.slice(3).trim());
-    else if (line.startsWith('#[')) isTest ||= /^#\[(?:tokio::)?test\b/.test(line);
+    if (open > 0) open += opened(line);
+    else if (line.startsWith('///')) doc.push(line.slice(3).trim());
+    else if (line.startsWith('#[')) {
+      isTest ||= /^#\[(?:tokio::)?test\b/.test(line);
+      open = opened(line);
+    }
     else if (line.startsWith('// not carried:')) excusing = line.slice('// not carried:'.length).trim();
     else if (line.startsWith('// because:') && excusing) {
       excused.set(excusing, line.slice('// because:'.length).trim());
