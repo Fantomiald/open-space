@@ -379,6 +379,9 @@ export interface PullRequestsDeps {
   log: (message: string, error?: unknown) => void;
   now?: () => number;
   followsAll?: () => boolean;
+  /** whether the pilot drives it alone (server/pilot.ts): it is read every minute, and the pilot acts in place of a wake */
+  driven?: (sessionId: string, url: string) => boolean;
+  drive?: (sessionId: string, url: string) => Promise<void>;
 }
 
 /** The pull requests linked to the sessions: linking, watching, and the reads of the watched ones. */
@@ -425,11 +428,20 @@ export class PullRequests {
     this.polling = true;
     try {
       const due = this.deps.sessions().filter((session) => session.state !== 'closed').flatMap((session) => (session.pullRequests ?? [])
-        .filter((link) => (link.watched || this.deps.followsAll?.()) && !ended(link.state) && this.deps.forges.isOn(link.forge)).map((link) => ({ sessionId: session.id, link })));
+        .filter((link) => (link.watched || this.deps.followsAll?.() || this.deps.driven?.(session.id, link.url)) && !ended(link.state) && this.deps.forges.isOn(link.forge)).map((link) => ({ sessionId: session.id, link })));
       for (const { sessionId, link } of due) await this.pollOne(sessionId, link);
     } finally {
       this.polling = false;
     }
+  }
+
+  /** Reads one linked pull request again now, after something was done to it. */
+  async refresh(sessionId: string, url: string) {
+    const link = (this.session(sessionId)?.pullRequests ?? []).find((each) => each.url === url);
+    if (!link) return;
+    const fresh = await this.deps.forges.read({ forge: link.forge, host: link.host }, link.repo, link.number);
+    const links = this.session(sessionId)?.pullRequests ?? [];
+    this.deps.setLinks(sessionId, links.map((each) => (each.url === url ? { ...each, ...fresh, url, watched: each.watched && !ended(fresh.state), checkedAt: this.now() } : each)));
   }
 
   private async pollOne(sessionId: string, link: PullRequestLink) {
@@ -449,10 +461,12 @@ export class PullRequests {
     // unwatched or unlinked while it was read
     const links = this.session(sessionId)?.pullRequests ?? [];
     const before = links.find((each) => each.url === link.url);
-    if (!before || (!before.watched && !this.deps.followsAll?.())) return;
+    const driven = this.deps.driven?.(sessionId, link.url) ?? false;
+    if (!before || (!before.watched && !driven && !this.deps.followsAll?.())) return;
     const after: PullRequestLink = { ...before, ...fresh, url: before.url, watched: before.watched && !ended(fresh.state), checkedAt: this.now() };
     this.deps.setLinks(sessionId, links.map((each) => (each === before ? after : each)));
-    if (!before.watched) return;
+    if (driven) await this.deps.drive?.(sessionId, link.url).catch((error: unknown) => this.deps.log(`pull request ${link.url}: its pilot failed`, error));
+    if (!before.watched || driven) return;
     const news = pullRequestNews(before, after);
     if (!news.length) return;
     const summary = st.forges.summary(after.number, after.repo, news.map((each) => st.forges.news[each]), after.url);

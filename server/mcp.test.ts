@@ -122,7 +122,7 @@ function fakeApi() {
     mods: () => mods,
     modGuide: () => '# the rules',
     createMod: async (request, bySession, fromRun) => {
-      const mod: ModInfo = { id: 'couts', name: 'couts', description: '', icon: 'puzzle', width: 380, height: 320, draft: true, refresh: 0, env: [], envSet: [], folder: '/mods/couts', url: '/mods/k/couts/', version: 0, unread: false, dataAt: null, trigger: null, pipeline: null, refreshTrigger: null };
+      const mod: ModInfo = { id: 'couts', name: 'couts', description: '', icon: 'puzzle', width: 380, height: 320, draft: true, refresh: 0, env: [], envSet: [], folder: '/mods/couts', url: '/mods/k/couts/', version: 0, unread: false, dataAt: null, addedAt: 0, trigger: null, pipeline: null, refreshTrigger: null, catalog: null, connection: null, uses: null, connected: false };
       if (!mods.some((each) => each.id === mod.id)) mods.push(mod);
       done.push(`mod ${request}${bySession ? '' : ' by the caller'}${fromRun ? ' from a run' : ''}`);
       return { mod, sessionId: bySession ? 's9' : null };
@@ -138,6 +138,8 @@ function fakeApi() {
       mods.splice(at, 1);
       return true;
     },
+    reportPoints: () => 1,
+    reportReview: async () => 2,
     linkPullRequest: async (id, asked, watch) => { done.push(`link ${id} ${JSON.stringify(asked)} ${watch}`); return { url: 'url' in asked ? asked.url : '', watched: watch } as PullRequestLink; },
     // only #12 is linked
     watchPullRequest: (id, url, watched) => { done.push(`watch ${id} ${url} ${watched}`); return url.endsWith('/pull/12') ? { url, watched } as PullRequestLink : null; },
@@ -210,7 +212,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 23, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers and generate_image included');
+    assert.equal(external.length, TOOLS.length - 25, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers and generate_image included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -1615,7 +1617,7 @@ describe('the short tool list of an agent that sends every schema to its model',
     const short = await listed(api);
     const everything = toolsFor(S1, [], true);
     const used = everything.map((each) => each.name).filter((name) => sessionToolNames.includes(name));
-    assert.ok(used.includes('set_pending') && used.length === 10, used.join(' '));
+    assert.ok(used.includes('set_pending') && used.length === 12, used.join(' '));
     assert.deepEqual(short.map((each) => each.name), [...used, 'find_tools']);
     assert.ok(JSON.stringify(short).length < JSON.stringify(everything).length / 5, `${JSON.stringify(short).length} of ${JSON.stringify(everything).length}`);
     const loader = short.at(-1)!;

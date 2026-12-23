@@ -20,9 +20,11 @@ import { modsFolder } from './mods.ts';
 import { ConversationTags } from './conversation-tags.ts';
 import { TrustedFolders, folderCode, runsCode, trustedInClaudeCode } from './trust.ts';
 import { hasSharedBrowser } from './browser.ts';
+import { COMPUTER_TOOLS, hasComputerServer, withComputerServer } from './computer-mcp.ts';
 import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
+import { agentRunner, type NamedTool, type ToolRunner, toolsNotSessions } from '../shared/tools.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
 import { displayName, isNumberedName } from '../shared/session-names.ts';
 import type { AgentTurn } from '../shared/agent-usage.ts';
@@ -50,7 +52,7 @@ import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import { draftTitle, pickSessionName } from './names.ts';
 import type { Titler } from './auto-title.ts';
-import { loggedFiles, sessionChanges } from './changes.ts';
+import { loggedFiles, sessionChanges, writtenFiles } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { MAX_FIRST_MESSAGE, Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
@@ -144,6 +146,8 @@ export interface SessionManagerDeps {
    * and --chrome when the user's own Chrome is the browser of their accounts (Preferences.accountsBrowser)
    */
   browserMcp?: (sessionId: string, untrusted: boolean, accounts: AccountsBrowser) => BrowserLaunch;
+  /** the --mcp-config of the computer server (server/computer-mcp.ts) while the session has the Mac apps on */
+  computerMcp?: (sessionId: string) => string | undefined;
   /** opens the user's Chrome when a session starts with it and it is closed (browser.ts openUserChrome) */
   openUserChrome?: () => void;
   /** Preferences.accountsBrowser: the browser of the user's accounts of the sessions without a choice of their own */
@@ -159,6 +163,8 @@ export interface SessionManagerDeps {
   accountFallback?: () => boolean;
   /** Preferences.defaultAccount: the account new sessions run on */
   defaultAccount?: () => string;
+  /** an account's sign-in was refused, or works again (signedOutAccounts) */
+  onSignInChanged?: () => void;
   /** an account's usage changed */
   onAccountQuota?: () => void;
   /** the --mcp-config of the open-space MCP server for a session (server/mcp.ts); nothing for one whose folder was not trusted */
@@ -179,6 +185,12 @@ export interface SessionManagerDeps {
   agentsFound?: () => WorkerCli[];
   /** an agent the user turned off in Settings > Accounts (its switch): never started nor switched to */
   agentOff?: (cli: WorkerCli) => boolean;
+  /** the tools Open Space hands a session of this account or agent (server/tool-relay.ts), their addresses by name */
+  toolServers?: (sessionId: string, runner: ToolRunner) => Record<string, string>;
+  /** the MCP servers of Claude Code a session on this account starts without (shared/tools.ts deniedServers) */
+  hiddenServers?: (account: string) => readonly string[];
+  /** the tools "@" can name in a session of this account or agent (shared/tools.ts) */
+  tools?: (runner: ToolRunner, claude: boolean) => readonly NamedTool[];
   /** a limit question was just asked (its first session joined it): the phones are told once */
   onLimitQuestion?: (question: LimitQuestion, words: { title: string; body: string }) => void;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
@@ -214,6 +226,7 @@ export class SessionManager {
   private quota: Quota | null = null;
   /** the last usage of each added account (`quota` is the main one's) */
   private quotas = new Map<string, Quota>();
+  private readonly refusedAccounts = new Set<string>();
   /** the account each running process was started on (MAIN_ACCOUNT: the main one) */
   private launchedAccounts = new Map<string, string>();
   /** an idle compaction failed (the session limit, most often): none is tried again until a turn ends well */
@@ -282,6 +295,7 @@ export class SessionManager {
       if (session.snapshot().state === 'closed') log.release();
       this.logs.set(info.id, log);
       this.sessions.set(info.id, session);
+      if (info.signedOut) this.refusedAccounts.add(this.accountOf(info.id));
     }
     this.releaseTimer = setInterval(() => this.releaseIdleLogs(), LOG_RELEASE_EVERY_MS);
     this.releaseTimer.unref();
@@ -586,11 +600,24 @@ export class SessionManager {
 
   private switchedOffLog(conversationId: string) { return path.join(switchedOffFolder(this.logsDir), `${conversationId}.jsonl`); }
 
-  /** The browsers a session's process gets when it starts now: the browser of the accounts it uses, its own choice or the setting's. */
+  /**
+   * The browsers a session's process gets when it starts now: the browser of the accounts it uses, its own choice or the
+   * setting's. With them, the Mac apps when the session has them on (Claude Code only: never another agent).
+   */
   private browserLaunch(id: string): BrowserLaunch {
     const info = this.sessions.get(id)?.snapshot();
     if (!info) return {};
-    return this.deps.browserMcp?.(id, !!info.untrusted, info.accountsBrowser ?? this.deps.accountsBrowser?.() ?? 'shared') ?? {};
+    const browsers = this.deps.browserMcp?.(id, !!info.untrusted, info.accountsBrowser ?? this.deps.accountsBrowser?.() ?? 'shared') ?? {};
+    const computer = info.provider ? undefined : this.deps.computerMcp?.(id);
+    return computer ? { ...browsers, mcpConfig: withComputerServer(browsers.mcpConfig, computer) } : browsers;
+  }
+
+  /** The Mac apps of a session were turned on or off: its process gets them, or loses them, as for its browsers. */
+  computerChanged(id: string) { this.switchBrowsers(id); }
+
+  private computerSwitched(id: string): boolean {
+    const launched = this.launchedBrowsers.get(id);
+    return !!launched && hasComputerServer(launched.mcpConfig) !== hasComputerServer(this.browserLaunch(id).mcpConfig);
   }
 
   /** Whether the process a session runs was launched with other browsers than it would get now. */
@@ -598,7 +625,7 @@ export class SessionManager {
     const launched = this.launchedBrowsers.get(id);
     if (!launched) return false;
     const wanted = this.browserLaunch(id);
-    return !!launched.chrome !== !!wanted.chrome || hasSharedBrowser(launched.mcpConfig) !== hasSharedBrowser(wanted.mcpConfig);
+    return !!launched.chrome !== !!wanted.chrome || hasSharedBrowser(launched.mcpConfig) !== hasSharedBrowser(wanted.mcpConfig) || this.computerSwitched(id);
   }
 
   /**
@@ -612,9 +639,14 @@ export class SessionManager {
     if (!session?.alive || !(account || this.browsersChanged(id))) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); return; }
     const asked = this.browserRequests.get(id);
     const switched = asked ? session.relaunch(st.prompt.browserSwitched(asked), st.sessions.stopped.relaunched)
-      : session.release(account ? st.sessions.stopped.account(this.deps.accounts?.nameOf(this.accountOf(id)) ?? '') : st.sessions.stopped.browser);
+      : session.release(this.releaseNote(id, account));
     if (switched) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); }
     else this.switchingBrowsers.add(id);
+  }
+
+  private releaseNote(id: string, account: boolean): string {
+    if (account) return st.sessions.stopped.account(this.deps.accounts?.nameOf(this.accountOf(id)) ?? '');
+    return this.computerSwitched(id) ? st.sessions.stopped.computer : st.sessions.stopped.browser;
   }
 
   /** The browser of the user's accounts this session uses; the setting's own: it follows the setting again. */
@@ -657,12 +689,13 @@ export class SessionManager {
     // Chrome nor the testers (Claude Code's); kept as launched, so the shared browser lets it in
     const mcpConfig = info && !info.untrusted ? this.browserLaunch(id).mcpConfig : undefined;
     this.launchedBrowsers.set(id, mcpConfig ? { mcpConfig } : {});
+    const toolsMcp = this.toolsMcp(id, agentRunner(acp.provider), launch.restrict?.mcpServers);
     const extras = {
       ...(role ? { role } : {}), ...(launch.worktree ? { worktree: launch.worktree } : {}), ...(launch.run ? { run: true } : {}),
       ...(mcpConfig ? { browser: true, shared: hasSharedBrowser(mcpConfig) } : {}),
     };
     return this.deps.spawnAcpProcess({
-      ...launch, ...acp, model, ...(chosen ? { options: chosen } : {}), ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
+      ...launch, ...acp, model, ...(chosen ? { options: chosen } : {}), ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}), ...(toolsMcp ? { toolsMcp } : {}),
       systemPrompt: acpIdentityPrompt(launch.runOf ?? launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl, launch.ways, extras),
     }, handlers);
   }
@@ -766,10 +799,28 @@ export class SessionManager {
     return true;
   }
 
+  /** The accounts whose sign-in Claude refused: `claude auth status` still says signed in, only a session's turn tells. */
+  signedOutAccounts(): ReadonlySet<string> { return this.refusedAccounts; }
+
+  private signInRefused(account: string) {
+    if (this.refusedAccounts.has(account)) return;
+    this.refusedAccounts.add(account);
+    this.deps.onSignInChanged?.();
+  }
+
+  /** An account's sign-in works (signed in again, or an answer came on it): the sessions it had stopped go on. */
+  accountSignedIn(account: string) {
+    if (!this.refusedAccounts.delete(account)) return;
+    const stopped = [...this.sessions].filter(([id, session]) => session.snapshot().signedOut && this.accountOf(id) === account);
+    for (const [, session] of stopped) session.signedInAgain();
+    this.deps.onSignInChanged?.();
+  }
+
   /** An account was removed: its sessions go on on the main one. */
   accountRemoved(account: string) {
     for (const [id, session] of this.sessions) if (session.snapshot().account === account) this.setAccount(id, MAIN_ACCOUNT, true);
     this.quotas.delete(account);
+    this.refusedAccounts.delete(account);
     this.save();
   }
 
@@ -854,6 +905,29 @@ export class SessionManager {
     return log;
   }
 
+  /** The tools a message names with "@" ("@Linear"), each with how the session reaches it. */
+  private introduceTools(tools: readonly NamedTool[], text: string, claude: boolean): string[] {
+    const written = new Set(findMentions(text, tools.map((tool) => tool.name)).map((mention) => mention.name));
+    return tools.filter((tool) => written.has(tool.name)).map((tool) => (tool.server ? st.prompt.mentionTool(tool.name, tool.server, claude) : st.prompt.mentionGithub(tool.name)));
+  }
+
+  /** The tools "@" can name in this session. */
+  private toolsOf(sessionId: string, text: string, others: readonly { name: string; title?: string }[]): NamedTool[] {
+    if (!this.deps.tools || !text.includes('@')) return [];
+    const provider = this.sessions.get(sessionId)?.snapshot().provider;
+    return toolsNotSessions(this.deps.tools(provider ? agentRunner(provider) : this.accountOf(sessionId), !provider), others);
+  }
+
+  /**
+   * The --mcp-config of the tools Open Space is signed in to, for a session of `runner`: like the open-space server, not
+   * for a folder that was not trusted; without those its trigger or its role turns off.
+   */
+  private toolsMcp(id: string, runner: ToolRunner, off: readonly string[] = []): string | undefined {
+    if (this.sessions.get(id)?.snapshot().untrusted) return undefined;
+    const servers = Object.entries(this.deps.toolServers?.(id, runner) ?? {}).filter(([name]) => !off.includes(name));
+    return servers.length ? JSON.stringify({ mcpServers: Object.fromEntries(servers.map(([name, url]) => [name, { type: 'http', url }])) }) : undefined;
+  }
+
   /**
    * The other sessions a message of `sessionId` names with "@", by name or tag: each woken up (a released process cannot be reached)
    * and introduced to Claude, with how to write to it, or as asleep when it cannot be woken ('' : none named).
@@ -861,9 +935,11 @@ export class SessionManager {
   private introduceMentioned(sessionId: string, text: string): string {
     const others = [...this.sessions.values()].map((session) => ({ session, info: session.snapshot() })).filter(({ info }) => info.id !== sessionId);
     const runId = this.sessions.get(sessionId)?.snapshot().team?.runId;
+    const tools = this.toolsOf(sessionId, text, [...others.map(({ info }) => info), ...(this.deps.pipelines?.() ?? [])]);
+    const toolNames = new Set(tools.map((tool) => tool.name.toLowerCase()));
     const mates = new Set((runId ? this.deps.teamNames?.(runId) ?? [] : []).map((name) => name.toLowerCase()));
     const runs = (this.deps.pipelines?.() ?? []).filter((run) => run.id !== runId);
-    const mentions = findMentions(text, mentionNames([...others.map(({ info }) => info), ...runs])).filter((each) => !mates.has(each.name.toLowerCase()));
+    const mentions = findMentions(text, mentionNames([...others.map(({ info }) => info), ...runs])).filter((each) => !mates.has(each.name.toLowerCase()) && !toolNames.has(each.name.toLowerCase()));
     const pipelines = runs.flatMap((run) => {
       const mention = mentions.find((each) => isNamedBy(each.name, run));
       const lead = this.sessions.get(run.leadSessionId);
@@ -874,6 +950,7 @@ export class SessionManager {
       return mention ? [{ session, info, mention: mention.name }] : [];
     });
     return [
+      ...this.introduceTools(tools, text, !this.sessions.get(sessionId)?.snapshot().provider),
       ...pipelines.map(({ run, lead, mention }) => (lead.wake() ? st.prompt.mentionPipeline(mention, run.name, lead.shownName, lead.addressName) : st.prompt.mentionAsleep(mention, lead.shownName))),
       ...found.map(({ session, info, mention }) => (session.wake() ? st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title })) : st.prompt.mentionAsleep(mention, session.shownName))),
     ].join('\n');
@@ -896,7 +973,11 @@ export class SessionManager {
         if (browsers.chrome) this.deps.openUserChrome?.();
         const openSpaceMcp = this.deps.openSpaceMcp?.(info.id, !!this.sessions.get(info.id)?.snapshot().untrusted);
         const workers = this.workersOf(info.id);
-        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
+        // Atrium checks each action on the Mac itself: Claude Code is not to ask again for each one
+        const allowed = hasComputerServer(browsers.mcpConfig) ? { allowedTools: [...(launch.allowedTools ?? []), COMPUTER_TOOLS] } : {};
+        const hiddenServers = this.deps.hiddenServers?.(account) ?? [];
+        const toolsMcp = this.toolsMcp(info.id, account, launch.restrict?.mcpServers);
+        return this.deps.spawnProcess({ ...launch, ...allowed, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(toolsMcp ? { toolsMcp } : {}), ...(hiddenServers.length ? { hiddenServers } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,
@@ -916,6 +997,12 @@ export class SessionManager {
         else if (dollars > 0) this.agentSpent.set(info.id, (this.agentSpent.get(info.id) ?? 0) + dollars);
       },
       knownReset: () => this.knownReset(this.accountOf(info.id)),
+      onKey: () => !!this.deps.accounts?.onKey?.(this.accountOf(info.id)),
+      onSignIn: (works) => {
+        const account = this.accountOf(info.id);
+        if (works) this.accountSignedIn(account);
+        else this.signInRefused(account);
+      },
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       agentOff: (provider) => !!this.deps.agentOff?.(provider),
       onCleared: () => this.awaitingTag.add(info.id),
@@ -1089,6 +1176,18 @@ export class SessionManager {
     const logged = provider || providerConversations ? loggedFiles((await this.readLog(id, 0)).events, cwd) : [];
     return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base, logged);
   }
+
+  /** The files a session wrote with its editing tools, for the Git panel (server/git-panel.ts). */
+  async written(id: string): Promise<string[]> {
+    const { cwd, conversationId, provider, providerConversations } = this.session(id).snapshot();
+    return writtenFiles(cwd, conversationId ?? id, this.deps.home, provider || providerConversations ? loggedFiles((await this.readLog(id, 0)).events, cwd) : []);
+  }
+  allows(directory: string): boolean { return resolveAllowedDirectory(directory, this.roots()) !== null; }
+  /** Starts a turn on a prompt of Atrium's own, shown in the thread as `shown`; throws when the session cannot take one now. */
+  ask(id: string, prompt: string, shown: string) { this.session(id).instruct(prompt, shown); }
+  busyNow(id: string): boolean { return this.sessions.get(id)?.isBusy ?? false; }
+  /** Whether the pushes of the session's own shell ask the user first (server/pilot.ts). */
+  holdPushes(id: string, on: boolean) { this.sessions.get(id)?.holdPushes(on); }
 
   /** The Claude Code conversations of an allowed folder that are not open here yet; with `query`, those that contain its words. */
   async conversations(directory: string, query?: string, signal?: AbortSignal): Promise<Conversation[]> {
@@ -2250,6 +2349,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
       ? { to: raw.pendingSwitch.to, reason: raw.pendingSwitch.reason }
       : undefined,
     accountChosen: raw.accountChosen === true || undefined,
+    signedOut: raw.signedOut === true || undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     toldWorkers: raw.toldWorkers === true || undefined,
     trigger: parseTriggerTag(raw.trigger),

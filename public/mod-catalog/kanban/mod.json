@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "icon": "list",
+  "width": 1280,
+  "height": 680,
+  "refresh": 0,
+  "name": { "fr": "Kanban", "en": "Kanban" },
+  "description": {
+    "fr": "Tes tâches par état, avec étiquettes, échéances et sous-tâches",
+    "en": "Your tasks by status, with labels, due dates and subtasks"
+  }
+}

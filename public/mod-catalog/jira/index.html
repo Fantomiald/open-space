@@ -1,0 +1,509 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Tickets</title>
+<link rel="stylesheet" href="/mod-kit/kit.css">
+<script src="/mod-kit/kit.js"></script>
+<script src="source.js"></script>
+<style>
+  .bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
+  .side { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+  .rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin-inline: calc(var(--space-2) * -1); }
+  .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); width: 100%; padding: var(--space-2); border: 0; border-radius: var(--radius-md); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--duration); }
+  .row:hover { background: var(--tint-1); }
+  .row[aria-current="true"] { background: var(--tint-2); }
+  .row:focus-visible { outline-offset: -2px; }
+  .text { min-width: 0; }
+  .title, .sub { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .title { font-weight: var(--weight-medium); }
+  .sub { font-size: var(--text-xs); color: var(--color-text-muted); }
+  .value { display: flex; align-items: center; gap: var(--space-3); min-width: 0; font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .priority { display: inline-flex; color: var(--color-text-muted); }
+  .priority[data-tone] { color: var(--tone); }
+  .priority .os-icon { width: 0.875rem; height: 0.875rem; }
+  @container mod (max-width: 26rem) { .wide { display: none; } }
+  .group { display: flex; flex-direction: column; gap: var(--space-1); }
+  .group > .side { font-weight: var(--weight-medium); }
+  .groups { display: flex; flex-direction: column; gap: var(--space-4); }
+  .tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+  .tools > .os-input { flex: 1 1 10rem; width: auto; }
+  .create { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding-bottom: var(--space-4); border-bottom: 1px solid var(--tint-2); }
+  .create .os-select { flex: 1 1 7rem; width: auto; }
+  .fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .field { display: grid; grid-template-columns: minmax(4.5rem, 0.6fr) minmax(0, 1fr); align-items: center; gap: var(--space-3); min-height: 1.75rem; font-size: var(--text-xs); color: var(--color-text-muted); }
+  .field > :nth-child(2) { min-width: 0; color: var(--color-text); }
+  .field > .problem { grid-column: 1 / -1; }
+  .labels { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+  .labels > :is(.os-select, .os-input) { flex: 0 1 9rem; width: auto; }
+  .labels > .problem { flex: 1 1 100%; }
+  .label { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
+  .thread { display: flex; flex-direction: column; gap: var(--space-3); }
+  .comment { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); }
+  .written { white-space: pre-line; overflow-wrap: anywhere; }
+  .who { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); font-weight: var(--weight-medium); }
+  .who > span { font-size: var(--text-xs); font-weight: var(--weight-regular); color: var(--color-text-muted); }
+  .reply { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+  .problem { margin: 0; font-size: var(--text-xs); color: var(--tone-bad); overflow-wrap: anywhere; }
+  os-card[draggable="true"] { cursor: grab; }
+  os-card[data-dragged] { opacity: 0.4; }
+  os-column[data-over] { border-radius: var(--radius-lg); background: var(--color-accent-soft); }
+</style>
+
+<os-connect id="gate"></os-connect>
+<os-split id="split" hidden>
+  <div>
+    <div class="bar"><os-tabs id="views"></os-tabs><span class="side"><os-updated id="updated"></os-updated></span></div>
+    <div class="tools">
+      <input id="searching" class="os-input" type="search" maxlength="100">
+      <os-tabs id="scopes"></os-tabs>
+      <button id="adding" class="os-button" type="button"></button>
+    </div>
+    <form id="creating" class="create" hidden>
+      <input id="naming" class="os-input" maxlength="255" required>
+      <textarea id="describing" class="os-input" rows="3" maxlength="20000"></textarea>
+      <div class="os-actions">
+        <select id="placing" class="os-select"></select>
+        <select id="sorting" class="os-select"></select>
+        <button id="saving" class="os-button" type="submit"></button>
+        <button id="leaving" class="os-button" data-variant="quiet" type="button"></button>
+      </div>
+      <p id="creation" class="problem" role="alert" hidden></p>
+    </form>
+    <p id="trouble" class="problem" role="alert" hidden></p>
+    <os-loading id="waiting" rows="6"></os-loading>
+    <os-board id="board" hidden></os-board>
+    <div id="groups" class="groups" hidden></div>
+    <os-empty id="nothing" hidden></os-empty>
+    <p id="rest" class="os-note" hidden></p>
+  </div>
+  <os-detail id="detail"></os-detail>
+</os-split>
+<script>
+  const WORDS = {
+    fr: {
+      board: 'Tableau', list: 'Liste', mine: 'Mes tickets', all: 'Tous', back: 'Tous les tickets',
+      search: 'Chercher un titre ou une clé', create: 'Nouveau ticket', title: 'Titre du ticket', text: 'Description, si besoin', place: 'Projet', kind: 'Type', save: 'Créer', cancel: 'Annuler',
+      noPlace: 'Aucun projet où créer un ticket.', unassigned: (key) => `${key} est créé, mais n'a pas pu t'être assigné.`,
+      todo: 'À faire', doing: 'En cours', done: 'Terminé',
+      columnEmpty: 'Aucun ticket', none: 'Aucun ticket', noneMine: 'Rien ne t\'est assigné en ce moment.', noneAll: 'Aucun ticket n\'a bougé ces 30 derniers jours.', notFound: 'Aucun ticket trouvé', tryAgain: 'Essaie un autre mot ou une autre clé.',
+      more: (count) => `Les ${count} tickets les plus récents. Cherche pour trouver les autres.`,
+      noDetail: 'Aucun ticket choisi', noDetailText: 'Le détail d\'un ticket s\'affiche ici.',
+      noMove: (key, from, to) => `${key} ne peut pas passer de « ${from} » à « ${to} ».`,
+      session: 'Lancer une session', open: (service) => `Ouvrir dans ${service}`, sessionStart: (service, key) => `Travaille sur le ticket ${service} ${key}.`,
+      description: 'Description', details: 'Détails', status: 'État', person: 'Assigné', nobody: 'Non assigné', me: 'moi', priority: 'Priorité', points: 'Estimation', noPoints: 'Aucune', pointsUnit: (points) => `${points} pts`,
+      labels: 'Étiquettes', addLabel: 'Ajouter', newLabel: 'Ajouter une étiquette', removeLabel: (label) => `Retirer ${label}`, noLabel: 'Aucune étiquette',
+      comments: 'Commentaires', write: 'Écrire un commentaire', send: 'Commenter', sending: 'Envoi…',
+      failed: (service) => `${service} n'a pas répondu. Réessaie dans un instant.`, cannotRead: 'Impossible de lire les tickets', cannotReadOne: 'Impossible de lire ce ticket', retry: 'Réessayer',
+    },
+    en: {
+      board: 'Board', list: 'List', mine: 'My issues', all: 'All', back: 'All issues',
+      search: 'Search a title or a key', create: 'New issue', title: 'Issue title', text: 'Description, if needed', place: 'Project', kind: 'Type', save: 'Create', cancel: 'Cancel',
+      noPlace: 'No project to create an issue in.', unassigned: (key) => `${key} is created, but could not be assigned to you.`,
+      todo: 'To do', doing: 'In progress', done: 'Done',
+      columnEmpty: 'No issue', none: 'No issue', noneMine: 'Nothing is assigned to you right now.', noneAll: 'No issue moved in the last 30 days.', notFound: 'No issue found', tryAgain: 'Try another word or another key.',
+      more: (count) => `The ${count} most recent issues. Search to find the others.`,
+      noDetail: 'No issue selected', noDetailText: 'An issue\'s details show up here.',
+      noMove: (key, from, to) => `${key} cannot go from "${from}" to "${to}".`,
+      session: 'Start a session', open: (service) => `Open in ${service}`, sessionStart: (service, key) => `Work on the ${service} issue ${key}.`,
+      description: 'Description', details: 'Details', status: 'Status', person: 'Assignee', nobody: 'Unassigned', me: 'me', priority: 'Priority', points: 'Estimate', noPoints: 'None', pointsUnit: (points) => `${points} pts`,
+      labels: 'Labels', addLabel: 'Add', newLabel: 'Add a label', removeLabel: (label) => `Remove ${label}`, noLabel: 'No label',
+      comments: 'Comments', write: 'Write a comment', send: 'Comment', sending: 'Sending…',
+      failed: (service) => `${service} did not answer. Try again in a moment.`, cannotRead: 'The issues cannot be read', cannotReadOne: 'This issue cannot be read', retry: 'Try again',
+    },
+  };
+  const LEVELS = { urgent: ['circle-alert', 'bad'], high: ['chevrons-up', 'warn'], normal: ['equal', null], low: ['chevron-down', null], none: ['minus', null] };
+  const CATEGORIES = { todo: [null, 0], doing: ['warn', 0.5], done: ['good', 1] };
+  const MOST_COLUMNS = 5, TYPING = 350;
+
+  async function start() {
+    const { h, icon, format } = OpenSpace;
+    await OpenSpace.ready;
+    const words = (OpenSpace.language ?? 'en').startsWith('fr') ? WORDS.fr : WORDS.en;
+
+    const onClick = (element, act) => { element.addEventListener('click', act); return element; };
+    const button = (label, name, act, variant) => onClick(h('button', { class: 'os-button', type: 'button', 'data-variant': variant }, icon(name), label), act);
+    const heading = (over, title, link, ...under) => h('div', { class: 'os-heading' }, h('div', { class: 'side' }, ...over), link, h('h2', {}, title), ...under);
+    const person = (name, size = 20) => h('os-avatar', { name, size, title: name });
+    const problem = (text) => h('p', { class: 'problem', role: 'alert' }, text);
+    const linkTo = (address) => /^https:\/\//.test(address) ? address : null;
+    const reasonOf = (error) => error.message || words.failed(source.name);
+    function row(lead, title, sub, value, selected, act) {
+      return onClick(h('button', { class: 'row', type: 'button', 'aria-current': String(selected) }, lead,
+        h('span', { class: 'text' }, h('span', { class: 'title', title }, title), h('span', { class: 'sub', title: sub }, sub)),
+        h('span', { class: 'value' }, ...value)), act);
+    }
+    function choice(label, options, value, change, disabled) {
+      const select = h('select', { class: 'os-select', 'aria-label': label, disabled }, ...options.map(([key, text]) => h('option', { value: key }, text)));
+      select.value = value;
+      select.addEventListener('change', () => change(select.value));
+      return select;
+    }
+
+    let connected = false, view = 'board', mine = true, query = '';
+    let tickets = null, more = false, listing = 0, listProblem = null;
+    let chosen = null, kept = null, ticket = null, reading = 0, readProblem = null;
+    let busy = null, failure = null, dragged = null;
+    const drafts = new Map();
+
+    function refuse(error) {
+      if (error.reason !== 'disconnected') return false;
+      connected = false;
+      split.hidden = true;
+      gate.setAttribute('refused', '');
+      return true;
+    }
+
+    async function load() {
+      const run = ++listing;
+      try {
+        const answer = await source.list({ mine, query });
+        if (run !== listing) return;
+        ({ tickets, more } = answer);
+        listProblem = null;
+        updated.setAttribute('at', new Date().toISOString());
+      } catch (error) {
+        if (run !== listing || refuse(error)) return;
+        listProblem = reasonOf(error);
+      }
+      if (chosen !== kept && !tickets?.some((each) => each.id === chosen)) chosen = null;
+      if (!chosen && tickets?.length) chosen = (tickets.find((each) => each.status.category === 'doing') ?? tickets[0]).id;
+      drawList();
+      if (chosen !== ticket?.id) await read();
+    }
+    function settle(fresh) {
+      if (!tickets) return;
+      const known = tickets.some((each) => each.id === fresh.id);
+      if (known) tickets = tickets.map((each) => each.id === fresh.id ? fresh : each);
+      else if (kept === fresh.id) tickets = [fresh, ...tickets];
+      drawList();
+    }
+    async function read({ quiet = false } = {}) {
+      const run = ++reading, id = chosen;
+      if (ticket?.id !== id) { ticket = null; failure = null; }
+      readProblem = null;
+      if (!quiet) drawDetail();
+      if (!id) return;
+      try {
+        const answer = await source.read(id);
+        if (run !== reading) return;
+        ticket = answer;
+        settle(answer);
+      } catch (error) {
+        if (run !== reading || refuse(error)) return;
+        if (!ticket) readProblem = reasonOf(error);
+      }
+      if (!quiet || !detail.contains(document.activeElement) || !document.activeElement.matches('input, textarea, select')) drawDetail();
+    }
+    async function perform(area, act) {
+      if (busy) return false;
+      const id = chosen;
+      busy = area;
+      failure = null;
+      drawDetail();
+      let done = false;
+      try { await act(); done = true; } catch (error) {
+        if (refuse(error)) { busy = null; return false; }
+        if (chosen === id) failure = { area, message: reasonOf(error) };
+      }
+      if (done) {
+        const shown = ticket?.id === id;
+        await load();
+        if (shown && connected && chosen === id) await read({ quiet: true });
+      }
+      busy = null;
+      drawDetail();
+      return done;
+    }
+
+    const priorityMark = ({ priority }) => {
+      if (!priority) return null;
+      const [name, tone] = LEVELS[priority.level] ?? LEVELS.normal;
+      return h('span', { class: 'priority', 'data-tone': tone, title: `${words.priority}: ${priority.name}` }, icon(name));
+    };
+    const mark = (each) => { const name = each.labels[0]?.name ?? each.kind; return name ? h('os-tag', {}, name) : null; };
+    const points = (each) => each.points === null ? null : each.pointLabel ?? words.pointsUnit(each.points);
+    const choose = (each) => { chosen = each.id; kept = null; split.setAttribute('open', ''); drawList(); if (ticket?.id !== chosen) read(); };
+
+    const known = new Map();
+    function columnsOf(all) {
+      const real = new Map();
+      const rank = Object.keys(CATEGORIES);
+      const idOf = ({ name, category }) => `${category} ${name.toLowerCase()}`;
+      const add = ({ name, category, order = 0 }) => real.set(idOf({ name, category }), { title: name, category, order, holds: (status) => status.category === category && status.name.toLowerCase() === name.toLowerCase() });
+      for (const { status } of [...all, ...(ticket?.moves ?? [])]) if (!known.has(idOf(status))) known.set(idOf(status), status);
+      for (const { status } of all) if (!real.has(idOf(status))) add(status);
+      const lacking = () => rank.filter((category) => ![...real.values()].some((column) => column.category === category));
+      for (const [id, status] of known) {
+        const spare = lacking();
+        if (!real.has(id) && real.size + spare.length + (spare.includes(status.category) ? 0 : 1) <= MOST_COLUMNS) add(status);
+      }
+      const general = (category) => ({ title: words[category], category, order: 0, holds: (status) => status.category === category });
+      const missing = lacking();
+      const columns = real.size + missing.length <= MOST_COLUMNS ? [...real.values(), ...missing.map(general)] : rank.map(general);
+      const heard = [...known.keys()], placeOf = (column) => heard.indexOf(idOf({ name: column.title, category: column.category }));
+      return columns.sort((a, b) => rank.indexOf(a.category) - rank.indexOf(b.category) || a.order - b.order || placeOf(a) - placeOf(b));
+    }
+    async function drop(each, column) {
+      if (busy || column.holds(each.status)) return;
+      chosen = each.id;
+      kept = null;
+      if (ticket?.id !== chosen) ticket = null;
+      let refused = null;
+      const reached = await perform('status', async () => {
+        const move = (await source.moves(each)).find(({ status }) => column.holds(status));
+        if (!move) { refused = words.noMove(each.key, each.status.name, column.title); return; }
+        await source.move(each, move.id);
+      });
+      listProblem = refused ?? (reached ? null : failure?.message ?? listProblem);
+      drawList();
+      if (connected && ticket?.id !== chosen) read();
+    }
+    function card(each) {
+      const element = h('os-card', { action: true, draggable: 'true', selected: each.id === chosen },
+        h('header', {}, h('span', {}, each.key), priorityMark(each)), h('h3', {}, each.title),
+        h('footer', {}, mark(each), h('span', { class: 'side' }, points(each), each.person && person(each.person.name, 18))));
+      element.addEventListener('open', () => choose(each));
+      element.addEventListener('dragstart', (event) => { dragged = each; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', each.key); element.toggleAttribute('data-dragged', true); });
+      element.addEventListener('dragend', () => { dragged = null; drawList(); });
+      return element;
+    }
+    function columnOf(column) {
+      const [tone, progress] = CATEGORIES[column.category];
+      const element = h('os-column', { title: column.title, tone, progress, empty: words.columnEmpty }, ...tickets.filter((each) => column.holds(each.status)).map(card));
+      element.addEventListener('dragover', (event) => { if (!dragged || busy || column.holds(dragged.status)) return; event.preventDefault(); element.toggleAttribute('data-over', true); });
+      element.addEventListener('dragleave', (event) => { if (!element.contains(event.relatedTarget)) element.removeAttribute('data-over'); });
+      element.addEventListener('drop', (event) => { event.preventDefault(); if (dragged) drop(dragged, column); });
+      return element;
+    }
+    function groupOf(column) {
+      const inside = tickets.filter((each) => column.holds(each.status));
+      if (!inside.length) return null;
+      const [tone, progress] = CATEGORIES[column.category];
+      return h('div', { class: 'group' }, h('div', { class: 'side' }, h('os-state', { progress, tone }), h('span', {}, column.title), h('span', {}, String(inside.length))),
+        h('div', { class: 'rows' }, ...inside.map((each) => row(priorityMark(each) ?? h('span'), each.title, `${each.key} · ${each.person?.name ?? words.nobody}`,
+          [mark(each), points(each) && h('span', { class: 'wide' }, points(each))].filter(Boolean), each.id === chosen, () => choose(each)))));
+    }
+    function drawList() {
+      if (dragged) return;
+      const none = tickets?.length === 0;
+      waiting.hidden = !!tickets || !!listProblem;
+      trouble.hidden = !listProblem;
+      trouble.replaceChildren(...(listProblem ? [listProblem, ...(tickets ? [] : [' ', button(words.retry, 'refresh-cw', () => { listProblem = null; drawList(); load(); }, 'quiet')])] : []));
+      nothing.hidden = !none;
+      if (none) {
+        nothing.setAttribute('title', query ? words.notFound : words.none);
+        nothing.setAttribute('text', query ? words.tryAgain : mine ? words.noneMine : words.noneAll);
+      }
+      board.hidden = !tickets?.length || view !== 'board';
+      groups.hidden = !tickets?.length || view !== 'list';
+      rest.hidden = !more;
+      rest.textContent = more ? words.more(tickets.length) : '';
+      const columns = tickets?.length ? columnsOf(tickets) : [];
+      board.replaceChildren(...(view === 'board' ? columns.map(columnOf) : []));
+      groups.replaceChildren(...(view === 'list' ? columns.map(groupOf).filter(Boolean) : []));
+    }
+
+    const failureIn = (area) => failure?.area === area ? problem(failure.message) : null;
+    const field = (label, control, area) => h('div', { class: 'field' }, h('span', {}, label), control, failureIn(area));
+    function pointsControl() {
+      const { estimating } = ticket;
+      const save = (value) => perform('points', () => source.estimate(ticket, value === '' ? null : Number(value)));
+      if (estimating.options) {
+        const options = estimating.options.map(({ value, label }) => [String(value), label ?? words.pointsUnit(value)]);
+        const current = String(ticket.points ?? '');
+        if (current && !options.some(([value]) => value === current)) options.push([current, points(ticket)]);
+        return choice(words.points, [['', words.noPoints], ...options], current, save, !!busy);
+      }
+      const input = h('input', { class: 'os-input', type: 'number', min: 0, max: 10000, step: 'any', placeholder: words.noPoints, 'aria-label': words.points, disabled: !!busy });
+      input.value = ticket.points ?? '';
+      input.addEventListener('change', () => { if (input.checkValidity()) save(input.value); });
+      return input;
+    }
+    function personControl() {
+      const people = ticket.people.map(({ id, name }) => [id, id === ticket.person?.id && ticket.person.me ? `${name} (${words.me})` : name]);
+      if (ticket.person && !people.some(([id]) => id === ticket.person.id)) people.unshift([ticket.person.id, ticket.person.name]);
+      return choice(words.person, [['', words.nobody], ...people], ticket.person?.id ?? '', (id) => perform('person', () => source.assign(ticket, id || null)), !!busy);
+    }
+    function priorityControl() {
+      const priorities = ticket.priorities.map(({ id, name }) => [id, name]), current = ticket.priority?.id ?? '';
+      if (!priorities.some(([id]) => id === current)) priorities.unshift([current, ticket.priority?.name ?? '']);
+      return choice(words.priority, priorities, current, (id) => { if (id) perform('priority', () => source.prioritize(ticket, id)); }, !!busy);
+    }
+    function statusControl() {
+      const same = (move) => ticket.moves.filter(({ status }) => status.name === move.status.name).length > 1;
+      return choice(words.status, [['', ticket.status.name], ...ticket.moves.map((move) => [move.id, same(move) ? `${move.status.name} (${move.name})` : move.status.name])], '',
+        (id) => { if (id) perform('status', () => source.move(ticket, id)); }, !!busy);
+    }
+    function labelsPart() {
+      const { labels, labelling } = ticket;
+      const change = (label, on) => perform('labels', () => source.label(ticket, label, on));
+      let add = null;
+      if (labelling?.options) {
+        const free = labelling.options.filter(({ id }) => !labels.some((label) => label.id === id));
+        if (free.length) add = choice(words.newLabel, [['', words.addLabel], ...free.map(({ id, name }) => [id, name])], '', (id) => { if (id) change(id, true); }, !!busy);
+      } else if (labelling) {
+        add = h('input', { class: 'os-input', placeholder: words.addLabel, 'aria-label': words.newLabel, maxlength: 255, disabled: !!busy });
+        add.addEventListener('change', () => { const label = add.value.trim().replace(/\s+/g, '-'); if (label) change(label, true); });
+      }
+      return h('div', { class: 'labels' },
+        ...labels.map((label) => h('span', { class: 'label' }, h('os-tag', {}, label.name),
+          labelling && onClick(h('button', { class: 'os-button', 'data-icon': true, 'data-variant': 'quiet', 'data-size': 'small', type: 'button', title: words.removeLabel(label.name), disabled: !!busy }, icon('x')), () => change(label.id, false)))),
+        !labels.length && !add && h('span', { class: 'side' }, words.noLabel), add, failureIn('labels'));
+    }
+    function threadPart() {
+      const { id } = ticket;
+      const text = h('textarea', { class: 'os-input', rows: 2, maxlength: 20000, placeholder: words.write, 'aria-label': words.write, disabled: busy === 'comment' });
+      text.value = drafts.get(id) ?? '';
+      text.addEventListener('input', () => drafts.set(id, text.value));
+      const reply = h('form', { class: 'reply' }, text, h('button', { class: 'os-button', type: 'submit', disabled: !!busy }, icon('send'), busy === 'comment' ? words.sending : words.send), failureIn('comment'));
+      reply.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const written = text.value.trim();
+        if (!written) return;
+        const target = ticket;
+        perform('comment', async () => { await source.comment(target, written); drafts.delete(id); });
+      });
+      return h('div', { class: 'thread' },
+        ...ticket.comments.map((comment) => h('div', { class: 'comment' }, person(comment.author || source.name, 24),
+          h('div', { class: 'text' }, h('div', { class: 'who' }, comment.author || source.name, h('span', {}, format.ago(comment.at))), h('p', { class: 'written' }, comment.text)))),
+        reply);
+    }
+    function startSession() {
+      const link = linkTo(ticket.url);
+      OpenSpace.draftSession([words.sessionStart(source.name, ticket.key), [ticket.title, link].filter(Boolean).join('\n'), ticket.text].filter(Boolean).join('\n\n'));
+    }
+    let drawn = null;
+    function drawDetail() {
+      const place = drawn && drawn === ticket?.id ? detail.scrollTop : 0;
+      drawn = ticket?.id ?? null;
+      if (!ticket) {
+        if (readProblem) detail.show(h('os-error', { title: words.cannotReadOne, text: readProblem }), h('div', { class: 'os-actions' }, button(words.retry, 'refresh-cw', () => read())));
+        else if (chosen || !tickets) detail.show(h('os-loading', { rows: 6 }));
+        else detail.show(h('os-empty', { title: words.noDetail, text: words.noDetailText }));
+        return;
+      }
+      const link = linkTo(ticket.url);
+      detail.show(...[
+        heading([ticket.key, ticket.kind && h('os-tag', { color: /bug/i.test(ticket.kind) ? 'bad' : null }, ticket.kind), h('span', {}, ticket.place.name)].filter(Boolean), ticket.title,
+          link && h('a', { class: 'os-button', 'data-icon': true, 'data-variant': 'quiet', href: link, target: '_blank', rel: 'noopener noreferrer', title: words.open(source.name), 'aria-label': words.open(source.name) }, icon('external-link'))),
+        h('div', { class: 'os-actions' }, OpenSpace.draftSession && button(words.session, 'play', startSession, 'primary')),
+        ticket.text && h('os-section', { title: words.description }, h('os-clamp', { lines: 8 }, h('p', { class: 'written' }, ticket.text))),
+        h('os-section', { title: words.details }, h('div', { class: 'fields' },
+          field(words.status, statusControl(), 'status'),
+          field(words.person, ticket.people ? personControl() : h('span', {}, ticket.person?.name ?? words.nobody), 'person'),
+          (ticket.priorities || ticket.priority) && field(words.priority, ticket.priorities ? priorityControl() : h('span', {}, ticket.priority.name), 'priority'),
+          (ticket.estimating || ticket.points !== null) && field(words.points, ticket.estimating ? pointsControl() : h('span', {}, points(ticket)), 'points'))),
+        h('os-section', { title: words.labels }, labelsPart()),
+        h('os-section', { title: words.comments, action: ticket.comments.length ? String(ticket.comments.length) : null }, threadPart()),
+      ].filter(Boolean));
+      requestAnimationFrame(() => { detail.scrollTop = place; });
+    }
+
+    let placesRun = 0;
+    const complain = (text) => { creation.hidden = !text; creation.textContent = text ?? ''; };
+    const fill = (select, options) => { select.replaceChildren(...options.map(({ id, name }) => h('option', { value: id }, name))); };
+    async function fillKinds(run) {
+      saving.disabled = true;
+      const kinds = placing.value ? await source.kinds(placing.value) : [];
+      if (run !== placesRun) return;
+      fill(sorting, kinds);
+      sorting.hidden = !kinds.length;
+      saving.disabled = !placing.value;
+    }
+    async function prepare(act) {
+      const run = ++placesRun;
+      complain(null);
+      saving.disabled = true;
+      try { await act(run); } catch (error) { if (run === placesRun && !refuse(error)) complain(reasonOf(error)); }
+    }
+    const fillPlaces = () => prepare(async (run) => {
+      const places = await source.places();
+      if (run !== placesRun) return;
+      const before = placing.value;
+      fill(placing, places);
+      if (places.some(({ id }) => id === before)) placing.value = before;
+      placing.hidden = !places.length;
+      if (!places.length) { sorting.hidden = true; complain(words.noPlace); return; }
+      await fillKinds(run);
+    });
+    function toggleCreate(shown) {
+      creating.hidden = !shown;
+      adding.hidden = shown;
+      if (!shown) { placesRun++; return; }
+      placing.hidden = !placing.options.length;
+      sorting.hidden = !sorting.options.length;
+      naming.focus();
+      fillPlaces();
+    }
+    async function create() {
+      const title = naming.value.trim();
+      if (!title || saving.disabled) return;
+      complain(null);
+      saving.disabled = true;
+      try {
+        const made = await source.create({ place: placing.value, kind: sorting.value, title, text: describing.value.trim() });
+        naming.value = describing.value = '';
+        toggleCreate(false);
+        chosen = kept = made.id;
+        listProblem = null;
+        await load();
+        if (!made.assigned) { listProblem = words.unassigned(made.id); drawList(); }
+      } catch (error) {
+        if (!refuse(error)) complain(reasonOf(error));
+      }
+      saving.disabled = false;
+    }
+
+    split.setAttribute('back', words.back);
+    views.options = [words.board, words.list];
+    views.setAttribute('value', words.board);
+    scopes.options = [words.mine, words.all];
+    scopes.setAttribute('value', words.mine);
+    updated.setAttribute('label', source.name);
+    searching.placeholder = words.search;
+    searching.setAttribute('aria-label', words.search);
+    adding.append(icon('plus'), words.create);
+    naming.placeholder = words.title;
+    naming.setAttribute('aria-label', words.title);
+    describing.placeholder = words.text;
+    describing.setAttribute('aria-label', words.text);
+    placing.setAttribute('aria-label', words.place);
+    sorting.setAttribute('aria-label', words.kind);
+    saving.append(words.save);
+    leaving.append(words.cancel);
+
+    views.addEventListener('change', (event) => { view = event.detail === words.list ? 'list' : 'board'; drawList(); });
+    scopes.addEventListener('change', (event) => { mine = event.detail === words.mine; kept = null; load(); });
+    let typing = null;
+    searching.addEventListener('input', () => {
+      clearTimeout(typing);
+      typing = setTimeout(() => { const asked = searching.value.trim(); if (asked === query) return; query = asked; kept = null; load(); }, TYPING);
+    });
+    adding.addEventListener('click', () => toggleCreate(true));
+    leaving.addEventListener('click', () => toggleCreate(false));
+    placing.addEventListener('change', () => prepare(fillKinds));
+    creating.addEventListener('submit', (event) => { event.preventDefault(); create(); });
+
+    let heard = null;
+    OpenSpace.watch('connection', async (connection) => {
+      const said = `${connection.connected} ${connection.at}`;
+      if (said === heard) return;
+      heard = said;
+      connected = connection.connected;
+      gate.removeAttribute('refused');
+      split.hidden = !connected;
+      if (!connected) return;
+      drawList();
+      drawDetail();
+      await source.connect(connection);
+      await load();
+      if (chosen && chosen === ticket?.id) await read({ quiet: true });
+    });
+    OpenSpace.onRefresh(async () => {
+      if (!connected || busy) return;
+      const before = ticket?.id;
+      await load();
+      if (connected && chosen && chosen === before) await read({ quiet: true });
+    });
+  }
+  start();
+</script>

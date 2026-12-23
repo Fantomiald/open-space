@@ -12,7 +12,7 @@ export const OPEN_FOLDERS: readonly string[] = ['uploads', 'mods', 'attachments'
 const ACCOUNTS = 'accounts';
 
 const KEY_FILES: readonly string[] = [
-  'secret', 'mcp-key', 'settings.json', 'apns.json', 'triggers.json', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json', 'push-vapid.json', 'devices.json', 'vault-keys.json', 'machines.json',
+  'secret', 'mcp-key', 'settings.json', 'apns.json', 'triggers.json', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json', 'push-vapid.json', 'devices.json', 'vault-keys.json', 'machines.json', 'tool-keys.json', 'connections.json',
 ];
 const ACCOUNT_KEY_FILES: readonly string[] = ['accounts/*/.credentials.json*', 'accounts/*/.claude.json*', 'accounts/*/backups/.claude.json*'];
 

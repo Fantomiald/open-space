@@ -22,6 +22,7 @@ import { Seats } from './seats.ts';
 import { sharedPlaces } from '../shared/places.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { browserMcpConfig } from './browser.ts';
+import { computerMcpConfig } from './computer-mcp.ts';
 import { costOf, isDeepSeekPeak, NO_TOKENS } from '../shared/usage.ts';
 import { countsAtEnd, parseAccountApi, type AccountApi } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
@@ -1471,6 +1472,21 @@ describe('mentions', () => {
     const asking = processes.find((process) => process.sent.some((text) => text.startsWith('va demander')));
     assert.match(asking!.sent[0], /^va demander à @pl comment elle a fait\n\n@PL: la session « PL »[\s\S]*to: "PL"/);
     assert.equal(processes.filter((process) => process.alive).length, 2, 'PL started again, waiting for the message');
+    await manager.shutdown();
+  });
+
+  it('tells Claude which MCP server a tool named by "@" is, before a session only tagged so', async () => {
+    const tools = [{ name: 'GitHub', tool: 'github', server: null }, { name: 'Linear', tool: 'linear', server: 'linear-2' }];
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { tools: () => tools });
+    await manager.init();
+    const tagged = await manager.create({ cwd: projectA(), name: 'Léa', text: 'hi' });
+    manager.setTags(tagged.id, ['linear'], true);
+    await manager.create({ cwd: projectA(), name: 'Iris', text: 'prends mon ticket @linear' });
+    assert.equal(processes[1].sent[0], `prends mon ticket @linear\n\n${st.prompt.mentionTool('Linear', 'linear-2', true)}`);
+    await manager.create({ cwd: projectA(), name: 'Linear', text: 'hi' });
+    await manager.create({ cwd: projectA(), name: 'Paul', text: 'demande à @linear et @github' });
+    assert.ok(processes[3].sent[0].includes(st.prompt.mentionGithub('GitHub')));
+    assert.ok(!processes[3].sent[0].includes('linear-2'), 'the session called Linear');
     await manager.shutdown();
   });
 
@@ -3597,6 +3613,42 @@ describe('the Claude accounts', () => {
     await manager.shutdown();
   });
 
+  it('an expired sign-in marks its account, and signing in again takes its sessions up where they stopped', async () => {
+    let told = 0;
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { accounts: accounts(), onSignInChanged: () => { told++; } });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go', account: 'taf' });
+    processes[0].feed('signed-out');
+    assert.equal(find(id).signedOut, true);
+    assert.deepEqual([...manager.signedOutAccounts()], ['taf']);
+    assert.equal(told, 1);
+    manager.accountSignedIn('');
+    assert.equal(processes.length, 1, 'another account signing in changes nothing');
+    manager.accountSignedIn('taf');
+    await until(() => processes.length === 2);
+    assert.match(processes[1].sent[0] ?? '', /^Le compte est reconnecté/);
+    assert.equal(find(id).signedOut, undefined);
+    assert.equal(manager.signedOutAccounts().size, 0);
+    await manager.shutdown();
+  });
+
+  it('keeps the queue of a signed-out session, and takes the others up once an answer goes through on the account', async () => {
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { accounts: accounts() });
+    await manager.init();
+    const stopped = await manager.create({ cwd: projectA(), text: 'go', account: 'taf' });
+    manager.send(stopped.id, 'and then this');
+    processes[0].feed('signed-out');
+    assert.equal(processes[0].sent.length, 1, 'nothing more is sent on a dead sign-in');
+    assert.deepEqual(find(stopped.id).queued?.map((message) => message.text), ['and then this']);
+    const other = await manager.create({ cwd: projectA(), text: 'hello', account: 'taf' });
+    processes[1].feed('simple-turn');
+    await until(() => processes.length === 3);
+    assert.match(processes[2].sent[0] ?? '', /^Le compte est reconnecté[\s\S]*and then this$/);
+    assert.equal(find(stopped.id).signedOut, undefined);
+    assert.equal(find(other.id).signedOut, undefined);
+    await manager.shutdown();
+  });
+
   it('a session the user moved to an account by hand stays on it at the limit: the fallback never moves it again', async () => {
     const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(), accountFallback: () => true });
     await manager.init();
@@ -3918,6 +3970,23 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     process.handlers.onMessage({ type: 'assistant', message: { id: `m-${text}`, content: [{ type: 'text', text }] } });
     process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: text, duration_ms: 5 });
   };
+
+  it('hands the connected tools to every agent, but those turned off for a run, and none in a folder not trusted', async () => {
+    const { agents, deps } = withAgents();
+    const asked: string[] = [];
+    const toolServers = (_id: string, runner: string) => { asked.push(runner); return { linear: 'http://127.0.0.1:1/relay/l', notion: 'http://127.0.0.1:1/relay/n' }; };
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { ...deps, toolServers, agentsReady: () => ['codex'] });
+    await manager.init();
+    const names = (process: FakeProcess) => Object.keys(JSON.parse(process.launch.toolsMcp ?? '{"mcpServers":{}}').mcpServers);
+    await manager.create({ cwd: projectA(), text: 'hi' });
+    await manager.create({ cwd: projectA(), text: 'hi', provider: 'codex' });
+    await until(() => agents.length === 1);
+    assert.deepEqual([names(processes[0]), names(agents[0])], [['linear', 'notion'], ['linear', 'notion']]);
+    assert.deepEqual(asked, ['', 'agent:codex']);
+    await manager.create({ cwd: projectA(), text: 'hi' }, { restrict: { plugins: [], mcpServers: ['linear'], claudeMd: [], skills: [], autoMemoryOff: false } });
+    assert.deepEqual(names(processes[1]), ['notion']);
+    await manager.shutdown();
+  });
 
   it('titles a session on an agent through the titler, keeps its draft without an answer, and learns its repository from a command\'s folder', async () => {
     const { agents, deps } = withAgents();
@@ -5205,6 +5274,88 @@ describe('a relay that keeps the thread (#99)', () => {
     assert.equal(manager.switchByHand(waiting.id, 'claude'), true);
     await pause();
     assert.equal(find(waiting.id).queued, undefined, 'Claude missed nothing: no thread is told to it');
+    await manager.shutdown();
+  });
+});
+
+describe('the apps of the Mac', () => {
+  const computer = computerMcpConfig('https://h/computer/s/k');
+  /** a session has them on when its id is in `on` */
+  const switched = (more: Partial<SessionManagerDeps> = {}) => {
+    const on = new Set<string>();
+    const deps: Partial<SessionManagerDeps> = { browserMcp: () => ({ mcpConfig: browserMcpConfig('https://h/cdp', {}) }), computerMcp: (id) => (on.has(id) ? computer : undefined), ...more };
+    return { on, deps };
+  };
+  const turn = (process: { handlers: ProcessHandlers }, conversation: string) => {
+    process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: conversation });
+    process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+  };
+  const serversOf = (launch: LaunchOptions) => Object.keys(asJson(asJson(JSON.parse(launch.mcpConfig ?? '{}')).mcpServers));
+
+  async function started(more: Partial<SessionManagerDeps> = {}) {
+    const { on, deps } = switched(more);
+    const made = setup({}, undefined, undefined, undefined, undefined, deps);
+    await made.manager.init();
+    const { id } = await made.manager.create({ cwd: projectA(), text: 'bonjour' });
+    return { ...made, on, id };
+  }
+
+  it('are not in the launch of a session that has them off', async () => {
+    const { manager, processes } = await started();
+    assert.deepEqual(serversOf(processes[0].launch), ['playwright']);
+    assert.ok(!processes[0].launch.allowedTools?.includes('mcp__computer'));
+    await manager.shutdown();
+  });
+
+  it('turned on while it waits, release its process: the next message launches with them, their tools asking nothing', async () => {
+    const { manager, processes, on, id } = await started();
+    turn(processes[0], id);
+    on.add(id);
+    manager.computerChanged(id);
+    assert.equal(processes[0].stopCalls.length, 1);
+    manager.send(id, 'ouvre TextEdit');
+    assert.deepEqual(serversOf(processes[1].launch), ['playwright', 'computer']);
+    assert.ok(processes[1].launch.allowedTools?.includes('mcp__computer'));
+    turn(processes[1], id);
+    manager.computerChanged(id);
+    assert.equal(processes[1].stopCalls.length, 0, 'nothing changed');
+    on.delete(id);
+    manager.computerChanged(id);
+    assert.equal(processes[1].stopCalls.length, 1);
+    await manager.shutdown();
+  });
+
+  it('turned on during a turn, wait for its end', async () => {
+    const { manager, processes, on, id } = await started();
+    on.add(id);
+    manager.computerChanged(id);
+    assert.equal(processes[0].stopCalls.length, 0);
+    turn(processes[0], id);
+    assert.equal(processes[0].stopCalls.length, 1);
+    await manager.shutdown();
+  });
+
+  it('do not go to a duplicate', async () => {
+    const { manager, processes, on, id } = await started();
+    turn(processes[0], id);
+    on.add(id);
+    const copy = await manager.duplicate(id, 'Bob');
+    manager.send(copy.id, 'encore');
+    assert.deepEqual(serversOf(processes.at(-1)!.launch), ['playwright']);
+    await manager.shutdown();
+  });
+
+  it('never go to a session on another agent', async () => {
+    const agents: FakeProcess[] = [];
+    const spawnAcpProcess: ProcessFactory = (launch, handlers) => { const fake = new FakeProcess(launch, handlers); agents.push(fake); return fake; };
+    const { manager } = setup({}, undefined, undefined, undefined, undefined, {
+      spawnAcpProcess, agentsReady: () => ['codex'], openSpaceMcp: () => computerMcpConfig('https://h/mcp'),
+      browserMcp: () => ({ mcpConfig: browserMcpConfig('https://h/cdp', {}) }), computerMcp: () => computer,
+    });
+    await manager.init();
+    await manager.create({ cwd: projectA(), text: 'bonjour', provider: 'codex' });
+    await until(() => agents.length === 1);
+    assert.deepEqual(serversOf(agents[0].launch), ['playwright']);
     await manager.shutdown();
   });
 });

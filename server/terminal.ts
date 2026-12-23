@@ -135,7 +135,7 @@ function ensureSpawnHelper(require: NodeJS.Require) {
   } catch { /* not there: spawning says so */ }
 }
 
-async function loadNodePty(): Promise<PtyModule | null> {
+export async function loadNodePty(): Promise<PtyModule | null> {
   try {
     ensureSpawnHelper(createRequire(import.meta.url));
     // a CommonJS module: its exports are the default export, and also named ones where Node can see them
@@ -151,7 +151,7 @@ async function loadNodePty(): Promise<PtyModule | null> {
  * after the kill, which it does not: each tab would leave a thread behind. Its own cleanup, asked for here; if a node-pty
  * of another shape has no such worker, nothing happens.
  */
-function releaseOutputThread(pty: Pty) {
+export function releaseOutputThread(pty: Pty) {
   try { (pty as unknown as { _agent?: { _conoutSocketWorker?: { dispose(): void } } })._agent?._conoutSocketWorker?.dispose(); } catch { /* the thread stays until the server stops */ }
 }
 

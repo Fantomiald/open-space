@@ -15,7 +15,7 @@ import { MODIFIER } from '../lib/platform.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { settingEntries } from '../state/settings-index.ts';
 import {
-  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, KeyboardIcon, MOD_ICONS, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
+  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, KeyboardIcon, McpIcon, MOD_ICONS, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { runOwnCommand } from './ownCommands.ts';
@@ -34,7 +34,7 @@ const MOD_ACTION = 'mod:';
 const TYPING_PAUSE_MS = 140;
 
 /** Everything the palette can do on its own, in the order shown when nothing is typed. */
-const ACTION_IDS = ['newSession', 'mods', 'usage', 'rewind', 'settings', 'board', 'tidyWindows', 'recap', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
+const ACTION_IDS = ['newSession', 'tools', 'mods', 'usage', 'rewind', 'settings', 'board', 'tidyWindows', 'recap', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
 type ActionId = (typeof ACTION_IDS)[number];
 
 const DESKTOP_ONLY: ReadonlySet<ActionId> = new Set(['tidyWindows', 'shortcuts', 'terminal']);
@@ -43,13 +43,13 @@ const DESKTOP_ONLY: ReadonlySet<ActionId> = new Set(['tidyWindows', 'shortcuts',
 const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => boolean>> = {
   newSession: (scope) => can(scope, 'create'), usage: (scope) => can(scope, 'costs'), rewind: (scope) => can(scope, 'costs'),
   board: (scope) => can(scope, 'notes'), automata: (scope) => can(scope, 'saveTrigger') || can(scope, 'runTrigger'), newAutomaton: (scope) => can(scope, 'saveTrigger'),
-  terminal: (scope) => can(scope, 'openTerminal'), branches: (scope) => can(scope, 'branches'), notifications: (scope) => canSet(scope, 'notifications'),
+  terminal: (scope) => can(scope, 'openTerminal'), tools: (scope) => can(scope, 'tools'), branches: (scope) => can(scope, 'branches'), notifications: (scope) => canSet(scope, 'notifications'),
   // the keyboard's shortcuts mean nothing on a linked phone, unless it has full access (a tablet with a keyboard)
   shortcuts: (scope) => !isLimited(scope),
 };
 
 const ACTION_ICONS: Record<ActionId, () => ReactNode> = {
-  newSession: PlusIcon, mods: ModsIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, board: NotesIcon, tidyWindows: TidyIcon,
+  newSession: PlusIcon, tools: McpIcon, mods: ModsIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, board: NotesIcon, tidyWindows: TidyIcon,
   recap: CheckIcon, automata: AutomatonIcon, newAutomaton: PlusIcon, shortcuts: KeyboardIcon, terminal: TerminalIcon, branches: BranchIcon, sound: () => <SoundIcon muted={false} />, notifications: () => <BellIcon muted={false} />,
 };
 
@@ -155,7 +155,8 @@ function PaletteContent() {
     if (id.startsWith(MOD_ACTION)) { openModAsUsual(id.slice(MOD_ACTION.length)); return; }
     switch (id as ActionId) {
       case 'newSession': s.openNewSession({}); break;
-      case 'mods': s.openModsPanel(true); break;
+      case 'tools': s.openAddons('tools'); break;
+      case 'mods': s.openAddons('mods'); break;
       case 'usage': s.openSettings(true, 'usage'); break;
       case 'rewind': s.openSettings(true, 'usage', 'rewind'); break;
       case 'settings': s.openSettings(true); break;

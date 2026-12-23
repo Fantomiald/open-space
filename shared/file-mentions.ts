@@ -50,6 +50,19 @@ export function rankPaths(entries: readonly PathEntry[], query: string, limit = 
   return ranked;
 }
 
+const WRITTEN_PATH = /(?<=^|[\s(])@(?:"([^"\n]+)"|([^\s"@]+))/gu;
+const FILE_NAME = /(?:^|\/)[^/]*\.[A-Za-z0-9]{1,8}$/;
+
+/** The files and folders written after an "@", as pathMention writes them: a folder ends with "/", a file's name has its extension. */
+export function findPathMentions(text: string): { start: number; end: number; folder: boolean }[] {
+  return [...text.matchAll(WRITTEN_PATH)].flatMap((match) => {
+    const quoted = match[1] !== undefined;
+    const path = quoted ? match[1] : match[2].replace(/[.,;:!?)\]]+$/, '');
+    const folder = path.length > 1 && path.endsWith('/');
+    return folder || FILE_NAME.test(path) ? [{ start: match.index, end: match.index + path.length + (quoted ? 3 : 1), folder }] : [];
+  });
+}
+
 /**
  * What completing a path writes in the message (`caret`: where the caret goes in it; `whole`: what is typed once it is
  * all there). A folder ends with "/" and no space, to type on into it; a path with a space goes in quotes, as Claude

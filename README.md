@@ -179,6 +179,7 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 | `npm run check` | types |
 | `npm run lint` | [Biome](https://biomejs.dev) |
 | `npm test` | tests (`node:test`) |
+| `npm run speed` | the speed of the checkout against its base, as measured on every pull request ([how to read it](docs/DESIGN.md#9-vérifier), in French) |
 | `npm run app:dev` | the desktop app from the repo |
 | `npm run app` | a `.dmg` signed ad hoc |
 | `npm run app:win` | a Windows installer in `release/` (`app:win:arm64` for ARM64) |

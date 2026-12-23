@@ -9,7 +9,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { type ClaudeAccount, EFFORTS, type Effort, type ImageUpload, type ModelChoice, type PermissionMode, type SlashCommand, type WorkerCli, type WorktreeInfo } from '../shared/protocol.ts';
-import { ALL_PLUGINS, ALWAYS_ASKED_TOOLS, MCP_SERVER_NAME, type TriggerRestrict } from '../shared/triggers.ts';
+import { ALL_PLUGINS, ALWAYS_ASKED_TOOLS, MCP_SERVER_NAME, NO_RESTRICT, type TriggerRestrict } from '../shared/triggers.ts';
 import { userPlugins } from './claude-settings.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asString, isJson, type Json } from './json.ts';
@@ -61,13 +61,13 @@ const LOGIN_TIMEOUT_MS = 5 * 60_000;
  * it stores are then the ones every new `claude` uses. `claude auth logout` removes them.
  * ponytail: no field for the code the CLI asks for when the browser cannot open; the browser on this computer can.
  */
-export function runAuth(file: string, environment: NodeJS.ProcessEnv, action: 'login' | 'logout'): Promise<string> {
-  return runClaude(file, ['auth', action], environment, action === 'login' ? LOGIN_TIMEOUT_MS : 30_000);
+export function runAuth(file: string, environment: NodeJS.ProcessEnv, action: 'login' | 'logout', signal?: AbortSignal): Promise<string> {
+  return runClaude(file, ['auth', action], environment, action === 'login' ? LOGIN_TIMEOUT_MS : 30_000, signal);
 }
 
-function runClaude(file: string, args: string[], environment: NodeJS.ProcessEnv, timeout: number): Promise<string> {
+function runClaude(file: string, args: string[], environment: NodeJS.ProcessEnv, timeout: number, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(...claudeCommand(file, args), { env: environment, timeout, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(...claudeCommand(file, args), { env: environment, timeout, signal, windowsHide: true }, (error, stdout, stderr) => {
       if (!error) { resolve(stdout); return; }
       if (error.killed) { reject(new Error(st.process.timedOut)); return; }
       const lines = `${stderr}\n${stdout}`.split('\n').map((line) => line.trim()).filter(Boolean);
@@ -91,7 +91,8 @@ export function parseAccount(status: unknown): ClaudeAccount | null {
   // how it reaches Claude: the sign-in (claude.ai, an API key…), or the cloud it goes through when not Anthropic's own
   const provider = asString(status.apiProvider);
   const via = provider && provider !== 'firstParty' ? provider : asString(status.authMethod);
-  return { loggedIn: true, email: asString(status.email), org: asString(status.orgName), orgId: asString(status.orgId), plan: asString(status.subscriptionType), ...(via ? { via } : {}) };
+  const signedInUntil = asString(status.loginExpiresAt);
+  return { loggedIn: true, email: asString(status.email), org: asString(status.orgName), orgId: asString(status.orgId), plan: asString(status.subscriptionType), ...(via ? { via } : {}), ...(signedInUntil ? { signedInUntil } : {}) };
 }
 
 /** Finds the `claude` executable without going through terminal aliases. Relative PATH entries are ignored. */
@@ -142,6 +143,10 @@ export interface LaunchOptions {
   agents?: string;
   /** the open-space MCP server (server/mcp.ts), a second --mcp-config apart from the browser's */
   openSpaceMcp?: string;
+  /** the tools Open Space is signed in to (server/tool-relay.ts), a third one */
+  toolsMcp?: string;
+  /** a push from its shell asks the user first (Session.holdPushes) */
+  holdPushes?: boolean;
   /** the role of Claude Code it runs as (.claude/agents/<role>.md), --agent */
   agent?: string;
   /** a trigger's run: told to name itself and to say when it is done (st.prompt.run) */
@@ -156,6 +161,8 @@ export interface LaunchOptions {
   allowedTools?: readonly string[];
   /** what it starts without (a trigger's), merged into --settings (restrictionSettings) */
   restrict?: TriggerRestrict;
+  /** the MCP servers its account does not see (Preferences.hiddenServers), denied with those of `restrict` */
+  hiddenServers?: readonly string[];
   /** the user's home, whose Claude Code settings say which plugins a restriction's ALL_PLUGINS turns off; replaceable in tests */
   home?: string;
   /** files it may not read nor change (Open Space's keys), --disallowedTools */
@@ -201,11 +208,16 @@ export interface LaunchOptions {
  * pull requests it opens (watching them reads them through gh or gt, for a forge the user turned on): never a permission
  * prompt for that (server/mcp.ts).
  */
-export const SESSION_TOOLS = [...['set_pending', 'show_result', 'tag_session', 'move_to_section', 'list_section', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), 'Bash(os-secret ask *)', 'Bash(os-secret list)'];
+export const SESSION_TOOLS = [...['pull_request_points', 'review_points', 'set_pending', 'show_result', 'tag_session', 'move_to_section', 'list_section', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), 'Bash(os-secret ask *)', 'Bash(os-secret list)'];
 /** What a trigger's run does to its own session without asking: name itself, say it is done, and the above. */
 export const RUN_TOOLS = [...['rename_session', 'finish_run'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), ...SESSION_TOOLS];
 
-export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'runOf' | 'promptSuggestions' | 'restrict' | 'home' | 'workers' | 'imageWorkers' | 'ways'>): string[] {
+/** What a session's shell could send to GitHub by itself: asked first while a fix waits for the user (server/pilot.ts). */
+const PUSHES = ['Bash(git push)', 'Bash(git push *)', 'Bash(git -C * push *)', 'Bash(gh pr merge *)', 'Bash(gh pr comment *)', 'Bash(gh pr review *)'];
+/** The tools that always wait for the user's yes, then those that do for now. */
+export const askedTools = (holdPushes: boolean): string[] => [...ALWAYS_ASKED_TOOLS, ...(holdPushes ? PUSHES : [])];
+
+export function buildClaudeArgs(options: Pick<LaunchOptions, 'holdPushes' | 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'toolsMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'runOf' | 'promptSuggestions' | 'restrict' | 'hiddenServers' | 'home' | 'workers' | 'imageWorkers' | 'ways'>): string[] {
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--forward-subagent-text',
     '--permission-prompt-tool', 'stdio', '--permission-mode', options.permissionMode,
@@ -219,14 +231,15 @@ export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resu
   // switch_browser and keep_signed_in always wait for the user's yes, whatever the mode or the rules that allow it: an ask rule wins over
   // both (checked with 2.1.325, in auto mode and with the tool in --allowedTools), and the yes can come from Telegram or
   // Remote Control, since it is a permission of Claude Code's
-  const askRules = options.openSpaceMcp ? { permissions: { ask: [...ALWAYS_ASKED_TOOLS] } } : {};
-  const restricted = options.restrict ? restrictionSettings(options.restrict, options.home, configServers([options.mcpConfig, options.openSpaceMcp])) : {};
+  const askRules = options.openSpaceMcp || options.holdPushes ? { permissions: { ask: askedTools(!!options.holdPushes) } } : {};
+  const restrict = withoutServers(options.restrict, options.hiddenServers ?? []);
+  const restricted = restrict ? restrictionSettings(restrict, options.home, configServers([options.mcpConfig, options.openSpaceMcp, options.toolsMcp])) : {};
   const settings = { ...options.settings, ...restricted, ...askRules, ...(options.ultracode ? { ultracode: true } : {}), ...(options.fastMode ? { fastMode: true } : {}) };
   if (Object.keys(settings).length) args.push('--settings', JSON.stringify(settings));
   for (const directory of options.addDirs ?? []) args.push('--add-dir', directory);
   // a server of the same name in the user's settings gives way to this one (checked with 2.1.306)
   // --mcp-config takes several configurations after it
-  const mcpConfigs = [options.mcpConfig, options.openSpaceMcp].filter((config): config is string => !!config);
+  const mcpConfigs = [options.mcpConfig, options.openSpaceMcp, options.toolsMcp].filter((config): config is string => !!config);
   if (mcpConfigs.length) args.push('--mcp-config', ...mcpConfigs);
   if (options.agent) args.push('--agent', options.agent);
   // a run names itself and says it is done without asking (st.prompt.run)
@@ -262,6 +275,12 @@ export function restrictionSettings(restrict: TriggerRestrict, home?: string, ke
     ...(restrict.skills.length ? { skillOverrides: Object.fromEntries(restrict.skills.map((skill) => [skill, 'off'])) } : {}),
     ...(restrict.autoMemoryOff ? { autoMemoryEnabled: false } : {}),
   };
+}
+
+/** A trigger's restrictions, or none, with the servers its account does not see. */
+export function withoutServers(restrict: TriggerRestrict | undefined, servers: readonly string[]): TriggerRestrict | undefined {
+  if (!servers.length) return restrict;
+  return { ...(restrict ?? NO_RESTRICT), mcpServers: [...new Set([...(restrict?.mcpServers ?? []), ...servers])] };
 }
 
 /** The servers named in --mcp-config configurations (JSON text). */

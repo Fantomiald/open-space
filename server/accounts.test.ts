@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -83,6 +83,25 @@ describe('Accounts', () => {
     const again = new Accounts({ dataDir, env: {}, home });
     await again.load();
     assert.deepEqual(again.list(), [{ id: 'taf', name: 'Taf' }]);
+  });
+
+  it('never links a lock of the main folder, and frees an account from one linked before: its sign-in could not be saved', async () => {
+    const home = fakeHome();
+    const accounts = new Accounts({ dataDir: path.join(base, `data-${homes}`), env: {}, home });
+    await accounts.load();
+    const main = path.join(home, '.claude', '.storage-write.lock');
+    mkdirSync(main);
+    const own = path.join(accounts.dirOf((await accounts.add('Taf')).id), '.storage-write.lock');
+    const held = () => !!lstatSync(own, { throwIfNoEntry: false });
+    accounts.env('taf');
+    assert.equal(held(), false);
+    rmSync(main, { recursive: true });
+    symlinkSync(main, own);
+    accounts.env('taf');
+    assert.equal(held(), false);
+    mkdirSync(own);
+    accounts.env('taf');
+    assert.equal(held(), true, 'a lock the account holds itself stays');
   });
 
   it('removes an account without touching what its links point to', async () => {

@@ -11,6 +11,7 @@ import { Detail } from './Detail.tsx';
 import { ModWindow } from './ModWindows.tsx';
 import { Notices } from './Notices.tsx';
 import { usePageStyle } from './usePageStyle.ts';
+import { usePresence } from './usePresence.ts';
 
 const NO_SPOT = { left: 0, top: 0 };
 
@@ -20,6 +21,7 @@ const NO_SPOT = { left: 0, top: 0 };
  */
 export function OutApp({ target }: { target: OutTarget }) {
   usePageStyle();
+  usePresence();
   const live = useSessions((s) => s.connection === 'live');
   const connected = useSessions((s) => s.connection !== 'connecting');
   // the server has listed the sessions and the mods: one missing is gone

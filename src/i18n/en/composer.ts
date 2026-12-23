@@ -34,6 +34,8 @@ export const composer: Dictionary['composer'] = {
     leaveAtTurnEnd: () => ', sent when the turn ends',
     leaveAtResume: () => ', sent when it resumes',
     tryAgain: 'Try again',
+    signedOut: (account: string) => `${account} is signed out, the session is waiting.`,
+    signedOutElsewhere: 'Claude account signed out: sign in again from your computer.',
     goOnWith: (provider: string) => `Go on with ${provider}`,
     goOnWithTitle: (provider: string) => `${provider} takes the conversation over right away, on your subscription`,
     onProvider: (provider: string) => `This session runs on ${provider}.`,

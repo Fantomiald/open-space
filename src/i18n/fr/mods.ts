@@ -2,10 +2,8 @@
 const every = (seconds: number) => (seconds === 60 ? 'Chaque minute' : seconds === 3600 ? 'Chaque heure' : seconds > 3600 ? `Toutes les ${seconds / 3600} h` : `Toutes les ${seconds / 60} min`);
 
 export const mods = {
-  /** the button of the header and the dialog it opens (ModsPanel.tsx) */
   title: 'Mods',
   news: 'Mods: du nouveau dans un mod',
-  heading: 'Tes mods',
   rail: 'Mods épinglés',
   pin: 'Épingler au rail',
   unpin: 'Retirer du rail',
@@ -13,22 +11,58 @@ export const mods = {
   menu: (name: string) => `Actions de ${name}`,
   /** on a linked phone, in place of what invites to make one */
   fromComputer: 'Les mods se créent depuis l’ordinateur ; ceux que tu as apparaissent ici.',
-  open: 'ouvert',
-  draft: 'en création',
   unread: 'du nouveau',
-  openTitle: 'Ouvrir sa fenêtre',
-  edit: 'Modifier',
-  editTitle: (name: string) => `Modifier ${name} dans sa session`,
   remove: 'Supprimer',
   removeTitle: (name: string) => `Mettre ${name} à la corbeille`,
   confirmRemove: 'Confirmer',
   newHeading: 'Nouveau mod',
-  newPlaceholder: 'Décris le mod que tu veux',
-  /** ideas shown while there is no mod yet: a click puts one in the field */
   create: 'Créer',
-  newHint: 'Un agent le code dans une session. Il s’ouvre ici une fois prêt.',
-  /** the numbers file of the preferences, listed with the mods */
+  /** the mods Atrium ships (ModsTab.tsx) */
+  catalog: {
+    another: 'Ajouter pour un autre compte',
+    anotherTitle: (service: string) => `Un deuxième mod, sur un autre compte ${service}`,
+    install: 'Installer',
+    installTitle: (name: string) => `Ajouter ${name} à tes mods`,
+    installNamed: (name: string) => `Installer ${name}`,
+    official: 'Officiel',
+    officialTitle: 'Vient du catalogue d’Atrium',
+    update: 'Mettre à jour',
+    updateTitle: 'Remplace sa page par la nouvelle version. Ses données et ses réglages restent.',
+  },
   /** a mod's window (ModWindows.tsx) */
+  callRefused: 'Atrium n’a pas pu faire cette demande.',
+  /** the dialog that connects a mod to its service (ModConnect.tsx) */
+  connect: {
+    change: 'Changer',
+    keyed: 'avec ta clé',
+    back: 'Retour',
+    accounts: 'Choisis le compte',
+    signIn: (service: string) => `Se connecter à ${service}`,
+    signInAgain: (account: string) => `Reconnecter ${account}`,
+    another: (service: string) => `Connecter un autre ${service}`,
+    which: (service: string) => `Quel ${service} afficher ?`,
+    already: 'Déjà connectés dans Outils. Tu pourras changer en haut du mod.',
+    beside: 'Garder les deux côte à côte',
+    gh: 'Passe par ta commande gh, déjà connectée sur cet ordinateur. Aucun jeton à coller.',
+    allow: 'Autoriser',
+    withKey: 'Utiliser une clé',
+    tick: { sentry: 'Chez Sentry, coche « Triage Issues »: sans ça, le mod lit tes erreurs mais ne peut pas les résoudre.' } as Partial<Record<string, string>>,
+    title: (service: string) => `Connecter ${service}`,
+    services: { jira: 'Jira', linear: 'Linear', sentry: 'Sentry', github: 'GitHub' },
+    may: {
+      jira: (mod: string) => `Le mod ${mod} lira tes tickets Jira, et agira en ton nom quand tu cliques: changer un état, commenter, créer.`,
+      linear: (mod: string) => `Le mod ${mod} lira tes tickets Linear, et agira en ton nom quand tu cliques: changer un état, commenter, créer.`,
+      sentry: (mod: string) => `Le mod ${mod} lira tes erreurs Sentry, et agira en ton nom quand tu cliques: résoudre, assigner, noter.`,
+      github: (mod: string) => `Le mod ${mod} lira tes pull requests et tes tickets GitHub. Il ne peut rien y changer.`,
+    },
+    connect: 'Connecter',
+    make: 'Où le trouver',
+    kept: 'Déjà enregistrée',
+    keptHere: 'Tes clés restent sur cet ordinateur, hors du dossier du mod.',
+    row: 'Connexion',
+    disconnect: 'Déconnecter',
+    disconnected: 'Pas connecté',
+  },
   windowLabel: (name: string) => `Mod ${name}`,
   reload: 'Recharger',
   rerunTitle: (trigger: string) => `Relancer « ${trigger} », puis recharger`,
@@ -46,12 +80,11 @@ export const mods = {
   launchText: (mod: string) => `Le mod ${mod} demande à lancer ce pipeline sur:`,
   run: 'Lancer',
   cancel: 'Annuler',
-  /** a mod's settings (ModsPanel.tsx), in the mods' dialog */
+  /** a mod's settings (ModSettings.tsx) */
   settings: 'Réglages',
   settingsTitle: (name: string) => `Réglages de ${name}`,
   settingsView: {
     title: (name: string) => `Réglages de ${name}`,
-    back: 'Retour aux mods',
     subtitle: 'Fenêtre, rafraîchissement et variables',
     window: 'Fenêtre',
     name: 'Nom',
@@ -127,6 +160,7 @@ export const mods = {
     takeOff: 'Retirer du dashboard',
     resize: 'Redimensionner',
     empty: 'Ce dashboard est vide.',
+    none: 'Aucun dashboard pour l’instant.',
     emptyText: 'Ajoute tes mods, puis range-les: glisse un mod par son titre, tire son coin pour le redimensionner.',
     noMods: 'Aucun mod pour l’instant. Décris-en un: un agent le code, puis tu l’ajoutes ici.',
     /** on a linked phone, which shows the dashboards as the computer laid them out */

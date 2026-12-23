@@ -1,0 +1,105 @@
+/* The apps of the Mac: the session's view (ComputerView: a head with Stop, the picture or the guide, what the agent asks at
+   the foot) and the bar at the top of the window (ComputerBar). */
+.cp-detail[data-view='computer'] > .cp-composer { display: none; }
+.cp-detail > .cp-computer, .cp-work > .cp-computer { min-height: 0; display: flex; flex-direction: column; }
+
+.cp-app-icon { flex: none; display: grid; place-items: center; object-fit: contain; width: 1.25rem; height: 1.25rem; font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.cp-app-icon[data-size='medium'] { width: 2.25rem; height: 2.25rem; font-size: var(--text-md); }
+.cp-app-icon[data-size='large'] { width: 5rem; height: 5rem; font-size: 1.25rem; }
+.cp-app-icon[data-letter] { border-radius: var(--radius-sm); background: var(--float-node); box-shadow: inset 0 0 0 1px var(--tint-2); color: var(--color-text-secondary); }
+.cp-app-icon[data-size='medium'][data-letter] { border-radius: var(--radius-md); }
+.cp-app-icon[data-size='large'][data-letter] { border-radius: var(--radius-lg); }
+
+.cp-computer-phase { flex: none; display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--text-xs); color: var(--color-text-muted); --phase-tone: var(--tone-idle); }
+.cp-computer-phase::before { content: ''; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--phase-tone); }
+.cp-computer-phase[data-phase='acting'] { --phase-tone: var(--tone-work); }
+.cp-computer-phase[data-phase='asking'], .cp-computer-phase[data-phase='paused'] { --phase-tone: var(--tone-permission); color: var(--tone-permission); }
+
+.cp-computer__app { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.cp-computer__bar > .cp-computer__off { flex: none; margin-left: auto; color: var(--color-text-muted); }
+.cp-computer__bar > .cp-computer__stop:not(.cp-computer__off + *) { margin-left: auto; }
+.cp-app[data-mode='focus'][data-view] .cp-button.cp-computer__stop { flex: none; border-color: transparent; background: color-mix(in srgb, var(--tone-error) 14%, transparent); box-shadow: none; color: var(--tone-error); }
+.cp-app[data-mode='focus'][data-view] .cp-button.cp-computer__stop:hover { background: color-mix(in srgb, var(--tone-error) 22%, transparent); }
+
+.cp-computer__body { flex: 1 1 0; min-height: 0; overflow: auto; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.cp-computer__body > .cp-empty { align-content: center; }
+.cp-computer__alone { place-self: center; --halo-tone: var(--tone-permission); }
+.cp-computer__alone > .cp-halo { width: 20rem; height: 20rem; margin: 0; }
+.cp-computer__screen { min-height: 0; padding: 1rem; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.cp-computer__screen > * { grid-area: 1 / 1; width: 100%; height: 100%; min-height: 0; }
+.cp-computer__picture { object-fit: contain; user-select: none; filter: drop-shadow(0 0.5rem 1rem var(--shade-3)); transition: opacity 0.16s ease; }
+.cp-computer__screen[data-acting] > .cp-computer__picture { filter: drop-shadow(0 0 0.5rem color-mix(in srgb, var(--tone-work) 55%, transparent)); }
+.cp-computer[data-state='paused'] .cp-computer__picture { opacity: 0.45; }
+.cp-computer__mark { position: relative; pointer-events: none; }
+.cp-computer__mark > path { fill: var(--shade-3); }
+.cp-computer__mark > circle { fill: none; stroke: var(--tone-permission); stroke-width: 2; vector-effect: non-scaling-stroke; }
+
+.cp-computer__promises { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-2); text-align: left; font-size: var(--text-sm); color: var(--color-text-secondary); }
+.cp-computer__promises > li { display: flex; align-items: center; gap: var(--space-2); }
+.cp-computer__promises .cp-icon { width: 0.875rem; height: 0.875rem; color: var(--color-text-muted); }
+
+/* from another tab: the agent waits for the user there */
+.cp-app .cp-work__tabs [role='tab'][data-asks]::after, .cp-app .cp-detail__head .cp-tabs__list > button[data-asks]::after { content: ''; flex: none; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--tone-permission); }
+
+/* what the agent asks, at the foot of its view or in the thread */
+.cp-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.cp-app[data-mode='focus'][data-view] .cp-ask[data-docked] { flex: 0 1 auto; min-height: 0; overflow: auto; margin: 0; padding: 0.875rem; border-top: var(--border-width) solid var(--tint-2); background: linear-gradient(color-mix(in srgb, var(--tone-permission) 5%, transparent), transparent); }
+.cp-ask.cp-permission > :is(.cp-ask__lines, .cp-ask__keys) { margin-top: var(--space-3); }
+.cp-ask__head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); }
+.cp-ask__title { display: block; font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.4; color: var(--color-text); overflow-wrap: anywhere; }
+.cp-ask__why { margin: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--color-text-secondary); }
+.cp-ask__keys { display: flex; gap: var(--space-1); margin: 0; }
+.cp-ask__keys > kbd { display: grid; place-items: center; min-width: 1.75rem; height: 1.75rem; padding: 0 0.5rem; border-radius: var(--radius-sm); background: var(--float-canvas); box-shadow: inset 0 0 0 1px var(--tint-3); font-family: inherit; font-size: var(--text-sm); color: var(--color-text); }
+.cp-ask__lines { list-style: none; counter-reset: line; margin: 0; padding: 0.5rem 0; max-height: 12rem; overflow: auto; border-radius: var(--radius-md); background: var(--float-canvas); box-shadow: inset 0 0 0 1px var(--tint-2); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; }
+.cp-ask__lines > li { counter-increment: line; display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: 0.5rem; padding: 0.125rem 0.75rem 0.125rem 0.5rem; }
+.cp-ask__lines > li::before { content: counter(line); text-align: right; font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
+.cp-ask__lines code { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: var(--color-text); }
+.cp-ask__lines > li > span { color: var(--color-text-muted); }
+
+.cp-computer__guide { list-style: none; align-self: start; justify-self: center; width: 100%; max-width: 30rem; margin: 0; padding: 1.25rem 1rem; overflow-wrap: anywhere; }
+.cp-computer__guide p { margin: 0; }
+.cp-computer__guide > li { position: relative; display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); align-items: center; column-gap: var(--space-3); padding-bottom: 1.25rem; }
+.cp-computer__guide > li:not(:last-child)::before { content: ''; position: absolute; left: 0.75rem; top: 1.75rem; bottom: 0.25rem; width: 1px; background: var(--tint-3); }
+.cp-computer__guide h3 { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--color-text-muted); }
+.cp-computer__guide > li[data-open] > h3 { font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--color-text); }
+.cp-computer__number { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--tint-3); font-size: var(--text-xs); line-height: 1; font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
+.cp-computer__guide > li[data-open] > .cp-computer__number { background: var(--color-accent); box-shadow: none; color: var(--color-accent-text); font-weight: var(--weight-semibold); }
+.cp-computer__guide > li[data-status='done'] > .cp-computer__number { background: color-mix(in srgb, var(--tone-reply) 14%, transparent); box-shadow: none; color: var(--tone-reply); }
+.cp-computer__number .cp-icon { width: 0.75rem; height: 0.75rem; }
+.cp-computer__step { grid-column: 2; display: grid; gap: var(--space-3); margin-top: var(--space-2); font-size: var(--text-sm); line-height: 1.5; color: var(--color-text-secondary); }
+.cp-computer__step a { display: inline-flex; align-items: center; gap: 0.25rem; color: inherit; text-decoration: underline; }
+.cp-computer__step a .cp-icon { width: 0.75rem; height: 0.75rem; }
+.cp-computer__busy, .cp-computer__spread { display: flex; align-items: flex-start; gap: var(--space-2); }
+.cp-computer__busy .cp-icon, .cp-computer__spread .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; margin-top: 0.125rem; }
+.cp-computer__spread { padding-top: var(--space-3); border-top: var(--border-width) solid var(--tint-2); font-size: var(--text-xs); }
+.cp-computer__spread .cp-icon { color: var(--tone-permission); }
+.cp-computer__failure { color: var(--tone-error); }
+.cp-computer__restart { font-size: var(--text-xs); color: var(--color-text-muted); }
+
+.cp-computer-bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 0.375rem 0.375rem 0.375rem var(--space-3); background: var(--float-work); border: var(--border-width) solid var(--float-edge); border-radius: var(--float-radius); }
+.cp-app[data-mode='focus'][data-view] > .cp-computer-bar { grid-row: 1; margin: var(--float-gap) var(--float-gap) 0; }
+.cp-computer-bar > .cp-button { flex: none; }
+.cp-computer-bar__session { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.cp-computer-bar__session > strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--weight-semibold); }
+.cp-computer-bar__name { flex: 1 9 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; font-size: var(--text-xs); color: var(--color-text-muted); }
+
+.cp-agreed { list-style: none; width: 100%; margin: 0; padding: 0; }
+.cp-agreed > li { display: flex; align-items: center; gap: var(--space-2); min-height: 2.5rem; font-size: var(--text-sm); }
+.cp-agreed > li + li { border-top: var(--border-width) solid var(--tint-2); }
+.cp-agreed > li > span:not(.cp-app-icon) { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cp-agreed__none { font-size: var(--text-sm); color: var(--color-text-muted); }
+
+/* one column: the bar has its own row under the header, and the top one where a session hides the header (the class twice:
+   the aquarium's stylesheet, loaded later, sets the rows too) */
+@media (max-width: 40rem) {
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer] { grid-template-rows: auto auto minmax(0, 1fr); }
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer] > .cp-computer-bar { grid-row: 2; }
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer] > :is(.cp-main, .cp-settings) { grid-row: 3; }
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(.cp-main[data-detail='true']) { grid-template-rows: auto minmax(0, 1fr); }
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(.cp-main[data-detail='true']) > .cp-computer-bar { grid-row: 1; margin-top: calc(env(safe-area-inset-top, 0px) + var(--float-gap)); }
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(.cp-main[data-detail='true']) > .cp-main { grid-row: 2; padding-top: var(--float-gap); }
+  .cp-computer-bar__name { display: none; }
+  /* a thumb must not miss Stop */
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer] > .cp-computer-bar > .cp-button.cp-button,
+  .cp-app.cp-app[data-mode='focus'][data-view] .cp-computer__bar > .cp-button.cp-computer__stop { height: 2.5rem; min-height: 2.5rem; }
+}

@@ -26,6 +26,7 @@ export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   language: 'general', timeFormat: 'general', reduceMotion: 'office', windowStyle: 'office', threadFont: 'office', terminalThread: 'office', aquarium: 'office', sound: 'general', notifications: 'general', pushPhone: 'general', terminalMode: 'general', terminal: 'general',
   timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
   maxLive: 'sessions', model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', tagRules: 'tags', savedTags: 'tags', autoTag: 'tags', autoTagFallback: 'tags', autoTagRule: 'tags', sectionsByTag: 'tags', pipelineNews: 'sessions', absenceRecap: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
+  computerApps: 'sessions',
   cacheTimer: 'sessions', cacheTtl: 'sessions', cacheLead: 'sessions', cacheCostLimit: 'sessions', cacheCostStyle: 'sessions',
   ...(Object.fromEntries(BUILT_IN_CLIS.flatMap((cli) => [[workerKey(cli), 'accounts'], [workerModelKey(cli), 'accounts']])) as Record<`${BuiltInCli}${'Worker' | 'Model'}`, SettingsSection>),
   providerFallback: 'accounts', providerFallbackOrder: 'accounts', agents: 'accounts', defaultProvider: 'accounts', imageAgent: 'accounts', imageRelay: 'accounts',
@@ -66,6 +67,7 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   roots: { set: 'roots' }, defaultFolder: { set: 'defaultFolder' },
   automata: { send: 'saveTrigger' }, hooksAddress: { set: 'hooksAddress' }, phoneAccess: { send: 'deviceOffer' }, tailscaleTrust: { set: 'tailscaleTrust' },
   journalFolder: { set: 'journalFolder' }, automataFolder: { set: 'automataFolder' }, automataPaused: { set: 'automataPaused' }, runPermissionMinutes: { set: 'runPermissionMinutes' },
+  computerApps: DESKTOP,
   cacheTimer: { set: 'cacheTimer' }, cacheTtl: { set: 'cacheTtl' }, cacheLead: { set: 'cacheLead' }, cacheCostLimit: { set: 'cacheCostLimit' }, cacheCostStyle: { set: 'cacheCostStyle' },
   ...(Object.fromEntries(BUILT_IN_CLIS.flatMap((cli) => [[workerKey(cli), { set: workerKey(cli) }], [workerModelKey(cli), { set: workerModelKey(cli) }]]))),
   providerFallback: { set: 'providerFallback' }, providerFallbackOrder: { set: 'providerFallbackOrder' }, agents: { set: 'agents' }, defaultProvider: { set: 'defaultProvider' }, imageAgent: { set: 'imageAgent' }, imageRelay: { set: 'imageRelay' },
@@ -96,7 +98,7 @@ export function sectionsShown<S extends SettingsSection>(scope: DeviceScope | nu
 /** The rows and the sections without rows, with the words they answer to (their title, hint and section); those this page shows. */
 export function settingEntries(scope: DeviceScope | null = null): SettingEntry[] {
   const words = t.settings.prefs;
-  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => (row !== 'dockApp' || IS_MAC) && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
+  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ((row !== 'dockApp' && row !== 'computerApps') || IS_MAC) && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
     const { title, hint } = words.rows[row] as { title: string; hint?: string };
     return { section: ROWS[row], row, label: title, sectionLabel: words.sections[ROWS[row]], words: `${hint ?? ''} ${CONFIG_LABELS[row] ? `${CONFIG_LABELS[row]} /config` : ''}` };
   });

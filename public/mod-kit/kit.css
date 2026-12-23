@@ -303,6 +303,14 @@ os-split > * > * { flex-shrink: 0; }
 os-split > :not(os-detail) { display: flex; flex-direction: column; gap: var(--space-4); container-type: inline-size; }
 os-detail { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); border-left: 1px solid var(--tint-2); }
 os-detail h2 { font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.35; letter-spacing: -0.01em; text-wrap: balance; overflow-wrap: anywhere; }
+/* what the picked thing is: where it comes from and the way out on one line, its name under */
+.os-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.os-heading > h2, .os-heading > h2 ~ * { grid-column: 1 / -1; justify-self: start; }
+.os-heading > .os-button[data-icon] { margin: -0.375rem -0.4375rem -0.375rem 0; }
+/* its parts: a hairline then a title that stands out from the text */
+os-detail > os-section { gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--tint-2); }
+os-detail > os-section > .os-title { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--color-text); }
+os-detail > os-section > .os-title > :last-child:not(:first-child) { font-size: var(--text-xs); color: var(--color-text-muted); }
 os-detail os-tabs { flex-wrap: wrap; }
 os-detail p { line-height: 1.55; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .os-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
@@ -322,7 +330,7 @@ os-detail p { line-height: 1.55; color: var(--color-text-secondary); overflow-wr
 os-clamp { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
 os-clamp > :first-child { max-width: 100%; }
 os-clamp:not([open]) > :first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 5); overflow: hidden; }
-os-clamp > .os-button { margin-left: calc(var(--space-2) * -1); }
+.os-actions > .os-button[data-variant='quiet']:first-child, os-clamp > .os-button { margin-left: calc(var(--space-2) * -1); }
 
 /* the stages of a run, joined by a line; compact: their tiles alone */
 os-steps { display: grid; }
@@ -360,6 +368,10 @@ os-history[size='small'] { height: 0.875rem; gap: 2px; }
 os-history[size='small'] > span { flex: none; width: 5px; border-radius: 2px; }
 
 /* nothing to show, not yet, or not at all */
+os-connect { display: grid; justify-items: center; align-content: center; gap: var(--space-1); min-height: 14rem; padding: var(--space-4); text-align: center; color: var(--color-text-muted); font-size: var(--text-xs); }
+os-connect[hidden] { display: none; }
+os-connect > .os-button { margin-top: var(--space-3); }
+os-connect > os-loading { width: 100%; }
 os-empty, os-error { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: center; gap: var(--space-1); flex: 1 1 auto; min-height: 5rem; padding: var(--space-3); text-align: center; color: var(--color-text-muted); font-size: var(--text-xs); }
 :root[data-measuring] :is(os-empty, os-error) { flex-grow: 0; }
 .os-empty__icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin-bottom: var(--space-1); border-radius: var(--radius-md); background: var(--tint-1); box-shadow: inset 0 0 0 1px var(--color-border-strong); color: var(--color-text-secondary); }

@@ -1,0 +1,272 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Costs</title>
+<link rel="stylesheet" href="/mod-kit/kit.css">
+<script src="/mod-kit/kit.js"></script>
+<style>
+  .bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
+  .side { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+  .view { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+  .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .pair { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; padding-top: var(--space-2); border-top: 1px solid var(--tint-2); font-size: var(--text-xs); color: var(--color-text-muted); }
+  .pair > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .pair > :is(.os-input, .os-select) { flex: none; width: 6.5rem; }
+</style>
+
+<os-loading id="loading" rows="3" block></os-loading>
+<script>
+  const WORDS = {
+    fr: {
+      days: (count) => `${count} jours`,
+      scanning: 'Calcul en cours',
+      today: 'Aujourd\'hui',
+      yesterday: (amount) => `hier ${amount}`,
+      before: (amount, count) => `${amount} les ${count} jours d'avant`,
+      forecast: 'Fin du mois, à ce rythme',
+      sinceFirst: (amount) => `${amount} depuis le 1er`,
+      perTurn: 'Par tour, en moyenne',
+      turns: (count) => `${count} tours`,
+      perDay: 'Par jour',
+      priciest: (date) => `Le plus cher: ${date}`,
+      limits: 'Limites de l\'abonnement',
+      alertFrom: 'Alerte à partir de',
+      budgetTitle: 'Budget du mois',
+      budgetField: 'Budget, en dollars',
+      none: 'Aucun',
+      byProject: 'Par projet',
+      byModel: 'Par modèle',
+      noSpend: 'Aucune dépense',
+      marks: 'Repères',
+      heaviest: 'Sessions les plus lourdes',
+      contextUsed: 'contexte utilisé',
+      noSession: 'Aucune session ouverte',
+      footnote: 'Au prix de l\'API: ce que tes sessions auraient coûté sans abonnement.',
+      fiveHours: '5 heures',
+      week: 'Semaine',
+      weekOf: (model) => `Semaine, ${model}`,
+      inMinutes: (count) => `dans ${count} min`,
+      atTime: (time) => `à ${time}`,
+      resets: (when) => `repart ${when}`,
+      noLimit: 'Aucune limite connue sur ce compte.',
+      spentThisMonth: 'Dépensé ce mois-ci',
+      spentOf: (spent, budget) => `${spent} sur ${budget}`,
+      overBy: (amount) => `Budget dépassé de ${amount}.`,
+      paceOver: (pace, extra) => `À ce rythme, ${pace} en fin de mois: ${extra} de trop.`,
+      paceFine: (pace) => `À ce rythme, ${pace} en fin de mois: dans le budget.`,
+      giveBudget: 'Donne un budget pour voir où tu en es et si le mois va le dépasser.',
+      perActiveDay: 'Par jour actif',
+      activeDays: (amount, active, shown) => `${amount}, ${active} sur ${shown}`,
+      priciestDay: 'Jour le plus cher',
+      turnsLabel: 'Tours',
+      limitReached: (label) => `Limite ${label} atteinte`,
+      limitAt: (label, share) => `Limite ${label} à ${share}`,
+      resetAt: (when) => `Remise à zéro ${when}`,
+      budgetOver: 'Budget du mois dépassé',
+      budgetOverAtPace: 'Budget du mois dépassé à ce rythme',
+      budgetWillBeOver: 'Le budget du mois sera dépassé',
+      spentFor: (spent, budget) => `${spent} dépensés pour ${budget} prévus`,
+      paceFor: (pace, budget) => `${pace} à ce rythme pour ${budget} prévus`,
+    },
+    en: {
+      days: (count) => `${count} days`,
+      scanning: 'Still counting',
+      today: 'Today',
+      yesterday: (amount) => `yesterday ${amount}`,
+      before: (amount, count) => `${amount} the ${count} days before`,
+      forecast: 'Month end, at this pace',
+      sinceFirst: (amount) => `${amount} since the 1st`,
+      perTurn: 'Per turn, on average',
+      turns: (count) => `${count} turns`,
+      perDay: 'Per day',
+      priciest: (date) => `Highest: ${date}`,
+      limits: 'Plan limits',
+      alertFrom: 'Alert from',
+      budgetTitle: 'Budget for the month',
+      budgetField: 'Budget, in dollars',
+      none: 'None',
+      byProject: 'By project',
+      byModel: 'By model',
+      noSpend: 'Nothing spent',
+      marks: 'Benchmarks',
+      heaviest: 'Heaviest sessions',
+      contextUsed: 'context used',
+      noSession: 'No open session',
+      footnote: 'At API prices: what your sessions would have cost without a plan.',
+      fiveHours: '5 hours',
+      week: 'Week',
+      weekOf: (model) => `Week, ${model}`,
+      inMinutes: (count) => `in ${count} min`,
+      atTime: (time) => `at ${time}`,
+      resets: (when) => `resets ${when}`,
+      noLimit: 'No known limit on this account.',
+      spentThisMonth: 'Spent this month',
+      spentOf: (spent, budget) => `${spent} of ${budget}`,
+      overBy: (amount) => `Over budget by ${amount}.`,
+      paceOver: (pace, extra) => `At this pace, ${pace} by month end: ${extra} over.`,
+      paceFine: (pace) => `At this pace, ${pace} by month end: within budget.`,
+      giveBudget: 'Set a budget to see where you stand and whether the month will go over.',
+      perActiveDay: 'Per active day',
+      activeDays: (amount, active, shown) => `${amount}, ${active} of ${shown}`,
+      priciestDay: 'Highest day',
+      turnsLabel: 'Turns',
+      limitReached: (label) => `${label} limit reached`,
+      limitAt: (label, share) => `${label} limit at ${share}`,
+      resetAt: (when) => `Resets ${when}`,
+      budgetOver: 'Over budget for the month',
+      budgetOverAtPace: 'Over budget at this pace',
+      budgetWillBeOver: 'The month will go over budget',
+      spentFor: (spent, budget) => `${spent} spent for ${budget} planned`,
+      paceFor: (pace, budget) => `${pace} at this pace for ${budget} planned`,
+    },
+  };
+
+  async function start() {
+    const { h, format, store, watch } = OpenSpace;
+    await OpenSpace.ready;
+    const language = OpenSpace.language ?? (document.documentElement.lang || navigator.language || 'en');
+    const words = language.startsWith('fr') ? WORDS.fr : WORDS.en;
+    const HOUR = 3600e3, DAY = 24 * HOUR;
+    const LENGTHS = [7, 14, 30];
+
+    const notice = h('os-head', { hidden: true });
+    const tabs = h('os-tabs', { value: words.days(30) });
+    const scanning = h('span', { hidden: true }, words.scanning);
+    const today = h('os-stat', { label: words.today });
+    const period = h('os-stat');
+    const forecast = h('os-stat', { label: words.forecast });
+    const turn = h('os-stat', { label: words.perTurn });
+    const days = h('os-bars', { unit: '$' });
+    const daily = h('os-section', { title: words.perDay }, days);
+    const limits = h('div', { class: 'stack' });
+    const threshold = h('select', { class: 'os-select' });
+    const spend = h('div', { class: 'stack' });
+    const budget = h('input', { class: 'os-input', type: 'number', min: 0, step: 10, placeholder: words.none, inputmode: 'decimal' });
+    const projects = h('os-rows', { empty: words.noSpend });
+    const models = h('os-rows', { colors: true, empty: words.noSpend });
+    const marks = h('os-facts');
+    const marksTitle = h('os-section', { title: words.marks }, marks);
+    const heavy = h('os-list', { empty: words.noSession });
+    const view = h('div', { class: 'view', hidden: true },
+      notice,
+      h('div', { class: 'bar' }, tabs, h('span', { class: 'side' }, scanning)),
+      h('os-stats', {}, today, period, forecast, turn),
+      daily,
+      h('os-grid', {},
+        h('os-section', { title: words.limits }, limits, h('label', { class: 'pair' }, h('span', {}, words.alertFrom), threshold)),
+        h('os-section', { title: words.budgetTitle }, spend, h('label', { class: 'pair' }, h('span', {}, words.budgetField), budget)),
+        h('os-section', { title: words.byProject, action: words.days(30) }, projects),
+        h('os-section', { title: words.byModel, action: words.days(30) }, models),
+        marksTitle,
+        h('os-section', { title: words.heaviest, action: words.contextUsed }, heavy)),
+      h('p', { class: 'os-note' }, words.footnote));
+    loading.after(view);
+
+    let costs = null, quota = null, sessions = null;
+    let length = 30, settings = { threshold: 0.8, budget: 0 };
+    const sum = (values) => values.reduce((total, value) => total + (Number(value) || 0), 0);
+    const windowName = (name) => (name === 'five_hour' ? words.fiveHours : name === 'seven_day' ? words.week : name.startsWith('seven_day_') ? words.weekOf(name.slice(10).replace(/_/g, ' ')) : name.replace(/_/g, ' '));
+    const moment = (value) => (value === null || value === undefined ? null : value > 1e12 ? value : value * 1000);
+    function resetText(time) {
+      const left = time - Date.now();
+      if (left < HOUR) return words.inMinutes(Math.max(1, Math.round(left / 60e3)));
+      if (left < DAY) return words.atTime(format.date(time, { hour: '2-digit', minute: '2-digit' }));
+      return format.date(time, { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+    }
+    function limitsNow() {
+      if (!quota) return [];
+      const known = Array.isArray(quota.windows) && quota.windows.length ? quota.windows : typeof quota.fiveHour === 'number' ? [{ name: 'five_hour', utilization: quota.fiveHour, resetsAt: quota.resetsAt }] : [];
+      return known.filter((each) => each && typeof each.utilization === 'number').map((each) => {
+        const resets = moment(each.resetsAt), over = resets !== null && resets <= Date.now();
+        return { label: windowName(String(each.name ?? '')), share: over ? 0 : Math.max(0, each.utilization), resets: over ? null : resets };
+      });
+    }
+    const limitTone = (share) => (share >= 1 ? 'bad' : share >= settings.threshold ? 'warn' : null);
+    const signed = (share) => `${share > 0 ? '+' : ''}${format.percent(share)}`;
+
+    function draw() {
+      loading.hidden = !!costs;
+      view.hidden = !costs;
+      if (!costs) return;
+      const all = (costs.days ?? []).map((day, index, list) => ({ usd: Number(day.usd) || 0, turns: Number(day.turns) || 0, time: Date.now() - (list.length - 1 - index) * DAY }));
+      const shown = all.slice(-length), total = sum(shown.map((day) => day.usd)), turns = sum(shown.map((day) => day.turns));
+      const before = all.length >= 2 * length ? sum(all.slice(-2 * length, -length).map((day) => day.usd)) : 0;
+      const date = new Date(), last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+      const month = sum(all.filter((day) => new Date(day.time).getMonth() === date.getMonth()).map((day) => day.usd)), pace = month / date.getDate() * last;
+      const active = shown.filter((day) => day.usd > 0), top = shown.reduce((most, day) => (!most || day.usd > most.usd ? day : most), null);
+      const yesterday = all.at(-2);
+
+      scanning.hidden = !costs.scanning;
+      today.setAttribute('value', format.money(costs.today ?? all.at(-1)?.usd ?? 0));
+      if (yesterday) today.setAttribute('hint', words.yesterday(format.money(yesterday.usd)));
+      period.setAttribute('label', words.days(length));
+      period.setAttribute('value', format.money(total));
+      if (before > 0) {
+        period.setAttribute('delta', signed(total / before - 1));
+        period.setAttribute('tone', total > before ? 'warn' : 'good');
+        period.setAttribute('hint', words.before(format.money(before), length));
+      } else for (const name of ['delta', 'tone', 'hint']) period.removeAttribute(name);
+      forecast.setAttribute('value', format.money(pace));
+      forecast.setAttribute('hint', words.sinceFirst(format.money(month)));
+      turn.setAttribute('value', turns ? format.money(total / turns) : '-');
+      turn.setAttribute('hint', words.turns(format.number(turns)));
+
+      days.data = shown.map((day) => ({ label: format.date(day.time), value: day.usd, color: top && day === top && top.usd > 0 ? 'var(--tone-warn)' : undefined }));
+      if (top && top.usd > 0) daily.setAttribute('action', words.priciest(format.date(top.time))); else daily.removeAttribute('action');
+      projects.data = (costs.projects ?? []).slice(0, 6).map((each) => ({ label: each.name, value: each.usd, text: format.money(each.usd) }));
+      models.data = (costs.models ?? []).slice(0, 6).map((each) => ({ label: each.name, value: each.usd, text: format.money(each.usd) }));
+      marksTitle.setAttribute('action', words.days(length));
+      marks.data = [
+        { label: words.perDay, value: format.money(total / Math.max(1, shown.length)) },
+        { label: words.perActiveDay, value: active.length ? words.activeDays(format.money(total / active.length), active.length, shown.length) : '-' },
+        { label: words.priciestDay, value: top && top.usd > 0 ? `${format.money(top.usd)}, ${format.date(top.time)}` : '-' },
+        { label: words.turnsLabel, value: format.number(turns) },
+      ];
+
+      const known = limitsNow(), worst = known.reduce((most, each) => (!most || each.share > most.share ? each : most), null);
+      limits.replaceChildren(...(known.length
+        ? known.map((each) => h('os-meter', { label: each.label, value: Math.min(100, each.share * 100), max: 100, tone: limitTone(each.share), text: [format.percent(each.share), each.resets && words.resets(resetText(each.resets))].filter(Boolean).join(' · ') }))
+        : [h('os-empty', { text: words.noLimit })]));
+
+      const budgeted = settings.budget > 0, spent = budgeted && month > settings.budget, late = budgeted && pace > settings.budget;
+      spend.replaceChildren(...(budgeted
+        ? [h('os-meter', { label: words.spentThisMonth, value: month, max: settings.budget, tone: spent ? 'bad' : late ? 'warn' : 'good', text: words.spentOf(format.money(month), format.money(settings.budget)) }),
+          h('p', { class: 'os-note' }, spent ? words.overBy(format.money(month - settings.budget)) : late ? words.paceOver(format.money(pace), format.money(pace - settings.budget)) : words.paceFine(format.money(pace)))]
+        : [h('p', { class: 'os-note' }, words.giveBudget)]));
+
+      const open = (sessions ?? []).filter((each) => each.state !== 'closed' && each.context && each.context.max > 0)
+        .map((each) => ({ ...each, share: each.context.used / each.context.max })).sort((first, second) => second.share - first.share).slice(0, 4);
+      heavy.data = open.map((each) => ({ title: each.name, text: [each.folder, each.model, each.turns ? words.turns(format.number(each.turns)) : null].filter(Boolean).join(' · '), value: format.percent(each.share), tone: each.share >= 0.8 ? 'bad' : each.share >= 0.6 ? 'warn' : 'good' }));
+
+      const hot = worst && worst.share >= settings.threshold ? worst : null;
+      notice.hidden = !(hot || spent || late);
+      if (hot) {
+        notice.setAttribute('tone', hot.share >= 1 ? 'bad' : 'warn');
+        notice.setAttribute('title', hot.share >= 1 ? words.limitReached(hot.label) : words.limitAt(hot.label, format.percent(hot.share)));
+        notice.setAttribute('text', [hot.resets && words.resetAt(resetText(hot.resets)), spent ? words.budgetOver : late ? words.budgetOverAtPace : null].filter(Boolean).join(' · '));
+      } else if (spent || late) {
+        notice.setAttribute('tone', spent ? 'bad' : 'warn');
+        notice.setAttribute('title', spent ? words.budgetOver : words.budgetWillBeOver);
+        notice.setAttribute('text', spent ? words.spentFor(format.money(month), format.money(settings.budget)) : words.paceFor(format.money(pace), format.money(settings.budget)));
+      }
+      if (document.activeElement !== threshold) threshold.value = String(settings.threshold);
+      if (document.activeElement !== budget) budget.value = settings.budget > 0 ? String(settings.budget) : '';
+    }
+    const keep = () => { store.set('settings', settings); draw(); };
+    threshold.replaceChildren(...[0.5, 0.6, 0.7, 0.8, 0.9, 0.95].map((share) => h('option', { value: String(share) }, format.percent(share))));
+    threshold.addEventListener('change', () => { settings = { ...settings, threshold: Number(threshold.value) || 0.8 }; keep(); });
+    budget.addEventListener('change', () => { settings = { ...settings, budget: Math.max(0, Number(budget.value) || 0) }; keep(); });
+    tabs.options = LENGTHS.map(words.days);
+    tabs.addEventListener('change', (event) => { length = LENGTHS.find((each) => words.days(each) === event.detail) ?? length; draw(); });
+    store.watch('settings', (saved) => {
+      if (!saved || typeof saved !== 'object') return;
+      const share = Number(saved.threshold), amount = Number(saved.budget);
+      settings = { threshold: share > 0 && share <= 1 ? share : 0.8, budget: amount > 0 ? amount : 0 };
+      draw();
+    });
+    watch('costs', (value) => { costs = value ?? costs; draw(); });
+    watch('quota', (value) => { quota = value; draw(); });
+    watch('sessions', (value) => { sessions = value; draw(); });
+    draw();
+  }
+  start();
+</script>

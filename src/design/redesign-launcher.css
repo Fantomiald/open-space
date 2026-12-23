@@ -636,7 +636,7 @@
   .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-resume { margin-top: 1.25rem; }
 }
 @media (max-height: 34rem) {
-  .cp-app .cp-header[data-rail] :is(.cp-header__tab, .cp-icon-button, .cp-header__search, .cp-account__trigger, .cp-quota__trigger, .cp-mods > .cp-button) { height: 1.875rem; }
+  .cp-app .cp-header[data-rail] :is(.cp-header__tab, .cp-icon-button, .cp-header__search, .cp-account__trigger, .cp-quota__trigger) { height: 1.875rem; }
   .cp-app .cp-header[data-rail] .cp-quota__trigger .cp-quota__ring { width: 1.625rem; height: 1.625rem; }
   .cp-app .cp-header[data-rail] .cp-header__mode.cp-segmented button { height: 1.625rem; }
   .cp-app .cp-header[data-rail] .cp-header__tabs::before { margin: 0.125rem 0 0.25rem; }

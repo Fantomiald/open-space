@@ -1,6 +1,7 @@
 // The contract between the browser and the bridge (the Node server driving Claude Code).
 // Everything goes through one JSON WebSocket. Erasable syntax only: Node reads this file as is
 // (no compilation step), and so does Vite.
+import type { GitAction, GitFile, GitOutcome, GitRange, GitState, PrAction, PrDetail, PrPilot } from './git.ts';
 import type { RailShortcut } from './rail.ts';
 import type { Absence } from './absence.ts';
 import type { AccountColor } from './account-colors.ts';
@@ -21,8 +22,11 @@ import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
 import type { ShortcutAction } from './shortcuts.ts';
-import type { ModInfo, ModSettings } from './mods.ts';
+import type { ToolLogos } from './tool-logos.ts';
+import type { HiddenServers, ToolsState, ToolUses } from './tools.ts';
+import type { CatalogMod, ModAnswer, ModInfo, ModSort, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
+import type { ComputerAnswer, ComputerApp, ComputerState, ComputerSupport } from './computer.ts';
 import type { CostReport } from './usage.ts';
 import type { MachineInfo, MachineKnown, MachineLinking, MachineSnapshot } from './machines.ts';
 import type { DeviceKind, DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
@@ -130,7 +134,7 @@ export interface ClaudeInfo { found: boolean; version?: string; path?: string }
  * Who Claude Code is signed in as (`claude auth status`): the account every session uses. `busy` while a login or a
  * logout asked from the settings runs, `failed` why the last one did not work.
  */
-export interface ClaudeAccount { loggedIn: boolean; email?: string; org?: string; orgId?: string; plan?: string; via?: string; busy?: 'login' | 'logout'; failed?: string }
+export interface ClaudeAccount { loggedIn: boolean; email?: string; org?: string; orgId?: string; plan?: string; via?: string; signedInUntil?: string; busy?: 'login' | 'logout'; failed?: string }
 /** `ClaudeAccount.failed` as a phone gets it: the reason can name paths of the computer, so it stays there (server/device-scope.ts) */
 export const FAILED_ON_COMPUTER = '\u0000computer';
 
@@ -143,7 +147,9 @@ export const ACCOUNT_ID = /^[a-z0-9-]{0,24}$/;
  * A Claude account the sessions can run on: the main one (id MAIN_ACCOUNT), or one added in Open Space, signed in in a
  * Claude Code config folder of its own whose other files are the main one's (server/accounts.ts). `quota`: its last usage.
  */
-export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; /** models this month's `spent` misses, for want of a price */ uncounted?: string[]; pinnedEmail?: string; color?: AccountColor }
+export interface AccountInfo extends ClaudeAccount { /** signed in as far as Claude Code knows, but Claude refused it */ expired?: true; id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; /** models this month's `spent` misses, for want of a price */ uncounted?: string[]; pinnedEmail?: string; color?: AccountColor }
+
+export const needsSignIn = (account: Pick<AccountInfo, 'loggedIn' | 'expired'>): boolean => !account.loggedIn || !!account.expired;
 
 export function accountMoved(account: Pick<AccountInfo, 'loggedIn' | 'email' | 'pinnedEmail'>): boolean {
   return account.loggedIn && !!account.email && !!account.pinnedEmail && account.email.toLowerCase() !== account.pinnedEmail.toLowerCase();
@@ -511,6 +517,8 @@ export interface SessionInfo {
   /** why the session is in the error state, when it is */
   error?: string;
   turnFailed?: true;
+  /** Claude refused its account's sign-in (expired, revoked): it goes on once the account is signed in again */
+  signedOut?: true;
   /** a conversation exists on disk, so --resume can work */
   resumable: boolean;
   /** highest event sequence number recorded for this session */
@@ -845,7 +853,14 @@ export interface Preferences extends WorkerPreferences {
   listSections?: ListSections;
   tagRules?: TagRules;
   railMods?: string[];
+  modSort?: ModSort;
   railShortcuts?: RailShortcut[];
+  /** the user's MCP servers each account's sessions start without (Tools page); absent: every account sees them all */
+  hiddenServers?: HiddenServers;
+  /** the connection each account or agent uses of each tool (Tools page); absent: the first one */
+  toolUses?: ToolUses;
+  /** the pictures chosen for the user's own servers (Tools page) */
+  toolLogos?: ToolLogos;
   automataPaused: boolean;
   runPermissionMinutes: number;
   /** when an agent hits its usage limit, the sessions it stopped go on with another one, and back, without asking */
@@ -1005,6 +1020,9 @@ export interface LogEntry { at: number; level: 'error' | 'info'; source: 'server
 /** How many of the server's lines Settings > Logs keeps (server/server-log.ts), on the server and in an open page. */
 export const MAX_SERVER_LOG = 500;
 
+/** What the page asks about the apps of the Mac for a session (shared/computer.ts): the switch, the driver, the two macOS permissions. */
+export type ComputerCommand = 'on' | 'off' | 'resume' | 'install' | 'check' | 'askScreen' | 'askAccessibility' | 'openScreen' | 'openAccessibility';
+
 export type ClientMessage =
   | { t: 'create'; options: SessionOptions; /** a machine this computer drives (shared/machines.ts), instead of it */ machine?: string }
   /** the Claude Code conversations of a folder, to resume one; with `query`, those whose messages contain its words */
@@ -1036,7 +1054,7 @@ export type ClientMessage =
    * whether this tab is in front (visible and focused): no macOS notification while one is. `input`: its user just
    * touched it (a browser of this computer only, every 30 s at most): no notification to the phones either (server/push.ts)
    */
-  | { t: 'presence'; active: boolean; input?: true }
+  | { t: 'presence'; active: boolean; input?: true; /** a page in a web browser, on screen whether it has the focus or not */ shown?: true }
   /** a linked device's notifications (server/push.ts): its browser's subscription (PushSubscription.toJSON()), or none any more */
   | { t: 'pushSubscribe'; subscription: { endpoint: string; keys: { p256dh: string; auth: string } } }
   | { t: 'pushUnsubscribe' }
@@ -1053,6 +1071,18 @@ export type ClientMessage =
   | { t: 'suggestRoots' }
   /** reads the forges' CLIs again (answered with `forges`) */
   | { t: 'forges' }
+  /** the Tools page is opened: reads the MCP servers and how each stands (server/tools.ts, answered with `tools`); `again`: even those just read; `list`: only which servers there are, for "@" to name them */
+  | { t: 'tools'; again?: true; list?: true }
+  /** signs in to a tool of the catalogue (shared/tools.ts), or to the user's own server by its address: a new connection each time (server/connections.ts); a `claudeOnly` tool is added to Claude Code instead, which signs `account` in */
+  | { t: 'addTool'; tool: string; account?: string }
+  | { t: 'addServer'; name: string; url: string }
+  /** opens the browser again for a connection, stops waiting for it, or signs it out and forgets it */
+  | { t: 'connection'; id: string; do: 'login' | 'cancel' | 'remove' }
+  | { t: 'nameConnection'; id: string; label: string }
+  /** signs out of a tool everywhere and removes it */
+  | { t: 'removeServer'; name: string }
+  /** signs an account in to a server (the browser opens), stops waiting for it, or signs it out */
+  | { t: 'serverLogin' | 'serverLoginCancel' | 'serverLogout'; name: string; account: string }
   | { t: 'checkSetup' }
   | { t: 'testNotification' }
   /** stops watching a session's pull request (`unlink`: also takes it off the session) */
@@ -1124,6 +1154,14 @@ export type ClientMessage =
   | { t: 'checkApp' }
   /** what a session changed in its files */
   | { t: 'changes'; sessionId: string }
+  /** the Git panel (shared/git.ts): the session's repositories, the files of a range, an action (`id` comes back in gitDone) */
+  | { t: 'git'; sessionId: string }
+  | { t: 'gitFiles'; sessionId: string; root: string; range: GitRange }
+  | { t: 'gitAct'; sessionId: string; id: string; action: GitAction }
+  /** a linked pull request read in detail now (`known`: what is known is enough if recent), its files, an action on it or its pilot */
+  | { t: 'pr'; sessionId: string; url: string; known?: true }
+  | { t: 'prFiles'; sessionId: string; url: string }
+  | { t: 'prAct'; sessionId: string; url: string; id: string; action: PrAction }
   /** the explorer of a session's folder: a folder listed ('' : the session's folder), a file read or saved, a file or a folder made, renamed or deleted */
   | { t: 'listFolder'; sessionId: string; folder: string }
   | { t: 'readFile'; sessionId: string; path: string }
@@ -1173,12 +1211,24 @@ export type ClientMessage =
   | { t: 'searchNotes'; query: string }
   /** a new mod (shared/mods.ts): its folder is made, and a session starts there with what the user asks it to be */
   | { t: 'createMod'; text: string; background?: true }
+  /** installs a mod of the catalogue (shared/mods.ts CatalogMod): a copy in the user's mods; `another`: one more, for another account */
+  | { t: 'installMod'; entry: string; another?: true }
+  /** brings a mod installed from the catalogue to the catalogue's version: its page is replaced, its data and settings stay */
+  | { t: 'updateMod'; id: string }
   /** puts a mod's folder in the Trash */
   | { t: 'deleteMod'; id: string }
   /** the user has a mod's window open: its data counts as seen */
   | { t: 'modSeen'; id: string }
   /** what the user set in a mod's settings */
   | { t: 'configureMod'; id: string; settings: ModSettings }
+  /** the user connects a mod to its service: it may read and act there, with the variables it asked for */
+  | { t: 'connectMod'; id: string; env: { name: string; value: string }[] }
+  /** the same, with a connection of the Tools page instead */
+  | { t: 'connectMod'; id: string; connection: string }
+  /** ends it, and forgets the variables it asked for */
+  | { t: 'disconnectMod'; id: string }
+  /** an operation a mod's page asks of its service through the server (answered with `modAnswer`, under the same `call`) */
+  | { t: 'modCall'; id: string; call: string; operation: string; args: Record<string, unknown> }
   /** the variables the user gave a mod, which its page asks for (answered with `modEnv`) */
   | { t: 'modEnv'; id: string }
   /** a value a mod's page saved (answered with `modStore`) */
@@ -1242,6 +1292,13 @@ export type ClientMessage =
   | { t: 'browser'; sessionId: string; lane: number; action: BrowserAction }
   /** a click, a scroll or a key of the user over the picture of the session's browser */
   | { t: 'browserInput'; sessionId: string; lane: number; input: BrowserInput }
+  /** the session's use of the Mac's apps, and the yes or no to a card asking for one: from the computer only */
+  | { t: 'computer'; sessionId: string; action: ComputerCommand }
+  | { t: 'computerAnswer'; sessionId: string; cardId: string; answer: ComputerAnswer }
+  /** the Stop button, which a linked device may press too */
+  | { t: 'computerStop'; sessionId: string }
+  /** an app agreed to for good asks again */
+  | { t: 'computerForget'; bundleId: string }
   /**
    * Settings > Devices (shared/devices.ts), from a browser of this computer only (never a device, server/device-scope.ts):
    * a new offer for the QR code, through one access and for one kind of device, a phone or another computer (it replaces
@@ -1277,6 +1334,8 @@ export type ClientMessage =
   /** kills the tab's shell and removes the tab */
   | { t: 'terminalClose'; terminalId: string };
 
+export interface TypedText { sessionId: string; text: string }
+
 /** `machine`: on what a machine sent that no prefixed id says it of (an answer about one of its folders, its models). */
 export type ServerMessage = OwnMessage & { machine?: string };
 
@@ -1285,7 +1344,9 @@ type OwnMessage =
   | { t: 'machines'; machines: (Omit<MachineInfo, 'address'> & { address?: string })[]; linking: MachineLinking | null }
   /** a machine's sessions and what it says of itself, told anew at each connection of this page's link to it */
   | MachineSnapshot
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** the machines this computer drives, each with its last sessions known */ machines?: (Omit<MachineKnown, 'address'> & { address?: string })[]; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** to a linked computer only: the version of Atrium here */ version?: string; /** to a linked computer only: a random id of this run of the server */ boot?: string; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  /** this page's own link to a machine dropped: nothing passes until the next snapshot, whatever `machines` says */
+  | { t: 'machineCut'; id: string }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** the machines this computer drives, each with its last sessions known */ machines?: (Omit<MachineKnown, 'address'> & { address?: string })[]; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** by sessionId (shared/computer.ts) */ computers?: Record<string, ComputerState>; computerSupport?: ComputerSupport; /** to a linked computer only: the version of Atrium here */ version?: string; /** to a linked computer only: a random id of this run of the server */ boot?: string; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
   | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[] }
   /** the questions Claude's usage limit asks now (server/limit-question.ts), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
@@ -1304,6 +1365,8 @@ type OwnMessage =
   | { t: 'setup'; git: string | null }
   /** what the forges' CLIs say (on connect and after `forges`) */
   | { t: 'forges'; forges: ForgeStatus[] }
+  /** the user's MCP servers, once the Tools page asked, then at every change */
+  | { t: 'tools'; state: ToolsState }
   | { t: 'terminals'; choices: TerminalChoice[] }
   /** every tab of the integrated terminal, sent on connect and whenever one opens, ends or closes; `available` false: no pseudo-terminal on this computer (node-pty did not load) */
   | { t: 'terminalTabs'; available: boolean; tabs: TerminalTab[] }
@@ -1341,6 +1404,13 @@ type OwnMessage =
   /** where the Mac app is with a new Open Space (only when the bridge runs inside it) */
   | { t: 'appUpdate'; update: AppUpdate }
   | { t: 'changes'; sessionId: string; changes: SessionChanges }
+  | { t: 'git'; sessionId: string; state: GitState }
+  /** something changed in the session's repositories: a page that shows them asks again */
+  | { t: 'gitStale'; sessionId: string }
+  | { t: 'gitFiles'; sessionId: string; root: string; range: GitRange; files: GitFile[] }
+  | { t: 'gitDone'; id: string; outcome: GitOutcome }
+  | { t: 'pr'; sessionId: string; url: string; detail?: PrDetail; pilot: PrPilot; error?: string }
+  | { t: 'prFiles'; sessionId: string; url: string; files: GitFile[]; error?: string }
   /** a folder of a session's explorer; `entries` null: it is not there any more */
   | { t: 'folder'; sessionId: string; folder: string; entries: FileEntry[] | null }
   /** a file of a session's explorer: read, saved, or not saved because it changed on the disk since (as it is now) */
@@ -1373,6 +1443,8 @@ type OwnMessage =
   /** the answer to 'findPaths': the best paths for `query`, at most MAX_PATH_MATCHES */
   | { t: 'paths'; id: number; query: string; paths: PathEntry[] }
   | { t: 'costs'; report: CostReport }
+  /** what a mod's service answered its page (`modCall`) */
+  | { t: 'modAnswer'; call: string; answer: ModAnswer }
   /** the user's mods, whenever one is made, changed or removed */
   | { t: 'mods'; mods: ModInfo[] }
   /** the mod just made for the user's request, and the session writing it */
@@ -1382,13 +1454,17 @@ type OwnMessage =
   /** a value a mod's page saved (null: none) */
   | { t: 'modStore'; id: string; name: string; value: unknown }
   /** `ref`: an error that refuses the request for a session of that id (SessionOptions.ref) */
-  | { t: 'toast'; kind: 'info' | 'error'; text: string; ref?: string }
+  | { t: 'toast'; kind: 'info' | 'error'; text: string; ref?: string; /** what was typed for a session of a machine and did not reach it: back in its field */ back?: TypedText[] }
   /** the server's lines of Settings > Logs, oldest first, redacted (server/server-log.ts); `cleared`: emptied from a page, every page empties its own toasts too */
   | { t: 'logs'; entries: LogEntry[]; cleared?: true }
   /** a line the server just kept for Settings > Logs, redacted */
   | { t: 'logEntry'; entry: LogEntry }
   /** a session's browser changed tabs or address; null once it is closed */
   | { t: 'browser'; sessionId: string; lane: number; browser: BrowserState | null }
+  /** where a session stands with the Mac's apps; null once it has nothing to show */
+  | { t: 'computer'; sessionId: string; computer: ComputerState | null }
+  /** the apps of the Mac agreed to for good: to the pages of this computer */
+  | { t: 'computerApps'; apps: ComputerApp[] }
   /** the linked devices and the pairing under way (Settings > Devices): to the browsers of this computer only */
   | { t: 'devices'; state: DevicesState }
   /**

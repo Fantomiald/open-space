@@ -72,6 +72,59 @@ Les touches tapées dans le terminal vont au shell (Échap, Ctrl+K…), sauf Ctr
 
 Les blocs de code shell des réponses de Claude ont un bouton **Exécuter** à côté de Copier. Un clic colle la commande dans le terminal intégré de la session sans l'exécuter ; Maj+clic l'exécute. Il passe toujours par le terminal intégré, quel que soit le réglage. Copier reste, pour une autre machine. Sur un shell qui exécuterait les lignes collées une à une (cmd), un bloc de plusieurs lignes est collé en une seule.
 
+## Apps du Mac
+
+Sur un Mac avec macOS 15 ou plus récent, une session sur Claude peut se servir des apps de ton Mac : en ouvrir une, voir sa fenêtre, y cliquer, taper et faire défiler. C'est éteint par défaut.
+
+### L'activer
+
+Ouvre l'onglet **Apps du Mac** de la session et clique sur **Activer pour cette session**. L'onglet est proposé aux sessions que tu as ouvertes toi-même, sur Claude, dans un dossier approuvé : pas aux runs d'un déclencheur ou d'un pipeline, ni à une session lancée par un autre agent. L'agent reçoit les outils à ton message suivant, sur la même conversation. Une session avec un sous-agent, une tâche en arrière-plan ou Remote Control les reçoit une fois que c'est fini.
+
+La première fois, l'onglet montre ce qui manque :
+
+1. **Le pilote.** Clique sur **Installer** pour télécharger [Peekaboo](https://github.com/openclaw/Peekaboo) (licence MIT, 36 Mo) avec npm, dans `~/.open-space/computer`. Atrium vérifie le programme avant de le lancer.
+2. **Enregistrement de l'écran**, pour que l'agent voie les fenêtres.
+3. **Accessibilité**, pour qu'il y clique et y tape. De macOS 27.0 à 27.2, elle s'appelle **Device Control and Data Access**. Depuis macOS 27.3, ouvre **System & App Protection Override** dans Confidentialité et sécurité, clique sur **+**, ajoute Atrium (ou ton terminal), puis **Override System Protections** : pas **Choose Apps**, avec lequel il ne clique pas de façon fiable.
+
+macOS donne ces deux autorisations au programme qui fait tourner Atrium : l'app, ou le terminal où tu as lancé `npm start`. **Elles valent pour tout ce programme, pas seulement pour le pilote** : celle d'un terminal pour tous les programmes qui y sont lancés, celle d'Atrium pour toutes les sessions, qui pourraient s'en servir par une commande, sans les cartes ci-dessous et même apps du Mac désactivées. Seules les autorisations de commande de Claude Code les retiennent alors. Reprends-les quand tu ne te sers plus des apps du Mac (voir plus bas). Si une étape reste ouverte après avoir coché, redémarre Atrium (en quittant d'abord le terminal, s'il tourne depuis un terminal).
+
+### Ce qu'il demande
+
+- La première fois que l'agent veut une app, une carte demande : **Pour cette session**, **Toujours** ou **Refuser**. **Toujours** vaut pour toutes les sessions où tu actives les apps du Mac, jusqu'à ce que tu le retires dans **Réglages > Nouvelles sessions > Apps du Mac**. Le Finder, les navigateurs web (tes comptes y sont ouverts) et les apps ci-dessous ne le proposent jamais. La réponse se donne sur l'ordinateur. Autoriser une app vaut pour tout ce qu'elle permet, dans toutes ses fenêtres et tous ses onglets.
+- Ceux-ci redemandent à chaque action : les gestionnaires de mots de passe, Trousseaux d'accès et Mots de passe, Réglages Système, les terminaux, les éditeurs de code et agents de code (VS Code, Cursor, Xcode, JetBrains…), les outils d'automatisation (Éditeur de script, Automator, Raccourcis, Raycast, Alfred…), une app que macOS ne sait pas identifier, et Atrium lui-même (de même pour voir ou agir dans n'importe quelle app tant qu'une page d'Atrium de cet ordinateur a le focus, ou dans un navigateur web tant qu'une est à l'écran). La carte dit alors ce qu'il s'apprête à faire : le texte entier, la touche, ou le point du clic sur l'image. L'accord vaut pour ça et rien d'autre.
+- La carte nomme l'app que macOS ouvre vraiment. Quand plusieurs apps de ton Mac portent le même identifiant, elle les nomme toutes : l'accord vaut pour chacune.
+- En mode plan, l'agent ne peut que regarder.
+
+### Ce qu'il ne fait jamais
+
+- Agir dans une fenêtre de sécurité de macOS (demande de mot de passe ou d'autorisation), ni tant que Spotlight est à l'écran.
+- Taper, presser une touche ou prendre une image quand un champ de mot de passe a le focus.
+- Taper ou presser une touche quand un panneau d'une autre app (un lanceur comme Raycast ou Alfred, un terminal déroulant, la barre d'un enregistreur) est au-dessus de l'écran : il peut prendre les touches. L'agent te dit lequel, ferme-le et il peut continuer. Les icônes de la barre de menus, les notifications et les méthodes de saisie ne comptent pas.
+- Presser un raccourci qui quitte l'app, comme Cmd+Tab, Cmd+Espace, Cmd+H, Cmd+Q ou une capture d'écran.
+- Cliquer dans la fenêtre d'une app qui n'est pas devant, dans la barre de menus ou sur le Dock.
+- Regarder tout l'écran : une image montre la fenêtre de l'app devant.
+
+Un texte que tu as copié peut être collé par l'agent dans une app acceptée, et il le voit alors : ne laisse pas un mot de passe dans le presse-papiers.
+
+Ce que l'agent voit fait partie de sa conversation avec Claude, comme un fichier qu'il lit. Ne lui montre pas ce que tu n'y enverrais pas.
+
+### Comment l'arrêter
+
+- **Stop**, dans l'onglet ou dans la barre en haut de la fenêtre, arrête tout de suite : le pilote est coupé, les apps du Mac sont désactivées pour la session et son tour est interrompu. Un téléphone lié peut aussi l'utiliser, mais ne peut ni activer les apps du Mac, ni répondre à une carte, ni relancer après une pause.
+- **Bouge la souris** entre deux actions de l'agent : il se met en pause, jusqu'à ce que tu cliques sur **Laisser continuer**. Un message à l'agent ne lève pas la pause. Pendant 3 secondes après ta réponse à une carte ou un clic sur ce bouton, bouger la souris ne met rien en pause.
+- Si tu vas dans Atrium pendant que l'agent travaille, il remet son app au premier plan, sauf quand un champ de mot de passe a le focus ou que macOS affiche une fenêtre de sécurité ou Spotlight. Une app demandée à chaque fois, comme un terminal, ne revient qu'après ton accord. Seul un mouvement de souris le met en pause.
+- **Désactiver**, en haut de l'onglet, éteint les apps du Mac pour la session. La mise au repos, la fermeture et un redémarrage d'Atrium aussi. Les apps acceptées pour la session sont redemandées la fois suivante.
+
+Une seule session à la fois a la souris. Les autres attendent leur tour.
+
+### Reprendre les autorisations
+
+Dans **Réglages Système > Confidentialité et sécurité**, décoche Atrium (ou ton terminal) sous **Enregistrement de l'écran** et sous **Accessibilité**. Pour retirer le pilote, supprime `~/.open-space/computer`.
+
+### Pas encore pris en charge
+
+Windows et Linux, macOS antérieur à 15, les autres agents que Claude, la barre de menus, le Dock et le glisser-déposer.
+
 ## Les runs des automates
 
 Une session lancée par un déclencheur se ferme toute seule : 5 secondes après son appel à `finish_run`, ou au bout d'une heure laissée seule en `wait`. Un nouveau tour annule cette fermeture. Voir [Automates](automations.fr.md).

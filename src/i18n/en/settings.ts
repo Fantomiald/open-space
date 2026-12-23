@@ -215,7 +215,7 @@ export const settings: Dictionary['settings'] = {
     },
     groups: {
       appearance: 'Display', alerts: 'Alerts', text: 'Threads', reasoning: 'Thinking and answers', autonomy: 'Autonomy', workflows: 'Workflows', together: 'Between sessions',
-      defaults: 'Defaults', agents: 'Agents', tags: 'Tags', rules: 'Rules', yourTags: 'Your tags', autoTag: 'Automatic tag', byTag: 'File by tag', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'Other agents', custom: 'Custom agent', startOn: 'New sessions', limit: 'When an agent hits its limit',
+      defaults: 'Defaults', agents: 'Agents', tags: 'Tags', rules: 'Rules', yourTags: 'Your tags', autoTag: 'Automatic tag', byTag: 'File by tag', branches: 'Branches', browser: 'Browser', computer: 'Mac apps', places: 'Work folders', system: 'System', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'Other agents', custom: 'Custom agent', startOn: 'New sessions', limit: 'When an agent hits its limit',
     },
     inherit: (value: string) => `As in Claude Code (${value})`,
     inheritAction: 'As in Claude Code',
@@ -336,6 +336,7 @@ export const settings: Dictionary['settings'] = {
         options: { busy: 'When the folder is taken', always: 'Always', never: 'Never' },
       },
       accountsBrowser: { title: 'Browser for your accounts', hint: '“My Chrome”: your real Chrome, signed in everywhere, through the Claude in Chrome extension. Trusted folders only, from the next launch.', options: { shared: 'Shared browser', chrome: 'My Chrome' } },
+      computerApps: { title: 'Apps always allowed', hint: 'The agent uses them without asking, in the sessions you turn the Mac apps on for.', none: 'None', remove: 'Remove', removeLabel: (name) => `Remove ${name}` },
       keptSites: { title: 'Sites kept signed in', hint: 'The shared browser stays signed in there, subdomains included. One site per line, Google and YouTube already are.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Automatic mini window', hint: 'A tester’s browser opens in a mini window when you leave the Browser view.' },
       agentCursor: { title: 'Agent’s cursor', hint: 'When an agent works in a browser, its cursor and an outline in its colour show where it acts.' },

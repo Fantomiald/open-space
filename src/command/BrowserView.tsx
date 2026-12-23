@@ -408,8 +408,8 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
               onInput={(event) => { if (!(event.nativeEvent as InputEvent).isComposing) typeKeys(event.currentTarget); }}
               onCompositionEnd={(event) => typeKeys(event.currentTarget)}
             />
-            {!browser && <p className="cp-browser__note">{words.starting}</p>}
-            {browser && (!tab || tab.url === 'about:blank') && <div className="cp-browser__blank"><EmptyState icon={<GlobeIcon />} title={words.blankTitle} text={words.blankText} /></div>}
+            {!browser && <div className="cp-browser__blank"><EmptyState halo="busy" icon={<GlobeIcon />} title={words.starting} /></div>}
+            {browser && (!tab || tab.url === 'about:blank') && <div className="cp-browser__blank"><EmptyState halo="calm" icon={<GlobeIcon />} title={words.blankTitle} text={words.blankText} /></div>}
           </>
       )}
     </div>

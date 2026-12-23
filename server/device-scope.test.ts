@@ -67,6 +67,10 @@ const refused: ClientMessage[] = [
   { t: 'saveTeam', team: {} as never },
   { t: 'restoreTrigger', id: 'abcdef1234', at: 1 },
   { t: 'remoteControl', sessionId: 's1', enabled: true },
+  // the user's MCP servers: read, added, removed and signed in to from the computer
+  { t: 'tools' }, { t: 'addTool', tool: 'linear' }, { t: 'addServer', name: 'mine', url: 'https://mcp.example.com' }, { t: 'removeServer', name: 'linear' },
+  { t: 'connection', id: '0123456789abcdef', do: 'login' }, { t: 'nameConnection', id: '0123456789abcdef', label: 'Work' },
+  { t: 'serverLogin', name: 'linear', account: '' }, { t: 'serverLoginCancel', name: 'linear', account: '' }, { t: 'serverLogout', name: 'linear', account: '' },
 ];
 
 /** What each permission opens, as Settings > Devices promises it. */
@@ -415,5 +419,27 @@ describe('a phone and the other computers linked to this one', () => {
     assert.equal(forDevice(offered('computer'), DEFAULT_DEVICE_PERMISSIONS), null);
     assert.deepEqual(forDevice(offered('computer'), full), { t: 'devices', state: NO_DEVICES });
     assert.deepEqual(forDevice(offered('mobile'), full), offered('mobile'));
+  });
+});
+
+describe('the Mac apps, from a linked device', () => {
+  const stop: ClientMessage = { t: 'computerStop', sessionId: 's1' };
+  const computerOnly: ClientMessage[] = [
+    { t: 'computer', sessionId: 's1', action: 'on' },
+    { t: 'computer', sessionId: 's1', action: 'resume' },
+    { t: 'computerAnswer', sessionId: 's1', cardId: 'c1', answer: 'allow' },
+    { t: 'computerForget', bundleId: 'com.apple.Notes' },
+  ];
+
+  it('can always be stopped, and is turned on or agreed to at the computer only, full access included', () => {
+    for (const permissions of [NONE, ALL, FULL]) {
+      assert.equal(deviceMay(stop, permissions), true);
+      for (const message of computerOnly) assert.equal(deviceMay(message, permissions), false, JSON.stringify(message));
+    }
+  });
+
+  it('shows where it stands', () => {
+    const message: ServerMessage = { t: 'computer', sessionId: 's1', computer: null };
+    assert.equal(forDevice(message, NONE), message);
   });
 });

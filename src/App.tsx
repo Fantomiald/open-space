@@ -6,10 +6,13 @@ import { TeamsPage } from './command/TeamsDialog.tsx';
 import { RecapPage } from './command/RecapPage.tsx';
 import { onTouch, touch } from './lib/touch.ts';
 import { ABSENCE_MS, AWAY_MS } from '../shared/absence.ts';
-import { ModsDialog } from './command/ModsPanel.tsx';
+import { ModConnectDialog } from './command/ModConnect.tsx';
+import { AddonsPage } from './command/AddonsPage.tsx';
 import { ModWindows } from './command/ModWindows.tsx';
 import { Dashboards } from './command/Dashboards.tsx';
 import { BrowserPip } from './command/BrowserPip.tsx';
+import { ComputerBar } from './command/ComputerBar.tsx';
+import { barSession, seesComputer } from './state/computer.ts';
 import { SearchPalette } from './command/SearchPalette.tsx';
 import { CopyOnSelect } from './command/CopyOnSelect.tsx';
 import { Onboarding } from './command/Onboarding.tsx';
@@ -21,6 +24,7 @@ import { activeProject, projectsOf } from './state/projects.ts';
 import { SessionList } from './command/SessionList.tsx';
 import { Aquarium } from './command/Aquarium.tsx';
 import { usePageStyle } from './command/usePageStyle.ts';
+import { usePresence } from './command/usePresence.ts';
 import { useCacheAlerts } from './command/useCacheAlerts.ts';
 import { followOutWindows } from './net/out.ts';
 import { parseBackHash, parseOut } from './state/out.ts';
@@ -34,7 +38,8 @@ import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
 import { runningDrawings, runningShells } from './state/feed.ts';
 import { runSessions } from './state/teams.ts';
-import { can, isLimited } from './state/scope.ts';
+import { can } from './state/scope.ts';
+import { dashboardsClosed } from './state/dashboards-shown.ts';
 import { isRunning } from './state/labels.ts';
 import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
@@ -45,7 +50,6 @@ import { actionOf, comboOf, resolveShortcuts, type ShortcutAction } from '../sha
 import { TAG_PICKER_EVENT } from './command/TagEditor.tsx';
 
 /** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
-const TOUCH_REPORT_MS = 30_000;
 const RECAP_WAIT_MS = 1500;
 
 const isTyping = (target: EventTarget | null) =>
@@ -59,25 +63,29 @@ export function App() {
   const view = useSessions((s) => s.view);
   usePhoneBack(usePhone());
   useEffect(() => { document.documentElement.dataset.mode = 'focus'; }, []);
-  const noMods = useSessions((s) => isLimited(s.scope) && !s.mods?.length);
+  const noDashboards = useSessions(dashboardsClosed);
   useEffect(() => {
-    if (noMods && view === 'dashboards') useSessions.getState().setView('focus');
-  }, [view, noMods]);
+    if (noDashboards && view === 'dashboards') useSessions.getState().setView('focus');
+  }, [view, noDashboards]);
   const attention = useSessions(selectAttentionCount);
   const selectedId = useSessions((s) => s.selectedId);
   const aquarium = useSessions((s) => s.preferences.aquarium);
   const openIds = useSessions((s) => s.openIds);
   const docked = useSessions((s) => s.columns.length > 0);
-  const live = useSessions((s) => s.connection === 'live');
   const known = useSessions((s) => s.claude !== null);
   const onboarded = useSessions((s) => s.onboarded);
-  const onDevice = useSessions((s) => s.device !== null);
   const automataPage = useSessions((s) => s.automataOpen && s.view === 'focus');
   const teamsPage = useSessions((s) => s.teamsOpen && s.view === 'focus');
   const recapPage = useSessions((s) => s.recapOpen && s.view === 'focus');
-  const page = automataPage || teamsPage || recapPage;
+  const addonsPage = useSessions((s) => (s.view === 'focus' ? s.addons : null));
+  const page = automataPage || teamsPage || addonsPage !== null || recapPage;
   const covered = useSessions(selectSessionsCovered);
+  const computerBar = useSessions((s) => {
+    const sessionId = barSession(s.computers);
+    return sessionId && !seesComputer(s, sessionId) ? sessionId : null;
+  });
   usePageStyle();
+  usePresence();
   useCacheAlerts();
 
   useEffect(() => { document.title = tabTitle(attention); }, [attention]);
@@ -97,32 +105,6 @@ export function App() {
     if (!recapPage) return;
     return () => { const { selectedId, markSeen } = useSessions.getState(); if (selectedId) markSeen(selectedId); };
   }, [recapPage]);
-
-  // whether this tab is in front: the server sends no macOS notification while one is (the page rings instead). On this
-  // computer, also when its user touches it (on coming back, then every 30 s at most): no notification goes to the
-  // phones while they are at it (server/push.ts). A phone's page counts by being in front alone.
-  useEffect(() => {
-    if (!live) return;
-    const inFront = () => document.visibilityState === 'visible' && document.hasFocus();
-    let touchedAt = 0;
-    const report = (input: boolean) => {
-      if (input) touchedAt = Date.now();
-      useSessions.getState().send({ t: 'presence', active: inFront(), ...(input ? { input: true as const } : {}) });
-    };
-    const changed = () => { if (inFront()) touch(); report(!onDevice && inFront()); };
-    const touched = () => { if (!onDevice && inFront() && Date.now() - touchedAt >= TOUCH_REPORT_MS) report(true); };
-    changed();
-    document.addEventListener('visibilitychange', changed);
-    window.addEventListener('focus', changed);
-    window.addEventListener('blur', changed);
-    const stop = onTouch(touched);
-    return () => {
-      document.removeEventListener('visibilitychange', changed);
-      window.removeEventListener('focus', changed);
-      window.removeEventListener('blur', changed);
-      stop();
-    };
-  }, [live, onDevice]);
 
   // a link to a session (a click on a macOS notification opens the page on #session=<id>) opens it; #mod=<id> and
   // #browser=<id>:<lane> too, when a window out is put back (src/state/out.ts)
@@ -253,7 +235,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // a session or a mod's window opened from the dashboards (the search, the mods' dialog, a notification) is shown in the office
+  // a session or a mod's window opened from the dashboards (the search, a notification) is shown in the office
   useEffect(() => useSessions.subscribe((s, before) => {
     if (s.view !== 'dashboards') return;
     const session = s.selectedId && s.selectedId !== before.selectedId;
@@ -274,13 +256,14 @@ export function App() {
   if (known && !onboarded) return <div className="cp-app"><Notices /><Onboarding /></div>;
 
   return (
-    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={aquarium || undefined}>
+    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={aquarium || undefined} data-computer={computerBar ? true : undefined}>
       <Header />
       <Notices />
+      {computerBar && <ComputerBar sessionId={computerBar} />}
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
       <main className="cp-main" data-detail={view !== 'dashboards' && !page && selectedId !== null} data-view={view} data-page={page ? 'automata' : undefined}>
         <div className="cp-main__content">
-          {recapPage ? <RecapPage /> : teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : null}
+          {recapPage ? <RecapPage /> : teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : addonsPage ? <AddonsPage key={addonsPage} page={addonsPage} /> : view === 'dashboards' ? <Dashboards /> : null}
           <Activity mode={covered ? 'hidden' : 'visible'}><SessionList /></Activity>
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
@@ -294,7 +277,7 @@ export function App() {
       <SettingsDialog />
       <BoardDialog />
       <BranchesDialog />
-      <ModsDialog />
+      <ModConnectDialog />
       <TrustDialog />
       {known && <WhatsNew />}
       {known && <NoticeCards />}

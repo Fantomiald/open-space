@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useState, type ComponentType } from 'react';
 import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
+import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, ExternalLinkIcon, ImageIcon, RefreshIcon, TerminalIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, GuardIcon, HandIcon, MacAppsIcon, McpIcon, ModsIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -11,16 +12,17 @@ import { REPOSITORY } from './SettingsDialog.tsx';
 export const SEEN_KEY = 'whats-new';
 export const markNewsSeen = () => writePreference(SEEN_KEY, __APP_VERSION__);
 
-type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'connections' | 'liveSessions';
+type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'connections' | 'liveSessions';
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '2.8': {
+  '2.10': {
     items: [
-      { id: 'card', icon: ImageIcon },
-      { id: 'checks', icon: TerminalIcon },
-      { id: 'compare', icon: ColumnsIcon },
-      { id: 'versions', icon: RefreshIcon },
+      { id: 'computer', icon: MacAppsIcon },
+      { id: 'agree', icon: GuardIcon },
+      { id: 'stop', icon: HandIcon },
+      { id: 'mods', icon: ModsIcon, action: 'mods' },
+      { id: 'logos', icon: McpIcon, action: 'tools' },
     ],
   },
 };
@@ -28,8 +30,8 @@ const LOOKS: Record<Release, { items: readonly Item[] }> = {
 function act(action: Action) {
   const store = useSessions.getState();
   if (action === 'automata') store.openAutomata(true);
-  else if (action === 'mods') store.openModsPanel(true);
-  else if (action === 'dashboards') store.setView('dashboards');
+  else if (action === 'mods' || action === 'tools') store.openAddons(action);
+  else if (action === 'dashboards') { if (dashboardsShown(store)) store.setView('dashboards'); else store.openAddons('mods'); }
   else if (action === 'keys') store.openSettings(true, 'keys');
   else if (action === 'accounts') store.openSettings(true, 'accounts');
   else if (action === 'devices') store.openSettings(true, 'devices');

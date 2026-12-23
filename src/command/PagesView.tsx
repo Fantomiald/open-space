@@ -6,7 +6,8 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { claudePageLinks, type PublishedPage } from '../state/feed.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AccountBadge, accountName } from './Accounts.tsx';
-import { ChevronDownIcon, CloseIcon, ExternalLinkIcon, PlusIcon, RefreshIcon } from './Icons.tsx';
+import { ChevronDownIcon, CloseIcon, ExternalLinkIcon, PagesIcon, PlusIcon, RefreshIcon } from './Icons.tsx';
+import { EmptyState } from './PrefsRow.tsx';
 
 /** `away`: on a sign-in page; `home`: elsewhere on claude.ai (where a sign-in may end); `unknown`: never told, shown as it is */
 type PageState = 'loading' | 'shown' | 'away' | 'home' | 'signedOut' | 'denied' | 'otherAccount' | 'unknown';
@@ -120,7 +121,7 @@ export function PagesView({ session, pages }: { session: SessionInfo; pages: rea
       </header>
       {wrongLink && <p className="cp-pages-view__notice" role="alert">{words.wrongLink}</p>}
       <div className="cp-browser__screen cp-pages-view__screen">
-        {!page ? <div className="cp-browser__note"><p>{words.empty}</p></div>
+        {!page ? <EmptyState halo="calm" icon={<PagesIcon />} title={words.emptyTitle} text={words.empty} />
           : live ? <LivePage key={`${page.url}#${reloads}`} page={page} preferred={session.account} accountSlot={accountSlot} onTitle={(title) => named(page.url, title)} />
           : page.copy ? <iframe className="cp-pages-view__frame" src={page.copy} title={titleOf(page)} sandbox="allow-scripts" />
           : <div className="cp-browser__note"><p>{words.noCopy}</p></div>}

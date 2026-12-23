@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -15,8 +15,20 @@ writeFileSync(path.join(kitDir, 'GUIDE.md'), '# the rules\n');
 writeFileSync(path.join(kitDir, 'starter.html'), '<!doctype html><os-loading></os-loading>\n');
 mkdirSync(path.join(base, 'Trash'));
 
+const catalogDir = path.join(base, 'catalog');
+function shipped(id: string, version: number, page: string) {
+  mkdirSync(path.join(catalogDir, id, 'icons'), { recursive: true });
+  writeFileSync(path.join(catalogDir, id, 'mod.json'), JSON.stringify({ version, icon: 'list', width: 900, height: 600, refresh: 300, name: { fr: 'Tâches', en: 'Tasks' }, description: { fr: 'Par état', en: 'By state' } }));
+  writeFileSync(path.join(catalogDir, id, 'index.html'), page);
+  writeFileSync(path.join(catalogDir, id, 'icons', 'a.svg'), '<svg/>');
+  writeFileSync(path.join(catalogDir, id, 'preview.fr.webp'), 'picture');
+}
+shipped('kanban', 1, '<!doctype html>one');
+mkdirSync(path.join(catalogDir, 'broken'));
+writeFileSync(path.join(catalogDir, 'broken', 'mod.json'), '{');
+
 async function prepared(name: string, changes: ModInfo[][] = []) {
-  const mods = new Mods({ folder: path.join(base, name, 'mods'), kitDir, seenFile: path.join(base, name, 'seen.json'), keys: new KeyFile(path.join(base, name, 'env.json')), trashFile: path.join(base, name, 'trashed.json'), trash: path.join(base, 'Trash'), secret: 'secret', port: 4850, onChange: (list) => changes.push(list), log: () => {} });
+  const mods = new Mods({ folder: path.join(base, name, 'mods'), kitDir, catalogDir, seenFile: path.join(base, name, 'seen.json'), keys: new KeyFile(path.join(base, name, 'env.json')), trashFile: path.join(base, name, 'trashed.json'), trash: path.join(base, 'Trash'), secret: 'secret', port: 4850, onChange: (list) => changes.push(list), log: () => {} });
   await mods.prepare();
   after(() => mods.stop());
   return mods;
@@ -74,8 +86,88 @@ describe('mods folder', () => {
     assert.equal(made.url, `http://mes-ventes-jour.localhost:4850/mods/${modKey('secret', made.id)}/mes-ventes-jour/`);
     assert.match(readFileSync(path.join(made.folder, 'index.html'), 'utf8'), /os-loading/);
     assert.equal(readFileSync(path.join(made.folder, '.address'), 'utf8').trim(), made.url);
+    assert.equal(made.making?.request, 'Mes ventes du jour');
+    assert.equal(made.making?.written, false);
+    writeFileSync(path.join(made.folder, 'index.html'), '<p>12</p>');
+    assert.equal(mods.list()[0].making?.written, true, 'its page is no longer the starter');
+    writeFileSync(path.join(made.folder, 'mod.json'), '{"name":"Ventes"}');
+    const ready = mods.list()[0];
+    assert.equal(ready.making, undefined);
+    assert.equal(typeof ready.madeIn, 'number');
+    writeFileSync(path.join(made.folder, 'mod.json'), '{"name":"Ventes","refresh":60}');
+    assert.equal(mods.list()[0].madeIn, ready.madeIn, 'its settings do not change how long it took');
     assert.equal(mods.create('Mes ventes du jour').id, 'mes-ventes-jour-2');
     assert.equal(changes.at(-1)?.length, 2, 'the pages are told');
+  });
+
+  it('installs a mod of the catalogue once, in the language asked, and updates its page without touching what the user set or saved', async () => {
+    const changes: ModInfo[][] = [];
+    const mods = await prepared('catalog', changes);
+    assert.deepEqual(mods.catalog().map((entry) => entry.id), ['kanban'], 'one that does not read is left out');
+    assert.equal(mods.install('nope', 'en'), null);
+    assert.equal(mods.install('../kanban', 'en'), null);
+    const made = mods.install('kanban', 'en');
+    assert.ok(made);
+    assert.deepEqual([made.id, made.name, made.description, made.draft, made.refresh, made.catalog], ['kanban', 'Tasks', 'By state', false, 300, { id: 'kanban', version: 1 }]);
+    assert.equal(readFileSync(path.join(made.folder, 'index.html'), 'utf8'), '<!doctype html>one');
+    assert.equal(readFileSync(path.join(made.folder, 'icons', 'a.svg'), 'utf8'), '<svg/>');
+    assert.equal(existsSync(path.join(made.folder, 'preview.fr.webp')), false, 'the picture the Mods page shows stays in the catalogue');
+    assert.equal(readFileSync(path.join(made.folder, '.address'), 'utf8').trim(), made.url);
+    assert.equal(mods.install('kanban', 'fr')?.id, made.id, 'already installed: the same one');
+    assert.equal(changes.at(-1)?.length, 1);
+    const second = mods.install('kanban', 'en', { called: 'Nova' }), third = mods.install('kanban', 'en', { called: '' });
+    assert.deepEqual([second?.id, second?.name, third?.id, third?.name], ['kanban-2', 'Tasks Nova', 'kanban-3', 'Tasks 3'], 'one more, for another account');
+    for (const extra of [second, third]) if (extra) rmSync(extra.folder, { recursive: true });
+    assert.equal(mods.update(made.id, 'en'), false, 'nothing newer');
+
+    await mods.configure(made.id, { name: 'Mon tableau', description: '', icon: 'star', refresh: 0, refreshTrigger: null, env: [] });
+    mods.store(made.id, 'tasks', [1]);
+    mods.stop();
+    shipped('kanban', 2, '<!doctype html>two');
+    assert.equal(mods.update(made.id, 'en'), true);
+    const updated = mods.list()[0];
+    assert.deepEqual([updated?.name, updated?.icon, updated?.catalog], ['Mon tableau', 'star', { id: 'kanban', version: 2 }]);
+    assert.equal(readFileSync(path.join(made.folder, 'index.html'), 'utf8'), '<!doctype html>two');
+    assert.deepEqual(await mods.stored(made.id, 'tasks'), [1]);
+    shipped('kanban', 1, '<!doctype html>one');
+
+    const own = mods.create('Mes ventes');
+    assert.equal(mods.update(own.id, 'en'), false, 'not from the catalogue');
+    mkdirSync(path.join(base, 'catalog-taken', 'mods', 'kanban'), { recursive: true });
+    assert.equal((await prepared('catalog-taken')).install('kanban', 'fr')?.id, 'kanban-2', 'a folder of that name is left alone');
+  });
+
+  it('leaves no empty folder behind when a mod cannot be copied', { skip: process.platform === 'win32' }, async () => {
+    const mods = await prepared('half-installed');
+    const page = path.join(catalogDir, 'unreadable', 'index.html');
+    mkdirSync(path.dirname(page), { recursive: true });
+    writeFileSync(path.join(catalogDir, 'unreadable', 'mod.json'), readFileSync(path.join(catalogDir, 'kanban', 'mod.json')));
+    writeFileSync(page, 'page', { mode: 0o000 });
+    try {
+      assert.throws(() => mods.install('unreadable', 'fr'));
+      assert.equal(existsSync(path.join(base, 'half-installed', 'mods', 'unreadable')), false);
+    } finally { rmSync(path.dirname(page), { recursive: true, force: true }); }
+  });
+
+  it('connects a mod to its service with the keys it asks for, and forgets them', async () => {
+    const mods = await prepared('connected');
+    const folder = path.join(base, 'connected', 'mods');
+    const make = (id: string, manifest: object) => { mkdirSync(path.join(folder, id)); writeFileSync(path.join(folder, id, 'mod.json'), JSON.stringify(manifest)); };
+    make('tickets', { connection: 'jira', env: [{ name: 'SITE', plain: true }, { name: 'TOKEN' }] });
+    make('plain', {});
+    const connected = (from: Mods, id: string) => from.list().find((mod) => mod.id === id)?.connected;
+    assert.deepEqual(['tickets', 'plain'].map((id) => connected(mods, id)), [false, false]);
+
+    mods.connect('tickets', [{ name: 'SITE', value: 'acme' }, { name: 'OTHER', value: 'x' }]);
+    assert.equal(connected(mods, 'tickets'), false, 'one key is missing');
+    assert.deepEqual(mods.envOf('tickets'), { SITE: 'acme' }, 'only what it asks for');
+    mods.connect('tickets', [{ name: 'TOKEN', value: 'abc' }]);
+    assert.equal(connected(mods, 'tickets'), true);
+    mods.connect('plain', []);
+    assert.equal(connected(mods, 'plain'), false, 'nothing to connect without a service');
+
+    mods.disconnect('tickets');
+    assert.deepEqual([connected(mods, 'tickets'), mods.envOf('tickets')], [false, {}]);
   });
 
   it('lists the folders with a manifest, by name', async () => {

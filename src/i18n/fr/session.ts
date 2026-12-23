@@ -360,6 +360,7 @@ export const session = {
     otherAccount: (name: string, email: string) => `Cette page est connectée à claude.ai avec un autre compte que « ${name} »${email ? ` (${email})` : ''}: elle reste cachée.`,
     signOut: 'Se déconnecter de claude.ai ici',
     denied: 'Aucun de tes comptes connectés n’a accès à cette page.',
+    emptyTitle: 'Aucune page',
     empty: 'Les pages que la session publie sur claude.ai s’affichent ici. Tu peux aussi coller le lien d’une page qu’on t’a partagée.',
     noCopy: 'Atrium n’a pas de copie de cette page. Elle s’affiche en direct dans l’app Mac.',
     copyOnly: 'Copie gardée par Atrium, sans les données en direct. La page s’affiche en direct dans l’app Mac.',

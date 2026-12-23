@@ -13,13 +13,15 @@ import { MAX_CUSTOM_COMMAND } from '../shared/custom-command.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
-import { parseRailMods } from '../shared/mods.ts';
+import { isModSort, parseRailMods } from '../shared/mods.ts';
 import { parseRailShortcuts } from '../shared/rail.ts';
 import { parseSavedTags, TAG_FALLBACKS } from '../shared/tags.ts';
 import { parseTagRules } from '../shared/tag-rules.ts';
 import { isStyleId, parseSavedStyles, parseStyleOverrides } from '../shared/custom-style.ts';
 import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
+import { isLogoPicture } from '../shared/tool-logos.ts';
+import { isConnectionId, isServerName, NO_CONNECTION } from '../shared/tools.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
 import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, IMAGE_AGENTS, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
@@ -28,6 +30,8 @@ import { asArray, isJson } from './json.ts';
 import { readStoredJson } from './stored-file.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
 import { TERMINAL_MODES, TERMINALS, type TerminalKind, type TerminalMode } from '../shared/terminal.ts';
+
+const MAX_HIDDEN_SERVERS = 100;
 
 export const DEFAULT_PREFERENCES: Preferences = {
   notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: DEFAULT_PERMISSION_MODE, agentNote: '',
@@ -150,6 +154,20 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (tagRules) found.tagRules = tagRules;
   const railMods = parseRailMods(raw.railMods);
   if (railMods) found.railMods = railMods;
+  if (isModSort(raw.modSort)) found.modSort = raw.modSort;
+  if (isJson(raw.hiddenServers)) {
+    found.hiddenServers = Object.fromEntries(Object.entries(raw.hiddenServers).flatMap(([account, names]) => {
+      const hidden = [...new Set(asArray(names).filter(isServerName))].slice(0, MAX_HIDDEN_SERVERS);
+      return ACCOUNT_ID.test(account) && hidden.length ? [[account, hidden]] : [];
+    }));
+  }
+  if (isJson(raw.toolUses)) {
+    found.toolUses = Object.fromEntries(Object.entries(raw.toolUses).flatMap(([runner, own]) => {
+      const uses = Object.entries(isJson(own) ? own : {}).filter((entry): entry is [string, string] => isServerName(entry[0]) && (entry[1] === NO_CONNECTION || isConnectionId(entry[1]))).slice(0, MAX_HIDDEN_SERVERS);
+      return (ACCOUNT_ID.test(runner) || (runner.startsWith('agent:') && isWorkerCli(runner.slice('agent:'.length)))) && uses.length ? [[runner, Object.fromEntries(uses)]] : [];
+    }));
+  }
+  if (isJson(raw.toolLogos)) found.toolLogos = Object.fromEntries(Object.entries(raw.toolLogos).filter((entry): entry is [string, string] => isServerName(entry[0]) && isLogoPicture(entry[1])).slice(0, MAX_HIDDEN_SERVERS));
   const railShortcuts = parseRailShortcuts(raw.railShortcuts);
   if (railShortcuts) found.railShortcuts = railShortcuts;
   const customStyles = parseSavedStyles(raw.customStyles);

@@ -188,6 +188,9 @@ export interface OpenSpaceApi {
   notify: (botId: string, sessionId: string | null, text: string) => Promise<void>;
   follow: (botId: string, sessionId: string, mode: FollowMode) => void;
   /** reads a pull request from its forge and links it to the session, or updates it (server/forges.ts); throws why not */
+  /** what a session thinks of a pull request's points, or what its review points at; how many were kept */
+  reportPoints: (sessionId: string, url: string, points: unknown) => number;
+  reportReview: (sessionId: string, url: string, points: unknown) => Promise<number>;
   linkPullRequest: (sessionId: string, asked: { url: string } | { number: number }, watch: boolean) => Promise<PullRequestLink>;
   /** watches a pull request linked to the session, or stops; null when it is not linked */
   watchPullRequest: (sessionId: string, url: string, watched: boolean) => PullRequestLink | null;
@@ -461,6 +464,41 @@ export const TOOLS: Tool[] = [
   },
   { name: 'watch_pull_request', for: ['session'], description: 'Watches a pull request (linking it to your session if needed): when you are told to wait for its checks or a review. Atrium writes to you when its checks fail or changes are requested; end your turn meanwhile.', inputSchema: { type: 'object', properties: { url: prUrl }, required: ['url'] }, annotations: forgeRead },
   { name: 'unwatch_pull_request', for: ['session'], description: 'Stops watching a pull request linked to your session: Atrium no longer writes to you about it, and still shows it.', inputSchema: { type: 'object', properties: { url: prUrl }, required: ['url'] }, annotations: read },
+  {
+    name: 'pull_request_points', for: ['session'],
+    description: 'Only when a message of Atrium asks for it: says what you think of the points of a pull request it gave you (comments, checks, conflict), which Atrium then shows to the user. Nothing is sent to GitHub.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: prUrl,
+        points: {
+          type: 'array', items: {
+            type: 'object', required: ['id', 'verdict'],
+            properties: {
+              id: { type: 'string', description: 'The id in brackets above the point' }, verdict: { type: 'string', enum: ['fix', 'leave', 'ask'] },
+              title: { type: 'string', description: 'The point in one short sentence' }, reason: { type: 'string', description: 'Your view, one sentence' },
+              reply: { type: 'string', description: 'The answer to give in its thread' }, options: { type: 'array', items: { type: 'string' }, description: 'For ask: 2 to 4 short answers' },
+            },
+          },
+        },
+      },
+      required: ['url', 'points'],
+    },
+    annotations: read,
+  },
+  {
+    name: 'review_points', for: ['session'],
+    description: 'Only when a message of Atrium asks for a review: gives what it found, which Atrium shows to the user, who sends it or not. Nothing is sent to GitHub.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'The pull request reviewed; left out for your own changes' },
+        points: { type: 'array', items: { type: 'object', required: ['text'], properties: { path: { type: 'string', description: 'From the root of the repository' }, line: { type: 'integer', description: 'In the new version' }, text: { type: 'string' } } } },
+      },
+      required: ['points'],
+    },
+    annotations: read,
+  },
   {
     name: 'send_file', for: ['session', 'messenger'],
     description: 'Sends a file to the user\'s chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Atrium allows or a file a session sent. For a one-off "send me this on Telegram"; never make a trigger for it.',
@@ -1327,6 +1365,14 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const asked = url ? { url } : Number.isInteger(number) && number > 0 ? { number } : null;
       if (!asked) return failure(st.forges.noTarget);
       return text(await api.linkPullRequest(caller.session, asked, args.watch !== false));
+    }
+    case 'pull_request_points': case 'review_points': {
+      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const url = asString(args.url).trim();
+      if (name === 'review_points') return text(st.git.points.kept(await api.reportReview(caller.session, url, args.points)));
+      if (!url) return failure(st.git.points.noUrl);
+      const kept = api.reportPoints(caller.session, url, args.points);
+      return kept ? text(st.git.points.kept(kept)) : failure(st.git.points.none);
     }
     case 'send_file': {
       const bot = 'messenger' in caller ? { id: caller.messenger } : chosenBot(api, args.bot);

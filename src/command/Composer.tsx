@@ -1,6 +1,6 @@
 import { memo, use, useState } from 'react';
 import type { Provider } from '../../shared/providers.ts';
-import { MAIN_ACCOUNT, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
+import { MAIN_ACCOUNT, needsSignIn, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
@@ -15,6 +15,7 @@ import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CacheBand } from './CacheBand.tsx';
 import { ContextMeter } from './ClaudeViews.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
+import { useNamedTools } from './useNamedTools.ts';
 import { Dictation, DictationNote, useDictation } from './Dictation.tsx';
 import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
@@ -28,6 +29,8 @@ import { agentName } from '../state/agent-name.ts';
 import { homeOf } from '../state/machines.ts';
 import { ProviderLogo } from './AgentBadge.tsx';
 import { useRelays } from './useRelays.ts';
+import { SignInButton } from './AccountAction.tsx';
+import { accountName } from './Accounts.tsx';
 
 const NO_COMMANDS: readonly SlashCommand[] = [];
 
@@ -52,6 +55,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const stacked = use(WindowCompactContext);
   const phone = usePhone();
   const people = useMentionable(session.id);
+  const namedTools = useNamedTools(session.account ?? MAIN_ACCOUNT, session.provider ?? null);
   const suggesting = useSessions((s) => s.preferences.promptSuggestions) && providerCan(session.provider, 'suggestions');
   const stopped = session.state === 'closed' || session.state === 'done' || session.state === 'error';
   const busy = session.state === 'starting' || session.state === 'work' || session.state === 'perm';
@@ -114,7 +118,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const field = (
     <CommandField
       id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
-      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} paths={{ sessionId: session.id }}
+      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} tools={namedTools} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
   );
@@ -171,6 +175,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
       )}
       <PendingStrip session={session} />
       {paused && <PauseBanner session={session} until={session.pausedUntil!} />}
+      {session.signedOut && !busy && <SignedOutBanner session={session} />}
       {session.limitOrigin && !paused && !session.pendingSwitch && <OriginBanner session={session} origin={session.limitOrigin} />}
       {session.pendingSwitch && <PendingSwitchBanner session={session} to={session.pendingSwitch.to} />}
       {providerCan(session.provider, 'compact') && <CompactHint session={session} />}
@@ -217,6 +222,18 @@ function PauseBanner({ session, until }: { session: SessionInfo; until: number }
       <button type="button" className="cp-button" data-size="small" title={words.tryAgainTitle} onClick={() => send({ t: 'resumeNow', sessionId: session.id })}>
         {words.tryAgain}
       </button>
+    </div>
+  );
+}
+
+function SignedOutBanner({ session }: { session: SessionInfo }) {
+  const account = useSessions((s) => s.accounts.find((each) => each.id === (session.account ?? MAIN_ACCOUNT)));
+  const words = t.composer.composer;
+  return (
+    <div className="cp-compact-hint" data-level="paused" role="status">
+      <AlertIcon />
+      <span>{account ? words.signedOut(accountName(account)) : words.signedOutElsewhere}</span>
+      {account && needsSignIn(account) && <SignInButton account={account} small />}
     </div>
   );
 }

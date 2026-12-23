@@ -26,6 +26,7 @@ export const search: Dictionary['search'] = {
   states: { work: 'Working', waiting: 'For you', ready: 'Ready', resting: 'Asleep', closed: 'Asleep', error: 'Error' },
   actions: {
     newSession: 'New session',
+    tools: 'Tools',
     mods: 'Mods',
     settings: 'Open settings',
     usage: 'Usage and costs',
@@ -45,6 +46,7 @@ export const search: Dictionary['search'] = {
   },
   actionWords: {
     newSession: 'launch create start agent',
+    tools: 'tools mcp server connect plug linear jira notion sentry github figma',
     mods: 'mod window widget chart panel',
     settings: 'preferences options',
     usage: 'cost price spend tokens bill dollars',
