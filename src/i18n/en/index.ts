@@ -3,6 +3,7 @@ import { automata } from './automata.ts';
 import { board } from './board.ts';
 import { branches } from './branches.ts';
 import { common } from './common.ts';
+import { computer } from './computer.ts';
 import { composer } from './composer.ts';
 import { mods } from './mods.ts';
 import { search } from './search.ts';
@@ -15,4 +16,4 @@ import { focus } from './focus.ts';
 import { onboarding } from './onboarding.ts';
 import { recap } from './recap.ts';
 
-export const en: Dictionary = { common, session, composer, settings, board, mods, automata, search, usage, branches, showcase, teams, focus, onboarding, recap };
+export const en: Dictionary = { common, session, composer, settings, board, mods, automata, search, usage, branches, showcase, teams, focus, onboarding, recap, computer };

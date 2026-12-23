@@ -263,3 +263,29 @@ describe('the machine a message names', () => {
     for (const message of [{ t: 'machineLink' }, { t: 'machineLink', address: 'x'.repeat(501) }, { t: 'machineRename', id: machine, name: '  ' }, { t: 'machineRemove', id: '../x' }, { t: 'machineRetry' }]) assert.equal(parseClientMessage(message), null);
   });
 });
+
+describe('the messages of the Mac apps', () => {
+  it('take each thing the page asks for a session', () => {
+    for (const action of ['on', 'off', 'resume', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']) {
+      assert.deepEqual(parseClientMessage({ t: 'computer', sessionId: 's1', action }), { t: 'computer', sessionId: 's1', action });
+    }
+    assert.deepEqual(parseClientMessage({ t: 'computerStop', sessionId: 's1' }), { t: 'computerStop', sessionId: 's1' });
+    for (const answer of ['allow', 'refuse']) {
+      assert.deepEqual(parseClientMessage({ t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer }), { t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer });
+    }
+  });
+
+  it('drop an unknown action or answer, and an id that is not one', () => {
+    for (const message of [
+      { t: 'computer', sessionId: 's1', action: 'click' },
+      { t: 'computer', sessionId: 's1' },
+      { t: 'computer', sessionId: 1, action: 'on' },
+      { t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer: 'always' },
+      { t: 'computerAnswer', sessionId: 's1', cardId: 7, answer: 'allow' },
+      { t: 'computerAnswer', sessionId: 's1', answer: 'allow' },
+      { t: 'computerAnswer', cardId: 'c-1', answer: 'allow' },
+      { t: 'computerStop', sessionId: { id: 's1' } },
+      { t: 'computerStop' },
+    ]) assert.equal(parseClientMessage(message), null, JSON.stringify(message));
+  });
+});

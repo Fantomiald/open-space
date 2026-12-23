@@ -6,7 +6,7 @@ How Atrium works once it is installed. Each page has a French version.
 
 | Page | What it covers |
 |---|---|
-| [Sessions and their lifecycle](sessions.md) | States, the live-process limit, Interrupt, Rest, Switch off and Resume. |
+| [Sessions and their lifecycle](sessions.md) | States, the live-process limit, Interrupt, Rest, Switch off and Resume, Mac apps. |
 | [Sessions on another computer](machines.md) | Setting up a second computer (Linux or Mac), linking it, updating it, unlinking it, and what does not work there yet. |
 | [Automations and triggers](automations.md) | Sessions started on a schedule (cron) or by a webhook, their queue, keys and limits. |
 | [Telegram bots](telegram.md) | Notifications, buttons to answer, commands, and the bot's agent. |

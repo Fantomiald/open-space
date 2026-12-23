@@ -33,6 +33,7 @@ const SENDS: Record<ClientMessage['t'], boolean> = {
   agentRoles: false, externalMcp: false, search: false, costs: false,
   deviceOffer: false, accessRetry: false, deviceOfferCancel: false, deviceDecide: false, deviceRename: false, deviceRevoke: false, deviceRevokeAll: false,
   machineLink: false, machineLinkCancel: false, machineRename: false, machineRemove: false, machineRetry: false,
+  computer: false, computerAnswer: false, computerStop: false,
 };
 
 /** A message of a type as far as computerMay reads it: its options, or its choice. */
@@ -86,7 +87,7 @@ const SEES: Record<ServerMessage['t'], 'send' | 'redact' | 'deny'> = {
   claudeUpdate: 'deny', claudeAccount: 'deny', accounts: 'deny', appUpdate: 'deny', notes: 'deny', note: 'deny', noteMatches: 'deny',
   automata: 'deny', automatonLog: 'deny', automatonEvents: 'deny', triggers: 'deny', teams: 'deny', teamError: 'deny', keys: 'deny', triggerError: 'deny', agentRoles: 'deny',
   searchResults: 'deny', costs: 'deny', mods: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', logs: 'deny', logEntry: 'deny', devices: 'deny',
-  machines: 'deny', machine: 'deny', places: 'deny',
+  machines: 'deny', machine: 'deny', places: 'deny', computer: 'deny',
 };
 
 const agent = { id: 'acp-goose', name: 'Goose', on: true, model: '' } as const;
@@ -177,5 +178,12 @@ describe('a linked computer and the machines of this one', () => {
     assert.equal(forComputer({ t: 'machine', id: 'abcdefgh', sessions: [], hello: {} as never }), null);
     const hello = { t: 'hello', claude: { found: false }, preferences: DEFAULT_PREFERENCES, machines: [{ id: 'abcdefgh', name: 'box', address: 'https://box.example.ts.net', state: 'online', sessions: [] }] } as unknown as ServerMessage;
     assert.equal(JSON.stringify(forComputer(hello)).includes('box'), false);
+  });
+
+  it('hears nothing of the Mac apps: where they stand, nor whether this computer has them', () => {
+    const state = { on: true, phase: 'ready', app: { id: 'com.example.draw', name: 'Draw' }, card: null, holder: null, hidden: null, missing: [], host: 'Atrium' } as const;
+    const hello = { t: 'hello', claude: { found: false }, preferences: DEFAULT_PREFERENCES, computers: { s1: state }, computerSupport: 'yes' } as unknown as ServerMessage;
+    const shown = JSON.stringify(forComputer(hello));
+    assert.ok(!shown.includes('Draw') && !shown.includes('computerSupport'), shown);
   });
 });

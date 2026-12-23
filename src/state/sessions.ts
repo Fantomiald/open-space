@@ -25,6 +25,7 @@ import type { KeysState, SecretEntry, VaultScope } from '../../shared/secrets.ts
 import type { MessengerInput } from '../../shared/messengers.ts';
 import { create } from 'zustand';
 import { floatsOutOfSight } from './browser.ts';
+import type { ComputerState, ComputerSupport } from '../../shared/computer.ts';
 import { browserId, type BrowserState } from '../../shared/browser.ts';
 import { isRunning } from './labels.ts';
 import { wentToPage } from './pip.ts';
@@ -96,10 +97,10 @@ export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: s
 export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string; machine?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
-export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
+export type PanelView = 'thread' | 'changes' | 'browser' | 'computer' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
 /** The views a window keeps when another one takes the focus; the others go back to its conversation. */
-export type KeptView = 'files' | 'browser' | 'pages' | 'changes' | 'agents';
-const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'pages' || view === 'changes' || view === 'agents';
+export type KeptView = 'files' | 'browser' | 'computer' | 'pages' | 'changes' | 'agents';
+const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'computer' || view === 'pages' || view === 'changes' || view === 'agents';
 
 /** Whether a session's window shows its browser, focused or not. */
 export const showsBrowser = (s: { selectedId: string | null; panelView: PanelView; openIds: string[]; keptViews: Record<string, KeptView> }, sessionId: string) =>
@@ -194,6 +195,9 @@ export interface CommandPostState {
   browsers: Record<string, BrowserState>;
   /** a Chrome to launch was found on the computer */
   browserAvailable: boolean;
+  /** the use of the Mac's apps by session (shared/computer.ts), and whether this computer can */
+  computers: Record<string, ComputerState>;
+  computerSupport: ComputerSupport;
   /** the code editors the server found, for the session menu's Open in… */
   editors: EditorChoice[];
   /** the browser each session's panel shows, when not its own */
@@ -765,6 +769,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   changes: {},
   browsers: {},
   browserAvailable: false,
+  computers: {},
+  computerSupport: 'notMac',
   editors: [],
   browserLanes: {},
   mods: null,
@@ -912,7 +918,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, machines, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: { ...only(s.browsers, away), ...message.browsers }, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
+          browsers: { ...only(s.browsers, away), ...message.browsers }, browserAvailable: message.browserAvailable ?? false, computers: message.computers ?? {}, computerSupport: message.computerSupport ?? 'notMac', mods: message.mods ?? null, editors: message.editors ?? [],
           awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, held),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -1046,6 +1052,13 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (s.preferences.autoPip && testing && !s.pip && !dismissed && !inView && session && wentToPage(s.browsers[id], message.browser)) get().openPip({ sessionId: message.sessionId, lane: message.lane });
         // its browser closed: nothing left to float
         if (!message.browser && s.pip && browserId(s.pip.sessionId, s.pip.lane) === id) get().closePip();
+        break;
+      }
+      case 'computer': {
+        const computers = { ...s.computers };
+        if (message.computer) computers[message.sessionId] = message.computer;
+        else delete computers[message.sessionId];
+        set({ computers });
         break;
       }
       case 'inspection': {
@@ -1301,7 +1314,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   showPanel: (view) => {
     const s = get();
     set({ panelView: view });
-    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
+    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'computer' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
   },
 
   inspect: (sessionId, view) => {

@@ -9,7 +9,7 @@ import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers
 import { MAX_TEAM_TASK, MEMBER_ID, parseTeamInput, TEAM_ID } from '../shared/teams.ts';
 import { AGENT_ID, parseAgent } from '../shared/agents.ts';
 import { choiceChanges, storedChoices } from '../shared/agent-options.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type ServerMessage, type SessionOptions } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type ComputerCommand, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type ServerMessage, type SessionOptions } from '../shared/protocol.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
 import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
@@ -18,6 +18,7 @@ import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type Secret
 import { MAX_TAG, storedTags } from '../shared/tags.ts';
 import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
+import type { ComputerAnswer } from '../shared/computer.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
@@ -43,6 +44,8 @@ const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,99}$/;
 const boundedString = (value: unknown, max: number): string | null => (typeof value === 'string' && value.length <= max ? value : null);
 const INSPECT_VIEWS: ReadonlySet<InspectView> = new Set(['mcp', 'context', 'usage']);
 const MCP_ACTIONS: ReadonlySet<McpAction> = new Set(['reconnect', 'enable', 'disable', 'authenticate']);
+const COMPUTER_COMMANDS: ReadonlySet<ComputerCommand> = new Set(['on', 'off', 'resume', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']);
+const COMPUTER_ANSWERS: ReadonlySet<ComputerAnswer> = new Set(['allow', 'refuse']);
 const identifier = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : null);
 const MAX_NOTE_QUERY = 200;
 /** What follows an "@" in the message field: a path from the session's folder, as long as the explorer takes one. */
@@ -628,6 +631,12 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const input = parseBrowserInput(raw.input);
       return sessionId && input ? { t: 'browserInput', sessionId, lane: laneNumber(raw.lane), input } : null;
     }
+    case 'computer': return sessionId && COMPUTER_COMMANDS.has(raw.action as ComputerCommand) ? { t: 'computer', sessionId, action: raw.action as ComputerCommand } : null;
+    case 'computerAnswer': {
+      const cardId = identifier(raw.cardId), answer = raw.answer as ComputerAnswer;
+      return sessionId && cardId && COMPUTER_ANSWERS.has(answer) ? { t: 'computerAnswer', sessionId, cardId, answer } : null;
+    }
+    case 'computerStop': return sessionId ? { t: 'computerStop', sessionId } : null;
     case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) && DEVICE_KINDS.includes(raw.kind as DeviceKind) ? { t: 'deviceOffer', via: raw.via as DeviceVia, kind: raw.kind as DeviceKind } : null;
     case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': case 'unlinkMe': return { t: raw.t };
     case 'deviceDecide': return typeof raw.requestId === 'string' && DEVICE_SECRET.test(raw.requestId) && typeof raw.allow === 'boolean' ? { t: 'deviceDecide', requestId: raw.requestId, allow: raw.allow } : null;

@@ -81,6 +81,8 @@ export const PowerIcon = icon(Power);
 export const GlobeIcon = icon(Globe);
 export const PipIcon = icon(PictureInPicture2);
 export const CursorIcon = icon(MousePointer2);
+/** The apps of the Mac (ComputerView). */
+export const MacAppsIcon = icon(Monitor);
 /** A window taken out of Open Space (src/state/out.ts): out, back in, kept over the other apps or not. */
 export const PopOutIcon = icon(SquareArrowOutUpRight);
 export const PutBackIcon = icon(SquareArrowDownLeft);

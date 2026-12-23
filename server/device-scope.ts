@@ -9,7 +9,8 @@
 // the webhooks' tokens and the messengers' link codes. A script, of a trigger or of a pipeline, loses its command and its
 // key names.
 // Unless the desktop gave it full access (`full`): it then sends and gets everything a browser of this computer does,
-// but the permissions, and what links another computer to this one or this one to a machine: done at the computer only.
+// but the permissions, what links another computer to this one or this one to a machine, and letting a session use the
+// Mac's apps: done at the computer only.
 import { DEVICE_PERMISSIONS, type DeviceKind, type DevicePermission, type DevicePermissions, type DeviceScope, MASTER_ONLY_PREFERENCES } from '../shared/devices.ts';
 import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import type { Script } from '../shared/scripts.ts';
@@ -23,6 +24,8 @@ const ALWAYS: readonly MessageType[] = [
   'log', 'search', 'presence',
   // answering and writing to a session
   'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'stopWorker', 'dismissPending',
+  // stopping a session's use of the Mac's apps: turning it on and agreeing to an app are the computer's (deviceMay)
+  'computerStop',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
   'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
@@ -65,6 +68,8 @@ export function deviceScope(permissions: DevicePermissions): DeviceScope {
   return { messages: [...messages], preferences, ...(permissions.full ? { full: true as const } : {}) };
 }
 
+/** Never a device's, full access included. */
+const AT_THE_COMPUTER: ReadonlySet<MessageType> = new Set(['onboard', 'computer', 'computerAnswer']);
 const MACHINE_SETTINGS: ReadonlySet<MessageType> = new Set<MessageType>(['machineLink', 'machineLinkCancel', 'machineRename', 'machineRemove', 'machineRetry']);
 
 /**
@@ -77,8 +82,9 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
   // so are the computers that may drive this one: linked by a phone, one would keep its terminal once that phone is gone
   if (message.t === 'deviceOffer' && message.kind === 'computer') return false;
   if (message.t === 'deviceDecide' && pairing === 'computer') return false;
-  // the permissions stay the computer's, and so do the settings that hold a command: a message carrying one is refused, and the onboarding, which writes them all
-  if (permissions.full) return message.t !== 'onboard' && (message.t !== 'preferences' || !MASTER_ONLY_PREFERENCES.some((key) => key in message.preferences));
+  // the permissions stay the computer's, and so do the settings that hold a command: a message carrying one is refused, and the onboarding, which writes them all.
+  // Whoever lets a session use the Mac's apps sits at the Mac
+  if (permissions.full) return !AT_THE_COMPUTER.has(message.t) && (message.t !== 'preferences' || !MASTER_ONLY_PREFERENCES.some((key) => key in message.preferences));
   const scope = deviceScope(permissions);
   if (!scope.messages.includes(message.t)) return false;
   switch (message.t) {
@@ -126,7 +132,7 @@ const DEVICE_SEES = {
   // the sessions, their threads and what the page needs to show and drive them
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
-  paths: 'send', changes: 'send', branches: 'send', browser: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
+  paths: 'send', changes: 'send', branches: 'send', browser: 'send', computer: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
   appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send', limitQuestions: 'send', absence: 'send',
   deviceScope: 'send',
   // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)

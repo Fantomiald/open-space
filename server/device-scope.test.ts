@@ -417,3 +417,24 @@ describe('a phone and the other computers linked to this one', () => {
     assert.deepEqual(forDevice(offered('mobile'), full), offered('mobile'));
   });
 });
+
+describe('the Mac apps, from a linked device', () => {
+  const stop: ClientMessage = { t: 'computerStop', sessionId: 's1' };
+  const computerOnly: ClientMessage[] = [
+    { t: 'computer', sessionId: 's1', action: 'on' },
+    { t: 'computer', sessionId: 's1', action: 'resume' },
+    { t: 'computerAnswer', sessionId: 's1', cardId: 'c1', answer: 'allow' },
+  ];
+
+  it('can always be stopped, and is turned on or agreed to at the computer only, full access included', () => {
+    for (const permissions of [NONE, ALL, FULL]) {
+      assert.equal(deviceMay(stop, permissions), true);
+      for (const message of computerOnly) assert.equal(deviceMay(message, permissions), false, JSON.stringify(message));
+    }
+  });
+
+  it('shows where it stands', () => {
+    const message: ServerMessage = { t: 'computer', sessionId: 's1', computer: null };
+    assert.equal(forDevice(message, NONE), message);
+  });
+});

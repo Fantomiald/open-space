@@ -46,6 +46,8 @@ const COMPUTER_SEES = {
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', quota: 'send', conversations: 'send', workerStatus: 'send', limitQuestions: 'send', toast: 'send',
   changes: 'send', branches: 'send', folder: 'send', file: 'send', paths: 'send', inspection: 'send', browser: 'send',
+  // the apps of this Mac are watched and stopped here or from a phone, never from another computer
+  computer: 'deny',
   took: 'send',
   terminalTabs: 'send', terminalOpened: 'send', terminalOutput: 'send',
   hello: 'redact', claude: 'redact', preferences: 'redact',
@@ -68,6 +70,8 @@ export function forComputer(message: ServerMessage): ServerMessage | null {
   if (shown?.t !== 'hello') return shown;
   const hello = { ...shown, mods: [], crew: [], editors: [], appUpdate: null, absence: null };
   delete hello.machines;
+  delete hello.computers;
+  delete hello.computerSupport;
   return hello;
 }
 
