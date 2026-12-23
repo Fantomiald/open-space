@@ -13,7 +13,9 @@ const CANDIDATES = process.platform === 'win32'
   : ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale', '/usr/bin/tailscale'];
 const TIMEOUT_MS = 15_000;
 
-export const findTailscale = (): string | null => CANDIDATES.find((file) => existsSync(file)) ?? null;
+/** OFFICE_TAILSCALE names another program to run in its place, as CLAUDE_BIN does: the computer's own is then never run. */
+export const findTailscale = (env: NodeJS.ProcessEnv = process.env): string | null =>
+  (env.OFFICE_TAILSCALE ? [env.OFFICE_TAILSCALE] : CANDIDATES).find((file) => existsSync(file)) ?? null;
 
 /** This computer's name on the tailnet, from `tailscale status --json`; null when Tailscale is stopped or signed out. */
 export function tailscaleName(status: unknown): string | null {

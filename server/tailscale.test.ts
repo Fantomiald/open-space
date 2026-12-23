@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { servesBridge, tailscaleName, tailscaleOwner } from './tailscale.ts';
+import path from 'node:path';
+import { findTailscale, servesBridge, tailscaleName, tailscaleOwner } from './tailscale.ts';
+
+describe('findTailscale', () => {
+  it('runs the program OFFICE_TAILSCALE names, and never the computer\'s own instead', () => {
+    assert.equal(findTailscale({ OFFICE_TAILSCALE: import.meta.filename }), import.meta.filename);
+    assert.equal(findTailscale({ OFFICE_TAILSCALE: path.join(import.meta.dirname, 'not-there') }), null);
+  });
+});
 
 describe('tailscaleName', () => {
   it('reads the computer name of a running Tailscale', () => {
