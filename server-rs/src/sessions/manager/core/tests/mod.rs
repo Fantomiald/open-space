@@ -18,6 +18,7 @@ use tempfile::TempDir;
 use crate::base::config::{Config, load_config};
 use crate::base::environment::Environment;
 use crate::claude::process::{ProcessFactory, ProcessHandle, ProcessHandlers};
+use crate::keys::secrets::SecretStore;
 use crate::sessions::manager::{AcpFactory, ManagerDeps, PipelineRun, SessionManager, Started};
 use crate::sessions::session::core::tests::{Fake, FakeProcess};
 pub(super) use crate::sessions::session::core::tests::{init, local, result, wait};
@@ -38,6 +39,8 @@ pub(super) struct Deps {
     pub rested: RefCell<Vec<String>>,
     /// other agents may run, and these are ready
     pub agents: RefCell<Option<Vec<String>>>,
+    /// how often the key store was asked for
+    pub keys_asked: Cell<u32>,
 }
 
 impl ManagerDeps for Deps {
@@ -78,6 +81,10 @@ impl ManagerDeps for Deps {
     }
     fn on_rested_alone(&self, session_id: &str) {
         self.rested.borrow_mut().push(session_id.to_owned());
+    }
+    fn secrets(&self) -> Option<Rc<SecretStore>> {
+        self.keys_asked.set(self.keys_asked.get() + 1);
+        None
     }
     fn spawn_acp_process(&self) -> Option<AcpFactory> {
         self.agents.borrow().is_some().then(|| Rc::new(|_, _| Err("no agent is started by these tests".to_owned())) as AcpFactory)
@@ -156,6 +163,7 @@ impl World {
             pipelines: RefCell::default(),
             rested: RefCell::default(),
             agents: RefCell::default(),
+            keys_asked: Cell::new(0),
         });
         Server { manager: SessionManager::new(deps.clone()), deps }
     }

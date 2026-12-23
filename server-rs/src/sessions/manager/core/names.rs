@@ -33,7 +33,8 @@ impl SessionManager {
         let others = self.all().into_iter().filter(|session| session.id() != except);
         others
             .flat_map(|session| {
-                let name = session.snapshot().name;
+                // not a copy of it: a long list is asked at each launch
+                let name = session.get().info.name.clone();
                 [Some(name), Some(session.shown_name()), session.live_name()]
             })
             .flatten()

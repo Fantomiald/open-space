@@ -344,7 +344,7 @@ impl SessionManager {
         if browsers.chrome {
             self.deps.open_user_chrome();
         }
-        let untrusted = self.get(id).is_some_and(|session| session.snapshot().untrusted == Some(true));
+        let untrusted = self.untrusted(id);
         launch.open_space_mcp = self.deps.open_space_mcp(id, untrusted);
         launch.workers = self.workers_of(id);
         if !launch.workers.is_empty() {
@@ -357,15 +357,19 @@ impl SessionManager {
         Ok(factory(launch, handlers))
     }
 
+    fn untrusted(&self, id: &str) -> bool {
+        self.get(id).is_some_and(|session| session.get().info.untrusted == Some(true))
+    }
+
     /// The account a session runs on: its own while that account is still there, else the main one ("").
     pub(crate) fn account_of(&self, id: &str) -> String {
-        let account = self.get(id).and_then(|session| session.snapshot().account);
+        let account = self.get(id).and_then(|session| session.get().info.account.clone());
         account.filter(|account| self.deps.accounts().is_some_and(|accounts| accounts.has(account))).unwrap_or_default()
     }
 
     /// The workers a session may delegate to: none without the open-space tools (an untrusted folder, no MCP server).
     pub(crate) fn workers_of(&self, id: &str) -> Vec<WorkerCli> {
-        let untrusted = self.get(id).is_some_and(|session| session.snapshot().untrusted == Some(true));
+        let untrusted = self.untrusted(id);
         if self.deps.open_space_mcp(id, untrusted).is_none() {
             return Vec::new();
         }

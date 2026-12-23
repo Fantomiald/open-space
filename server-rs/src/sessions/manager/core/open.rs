@@ -8,7 +8,7 @@ use shared::accounts::providers::{is_worker_cli, provider_can, sign_in_command};
 use shared::automation::triggers::is_restricted;
 use shared::lists::session_names::is_numbered_name;
 use shared::types::{
-    Effort, FolderCode, ImageUpload, MergeState, Num, OfficeEvent, OwnMessage, PermissionMode, ProviderCapability, SessionInfo, SessionOptions, SpawnedPolicy, Trust, WorkerCli,
+    Effort, FolderCode, ImageUpload, MergeState, OfficeEvent, OwnMessage, PermissionMode, ProviderCapability, SessionInfo, SessionOptions, SpawnedPolicy, Trust, WorkerCli,
 };
 use tokio::task::spawn_local;
 
@@ -76,7 +76,7 @@ impl SessionManager {
     }
 
     fn names(&self) -> HashSet<String> {
-        self.all().iter().map(|session| session.snapshot().name).collect()
+        self.all().iter().map(|session| session.get().info.name.clone()).collect()
     }
 
     fn insert(&self, info: SessionInfo, log: crate::sessions::store::log::SessionLog) -> Rc<Session> {
@@ -374,7 +374,6 @@ impl SessionManager {
         info.untrusted = untrusted.then_some(true);
         (info.project, info.spawned, info.from_run) = (source.project, source.spawned, source.from_run);
         (info.tags, info.role, info.allowed_tools, info.restrict) = (source.tags, source.role, source.allowed_tools, source.restrict);
-        info.seen_seq = None::<Num>;
         let log = self.open_log(&new).await;
         let session = self.insert(info, log);
         self.publish_new(&session);

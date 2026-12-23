@@ -464,9 +464,19 @@ impl SessionManager {
         self.state.borrow().limit_questions.open()
     }
 
+    /// Read field by field, never through a copy of the session: the key store asks this while it lists that session's
+    /// keys, and a copy lists them.
     pub fn place_of(&self, id: &str) -> Option<Place> {
-        let info = self.get(id)?.snapshot();
-        Some(Place { name: info.name, cwd: info.cwd, project: info.project, trigger: info.trigger.is_some(), untrusted: info.untrusted == Some(true), spawned: info.spawned })
+        let session = self.get(id)?;
+        let info = &session.get().info;
+        Some(Place {
+            name: info.name.clone(),
+            cwd: info.cwd.clone(),
+            project: info.project.clone(),
+            trigger: info.trigger.is_some(),
+            untrusted: info.untrusted == Some(true),
+            spawned: info.spawned,
+        })
     }
 
     // ── what is asked of one session ──

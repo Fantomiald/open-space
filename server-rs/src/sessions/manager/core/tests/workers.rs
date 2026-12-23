@@ -237,3 +237,20 @@ async fn the_project_is_read_once() {
     })
     .await;
 }
+
+/// The key store asks where a session stands while it lists that session's keys: a copy of the session would ask again,
+/// without end.
+#[tokio::test(start_paused = true)]
+async fn where_a_session_stands_asks_nothing_of_its_keys() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a() })).await.id;
+        server.deps.keys_asked.set(0);
+        assert!(server.manager.place_of(&id).is_some());
+        assert_eq!(server.deps.keys_asked.get(), 0);
+        server.manager.shutdown().await;
+    })
+    .await;
+}
