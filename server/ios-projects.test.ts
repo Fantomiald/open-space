@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { IosProjects, isIosProject } from './ios-projects.ts';
+import { IosProjects, SessionPlaces, isIosProject } from './ios-projects.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'ios-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
@@ -60,4 +60,15 @@ describe('the folders with an iOS app', () => {
     now = 200_000;
     assert.deepEqual([projects.has('/a'), looks], [true, 2]);
   });
+});
+
+it('looks at the folders again when a session comes, moves or ends, and once a minute, not at each of its messages', () => {
+  let now = 0;
+  const places = new SessionPlaces(() => now);
+  assert.deepEqual([places.moved('s1', '/a'), places.moved('s1', '/a'), places.moved('s2', '/a'), places.moved('s1', '/b'), places.moved('s1', null)], [true, false, true, true, true]);
+  assert.equal(places.moved('s1', null), false);
+  now += 60_000;
+  assert.deepEqual([places.moved('s2', '/a'), places.moved('s1', null)], [true, false]);
+  places.forget('s2');
+  assert.equal(places.moved('s2', '/a'), true);
 });

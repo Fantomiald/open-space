@@ -125,7 +125,7 @@ import { Computers, macDriver } from './computer.ts';
 import { AgreedApps } from './computer-agreed.ts';
 import { appIcon, appNames, ComputerWatch } from './computer-watch.ts';
 import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, openUserChrome, testerAgents, testerLane, userMcpServers } from './browser.ts';
-import { IosProjects } from './ios-projects.ts';
+import { IosProjects, SessionPlaces } from './ios-projects.ts';
 import { DroppedApps } from './dropped-apps.ts';
 import { SimulatorSettingsControl } from './simulator-settings.ts';
 import { SimulatorApps, starter } from './simulator-apps.ts';
@@ -272,7 +272,8 @@ const devicePermissions = () => settings.preferences.devicePermissions;
 function broadcast(message: ServerMessage, to: 'all' | 'master' = 'all') {
   sendTo(clients.keys(), message, to);
   if (message.t === 'session' || message.t === 'forgotten') glanceChanged();
-  if (message.t === 'session') setImmediate(lookForIosFolders);
+  if (message.t === 'session' && iosPlaces.moved(message.session.id, isOver(message.session) ? null : message.session.cwd)) setImmediate(lookForIosFolders);
+  if (message.t === 'forgotten') iosPlaces.forget(message.sessionId);
 }
 
 function sendTo(targets: Iterable<WebSocket>, message: ServerMessage, to: 'all' | 'master' = 'all') {
@@ -399,6 +400,7 @@ const simulatorSettings = new SimulatorSettingsControl({
 Promise.all([iosSimulators.init(), emulators.init()]).catch((error: unknown) => log('cannot look for the simulators', error));
 /** the sessions' folders with an iOS app: their windows show the Simulator tab */
 const iosProjects = new IosProjects();
+const iosPlaces = new SessionPlaces();
 let iosFolders: string[] = [];
 function lookForIosFolders() {
   const found = iosProjects.among(sessions.list().filter((session) => !isOver(session)).map((session) => session.cwd));

@@ -80,3 +80,21 @@ export class IosProjects {
     return [...new Set(folders)].filter((folder) => this.has(folder)).sort();
   }
 }
+
+export class SessionPlaces {
+  private readonly places = new Map<string, string | null>();
+  private readonly now: () => number;
+  private lookedAt = -Infinity;
+
+  constructor(now: () => number = Date.now) { this.now = now; }
+
+  moved(sessionId: string, folder: string | null): boolean {
+    const same = this.places.has(sessionId) && this.places.get(sessionId) === folder;
+    if (same && this.now() - this.lookedAt < FRESH_MS) return false;
+    this.places.set(sessionId, folder);
+    this.lookedAt = this.now();
+    return true;
+  }
+
+  forget(sessionId: string) { this.places.delete(sessionId); }
+}
