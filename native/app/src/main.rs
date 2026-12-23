@@ -3,8 +3,9 @@
 use std::process::ExitCode;
 
 use atrium_core::Part;
-use atrium_rune::desktop::{background, old_data, server, webview, window};
+use atrium_rune::desktop::{background, old_data, server, update, webview, window};
 use atrium_rune::{Atrium, app};
+use rune::Tx;
 
 const USAGE: &str = "usage: ATRIUM_PAIR=<pair link> atrium-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>] [--size <W>x<H>] [--theme dark|light] [--script <file.json>]";
 
@@ -55,6 +56,14 @@ fn headless_flags(args: &Args) -> Vec<String> {
     flags
 }
 
+/// Every way of quitting. A hook rather than lines after `run`: macOS ends the process from inside it on Cmd+Q. A second
+/// `on_quit` would replace this one, so what else quitting has to do is added here.
+fn quit(_: &mut Atrium, _: &mut Tx) {
+    server::stop();
+    // the sessions are closed: a new version can take this one's place
+    update::after_quit();
+}
+
 fn main() -> ExitCode {
     use atrium_core::net::link;
 
@@ -81,8 +90,7 @@ fn main() -> ExitCode {
     let (outbox, news) = link::start(link.clone());
     let atrium = app(Atrium::new(outbox, news, Some(link), args.part));
     // never the process's own arguments: the ones above are all it takes
-    window::setup(background::setup(atrium)).args(headless_flags(&args)).run();
-    server::stop();
+    window::setup(background::setup(atrium)).on_quit(quit).args(headless_flags(&args)).run();
     ExitCode::SUCCESS
 }
 
