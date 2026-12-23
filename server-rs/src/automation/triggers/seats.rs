@@ -60,6 +60,9 @@ pub trait SeatRoom {
 /// Why it is not wanted any more (its trigger deleted, its pipeline closed), or None.
 pub type Refused = Rc<dyn Fn() -> Option<String>>;
 
+/// Told that a wait ended without a place, and why.
+pub type Failed = Box<dyn FnOnce(&NoSeat)>;
+
 /// A place handed out: to be kept until the process started, or failed to. Dropping it gives it back.
 pub struct Seat {
     seats: Weak<Seats>,
@@ -80,6 +83,7 @@ struct Waiter {
     title: String,
     since: f64,
     refused: Option<Refused>,
+    failed: Option<Failed>,
     answer: oneshot::Sender<Result<Seat, NoSeat>>,
 }
 
@@ -116,6 +120,18 @@ impl Seats {
     /// when it has to wait. `refused`, asked while it waits: why it is not wanted any more, which takes it out of the line
     /// with that reason, before it makes any process let go.
     pub fn take(self: &Rc<Self>, on_wait: impl FnOnce(), refused: Option<Refused>, title: &str) -> impl Future<Output = Result<Seat, NoSeat>> + 'static {
+        self.take_telling(on_wait, refused, title, None)
+    }
+
+    /// `take`, with `failed` called by the `check()` that ends the wait without a place, before anything else runs. A task
+    /// waiting for the future only hears of it later: too late for one whose line must not be written to any more.
+    pub fn take_telling(
+        self: &Rc<Self>,
+        on_wait: impl FnOnce(),
+        refused: Option<Refused>,
+        title: &str,
+        failed: Option<Failed>,
+    ) -> impl Future<Output = Result<Seat, NoSeat>> + 'static {
         let (answer, answered) = oneshot::channel();
         if self.waiting() == 0 && self.available() > 0 {
             // the receiver is right here
@@ -123,7 +139,7 @@ impl Seats {
         } else {
             on_wait();
             self.last.set(self.last.get() + 1);
-            let waiter = Waiter { id: self.last.get(), title: title.to_owned(), since: self.room.now(), refused, answer };
+            let waiter = Waiter { id: self.last.get(), title: title.to_owned(), since: self.room.now(), refused, failed, answer };
             self.waiters.borrow_mut().push_back(waiter);
             self.arm();
         }
@@ -140,6 +156,7 @@ impl Seats {
     // No borrow is held while the room or a `refused` is asked: they may let a process go, which comes back here.
     pub fn check(self: &Rc<Self>) {
         let now = self.room.now();
+        let mut told = Vec::new();
         let ids: Vec<u64> = self.waiters.borrow().iter().rev().map(|waiter| waiter.id).collect();
         for id in ids {
             let Some((since, refused, left)) = self.find(id, |waiter| (waiter.since, waiter.refused.clone(), waiter.answer.is_closed())) else { continue };
@@ -154,7 +171,8 @@ impl Seats {
             }
             let Some(waiter) = self.remove(id) else { continue };
             let error = reason.map_or_else(|| NoSeat::TimedOut(self.timed_out()), NoSeat::Refused);
-            let _ = waiter.answer.send(Err(error));
+            let _ = waiter.answer.send(Err(error.clone()));
+            told.extend(waiter.failed.map(|failed| (failed, error)));
         }
         while self.waiting() > 0 && self.available() > 0 {
             let Some(waiter) = self.waiters.borrow_mut().pop_front() else { break };
@@ -163,6 +181,10 @@ impl Seats {
         }
         if self.waiting() == 0 {
             self.stop();
+        }
+        // once the line is as it stays: what they write may take a new place
+        for (failed, why) in told {
+            failed(&why);
         }
     }
 
@@ -190,8 +212,9 @@ impl Seats {
     }
 
     fn available(&self) -> i64 {
-        let granted = self.granted.get();
-        self.room.free(granted + 1) - granted as i64
+        let free = self.room.free(self.granted.get() + 1);
+        // read again: the room may have let a process go and looked at the line itself
+        free - self.granted.get() as i64
     }
 
     fn grant(self: &Rc<Self>) -> Seat {

@@ -1,7 +1,7 @@
 //! server/seats.test.ts.
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use tokio::task::{LocalSet, spawn_local, yield_now};
@@ -247,5 +247,48 @@ fn looks_for_a_place_by_itself() {
         room.live.set(0);
         tokio::time::sleep(Duration::from_secs(10)).await;
         assert!(left.borrow().is_none());
+    });
+}
+
+/// One place, and a room that looks at the line again while it says so, as letting an idle process go does.
+#[derive(Default)]
+struct LetsGo {
+    seats: RefCell<Weak<Seats>>,
+    free: Cell<i64>,
+    looking: Cell<bool>,
+}
+
+impl SeatRoom for LetsGo {
+    fn free(&self, _wanted: usize) -> i64 {
+        if let Some(seats) = self.seats.borrow().upgrade()
+            && !self.looking.replace(true)
+        {
+            seats.check();
+            self.looking.set(false);
+        }
+        self.free.get()
+    }
+    fn places(&self) -> usize {
+        1
+    }
+    fn timed_out(&self, _minutes: f64, _places: usize) -> String {
+        String::new()
+    }
+}
+
+/// Not in the old tests: what was handed out while the room was asked counts.
+#[test]
+fn counts_the_places_handed_out_while_the_room_is_asked() {
+    run(async {
+        let room = Rc::new(LetsGo::default());
+        let seats = Seats::new(room.clone(), Duration::from_secs(60), None);
+        let first = waiting_for(seats.take(|| {}, None, ""));
+        let second = waiting_for(seats.take(|| {}, None, ""));
+        room.seats.replace(Rc::downgrade(&seats));
+        room.free.set(1);
+        seats.check();
+        settled().await;
+        assert!(first.borrow().is_some() && second.borrow().is_none());
+        assert_eq!(seats.waiting(), 1);
     });
 }

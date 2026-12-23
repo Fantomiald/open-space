@@ -470,3 +470,39 @@ fn names_the_sessions_whose_messages_wait() {
         assert_eq!(it.wakes.sessions(), ["a", "b"]);
     });
 }
+
+/// Not in the old tests: news written once the line gave its place up, before anything else had run.
+#[test]
+fn keeps_the_news_that_follows_a_refused_place() {
+    run(async {
+        let it = setup(1);
+        it.alive("busy");
+        it.send("a", "from the pipeline");
+        it.office.over.borrow_mut().insert("a".into());
+        it.seats.check();
+        it.news("a", "checks failed");
+        tick().await;
+        it.rest("busy");
+        it.check().await;
+        assert_eq!(it.sent(), ["a: checks failed"]);
+        assert!(it.lost().is_empty());
+    });
+}
+
+/// Not in the old tests: the same once no place came in time. What waited is lost, the news takes a new place in the line.
+#[test]
+fn keeps_the_news_that_follows_a_wait_too_long() {
+    run(async {
+        let it = setup(1);
+        it.alive("busy");
+        it.send("a", "from the pipeline");
+        it.office.now.set(60_000.0);
+        it.seats.check();
+        it.news("a", "checks failed");
+        tick().await;
+        it.rest("busy");
+        it.check().await;
+        assert_eq!(it.sent(), ["a: checks failed"]);
+        assert!(matches!(it.lost().as_slice(), [(id, Lost::NoPlace(_))] if id == "a"));
+    });
+}

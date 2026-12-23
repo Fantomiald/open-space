@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use tokio::task::spawn_local;
 
-use super::seats::{NoSeat, Refused, SeatTimeout, Seats};
+use super::seats::{Failed, NoSeat, Refused, SeatTimeout, Seats};
 
 /// Why the messages of a session will not arrive.
 #[derive(Debug, Clone, PartialEq)]
@@ -228,25 +228,42 @@ impl Wakes {
                 })
             })
         };
-        let taking = self.seats.take(|| self.host.on_wait(session_id), Some(refused), &self.host.title(session_id));
+        // the line ends as soon as no place will come: what is written next must not queue behind it
+        let failed: Failed = {
+            let (wakes, id, held) = (Rc::downgrade(self), session_id.to_owned(), held.clone());
+            Box::new(move |why| {
+                if let Some(wakes) = wakes.upgrade() {
+                    wakes.settle(&id, &held, line, Some(why));
+                }
+            })
+        };
+        let taking = self.seats.take_telling(|| self.host.on_wait(session_id), Some(refused), &self.host.title(session_id), Some(failed));
         let (wakes, id) = (self.clone(), session_id.to_owned());
         spawn_local(async move {
             let answer = taking.await;
-            if !wakes.left(&id, &held, line) {
-                match (wakes.unwanted(&id, &held, line), &answer) {
-                    (Some(Unwanted::Awake), _) => wakes.flush(&id),
-                    (None, Ok(_)) => wakes.send_due(&id, &held),
-                    (None, Err(NoSeat::TimedOut(timeout))) => {
-                        // what a stop holds back stays
-                        wakes.take_due(&id, &held);
-                        wakes.host.on_lost(&id, &Lost::NoPlace(timeout.clone()));
-                    }
-                    _ => wakes.delete(&id),
-                }
+            if answer.is_ok() {
+                wakes.settle(&id, &held, line, None);
             }
             // only now: what was sent has its process, counted among the live ones
             drop(answer);
         });
+    }
+
+    /// What becomes of a line whose wait is over: a place is there (`no_seat` None), or none will come.
+    fn settle(&self, session_id: &str, held: &Rc<RefCell<Held>>, line: u64, no_seat: Option<&NoSeat>) {
+        if self.left(session_id, held, line) {
+            return;
+        }
+        match (self.unwanted(session_id, held, line), no_seat) {
+            (Some(Unwanted::Awake), _) => self.flush(session_id),
+            (None, None) => self.send_due(session_id, held),
+            (None, Some(NoSeat::TimedOut(timeout))) => {
+                // what a stop holds back stays
+                self.take_due(session_id, held);
+                self.host.on_lost(session_id, &Lost::NoPlace(timeout.clone()));
+            }
+            _ => self.delete(session_id),
+        }
     }
 
     fn deliver(&self, session_id: &str, messages: impl IntoIterator<Item = Message>) {
