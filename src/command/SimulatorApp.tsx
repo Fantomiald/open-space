@@ -83,7 +83,7 @@ export function AppBar({ session, app, logOpen, onLog, onApps, trouble }: {
   useKeptFocus(tools, phase);
   return (
     <header className="cp-panel-view__head cp-browser__bar cp-sim__app">
-      <span className="cp-sr-only" role="status">{phase === 'launching' ? words.steps[app.step ?? 'device'] : phase === 'failed' ? words.failedTitle[app.failure ?? 'tool'] : words.phases[phase]}</span>
+      <span className="cp-sr-only" role="status">{phase === 'launching' ? words.steps[app.step ?? 'device'] : phase === 'failed' ? words.failedTitle[app.failure ?? 'tool'] : phase === 'idle' ? `${words.phases.idle} · ${words.mayRun}` : words.phases[phase]}</span>
       {phase === 'launching' && <LaunchBar app={app} />}
       <AppMenu session={session} app={app} />
       <AppStatus id={statusButton(session.id)} app={app} android={android} trouble={trouble} />
@@ -116,7 +116,7 @@ function AppStatus({ id, app, android, trouble }: { id: string; app: SimulatorAp
       </button></Tooltip>
     );
   }
-  const status = <span className="cp-sim__status" data-on={app.phase === 'running'}><span className="cp-sim__led" /><span>{words.phases[app.phase]}</span></span>;
+  const status = <span className="cp-sim__status" data-on={app.phase === 'running'}><span className="cp-sim__led" /><span>{words.phases[app.phase]}</span>{app.phase === 'idle' && <span className="cp-sim__may-run">· {words.mayRun}</span>}</span>;
   return app.phase === 'running' ? status : <Tooltip text={words.onlyFromHere}>{status}</Tooltip>;
 }
 
@@ -126,6 +126,7 @@ function Launching({ app, android }: { app: SimulatorApp; android: boolean }) {
   const { elapsed, left, late } = launchProgress(app, useNow(1000));
   const step = app.step ?? 'device', steps = launchSteps(chosenApp(app), app.configuration, android);
   const time = (ms: number) => words.elapsed(Math.round(ms / 1000));
+  const about = left === null ? null : words.about(roundLeft(left));
   const built = app.built ? words.built(app.built, android) : '';
   const details = [
     words.stepOf(words.steps[step], steps.indexOf(step) + 1, steps.length),
@@ -137,8 +138,8 @@ function Launching({ app, android }: { app: SimulatorApp; android: boolean }) {
       <span className="cp-sim__status">
         <StartingIcon />
         <strong>{words.shortSteps[step]}</strong>
+        <span className="cp-sim__time">{about === null ? words.since(time(elapsed)) : <><span className="cp-sim__left">{words.left(about)}</span><span className="cp-sim__left-short">{about}</span></>}</span>
         {left === null && step === 'compile' && built && <span className="cp-sim__built">{built}</span>}
-        <span className="cp-sim__time">{left === null ? time(elapsed) : words.left(roundLeft(left))}</span>
       </span>
     </Tooltip>
   );

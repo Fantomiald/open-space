@@ -13,6 +13,8 @@
 .cp-app .cp-detail[data-working] > .cp-detail__head > .cp-fibre-line { display: block; }
 
 .cp-sim__app > .cp-fibre-line { display: block; height: 2px; }
+:root[data-motion='reduced'] .cp-sim__app > .cp-fibre-line { opacity: 1; background: var(--tone-work); }
+@media (prefers-reduced-motion: reduce) { .cp-sim__app > .cp-fibre-line { opacity: 1; background: var(--tone-work); } }
 .cp-sim__progress > span > .cp-fibre-line { display: block; bottom: 0; height: 100%; opacity: 1; }
 .cp-sim__progress > span > .cp-fibre-line > .cp-fibre-line__beam { width: 45%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tone-work) 40%, rgb(var(--ink))) 60%, transparent); }
 
