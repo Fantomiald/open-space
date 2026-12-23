@@ -49,16 +49,16 @@ export type ListSort = (typeof LIST_SORTS)[number];
 
 export interface RunFace { name: string; tags: readonly string[] }
 
-export interface ListOptions { sections?: ListSections; kept?: Kept | null; runs?: RunStatuses; byTag?: boolean; sort?: ListSort; faces?: ReadonlyMap<string, RunFace>; savedTags?: readonly SavedTag[] }
+export interface ListOptions { sections?: ListSections; kept?: readonly Kept[]; runs?: RunStatuses; byTag?: boolean; sort?: ListSort; faces?: ReadonlyMap<string, RunFace>; savedTags?: readonly SavedTag[] }
 
 const compareText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 
-export function listGroups(all: readonly SessionInfo[], seen: SeenSequences, { sections = NO_SECTIONS, kept = null, runs = NO_STATUSES, byTag = false, sort = 'state', faces = new Map(), savedTags = [] }: ListOptions = {}): ListGroup[] {
+export function listGroups(all: readonly SessionInfo[], seen: SeenSequences, { sections = NO_SECTIONS, kept = [], runs = NO_STATUSES, byTag = false, sort = 'state', faces = new Map(), savedTags = [] }: ListOptions = {}): ListGroup[] {
   const fronts = new Set([...teamFronts(all, seen).values()].map((session) => session.id));
   const shown = all.filter((session) => !session.team || fronts.has(session.id));
   const rank = (session: SessionInfo) => {
     const own = listRank(session, seen, runs);
-    return own === IDLE_RANK && session.id === kept?.id ? kept.rank : own;
+    return own === IDLE_RANK ? kept.find((each) => each.id === session.id)?.rank ?? own : own;
   };
   const faceOf = (session: SessionInfo) => (session.team ? faces.get(session.team.runId) : undefined);
   const nameOf = (session: SessionInfo) => (session.team ? faceOf(session)?.name || session.team.name : displayName(session));

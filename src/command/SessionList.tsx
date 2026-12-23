@@ -3,10 +3,10 @@
 // the open ones; a right click (a long press on a touch screen) has everything else.
 import { asksUser } from '../../shared/teams.ts';
 import { fromSentence } from '../../shared/activity.ts';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
 import { formatAge, plainText } from '../lib/format.ts';
-import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
+import { useMedia, WIDE_LAYOUT, TOUCH } from '../lib/media.ts';
 import { CacheDot } from './CacheDot.tsx';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -14,7 +14,8 @@ import { restingSessions, runStatus, runStatuses, sessionStatus } from '../state
 import { backgroundWork, stateLabel } from '../state/labels.ts';
 import { attentionKind, displayName, isWorking } from '../state/queue.ts';
 import { LIST_SORTS, listGroups, listRank, needOf, type Kept, type ListGroup, type ListSort } from '../state/list-groups.ts';
-import { useSessions } from '../state/sessions.ts';
+import { putAway, tabbed, useSessions } from '../state/sessions.ts';
+import { tabFor } from '../state/tabs.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { ProviderChip } from './ProviderChip.tsx';
 import { addSection, filedRuns, isPinned, moveSection, NO_SECTIONS, removeSection, renameSection, shiftSection, type ListSections } from '../../shared/list-sections.ts';
@@ -34,24 +35,26 @@ import { ResizeHandle } from './ResizeHandle.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { SessionPin, StatusPin } from './SessionFace.tsx';
-import { peopleOf } from './TeamSalon.tsx';
+import { peopleOf, runLabel } from './TeamSalon.tsx';
 import { FitTags } from './TagChips.tsx';
 import { MachineBadge, MachineOffline } from './MachineBadge.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 
 const AGENTS_SHOWN = 3;
 const LIST_WIDTH = { min: 220, max: 480 };
-const TOUCH = '(pointer: coarse)';
 
 type Carried = { kind: 'session' | 'section'; id: string };
 type MenuTarget = { kind: 'session' | 'section'; id: string } | { kind: 'list' };
+
+const DOUBLE_CLICK_MS = 500;
 
 export function SessionList() {
   const sessions = useSessions((s) => s.sessions);
   const known = useSessions((s) => s.claude !== null);
   const seen = useSessions((s) => s.seen);
   const openIds = useSessions((s) => s.openIds);
-  const selectedId = useSessions((s) => s.selectedId);
+  // in tabs, a new session being asked for is what shows
+  const selectedId = useSessions((s) => (s.launcherOpen && tabbed(s) ? null : s.selectedId));
   const show = useSessions((s) => s.show);
   const openNewSession = useSessions((s) => s.openNewSession);
   const [folded, setFolded] = useState(() => readPreference<string[]>('listFolded', []));
@@ -92,8 +95,15 @@ export function SessionList() {
   const [sort, setSort] = useState<ListSort>(() => { const saved = readPreference<ListSort>('listSort', 'state'); return LIST_SORTS.includes(saved) ? saved : 'state'; });
   const sortBy = (next: ListSort) => { writePreference('listSort', next); setSort(next); };
   // the one opened stays at its rank while it is the one in front
-  const [kept, setKept] = useState<Kept | null>(null);
-  const keptNow = kept?.id === selectedId ? kept : null;
+  const [kept, setKept] = useState<readonly Kept[]>([]);
+  const [settling, setSettling] = useState(false);
+  // for the time of a double click the one left stays too: the list would move under the pointer between the two clicks
+  const keptNow = useMemo(() => (settling ? kept : kept.filter((each) => each.id === selectedId)), [kept, settling, selectedId]);
+  useEffect(() => {
+    if (!settling) return;
+    const timer = window.setTimeout(() => setSettling(false), DOUBLE_CLICK_MS);
+    return () => window.clearTimeout(timer);
+  }, [settling, kept]);
   const sections = useSessions((s) => s.preferences.listSections ?? NO_SECTIONS);
   const edits = useCanSet('listSections');
   const touch = useMedia(TOUCH);
@@ -106,7 +116,7 @@ export function SessionList() {
   const [carried, setCarried] = useState<Carried | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const { menu, close: closeMenu, triggers } = useContextMenu<MenuTarget>();
-  const { leave, dialog } = useLeaving((id) => { if (useSessions.getState().openIds.includes(id)) useSessions.getState().closeOpen(id); });
+  const { leave, dialog } = useLeaving(putAway);
   const runs = useSessions((s) => s.teams.runs);
   const machines = useSessions((s) => s.machines);
   const away = (session: SessionInfo) => (session.machine && machines[session.machine]?.state === 'offline') || undefined;
@@ -133,11 +143,11 @@ export function SessionList() {
     openNewSession({ section: group.section });
   };
   const restAll = (group: ListGroup) => {
-    const { send, closeOpen } = useSessions.getState();
+    const { send } = useSessions.getState();
     for (const session of group.sessions) {
       if (session.team || session.permissions.length || isWorking(session) || backgroundWork(session).length) continue;
       send({ t: 'rest', sessionId: session.id });
-      if (openIds.includes(session.id)) closeOpen(session.id);
+      putAway(session.id);
     }
   };
   const endCarry = () => { setCarried(null); setOver(null); };
@@ -168,7 +178,7 @@ export function SessionList() {
   });
   const open = (id: string, alone = false) => {
     const session = sessions[id];
-    if (session && id !== selectedId) setKept({ id, rank: listRank(session, seen, statuses) });
+    if (session && id !== selectedId) { setKept([{ id, rank: listRank(session, seen, statuses) }, ...keptNow.filter((each) => each.id !== id)]); setSettling(true); }
     if (alone) useSessions.getState().showAlone(id);
     else show(id);
   };
@@ -187,6 +197,7 @@ export function SessionList() {
   };
   const draggable = edits && !touch;
 
+  const keep = (id: string) => { const { tabs, sessions: all, keepTab } = useSessions.getState(); keepTab(tabFor(tabs, all, id)); };
   const row = (session: SessionInfo) => {
     const status = sessionStatus(session, seen);
     const kind = attentionKind(session, seen);
@@ -194,7 +205,7 @@ export function SessionList() {
     const pin = isPinned(sections, session) ? <span className="cp-list__pinned" title={words.pinned}><PinIcon /></span> : null;
     const carries = draggable && !session.trigger;
     const entry = {
-      className: 'cp-list__entry', draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
+      className: 'cp-list__entry', onDoubleClick: () => keep(session.id), draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
       onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }),
     };
     if (session.team) return <li key={session.id} {...entry}><TeamEntry front={session} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} pin={pin} /></li>;
@@ -203,7 +214,7 @@ export function SessionList() {
       <li key={session.id} {...entry}>
         <button
           type="button" className="cp-list__item" data-status={status ?? 'idle'} data-active={session.id === selectedId} data-away={away(session)} aria-current={openIds.includes(session.id)}
-          onClick={(event) => open(session.id, event.shiftKey)}
+          onClick={(event) => { if (tabbed(useSessions.getState()) && (event.metaKey || event.ctrlKey)) useSessions.getState().toggleOpen(session.id); else open(session.id, event.shiftKey); }}
         >
           <SessionPin session={session} label={stateLabel(session, kind)} tile />
           <span className="cp-list__text">
@@ -444,7 +455,7 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen, pin }: {
   const name = run?.teamName || front.team?.name || team?.name || '';
   const progress = run && !run.ended ? runProgress(run, sessions, seen) : null;
   const status = progress ? runStatus(progress.reason) : sessionStatus(front, seen);
-  const state = progress ? words.list.progress[progress.reason](progress.members.map(nameOf).filter(Boolean).join(', ')) : stateLabel(front, attentionKind(front, seen));
+  const state = progress ? runLabel(run!, team, progress) : stateLabel(front, attentionKind(front, seen));
   const goes = !!run && !run.halted && ready.length > 0;
   return (
     <>

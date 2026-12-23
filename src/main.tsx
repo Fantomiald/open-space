@@ -21,6 +21,7 @@ import './design/onboarding.css';
 import './design/redesign-mobile.css';
 import './design/fibre.css';
 import './design/messages.css';
+import './design/open-tabs.css';
 import { App } from './App.tsx';
 import { ErrorBoundary } from './command/ErrorBoundary.tsx';
 import { OutApp } from './command/OutApp.tsx';

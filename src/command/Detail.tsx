@@ -6,6 +6,7 @@ import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
 import { buildFeed, lastNewPage, publishedPages } from '../state/feed.ts';
 import { isRunning, stateLabel } from '../state/labels.ts';
+import { closedPanels } from '../state/left-off.ts';
 import { useMedia } from '../lib/media.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
@@ -35,6 +36,7 @@ import { FilesView } from './FilesView.tsx';
 import { AgentsPanel, ChipLine, SessionTabs, useWorkViews, WorkTabs } from './SessionTabs.tsx';
 import { TeamBar } from './TeamBar.tsx';
 import { TerminalSlot } from './TerminalSlot.tsx';
+import { OpenTabs, useTabbed } from './OpenTabs.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
 import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PinIcon, PutBackIcon, UnpinIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
@@ -156,6 +158,9 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     : () => closeOpen(sessionId);
   const several = useSessions((s) => s.openIds.length > 1);
   const zoomed = useSessions((s) => s.zoomedId === sessionId);
+  const inTabs = useTabbed() && !detached;
+  const closeWindow = useSessions((s) => s.closeWindow);
+  const closeLabel = detached ? t.common.out.close : inTabs ? t.focus.openTabs.closeWindow : t.session.detail.hide;
   const headMenu = useContextMenu<string>();
   const zoom = useSessions((s) => s.zoom);
   const toggleZoom = () => zoom(zoomed ? null : sessionId);
@@ -186,14 +191,14 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const roomy = useRoomy(panel, true, Boolean(session));
   const team = useSessions((s) => (session?.team ? s.teams.runs.some((run) => run.id === session.team!.runId) : false));
   const [sideView, setSideView] = useState<PanelView>('changes');
-  const [panelClosed, setPanelClosed] = useState(() => readPreference<boolean>('panelClosed', false));
-  const keepPanelClosed = (closed: boolean) => { writePreference('panelClosed', closed); setPanelClosed(closed); };
+  const [panelClosed, setPanelClosed] = useState(() => (inTabs ? closedPanels.get(sessionId) : undefined) ?? readPreference<boolean>('panelClosed', false));
+  const keepPanelClosed = useCallback((closed: boolean) => { closedPanels.set(sessionId, closed); writePreference('panelClosed', closed); setPanelClosed(closed); }, [sessionId]);
   const beside = roomy;
   const panelView = beside && chosenView === 'thread' && !panelClosed ? sideView : chosenView;
   const side = isSideView(panelView, team);
   const split = beside && side;
   useEffect(() => { if (side) setSideView(panelView); }, [side, panelView]);
-  useEffect(() => { if (beside && isSideView(chosenView, team) && panelClosed) { writePreference('panelClosed', false); setPanelClosed(false); } }, [beside, chosenView, team, panelClosed]);
+  useEffect(() => { if (beside && isSideView(chosenView, team) && panelClosed) keepPanelClosed(false); }, [beside, chosenView, team, panelClosed, keepPanelClosed]);
   const closePanel = () => { keepPanelClosed(true); showPanel('thread'); };
   const narrowScreen = useMedia(COMPACT_CHIPS);
   const showPage = useSessions((s) => s.showPage);
@@ -289,6 +294,51 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             />
   );
   const headTriggers = headMenu.triggers('head');
+  const untrusted = session.untrusted && <span className="cp-detail__untrusted" role="img" aria-label={t.session.detail.untrusted} title={t.session.detail.untrustedTitle}><ShieldOffIcon /></span>;
+  const tagEditor = <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} suggested={session.suggestedTag} onDropSuggested={() => send({ t: 'dismissSuggestedTag', sessionId: session.id })} /></span>;
+  const chips = [
+    session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,
+    changes && changes.added + changes.removed > 0 ? (
+      <button
+        key="changes" type="button" className="cp-changes-chip" aria-pressed={panelView === 'changes'} title={`${t.session.changes.lineCounts(changes.added, changes.removed)}. ${t.session.detail.changesTitle}`}
+        onClick={() => showPanel(panelView === 'changes' ? 'thread' : 'changes')}
+      >
+        <span className="cp-detail__chip-label"><DiffIcon />{t.focus.tabs.changes}</span><LineCounts short added={changes.added} removed={changes.removed} />
+      </button>
+    ) : null,
+    session.worktree ? (
+      <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd, session.machine)}>
+        <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
+      </button>
+    ) : null,
+    feed.plan.length > 0 ? (
+      <details key="plan" className="cp-plan">
+        <summary title={planLabel} aria-label={planLabel}><PlanRing done={feed.plan.filter((item) => item.status === 'completed').length} total={feed.plan.length} />{feed.plan.filter((item) => item.status === 'completed').length}/{feed.plan.length}</summary>
+        <ul>{feed.plan.map((item) => <li key={item.text} data-status={item.status}>{item.text}</li>)}</ul>
+      </details>
+    ) : null,
+    keys && session.secrets ? (
+      <button key="keys" type="button" className="cp-changes-chip" title={t.session.detail.keysTitle} onClick={() => openSecrets(session.id)}><KeyIcon /><span className="cp-detail__chip-label">{t.session.detail.keys}</span><span className="cp-detail__chip-count">{session.secrets.length}</span></button>
+    ) : null,
+    session.background?.length ? <BackgroundTasks key="background" sessionId={session.id} tasks={session.background} /> : null,
+  ];
+  const controls = (
+    <div className="cp-detail__controls">
+      {beside && !split && (
+        <Tooltip text={t.focus.panelOpen}>
+          <button type="button" className="cp-icon-button" aria-label={t.focus.panelOpen} onClick={() => { keepPanelClosed(false); showPanel(sideView); }}><PanelRightIcon /></button>
+        </Tooltip>
+      )}
+      <SessionMenu items={headItems} />
+      {(!inTabs || several) && (
+        <Tooltip text={closeLabel}>
+          <button type="button" className="cp-icon-button cp-detail__hide" aria-label={closeLabel} onClick={inTabs ? () => closeWindow(session.id) : hide}><CloseIcon /></button>
+        </Tooltip>
+      )}
+    </div>
+  );
+  // in tabs, what a session says of itself goes under the bar; beside its panel, only when it says something
+  const said = !inTabs || !split || tags.length > 0 || !!session.suggestedTag || !!session.untrusted || !!session.machine || chips.some(Boolean);
   return (
     <aside
       ref={panel} className="cp-detail" data-active={active} data-working={working} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(displayName(session))} {...attachments.dropTarget}
@@ -300,60 +350,32 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       <header
         className="cp-detail__head" {...headTriggers} onPointerDown={(e) => { headTriggers.onPointerDown(e); if (carry && !(e.target as Element).closest(INTERACTIVE)) carry(session.id, e); }}
         onDoubleClick={(e) => { if (several && !(e.target as Element).closest('button, input, form')) toggleZoom(); }}>
-        <div className="cp-detail__title">
+        {inTabs && (
+          <div className="cp-open-bar">
+            <h2 className="cp-sr-only">{displayName(session)}</h2>
+            {editing === 'name' ? field() : <OpenTabs sessionId={session.id} />}
+            {!said && tagEditor}
+            {controls}
+          </div>
+        )}
+        {said && <div className="cp-detail__title" data-under={inTabs || undefined}>
           {!detached && (
             <button type="button" className="cp-icon-button cp-detail__back" aria-label={t.focus.back} onClick={hide}><ChevronLeftIcon /></button>
           )}
-          {editing === 'name' ? field() : (
+          {inTabs ? null : editing === 'name' ? field() : (
             <h2>
               <SessionPin session={session} label={stateLabel(session, attentionKind(session, seen))} />
               <span className="cp-detail__name" title={t.session.detail.renameHint} onDoubleClick={(e) => { e.stopPropagation(); setEditing('name'); }}><SessionTitle session={session} className="cp-detail__name-text" /></span>
-              {session.untrusted && <span className="cp-detail__untrusted" role="img" aria-label={t.session.detail.untrusted} title={t.session.detail.untrustedTitle}><ShieldOffIcon /></span>}
+              {untrusted}
             </h2>
           )}
+          {inTabs && untrusted}
           <MachineBadge session={session} since={false} />
-          <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} suggested={session.suggestedTag} onDropSuggested={() => send({ t: 'dismissSuggestedTag', sessionId: session.id })} /></span>
-          <ChipLine compact={several || narrowScreen}>
-            {[
-              session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,
-              changes && changes.added + changes.removed > 0 ? (
-                <button
-                  key="changes" type="button" className="cp-changes-chip" aria-pressed={panelView === 'changes'} title={`${t.session.changes.lineCounts(changes.added, changes.removed)}. ${t.session.detail.changesTitle}`}
-                  onClick={() => showPanel(panelView === 'changes' ? 'thread' : 'changes')}
-                >
-                  <span className="cp-detail__chip-label"><DiffIcon />{t.focus.tabs.changes}</span><LineCounts short added={changes.added} removed={changes.removed} />
-                </button>
-              ) : null,
-              session.worktree ? (
-                <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd, session.machine)}>
-                  <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
-                </button>
-              ) : null,
-              feed.plan.length > 0 ? (
-                <details key="plan" className="cp-plan">
-                  <summary title={planLabel} aria-label={planLabel}><PlanRing done={feed.plan.filter((item) => item.status === 'completed').length} total={feed.plan.length} />{feed.plan.filter((item) => item.status === 'completed').length}/{feed.plan.length}</summary>
-                  <ul>{feed.plan.map((item) => <li key={item.text} data-status={item.status}>{item.text}</li>)}</ul>
-                </details>
-              ) : null,
-              keys && session.secrets ? (
-                <button key="keys" type="button" className="cp-changes-chip" title={t.session.detail.keysTitle} onClick={() => openSecrets(session.id)}><KeyIcon /><span className="cp-detail__chip-label">{t.session.detail.keys}</span><span className="cp-detail__chip-count">{session.secrets.length}</span></button>
-              ) : null,
-              session.background?.length ? <BackgroundTasks key="background" sessionId={session.id} tasks={session.background} /> : null,
-            ]}
-          </ChipLine>
+          {tagEditor}
+          <ChipLine compact={several || narrowScreen}>{chips}</ChipLine>
           {!split && tabs}
-          <div className="cp-detail__controls">
-            {beside && !split && (
-              <Tooltip text={t.focus.panelOpen}>
-                <button type="button" className="cp-icon-button" aria-label={t.focus.panelOpen} onClick={() => { keepPanelClosed(false); showPanel(sideView); }}><PanelRightIcon /></button>
-              </Tooltip>
-            )}
-            <SessionMenu items={headItems} />
-            <Tooltip text={detached ? t.common.out.close : t.session.detail.hide}>
-              <button type="button" className="cp-icon-button cp-detail__hide" aria-label={detached ? t.common.out.close : t.session.detail.hide} onClick={hide}><CloseIcon /></button>
-            </Tooltip>
-          </div>
-        </div>
+          {!inTabs && controls}
+        </div>}
         {headMenu.menu && <ContextMenu key={headMenu.menu.id} menu={headMenu.menu} label={displayName(session)} onClose={headMenu.close}>{headItems(headMenu.close)}</ContextMenu>}
         {dialog}
         {secretsOpen && <SecretsDialog session={session} name={secretsOpen.name} onClose={() => openSecrets(null)} />}

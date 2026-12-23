@@ -4,7 +4,7 @@
  * Control elsewhere; the key is one printable character in lower case (`+` included) or a name of NAMED_KEYS.
  */
 
-export const SHORTCUT_ACTIONS = ['search', 'settings', 'usage', 'terminal', 'threadSearch', 'newSession', 'quickSession', 'tagSession', 'windowLeft', 'windowRight', 'windowZoom'] as const;
+export const SHORTCUT_ACTIONS = ['search', 'settings', 'usage', 'terminal', 'threadSearch', 'newSession', 'quickSession', 'tagSession', 'nextWaiting', 'lastTab', 'windowLeft', 'windowRight', 'windowZoom'] as const;
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number];
 export type Shortcuts = Record<ShortcutAction, string>;
 
@@ -17,6 +17,8 @@ export const DEFAULT_SHORTCUTS: Shortcuts = {
   newSession: 'n',
   quickSession: 'Shift+n',
   tagSession: 't',
+  nextWaiting: 'Mod+j',
+  lastTab: 'Mod+Alt+ArrowDown',
   windowLeft: 'Mod+Alt+ArrowLeft',
   windowRight: 'Mod+Alt+ArrowRight',
   windowZoom: 'Mod+Alt+ArrowUp',
@@ -110,8 +112,17 @@ export function parseShortcuts(raw: unknown): Partial<Shortcuts> {
   return found;
 }
 
+/** These came after the others: a combo the user had already given elsewhere stays there, and they have none. */
+const LATECOMERS = ['nextWaiting', 'lastTab'] as const;
+
 /** Every action's combo: the user's own, the default for the others. */
-export const resolveShortcuts = (overrides: Partial<Shortcuts> | undefined): Shortcuts => ({ ...DEFAULT_SHORTCUTS, ...overrides });
+export function resolveShortcuts(overrides: Partial<Shortcuts> | undefined): Shortcuts {
+  const resolved = { ...DEFAULT_SHORTCUTS, ...overrides };
+  for (const late of LATECOMERS) {
+    if (!overrides?.[late] && SHORTCUT_ACTIONS.some((action) => action !== late && resolved[action] === DEFAULT_SHORTCUTS[late])) resolved[late] = '';
+  }
+  return resolved;
+}
 
 /** The action a combo does, if any. */
 const ALIASES: Record<string, ShortcutAction> = { 'Mod+Shift+k': 'search' };
@@ -144,6 +155,7 @@ export interface KeyNames { mod: string; alt: string; shift: string; mac: boolea
 
 /** The keys of a combo as shown, one `<kbd>` each. */
 export function comboKeys(combo: string, names: KeyNames): string[] {
+  if (!combo) return ['—'];
   const { mods, key } = partsOf(combo);
   const order = names.mac ? (['Alt', 'Shift', 'Mod'] as const) : (['Mod', 'Alt', 'Shift'] as const);
   const label = { Mod: names.mod, Alt: names.alt, Shift: names.shift };

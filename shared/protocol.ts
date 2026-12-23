@@ -826,6 +826,16 @@ export interface Preferences extends WorkerPreferences {
   autoTagFallback: TagFallback;
   /** a session tagged like one of the user's sections goes in it, before where it was put by hand (shared/list-sections.ts) */
   sectionsByTag: boolean;
+  /** several sessions open show side by side, or as tabs, each window holding its own (src/state/tabs.ts) */
+  sessionLayout: SessionLayout;
+  /** the tabs are gathered by section of the session list */
+  tabsBySection: boolean;
+  /** a tab nobody opened for that many days closes when its session has nothing to say (0: never) */
+  quietTabs: number;
+  /** the tabs come back when Atrium opens, not only the sessions shown */
+  restoreTabs: boolean;
+  /** once a question or a permission is answered, the next session waiting for the user opens */
+  nextAfterAnswer: boolean;
   pipelineNews: boolean;
   absenceRecap: boolean;
   /** Remote Control turned on for each new session, as long as live slots are left (server/sessions.ts) */
@@ -1023,6 +1033,12 @@ export const RUN_PERMISSION_MINUTES = [0, 5, 10, 30, 60] as const;
 
 /** The choices of Preferences.idleCompact, in minutes. */
 export const IDLE_COMPACT_MINUTES = [0, 15, 30, 60, 120, 240] as const;
+
+export const SESSION_LAYOUTS = ['windows', 'tabs'] as const;
+export type SessionLayout = (typeof SESSION_LAYOUTS)[number];
+/** The choices of Preferences.quietTabs, in days. */
+export const QUIET_TABS_DAYS = [0, 1, 7] as const;
+export const DEFAULT_LAYOUT_PREFERENCES: Pick<Preferences, 'sessionLayout' | 'tabsBySection' | 'quietTabs' | 'restoreTabs' | 'nextAfterAnswer'> = { sessionLayout: 'windows', tabsBySection: true, quietTabs: 0, restoreTabs: true, nextAfterAnswer: false };
 
 /** How the windows and the thread are dressed, whatever the room's theme: only a skin, every control stays (tokens.css, components.css). */
 export const WINDOW_STYLES = ['classic', 'light', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'custom'] as const;

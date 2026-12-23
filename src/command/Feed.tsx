@@ -20,6 +20,7 @@ import { FeedSkeleton } from './Skeleton.tsx';
 import { PictureGallery, SentPictures } from './Pictures.tsx';
 import { ResultCard } from './ResultCard.tsx';
 import { PageCard, SentFiles, UserFiles } from './ThreadFiles.tsx';
+import { useTabbed } from './OpenTabs.tsx';
 import { ThreadScroller } from './ThreadScroller.tsx';
 
 export type Subagent = FeedItem & { kind: 'subagent' };
@@ -298,6 +299,7 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   feed: FeedData; sessionId: string; loading: boolean; speaker: string; working: boolean; drafts: Readonly<Record<string, string>>;
   agent: string | null; setAgent: (agentId: string | null) => void;
 }) {
+  const inTabs = useTabbed();
   // a picture, a page, a video or a text of the thread opened in large
   const [viewing, setViewing] = useState<Viewed | null>(null);
   const agents = useMemo(() => feed.items.filter((item): item is Subagent => item.kind === 'subagent'), [feed.items]);
@@ -317,7 +319,7 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   const lastTurn = shownAgent ? null : lastTurnOf(feed.items);
   const empty = loading ? <FeedSkeleton label={t.session.feed.loading} /> : entries.length === 0 && !shownAgent && <p className="cp-muted">{t.session.feed.empty}</p>;
   return (
-    <ThreadScroller entries={entries} isNews={isNews} isMine={isMine} thread={agent} tail={working} searching={searching} label={t.session.feed.region} empty={empty} viewing={viewing} onView={setViewing} messages={messages}>
+    <ThreadScroller entries={entries} isNews={isNews} isMine={isMine} memory={inTabs ? sessionId : undefined} thread={agent} tail={working} searching={searching} label={t.session.feed.region} empty={empty} viewing={viewing} onView={setViewing} messages={messages}>
       {shownAgent && (shownAgent.prompt || shownAgent.task).trim() && (
         <li className="cp-feed__item" data-kind="brief"><span className="cp-feed__who">{t.session.feed.mission}</span><p>{shownAgent.prompt || shownAgent.task}</p></li>
       )}

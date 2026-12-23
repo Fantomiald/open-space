@@ -5,6 +5,9 @@ export const WIDE_LAYOUT = '(min-width: 60.01rem)';
 
 export const SPLIT_HOME = '(min-width: 44.01rem) and (pointer: fine)';
 
+/** A finger, whatever the size of the screen. */
+export const TOUCH = '(pointer: coarse)';
+
 export const SMALL_SCREEN = '(max-width: 40rem)';
 
 /** Whether this media query matches, followed as it changes. */

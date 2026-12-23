@@ -102,4 +102,10 @@ describe('the action a combo does', () => {
     assert.equal(actionOf('Mod+Shift+k', resolveShortcuts({ search: 'Mod+p' })), undefined, 'moved elsewhere, the search leaves it');
     assert.equal(actionOf('Mod+Shift+k', resolveShortcuts({ terminal: 'Mod+Shift+k' })), 'terminal', 'given to another action, it goes there');
   });
+
+  it('a combo given to another action before the next session had it stays there', () => {
+    assert.deepEqual(parseShortcuts({ search: 'Mod+j' }), { search: 'Mod+j' });
+    assert.equal(actionOf('Mod+j', resolveShortcuts({ search: 'Mod+j' })), 'search');
+    assert.equal(actionOf('Mod+j', resolveShortcuts({})), 'nextWaiting');
+  });
 });

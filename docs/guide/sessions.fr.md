@@ -57,6 +57,22 @@ Une session n'est pas libérée, ni par l'inactivité ni pour faire de la place,
 
 Ces sessions comptent dans la limite tant qu'elles tournent. Avec **Remote Control par défaut** activé, les nouvelles sessions démarrent sans Remote Control quand il resterait moins de 2 places libres. Leur bouton l'active quand même.
 
+## Plusieurs sessions ouvertes
+
+**Réglages > Apparence > Plusieurs sessions ouvertes** choisit entre **Fenêtres** (par défaut), côte à côte, et **Onglets**. Sur un écran étroit, une seule session s'affiche à la fois.
+
+En onglets :
+
+- Un clic dans la liste ouvre un onglet provisoire, en italique : le prochain prend sa place. Un double-clic, un message ou une réponse le garde.
+- Fermer un onglet n'arrête pas sa session. L'horloge de la barre rouvre les derniers fermés.
+- Les onglets suivent les sections de la liste. Un clic sur le nom d'une section la replie. Ceux qui n'ont pas la place sont derrière **+N**.
+- Le clic droit déplace un onglet, l'envoie dans une autre fenêtre ou en ferme plusieurs. On peut aussi le glisser. Ctrl/Cmd+clic l'ouvre dans une nouvelle fenêtre.
+- Au clavier : les flèches vont d'un onglet à l'autre, Entrée ouvre, Suppr ferme (fn+⌫ sur un Mac).
+
+Le même endroit des réglages peut fermer les onglets calmes au bout d'un jour ou d'une semaine : ceux d'une session au repos, qui n'attend rien de toi et n'a pas de message non envoyé.
+
+**Réglages > Nouvelles sessions > Enchaîner les réponses** ouvre la session suivante qui t'attend dès que tu as répondu, sauf si tu es en train d'écrire.
+
 ## Le terminal
 
 **Réglages > Général > Terminal** choisit où s'ouvre le terminal d'une session (Ctrl/Cmd+Alt+T, la palette, le bouton terminal de la session) :
