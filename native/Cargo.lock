@@ -2247,6 +2247,11 @@ version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=42a2073936bd98a4bc24c3029bb7245ebdb3808e#42a2073936bd98a4bc24c3029bb7245ebdb3808e"
 
 [[package]]
+name = "rune-audio"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=42a2073936bd98a4bc24c3029bb7245ebdb3808e#42a2073936bd98a4bc24c3029bb7245ebdb3808e"
+
+[[package]]
 name = "rune-codecs"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=42a2073936bd98a4bc24c3029bb7245ebdb3808e#42a2073936bd98a4bc24c3029bb7245ebdb3808e"
@@ -2529,6 +2534,7 @@ dependencies = [
  "bytemuck",
  "js-sys",
  "libc",
+ "rune-audio",
  "rune-core",
  "rune-dbus",
  "rune-gpu",
