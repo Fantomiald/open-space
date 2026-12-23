@@ -1,6 +1,7 @@
 // Turns a session's event log into the thread shown in the detail panel. Pure function.
 import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
 import type { BranchNews, FileDiff, GeneratedPicture, ImageFailure, LoggedEvent, PlanItem, ResultInfo, SentFile, SessionInfo, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
+import { visibleEvents } from '../../shared/cuts.ts';
 import { t } from '../i18n/index.ts';
 import { resultVersions } from './result-versions.ts';
 
@@ -30,7 +31,9 @@ export type FeedItem =
   | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[]; generated?: GeneratedPicture; /** a result card, its version among those of the same title, `replaced` by a later one */ result?: ResultInfo; version?: number; replaced?: true }
   | { id: number; kind: 'artifact'; at: number; author: string | null; agent: string | null; title: string; url: string; stored: string | null; bundle: string | null }
   /** a command the user ran with "!": `code` null while it runs (or when stopped after too long), `done` once it ended */
-  | { id: number; kind: 'shell'; at: number; shellId: string; command: string; output: string; code: number | null; done: boolean; ms: number; byUser: boolean };
+  | { id: number; kind: 'shell'; at: number; shellId: string; command: string; output: string; code: number | null; done: boolean; ms: number; byUser: boolean }
+  | { id: number; kind: 'rewound'; at: number; exchanges: number; files?: number }
+  | { id: number; kind: 'forked'; at: number; from: string; name: string };
 
 export interface Feed { items: FeedItem[]; plan: PlanItem[] }
 
@@ -50,7 +53,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
   const author = (who: string) => (who === 'chef' ? null : subagents.get(who)?.name ?? t.session.feed.subagent);
   const agent = (who: string) => (who === 'chef' ? null : who);
 
-  for (const { seq, at, ev } of events) {
+  for (const { seq, at, ev } of visibleEvents(events)) {
     // a command run with "!" is the user's own, outside the turns
     if (!turnFirst && ev.k !== 'state' && ev.k !== 'init' && ev.k !== 'shell' && ev.k !== 'shell_done') turnFirst = seq;
     switch (ev.k) {
@@ -134,6 +137,8 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         break;
       }
       case 'end': items.push({ id: seq, kind: 'turn', at, ok: ev.ok, stopped: ev.stopped === true, ms: ev.ms, startId: turnFirst || seq }); turnStart = items.length; turnFirst = 0; break;
+      case 'cut': if (ev.why === 'rewind') items.push({ id: seq, kind: 'rewound', at, exchanges: ev.exchanges ?? 0, files: ev.files }); turnStart = items.length; turnFirst = 0; break;
+      case 'forked': items.push({ id: seq, kind: 'forked', at, from: ev.from, name: ev.name }); turnStart = items.length; turnFirst = 0; break;
       case 'files': {
         const run = ev.generated?.run ? subagents.get(ev.generated.run)?.image : undefined;
         if (run && ev.generated) for (const file of ev.files) run.pictures.push({ file, generated: ev.generated });

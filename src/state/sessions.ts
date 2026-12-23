@@ -524,6 +524,14 @@ export interface CommandPostState {
   openNewSession: (draft: NewSessionDraft | null) => void;
   /** adds to what is typed in a session's field, for the user to read and send */
   fillDraft: (sessionId: string, text: string) => void;
+  rewindPreview: Extract<ServerMessage, { t: 'rewindPreview' }> | null;
+  /** the message that comes back in the field once the session went back before it, or was forked there (`fork`) */
+  returning: { sessionId: string; text: string; fork?: true } | null;
+  /** the one that did, taken back out of the field when that is undone */
+  returned: { sessionId: string; text: string } | null;
+  rewind: (sessionId: string, before: number, files: boolean, text: string) => void;
+  undoRewind: (sessionId: string) => void;
+  fork: (sessionId: string, before: number | null, text: string) => void;
   closeLauncher: () => void;
   /** `fromServer`: a toast the server sent, which it keeps among its own lines (so the page does not) */
   toast: (kind: Toast['kind'], text: string, fromServer?: boolean) => void;
@@ -666,6 +674,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   simulatorSettings: {},
   simulatorElements: {},
   filledDrafts: {},
+  rewindPreview: null,
+  returning: null,
+  returned: null,
   iosFolders: [],
   computers: {},
   computerSupport: 'notMac',
@@ -855,6 +866,11 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (seenElsewhere !== s.seen) writePreference('seen', seenElsewhere);
         set({ sessions: { ...previous, [message.session.id]: message.session }, seen: seenElsewhere });
         followTeamWriter(previous[message.session.id], message.session);
+        const back = s.returning;
+        if (back && (back.fork ? s.awaitingNew && !previous[message.session.id] : back.sessionId === message.session.id && message.session.rewound)) {
+          set({ returning: null, returned: { sessionId: message.session.id, text: back.text } });
+          get().fillDraft(message.session.id, back.text);
+        }
         if (s.awaitingNew && !previous[message.session.id]) {
           // a new session with several open joins them when there is room, else takes the place of the one in use
           // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
@@ -953,6 +969,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'accounts': set({ accounts: message.accounts }); break;
       case 'appUpdate': set({ appUpdate: message.update }); break;
       case 'git': case 'gitStale': case 'gitFiles': case 'gitDone': case 'pr': case 'prFiles': useGit.getState().receive(message); break;
+      case 'rewindPreview': set({ rewindPreview: message }); break;
       case 'changes': set({ changes: { ...s.changes, [message.sessionId]: message.changes } }); break;
       case 'browser': {
         const id = browserId(message.sessionId, message.lane);
@@ -1082,7 +1099,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'modStore': heardModStore(message.id, message.name, message.value); break;
       case 'toast':
         s.toast(message.kind, message.text, true);
-        if (message.kind === 'error') set({ awaitingNew: false, modsInstalling: [], modsAsked: 0, besideOf: null, teamWriters: withoutPending(s.teamWriters) });
+        if (message.kind === 'error') set({ awaitingNew: false, returning: null, modsInstalling: [], modsAsked: 0, besideOf: null, teamWriters: withoutPending(s.teamWriters) });
         break;
       // emptied from a page (this one or another): this page's own toasts go too
       case 'logs': set({ serverLogs: message.entries, ...(message.cleared ? { shownToasts: [] } : {}) }); break;
@@ -1595,6 +1612,18 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   openTerminal: (sessionId) => get().send(sessionId ? { t: 'openTerminal', sessionId } : { t: 'openTerminal' }),
+  rewind: (sessionId, before, files, text) => { if (get().send({ t: 'rewind', sessionId, before, files })) set({ returning: text ? { sessionId, text } : null }); },
+  undoRewind: (sessionId) => {
+    if (!get().send({ t: 'undoRewind', sessionId })) return;
+    const { returned } = get();
+    if (returned?.sessionId !== sessionId || readDraft(sessionId).trim() !== returned.text.trim()) return;
+    writeDraft(sessionId, '');
+    set((s) => ({ returned: null, filledDrafts: { ...s.filledDrafts, [sessionId]: (s.filledDrafts[sessionId] ?? 0) + 1 } }));
+  },
+  fork: (sessionId, before, text) => {
+    if (!get().send({ t: 'fork', sessionId, before })) return;
+    set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null, returning: text ? { sessionId, text, fork: true } : null });
+  },
   duplicateSession: (sessionId) => { if (get().send({ t: 'duplicate', sessionId })) set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null }); },
   createSession: (options) => {
     if (!get().send({ t: 'create', options })) return false;

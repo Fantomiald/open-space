@@ -1,0 +1,67 @@
+import { useEffect } from 'react';
+import { t } from '../i18n/index.ts';
+import { useCan } from './useCan.ts';
+import { useSessions } from '../state/sessions.ts';
+import { ForkIcon, MessageIcon, UndoIcon } from './Icons.tsx';
+import { Modal } from './Modal.tsx';
+
+const NAMED = 3;
+
+function filesLine(files: readonly string[]): string {
+  const words = t.session.message.rewind;
+  if (!files.length) return words.noChange;
+  const names = files.slice(0, NAMED).map((file) => file.split('/').at(-1) ?? file);
+  return words.filesBack(names, files.length - names.length);
+}
+
+export function RewindDialog({ sessionId, before, text, own, onClose }: { sessionId: string; before: number; text: string; own: boolean; onClose: () => void }) {
+  const send = useSessions((s) => s.send);
+  const rewind = useSessions((s) => s.rewind);
+  const preview = useSessions((s) => (s.rewindPreview?.sessionId === sessionId && s.rewindPreview.before === before ? s.rewindPreview : null));
+  const allowed = useCan('rewind');
+  const words = t.session.message.rewind;
+  useEffect(() => { send({ t: 'previewRewind', sessionId, before }); }, [send, sessionId, before]);
+  const go = (files: boolean) => { rewind(sessionId, before, files, own ? text : ''); onClose(); };
+  return (
+    <Modal title={own ? words.titleOwn : words.title} onClose={onClose}>
+      <p className="cp-rewind__what">{preview ? words.what(preview.exchanges, own) : words.reading}</p>
+      <div className="cp-choices">
+        <button type="button" className="cp-choice" data-autofocus={preview?.files ? '' : undefined} disabled={!allowed || !preview?.files} onClick={() => go(true)}>
+          <span><UndoIcon /></span>
+          <strong>{words.both}</strong>
+          <small title={preview?.files?.join('\n')}>{!preview ? words.reading : preview.files ? filesLine(preview.files) : preview.why}</small>
+        </button>
+        <button type="button" className="cp-choice" disabled={!allowed || !preview} onClick={() => go(false)}>
+          <span><MessageIcon /></span>
+          <strong>{words.talkOnly}</strong>
+          <small>{words.filesStay}</small>
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+export function RewoundLine({ sessionId, id, exchanges, files }: { sessionId: string; id: number; exchanges: number; files?: number }) {
+  const undoable = useSessions((s) => s.sessions[sessionId]?.rewound?.cut === id);
+  const undoRewind = useSessions((s) => s.undoRewind);
+  const allowed = useCan('undoRewind');
+  const words = t.session.message.rewind;
+  if (!undoable) return null;
+  return (
+    <li className="cp-feed__item cp-thread-line" data-kind="rewound">
+      <UndoIcon /><span>{words.done(exchanges, files)}</span>
+      {allowed && <button type="button" onClick={() => undoRewind(sessionId)}>{words.undo}</button>}
+    </li>
+  );
+}
+
+export function ForkedLine({ from, name }: { from: string; name: string }) {
+  const known = useSessions((s) => !!s.sessions[from]);
+  const words = t.session.message;
+  return (
+    <li className="cp-feed__item cp-thread-line" data-kind="forked">
+      <ForkIcon /><span>{words.forkedFrom(name)}</span>
+      {known && <button type="button" onClick={() => useSessions.getState().show(from)}>{words.open}</button>}
+    </li>
+  );
+}
