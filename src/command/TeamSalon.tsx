@@ -66,6 +66,7 @@ export interface Person {
   pause?: string;
   agent?: string;
   blocked?: string[];
+  blockedAgain?: boolean;
   ko?: string;
   taken?: boolean;
   holds?: string[];
@@ -83,7 +84,7 @@ export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly 
       const script = known?.script || member.script ? { script: known?.script?.command ?? '' } : {};
       return {
         ...script, id: member.memberId, name: known?.name || member.name || member.memberId, job: agentOf(agents, known?.agent)?.role || frozen?.role || known?.job || (known?.script ? t.teams.flow.script : ''), step: member.step, sessionId: member.sessionId, part: known?.prompt ?? '', after: known?.after ?? [], ...(known?.wait ? { pause: waitName(known.wait) } : {}),
-        ...(known?.agent ? { agent: known.agent } : {}), ...(member.blocked ? { blocked: member.blocked } : {}),
+        ...(known?.agent ? { agent: known.agent } : {}), ...(member.blocked ? { blocked: member.blocked } : {}), ...(member.blockedAgain ? { blockedAgain: true } : {}),
         ...(member.step === 'done' && member.verdict === 'ko' ? { ko: member.reason ?? '', taken: !!plan && koTakers(plan, run.members, member.memberId).length > 0, holds: plan && !koTakers(plan, run.members, member.memberId).length ? run.members.filter((other) => heldByKo(plan, run.members, other.memberId).includes(member.memberId)).map((other) => plan.members.find((each) => each.id === other.memberId)?.name ?? other.memberId) : [] } : {}),
       };
     }),
@@ -717,6 +718,14 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
     if (person.script !== undefined) openScript(person.id);
     else if (person.sessionId) teamTab(run.id, from, person.sessionId, run.leadSessionId ?? from);
   };
+  const blockedCard = (person: Person, own: SessionInfo | undefined) => (
+    <div className="cp-permission cp-salon__go" data-step="blocked" role="group" aria-label={words.blockedTitle(person.name)}>
+      {person.blocked && <p className="cp-permission__reason">{person.blocked.join('\n')}</p>}
+      <div className="cp-permission__actions">
+        <button type="button" className="cp-button" data-variant="primary" disabled={!own} onClick={() => { if (own) teamTab(run.id, from, own.id, run.leadSessionId ?? from); }}><MessageIcon />{words.answer(person.name)}</button>
+      </div>
+    </div>
+  );
   const title = item.kind === 'go' ? (item.person.pause ?? words.goTitle(item.person.name))
     : item.kind === 'blocked' ? words.blockedTitle(item.person.name)
     : item.kind === 'ko' ? words.koTitle(item.person.name)
@@ -738,14 +747,12 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
       </header>
       <div className="cp-salon__request">
         {item.kind === 'go' && <GoCard key={item.id} run={run} person={item.person} people={people} face={face(item.person.name, item.person.agent, 'sm')} />}
-        {item.kind === 'blocked' && (
-          <div className="cp-permission cp-salon__go" data-step="blocked" role="group" aria-label={words.blockedTitle(item.person.name)}>
-            {item.person.blocked && <p className="cp-permission__reason">{item.person.blocked.join('\n')}</p>}
-            <div className="cp-permission__actions">
-              <button type="button" className="cp-button" data-variant="primary" disabled={!item.own} onClick={() => { if (item.own) teamTab(run.id, from, item.own.id, run.leadSessionId ?? from); }}><MessageIcon />{words.answer(item.person.name)}</button>
-            </div>
-          </div>
-        )}
+        {item.kind === 'blocked' && (item.person.blockedAgain && item.person.blocked ? (
+          <details key={item.id} className="cp-salon__again">
+            <summary><span>{item.person.blocked.join(' · ')}</span></summary>
+            {blockedCard(item.person, item.own)}
+          </details>
+        ) : blockedCard(item.person, item.own))}
         {item.kind === 'ko' && (
           <div className="cp-permission cp-salon__go" data-step="ko" role="group" aria-label={words.koTitle(item.person.name)}>
             {item.person.ko && <p className="cp-permission__reason">{item.person.ko}</p>}

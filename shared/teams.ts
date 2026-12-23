@@ -137,6 +137,8 @@ export interface TeamRunMember {
   takesBack?: string[];
   /** what blocks it: the pending lines its last turn left (set_pending) */
   blocked?: string[];
+  /** the same lines as when its turn before ended: the user already saw them */
+  blockedAgain?: boolean;
   verdict?: 'ok' | 'ko';
   reason?: string;
   readyAt?: number;

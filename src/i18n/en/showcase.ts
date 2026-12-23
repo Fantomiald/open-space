@@ -11,14 +11,15 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.10': {
-        title: 'Your agent uses your Mac',
+      '2.11': {
+        title: 'Your mobile app, in the session',
+        thanks: 'Thanks to gcazin for the simulator.',
         items: {
-          computer: { title: 'Mac apps', text: 'Turn them on in a session: the agent opens Notes, Slack or Figma, looks at the window, clicks and types. You follow it live.' },
-          agree: { title: 'Nothing without your yes', text: 'It asks before each app. For Terminal or VS Code, it shows what it is about to type, every time.' },
-          stop: { title: 'Move the mouse, it stops', text: 'You take over whenever you want, and Stop ends everything.' },
-          mods: { title: 'Your mods on your accounts', text: 'Jira and Linear go through the Tools page. A mod being made shows its steps and its time.' },
-          logos: { title: '56 more logos', text: 'Almost all your tools have theirs. For the others, use your own picture.' },
+          simulator: { title: 'iOS simulator and Android emulator', text: 'A tab next to the browser shows the device live. You touch it, so does the agent, and you see where it acts.' },
+          launch: { title: 'Run the app in one click', text: 'Atrium builds, installs and opens the folder’s app. If it breaks, the session gets the error to fix.' },
+          several: { title: 'Three devices side by side', text: 'The same app on an iPhone, an iPad and an Android, and one gesture repeated on all of them.' },
+          jira: { title: 'Jira with your real statuses', text: 'The columns of your board, the details of your issues, and the columns you don’t need hidden.' },
+          signedOut: { title: 'A signed out account shows', text: 'A Claude account that is signed out says so, with a button to sign in again.' },
         },
       },
     },

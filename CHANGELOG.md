@@ -1,5 +1,17 @@
 # Versions
 
+## 2.11.0
+
+- Simulateur iOS et émulateur Android dans un onglet, à côté du navigateur: l'appareil s'affiche en direct, tu le touches et l'agent aussi. L'onglet apparaît quand le dossier contient une app iOS, Android ou Expo. Merci à gcazin.
+- « Lancer l'app » compile, installe et ouvre l'app du dossier. En cas d'échec, tu vois les erreurs avec leur ligne, et un bouton prépare le message pour que la session corrige.
+- Jusqu'à trois appareils côte à côte, le journal de l'app, la vidéo de l'écran, les éléments lus par VoiceOver, et de quoi régler thème, taille du texte, position ou autorisations.
+- Le simulateur iOS demande un Mac avec une puce Apple et Xcode. Android demande Android Studio, sur Mac, Windows ou Linux.
+- Mod Jira: les colonnes sont les vrais états de ton Jira, le détail d'un ticket s'ouvre, et tu lâches un ticket n'importe où dans une colonne. Le « - » d'une colonne la masque. Linear a le même tableau.
+- Jira, Linear et Sentry portent leur logo partout, à la place d'une icône.
+- Le réglage du bouton ↻ n'apparaît plus que pour les mods remplis par un automate.
+- Un compte Claude déconnecté est signalé, avec un bouton pour le reconnecter.
+- Corrections: une session nommée avec « @ » est appelée par le titre que tu vois, un compte ajouté garde sa connexion, et les chargements (cercles, trois points, blocs gris) continuent de bouger quand Atrium n'est plus la fenêtre active.
+
 ## 2.10.0
 
 - Apps du Mac: un agent peut se servir des vraies apps de ton Mac. Il ouvre Notes, Slack ou Figma, regarde la fenêtre, clique et tape. C'est éteint au départ, et s'active session par session (macOS 15 ou plus récent, sessions sur Claude). Merci à JbPons.

@@ -952,7 +952,7 @@ export class SessionManager {
     return [
       ...this.introduceTools(tools, text, !this.sessions.get(sessionId)?.snapshot().provider),
       ...pipelines.map(({ run, lead, mention }) => (lead.wake() ? st.prompt.mentionPipeline(mention, run.name, lead.shownName, lead.addressName) : st.prompt.mentionAsleep(mention, lead.shownName))),
-      ...found.map(({ session, info, mention }) => (session.wake() ? st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title })) : st.prompt.mentionAsleep(mention, session.shownName))),
+      ...found.map(({ session, info, mention }) => (session.wake() ? st.prompt.mention(mention, session.titleShown, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title })) : st.prompt.mentionAsleep(mention, session.titleShown))),
     ].join('\n');
   }
 

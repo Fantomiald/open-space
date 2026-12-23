@@ -1810,6 +1810,7 @@ export class Session {
   private launchedName = '';
 
   get shownName() { return (!this.info.titleDraft && this.info.title) || this.info.name; }
+  get titleShown() { return this.info.title || this.info.name; }
   private get launchName() { return this.deps.nameTaken?.(this.shownName) ? this.info.name : this.shownName; }
   get liveName() { return this.process?.alive ? this.launchedName : undefined; }
   get addressName() { return this.liveName ?? this.launchName; }

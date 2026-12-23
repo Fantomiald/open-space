@@ -204,7 +204,7 @@ function parseStored(raw: unknown): TeamsState {
         ...(member.approved === true ? { approved: true } : {}), ...(asString(member.error) ? { error: asString(member.error).slice(0, 300) } : {}),
         ...(asNumber(member.sentBack) ? { sentBack: Math.max(0, Math.floor(asNumber(member.sentBack)!)) } : {}), ...(asString(member.returnTo) ? { returnTo: asString(member.returnTo) } : {}),
         ...(takesBack.length ? { takesBack } : {}),
-        ...(blockedOf(member.blocked).length ? { blocked: blockedOf(member.blocked) } : {}),
+        ...(blockedOf(member.blocked).length ? { blocked: blockedOf(member.blocked) } : {}), ...(member.blockedAgain === true ? { blockedAgain: true } : {}),
         ...(member.verdict === 'ok' || member.verdict === 'ko' ? { verdict: member.verdict } : {}), ...(asString(member.reason) ? { reason: asString(member.reason).slice(0, MAX_VERDICT) } : {}),
         ...(asNumber(member.readyAt) ? { readyAt: asNumber(member.readyAt) } : {}), ...(asNumber(member.startedAt) ? { startedAt: asNumber(member.startedAt) } : {}), ...(member.late === true ? { late: true } : {}), ...(member.nudged === true ? { nudged: true } : {}),
         ...(script ? { script } : {}),
@@ -920,6 +920,16 @@ export class Teams {
     return null;
   }
 
+  /** An agent changed what it leaves pending (set_pending): a blocked one with nothing left is at work again, without waiting for its turn to end. */
+  async pendingChanged(sessionId: string) {
+    const found = this.runOf(sessionId);
+    const member = found?.run.members.find((each) => each.memberId === found.member);
+    if (!found || found.run.ended || member?.step !== 'blocked' || blockedOf(this.options.pending?.(sessionId)).length) return;
+    member.step = 'started';
+    delete member.blocked;
+    await this.store();
+  }
+
   async turnEnded(sessionId: string, how: TurnEnd) {
     const found = this.runOf(sessionId);
     if (!found || found.run.ended) return;
@@ -986,6 +996,7 @@ export class Teams {
       const again = member.blocked?.join('\n') === pending.join('\n');
       member.step = 'blocked';
       member.blocked = pending;
+      member.blockedAgain = again || undefined;
       if (!again) {
         this.post(run, { kind: 'blocked', from: member.memberId, text: pending.join('\n') });
         this.tellLead(run, words.memberBlocked(name, pending, this.options.user()));
@@ -995,6 +1006,9 @@ export class Teams {
     }
     const own = plan?.members.find((each) => each.id === member.memberId);
     if (own?.finish === 'verdict' && !member.verdict) {
+      member.step = 'started';
+      delete member.blocked;
+      delete member.error;
       if (said && !answered && !spoke && !repeats) this.post(run, { kind: 'say', from: member.memberId, text: said });
       if (!member.nudged) this.tellLead(run, words.memberNoVerdict(name, said));
       member.nudged = true;
