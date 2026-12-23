@@ -1,4 +1,4 @@
-// Rewrites the list prices Atrium ships for the models it has no price of its own for (shared/model-prices-data.ts), from
+// Rewrites the list prices Atrium ships for the models it has no price of its own for (shared/model-prices-data.json), from
 // OpenRouter's public catalog. Run by hand before a release: `node scripts/update-model-prices.ts`.
 import { writeFileSync } from 'node:fs';
 import { modelKey } from '../shared/usage.ts';
@@ -22,11 +22,6 @@ for (const { id, pricing, architecture } of data) {
 }
 if (prices.size < 100) throw new Error(`only ${prices.size} prices: the catalog changed shape`);
 
-const lines = [...prices].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, price]) => `  ${JSON.stringify(key)}: ${JSON.stringify(price)},`);
-writeFileSync(new URL('../shared/model-prices-data.ts', import.meta.url), `// Written by scripts/update-model-prices.ts from OpenRouter's catalog (openrouter.ai/api/v1/models), ${new Date().toISOString().slice(0, 10)}: never by hand.
-/** Dollars per million tokens, by model key (modelKey in shared/usage.ts): input, output, cache read. */
-export const MODEL_PRICES: Readonly<Record<string, readonly [number, number, number]>> = {
-${lines.join('\n')}
-};
-`);
+const lines = [...prices].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, price]) => `  ${JSON.stringify(key)}: ${JSON.stringify(price)}`);
+writeFileSync(new URL('../shared/model-prices-data.json', import.meta.url), `{\n${lines.join(',\n')}\n}\n`);
 console.log(`${prices.size} prices`);
