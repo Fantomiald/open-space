@@ -672,12 +672,12 @@ mod tests {
     }
 
     /// The window's connection to the server, once it is up.
-    struct Window_ {
+    struct Connection {
         outbox: Outbox,
         news: UnboundedReceiver<News>,
     }
 
-    impl Window_ {
+    impl Connection {
         fn to(give: Receiver<Link>) -> Self {
             let (outbox, news) = atrium_core::net::link::start_when(move || give.recv().ok());
             let mut window = Self { outbox, news };
@@ -715,7 +715,7 @@ mod tests {
         let plan = plan(&folder);
         let port = plan.port;
         let (watch, give) = Watch::start(plan);
-        let window = Window_::to(give);
+        let window = Connection::to(give);
         assert!(!watch.broken());
         drop(window);
         watch.stop();
@@ -740,7 +740,7 @@ mod tests {
         };
         let vault = folder.0.join("office/keys-vault.json");
         let (watch, give) = Watch::start(Plan { cipher, ..plan(&folder) });
-        let window = Window_::to(give);
+        let window = Connection::to(give);
         window.says(json!({ "t": "saveKey", "name": "MADE_UP_TOKEN", "value": "made-up-value-0123", "scope": { "kind": "all" } }));
         // base64 of the value reversed: what the stand-in seals
         let sealed = BASE64.encode(reverse(b"made-up-value-0123"));
@@ -749,7 +749,7 @@ mod tests {
         watch.stop();
 
         let (watch, give) = Watch::start(Plan { cipher, ..plan(&folder) });
-        let window = Window_::to(give);
+        let window = Connection::to(give);
         until("the key opened", || OPENED.lock().unwrap().iter().any(|clear| clear == "made-up-value-0123").then_some(()));
         drop(window);
         watch.stop();
@@ -770,7 +770,7 @@ mod tests {
     fn a_finished_session_is_notified_and_its_restart_and_check_reach_the_app() {
         let folder = Folder::new("notify");
         let (watch, give) = Watch::start(plan(&folder));
-        let mut window = Window_::to(give);
+        let mut window = Connection::to(give);
 
         window.says(json!({ "t": "checkApp" }));
         asked(&watch, "the check", |ask| matches!(ask, Ask::Check));
@@ -796,7 +796,7 @@ mod tests {
     fn killed_it_comes_back_and_the_window_with_it() {
         let folder = Folder::new("killed");
         let (watch, give) = Watch::start(Plan { steady: Duration::from_millis(100), ..plan(&folder) });
-        let mut window = Window_::to(give);
+        let mut window = Connection::to(give);
         watch.tell(&json!({ "state": "ready", "version": "9.9.9" }));
         let first = watch.pid().unwrap();
         std::thread::sleep(Duration::from_millis(200));
@@ -818,7 +818,7 @@ mod tests {
         let plan = plan(&folder);
         let port = plan.port;
         let (watch, give) = Watch::start(plan);
-        let window = Window_::to(give);
+        let window = Connection::to(give);
         kill(watch.pid().unwrap());
         until("the failure", || watch.broken().then_some(()));
         std::thread::sleep(Duration::from_secs(2));
@@ -882,10 +882,10 @@ mod tests {
         watch.stop();
     }
 
-    /// The server started by hand, as `npm start` does.
-    struct ByHand(Child);
+    /// A server a test started itself: not left behind when the test fails.
+    struct Owned(Child);
 
-    impl Drop for ByHand {
+    impl Drop for Owned {
         fn drop(&mut self) {
             let _ = self.0.kill();
             let _ = self.0.wait();
@@ -897,10 +897,10 @@ mod tests {
         let folder = Folder::new("joined");
         let plan = plan(&folder);
         let port = plan.port;
-        let mut by_hand = ByHand(Command::new(&plan.node).arg(&plan.entry).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        let mut by_hand = Owned(Command::new(&plan.node).arg(&plan.entry).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
         until("the server started by hand", || answers(port).then_some(()));
         let (watch, give) = Watch::start(plan);
-        let window = Window_::to(give);
+        let window = Connection::to(give);
         assert_eq!(watch.pid(), None, "nothing was started");
         drop(window);
         watch.stop();
@@ -931,11 +931,10 @@ mod tests {
         // the second one waits for an answer of the app before it listens to anything else
         let stuck = made_up(&folder, "setInterval(() => {}, 1000); await new Promise(() => port.postMessage({ t: 'seal', id: 0, text: 'x' }));");
         for plan in [plan(&folder), stuck] {
-            let mut command = plan.command(None);
-            let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
-            drop(child.stdout.take());
-            drop(child.stdin.take());
-            until("the server gone", || child.try_wait().unwrap());
+            let mut child = Owned(plan.command(None).stdout(Stdio::piped()).spawn().unwrap());
+            drop(child.0.stdout.take());
+            drop(child.0.stdin.take());
+            until("the server gone", || child.0.try_wait().unwrap());
             assert!(!answers(plan.port));
         }
     }
