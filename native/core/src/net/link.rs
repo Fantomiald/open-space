@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::protocol::{self, Message};
 
-pub use socket::start;
+pub use socket::{start, start_when};
 
 const VARIABLE: &str = "ATRIUM_PAIR";
 /// The port of the Atrium its owner works in: nothing is ever sent to it.
@@ -128,6 +128,15 @@ impl Link {
         let Some(link) = link.map(str::trim).filter(|link| !link.is_empty()) else {
             return Err(format!("no pair link: set {VARIABLE} to the link the server prints"));
         };
+        let link = Self::own(link)?;
+        if link.port == EVERYDAY_PORT {
+            return Err(format!("port {EVERYDAY_PORT} is the everyday Atrium: this window only runs against a test server"));
+        }
+        Ok(link)
+    }
+
+    /// The link of the server the app itself started or joined: any port of this computer, the everyday one included.
+    pub fn own(link: &str) -> Result<Self, String> {
         let wrong = || WRONG.to_owned();
         let (authority, path) = link.strip_prefix("http://").and_then(|rest| rest.split_once('/')).ok_or_else(wrong)?;
         let (host, port) = authority.rsplit_once(':').ok_or_else(wrong)?;
@@ -136,9 +145,6 @@ impl Link {
         }
         let host = ["127.0.0.1", "localhost"].into_iter().find(|own| *own == host).ok_or("only a server of this computer is accepted: 127.0.0.1 or localhost")?;
         let port: u16 = port.parse().ok().filter(|port| *port != 0).ok_or_else(wrong)?;
-        if port == EVERYDAY_PORT {
-            return Err(format!("port {EVERYDAY_PORT} is the everyday Atrium: this window only runs against a test server"));
-        }
         let secret = path.strip_prefix("pair?secret=").ok_or_else(wrong)?;
         if secret.is_empty() || !secret.bytes().all(|byte| byte.is_ascii_graphic()) {
             return Err(wrong());
@@ -249,12 +255,23 @@ mod socket {
         start_timed(link, Times::default())
     }
 
+    /// As [`start`], for a server that is still starting: `wait` gives its link, on the connection's thread. None: there
+    /// will be no server, and the news end.
+    pub fn start_when(wait: impl FnOnce() -> Option<Link> + Send + 'static) -> (Outbox, UnboundedReceiver<News>) {
+        connect(wait, Times::default())
+    }
+
     pub(super) fn start_timed(link: Link, times: Times) -> (Outbox, UnboundedReceiver<News>) {
+        connect(move || Some(link), times)
+    }
+
+    fn connect(wait: impl FnOnce() -> Option<Link> + Send + 'static, times: Times) -> (Outbox, UnboundedReceiver<News>) {
         let (queue, outgoing) = std::sync::mpsc::channel();
         let (news, heard) = futures::channel::mpsc::unbounded();
         let outbox = Outbox { queue, up: Arc::default() };
         let up = outbox.up.clone();
         std::thread::spawn(move || {
+            let Some(link) = wait() else { return };
             let mut tries = 0;
             // whether it was said that there is no server, and then whether it is one that says no
             let mut told = None;
@@ -385,6 +402,34 @@ mod tests {
         for link in ["http://127.0.0.1:4848/pair?secret=abc", "http://localhost:4848/pair?secret=abc", "http://127.0.0.1:04848/pair?secret=abc"] {
             assert_eq!(refused(Some(link)), "port 4848 is the everyday Atrium: this window only runs against a test server");
         }
+    }
+
+    /// The app that starts its own server speaks to the everyday one; still only to this computer.
+    #[test]
+    fn the_apps_own_server_may_be_on_the_everyday_port() {
+        assert!(Link::own("http://127.0.0.1:4848/pair?secret=abc").is_ok());
+        for link in ["http://192.168.1.2:4848/pair?secret=abc", "http://127.0.0.1:4848/pair?secret="] {
+            assert!(Link::own(link).is_err(), "{link}");
+        }
+    }
+
+    /// A server still starting has no link yet: nothing is tried, then it is connected to.
+    #[test]
+    fn a_link_that_comes_later_is_waited_for() {
+        let (listener, link) = serving();
+        let (give, wait) = std::sync::mpsc::channel();
+        let (outbox, mut news) = start_when(move || wait.recv().ok());
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(news.try_recv().is_err(), "nothing is said while the link is not known");
+        assert!(!outbox.send(&serde_json::json!({ "t": "log" })));
+        let server = std::thread::spawn(move || {
+            let mut socket = accept(&listener);
+            socket.send(tungstenite::Message::text(r#"{"t":"forgotten","sessionId":"late"}"#)).unwrap();
+            socket
+        });
+        give.send(link).unwrap();
+        assert_eq!(forgotten(next(&mut news)), "late");
+        drop(server.join().unwrap());
     }
 
     #[test]
