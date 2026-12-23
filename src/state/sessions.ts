@@ -30,6 +30,10 @@ import { dropWaiting, setGitTransport, setOfflineText, useGit } from './git.ts';
 import { floatsOutOfSight } from './browser.ts';
 import type { ComputerApp, ComputerState, ComputerSupport } from '../../shared/computer.ts';
 import { browserId, type BrowserState } from '../../shared/browser.ts';
+import type { AppLog, InstalledApp, SimulatorApp } from '../../shared/simulator-app.ts';
+import type { SimulatorSettings } from '../../shared/simulator-settings.ts';
+import { mergeLogs } from './simulator-app.ts';
+import { type ScreenElement, SIMULATOR_LANE, type SimulatorDevice, type SimulatorState, type AndroidSupport, type SimulatorSupport } from '../../shared/simulator.ts';
 import { isRunning } from './labels.ts';
 import { wentToPage } from './pip.ts';
 import type { ClaudeDefaults } from '../../shared/claude-settings.ts';
@@ -42,7 +46,7 @@ import type { TypedText, AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { keepDrafts } from './drafts.ts';
+import { keepDrafts, readDraft, writeDraft } from './drafts.ts';
 import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
@@ -101,10 +105,12 @@ export type AddonsPage = 'tools' | 'mods';
 export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string; machine?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
-export type PanelView = 'thread' | 'changes' | 'browser' | 'computer' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
+export type PanelView = 'thread' | 'changes' | 'browser' | 'simulator' | 'computer' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
 /** The views a window keeps when another one takes the focus; the others go back to its conversation. */
-export type KeptView = 'files' | 'browser' | 'computer' | 'pages' | 'changes' | 'agents';
-const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'computer' || view === 'pages' || view === 'changes' || view === 'agents';
+/** The panel a floating picture comes from and goes back to. */
+const viewOfLane = (lane: number) => (lane === SIMULATOR_LANE ? 'simulator' as const : 'browser' as const);
+export type KeptView = 'files' | 'browser' | 'simulator' | 'computer' | 'pages' | 'changes' | 'agents';
+const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'simulator' || view === 'computer' || view === 'pages' || view === 'changes' || view === 'agents';
 
 /** Whether a session's window shows its browser, focused or not. */
 export const showsBrowser = (s: { selectedId: string | null; panelView: PanelView; openIds: string[]; keptViews: Record<string, KeptView> }, sessionId: string) =>
@@ -209,6 +215,24 @@ export interface CommandPostState {
   browsers: Record<string, BrowserState>;
   /** a Chrome to launch was found on the computer */
   browserAvailable: boolean;
+  /** the sessions' iOS simulators (shared/simulator.ts), and whether this computer runs any */
+  simulators: Record<string, SimulatorState>;
+  simulatorSupport: SimulatorSupport;
+  androidSupport: AndroidSupport;
+  /** the devices to pick from, null until asked for */
+  simulatorDevices: SimulatorDevice[] | null;
+  /** the app of each session's folder on its simulator, its log, and the apps its device holds (shared/simulator-app.ts) */
+  simulatorApps: Record<string, SimulatorApp>;
+  simulatorLogs: Record<string, AppLog[]>;
+  installedApps: Record<string, InstalledApp[]>;
+  /** how each session's simulator is set, once asked */
+  simulatorSettings: Record<string, SimulatorSettings>;
+  /** what is on each session's simulator, while the page asks; null when iOS does not tell */
+  simulatorElements: Record<string, { udid: string; elements: ScreenElement[] | null }>;
+  /** how many times a draft was filled from outside its field, by session: the field reads it again */
+  filledDrafts: Record<string, number>;
+  /** the sessions' folders that hold an iOS app */
+  iosFolders: string[];
   /** the use of the Mac's apps by session (shared/computer.ts), and whether this computer can */
   computers: Record<string, ComputerState>;
   computerSupport: ComputerSupport;
@@ -504,6 +528,8 @@ export interface CommandPostState {
   removeAgent: (id: string) => boolean;
   resetAgent: (id: string) => boolean;
   openNewSession: (draft: NewSessionDraft | null) => void;
+  /** adds to what is typed in a session's field, for the user to read and send */
+  fillDraft: (sessionId: string, text: string) => void;
   closeLauncher: () => void;
   /** `fromServer`: a toast the server sent, which it keeps among its own lines (so the page does not) */
   toast: (kind: Toast['kind'], text: string, fromServer?: boolean) => void;
@@ -811,6 +837,17 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   changes: {},
   browsers: {},
   browserAvailable: false,
+  simulators: {},
+  simulatorSupport: 'notMac',
+  androidSupport: 'noSdk',
+  simulatorDevices: null,
+  simulatorApps: {},
+  simulatorLogs: {},
+  installedApps: {},
+  simulatorSettings: {},
+  simulatorElements: {},
+  filledDrafts: {},
+  iosFolders: [],
   computers: {},
   computerSupport: 'notMac',
   computerApps: [],
@@ -974,6 +1011,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (message.activeAt) resumeFrom(message.activeAt);
         const seenElsewhere = adoptSeen(s.seen, Object.values(sessions));
         if (seenElsewhere !== s.seen) { writePreference('seen', seenElsewhere); set({ seen: seenElsewhere }); }
+        // a simulator does not outlive Atrium: the window it floated in goes with it
+        if (s.pip?.lane === SIMULATOR_LANE && !message.simulators?.[s.pip.sessionId]) get().closePip();
         // the browser's language becomes the setting until the user picks one: the server speaks it too (a device may not set it)
         if (!message.preferences.language && !message.device) s.send({ t: 'preferences', preferences: { language: languageOf(navigator.languages) } });
         set({
@@ -984,7 +1023,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, machines, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: { ...only(s.browsers, away), ...message.browsers }, browserAvailable: message.browserAvailable ?? false, computers: message.computers ?? {}, computerSupport: message.computerSupport ?? 'notMac', mods: message.mods ?? null, modCatalog: message.modCatalog ?? [], editors: message.editors ?? [],
+          browsers: { ...only(s.browsers, away), ...message.browsers }, browserAvailable: message.browserAvailable ?? false, computers: message.computers ?? {}, computerSupport: message.computerSupport ?? 'notMac', simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSettings: {}, simulatorElements: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', androidSupport: message.androidSupport ?? 'noSdk', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, modCatalog: message.modCatalog ?? [], editors: message.editors ?? [],
           awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, held),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -1129,6 +1168,33 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (!message.browser && s.pip && browserId(s.pip.sessionId, s.pip.lane) === id) get().closePip();
         break;
       }
+      case 'simulator': {
+        const { [message.sessionId]: _gone, ...simulators } = s.simulators;
+        set({ simulators: message.simulator ? { ...simulators, [message.sessionId]: message.simulator } : simulators });
+        // another device, or the same one made blank: its settings are asked again
+        if (message.simulator?.phase !== 'live') {
+          const { [message.sessionId]: _set, ...simulatorSettings } = s.simulatorSettings;
+          set({ simulatorSettings });
+        }
+        if (!message.simulator && s.pip?.sessionId === message.sessionId && s.pip.lane === SIMULATOR_LANE) get().closePip();
+        break;
+      }
+      case 'simulatorApp': {
+        const { [message.sessionId]: _gone, ...simulatorApps } = s.simulatorApps;
+        if (message.app) { set({ simulatorApps: { ...simulatorApps, [message.sessionId]: message.app } }); break; }
+        const { [message.sessionId]: _log, ...simulatorLogs } = s.simulatorLogs;
+        const { [message.sessionId]: _apps, ...installedApps } = s.installedApps;
+        set({ simulatorApps, simulatorLogs, installedApps });
+        break;
+      }
+      case 'simulatorLog': set({ simulatorLogs: { ...s.simulatorLogs, [message.sessionId]: mergeLogs(message.cleared ? [] : s.simulatorLogs[message.sessionId] ?? [], message.entries) } }); break;
+      case 'simulatorElements': set({ simulatorElements: { ...s.simulatorElements, [message.sessionId]: { udid: message.udid, elements: message.elements } } }); break;
+      case 'simulatorSettings': set({ simulatorSettings: { ...s.simulatorSettings, [message.sessionId]: message.settings } }); break;
+      case 'installedApps': set({ installedApps: { ...s.installedApps, [message.sessionId]: message.apps } }); break;
+      case 'simulatorDevices': set({ simulatorDevices: message.devices }); break;
+      case 'simulatorSupport': set({ simulatorSupport: message.support }); break;
+      case 'androidSupport': set({ androidSupport: message.support }); break;
+      case 'iosFolders': set({ iosFolders: message.folders }); break;
       case 'computerApps': set({ computerApps: message.apps }); break;
       case 'computer': {
         const computers = { ...s.computers };
@@ -1402,7 +1468,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   showPanel: (view) => {
     const s = get();
     set({ panelView: view });
-    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'computer' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
+    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'simulator' && view !== 'computer' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
   },
 
   inspect: (sessionId, view) => {
@@ -1473,6 +1539,12 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   placedHere: () => set({ madeHere: null }),
 
+  fillDraft: (sessionId, text) => {
+    const typed = readDraft(sessionId).trimEnd();
+    writeDraft(sessionId, typed ? `${typed}\n\n${text}` : text);
+    set((s) => ({ filledDrafts: { ...s.filledDrafts, [sessionId]: (s.filledDrafts[sessionId] ?? 0) + 1 } }));
+  },
+
   deleteMod: (id) => {
     get().closeMod(id);
     get().send({ t: 'deleteMod', id });
@@ -1504,7 +1576,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     // out in a window of its own already, where it shows
     if (s.outKeys.includes(outKey({ kind: 'browser', ...target }))) return;
     const { [target.sessionId]: _floated, ...keptViews } = s.keptViews;
-    set({ pip: target, pipDismissed: s.pipDismissed.filter((id) => id !== target.sessionId), keptViews, ...(s.selectedId === target.sessionId && s.panelView === 'browser' ? { panelView: 'thread' } : {}) });
+    set({ pip: target, pipDismissed: s.pipDismissed.filter((id) => id !== target.sessionId), keptViews, ...(s.selectedId === target.sessionId && s.panelView === viewOfLane(target.lane) ? { panelView: 'thread' } : {}) });
     writePreference('pip', target);
   },
 
@@ -1515,7 +1587,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   dismissPip: () => {
     const { pip, pipDismissed } = get();
-    if (pip) set({ pipDismissed: [...pipDismissed.filter((id) => id !== pip.sessionId), pip.sessionId] });
+    if (pip && pip.lane !== SIMULATOR_LANE) set({ pipDismissed: [...pipDismissed.filter((id) => id !== pip.sessionId), pip.sessionId] });
     get().closePip();
   },
 
@@ -1526,8 +1598,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     s.closePip();
     if (!s.sessions[sessionId]) return;
     s.show(sessionId);
-    s.showBrowserLane(sessionId, lane);
-    get().showPanel('browser');
+    if (lane !== SIMULATOR_LANE) s.showBrowserLane(sessionId, lane);
+    get().showPanel(viewOfLane(lane));
   },
 
   popOut: (target) => {

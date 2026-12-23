@@ -6,11 +6,15 @@ import { after, describe, it, mock } from 'node:test';
 import type { LibraryAgent } from '../shared/agents.ts';
 import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
+import type { SimulatorApp } from '../shared/simulator-app.ts';
+import type { SimulatorSettings, SimulatorSettingsAction } from '../shared/simulator-settings.ts';
+import type { SimulatorState } from '../shared/simulator.ts';
+import { ElementError } from './simulators.ts';
 import { parseTeamInput, type Team, type TeamRun } from '../shared/teams.ts';
 import type { DelegateRequest } from './workers/registry.ts';
 import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger, type TriggerAuthor } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
-import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
+import { callTool, ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { RUN_TOOLS } from './claude-process.ts';
 import { Teams } from './teams.ts';
@@ -18,6 +22,62 @@ import { Triggers } from './triggers.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'mcp-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
+
+/** A simulator whose screen the agent sees as 460 x 1000, and what it was asked; none is live until started. */
+function fakeSimulator() {
+  const asked: unknown[] = [];
+  let live = false;
+  const use: OpenSpaceApi['simulators']['use'] = {
+    states: (): Record<string, SimulatorState> => (live ? { s1: { udid: 'U1', name: 'iPhone 18 Pro', version: 'iOS 27.3', phase: 'live' } as SimulatorState } : {}),
+    devices: async () => [
+      { udid: 'U2', name: 'iPhone 17', version: 'iOS 27.3', family: 'iphone', booted: true, sessionId: 's2', last: false },
+      { udid: 'U1', name: 'iPhone 18 Pro', version: 'iOS 27.3', family: 'iphone', booted: false, sessionId: null, last: true },
+    ],
+    start: async (...args) => { asked.push(['start', ...args]); live = true; },
+    startBeside: async (...args) => { if (!live) return null; asked.push(['startBeside', ...args]); return 's1'; },
+    stop: async () => { live = false; },
+    touch: async (...args) => { asked.push(['touch', ...args]); },
+    swipe: async (...args) => { asked.push(['swipe', ...args]); },
+    write: async (...args) => { asked.push(['write', ...args]); },
+    button: async (...args) => { asked.push(['button', ...args]); },
+    foldAndWait: async (...args) => { asked.push(['fold', ...args]); },
+    look: async () => ({ data: 'abc', mediaType: 'image/jpeg', width: 460, height: 1000 }),
+    agentSize: () => ({ width: 460, height: 1000 }),
+    listElements: async () => '@e2 Button "Add"',
+    touchElement: async (...args) => { asked.push(['touchElement', ...args]); if (args[1] === '@e9') throw new ElementError('gone'); return 'touched'; },
+    settle: async () => 'screen: stable',
+  };
+  return { use, asked };
+}
+const noSimulator = fakeSimulator().use;
+
+/** The app of a session's folder: launched, it runs, or fails with an error of the compiler when `broken`. */
+function fakeApps(broken = false) {
+  const asked: string[] = [];
+  const base: SimulatorApp = {
+    apps: [{ id: '.:expo', name: 'Randos', kind: 'expo' }], chosen: '.:expo', configuration: 'Debug', bundleId: 'com.exemple.randos', relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: 0, took: 0,
+    failure: null, errors: [], output: '', metro: null, beside: {}, warned: 0, failed: 0,
+  };
+  let app = base;
+  const start = (what: string) => async () => {
+    asked.push(what);
+    app = broken ? { ...base, phase: 'failed', failure: 'build', errors: [{ file: 'App.swift', line: 15, message: 'Cannot find x', code: 'x' }], output: 'long' } : { ...base, phase: 'running', failed: 1 };
+    return app;
+  };
+  const apps: OpenSpaceApi['simulators']['apps'] = {
+    look: () => app, choose: (_id, { app: id }) => { asked.push(`choose ${id}`); }, launch: start('launch'), reload: start('reload'), stop: () => { asked.push('stop'); }, states: () => ({ s1: app }),
+    logs: () => [{ n: 1, at: 0, level: 'info', text: 'ready' }, { n: 2, at: 0, level: 'error', text: 'no rando' }],
+  };
+  return { apps, asked };
+}
+
+/** The settings of a simulator: what was set, in order. */
+function fakeSettings() {
+  const set: SimulatorSettingsAction[] = [];
+  const state: SimulatorSettings = { appearance: 'light', contrast: false, textSize: 'large', place: null, bundleId: 'com.exemple.randos', permissions: null };
+  const settings: OpenSpaceApi['simulators']['settings'] = { act: async (_id, action) => { set.push(action); return state; }, read: async () => state };
+  return { settings, set };
+}
 
 function fakeApi() {
   const triggers: Trigger[] = [];
@@ -143,6 +203,7 @@ function fakeApi() {
     linkPullRequest: async (id, asked, watch) => { done.push(`link ${id} ${JSON.stringify(asked)} ${watch}`); return { url: 'url' in asked ? asked.url : '', watched: watch } as PullRequestLink; },
     // only #12 is linked
     watchPullRequest: (id, url, watched) => { done.push(`watch ${id} ${url} ${watched}`); return url.endsWith('/pull/12') ? { url, watched } as PullRequestLink : null; },
+    simulators: { offeredTo: () => false, use: noSimulator, apps: fakeApps().apps, settings: fakeSettings().settings },
     workers: {
       available: () => available,
       imageWorkers: () => (['opencode', 'gemini', 'codex'] as WorkerCli[]).filter((cli) => available.includes(cli)),
@@ -212,7 +273,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 25, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers and generate_image included');
+    assert.equal(external.length, TOOLS.length - 29, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers, its simulator and generate_image included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -2059,6 +2120,134 @@ describe('scripts over MCP', () => {
     for (const name of ['create_trigger', 'update_trigger', 'create_pipeline', 'update_pipeline']) {
       assert.match(TOOLS.find((each) => each.name === name)!.description, /[Ss]cript.*in Atrium/, name);
     }
+  });
+});
+
+describe('the simulator tool', () => {
+  const drive = (api: OpenSpaceApi, args: Record<string, unknown>, caller: Caller = S1) => callTool(api, caller, 'simulator', args) as Promise<{ isError?: boolean; content: { type: string; text?: string; data?: string }[] }>;
+  const run = (api: OpenSpaceApi, args: Record<string, unknown>) => callTool(api, S1, 'simulator_app', args) as ReturnType<typeof drive>;
+  const read = (api: OpenSpaceApi, args: Record<string, unknown>) => callTool(api, S1, 'simulator_app_state', args) as ReturnType<typeof drive>;
+  const withSimulator = () => {
+    const { use, asked } = fakeSimulator();
+    return { api: { ...fakeApi().api, simulators: { offeredTo: (id: string) => id === 's1', use, apps: fakeApps().apps, settings: fakeSettings().settings } } satisfies OpenSpaceApi, asked };
+  };
+
+  it('launches the app, tells why it does not run, and reads its log', async () => {
+    const at = (apps: OpenSpaceApi['simulators']['apps']) => ({ ...fakeApi().api, simulators: { offeredTo: () => true, use: noSimulator, apps, settings: fakeSettings().settings } }) satisfies OpenSpaceApi;
+    const good = fakeApps(), ran = await run(at(good.apps), { action: 'launch' });
+    assert.ok(!ran.isError);
+    assert.match(ran.content[0].text!, /"state": "running"/);
+    assert.match((await read(at(good.apps), { action: 'log' })).content[0].text!, /info ready\n.*error no rando/);
+    assert.doesNotMatch((await read(at(good.apps), { action: 'log', level: 'error' })).content[0].text!, /ready/);
+    const failed = await run(at(fakeApps(true).apps), { action: 'launch' });
+    assert.equal(failed.isError, true);
+    assert.match(failed.content[0].text!, /Cannot find x/);
+    await run(at(good.apps), { action: 'close' });
+    assert.equal((await run(at(good.apps), { action: 'exec' })).isError, true);
+    assert.equal((await drive(at(good.apps), { action: 'launch' })).isError, true, 'the touches’ tool runs no code');
+    for (const action of ['log', 'state']) assert.equal((await run(at(good.apps), { action })).isError, true, 'what runs code does not read');
+    for (const action of ['launch', 'reload', 'close']) assert.equal((await read(at(good.apps), { action })).isError, true, 'what reads runs no code');
+    assert.deepEqual(good.asked, ['launch', 'stop']);
+    assert.equal((await run(at(good.apps), { action: 'launch', app: 'Other' })).isError, true);
+    await run(at(good.apps), { action: 'launch', app: 'randos' });
+    assert.deepEqual(good.asked.slice(2), ['choose .:expo', 'launch']);
+  });
+
+  it('sets the device for a test, all at once, and nothing when one value is wrong', async () => {
+    const { api } = withSimulator(), { settings, set } = fakeSettings();
+    const at = { ...api, simulators: { ...api.simulators, settings } } satisfies OpenSpaceApi;
+    const tune = (args: Record<string, unknown>, on: OpenSpaceApi = at) => callTool(on, S1, 'simulator_settings', args) as ReturnType<typeof drive>;
+    assert.equal((await tune({})).isError, true, 'no simulator is on');
+    await drive(at, { action: 'start' });
+    assert.match((await tune({})).content[0].text!, /"textSize": "large"/);
+    await tune({ appearance: 'dark', textSize: 'accessibility-large', place: '45.18, 5.72', permissions: { photos: 'denied' }, url: 'randos://1', notification: { title: 'a', body: 'b' } });
+    assert.deepEqual(set.map((each) => each.kind), ['appearance', 'textSize', 'place', 'permission', 'open', 'notify']);
+    set.length = 0;
+    for (const wrong of [{ appearance: 'dark', textSize: 'huge' }, { place: 'Grenoble' }, { permissions: { camera: 'granted' } }, { url: 'file:///etc/passwd' }, { url: '--help' }, { erase: true }, { permissions: 'photos' }, { notification: 'salut' }, { appearance: 'dark', notification: {} }]) assert.equal((await tune(wrong)).isError, true, JSON.stringify(wrong));
+    const planning = { ...at, sessions: () => [{ id: 's1', permissionMode: 'plan' }] as unknown as SessionInfo[] };
+    assert.equal((await tune({ appearance: 'dark' }, planning)).isError, true);
+    assert.ok(!(await tune({}, planning)).isError);
+    assert.deepEqual(set, []);
+    const refusing = { ...at, simulators: { ...at.simulators, settings: { ...settings, act: async (id: string, action: SimulatorSettingsAction) => { if (action.kind === 'notify') throw new Error('Source is not authorized.'); return settings.act(id, action); } } } } satisfies OpenSpaceApi;
+    const half = await tune({ appearance: 'dark', notification: { title: 'a' } }, refusing);
+    assert.equal(half.isError, true);
+    assert.ok(half.content[0].text!.includes('appearance') && half.content[0].text!.includes(st.simulator.pushRefused), 'told what was done, and why the rest was not');
+  });
+
+  it('is given to the sessions with an iOS app only', async () => {
+    assert.ok(!toolsFor(S1).some((each) => each.name.startsWith('simulator')));
+    const given = toolsFor(S1, [], false, [], true).filter((each) => each.name.startsWith('simulator'));
+    assert.deepEqual(given.map((each) => each.name), ['simulator', 'simulator_app', 'simulator_app_state', 'simulator_settings']);
+    assert.equal((given[2].annotations as { readOnlyHint: boolean }).readOnlyHint, true);
+    for (const each of given.filter(({ name }) => name !== 'simulator_app_state')) assert.equal((each.annotations as { openWorldHint: boolean }).openWorldHint, true, `${each.name} may reach the web`);
+    for (const caller of [EXTERNAL, BOT]) assert.ok(!toolsFor(caller, [], false, [], true).some((each) => each.name.startsWith('simulator')));
+    const { api } = withSimulator();
+    assert.equal((await drive(api, { action: 'devices' }, EXTERNAL)).isError, true);
+    assert.equal((await drive({ ...api, simulators: { ...api.simulators, offeredTo: () => false } }, { action: 'devices' })).isError, true);
+  });
+
+  it('starts the last device used by default, never another session’s', async () => {
+    const { api, asked } = withSimulator();
+    assert.equal((await drive(api, { action: 'touch', x: 1, y: 1 })).isError, true, 'none is live');
+    assert.match((await drive(api, { action: 'start', device: 'U2' })).content[0].text!, /iPhone 17/);
+    assert.equal((await drive(api, { action: 'start', device: 'Pixel' })).isError, true);
+    assert.deepEqual(asked, []);
+    assert.match((await drive(api, { action: 'start' })).content[0].text!, /"udid": "U1"/);
+    assert.deepEqual(asked, [['start', 's1', 'U1']]);
+  });
+
+  it('only looks in plan mode', async () => {
+    const { api, asked } = withSimulator();
+    const planning = { ...api, sessions: () => [{ id: 's1', permissionMode: 'plan' }] as unknown as SessionInfo[] };
+    await drive(api, { action: 'start' });
+    asked.length = 0;
+    for (const args of [{ action: 'start' }, { action: 'stop' }, { action: 'touch', x: 1, y: 1 }, { action: 'type', text: 'a' }, { action: 'home' }]) assert.equal((await drive(planning, args)).isError, true, args.action);
+    for (const action of ['devices', 'screenshot', 'elements', 'wait']) assert.ok(!(await drive(planning, { action })).isError, action);
+    for (const action of ['launch', 'reload', 'close']) assert.equal((await run(planning, { action })).isError, true, action);
+    for (const action of ['log', 'state']) assert.ok(!(await read(planning, { action })).isError, action);
+    assert.deepEqual(asked, []);
+  });
+
+  it('works on the device it names among its own, and puts another one beside', async () => {
+    const { api, asked } = withSimulator();
+    assert.equal((await drive(api, { action: 'start', beside: true })).content[0].text, st.simulator.noPlace, 'none to put it beside');
+    await drive(api, { action: 'start' });
+    asked.length = 0;
+    await drive(api, { action: 'start', device: 'U1', beside: true });
+    assert.deepEqual(asked, [['startBeside', 's1', 'U1']]);
+    asked.length = 0;
+    assert.equal((await drive(api, { action: 'start', device: 'iPhone 18 Pro 2', beside: true })).content[0].text, st.simulator.noDevice);
+    asked.length = 0;
+    await drive(api, { action: 'touch', ref: '@e2', device: 'iphone 18 pro' });
+    assert.deepEqual(asked, [['touchElement', 's1', '@e2', false]]);
+    asked.length = 0;
+    assert.equal((await drive(api, { action: 'touch', ref: '@e2', device: 'iPhone 17' })).content[0].text, st.simulator.notYours, 'another session’s');
+    assert.deepEqual(asked, []);
+  });
+
+  it('touches an element by its name, long when held, and says when it is gone', async () => {
+    const { api, asked } = withSimulator();
+    await drive(api, { action: 'start' });
+    asked.length = 0;
+    assert.match((await drive(api, { action: 'elements' })).content[0].text!, /@e2 Button/);
+    assert.equal((await drive(api, { action: 'touch', ref: '@e2' })).content[0].text, 'touched');
+    await drive(api, { action: 'touch', ref: '@e2', ms: 800 });
+    assert.deepEqual(asked, [['touchElement', 's1', '@e2', false], ['touchElement', 's1', '@e2', true]]);
+    assert.equal((await drive(api, { action: 'touch', ref: '@e9' })).content[0].text, st.simulator.elementGone);
+    asked.length = 0;
+    for (const ref of ['e2', '@e2; ls', '', 3]) assert.equal((await drive(api, { action: 'touch', ref })).isError, true, String(ref));
+    assert.deepEqual(asked, []);
+  });
+
+  it('takes its touches in the pixels of the picture it gives, inside it only', async () => {
+    const { api, asked } = withSimulator();
+    await drive(api, { action: 'start' });
+    asked.length = 0;
+    assert.deepEqual((await drive(api, { action: 'screenshot' })).content.map((each) => each.type), ['image', 'text']);
+    await drive(api, { action: 'touch', x: 230, y: 250, ms: 60_000 });
+    await drive(api, { action: 'swipe', x: 230, y: 750, toX: 230, toY: 250 });
+    assert.deepEqual(asked, [['touch', 's1', 0.5, 0.25, 5000], ['swipe', 's1', { x: 0.5, y: 0.75 }, { x: 0.5, y: 0.25 }, undefined]]);
+    for (const args of [{ action: 'touch', x: 461, y: 2 }, { action: 'touch', x: 3 }, { action: 'swipe', x: 1, y: 1 }, { action: 'type' }, { action: 'boot' }]) assert.equal((await drive(api, args)).isError, true, JSON.stringify(args));
   });
 });
 

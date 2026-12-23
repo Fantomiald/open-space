@@ -54,6 +54,8 @@ const COMPUTER_SEES = {
   triggers: 'deny', triggerError: 'deny', automata: 'deny', automatonLog: 'deny', automatonEvents: 'deny', teams: 'deny', teamError: 'deny', agentRoles: 'deny',
   // the apps of a Mac are turned on, agreed to and seen at that Mac
   computer: 'deny', computerApps: 'deny',
+  // the simulators run and are driven at this computer, with the builds and the logs of its apps
+  simulator: 'deny', simulatorDevices: 'deny', simulatorElements: 'deny', simulatorSupport: 'deny', androidSupport: 'deny', simulatorApp: 'deny', simulatorSettings: 'deny', simulatorLog: 'deny', installedApps: 'deny', iosFolders: 'deny',
   tools: 'deny', mods: 'deny', modAnswer: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', notes: 'deny', note: 'deny', noteMatches: 'deny',
   searchResults: 'deny', costs: 'deny', claudeUpdate: 'deny', appUpdate: 'deny', rootSuggestions: 'deny', setup: 'deny', forges: 'deny', terminals: 'deny',
   absence: 'deny', crew: 'deny', agents: 'deny', machines: 'deny', machine: 'deny', machineCut: 'deny',
@@ -73,6 +75,11 @@ export function forComputer(message: ServerMessage): ServerMessage | null {
   delete hello.machines;
   delete hello.computers;
   delete hello.computerSupport;
+  delete hello.simulators;
+  delete hello.simulatorApps;
+  delete hello.simulatorSupport;
+  delete hello.androidSupport;
+  delete hello.iosFolders;
   return hello;
 }
 

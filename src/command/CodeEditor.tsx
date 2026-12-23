@@ -12,11 +12,12 @@ import { classHighlighter } from '@lezer/highlight';
 import { useEffect, useRef } from 'react';
 
 /** `text` is read once: the editor is keyed by the parent when the text under it is replaced. `readOnly`: shown, not edited. */
-export default function CodeEditor({ path, text, label, onChange, onSave, readOnly = false }: { path: string; text: string; label: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean }) {
+export default function CodeEditor({ path, text, label, onChange, onSave, readOnly = false, goTo, onShown }: { path: string; text: string; label: string; /** the line to show, each time it is asked */ goTo?: { line: number; asked: number }; onShown?: () => void; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
+  const editor = useRef<EditorView | null>(null);
   // the latest callbacks, without making a new editor for each
-  const callbacks = useRef({ onChange, onSave });
-  callbacks.current = { onChange, onSave };
+  const callbacks = useRef({ onChange, onSave, onShown });
+  callbacks.current = { onChange, onSave, onShown };
   // biome-ignore lint/correctness/useExhaustiveDependencies: one editor per text, read once (the parent keys it)
   useEffect(() => {
     if (!host.current) return;
@@ -38,11 +39,21 @@ export default function CodeEditor({ path, text, label, onChange, onSave, readOn
         ],
       }),
     });
+    editor.current = view;
     let current = true;
     LanguageDescription.matchFilename(languages, path.split('/').pop() ?? path)?.load().then((support) => {
       if (current) view.dispatch({ effects: language.reconfigure(support) });
     }, () => { /* left as plain text */ });
-    return () => { current = false; view.destroy(); };
+    return () => { current = false; view.destroy(); editor.current = null; };
   }, []);
+  const line = goTo?.line, asked = goTo?.asked;
+  useEffect(() => {
+    const view = editor.current;
+    if (!view || !line) return;
+    const { from } = view.state.doc.line(Math.min(line, view.state.doc.lines));
+    view.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+    view.focus();
+    callbacks.current.onShown?.();
+  }, [line, asked]);
   return <div className="cp-code" ref={host} />;
 }

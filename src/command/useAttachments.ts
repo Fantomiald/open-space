@@ -29,7 +29,7 @@ const notTaken = (name: string, machine?: string) => (machine
 const hasFiles = (event: DragEvent) => [...event.dataTransfer.types].includes('Files');
 
 /** Sends a file to the computer of its session (POST /upload, through this computer for a machine), with the page's cookie; its upload id. */
-async function uploadFile(file: File, machine?: string): Promise<string> {
+export async function uploadFile(file: File, machine?: string): Promise<string> {
   const response = await fetch(uploadUrl(file.name, machine), { method: 'POST', body: file, credentials: 'same-origin' });
   if (!response.ok) throw new Error(String(response.status));
   return ((await response.json()) as { id: string }).id;

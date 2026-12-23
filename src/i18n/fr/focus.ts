@@ -21,7 +21,7 @@ export const focus = {
   panelClose: 'Fermer le panneau de droite',
   remoteOn: 'Remote Control',
   back: 'Retour aux sessions',
-  tabs: { thread: 'Fil', changes: 'Git', files: 'Fichiers', browser: 'Navigateur', pages: 'Pages', agents: 'Agents', flow: 'Suivi' },
+  tabs: { thread: 'Fil', changes: 'Git', files: 'Fichiers', browser: 'Navigateur', simulator: 'Simulateur', pages: 'Pages', agents: 'Agents', flow: 'Suivi' },
   panelTabs: 'Panneau de travail',
   agentsOpen: (name: string) => `Ouvrir le fil de ${name}`,
   toFinish: 'À finir',

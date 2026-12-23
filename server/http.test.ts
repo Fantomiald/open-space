@@ -32,6 +32,9 @@ const CONNECTION = '0123456789abcdef';
 const HOOK_ID = 'abcdef1234';
 const HOOK_TOKEN = 't'.repeat(43);
 const hooked: string[] = [];
+const droppedFiles: string[] = [];
+const filmed = path.join(mkdtempSync(path.join(os.tmpdir(), 'film-')), 'film.mp4');
+writeFileSync(filmed, 'film-bytes');
 let externalKey: string | null = null;
 /** what the MCP server's answer adds to the echo, set by a test */
 let mcpExtra: Partial<McpReply> = {};
@@ -126,6 +129,7 @@ before(async () => {
   hooksPort = await freePort();
   modsPort = await freePort();
   const created = createWebServer({
+    simulators: { follow: () => () => {}, watch: async (id, res) => { res.writeHead(200).end(`live ${id}`); }, stream: async (id, socket) => { socket.send(`video ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); }, film: (id) => (id === 's1' ? filmed : null), drop: async (upload, name, bytes) => { droppedFiles.push(`${upload} ${name} ${bytes}`); return name !== 'refused'; } },
     policy: loopbackPolicy([port], SECRET), distDir, soundsDir: path.join(base, 'sounds'), attachmentsDir: path.join(base, 'attachments'), uploadsDir: path.join(base, 'uploads'), dev: false, devPort: 5174,
     onConnection: () => { connections++; }, log: () => {},
     transcribe: async (bytes, locale) => {
@@ -409,6 +413,42 @@ describe('pairing a browser', () => {
 describe('WebSocket upgrade', () => {
   const origin = () => `http://127.0.0.1:${port}`;
 
+  it('shows a session’s simulator to a page with the cookie only', async () => {
+    for (const kind of ['view', 'shot', 'film']) assert.equal((await fetch(`${origin()}/simulator/s1/${kind}`)).status, 401, kind);
+    const get = (target: string) => fetch(origin() + target, { headers: { Cookie: COOKIE } });
+    assert.equal(await (await get('/simulator/s1/view')).text(), 'live s1');
+    assert.equal((await get('/simulator/s1/shot')).headers.get('content-type'), 'image/png');
+    assert.equal(await (await get('/simulator/s1.2/view')).text(), 'live s1.2', 'a device beside the session’s own');
+    const film = await fetch(`${origin()}/simulator/s1/film`, { headers: { Cookie: COOKIE, Range: 'bytes=2-4' } });
+    assert.deepEqual([film.status, film.headers.get('content-type'), await film.text()], [206, 'video/mp4', 'lm-']);
+    for (const target of ['/simulator/s2/film', '/simulator/s2/shot', '/simulator/s1/exec', '/simulator/s1']) assert.equal((await get(target)).status, 404, target);
+  });
+
+  it('shows its video by a WebSocket, to the same pages, from the app origin', async () => {
+    const watch = (headers: Record<string, string>, from?: string, target = 's1.1/live') => new Promise<string>((resolve) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/simulator/${target}`, { origin: from, headers });
+      socket.on('message', (data: Buffer) => { socket.close(); resolve(data.toString()); });
+      socket.on('error', () => resolve('rejected'));
+    });
+    assert.equal(await watch({ Cookie: COOKIE }, origin()), 'video s1.1');
+    assert.equal(await watch({}, origin()), 'rejected');
+    assert.equal(await watch({ Cookie: COOKIE }, 'https://evil.example'), 'rejected');
+    assert.equal(await watch({ Cookie: COOKIE }, origin(), 's1/view'), 'rejected');
+  });
+
+  it('takes the files of an app from Open Space’s own page only', async () => {
+    const url = `${origin()}/simulator-app?upload=u1&name=Randos.app/Info.plist`;
+    const post = (headers: Record<string, string>, target = url, method = 'POST') => fetch(target, { method, headers, ...(method === 'POST' ? { body: 'plist' } : {}) });
+    droppedFiles.length = 0;
+    assert.ok([401, 404].includes((await post({ Origin: origin() })).status));
+    assert.equal((await post({ Cookie: COOKIE, Origin: 'https://evil.example' })).status, 403);
+    assert.equal((await post({ Cookie: COOKIE, Origin: origin() }, url, 'GET')).status, 404);
+    assert.deepEqual(droppedFiles, []);
+    assert.equal((await post({ Cookie: COOKIE, Origin: origin() })).status, 204);
+    assert.deepEqual(droppedFiles, ['u1 Randos.app/Info.plist plist']);
+    assert.equal((await post({ Cookie: COOKIE, Origin: origin() }, `${origin()}/simulator-app?upload=u1&name=refused`)).status, 400);
+  });
+
   it('accepts the session cookie from the app origin', async () => {
     assert.equal(await openSocket({ cookie: COOKIE, origin: origin() }), 'open');
     assert.equal(connections, 1);
@@ -482,6 +522,8 @@ describe('a phone linked under the Tailscale name', () => {
     return `${nonce}.${Buffer.from(await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, new TextEncoder().encode(nonce))).toString('base64url')}`;
   };
 
+  const watchers = new Map<string, () => void>();
+
   before(async () => {
     phoneBase = mkdtempSync(path.join(os.tmpdir(), 'office-phone-'));
     mkdirSync(path.join(phoneBase, 'dist'));
@@ -498,6 +540,7 @@ describe('a phone linked under the Tailscale name', () => {
       devicePermissions: () => permissions,
       // tells what it was told of the caller (the files themselves: machine-files.test.ts)
       machineFiles: (_req, res, _url, may) => { res.end(JSON.stringify(may)); },
+      simulators: { follow: (deviceId, cut) => { watchers.set(deviceId, cut); return () => { watchers.delete(deviceId); }; }, watch: async () => {}, stream: async (id, socket) => { socket.send(`video ${id}`); }, capture: async () => Buffer.from('png'), film: () => filmed, drop: async () => false },
       mcp: { key: (sessionId) => `key-of-${sessionId}`, known: (sessionId) => sessionId === 's1', external: () => 'k'.repeat(43), messenger: () => null, handle: async (caller) => ({ status: 200, json: { caller } }) },
       devices: {
         authenticate: (value, via) => devices.authenticate(value, via)?.id ?? null, challenge: (id) => devices.challenge(id), proofValid: (id, given) => devices.proofValid(id, given),
@@ -562,6 +605,20 @@ describe('a phone linked under the Tailscale name', () => {
     assert.equal(await socket(cookie, fresh), 'rejected');
   });
 
+  it('shows a simulator to a linked device with a fresh proof only, until it is unlinked', async () => {
+    const watch = async (query: string) => {
+      const viewer = new WebSocket(`ws://127.0.0.1:${phonePort}/simulator/s1/live${query}`, { headers: { Host: NAME, Origin: ORIGIN, Cookie: cookie } });
+      return new Promise<WebSocket | null>((resolve) => { viewer.once('open', () => resolve(viewer)); viewer.once('error', () => resolve(null)); });
+    };
+    assert.equal(await watch(''), null);
+    const viewer = await watch(`?proof=${encodeURIComponent(await proof())}`);
+    assert.ok(viewer);
+    const closed = new Promise((resolve) => { viewer.once('close', resolve); });
+    assert.equal(watchers.size, 1);
+    for (const cut of watchers.values()) cut();
+    await closed;
+  });
+
   it('shows a session’s files to a linked phone only while the desktop lets phones read them', async () => {
     const photo = () => request('GET', '/files/s1/photo.png', { Cookie: cookie });
     permissions = { ...permissions, files: false };
@@ -570,7 +627,9 @@ describe('a phone linked under the Tailscale name', () => {
     assert.equal((await photo()).status, 200);
     permissions = { ...permissions, files: false };
     assert.equal((await photo()).status, 404, 'switched off again: the next request is refused');
+    assert.equal((await request('GET', '/simulator/s1/film', { Cookie: cookie })).status, 404, 'a film is no picture to watch');
     permissions = { ...permissions, full: true };
+    assert.equal((await request('GET', '/simulator/s1/film', { Cookie: cookie })).status, 200, 'with full access, as the computer');
     assert.equal((await photo()).status, 200, 'full access reads them too');
     assert.deepEqual(explorers, [true, false], 'its explorer is the computer’s with full access only');
     permissions = { ...permissions, full: false };
@@ -739,6 +798,10 @@ describe('a phone linked under the Tailscale name', () => {
       assert.equal((await photo()).status, 200);
     }
     assert.deepEqual(explorers, [true, true], 'never Atrium’s own files, the phones’ full access or not');
+    // the simulators are seen at this computer and on its phones only
+    for (const kind of ['view', 'shot', 'film']) assert.equal((await request('GET', `/simulator/s1/${kind}`, { Cookie: cookie })).status, 404, kind);
+    const live = new WebSocket(`ws://127.0.0.1:${phonePort}/simulator/s1/live?proof=${encodeURIComponent(await proof())}`, { headers: { Host: NAME, Origin: ORIGIN, Cookie: cookie } });
+    assert.equal(await new Promise((resolve) => { live.once('open', () => resolve('open')); live.once('error', () => resolve('rejected')); }), 'rejected');
     // no chains: a linked computer reaches none of this computer's machines
     assert.equal((await request('GET', '/machines/abcd1234/files/s1/photo.png', { Cookie: cookie })).status, 404);
 

@@ -7,6 +7,7 @@ import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, CloseIcon, KeyIcon, MOD_ICONS, SparklesIcon } from './Icons.tsx';
 import { useModAccount } from './ModConnect.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
+import { hasLogo, ModMark } from './ModLogo.tsx';
 
 const withValue = (rows: readonly SecretEntry[]) => rows.map((row) => ({ name: row.name.trim(), value: row.value })).filter((row) => row.name);
 
@@ -23,7 +24,7 @@ export function ModSettingsView({ mod, onClose }: { mod: ModInfo; onClose: () =>
   const triggers = useSessions((s) => s.triggers.triggers);
   // one gone since it was chosen: the button only reloads
   const [refreshTrigger, setRefreshTrigger] = useState(triggers.some((each) => each.id === mod.refreshTrigger) ? mod.refreshTrigger : null);
-  const runnable = triggers.find((each) => each.id === refreshTrigger) ?? triggers.find((each) => each.id === mod.trigger) ?? triggers[0];
+  const linked = triggers.find((each) => each.id === refreshTrigger) ?? triggers.find((each) => each.id === mod.refreshTrigger) ?? triggers.find((each) => each.id === mod.trigger);
   // what its service asks for is given in the dialog that connects it
   const needs = mod.connection ? [] : mod.env;
   const asked = needs.map((need) => need.name);
@@ -47,11 +48,10 @@ export function ModSettingsView({ mod, onClose }: { mod: ModInfo; onClose: () =>
     configureMod(mod.id, { name: name.trim(), description: description.trim(), icon, refresh, refreshTrigger, env: [...env, ...served] });
     onClose();
   };
-  const Icon = MOD_ICONS[icon];
   return (
     <form className="cp-mod-form" onSubmit={save} aria-label={words.title(mod.name)}>
       <header className="cp-mod-form__head">
-        <span className="cp-mod-form__badge" aria-hidden="true"><Icon /></span>
+        <span className="cp-mod-form__badge" aria-hidden="true"><ModMark mod={{ catalog: mod.catalog, icon }} /></span>
         <h3>{words.title(name.trim() || mod.name)}</h3>
         <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>
       </header>
@@ -81,7 +81,7 @@ export function ModSettingsView({ mod, onClose }: { mod: ModInfo; onClose: () =>
           <span>{words.description}</span>
           <input value={description} maxLength={MAX_MOD_DESCRIPTION} placeholder={words.descriptionPlaceholder} onChange={(event) => setDescription(event.target.value)} autoComplete="off" />
         </label>
-        <div className="cp-mod-form__field" role="radiogroup" aria-label={words.icon}>
+        {!hasLogo(mod) && <div className="cp-mod-form__field" role="radiogroup" aria-label={words.icon}>
           <span aria-hidden="true">{words.icon}</span>
           <div className="cp-mod-form__icons">
             {ICON_NAMES.map((each) => {
@@ -89,7 +89,7 @@ export function ModSettingsView({ mod, onClose }: { mod: ModInfo; onClose: () =>
               return <button key={each} type="button" role="radio" className="cp-mod-form__icon" aria-checked={each === icon} aria-label={each} title={each} onClick={() => setIcon(each)}><Each /></button>;
             })}
           </div>
-        </div>
+        </div>}
         <div className="cp-mod-form__field" role="radiogroup" aria-label={words.refreshLabel}>
           <span aria-hidden="true">{words.refreshLabel}</span>
           <div className="cp-mod-form__choices" data-many>
@@ -99,12 +99,12 @@ export function ModSettingsView({ mod, onClose }: { mod: ModInfo; onClose: () =>
           </div>
           <small>{refresh ? words.refreshHint(refresh) : words.refreshNever}</small>
         </div>
-        <div className="cp-mod-form__field" role="radiogroup" aria-label={words.button}>
+        {linked && <div className="cp-mod-form__field" role="radiogroup" aria-label={words.button}>
           <span aria-hidden="true">{words.button}</span>
           <div className="cp-mod-form__choices">
             <button type="button" role="radio" className="cp-mod-form__choice" aria-checked={!refreshTrigger} onClick={() => setRefreshTrigger(null)}>{words.buttonReload}</button>
-            <button type="button" role="radio" className="cp-mod-form__choice" aria-checked={!!refreshTrigger} disabled={!runnable} title={runnable ? undefined : words.buttonRunNone} onClick={() => setRefreshTrigger(runnable?.id ?? null)}>
-              {runnable ? words.buttonRun(runnable.name) : words.buttonRunAny}
+            <button type="button" role="radio" className="cp-mod-form__choice" aria-checked={!!refreshTrigger} onClick={() => setRefreshTrigger(linked.id)}>
+              {words.buttonRun(linked.name)}
             </button>
           </div>
           {refreshTrigger && triggers.length > 1 && (
@@ -113,7 +113,7 @@ export function ModSettingsView({ mod, onClose }: { mod: ModInfo; onClose: () =>
             </select>
           )}
           <small>{refreshTrigger ? words.buttonRunHint : words.buttonReloadHint}</small>
-        </div>
+        </div>}
         {hasVariables && (
           <div className="cp-mod-form__field cp-mod-form__env">
             <span>{words.env}</span>

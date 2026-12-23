@@ -279,6 +279,63 @@ describe('the machine a message names', () => {
   });
 });
 
+it('tells a device beside the session’s own, in the simulator’s messages only', () => {
+  const action = { kind: 'home' };
+  assert.deepEqual(parseClientMessage({ t: 'simulator', sessionId: 's1.2', action, all: true }), { t: 'simulator', sessionId: 's1.2', action, all: true });
+  assert.deepEqual(parseClientMessage({ t: 'simulatorInput', sessionId: 's1.1', input: { kind: 'key', key: 'Tab' }, all: 'yes' }), { t: 'simulatorInput', sessionId: 's1.1', input: { kind: 'key', key: 'Tab' } });
+  for (const sessionId of ['s1.3', 's1.0', 's1.1.1', '.1', 's1.']) assert.equal(parseClientMessage({ t: 'simulator', sessionId, action }), null, sessionId);
+  assert.equal(parseClientMessage({ t: 'changes', sessionId: 's1.1' }), null);
+});
+
+describe('the settings of the simulator', () => {
+  const action = (value: unknown) => parseClientMessage({ t: 'simulatorSettings', sessionId: 's1', action: value });
+  const payload = '{"aps":{"alert":"a"}}', bundleId = 'com.exemple.randos';
+
+  it('keeps what is known, and drops the rest', () => {
+    for (const kept of [{ kind: 'appearance', value: 'dark' }, { kind: 'textSize', value: 'large' }, { kind: 'place', place: 'City Run' }, { kind: 'place', place: null }, { kind: 'permission', bundleId, permission: 'photos', answer: 'ask' }, { kind: 'notify', bundleId, payload }, { kind: 'open', url: 'randos://1' }, { kind: 'media', uploads: ['a/b.png'] }]) assert.deepEqual(action({ ...kept, extra: 1 }), { t: 'simulatorSettings', sessionId: 's1', action: kept });
+    assert.deepEqual(action({ kind: 'place', place: ' 45.18 , 5.72 ' }), { t: 'simulatorSettings', sessionId: 's1', action: { kind: 'place', place: '45.18,5.72' } });
+  });
+
+  it('refuses what a command could take for something else', () => {
+    for (const bad of [{ kind: 'appearance', value: 'blue' }, { kind: 'place', place: '--x,1' }, { kind: 'place', place: '95,1' }, { kind: 'permission', bundleId: '-all', permission: 'photos', answer: 'ask' }, { kind: 'permission', bundleId, permission: 'all', answer: 'granted' }, { kind: 'notify', bundleId, payload: '{}' }, { kind: 'notify', bundleId, payload: 'x' }, { kind: 'open', url: 'file:///etc' }, { kind: 'open', url: '-h' }, { kind: 'media', uploads: [] }]) assert.equal(action(bad), null, JSON.stringify(bad));
+  });
+});
+
+describe('the messages of the simulator’s app', () => {
+  const action = (value: unknown) => parseClientMessage({ t: 'simulatorApp', sessionId: 's1', action: value });
+  const upload = '11111111-2222-3333-4444-555555555555';
+
+  it('keeps what is known, and drops the rest', () => {
+    for (const kept of [{ kind: 'launch' }, { kind: 'choose', app: '.:Randos', configuration: 'Release', relaunch: true }, { kind: 'open', bundleId: 'com.exemple.randos' }, { kind: 'install', upload }]) assert.deepEqual(action({ ...kept, extra: 1 }), { t: 'simulatorApp', sessionId: 's1', action: kept });
+  });
+
+  it('refuses what could read as an option or a path', () => {
+    for (const bad of [{ kind: 'exec' }, { kind: 'open', bundleId: '--console' }, { kind: 'uninstall', bundleId: 'a b' }, { kind: 'install', upload: '../x' }, { kind: 'choose', configuration: 'Debug; ls' }, { kind: 'choose', relaunch: 'yes' }, null]) assert.equal(action(bad), null, JSON.stringify(bad));
+  });
+});
+
+describe('the simulator’s messages', () => {
+  const udid = 'AAAAAAAA-0000-0000-0000-000000000001';
+  const action = (value: unknown) => parseClientMessage({ t: 'simulator', sessionId: 's1', action: value });
+  const input = (value: unknown) => parseClientMessage({ t: 'simulatorInput', sessionId: 's1', input: value });
+
+  it('takes a device by its udid only: it becomes an argument of simctl', () => {
+    assert.deepEqual(action({ kind: 'start', udid }), { t: 'simulator', sessionId: 's1', action: { kind: 'start', udid } });
+    for (const wrong of ['booted', '--set', `${udid} x`, '', 3]) assert.equal(action({ kind: 'start', udid: wrong }), null, String(wrong));
+    assert.deepEqual(action({ kind: 'home', udid }), { t: 'simulator', sessionId: 's1', action: { kind: 'home' } });
+    assert.equal(action({ kind: 'erase' }), null);
+    assert.deepEqual(action({ kind: 'fold', to: 'book', udid }), { t: 'simulator', sessionId: 's1', action: { kind: 'fold', to: 'book' } });
+    assert.equal(action({ kind: 'fold', to: '45' }), null);
+  });
+
+  it('takes touches on the screen, known keys and bounded text', () => {
+    assert.deepEqual(input({ kind: 'touch', type: 'begin', x: 0.5, y: 1 }), { t: 'simulatorInput', sessionId: 's1', input: { kind: 'touch', type: 'begin', x: 0.5, y: 1 } });
+    assert.deepEqual(input({ kind: 'wheel', x: 0, y: 0, dx: 9, dy: 'a' }), { t: 'simulatorInput', sessionId: 's1', input: { kind: 'wheel', x: 0, y: 0, dx: 1, dy: 0 } });
+    for (const wrong of [{ kind: 'touch', type: 'begin', x: 2, y: 0 }, { kind: 'touch', type: 'press', x: 0, y: 0 }, { kind: 'key', key: 'F1' }, { kind: 'shortcut', letter: 'Q!' }, { kind: 'text', text: '' }]) assert.equal(input(wrong), null, JSON.stringify(wrong));
+  });
+});
+
+
 describe('the messages of the Mac apps', () => {
   it('take each thing the page asks for a session', () => {
     for (const action of ['on', 'off', 'resume', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']) {

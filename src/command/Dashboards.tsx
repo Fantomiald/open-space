@@ -10,7 +10,7 @@ import { MOD_HEAD } from '../state/mods.ts';
 import { useCan, useCanSet, useIsLimited } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
-import { CloseIcon, DashboardIcon, DownloadIcon, GripIcon, MOD_ICONS, ModsIcon, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SettingsIcon, SparklesIcon, StartingIcon, SendUpIcon } from './Icons.tsx';
+import { CloseIcon, DashboardIcon, DownloadIcon, GripIcon, ModsIcon, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SettingsIcon, SparklesIcon, StartingIcon, SendUpIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { ActionMenu } from './ModWindows.tsx';
@@ -21,6 +21,7 @@ import { useDismiss } from './useDismiss.ts';
 import { useModPage } from './useModPage.tsx';
 import { INTERACTIVE } from './useWindowDrag.ts';
 import { Fibre } from './Fibre.tsx';
+import { ModMark } from './ModLogo.tsx';
 
 /** under this width the grid becomes one column, tiles one under the other, not moved by hand */
 const NARROW = 640;
@@ -264,7 +265,7 @@ function AddMod({ placed, onAdd, onCreate }: { placed: readonly DashboardTile[];
     <ActionMenu
       trigger={{ label: words.add, icon: <ModsIcon />, text: words.add }}
       items={[
-        ...left.map((mod) => { const Icon = MOD_ICONS[mod.icon]; return { label: mod.name, title: mod.description || undefined, icon: <Icon />, run: () => add(mod) }; }),
+        ...left.map((mod) => ({ label: mod.name, title: mod.description || undefined, icon: <ModMark mod={mod} />, run: () => add(mod) })),
         ...(mods?.length && !left.length ? [{ label: words.allPlaced, icon: <ReadyIcon />, run: () => {} }] : []),
         ...offered.map((entry, index) => ({ label: t.mods.catalog.installNamed(entry.name[language]), title: entry.description[language] || undefined, icon: <DownloadIcon />, run: () => useSessions.getState().installMod(entry.id, true), apart: index === 0 })),
         ...(creates && onCreate ? [{ label: words.newMod, icon: <SparklesIcon />, run: onCreate, apart: true }] : []),
@@ -407,7 +408,6 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
   const writer = useSessions((s) => Object.values(s.sessions).find((session) => !session.machine && session.cwd === mod.folder));
   const show = useSessions((s) => s.show);
   const now = useNow(60_000);
-  const Icon = MOD_ICONS[mod.icon];
   const carry = { onPointerMove: onFollow, onPointerUp: onDrop, onPointerCancel: onDrop };
   // shown, the mod counts as seen at once (useModPage.tsx): the dot stays on its title until the pointer comes over it
   const [fresh, setFresh] = useState(mod.unread);
@@ -417,7 +417,7 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
   return (
     <section className="cp-mod cp-dashboards__tile" data-tile={mod.id} aria-label={words.dashboards.tileLabel(mod.name)} data-carried={carried || undefined} data-lit={lit || undefined} data-building={mod.draft} data-fitted={fitted || undefined} style={style} onPointerEnter={() => setFresh(false)}>
       <header className="cp-mod__head" data-fixed={narrow || undefined} onContextMenu={headTriggers.onContextMenu} onPointerDown={(event) => onPress(false, event)} {...carry}>
-        <span className="cp-dashboards__badge"><Icon /></span>
+        <span className="cp-dashboards__badge"><ModMark mod={mod} /></span>
         <span className="cp-mod__title">{mod.name}</span>
         {fresh && <span className="cp-dashboards__news" role="img" aria-label={words.unread} title={words.unread} />}
         {meta && <span className="cp-dashboards__meta">{meta}</span>}

@@ -17,7 +17,9 @@ const PEOPLE = 100;
 interface Place { site: string; host: string; me: string; points: string | null | undefined }
 const places = new Map<string, { at: number; place: Promise<Place> }>();
 
-const nodesOf = (answer: Json) => rowsIn(answer, (row) => ISSUE_KEY.test(asString(row.key)) && isJson(row.fields));
+const isIssue = (row: Json) => ISSUE_KEY.test(asString(row.key)) && isJson(row.fields);
+const nodesOf = (answer: Json) => rowsIn(answer, isIssue);
+const issueIn = (answer: Json) => recordIn(answer, isIssue);
 const isSection = (key: string, value: unknown) => EDITABLE.test(key) && typeof value === 'object' && value !== null;
 
 function pointsIn(answer: unknown, depth = 0): string | null {
@@ -116,17 +118,18 @@ export function jiraAccountOperations(account: string, tool: ToolAccess): Servic
         readIssue(key, { view: 'evidence', includeEditableFields: true }), movesOf(key),
         read('listJiraIssueComments', { cloudId: place.site, issueIdOrKey: key, orderBy: '-created', maxResults: COMMENTS }),
       ]);
-      const [issue] = nodesOf(found);
+      const issue = issueIn(found);
       if (!issue) throw new ServiceError('failed', st.mods.services.unreachable);
       place.points = pointsIn(found) ?? place.points;
       const writes = names.has('editJiraIssue') || names.has('executeWrite'), can = (field: string) => writes && editableIn(found, field) !== false;
+      const ticket = ticketFrom(issue, place), priorities = writes ? prioritiesIn(editableIn(found, 'priority')) : [];
       return {
-        ...ticketFrom(issue, place),
+        ...ticket, priority: priorities.find(({ name }) => name === ticket.priority?.name) ?? ticket.priority,
         text: plainText(asString(asJson(issue.fields).description)), moves,
         comments: rowsIn(said, (row) => 'body' in row && 'created' in row).map((comment) => ({
           id: String(comment.id ?? ''), author: asString(asJson(comment.author).displayName) || asString(comment.author), at: asString(comment.created), text: plainText(asString(comment.body)),
         })).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
-        priorities: writes ? prioritiesIn(editableIn(found, 'priority')) : [],
+        priorities,
         can: { assign: can('assignee'), label: can('labels'), estimate: !!place.points && can(place.points) },
       };
     },
@@ -152,7 +155,7 @@ export function jiraAccountOperations(account: string, tool: ToolAccess): Servic
 
     async label(args) {
       const key = keyOf(args), label = matching(args, 'label', LABEL);
-      const [issue] = nodesOf(await readIssue(key, { view: 'full' })), labels = asJson(issue?.fields).labels;
+      const issue = issueIn(await readIssue(key, { view: 'full' })), labels = asJson(issue?.fields).labels;
       if (!Array.isArray(labels)) throw new ServiceError('failed', st.mods.services.unreachable);
       const others = labels.filter((each) => typeof each === 'string' && each !== label);
       await edit(key, { labels: args.on === true ? [...others, label] : others });

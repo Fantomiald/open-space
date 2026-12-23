@@ -104,8 +104,6 @@ export const mods: Dictionary['mods'] = {
     cancel: 'Cancel',
     save: 'Save',
     close: 'Close',
-    buttonRunAny: 'Runs an automaton',
-    buttonRunNone: 'No automaton to run',
     buttonPick: 'The automaton the button runs',
   },
   openings: { page: 'Open as a page', beside: 'Open beside the sessions', floating: 'Open floating' },

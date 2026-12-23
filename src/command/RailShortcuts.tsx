@@ -12,11 +12,12 @@ import { notHidden } from '../state/teams.ts';
 import { markIcon } from './AgentMark.tsx';
 import { scheduleLabel } from './AutomataDialog.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { AutomatonIcon, EnterIcon, MOD_ICONS, ModsIcon, PipelineIcon, PlayIcon, PlusIcon, SearchIcon, SessionsIcon, TerminalIcon, UnpinIcon } from './Icons.tsx';
+import { AutomatonIcon, EnterIcon, ModsIcon, PipelineIcon, PlayIcon, PlusIcon, SearchIcon, SessionsIcon, TerminalIcon, UnpinIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { Modal } from './Modal.tsx';
 import { Submenu } from './Submenu.tsx';
 import { useCan, useCanSet } from './useCan.ts';
+import { ModMark } from './ModLogo.tsx';
 
 const NO_SHORTCUTS: readonly RailShortcut[] = [];
 const NO_PINS: readonly string[] = [];
@@ -126,10 +127,7 @@ export function useRailMenu() {
   const known = pins.filter((id) => mods.some((mod) => mod.id === id));
   const free = mods.filter((mod) => !mod.draft && !pins.includes(mod.id));
   const modItems: MenuItem[] = [
-    ...(known.length < MAX_RAIL_MODS ? free.slice(0, SHOWN_MODS) : []).map((mod) => {
-      const Icon = MOD_ICONS[mod.icon];
-      return { label: mod.name, icon: <Icon />, run: () => setPreferences({ railMods: [...known, mod.id] }) };
-    }),
+    ...(known.length < MAX_RAIL_MODS ? free.slice(0, SHOWN_MODS) : []).map((mod) => ({ label: mod.name, icon: <ModMark mod={mod} />, run: () => setPreferences({ railMods: [...known, mod.id] }) })),
     { label: t.mods.dashboards.allMods, icon: <ModsIcon />, run: () => openAddons('mods'), apart: true },
   ];
   const kinds = (['pipeline', 'trigger', 'command', 'session'] as const).filter((kind) => allowed[kind]);

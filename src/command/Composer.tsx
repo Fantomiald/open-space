@@ -126,6 +126,14 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
 
   const sendLabel = shellCommand !== null ? words.run : providerCan(session.provider, 'aside') && asideQuestion(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
   const fieldId = `composer-field-${session.id}`;
+  const filled = useSessions((s) => s.filledDrafts[session.id] ?? 0);
+  const [read, setRead] = useState(filled);
+  useEffect(() => {
+    if (filled === read) return;
+    setRead(filled);
+    setTyped(readDraft(session.id));
+    requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
+  }, [filled, read, session.id, fieldId]);
   const field = (
     <CommandField
       id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}

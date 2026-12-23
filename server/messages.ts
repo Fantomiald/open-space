@@ -19,6 +19,9 @@ import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type Secret
 import { MAX_TAG, storedTags } from '../shared/tags.ts';
 import { GH_ACCOUNT, isModCallName, isModId, isModStoreName, MAX_MOD_CALL, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
+import { APP_UPLOAD, BUNDLE_ID, type SimulatorAppAction } from '../shared/simulator-app.ts';
+import { ALL_PERMISSIONS, ANSWERS, isRoute, MAX_MEDIA, openableUrl, placeOf, pushPayload, type SimulatorSettingsAction, TEXT_SIZES } from '../shared/simulator-settings.ts';
+import { MAX_SIMULATOR_TEXT, SIMULATOR_BUTTONS, SIMULATOR_FOLDS, SIMULATOR_KEYS, SIMULATOR_UDID, type SimulatorAction, type SimulatorInput } from '../shared/simulator.ts';
 import type { ComputerAnswer } from '../shared/computer.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
 import { cleanLabel, isConnectionId, isServerName, serverUrl, TOOLS } from '../shared/tools.ts';
@@ -46,6 +49,8 @@ const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,99}$/;
 const boundedString = (value: unknown, max: number): string | null => (typeof value === 'string' && value.length <= max ? value : null);
 const INSPECT_VIEWS: ReadonlySet<InspectView> = new Set(['mcp', 'context', 'usage']);
 const MCP_ACTIONS: ReadonlySet<McpAction> = new Set(['reconnect', 'enable', 'disable', 'authenticate']);
+/** A session, or a device beside its own (shared/simulator.ts simulatorId). */
+const simulatorAt = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,100}(?:\.[12])?$/.test(value) ? value : null);
 const COMPUTER_COMMANDS: ReadonlySet<ComputerCommand> = new Set(['on', 'off', 'resume', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']);
 const COMPUTER_ANSWERS: ReadonlySet<ComputerAnswer> = new Set(['allow', 'always', 'refuse']);
 const identifier = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : null);
@@ -690,6 +695,26 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const input = parseBrowserInput(raw.input);
       return sessionId && input ? { t: 'browserInput', sessionId, lane: laneNumber(raw.lane), input } : null;
     }
+    case 'simulator': {
+      const at = simulatorAt(raw.sessionId);
+      const action = parseSimulatorAction(raw.action);
+      return at && action ? { t: 'simulator', sessionId: at, action, ...(raw.all === true ? { all: true as const } : {}) } : null;
+    }
+    case 'simulatorInput': {
+      const at = simulatorAt(raw.sessionId);
+      const input = parseSimulatorInput(raw.input);
+      return at && input ? { t: 'simulatorInput', sessionId: at, input, ...(raw.all === true ? { all: true as const } : {}) } : null;
+    }
+    case 'simulatorApp': {
+      const at = simulatorAt(raw.sessionId);
+      const action = parseSimulatorAppAction(raw.action);
+      return at && action ? { t: 'simulatorApp', sessionId: at, action } : null;
+    }
+    case 'simulatorSettings': {
+      const at = simulatorAt(raw.sessionId);
+      const action = parseSimulatorSettingsAction(raw.action);
+      return at && action ? { t: 'simulatorSettings', sessionId: at, action } : null;
+    }
     case 'computer': return sessionId && COMPUTER_COMMANDS.has(raw.action as ComputerCommand) ? { t: 'computer', sessionId, action: raw.action as ComputerCommand } : null;
     case 'computerAnswer': {
       const cardId = identifier(raw.cardId), answer = raw.answer as ComputerAnswer;
@@ -780,6 +805,78 @@ function parseBrowserInput(value: unknown): BrowserInput | null {
       return { kind: 'key', type: value.type, key, code, modifiers: modifiers(value.modifiers) };
     }
     case 'text': { const text = boundedString(value.text, MAX_TEXT); return text ? { kind: 'text', text } : null; }
+    default: return null;
+  }
+}
+
+const TOUCH_TYPES = new Set(['begin', 'move', 'end']);
+
+function parseSimulatorAction(value: unknown): SimulatorAction | null {
+  if (!isJson(value)) return null;
+  switch (value.kind) {
+    case 'start': case 'copy': return typeof value.udid === 'string' && SIMULATOR_UDID.test(value.udid) ? { kind: value.kind, udid: value.udid, ...(value.beside === true ? { beside: true as const } : {}) } : null;
+    case 'fold': { const to = SIMULATOR_FOLDS.find((each) => each === value.to); return to ? { kind: 'fold', to } : null; }
+    case 'stop': case 'home': case 'back': case 'rotate': case 'devices': case 'check': case 'elements': case 'film': case 'cut': case 'dropVideo': return { kind: value.kind };
+    default: { const button = SIMULATOR_BUTTONS.find((each) => each === value.kind); return button ? { kind: button } : null; }
+  }
+}
+
+function parseSimulatorAppAction(value: unknown): SimulatorAppAction | null {
+  if (!isJson(value)) return null;
+  switch (value.kind) {
+    case 'look': case 'launch': case 'reload': case 'stop': case 'installed': case 'pick': case 'clearLog': case 'readLog': return { kind: value.kind };
+    case 'choose': {
+      const app = value.app === undefined ? undefined : boundedString(value.app, 1000);
+      if (app === null || (value.configuration !== undefined && value.configuration !== 'Debug' && value.configuration !== 'Release') || (value.relaunch !== undefined && typeof value.relaunch !== 'boolean')) return null;
+      return { kind: 'choose', ...(app ? { app } : {}), ...(value.configuration ? { configuration: value.configuration } : {}), ...(typeof value.relaunch === 'boolean' ? { relaunch: value.relaunch } : {}) };
+    }
+    case 'open': case 'close': case 'uninstall': return typeof value.bundleId === 'string' && BUNDLE_ID.test(value.bundleId) ? { kind: value.kind, bundleId: value.bundleId } : null;
+    case 'install': return typeof value.upload === 'string' && APP_UPLOAD.test(value.upload) ? { kind: 'install', upload: value.upload } : null;
+    default: return null;
+  }
+}
+
+function parseSimulatorSettingsAction(value: unknown): SimulatorSettingsAction | null {
+  if (!isJson(value)) return null;
+  const bundleId = typeof value.bundleId === 'string' && BUNDLE_ID.test(value.bundleId) ? value.bundleId : null;
+  switch (value.kind) {
+    case 'read': return value.bundleId === undefined ? { kind: 'read' } : bundleId ? { kind: 'read', bundleId } : null;
+    case 'appearance': return value.value === 'light' || value.value === 'dark' ? { kind: 'appearance', value: value.value } : null;
+    case 'contrast': return typeof value.on === 'boolean' ? { kind: 'contrast', on: value.on } : null;
+    case 'textSize': { const size = TEXT_SIZES.find((each) => each === value.value); return size ? { kind: 'textSize', value: size } : null; }
+    case 'place': {
+      if (value.place === null) return { kind: 'place', place: null };
+      const place = typeof value.place === 'string' ? (isRoute(value.place) ? value.place : placeOf(value.place)) : null;
+      return place ? { kind: 'place', place } : null;
+    }
+    case 'permission': {
+      const permission = ALL_PERMISSIONS.find((each) => each === value.permission), answer = ANSWERS.find((each) => each === value.answer);
+      return bundleId && permission && answer ? { kind: 'permission', bundleId, permission, answer } : null;
+    }
+    case 'askAgain': return bundleId ? { kind: 'askAgain', bundleId } : null;
+    case 'notify': { const payload = typeof value.payload === 'string' ? pushPayload(value.payload) : null; return bundleId && payload ? { kind: 'notify', bundleId, payload } : null; }
+    case 'open': { const url = typeof value.url === 'string' ? openableUrl(value.url) : null; return url ? { kind: 'open', url } : null; }
+    case 'media': {
+      const uploads = Array.isArray(value.uploads) ? value.uploads.filter((each): each is string => typeof each === 'string' && each.length <= 300) : [];
+      return uploads.length && uploads.length <= MAX_MEDIA ? { kind: 'media', uploads } : null;
+    }
+    case 'erase': return { kind: 'erase' };
+    default: return null;
+  }
+}
+
+/** a scroll of the simulator, as a fraction of its screen */
+const share = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0);
+
+function parseSimulatorInput(value: unknown): SimulatorInput | null {
+  if (!isJson(value)) return null;
+  const x = fraction(value.x), y = fraction(value.y);
+  switch (value.kind) {
+    case 'touch': case 'pinch': return x === null || y === null || !TOUCH_TYPES.has(value.type as string) ? null : { kind: value.kind, type: value.type as 'begin', x, y };
+    case 'wheel': return x === null || y === null ? null : { kind: 'wheel', x, y, dx: share(value.dx), dy: share(value.dy) };
+    case 'key': { const key = SIMULATOR_KEYS.find((each) => each === value.key); return key ? { kind: 'key', key } : null; }
+    case 'shortcut': return typeof value.letter === 'string' && /^[a-z]$/.test(value.letter) ? { kind: 'shortcut', letter: value.letter } : null;
+    case 'text': { const text = boundedString(value.text, MAX_SIMULATOR_TEXT); return text ? { kind: 'text', text } : null; }
     default: return null;
   }
 }

@@ -25,6 +25,8 @@ export interface Explorer {
   expanded: string[];
   /** null: none open */
   file: OpenFile | null;
+  /** the line to show in a file opened for it, until it is shown; `asked` tells one from the next */
+  goTo?: { path: string; line: number; asked: number };
 }
 
 /** A line of the tree as shown: a folder or a file at some depth under the session's folder. */
@@ -113,6 +115,10 @@ interface FilesState {
   /** unfolds a folder and those around it, to show it in the tree */
   reveal: (sessionId: string, folder: string) => void;
   open: (sessionId: string, path: string) => void;
+  /** opens a file at a line; false when another one holds changes not saved yet, which would be lost */
+  openAt: (sessionId: string, path: string, line: number) => boolean;
+  /** the line asked for is shown: the file read again later stays where the user is */
+  lineShown: (sessionId: string) => void;
   close: (sessionId: string) => void;
   edit: (sessionId: string, text: string) => void;
   save: (sessionId: string) => void;
@@ -124,6 +130,8 @@ interface FilesState {
 }
 
 const send = (...args: Parameters<ReturnType<typeof useSessions.getState>['send']>) => useSessions.getState().send(...args);
+
+let asked = 0;
 
 export const useFiles = create<FilesState>((set, get) => {
   const explorer = (sessionId: string) => get().explorers[sessionId] ?? EMPTY_EXPLORER;
@@ -166,6 +174,16 @@ export const useFiles = create<FilesState>((set, get) => {
       // refused (nothing connected there): the file is not shown as on its way
       if (send({ t: 'readFile', sessionId, path })) waitFor(sessionId, path);
     },
+
+    openAt: (sessionId, path, line) => {
+      const { file } = explorer(sessionId);
+      if (file && file.draft !== null && file.path !== path) return false;
+      change(sessionId, (each) => ({ ...each, goTo: { path, line, asked: ++asked } }));
+      get().open(sessionId, path);
+      return true;
+    },
+
+    lineShown: (sessionId) => change(sessionId, ({ goTo: _goTo, ...each }) => each),
 
     close: (sessionId) => change(sessionId, (each) => ({ ...each, file: null })),
 

@@ -14,6 +14,7 @@ import { resolveInside } from './paths.ts';
 import { MAX_UPLOAD_BYTES, saveUpload, uploadPath } from './uploads.ts';
 import { principalOf, checkUpgrade, clearedSessionCookie, clientAddress, deviceCookie, hasSessionCookie, hostAllowed, hostKind, originAllowed, parseRequestUrl, phoneModsHost, secretsMatch, sessionCookie, viaOf, type AccessPolicy, type DeviceOf, type Principal } from './security.ts';
 import type { DeviceKind, DevicePermissions, DeviceVia } from '../shared/devices.ts';
+import { PICTURE_QUALITIES, type PictureQuality } from '../shared/simulator.ts';
 import { parseClaimInput, parseLinkInput, parseTrustedInput, type ClaimOutcome, type DeviceKey, type LinkInput, type LinkOutcome } from './devices.ts';
 import { ID_PATTERN } from '../shared/push.ts';
 import { parsePushSubscription, type PushSubscription } from './push.ts';
@@ -123,6 +124,18 @@ export interface WebServerOptions {
     /** a messenger's agent's key, null for an unknown bot */
     messenger: (botId: string) => string | null;
     handle: (caller: Caller, body: string) => Promise<McpReply>;
+  };
+  /** the sessions' iOS simulators (see simulators.ts): the live picture, and one of it for the user's message */
+  simulators?: {
+    follow: (deviceId: string, cut: () => void) => () => void;
+    watch: (sessionId: string, res: http.ServerResponse) => Promise<void>;
+    /** the live screen as a video */
+    stream: (sessionId: string, socket: WebSocket, quality?: PictureQuality) => Promise<void>;
+    capture: (sessionId: string) => Promise<Buffer>;
+    /** where the last film of its screen is */
+    film: (sessionId: string) => string | null;
+    /** a file of an app dropped on the page (dropped-apps.ts), false when it is refused */
+    drop: (upload: string, name: string, bytes: Buffer) => Promise<boolean>;
   };
   /** the apps of the Mac, for the sessions that have them on (server/computer-mcp.ts, server/computer.ts) */
   computer?: {
@@ -430,6 +443,46 @@ export function createWebServer(options: WebServerOptions) {
       'Cache-Control': 'private, max-age=31536000, immutable',
       ...(name.endsWith('.svg') ? { 'Content-Security-Policy': SVG_CSP } : {}),
     });
+  }
+
+  /** POST /simulator-app?upload=<id>&name=<path>: a file of an app (.app) dropped on a simulator, from Open Space's own page on this computer. */
+  async function dropApp(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    if (!options.simulators || req.method !== 'POST' || principalOfRequest(req)?.kind !== 'master') { res.writeHead(404).end(); return; }
+    if (!originAllowed(policy, req)) { res.writeHead(403).end(); return; }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > MAX_UPLOAD_BYTES) { res.writeHead(413, { Connection: 'close' }).end(); return; }
+      chunks.push(chunk);
+    }
+    const kept = await options.simulators.drop(url.searchParams.get('upload') ?? '', url.searchParams.get('name') ?? '', Buffer.concat(chunks));
+    res.writeHead(kept ? 204 : 400).end();
+  }
+
+  /** /simulator/<session>/view: the live screen of a session's iOS simulator as pictures (as a video by a WebSocket, /live: see the upgrades), /shot: its screen now, to a page holding the session cookie; /film: its last film, to this computer's page or a device with full access. */
+  async function serveSimulator(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    const matched = /^\/simulator\/([\w-]{1,100}(?:\.\d)?)\/(view|shot|film)$/.exec(url.pathname);
+    if (!options.simulators || req.method !== 'GET' || !matched) { res.writeHead(404).end(); return; }
+    if (!authorised(req)) { res.writeHead(401).end(); return; }
+    // the simulators stay at this computer, as the Mac's apps do: a linked computer sees none
+    if (fromComputer(principalOfRequest(req))) { res.writeHead(404).end(); return; }
+    const [, sessionId, kind] = matched;
+    if (kind === 'view') {
+      const viewer = principalOfRequest(req);
+      if (viewer?.kind === 'device') res.on('close', options.simulators.follow(viewer.deviceId, () => { res.destroy(); }));
+      await options.simulators.watch(sessionId, res);
+      return;
+    }
+    if (kind === 'film') {
+      const film = options.simulators.film(sessionId);
+      if (!film || (principalOfRequest(req)?.kind !== 'master' && !options.devicePermissions?.().full)) { res.writeHead(404).end(); return; }
+      serveRanges(film, req, res, { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store' });
+      return;
+    }
+    const picture = await options.simulators.capture(sessionId).catch(() => null);
+    if (!picture) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).end(picture);
   }
 
   /**
@@ -842,6 +895,8 @@ export function createWebServer(options: WebServerOptions) {
     }
     if (url.pathname.startsWith('/pages/')) { await servePage(req, res, url); return; }
     if (url.pathname.startsWith('/browser/')) { await serveBrowser(req, res, url); return; }
+    if (url.pathname === '/simulator-app') { await dropApp(req, res, url); return; }
+    if (url.pathname.startsWith('/simulator/')) { await serveSimulator(req, res, url); return; }
     if (url.pathname.startsWith('/computer/')) { await serveComputer(req, res, url); return; }
     if (url.pathname.startsWith('/secrets/')) { await serveSecrets(req, res, url); return; }
     if (url.pathname.startsWith('/sounds/')) {
@@ -936,9 +991,17 @@ export function createWebServer(options: WebServerOptions) {
       });
       return;
     }
+    const watched = /^\/simulator\/([\w-]{1,100}(?:\.\d)?)\/live$/.exec(url?.pathname ?? '');
+    const proves = (who: Principal | null) => who?.kind !== 'device' || !!options.devices?.proofValid(who.deviceId, url?.searchParams.get('proof') ?? null);
+    const watcher = watched && options.simulators ? checkUpgrade(policy, req, deviceOf) : null;
+    if (watched && options.simulators && watcher?.decision === 'ok' && proves(watcher.caller) && !fromComputer(watcher.caller)) {
+      const { simulators } = options, { caller } = watcher;
+      relays.handleUpgrade(req, socket, head, (viewer) => { if (caller?.kind === 'device') viewer.on('close', simulators.follow(caller.deviceId, () => { viewer.terminate(); })); simulators.stream(watched[1], viewer, PICTURE_QUALITIES.find((each) => each === url?.searchParams.get('quality'))).catch((error: unknown) => { log('cannot show the simulator', error); viewer.close(); }); });
+      return;
+    }
     const { decision, caller } = url?.pathname === '/ws' ? checkUpgrade(policy, req, deviceOf) : { decision: 'bad-host', caller: null };
     // a device's cookie is not enough: the nonce it was just given, signed by the key its browser keeps (devices.ts)
-    const proved = caller?.kind !== 'device' || !!options.devices?.proofValid(caller.deviceId, url?.searchParams.get('proof') ?? null);
+    const proved = proves(caller);
     if (decision !== 'ok' || !caller || !proved) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();

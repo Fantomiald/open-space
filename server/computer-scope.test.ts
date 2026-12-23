@@ -34,6 +34,7 @@ const SENDS: Record<ClientMessage['t'], boolean> = {
   saveKey: false, replaceKey: false, deleteKey: false, saveMessenger: false, deleteMessenger: false, testMessenger: false, relinkMessenger: false,
   agentRoles: false, externalMcp: false, search: false, costs: false,
   deviceOffer: false, accessRetry: false, deviceOfferCancel: false, deviceDecide: false, deviceRename: false, deviceRevoke: false, deviceRevokeAll: false,
+  simulator: false, simulatorInput: false, simulatorApp: false, simulatorSettings: false,
   machineLink: false, machineLinkCancel: false, machineRename: false, machineRemove: false, machineRetry: false,
 };
 
@@ -89,6 +90,7 @@ const SEES: Record<ServerMessage['t'], 'send' | 'redact' | 'deny'> = {
   automata: 'deny', automatonLog: 'deny', automatonEvents: 'deny', triggers: 'deny', teams: 'deny', teamError: 'deny', keys: 'deny', triggerError: 'deny', agentRoles: 'deny',
   searchResults: 'deny', costs: 'deny', mods: 'deny', modAnswer: 'deny', tools: 'deny', computer: 'deny', computerApps: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', logs: 'deny', logEntry: 'deny', devices: 'deny',
   machines: 'deny', machine: 'deny', machineCut: 'deny', places: 'deny',
+  simulator: 'deny', simulatorDevices: 'deny', simulatorElements: 'deny', simulatorSupport: 'deny', androidSupport: 'deny', simulatorApp: 'deny', simulatorSettings: 'deny', simulatorLog: 'deny', installedApps: 'deny', iosFolders: 'deny',
 };
 
 const agent = { id: 'acp-goose', name: 'Goose', on: true, model: '' } as const;
@@ -112,12 +114,14 @@ describe('what a linked computer is sent', () => {
       t: 'hello', claude, preferences, sessions: [], roots: ['/work'], mods: [{ id: 'ventes' }], crew: [{ name: 'Ada' }],
       editors: [{ id: 'code', name: 'Code' }], appUpdate: { state: 'ready' }, absence: { since: 1 },
       modCatalog: [{ id: 'jira' }], computers: { s1: { on: true, phase: 'acting', app: { bundleId: 'com.apple.Notes', name: 'Notes' } } }, computerSupport: 'yes',
+      simulators: { s1: { name: 'iPhone', phase: 'live' } }, simulatorApps: { s1: {} }, simulatorSupport: 'yes', androidSupport: 'yes', iosFolders: ['/work/app'],
     } as unknown as ServerMessage;
     const shown = forComputer(hello);
     assert.equal(shown?.t, 'hello');
     if (shown?.t !== 'hello') return;
     assert.deepEqual({ mods: shown.mods, crew: shown.crew, editors: shown.editors, appUpdate: shown.appUpdate, absence: shown.absence }, { mods: [], crew: [], editors: [], appUpdate: null, absence: null });
     assert.deepEqual([shown.modCatalog, shown.computers, shown.computerSupport], [[], undefined, undefined]);
+    assert.ok(!/simulator|android|iosFolders/i.test(JSON.stringify(shown)));
     assert.deepEqual(shown.claude, { found: true, version: '2.1.0' });
     assert.deepEqual(shown.preferences.agents, [agent]);
     assert.deepEqual(shown.roots, ['/work']);

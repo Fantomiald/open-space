@@ -109,8 +109,6 @@ export const mods = {
     cancel: 'Annuler',
     save: 'Enregistrer',
     close: 'Fermer',
-    buttonRunAny: 'Relance un automate',
-    buttonRunNone: 'Aucun automate à relancer',
     buttonPick: 'L’automate que le bouton relance',
   },
   openings: { page: 'Ouvrir en page', beside: 'Ouvrir à côté des sessions', floating: 'Ouvrir en flottant' },

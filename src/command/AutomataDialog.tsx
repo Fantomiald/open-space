@@ -18,7 +18,7 @@ import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AgentIcon, ArrowsIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
+  AgentIcon, ArrowsIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
 } from './Icons.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, NumberField, Row } from './PrefsRow.tsx';
@@ -32,6 +32,7 @@ import { Switch } from './Switch.tsx';
 import { AccountMenu } from './Accounts.tsx';
 import { useAutosave } from './useAutosave.ts';
 import { agentName } from '../state/agent-name.ts';
+import { ModMark } from './ModLogo.tsx';
 
 const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'];
 
@@ -41,10 +42,7 @@ export const KindIcon = ({ trigger }: { trigger: Pick<Trigger, 'kind'> }) => (tr
 
 export function TriggerIcon({ trigger }: { trigger: Trigger }) {
   const mod = useSessions((s) => s.mods?.find((each) => each.trigger === trigger.id || each.refreshTrigger === trigger.id));
-  if (mod) {
-    const Icon = MOD_ICONS[mod.icon];
-    return <Icon />;
-  }
+  if (mod) return <ModMark mod={mod} />;
   if (trigger.script?.only) return <TerminalIcon />;
   return trigger.team ? <PipelineIcon /> : <KindIcon trigger={trigger} />;
 }

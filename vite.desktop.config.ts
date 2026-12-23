@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 
 // The macOS app's code (npm run app): the bridge and the app's main process, each bundled into one file with its
-// dependencies (but node-pty, native: shipped beside, see electron-builder.yml), in out/ beside the UI (out/dist). The bridge serves out/dist, so the live dist/ of npm start is left alone.
+// dependencies (but node-pty and serve-sim, native: shipped beside, see electron-builder.yml), in out/ beside the UI (out/dist). The bridge serves out/dist, so the live dist/ of npm start is left alone.
 export default defineConfig({
   publicDir: false,
   build: {
@@ -10,9 +10,9 @@ export default defineConfig({
     emptyOutDir: false,
     target: 'node24',
     rollupOptions: {
-      input: { 'server/index': 'server/index.ts', 'desktop/main': 'desktop/main.ts' },
+      input: { 'server/index': 'server/index.ts', 'server/simulator-host': 'server/simulator-host.ts', 'desktop/main': 'desktop/main.ts' },
       output: { format: 'es', entryFileNames: '[name].js', chunkFileNames: 'chunks/[name].js' },
     },
   },
-  ssr: { noExternal: true, external: ['electron', 'node-pty'] },
+  ssr: { noExternal: true, external: ['electron', 'node-pty', 'serve-sim/middleware'] },
 });

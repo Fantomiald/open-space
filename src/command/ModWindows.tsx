@@ -14,7 +14,7 @@ import type { Edge } from '../state/windows.ts';
 import { boxVariables, floatingSurface } from './boxes.ts';
 import { noteFloating, useDock } from './dock.ts';
 import { FreeHandles } from './FreeHandles.tsx';
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon, MOD_ICONS, MoreIcon, PopOutIcon, RefreshIcon, SettingsIcon } from './Icons.tsx';
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, MoreIcon, PopOutIcon, RefreshIcon, SettingsIcon } from './Icons.tsx';
 import { ModAccountChoice, ModAccountSwitch } from './ModConnect.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -23,6 +23,7 @@ import { useRailPin } from './RailMods.tsx';
 import { OutControls } from './OutControls.tsx';
 import { useModPage } from './useModPage.tsx';
 import { INTERACTIVE } from './useWindowDrag.ts';
+import { ModMark } from './ModLogo.tsx';
 
 /** how far a press on the title bar goes before it carries the window */
 const CARRY_AFTER = 4;
@@ -154,7 +155,6 @@ export function ModWindow({ mod, depth, spot, detached = false, asPage = false, 
     place({ ...placement, left: moved.left, top: moved.top, size: from.edge ? { width: moved.width, height: moved.height - MOD_HEAD } : placement.size });
   };
 
-  const Icon = MOD_ICONS[mod.icon];
   const fold = () => place({ ...placement, folded: !placement.folded });
   // building: the page is the starter, nothing to show yet
   const building = mod.draft;
@@ -180,7 +180,7 @@ export function ModWindow({ mod, depth, spot, detached = false, asPage = false, 
       {...(detached ? {} : { onPointerMove: drag, onPointerUp: drop, onPointerCancel: drop, onPointerDownCapture: () => openMod(mod.id) })}
     >
       <header className="cp-mod__head" {...headTriggers} onPointerDown={(event) => { headTriggers.onPointerDown(event); if (!detached && !asPage) grab(null, event); }} onDoubleClick={(event) => { if (!detached && !docked && !(event.target as HTMLElement).closest(INTERACTIVE)) fold(); }}>
-        <span className="cp-mod__icon"><Icon /></span>
+        <span className="cp-mod__icon"><ModMark mod={mod} /></span>
         <span className="cp-mod__title">{mod.name}</span>
         {!building && connects && service && tool && mod.uses && <ModAccountSwitch mod={mod} service={service} tool={tool} />}
         <div className="cp-detail__controls">

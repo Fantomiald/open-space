@@ -51,6 +51,8 @@ export function FilesView({ session }: { session: SessionInfo }) {
   const [width, setWidth] = useState(() => readPreference(TREE_WIDTH.key, TREE_WIDTH.fallback));
   const box = useRef<HTMLElement>(null);
   const reach = useReach(session.machine);
+  const asked = explorer.goTo?.asked;
+  useEffect(() => { if (asked) setPane('file'); }, [asked]);
   // shown again on opening, at the end of each turn of the session, and once its machine is back
   useEffect(() => { if (reach !== null) refresh(session.id); }, [session.id, session.turns, reach, refresh]);
   const words = t.session.explorer;
@@ -88,7 +90,7 @@ export function FilesView({ session }: { session: SessionInfo }) {
         onDoubleClick={() => resize(TREE_WIDTH.fallback)}
       />
       <div className="cp-files__file">
-        {explorer.file ? <FilePane sessionId={session.id} file={explorer.file} onBack={() => setPane('tree')} onReveal={reveal} /> : <Placeholder />}
+        {explorer.file ? <FilePane sessionId={session.id} file={explorer.file} goTo={explorer.goTo?.path === explorer.file.path ? explorer.goTo : undefined} onBack={() => setPane('tree')} onReveal={reveal} /> : <Placeholder />}
       </div>
     </section>
   );
@@ -247,8 +249,8 @@ function NameField({ initial, folder, onDone, onCancel }: { initial: string; fol
   );
 }
 
-function FilePane({ sessionId, file, onBack, onReveal }: { sessionId: string; file: OpenFile; onBack: () => void; onReveal: (folder: string) => void }) {
-  const { edit, save, settle } = useFiles.getState();
+function FilePane({ sessionId, file, goTo, onBack, onReveal }: { sessionId: string; file: OpenFile; goTo?: { line: number; asked: number }; onBack: () => void; onReveal: (folder: string) => void }) {
+  const { edit, save, settle, lineShown } = useFiles.getState();
   const words = t.session.explorer;
   const name = nameOf(file.path);
   const folders = file.path.split('/').slice(0, -1);
@@ -314,7 +316,7 @@ function FilePane({ sessionId, file, onBack, onReveal }: { sessionId: string; fi
           <Suspense fallback={<Loading />}>
             <CodeEditor
               key={`${file.path}:${file.loaded}`} path={file.path} text={file.draft ?? file.text} label={words.editor(name)}
-              onChange={(text) => edit(sessionId, text)} onSave={() => { if (writes) save(sessionId); }} readOnly={!writes}
+              onChange={(text) => edit(sessionId, text)} onSave={() => { if (writes) save(sessionId); }} readOnly={!writes} goTo={file.loading ? undefined : goTo} onShown={() => lineShown(sessionId)}
             />
           </Suspense>
         )}
