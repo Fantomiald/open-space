@@ -65,6 +65,10 @@ const failsWith = (reason: string, message?: RegExp) => (error: unknown) => {
   return true;
 };
 
+// The fake npm and the program it installs are scripts run by their first line, which Windows cannot do. Peekaboo is
+// installed on a Mac only.
+const scripts = { skip: process.platform === 'win32' };
+
 /** What the fake npm installs as Peekaboo: the fake program, which finds its folder by itself. */
 const program = ({ fake }: Sandbox) => `#!${process.execPath}\nprocess.env.FAKE_COMPUTER = ${JSON.stringify(fake)};\nimport(${JSON.stringify(new URL('./fixtures/fake-computer.mjs', import.meta.url).href)});\n`;
 const sha256 = (content: string) => createHash('sha256').update(content).digest('hex');
@@ -86,7 +90,7 @@ fs.writeFileSync(to + '/peekaboo', ${JSON.stringify(content)}, { mode: 0o755 });
 }
 
 describe('installing Peekaboo', () => {
-  it('asks npm for the pinned version, with no script and none of the user’s keys, and checks the program', async () => {
+  it('asks npm for the pinned version, with no script and none of the user’s keys, and checks the program', scripts, async () => {
     const at = sandbox();
     const env = withNpm(at, program(at));
     assert.equal(await driverInstalled(at.folder, { env, sha256: sha256(program(at)) }), false);
@@ -98,7 +102,7 @@ describe('installing Peekaboo', () => {
     assert.equal(await driverInstalled(at.folder, { env, sha256: sha256(program(at)) }), true);
   });
 
-  it('refuses another program than the expected one, and never starts it', async () => {
+  it('refuses another program than the expected one, and never starts it', scripts, async () => {
     const at = sandbox();
     const env = withNpm(at, program(at));
     // the real constant: what the fake npm wrote is not Peekaboo
@@ -108,7 +112,7 @@ describe('installing Peekaboo', () => {
     assert.equal(existsSync(path.join(at.fake, 'driver.json')), false);
   });
 
-  it('checks the program again at each start', async () => {
+  it('checks the program again at each start', scripts, async () => {
     const at = sandbox();
     const options = { env: withNpm(at, program(at)), sha256: sha256(program(at)) };
     await installDriver(at.folder, options);
@@ -127,7 +131,7 @@ describe('installing Peekaboo', () => {
     await assert.rejects(installDriver(at.folder, { env: { PATH: at.bin } }), failsWith('npm', /npm was not found/));
   });
 
-  it('says plainly that there is no network', async () => {
+  it('says plainly that there is no network', scripts, async () => {
     const at = sandbox();
     const env = withNpm(at, '', 'npm error code ENOTFOUND\nnpm error network request to https://registry.npmjs.org failed');
     await assert.rejects(installDriver(at.folder, { env }), failsWith('network', /network/));
@@ -140,7 +144,7 @@ describe('installing Peekaboo', () => {
     await assert.rejects(installDriver(at.folder, { env: withNpm(at, '') }), failsWith('install'));
   });
 
-  it('gives npm’s own words for another failure', async () => {
+  it('gives npm’s own words for another failure', scripts, async () => {
     const at = sandbox();
     const env = withNpm(at, '', 'npm error code ENOSPC\nnpm error no space left on device');
     await assert.rejects(installDriver(at.folder, { env }), failsWith('install', /no space left/));
@@ -155,7 +159,7 @@ describe('installing Peekaboo', () => {
 });
 
 describe('the installed program', () => {
-  it('is started as an MCP server, with an environment built from nothing of the user’s', async () => {
+  it('is started as an MCP server, with an environment built from nothing of the user’s', scripts, async () => {
     const at = sandbox();
     const options = { env: withNpm(at, program(at)), sha256: sha256(program(at)) };
     await installDriver(at.folder, options);
