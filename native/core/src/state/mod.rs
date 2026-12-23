@@ -14,8 +14,6 @@ pub mod workspace;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
-
 use serde_json::Value;
 
 use crate::protocol::{Message, Mod, Session};
@@ -76,9 +74,10 @@ impl State {
     pub fn hear_all<'a>(&mut self, messages: impl IntoIterator<Item = &'a Message>) -> Effects {
         let mut effects = Effects::default();
         for message in messages {
+            let before = desk::Desk::before(message, &self.store);
             self.store.hear(message, &mut effects);
             self.layout.hear(message, &mut effects);
-            self.desk.hear(message, &self.store, &mut effects);
+            desk::Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects }.hear(message, before);
             self.thread.hear(message, &mut effects);
             self.list.hear(message, &mut effects);
             self.teams.hear(message, &mut effects);
@@ -87,8 +86,7 @@ impl State {
             self.follow(&mut effects);
         }
         // once, at the end: a backlog holds thousands of changes
-        let mut told = HashSet::new();
-        effects.changes.retain(|change| told.insert(change.clone()));
+        self.settle(&mut effects);
         effects
     }
 
@@ -112,6 +110,7 @@ impl State {
     pub fn mark_seen(&mut self, id: &str, here: bool) -> Effects {
         let mut effects = Effects::default();
         self.store.mark_seen(id, here, &mut effects);
+        self.settle(&mut effects);
         effects
     }
 
@@ -119,27 +118,7 @@ impl State {
     pub fn write_draft(&mut self, id: &str, words: &str) -> Effects {
         let mut effects = Effects::default();
         self.store.write_draft(id, words, &mut effects);
-        effects
-    }
-
-    /// Shows a session in the place of the one that has the keyboard.
-    pub fn show(&mut self, id: &str) -> Effects {
-        self.desk_did(|desk, effects| desk.show(id, effects))
-    }
-
-    /// Shows a session beside those already there.
-    pub fn show_beside(&mut self, id: &str) -> Effects {
-        self.desk_did(|desk, effects| desk.show_beside(id, effects))
-    }
-
-    pub fn close(&mut self, id: &str) -> Effects {
-        self.desk_did(|desk, effects| desk.close(id, effects))
-    }
-
-    fn desk_did(&mut self, act: impl FnOnce(&mut desk::Desk, &mut Effects)) -> Effects {
-        let mut effects = Effects::default();
-        act(&mut self.desk, &mut effects);
-        self.follow(&mut effects);
+        self.settle(&mut effects);
         effects
     }
 

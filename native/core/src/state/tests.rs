@@ -38,7 +38,8 @@ fn two() -> State {
 #[test]
 fn two_sessions_side_by_side_each_keep_their_own() {
     let mut state = two();
-    assert_eq!(state.desk.shown(), ["a", "b"]);
+    // the newest opens first, as in the page
+    assert_eq!(state.desk.shown(), ["b", "a"]);
     assert_eq!(state.opened(), Some("b"));
     assert_eq!((state.said("a"), state.said("b")), (vec!["of a"], vec!["of b"]));
     let effects = hear(&mut state, json!({ "t": "partial", "sessionId": "a", "who": "chef", "text": "going on" }));
@@ -53,8 +54,8 @@ fn two_sessions_side_by_side_each_keep_their_own() {
 fn a_session_shown_again_beside_is_only_focused() {
     let mut state = two();
     let effects = state.show_beside("a");
-    assert_eq!((state.desk.shown(), state.opened()), (&["a".to_owned(), "b".to_owned()][..], Some("a")));
-    assert_eq!(effects, Effects { changes: vec![Change::Desk(desk::Change::Shown)], send: vec![] });
+    assert_eq!((state.desk.shown(), state.opened()), (&["b".to_owned(), "a".to_owned()][..], Some("a")));
+    assert_eq!(effects, Effects { changes: vec![Change::Desk(desk::Change::Shown), Change::Desk(desk::Change::Keep("layout".into()))], send: vec![] });
     assert_eq!(state.show("b").send, Vec::<Value>::new(), "it was there: nothing is asked again");
     assert_eq!(state.opened(), Some("b"));
 }
@@ -66,9 +67,9 @@ fn a_session_no_longer_shown_keeps_its_log_for_a_while() {
     assert_eq!((state.opened(), state.rows("b").len(), state.rows("a").len()), (Some("a"), 1, 1));
     // it is still held: going back to it asks for nothing
     assert_eq!(state.show_beside("b").send, Vec::<Value>::new());
-    // shown in the place of the focused one
+    // beside them while there is room
     assert_eq!(state.show("c").send, [ask("c", 0)]);
-    assert_eq!(state.desk.shown(), ["a", "c"]);
+    assert_eq!(state.desk.shown(), ["c", "b", "a"]);
     assert_eq!(state.rows("b").len(), 1);
 }
 

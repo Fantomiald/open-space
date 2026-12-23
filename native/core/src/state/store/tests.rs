@@ -49,6 +49,15 @@ fn shown() -> Change {
     Change::Desk(desk::Change::Shown)
 }
 
+fn kept_layout() -> Change {
+    Change::Desk(desk::Change::Keep("layout".into()))
+}
+
+/// The session alone on screen.
+fn alone(state: &mut State, id: &str) -> Effects {
+    state.act(|desk| desk.select(Some(id))).1
+}
+
 #[test]
 fn a_turn_that_stops_leaves_no_partial_text() {
     let mut state = open(vec![]);
@@ -126,12 +135,12 @@ fn a_session_removed_while_the_server_was_gone_is_no_longer_shown() {
 #[test]
 fn another_conversation_is_asked_from_its_start_and_the_one_left_is_kept() {
     let mut state = open(vec![say("one")]);
-    let effects = state.show("b");
-    assert_eq!((effects.changes, effects.send), (vec![shown()], vec![ask("b", 0)]));
+    let effects = alone(&mut state, "b");
+    assert_eq!((effects.changes, effects.send), (vec![shown(), kept_layout()], vec![ask("b", 0)]));
     // the one left behind goes on being told, so that going back to it shows it at once
     live(&mut state, 2, say("two"));
     assert_eq!(state.rows("a").len(), 2);
-    assert_eq!(state.show("a").send, Vec::<Value>::new());
+    assert_eq!(alone(&mut state, "a").send, Vec::<Value>::new());
     assert_eq!(state.show("a"), Effects::default());
 }
 
@@ -146,7 +155,7 @@ fn a_session_is_added_updated_and_forgotten() {
     assert_eq!(state.sessions()[1].state_since, 5.0);
     assert_eq!(said(&mut state, json!({ "t": "session", "session": session("c") })).changes, vec![Change::Store(store::Change::Sessions)]);
     assert_eq!(state.sessions().len(), 3);
-    assert_eq!(said(&mut state, json!({ "t": "forgotten", "sessionId": "a" })).changes, vec![Change::Store(store::Change::Sessions), shown()]);
+    assert_eq!(said(&mut state, json!({ "t": "forgotten", "sessionId": "a" })).changes, vec![Change::Store(store::Change::Sessions), shown(), kept_layout()]);
     assert_eq!(state.opened(), None);
     assert!(state.rows("a").is_empty());
 }
@@ -249,14 +258,14 @@ fn five() -> State {
 fn lets_go_of_the_logs_of_the_sessions_closed_long_ago_and_asks_for_one_again_when_it_opens() {
     let mut state = five();
     for id in ["s1", "s2", "s3", "s4", "s5"] {
-        state.show(id);
+        alone(&mut state, id);
         log_of(&mut state, id, [1]);
     }
     let held: Vec<bool> = ["s1", "s2", "s3", "s4", "s5"].iter().map(|id| state.store.log(id).is_some()).collect();
     assert_eq!(held, [false, true, true, true, true]);
     said(&mut state, json!({ "t": "ev", "sessionId": "s1", "seq": 2, "ev": say("late") }));
     assert!(state.store.log("s1").is_none());
-    assert_eq!(state.show("s1").send, [ask("s1", 0)]);
+    assert_eq!(alone(&mut state, "s1").send, [ask("s1", 0)]);
     assert!(!state.store.log("s1").unwrap().loaded());
     // the three closed last are s3, s4 and s5: s2 was closed before them
     let held: Vec<bool> = ["s2", "s3", "s4", "s5"].iter().map(|id| state.store.log(id).is_some()).collect();
@@ -393,6 +402,8 @@ fn a_server_that_says_no_is_told_apart_from_one_that_is_gone() {
 #[test]
 fn what_was_seen_here_is_told_and_what_another_screen_saw_counts() {
     let mut state = State::default();
+    // left with nothing open: nothing is looked at
+    state.restore([("layout".to_owned(), Value::Null)].into());
     let of = |id: &str, seen: Option<u64>| json!({ "id": id, "state": "wait", "lastSeq": if id == "phone" { 9 } else { 5 }, "seenSeq": seen });
     said(&mut state, json!({ "t": "hello", "sessions": [of("phone", Some(7)), of("mac", None)] }));
     assert_eq!(state.store.seen().get("phone"), Some(&7), "seen on the phone before this window opened");
@@ -406,6 +417,7 @@ fn what_was_seen_here_is_told_and_what_another_screen_saw_counts() {
 #[test]
 fn nothing_is_seen_while_the_user_is_away() {
     let mut state = open(vec![]);
+    state.presence(true, false);
     said(&mut state, json!({ "t": "session", "session": { "id": "a", "lastSeq": 4 } }));
     assert_eq!(state.mark_seen("a", false), Effects::default());
     assert_eq!(state.mark_seen("nobody", true), Effects::default());
@@ -583,7 +595,8 @@ fn a_machine_keeps_its_sessions_until_it_speaks_and_is_then_asked_for_what_was_m
     let effects = said(&mut state, json!({ "t": "machine", "id": BOX, "sessions": [theirs("y")], "hello": {} }));
     assert!(effects.changes.contains(&shown()));
     assert!(state.store.log(&x()).is_none());
-    assert_eq!(state.opened(), None);
+    // the window beside it takes the keyboard
+    assert_eq!(state.opened(), Some("a"));
 }
 
 #[test]
@@ -594,7 +607,7 @@ fn a_machine_removed_or_shut_takes_its_sessions_with_it() {
         let effects = said(&mut state, json!({ "t": "machines", "machines": machines, "linking": null }));
         assert!(changed(&effects, store::Change::Machines) && changed(&effects, store::Change::Sessions));
         assert_eq!(state.sessions().len(), 1);
-        assert_eq!(state.opened(), None);
+        assert_eq!(state.opened(), Some("a"));
         assert!(state.store.log(&x()).is_none());
         // shut to this computer for now: what was typed waits for it
         assert_eq!(state.store.drafts().read(&x()), if forgotten { "" } else { "typed" });
@@ -701,32 +714,6 @@ fn a_burst_of_distinct_sessions_costs_no_more_together_than_one_by_one() {
 // not carried: a batch that throws still tells the changes made before
 // because: hearing a message cannot fail; one that does not parse never reaches the state
 
-// The cases of sessions.test.ts about windows, pages and clicks are of the next part (state/desk), which carries them:
-// not carried: ask the server for the conversation of each of them, not only of the one with the keyboard
-// because: a window case (the layout a reload brings back), of the desk
-// not carried: keeps the toasts the page raised, not those the server sent and keeps itself
-// because: a page case (toasts), of the desk
-// not carried: empties them when the server says the logs were cleared, not on an empty list alone
-// because: a page case (the toasts of Settings > Logs), of the desk and the logs
+// The cases of sessions.test.ts about windows, pages and clicks are carried by state/desk; this one is the list's:
 // not carried: leaves out a closed pipeline run and an agent's finished turn, as the list does
 // because: the count of who waits, of the part of the list (state/list)
-// not carried: goes from an agent back to the group conversation in the same window, which stays open
-// because: a window case, of the desk
-// not carried: shows the pipeline chosen in the list over an enlarged conversation, which goes back to its size
-// because: a window case, of the desk
-// not carried: opens one session alone, closing the others and the enlargement
-// because: a window case, of the desk
-// not carried: opens a pipeline alone on its group conversation, and brings back a session in its own window
-// because: a window case, of the desk
-// not carried: keeps its place beside another window, and its zoom
-// because: a window case, of the desk
-// not carried: asks a session on Claude, never one on an agent: no refusal toast answers what the user did not do
-// because: what a click asks of the server, of the desk
-// not carried: is not awaited when the request could not be sent
-// because: what a click asks of the server, of the desk
-// not carried: is no longer awaited after an error from the server, or a reconnection
-// because: what a click asks of the server, of the desk
-// not carried: is the selected session’s only while nothing lies over it
-// because: a page case (Escape), of the desk
-// not carried: ends with no result when it could not be sent, rather than searching for ever
-// because: a page case (the search palette), of the desk

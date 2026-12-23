@@ -75,6 +75,11 @@ impl Preferences {
         })
     }
 
+    /// Every value kept, each under its key.
+    pub fn all(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.values.iter().filter_map(|(key, value)| Some((key.strip_prefix("poste:")?, value)))
+    }
+
     /// The value kept under `key`; `fallback` when there is none, or one of another shape.
     pub fn read<T: DeserializeOwned>(&self, key: &str, fallback: T) -> T {
         self.values.get(&format!("poste:{key}")).and_then(|value| T::deserialize(value).ok()).unwrap_or(fallback)

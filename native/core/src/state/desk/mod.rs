@@ -1,103 +1,545 @@
-//! What is open and shown: the sessions side by side and the one that has the keyboard. A screen that wants
-//! something shown calls a function here, and the screen concerned draws from it.
+//! What is open and shown: the windows side by side, what each shows, the pages and dialogs over them, the toasts,
+//! and what is remembered of all this between two starts. The other half of `src/state/sessions.ts`.
+//!
+//! A screen reads it from `state.desk` (`shown`, `focused`, `ui`) and changes it through `state.act`, which gives a
+//! [`Click`] with a function for each thing the user can do. What the window must do for it comes back in the changes:
+//! `PopOut`, `Chime`, and `Keep(key)`, to write `state.remembered(key)` under that key. A screen with something of
+//! its own to remember (a width, a fold) reads it with `desk.kept(key)` and writes it with `keep(key, value)`.
 
-use super::Effects;
-use super::store::Store;
-use crate::protocol::{Message, Session};
+mod ask;
+mod heard;
+mod pages;
+mod toasts;
+mod windows;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, HashSet};
+
+use serde_json::{Value, json};
+
+use super::layout::out::{OutTarget, parse_out};
+use super::layout::stack::Columns;
+pub use super::layout::windows::GridSizes;
+use super::layout::windows::{FreeLayout, sanitize_windows};
+use super::store::drafts::Drafts;
+use super::store::{self, Store};
+use super::{Effects, State};
+use crate::protocol::{Absence, BrowserState, FolderCode, InspectView, Inspection, LogEntry, LogLevel, Note, NoteFile, NoteMatch, NoteOutcome, SearchHit, SessionOptions};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {
     /// which sessions are shown, or which has the keyboard
     Shown,
+    /// where the windows are: columns, floating ones, sizes, the one enlarged
+    Grid,
+    /// what the sessions' panels show: the tab, the browser's lane, the published page
+    Views,
+    /// the page shown: the view, pipelines, automations, the recap, a mod's page
+    Pages,
+    /// a dialog or a panel over the window: settings, palette, usage, board, launcher, trust, keys, branches, mods
+    Dialogs,
+    Search,
+    Mods,
+    Pip,
+    /// a window left the main one, or came back
+    Out,
+    /// open the window of this key, or bring it to the front
+    PopOut(String),
+    Project,
+    Toasts,
+    Logs,
+    Absence,
+    /// what a dialog asked the server for has arrived: notes, a view of Claude Code
+    Answer,
+    /// the session asked of a machine is there: the launcher may let go of what was typed
+    Started,
+    /// ring: a session finished or needs the user
+    Chime,
+    ErrorChime,
+    /// to be remembered: `state.remembered(key)`
+    Keep(String),
+}
+
+/// The keys of what is remembered that the desk writes; `seen` and `drafts` are the store's.
+const KEYS: [&str; 10] = ["layout", "windows", "awaited", "view", "project", "mods-open", "mod-page", "pip", "sound", "branchSnoozes"];
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum View {
+    Dashboards,
+    #[default]
+    Focus,
+}
+
+impl View {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Dashboards => "dashboards",
+            Self::Focus => "focus",
+        }
+    }
+}
+
+/// What a session's window shows: its conversation, what it changed, its browser, or a view of Claude Code.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum PanelView {
+    #[default]
+    Thread,
+    Changes,
+    Browser,
+    Computer,
+    Files,
+    Pages,
+    Flow,
+    Agents,
+    Inspect(InspectView),
+}
+
+impl PanelView {
+    /// Left on screen when another window takes the keyboard; the others go back to the conversation.
+    fn kept(&self) -> bool {
+        matches!(self, Self::Files | Self::Browser | Self::Computer | Self::Pages | Self::Changes | Self::Agents)
+    }
+}
+
+/// Whether a pipeline run's window shows what its agents say together, or one agent's conversation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TeamView {
+    #[default]
+    Salon,
+    Agent,
+}
+
+/// The parts of the settings, in the order of its menu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SettingsSection {
+    #[default]
+    General,
+    Office,
+    Sessions,
+    Tags,
+    Claude,
+    Accounts,
+    Folders,
+    Connections,
+    Devices,
+    Machines,
+    Keys,
+    Usage,
+    Shortcuts,
+    Logs,
+    About,
+}
+
+impl SettingsSection {
+    pub const ALL: [Self; 15] = [
+        Self::General,
+        Self::Office,
+        Self::Sessions,
+        Self::Tags,
+        Self::Claude,
+        Self::Accounts,
+        Self::Folders,
+        Self::Connections,
+        Self::Devices,
+        Self::Machines,
+        Self::Keys,
+        Self::Usage,
+        Self::Shortcuts,
+        Self::Logs,
+        Self::About,
+    ];
+}
+
+/// A tagging rule being written from a session.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RuleDraft {
+    pub repo: Option<String>,
+    pub branch: Option<String>,
+    pub tags: Vec<String>,
+}
+
+/// What the launcher starts with: a command in its field, a folder whose conversations it lists, a folder or a
+/// section it starts in; `machine`: the computer of the folder (none: this one).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NewSessionDraft {
+    pub command: Option<String>,
+    pub resume_in: Option<String>,
+    pub folder: Option<String>,
+    pub section: Option<String>,
+    pub machine: Option<String>,
+}
+
+/// The session asked of a machine and not there yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MachineStart {
+    pub machine: String,
+    /// names the request: the machine tells it back
+    pub reference: String,
+    pub options: SessionOptions,
+}
+
+/// A folder that runs code of its own and was never trusted, waiting for the user's answer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrustRequest {
+    pub cwd: String,
+    pub code: FolderCode,
+    pub options: SessionOptions,
+    pub machine: Option<String>,
+}
+
+/// The floating browser: a session's own (lane 0) or one of its testers'.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipTarget {
+    pub session_id: String,
+    pub lane: u64,
+}
+
+/// The latest answer of the search over every session's thread.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchResults {
+    pub id: u64,
+    pub query: String,
+    pub hits: Vec<SearchHit>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Toast {
+    pub id: u64,
+    pub kind: LogLevel,
+    pub text: String,
+    /// when it goes by itself; set by the first `tick`
+    pub until: Option<f64>,
+}
+
+/// What the screens draw from. Only the desk writes it.
+#[derive(Debug, Default)]
+pub struct Ui {
+    /// the windows docked in the grid, in columns: sessions, and `mod:<id>` for the mods docked there
+    pub columns: Columns,
+    /// the windows placed by hand, in fractions of the area
+    pub free: FreeLayout,
+    pub grid_sizes: Option<GridSizes>,
+    /// one of several sessions shown alone for a while, the others kept in their place
+    pub zoomed: Option<String>,
+    pub view: View,
+    /// the folder whose sessions are kept in sight; empty for all
+    pub project: String,
+    /// no ding when a session finishes or needs the user
+    pub muted: bool,
+    views: BTreeMap<String, PanelView>,
+    /// the browser a session's panel shows, when not its own
+    pub lanes: BTreeMap<String, u64>,
+    /// the page a session's Pages view shows, by its claude.ai address
+    pub pages: BTreeMap<String, String>,
+    /// the keys window: the session, and a name already typed
+    pub secrets: Option<(String, String)>,
+    team_views: BTreeMap<String, TeamView>,
+    /// the mods whose window is open, the last one touched last (on top)
+    pub open_mods: Vec<String>,
+    pub mod_page: Option<String>,
+    /// the panel that lists the mods
+    pub mods_open: bool,
+    pub mod_settings: Option<String>,
+    /// a mod just made where the user asked for it, to be placed there
+    pub made_here: Option<String>,
+    pub mods_in_making: Vec<String>,
+    pub pip: Option<PipTarget>,
+    /// the keys of the windows taken out: shown in their own window, not here
+    pub out: Vec<String>,
+    /// the search palette, with what its field starts with
+    pub palette: Option<String>,
+    pub usage_open: bool,
+    pub whats_new_open: bool,
+    pub settings_open: bool,
+    pub settings_section: SettingsSection,
+    /// the row of the settings to bring into view and light up
+    pub settings_row: Option<String>,
+    pub rule_draft: Option<RuleDraft>,
+    pub board_open: bool,
+    /// the journal folder and its notes, as last listed
+    pub notes: Option<(String, Vec<NoteFile>)>,
+    pub note_matches: Option<(String, Vec<NoteMatch>)>,
+    pub last_note: Option<(Note, NoteOutcome)>,
+    pub automata_open: bool,
+    /// opened on a new trigger's page
+    pub automata_fresh: bool,
+    pub automaton_id: Option<String>,
+    pub automaton_agent: Option<String>,
+    pub recap_open: bool,
+    pub teams_open: bool,
+    pub team_id: Option<String>,
+    pub team_error: Option<String>,
+    /// the pipeline launched whose run is awaited
+    pub launching: Option<String>,
+    /// the pipeline whose launch is asked, and when
+    pub team_ask: Option<(String, f64)>,
+    /// the search bar of the thread that has the keyboard, and what it starts with
+    pub search_open: bool,
+    pub search_seed: String,
+    pub search_results: Option<SearchResults>,
+    /// the launcher beside the open sessions
+    pub launcher_open: bool,
+    pub new_session: Option<NewSessionDraft>,
+    pub new_session_section: Option<String>,
+    /// the section of the list whose name is being written
+    pub naming_section: Option<String>,
+    /// a session was asked for: the next new one opens
+    pub awaiting_new: bool,
+    pub machine_start: Option<MachineStart>,
+    pub trust: Option<TrustRequest>,
+    /// the branches panel: the folder, and its machine
+    pub branches_for: Option<(String, Option<String>)>,
+    /// the branch cards put off, by session: the branch's state then
+    pub branch_snoozes: BTreeMap<String, String>,
+    pub inspections: BTreeMap<String, Vec<Inspection>>,
+    /// when the user was away, as the server last said
+    pub absence: Option<Absence>,
+    pub toasts: Vec<Toast>,
+    /// the toasts this window raised itself, for Settings > Logs
+    pub shown_toasts: Vec<LogEntry>,
+    /// the server's lines there, once asked for
+    pub server_logs: Option<Vec<LogEntry>>,
+}
+
+impl Ui {
+    /// What a session's window shows.
+    pub fn panel(&self, session: &str) -> PanelView {
+        self.views.get(session).cloned().unwrap_or_default()
+    }
+
+    pub fn team_view(&self, run: &str) -> TeamView {
+        self.team_views.get(run).copied().unwrap_or_default()
+    }
+
+    /// Whether a page lies over the sessions.
+    pub fn sessions_covered(&self) -> bool {
+        self.mod_page.is_some() || self.view == View::Dashboards || self.automata_open || self.teams_open || self.recap_open
+    }
+
+    /// Whether Escape is the session's: not while Settings or a page lies over it.
+    pub fn escape_reaches_sessions(&self) -> bool {
+        !self.settings_open && !self.sessions_covered()
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct Desk {
-    shown: Vec<String>,
+    ui: Ui,
+    /// the docked sessions in the grid's order, then the floating ones from back to front
+    open: Vec<String>,
+    /// the open ones and those in a window of their own
+    held: Vec<String>,
     focused: Option<String>,
+    /// the layout of the last start, until the server says which sessions are there
+    saved: Option<Value>,
+    /// the windows were once left some way, even with none open: they come back so. A first start shows a session
+    remembers: bool,
+    /// the windows of sessions of a machine not heard of yet, each with its box when it floated
+    awaited: BTreeMap<String, Option<super::layout::Rect>>,
+    /// everything remembered, as last told: the desk's own values and those of the screens
+    kept: BTreeMap<String, Value>,
+    /// the width the grid is laid out in; none until the window said
+    width: Option<f64>,
+    /// the window is behind, or the user is not at it
+    hidden: bool,
+    away: bool,
+    search_id: u64,
+    toast_id: u64,
+    answered_at: Option<f64>,
+    last_create: Option<SessionOptions>,
+    /// the machine the session asked for is on
+    awaited_on: Option<String>,
+    mod_here: bool,
+    pip_dismissed: Vec<String>,
+    /// the view under the recap: view, automations, pipelines
+    under_recap: Option<(View, bool, bool)>,
+    runs: HashSet<String>,
+    /// the browsers as last told, to see one go to a page
+    browsers: BTreeMap<String, BrowserState>,
 }
 
 impl Desk {
-    /// The sessions on screen, from left to right.
+    /// The sessions on screen, in the order they are drawn.
     pub fn shown(&self) -> &[String] {
-        &self.shown
+        &self.open
     }
 
     /// The sessions some window draws: their logs are held. A window of its own counts, whatever the main one shows.
     pub fn held(&self) -> &[String] {
-        &self.shown
+        &self.held
     }
 
+    /// The session that has the keyboard.
     pub fn focused(&self) -> Option<&str> {
         self.focused.as_deref()
     }
 
-    pub(super) fn show(&mut self, id: &str, effects: &mut Effects) {
-        if self.focused() == Some(id) {
+    pub fn ui(&self) -> &Ui {
+        &self.ui
+    }
+
+    /// What is remembered under `key`.
+    pub fn kept(&self, key: &str) -> Option<&Value> {
+        self.kept.get(key)
+    }
+
+    fn hold(&mut self) {
+        let out = self.ui.out.iter().filter_map(|key| match parse_out(key) {
+            Some(OutTarget::Session { session_id }) => Some(session_id),
+            _ => None,
+        });
+        self.held = self.open.iter().cloned().chain(out.filter(|id| !self.open.contains(id))).collect();
+    }
+
+    fn remembered(&self, key: &str) -> Value {
+        match key {
+            "layout" => match &self.saved {
+                Some(saved) => saved.clone(),
+                None if self.ui.columns.is_empty() && self.focused.is_none() => Value::Null,
+                None => json!({ "columns": self.ui.columns, "selectedId": self.focused }),
+            },
+            "windows" => json!({ "version": 3, "free": self.ui.free, "sizes": self.ui.grid_sizes }),
+            "awaited" => json!(self.awaited),
+            "view" => json!(self.ui.view.as_str()),
+            "project" => json!(self.ui.project),
+            "mods-open" => json!(self.ui.open_mods),
+            "mod-page" => json!(self.ui.mod_page),
+            "pip" => json!(self.ui.pip),
+            "sound" => json!(!self.ui.muted),
+            "branchSnoozes" => json!(self.ui.branch_snoozes),
+            _ => Value::Null,
+        }
+    }
+
+    fn restore(&mut self, kept: BTreeMap<String, Value>) {
+        self.kept = kept;
+        let read = |key: &str| self.kept.get(key).cloned();
+        fn as_read<T: serde::de::DeserializeOwned + Default>(value: Option<Value>) -> T {
+            value.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default()
+        }
+        let layout = read("layout");
+        self.remembers = layout.is_some();
+        self.saved = layout.filter(Value::is_object);
+        let (columns, _) = saved_layout(self.saved.as_ref());
+        let docked: Vec<&str> = columns.iter().flatten().map(String::as_str).collect();
+        if let Some(windows) = read("windows") {
+            let windows = sanitize_windows(&windows, &docked);
+            (self.ui.free, self.ui.grid_sizes) = (windows.free, windows.sizes);
+        }
+        self.awaited = as_read(read("awaited"));
+        self.ui.view = if read("view").as_ref().and_then(Value::as_str) == Some("dashboards") { View::Dashboards } else { View::Focus };
+        self.ui.project = as_read(read("project"));
+        self.ui.open_mods = as_read(read("mods-open"));
+        self.ui.mod_page = as_read(read("mod-page"));
+        self.ui.pip = as_read(read("pip"));
+        self.ui.muted = read("sound") == Some(Value::Bool(false));
+        self.ui.branch_snoozes = as_read(read("branchSnoozes"));
+    }
+}
+
+/// The columns and the focused session of a layout as it was remembered, without what is broken in it.
+fn saved_layout(saved: Option<&Value>) -> (Columns, Option<String>) {
+    let columns = saved.and_then(|saved| saved.get("columns")).and_then(Value::as_array);
+    let ids = |column: &Value| column.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+    let focused = saved.and_then(|saved| saved.get("selectedId")).and_then(Value::as_str);
+    (columns.into_iter().flatten().map(ids).collect(), focused.map(str::to_owned))
+}
+
+/// One thing the user does: the desk, what the server said, and what comes of it.
+pub struct Click<'a> {
+    pub(super) desk: &'a mut Desk,
+    pub(super) store: &'a mut Store,
+    pub(super) effects: &'a mut Effects,
+}
+
+impl Click<'_> {
+    fn changed(&mut self, change: Change) {
+        self.effects.changed(change);
+    }
+
+    /// Remembers what a screen keeps of its own. The keys the desk and the store write are theirs.
+    pub fn keep(&mut self, key: &str, value: Value) {
+        if KEYS.contains(&key) || key == "seen" || key == "drafts" || self.desk.kept.get(key) == Some(&value) {
             return;
         }
-        if !self.has(id) {
-            match self.shown.iter_mut().find(|shown| Some(shown.as_str()) == self.focused.as_deref()) {
-                Some(place) => *place = id.to_owned(),
-                None => self.shown.push(id.to_owned()),
+        self.desk.kept.insert(key.to_owned(), value);
+        self.changed(Change::Keep(key.to_owned()));
+    }
+}
+
+impl State {
+    /// What the user does. The screens call it with one of the functions of [`Click`].
+    pub fn act<R>(&mut self, click: impl FnOnce(&mut Click) -> R) -> (R, Effects) {
+        let mut effects = Effects::default();
+        let answer = click(&mut Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects });
+        self.follow(&mut effects);
+        self.settle(&mut effects);
+        (answer, effects)
+    }
+
+    /// Shows a session: brought forward if it is open, else beside the open ones while there is room, else in the
+    /// place of the one that has the keyboard.
+    pub fn show(&mut self, id: &str) -> Effects {
+        self.act(|desk| desk.show(id)).1
+    }
+
+    /// The same: a session is shown beside the others whenever there is room.
+    pub fn show_beside(&mut self, id: &str) -> Effects {
+        self.show(id)
+    }
+
+    pub fn close(&mut self, id: &str) -> Effects {
+        self.act(|desk| desk.close(id)).1
+    }
+
+    /// The time, in milliseconds, for what goes by itself.
+    pub fn tick(&mut self, now: f64) -> Effects {
+        self.act(|desk| desk.tick(now)).1
+    }
+
+    /// Whether the window is in front, and whether the user is at the computer.
+    pub fn presence(&mut self, visible: bool, here: bool) -> Effects {
+        self.act(|desk| desk.presence(visible, here)).1
+    }
+
+    /// What was remembered at the last start, given back before the server speaks: each value under its key.
+    pub fn restore(&mut self, kept: BTreeMap<String, Value>) {
+        let read = |key: &str| kept.get(key).cloned();
+        let seen = read("seen").and_then(|seen| serde_json::from_value(seen).ok()).unwrap_or_default();
+        let drafts: Drafts = read("drafts").and_then(|drafts| serde_json::from_value(drafts).ok()).unwrap_or_default();
+        self.store.restore(seen, drafts);
+        self.desk.restore(kept);
+    }
+
+    /// What to keep under `key` (a `Keep` change asks for it).
+    pub fn remembered(&self, key: &str) -> Value {
+        match key {
+            "seen" => json!(self.store.seen()),
+            "drafts" => json!(self.store.drafts()),
+            _ if KEYS.contains(&key) => self.desk.remembered(key),
+            _ => self.desk.kept.get(key).cloned().unwrap_or_default(),
+        }
+    }
+
+    /// Says what is to be remembered anew, and tells each change once.
+    pub(super) fn settle(&mut self, effects: &mut Effects) {
+        let mut told = HashSet::new();
+        effects.changes.retain(|change| told.insert(change.clone()));
+        for (change, key) in [(store::Change::Seen, "seen"), (store::Change::Drafts, "drafts")] {
+            if told.contains(&change.into()) {
+                effects.changed(Change::Keep(key.to_owned()));
             }
         }
-        self.focus(id, effects);
-    }
-
-    pub(super) fn show_beside(&mut self, id: &str, effects: &mut Effects) {
-        if self.focused() == Some(id) {
-            return;
-        }
-        if !self.has(id) {
-            self.shown.push(id.to_owned());
-        }
-        self.focus(id, effects);
-    }
-
-    pub(super) fn close(&mut self, id: &str, effects: &mut Effects) {
-        let Some(at) = self.shown.iter().position(|shown| shown == id) else { return };
-        self.shown.remove(at);
-        if self.focused() == Some(id) {
-            self.focused = self.shown.get(at).or(self.shown.last()).cloned();
-        }
-        effects.changed(Change::Shown);
-    }
-
-    fn has(&self, id: &str) -> bool {
-        self.shown.iter().any(|shown| shown == id)
-    }
-
-    fn focus(&mut self, id: &str, effects: &mut Effects) {
-        self.focused = Some(id.to_owned());
-        effects.changed(Change::Shown);
-    }
-
-    pub fn hear(&mut self, message: &Message, store: &Store, effects: &mut Effects) {
-        match message {
-            Message::Hello { sessions, .. } => self.hello(sessions, store, effects),
-            Message::Forgotten { session_id } => self.close(session_id, effects),
-            Message::Machine { .. } | Message::Machines { .. } => self.close_gone(store, effects),
-            _ => {}
-        }
-    }
-
-    /// The first words of a server: what was removed while it was gone is closed, and a window that shows nothing
-    /// shows the first session that is not at rest.
-    fn hello(&mut self, sessions: &[Session], store: &Store, effects: &mut Effects) {
-        if self.shown.is_empty() {
-            if let Some(first) = sessions.iter().find(|session| !session.resting) {
-                self.show(&first.id, effects);
+        for key in KEYS {
+            let value = self.desk.remembered(key);
+            let before = self.desk.kept.get(key).cloned().unwrap_or_else(|| Desk::default().remembered(key));
+            if value != before {
+                self.desk.kept.insert(key.to_owned(), value);
+                effects.changed(Change::Keep(key.to_owned()));
             }
-            return;
-        }
-        self.close_gone(store, effects);
-    }
-
-    fn close_gone(&mut self, store: &Store, effects: &mut Effects) {
-        let gone: Vec<String> = self.shown.iter().filter(|id| !store.holds(id)).cloned().collect();
-        for id in gone {
-            self.close(&id, effects);
         }
     }
 }
