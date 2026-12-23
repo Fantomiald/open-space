@@ -356,8 +356,11 @@ class Peekaboo implements Driver {
       reject(new DriverError(reason, message));
     }
     this.pending.clear();
-    this.forget(this.snapshot);
-    rmSync(capturesIn(this.ownHome), { recursive: true, force: true });
+    // captures that cannot be removed now are at the next start: they must not keep the session from being stopped
+    try {
+      this.forget(this.snapshot);
+      rmSync(capturesIn(this.ownHome), { recursive: true, force: true });
+    } catch {}
   }
 
   kill(): void {

@@ -2,7 +2,7 @@
 // really in front and under the point, never only told to the agent. Pure: the reading of the screen (the watcher's) and
 // the time come in. In doubt (an old reading, no app in front, no window under the point) it asks or refuses.
 // ponytail: windows are told apart by their app only, never by their title, so a page of Atrium in a second window of an
-// agreed browser is not seen until it has the focus. The caller keeps to the picture of the front window.
+// agreed browser is only known by what the page itself says (atriumInFront, atriumShown). The caller keeps to the picture of the front window.
 import type { ComputerApp, ComputerReason } from '../shared/computer.ts';
 
 export interface Point { x: number; y: number }
@@ -48,6 +48,8 @@ export interface GateContext {
   planMode: boolean;
   /** a page of Atrium open on this computer (never a phone's) has the focus */
   atriumInFront: boolean;
+  /** one is on screen in a web browser, whatever has the focus */
+  atriumShown: boolean;
   /** a card waits, for this session or another */
   cardWaiting: boolean;
   /**
@@ -97,10 +99,25 @@ const ASKED_EACH_TIME: readonly { reason: ComputerReason; ids: readonly string[]
     ids: ['com.apple.terminal', 'com.googlecode.iterm2', 'net.kovidgoyal.kitty', 'org.alacritty', 'io.alacritty', 'com.github.wez.wezterm',
       'dev.warp.', 'com.mitchellh.ghostty', 'co.zeit.hyper', 'org.tabby', 'com.raphaelamorim.rio', 'dev.commandline.waveterm', 'com.termius'],
   },
+  // editors and coding agents: a terminal or a task of theirs runs any command
+  {
+    reason: 'code',
+    ids: ['com.microsoft.vscode', 'com.vscodium', 'com.todesktop.230313mzl4w4u92', 'com.exafunction.windsurf', 'com.google.antigravity', 'dev.kiro.',
+      'com.trae.', 'dev.zed.', 'com.apple.dt.xcode', 'com.jetbrains.', 'com.google.android.studio', 'com.sublimetext.', 'com.panic.nova',
+      'org.vim.macvim', 'org.gnu.emacs', 'com.openai.codex', 'com.anthropic.claudefordesktop'],
+  },
   // scripts and automations: they drive the other apps, past these rules
-  { reason: 'automation', ids: ['com.apple.scripteditor', 'com.apple.automator', 'com.apple.shortcuts'] },
+  { reason: 'automation', ids: ['com.apple.scripteditor', 'com.apple.automator', 'com.apple.shortcuts', 'com.raycast.', 'com.runningwithcrayons.alfred', 'org.hammerspoon.',
+    'com.stairways.keyboardmaestro', 'com.hegenberg.bettertouchtool'] },
   // Atrium itself, installed or run from its code (Electron): an agent could approve its own requests there
   { reason: 'atrium', ids: ['io.github.fantomiald.open-space', 'com.github.electron'] },
+];
+
+const FINDER = 'com.apple.finder';
+/** Where a page of Atrium may be on screen without the focus. */
+const BROWSERS = [
+  'com.google.chrome', 'org.chromium.', 'com.apple.safari', 'org.mozilla.', 'com.microsoft.edgemac', 'com.brave.', 'company.thebrowser.',
+  'com.operasoftware.', 'com.vivaldi.', 'app.zen-browser.', 'com.kagi.', 'com.duckduckgo.',
 ];
 
 /** The Dock lays a window nobody sees over its whole screen, at this level: clicks go through it, off the Dock's own strip. */
@@ -111,6 +128,10 @@ const listed = (bundleId: string, ids: readonly string[]) => ids.some((id) => bu
 const isNever = (bundleId: string, name: string) => listed(bundleId, NEVER) || NEVER_NAMES.has(name.toLowerCase());
 const groupOf = (bundleId: string): ComputerReason | null =>
   bundleId ? ASKED_EACH_TIME.find((group) => listed(bundleId, group.ids))?.reason ?? null : 'unidentified';
+
+/** The card of an app agreed to for the session. */
+const askOnce = ({ bundleId, name }: ComputerApp): Verdict =>
+  ({ do: 'ask', app: { bundleId, name }, once: false, reason: bundleId.toLowerCase() === FINDER ? 'files' : 'new' });
 
 const holds = (area: Bounds, point: Point) =>
   point.x >= area.x && point.x < area.x + area.width && point.y >= area.y && point.y < area.y + area.height;
@@ -197,7 +218,7 @@ function cardFor(app: ComputerApp, agreed: ReadonlySet<string>, context: GateCon
   if (once?.bundleId === bundleId && (bundleId || once.name === name)) return null;
   const protectedAs = showsAtrium ? 'atrium' : groupOf(bundleId);
   if (protectedAs) return { do: 'ask', app: { bundleId, name }, once: true, reason: protectedAs };
-  return agreed.has(bundleId) ? null : { do: 'ask', app: { bundleId, name }, once: false, reason: 'new' };
+  return agreed.has(bundleId) ? null : askOnce(app);
 }
 
 /** A click or a scroll must reach the app in front: a card for the other one only when agreeing to it would help. */
@@ -206,7 +227,7 @@ function judgePoint(reading: Reading, point: Point, front: Running, agreed: Read
   if (!target) return refuse('noTarget');
   if (sameApp(running(target), front)) return { do: 'allow' };
   if (groupOf(target.bundleId) || agreed.has(target.bundleId)) return refuse('covered');
-  return { do: 'ask', app: { bundleId: target.bundleId, name: target.owner }, once: false, reason: 'new' };
+  return askOnce({ bundleId: target.bundleId, name: target.owner });
 }
 
 export function judge(reading: Reading | null, action: ComputerAction, agreed: ReadonlySet<string>, context: GateContext): Verdict {
@@ -223,7 +244,7 @@ export function judge(reading: Reading | null, action: ComputerAction, agreed: R
     if (isNever(bundleId, name)) return refuse('systemWindow');
     return bundleId ? cardFor(action.app, agreed, context, false) ?? { do: 'allow' } : refuse('noApp');
   }
-  const card = cardFor(front, agreed, context, context.atriumInFront);
+  const card = cardFor(front, agreed, context, context.atriumInFront || (context.atriumShown && listed(front.bundleId, BROWSERS)));
   if (card) return card;
   return action.kind === 'click' || action.kind === 'scroll' ? judgePoint(reading, action.at, front, agreed) : { do: 'allow' };
 }

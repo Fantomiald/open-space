@@ -1,5 +1,6 @@
 import { type ReactNode, useRef, useState } from 'react';
 import { typedNumber } from '../state/settings-index.ts';
+import { Halo } from './Halo.tsx';
 
 /** One setting: its icon, title and what it does, and its control on the right (below it for a wide one). `config`: its name in Claude Code's /config. */
 export function Row({ id, icon, title, badge, hint, config, extra, wide, sub, flash, children }: {
@@ -27,10 +28,12 @@ export function Block({ id, hint, flash, children }: { id: string; hint: ReactNo
   );
 }
 
-export function EmptyState({ icon, title, text, children }: { icon: ReactNode; title: string; text?: string; children?: ReactNode }) {
+/** `halo`: for a view that is empty as a whole, or busy (it starts, it waits): never a row, a box or a search without a match. */
+export function EmptyState({ icon, title, text, halo, children }: { icon: ReactNode; title: string; text?: string; halo?: 'calm' | 'busy'; children?: ReactNode }) {
+  const mark = <span className="cp-empty__icon">{icon}</span>;
   return (
-    <div className="cp-empty">
-      <span className="cp-empty__icon">{icon}</span>
+    <div className="cp-empty" role={halo === 'busy' ? 'status' : undefined}>
+      {halo ? <Halo busy={halo === 'busy'} around={40}>{mark}</Halo> : mark}
       <strong className="cp-empty__title">{title}</strong>
       {text && <p>{text}</p>}
       {children}

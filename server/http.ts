@@ -122,6 +122,7 @@ export interface WebServerOptions {
     on: (sessionId: string) => boolean;
     handle: (sessionId: string, body: string) => Promise<McpReply>;
     watch: (sessionId: string, res: http.ServerResponse, deviceId: string | null) => void;
+    icon: (sessionId: string, bundleId: string) => Promise<Buffer | null>;
   };
   browser?: {
     watch: (sessionId: string, lane: number, res: http.ServerResponse) => Promise<void>;
@@ -485,6 +486,7 @@ export function createWebServer(options: WebServerOptions) {
 
   /**
    * /computer/<session>/view: the picture of the app the session's agent uses, to a page holding the session cookie.
+   * /computer/<session>/icon?app=<bundle id>: the icon of the app it is in or asks for, to the same pages.
    * /computer/<session>/<key>: the MCP server `computer` of that session, let in as serveMcp lets the other one.
    */
   async function serveComputer(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
@@ -495,6 +497,13 @@ export function createWebServer(options: WebServerOptions) {
       const caller = principalOfRequest(req);
       if (!caller) { res.writeHead(401).end(); return; }
       computer.watch(sessionId, res, caller.kind === 'device' ? caller.deviceId : null);
+      return;
+    }
+    if (key === 'icon' && req.method === 'GET') {
+      if (!principalOfRequest(req)) { res.writeHead(401).end(); return; }
+      const icon = await computer.icon(sessionId, url.searchParams.get('app') ?? '');
+      if (icon) res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' }).end(icon);
+      else res.writeHead(404).end();
       return;
     }
     const allowed = req.headers.origin === undefined && hostKind(policy, req) === 'local' && secretsMatch(computer.key(sessionId), key) && computer.on(sessionId);

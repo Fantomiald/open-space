@@ -25,7 +25,7 @@ import type { ShortcutAction } from './shortcuts.ts';
 import type { HiddenServers, ToolsState, ToolUses } from './tools.ts';
 import type { CatalogMod, ModAnswer, ModInfo, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
-import type { ComputerAnswer, ComputerState, ComputerSupport } from './computer.ts';
+import type { ComputerAnswer, ComputerApp, ComputerState, ComputerSupport } from './computer.ts';
 import type { CostReport } from './usage.ts';
 import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
 import type { PushDetail } from './push.ts';
@@ -1039,7 +1039,7 @@ export type ClientMessage =
    * whether this tab is in front (visible and focused): no macOS notification while one is. `input`: its user just
    * touched it (a browser of this computer only, every 30 s at most): no notification to the phones either (server/push.ts)
    */
-  | { t: 'presence'; active: boolean; input?: true }
+  | { t: 'presence'; active: boolean; input?: true; /** a page in a web browser, on screen whether it has the focus or not */ shown?: true }
   /** a linked device's notifications (server/push.ts): its browser's subscription (PushSubscription.toJSON()), or none any more */
   | { t: 'pushSubscribe'; subscription: { endpoint: string; keys: { p256dh: string; auth: string } } }
   | { t: 'pushUnsubscribe' }
@@ -1282,6 +1282,8 @@ export type ClientMessage =
   | { t: 'computerAnswer'; sessionId: string; cardId: string; answer: ComputerAnswer }
   /** the Stop button, which a linked device may press too */
   | { t: 'computerStop'; sessionId: string }
+  /** an app agreed to for good asks again */
+  | { t: 'computerForget'; bundleId: string }
   /**
    * Settings > Devices (shared/devices.ts), from a browser of this computer only (never a device, server/device-scope.ts):
    * a new offer for the QR code, through one access (it replaces the one shown), the offer put away, the yes or no to a
@@ -1421,6 +1423,8 @@ export type ServerMessage =
   | { t: 'browser'; sessionId: string; lane: number; browser: BrowserState | null }
   /** where a session stands with the Mac's apps; null once it has nothing to show */
   | { t: 'computer'; sessionId: string; computer: ComputerState | null }
+  /** the apps of the Mac agreed to for good: to the pages of this computer */
+  | { t: 'computerApps'; apps: ComputerApp[] }
   /** the linked devices and the pairing under way (Settings > Devices): to the browsers of this computer only */
   | { t: 'devices'; state: DevicesState }
   /**

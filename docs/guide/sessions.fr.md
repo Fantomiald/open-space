@@ -86,12 +86,13 @@ La première fois, l'onglet montre ce qui manque :
 2. **Enregistrement de l'écran**, pour que l'agent voie les fenêtres.
 3. **Accessibilité**, pour qu'il y clique et y tape. macOS 27 l'appelle « Device Control and Data Access ».
 
-macOS donne ces deux autorisations au programme qui fait tourner Atrium : l'app, ou le terminal où tu as lancé `npm start`. **Une autorisation donnée à un terminal vaut pour tous les programmes qui y sont lancés.** Si une étape reste ouverte après avoir coché, redémarre Atrium (en quittant d'abord le terminal, s'il tourne depuis un terminal).
+macOS donne ces deux autorisations au programme qui fait tourner Atrium : l'app, ou le terminal où tu as lancé `npm start`. **Elles valent pour tout ce programme, pas seulement pour le pilote** : celle d'un terminal pour tous les programmes qui y sont lancés, celle d'Atrium pour toutes les sessions, qui pourraient s'en servir par une commande, sans les cartes ci-dessous et même apps du Mac désactivées. Seules les autorisations de commande de Claude Code les retiennent alors. Reprends-les quand tu ne te sers plus des apps du Mac (voir plus bas). Si une étape reste ouverte après avoir coché, redémarre Atrium (en quittant d'abord le terminal, s'il tourne depuis un terminal).
 
 ### Ce qu'il demande
 
-- La première fois que l'agent veut une app, une carte demande : **Autoriser pour cette session** ou **Refuser**. La réponse se donne sur l'ordinateur. Autoriser une app vaut pour tout ce qu'elle permet, dans toutes ses fenêtres et tous ses onglets.
-- Ceux-ci redemandent à chaque action : les gestionnaires de mots de passe, Trousseaux d'accès et Mots de passe, Réglages Système, les terminaux, Éditeur de script, Automator et Raccourcis, une app que macOS ne sait pas identifier, et Atrium lui-même (de même pour voir ou agir dans n'importe quelle app tant qu'une page d'Atrium de cet ordinateur a le focus).
+- La première fois que l'agent veut une app, une carte demande : **Pour cette session**, **Toujours** ou **Refuser**. **Toujours** vaut pour toutes les sessions où tu actives les apps du Mac, jusqu'à ce que tu le retires dans **Réglages > Nouvelles sessions > Apps du Mac**. Le Finder et les apps ci-dessous ne le proposent jamais. La réponse se donne sur l'ordinateur. Autoriser une app vaut pour tout ce qu'elle permet, dans toutes ses fenêtres et tous ses onglets.
+- Ceux-ci redemandent à chaque action : les gestionnaires de mots de passe, Trousseaux d'accès et Mots de passe, Réglages Système, les terminaux, les éditeurs de code et agents de code (VS Code, Cursor, Xcode, JetBrains…), les outils d'automatisation (Éditeur de script, Automator, Raccourcis, Raycast, Alfred…), une app que macOS ne sait pas identifier, et Atrium lui-même (de même pour voir ou agir dans n'importe quelle app tant qu'une page d'Atrium de cet ordinateur a le focus, ou dans un navigateur web tant qu'une est à l'écran). La carte dit alors ce qu'il s'apprête à faire : le texte entier, la touche, ou le point du clic sur l'image. L'accord vaut pour ça et rien d'autre.
+- La carte nomme l'app que macOS ouvre vraiment. Quand plusieurs apps de ton Mac portent le même identifiant, elle les nomme toutes : l'accord vaut pour chacune.
 - En mode plan, l'agent ne peut que regarder.
 
 ### Ce qu'il ne fait jamais
@@ -103,6 +104,8 @@ macOS donne ces deux autorisations au programme qui fait tourner Atrium : l'app,
 - Cliquer dans la fenêtre d'une app qui n'est pas devant, dans la barre de menus ou sur le Dock.
 - Regarder tout l'écran : une image montre la fenêtre de l'app devant.
 
+Un texte que tu as copié peut être collé par l'agent dans une app acceptée, et il le voit alors : ne laisse pas un mot de passe dans le presse-papiers.
+
 Ce que l'agent voit fait partie de sa conversation avec Claude, comme un fichier qu'il lit. Ne lui montre pas ce que tu n'y enverrais pas.
 
 ### Comment l'arrêter
@@ -110,7 +113,7 @@ Ce que l'agent voit fait partie de sa conversation avec Claude, comme un fichier
 - **Stop**, dans l'onglet ou dans la barre en haut de la fenêtre, arrête tout de suite : le pilote est coupé, les apps du Mac sont désactivées pour la session et son tour est interrompu. Un téléphone lié peut aussi l'utiliser, mais ne peut ni activer les apps du Mac, ni répondre à une carte, ni relancer après une pause.
 - **Bouge la souris** entre deux actions de l'agent : il se met en pause, jusqu'à ce que tu cliques sur **Laisser continuer**. Un message à l'agent ne lève pas la pause. Pendant 3 secondes après ta réponse à une carte ou un clic sur ce bouton, bouger la souris ne met rien en pause.
 - Si tu vas dans Atrium pendant que l'agent travaille, il remet son app au premier plan, sauf quand un champ de mot de passe a le focus ou que macOS affiche une fenêtre de sécurité ou Spotlight. Une app demandée à chaque fois, comme un terminal, ne revient qu'après ton accord. Seul un mouvement de souris le met en pause.
-- **Désactiver**, en haut de l'onglet, éteint les apps du Mac pour la session. La mise au repos, la fermeture et un redémarrage d'Atrium aussi. Les apps acceptées sont redemandées la fois suivante.
+- **Désactiver**, en haut de l'onglet, éteint les apps du Mac pour la session. La mise au repos, la fermeture et un redémarrage d'Atrium aussi. Les apps acceptées pour la session sont redemandées la fois suivante.
 
 Une seule session à la fois a la souris. Les autres attendent leur tour.
 

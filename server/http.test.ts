@@ -900,6 +900,7 @@ describe('the computer server’s addresses', () => {
         on: (sessionId) => sessionId === 's1',
         handle: async (sessionId, body) => { calls.push([sessionId, body]); return body === 'note' ? { status: 202, json: null } : { status: 200, json: { ok: true } }; },
         watch: (sessionId, res, deviceId) => { watched.push(sessionId); watchers.push(deviceId); res.writeHead(200).end(); },
+        icon: async (sessionId, bundleId) => (sessionId === 's1' && bundleId === 'com.apple.Notes' ? Buffer.from('png') : null),
       },
       devices: { authenticate: (value: string) => (value === 'phone-cookie' ? 'phone' : null) } as unknown as NonNullable<Parameters<typeof createWebServer>[0]['devices']>,
     }).server;

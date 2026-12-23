@@ -11,11 +11,12 @@ import type http from 'node:http';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { ComputerAnswer, ComputerApp, ComputerCard, ComputerMissing, ComputerPhase, ComputerState, ComputerSupport } from '../shared/computer.ts';
+import type { ComputerAnswer, ComputerApp, ComputerAsked, ComputerCard, ComputerMissing, ComputerPhase, ComputerState, ComputerSupport } from '../shared/computer.ts';
 import { PICTURE_HEAD } from './browser.ts';
+import type { AgreedApps } from './computer-agreed.ts';
 import { askPermission, type Done, type Driver, DriverError, driverInstalled, installDriver, type Look, openPane, type Permission, startDriver } from './computer-driver.ts';
 import { type Bounds, type ComputerAction, hasSecureField, isAtrium, judge, overlap, type Point, type Reading, type Refusal, type ScreenWindow, takenBack, type Verdict } from './computer-gate.ts';
-import type { ComputerWatch } from './computer-watch.ts';
+import { type ComputerWatch, shownName } from './computer-watch.ts';
 
 const MINUTE_MS = 60_000;
 const LIMITS = {
@@ -37,6 +38,8 @@ const OPEN_MS = 10_000;
 const FRONT_MS = 2000;
 /** a page that does not read its pictures fast enough skips some rather than piling them up */
 const MAX_PENDING_BYTES = 2_000_000;
+/** a longer text is typed in parts of this many characters, each judged: the user may go to another app meanwhile */
+const TYPED_AT_ONCE = 200;
 
 /** What the agent asks. Points are in the pixels of the last picture it was given. */
 export type ComputerRequest =
@@ -88,6 +91,17 @@ export interface ComputersDeps {
   planMode: (sessionId: string) => boolean;
   /** a page of Atrium open on this computer has the focus */
   atriumInFront: () => boolean;
+  /** one is on screen in a web browser of this computer */
+  atriumShown: () => boolean;
+  /** the session's turn is under way: nothing left behind by an earlier one acts */
+  inTurn: (sessionId: string) => boolean;
+  /** the apps macOS knows under a bundle id, for the card: computer-watch.ts */
+  appNames: (bundleId: string) => Promise<[string, string][]>;
+  /** the icon macOS shows for a bundle id */
+  appIcon: (bundleId: string) => Promise<Buffer | null>;
+  /** the apps agreed to for good */
+  always: Pick<AgreedApps, 'list' | 'has' | 'add' | 'remove'>;
+  onApps: (apps: ComputerApp[]) => void;
   /** ends the session's turn, for Stop: never waited for */
   interrupt: (sessionId: string) => unknown;
   onState: (sessionId: string, state: ComputerState | null) => void;
@@ -158,7 +172,7 @@ interface View {
 
 interface Card extends ComputerCard {
   /** the request it was opened for */
-  asked: string;
+  request: string;
 }
 
 interface Answered {
@@ -227,10 +241,30 @@ function stepsOf(request: ComputerRequest): Step[] {
   if (request.kind !== 'type') return [request];
   const parts = request.text.replace(/\r\n?/g, '\n').split(/([\t\n])/).filter(Boolean);
   if (!parts.length) return [{ kind: 'look' }];
-  return parts.map((part): Step => {
-    if (part === '\t') return { kind: 'press', keys: ['tab'] };
-    return part === '\n' ? { kind: 'press', keys: ['return'] } : { kind: 'type', text: part };
+  return parts.flatMap((part): Step[] => {
+    if (part === '\t') return [{ kind: 'press', keys: ['tab'] }];
+    if (part === '\n') return [{ kind: 'press', keys: ['return'] }];
+    const characters = [...part];
+    return Array.from({ length: Math.ceil(characters.length / TYPED_AT_ONCE) }, (_, index) =>
+      ({ kind: 'type', text: characters.slice(index * TYPED_AT_ONCE, (index + 1) * TYPED_AT_ONCE).join('') }));
   });
+}
+
+/** What a character nobody sees, or one that turns the text around, is on the card. */
+const visible = (text: string) => text.replace(/\r\n?/g, '\n').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (each) => (each === '\n' || each === '\t' ? each : `<U+${each.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`));
+
+/** The request as its card says it. */
+function askedOf(request: ComputerRequest, view: View | null): ComputerAsked {
+  switch (request.kind) {
+    case 'type': return { kind: 'type', text: visible(request.text) };
+    case 'press': return { kind: 'press', keys: request.keys.map(visible).join(' ') };
+    case 'scroll': return { kind: 'scroll', direction: request.direction };
+    case 'click': {
+      const { x, y, button = 'left', double = false } = request;
+      return { kind: 'click', button, double, ...(view ? { at: { x, y, ...view.size } } : {}) };
+    }
+    default: return { kind: request.kind };
+  }
 }
 
 /** The app's main window: its frontmost ordinary one. */
@@ -280,6 +314,7 @@ export class Computers {
   private readonly now: () => number;
   private readonly watcher: Watcher;
   private readonly sessions = new Map<string, Session>();
+  private readonly icons = new Map<string, Buffer>();
   private readonly waits = new Set<() => void>();
   private readonly looking: NodeJS.Timeout;
 
@@ -368,8 +403,9 @@ export class Computers {
   answer(sessionId: string, cardId: string, answer: ComputerAnswer): void {
     const session = this.sessions.get(sessionId);
     if (session?.card?.id !== cardId) return;
-    const { asked, app, once } = session.card;
-    const allowed = answer === 'allow';
+    const { request: asked, app, once, always } = session.card;
+    const allowed = answer !== 'refuse';
+    if (answer === 'always' && always) this.agreeForGood(app);
     session.answered = { asked, app, once, answer: allowed ? 'allow' : 'refuse', raise: allowed };
     if (allowed && !once) session.agreed.add(app.bundleId);
     session.card = null;
@@ -377,6 +413,27 @@ export class Computers {
     this.armMouse();
     this.changed();
     this.publish();
+  }
+
+  apps(): ComputerApp[] {
+    return this.deps.always.list();
+  }
+
+  private agreeForGood(app: ComputerApp): void {
+    try {
+      this.deps.always.add(app);
+    } catch (error) {
+      // the yes still holds for the session
+      this.deps.log?.('cannot keep an app of the Mac', error);
+    }
+    this.deps.onApps(this.apps());
+  }
+
+  /** The app asks again, in the sessions under way too. */
+  forgetApp(bundleId: string): void {
+    this.deps.always.remove(bundleId);
+    for (const { agreed } of this.sessions.values()) agreed.delete(bundleId);
+    this.deps.onApps(this.apps());
   }
 
   /** The picture of the session as a stream (multipart/x-mixed-replace, which an <img> plays). */
@@ -391,6 +448,18 @@ export class Computers {
     session.viewers.set(res, deviceId);
     res.on('close', () => session.viewers.delete(res));
     if (session.picture) send(res, session.picture);
+  }
+
+  /** The icon of the app the session is in or asks for, or of one agreed to for good, and of no other: the page is not to learn which apps are installed. */
+  async icon(sessionId: string, bundleId: string): Promise<Buffer | null> {
+    const session = this.sessions.get(sessionId);
+    const shown = [session?.app, session?.card?.app, ...this.deps.always.list()];
+    if (!bundleId || !shown.some((app) => app?.bundleId === bundleId)) return null;
+    const known = this.icons.get(bundleId);
+    if (known) return known;
+    const icon = await this.deps.appIcon(bundleId).catch(() => null);
+    if (icon) this.icons.set(bundleId, icon);
+    return icon;
   }
 
   /** Devices just unlinked: their picture streams are cut at once, whatever they have read. */
@@ -411,7 +480,7 @@ export class Computers {
     return {
       on, app, hidden,
       phase: this.phaseOf(sessionId, session),
-      card: card && { id: card.id, app: card.app, once: card.once, reason: card.reason },
+      card: card && { id: card.id, app: card.app, once: card.once, reason: card.reason, always: card.always, asked: card.asked },
       holder: this.holder,
       missing: on ? [...this.missing] : [],
       host: this.deps.host,
@@ -645,6 +714,7 @@ export class Computers {
       now: this.now(),
       planMode,
       atriumInFront: this.deps.atriumInFront(),
+      atriumShown: this.deps.atriumShown(),
       cardWaiting: [...this.sessions.values()].some((each) => each.card),
       allowedOnce,
     });
@@ -667,8 +737,13 @@ export class Computers {
     this.driver = null;
     // the pictures the agent had name captures of this one
     for (const session of this.sessions.values()) session.view = null;
-    if (driver?.ready) driver.ready.kill();
-    else driver?.started.then((late) => late.kill(), () => {});
+    if (driver?.ready) this.quit(driver.ready);
+    else driver?.started.then((late) => this.quit(late), () => {});
+  }
+
+  /** Whatever goes wrong here, what comes next (Stop) goes on. */
+  private quit(driver: Driver): void {
+    try { driver.kill(); } catch (error) { this.deps.log?.('cannot stop the driver', error); }
   }
 
   /** One call to the driver, which is started for it if need be. */
@@ -696,6 +771,7 @@ export class Computers {
   async act(sessionId: string, request: ComputerRequest): Promise<ComputerOutcome> {
     const session = this.sessions.get(sessionId);
     if (!session?.on) return { done: 'off' };
+    if (!this.deps.inTurn(sessionId)) return { done: 'failed', why: 'turnEnded' };
     const call: Call = {
       id: sessionId, session, request, asked: JSON.stringify(request), signal: session.cancel.signal,
       deadline: this.now() + this.limits.waitMs, app: null, typed: 0, confirmed: true,
@@ -936,11 +1012,27 @@ export class Computers {
     const { id, session, asked } = call;
     const refused = () => session.answered?.answer === 'refuse' && session.answered.asked === asked && session.answered.app.bundleId === app.bundleId;
     if (refused()) return { done: 'refused', app };
-    session.card = { id: randomUUID(), app, once, reason, asked };
+    const { app: named, alone } = await this.named(app, call.signal);
+    // never the Finder, which opens programs, nor an app that asks each time
+    const always = reason === 'new' && alone;
+    if (always && this.deps.always.has(named)) {
+      session.agreed.add(app.bundleId);
+      return null;
+    }
+    const card: Card = { id: randomUUID(), app: named, once, reason, always, asked: askedOf(call.request, session.view), request: asked };
+    session.card = card;
     this.expected = null;
     this.publish();
     if (!(await this.wait(() => !session.card, call.deadline - this.now(), call.signal))) return { done: 'waiting', for: 'card', holder: id, app };
     return refused() ? { done: 'refused', app } : null;
+  }
+
+  /** The app as its card names it, and whether no other bears its identifier: one macOS cannot identify keeps its own name. */
+  private async named(app: ComputerApp, signal: AbortSignal): Promise<{ app: ComputerApp; alone: boolean }> {
+    if (!app.bundleId) return { app, alone: false };
+    const names = await abortable(signal, this.deps.appNames(app.bundleId).catch(() => []));
+    const name = shownName(app, names);
+    return { app: { ...app, name }, alone: names.length > 0 && name === names[0][0] };
   }
 
   /** The picture that goes back with an action. */

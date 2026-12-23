@@ -120,7 +120,8 @@ import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
 import { computerCommand, computerHost, computerKey, computerMcpConfig, computerSupport, followSessions, handleComputer, translatedDriver } from './computer-mcp.ts';
 import { Computers, macDriver } from './computer.ts';
-import { ComputerWatch } from './computer-watch.ts';
+import { AgreedApps } from './computer-agreed.ts';
+import { appIcon, appNames, ComputerWatch } from './computer-watch.ts';
 import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, openUserChrome, testerAgents, testerLane, userMcpServers } from './browser.ts';
 import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/browser.ts';
 import { maskKnown, redact } from '../shared/redact.ts';
@@ -198,7 +199,7 @@ const logReaders = new Set<WebSocket>();
  * per tab: whether it is in front, and when its user last touched it (a browser of this computer only); no macOS
  * notification while one is in front (the page rings instead), none to the phones while this computer's is in use (server/push.ts)
  */
-const presence = new Map<WebSocket, { active: boolean; inputAt: number }>();
+const presence = new Map<WebSocket, { active: boolean; inputAt: number; shown: boolean }>();
 /** the phones' notifications for a session's event (pushSender, set up once the devices are): nothing before */
 let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
 /** a session or a phone changed: the native app's Live Activity and widget may have to (glanceSender, set up once the devices are): nothing before */
@@ -296,6 +297,12 @@ const computers = new Computers({
   planMode,
   // a page of this computer: a phone's being in front says nothing of this screen
   atriumInFront: () => pagesInFront().some((socket) => clients.get(socket)?.kind === 'master'),
+  atriumShown: () => [...presence].some(([socket, page]) => page.shown && clients.get(socket)?.kind === 'master'),
+  inTurn: (sessionId) => ['starting', 'work', 'perm'].includes(sessionOf(sessionId)?.state ?? ''),
+  appNames,
+  appIcon,
+  always: new AgreedApps(path.join(config.dataDir, 'computer-apps.json'), (message) => log(message, null)),
+  onApps: (apps) => broadcast({ t: 'computerApps', apps }, 'master'),
   interrupt: (sessionId) => sessions.interrupt(sessionId),
   onState: (sessionId, computer) => {
     broadcast({ t: 'computer', sessionId, computer });
@@ -1729,6 +1736,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
     on: (sessionId) => computers.state(sessionId)?.on === true,
     handle: (sessionId, body) => handleComputer({ act: (request) => computers.act(sessionId, request), planMode: () => planMode(sessionId) }, body, VERSION),
     watch: (sessionId, res, deviceId) => computers.watch(sessionId, res, deviceId),
+    icon: (sessionId, bundleId) => computers.icon(sessionId, bundleId),
   },
   mods: { kitDir: MOD_KIT, port: config.modsPort, key: (id) => modKey(secret, id), file: (id, relative) => mods.file(id, relative) },
   secrets: {
@@ -1815,7 +1823,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     browsers: browsers.states(), browserAvailable: browsers.available, computers: computers.states(), computerSupport: computerSupported, mods: mods.list(), modCatalog: mods.catalog(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
-  if (caller.kind === 'master' || devicePermissions().full) { send(devicesMessage()); send(placesMessage()); }
+  if (caller.kind === 'master' || devicePermissions().full) { send(devicesMessage()); send(placesMessage()); send({ t: 'computerApps', apps: computers.apps() }); }
   versionOnConnection().catch((error: unknown) => log('cannot read the Claude Code version', error));
   if (workersFound().length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
   if (account) send({ t: 'claudeAccount', account });
@@ -1851,7 +1859,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       // the user touching a page counts for this computer's pages only: a phone's own counts by being in front
       const inputAt = caller.kind === 'master' && message.input ? Date.now() : presence.get(socket)?.inputAt ?? 0;
       const inFront = presence.get(socket)?.active === true;
-      presence.set(socket, { active: message.active, inputAt });
+      presence.set(socket, { active: message.active, inputAt, shown: message.shown === true });
       if (caller.kind === 'device') { pushSender.pageMoved(caller.deviceId, inFront, message.active); glanceChanged(); }
       if (caller.kind === 'master' ? message.input : message.active) userActive();
       return;
@@ -2008,6 +2016,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       break;
     }
     case 'computerAnswer': computers.answer(message.sessionId, message.cardId, message.answer); break;
+    case 'computerForget': computers.forgetApp(message.bundleId); break;
     case 'computerStop': computers.stop(message.sessionId); break;
     case 'browser':
       if (sessions.list().some((session) => session.id === message.sessionId)) await browsers.act(browserId(message.sessionId, message.lane), message.action).catch((error: unknown) => log('browser', error));

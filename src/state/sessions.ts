@@ -29,7 +29,7 @@ import type { MessengerInput } from '../../shared/messengers.ts';
 import { create } from 'zustand';
 import { dropWaiting, setGitTransport, setOfflineText, useGit } from './git.ts';
 import { floatsOutOfSight } from './browser.ts';
-import type { ComputerState, ComputerSupport } from '../../shared/computer.ts';
+import type { ComputerApp, ComputerState, ComputerSupport } from '../../shared/computer.ts';
 import { browserId, type BrowserState } from '../../shared/browser.ts';
 import { isRunning } from './labels.ts';
 import { wentToPage } from './pip.ts';
@@ -210,6 +210,8 @@ export interface CommandPostState {
   /** the use of the Mac's apps by session (shared/computer.ts), and whether this computer can */
   computers: Record<string, ComputerState>;
   computerSupport: ComputerSupport;
+  /** the ones agreed to for good, told to this computer's pages */
+  computerApps: ComputerApp[];
   /** the code editors the server found, for the session menu's Open in… */
   editors: EditorChoice[];
   /** the browser each session's panel shows, when not its own */
@@ -628,6 +630,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   browserAvailable: false,
   computers: {},
   computerSupport: 'notMac',
+  computerApps: [],
   editors: [],
   browserLanes: {},
   mods: null,
@@ -925,6 +928,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (!message.browser && s.pip && browserId(s.pip.sessionId, s.pip.lane) === id) get().closePip();
         break;
       }
+      case 'computerApps': set({ computerApps: message.apps }); break;
       case 'computer': {
         const computers = { ...s.computers };
         if (message.computer) computers[message.sessionId] = message.computer;

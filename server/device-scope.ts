@@ -68,7 +68,7 @@ export function deviceScope(permissions: DevicePermissions): DeviceScope {
 }
 
 /** Never a device's, full access included. */
-const AT_THE_COMPUTER: ReadonlySet<MessageType> = new Set(['onboard', 'computer', 'computerAnswer']);
+const AT_THE_COMPUTER: ReadonlySet<MessageType> = new Set(['onboard', 'computer', 'computerAnswer', 'computerForget']);
 
 /** Whether a device may send this message (already parsed by messages.ts) under the permissions in effect now. */
 export function deviceMay(message: ClientMessage, permissions: DevicePermissions): boolean {
@@ -145,6 +145,8 @@ const DEVICE_SEES = {
   // the user's MCP servers and the accounts signed in to them: installed and signed in from the computer only
   tools: 'deny',
   setup: 'deny',
+  // the apps of the Mac agreed to for good, taken back at the computer
+  computerApps: 'deny',
 } as const satisfies Record<ServerMessage['t'], 'send' | 'redact' | 'deny' | DevicePermission>;
 
 /** A message as a device gets it under the permissions in effect: without what it may not have; null when it gets nothing of it (any type not listed above). */

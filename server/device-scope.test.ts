@@ -378,6 +378,7 @@ describe('the Mac apps, from a linked device', () => {
     { t: 'computer', sessionId: 's1', action: 'on' },
     { t: 'computer', sessionId: 's1', action: 'resume' },
     { t: 'computerAnswer', sessionId: 's1', cardId: 'c1', answer: 'allow' },
+    { t: 'computerForget', bundleId: 'com.apple.Notes' },
   ];
 
   it('can always be stopped, and is turned on or agreed to at the computer only, full access included', () => {

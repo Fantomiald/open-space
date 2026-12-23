@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ComputerState } from '../../shared/computer.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { barSession, computerView, hasComputerTab, maySwitch, phaseWord, goToComputer, setupSteps, showsPicture, waitsForPermission } from './computer.ts';
+import { barSession, computerView, hasComputerTab, maySwitch, phaseWord, goToComputer, keysOf, linesOf, seesComputer, setupSteps, showsPicture, waitsForPermission } from './computer.ts';
 
 const session = (more: Partial<SessionInfo> = {}) => ({ id: 's', name: 'Ada', ...more }) as SessionInfo;
 const on = (more: Partial<ComputerState> = {}): ComputerState => ({ on: true, phase: 'ready', app: null, card: null, holder: null, hidden: null, missing: [], host: 'Atrium', ...more });
@@ -48,7 +48,7 @@ describe('what the Mac apps view shows', () => {
   });
 });
 
-const card = { id: 'c', app: { bundleId: 'com.apple.TextEdit', name: 'TextEdit' }, once: false, reason: 'new' as const };
+const card = { id: 'c', app: { bundleId: 'com.apple.TextEdit', name: 'TextEdit' }, once: false, reason: 'new' as const, always: true, asked: { kind: 'look' as const } };
 
 describe('the guide to what is missing', () => {
   it('is shown while something is missing, a failure included', () => {
@@ -64,8 +64,8 @@ describe('the guide to what is missing', () => {
     assert.deepEqual(statuses(on({ phase: 'installing', missing: ['install'] })), ['install doing open', 'screen todo', 'accessibility todo']);
   });
 
-  it('then has one permission under way, both at hand', () => {
-    assert.deepEqual(statuses(on({ phase: 'missing', missing: ['screen', 'accessibility'] })), ['install done', 'screen doing open', 'accessibility todo open']);
+  it('then has one permission under way, the only one at hand', () => {
+    assert.deepEqual(statuses(on({ phase: 'missing', missing: ['screen', 'accessibility'] })), ['install done', 'screen doing open', 'accessibility todo']);
     assert.deepEqual(statuses(on({ phase: 'missing', missing: ['accessibility'] })), ['install done', 'screen done', 'accessibility doing open']);
   });
 
@@ -118,5 +118,30 @@ describe('a click on the bar', () => {
 
     const { settingsOpen, launcherOpen, view, selectedId, panelView } = useSessions.getState();
     assert.deepEqual({ settingsOpen, launcherOpen, view, selectedId, panelView }, { settingsOpen: false, launcherOpen: false, view: 'focus', selectedId: 's', panelView: 'computer' });
+  });
+});
+
+describe('what a card says the agent would send', () => {
+  it('gives each line, and whether Return follows it', () => {
+    assert.deepEqual(linesOf('ls'), [{ text: 'ls', entered: false }]);
+    assert.deepEqual(linesOf('ls\n'), [{ text: 'ls', entered: true }]);
+    assert.deepEqual(linesOf('a\n\nb'), [{ text: 'a', entered: true }, { text: '', entered: true }, { text: 'b', entered: false }]);
+    assert.deepEqual(linesOf('\n'), [{ text: '', entered: true }]);
+    assert.equal(linesOf('').length, 1);
+  });
+
+  it('draws a chord as the keys of the Mac', () => {
+    assert.deepEqual(keysOf('cmd+shift+s'), ['⌘', '⇧', 'S']);
+    assert.deepEqual(keysOf('Return'), ['↵']);
+  });
+});
+
+describe('the bar at the top', () => {
+  it('is not over the Mac apps it would lead to', () => {
+    const page = { view: 'focus' as const, settingsOpen: false, automataOpen: false, teamsOpen: false, recapOpen: false, addons: null, selectedId: 's', panelView: 'computer' as const };
+    assert.equal(seesComputer(page, 's'), true);
+    assert.equal(seesComputer(page, 'other'), false);
+    assert.equal(seesComputer({ ...page, settingsOpen: true }, 's'), false);
+    assert.equal(seesComputer({ ...page, panelView: 'thread' }, 's'), false);
   });
 });

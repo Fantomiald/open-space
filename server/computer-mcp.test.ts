@@ -10,6 +10,7 @@ import {
   hasComputerServer, mayUseComputer, translatedDriver, withComputerServer,
 } from './computer-mcp.ts';
 import { type ComputerOutcome, type ComputerRequest, Computers, macDriver } from './computer.ts';
+import { AgreedApps } from './computer-agreed.ts';
 import { DriverError } from './computer-driver.ts';
 import { ComputerWatch } from './computer-watch.ts';
 import { st } from './i18n/index.ts';
@@ -148,7 +149,7 @@ describe('the computer server', () => {
     const env = { ...process.env, OFFICE_COMPUTER_DRIVER: FAKE, OFFICE_COMPUTER_WATCH: FAKE, FAKE_COMPUTER: fake };
     const computers = new Computers({
       folder: path.join(root, 'computer'), driver: macDriver(path.join(root, 'computer'), env), watch: (onReading) => new ComputerWatch(onReading, env),
-      support: 'yes', host: 'Atrium', planMode: () => false, atriumInFront: () => false, interrupt: () => {}, onState: () => {},
+      support: 'yes', host: 'Atrium', planMode: () => false, atriumInFront: () => false, atriumShown: () => false, inTurn: () => true, appNames: async () => [['TextEdit', 'TextEdit']], appIcon: async () => null, always: new AgreedApps(path.join(root, 'apps.json'), assert.fail), onApps: () => {}, interrupt: () => {}, onState: () => {},
       findApp: async () => ({ app: APP }),
     });
     made.push(computers);

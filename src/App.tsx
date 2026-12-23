@@ -12,7 +12,7 @@ import { ModWindows } from './command/ModWindows.tsx';
 import { Dashboards } from './command/Dashboards.tsx';
 import { BrowserPip } from './command/BrowserPip.tsx';
 import { ComputerBar } from './command/ComputerBar.tsx';
-import { barSession } from './state/computer.ts';
+import { barSession, seesComputer } from './state/computer.ts';
 import { SearchPalette } from './command/SearchPalette.tsx';
 import { CopyOnSelect } from './command/CopyOnSelect.tsx';
 import { Onboarding } from './command/Onboarding.tsx';
@@ -80,7 +80,10 @@ export function App() {
   const addonsPage = useSessions((s) => (s.view === 'focus' ? s.addons : null));
   const page = automataPage || teamsPage || addonsPage !== null || recapPage;
   const covered = useSessions(selectSessionsCovered);
-  const computerBar = useSessions((s) => barSession(s.computers));
+  const computerBar = useSessions((s) => {
+    const sessionId = barSession(s.computers);
+    return sessionId && !seesComputer(s, sessionId) ? sessionId : null;
+  });
   usePageStyle();
   usePresence();
   useCacheAlerts();

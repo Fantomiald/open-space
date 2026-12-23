@@ -1,8 +1,10 @@
 // Atrium's own eyes on the Mac, apart from the driver: a program that writes one JSON line per tick, what is in front,
 // where the pointer is and whether a password field has the focus. The rules (server/computer-gate.ts) judge each action
 // on the last one. It only looks, and needs no permission of macOS.
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { promisify } from 'node:util';
+import type { ComputerApp } from '../shared/computer.ts';
 import type { Reading } from './computer-gate.ts';
 import { isJson, type Json } from './json.ts';
 
@@ -46,6 +48,64 @@ for (;;) {
   $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.2));
 }
 `;
+
+/** Every app macOS knows under a bundle id, the one it opens first: the name it shows, then the file's. */
+const NAMES_SCRIPT = `
+ObjC.import('AppKit');
+function run([bundleId]) {
+  const apps = $.NSWorkspace.sharedWorkspace;
+  const first = apps.URLForApplicationWithBundleIdentifier(bundleId);
+  if (first.isNil()) return '[]';
+  const paths = [first, ...ObjC.unwrap(apps.URLsForApplicationsWithBundleIdentifier(bundleId))].map((url) => ObjC.unwrap(url.path));
+  const short = (name) => name.replace(/\\.app$/i, '');
+  return JSON.stringify([...new Set(paths)].map((path) => [short(ObjC.unwrap($.NSFileManager.defaultManager.displayNameAtPath(path))), short(path.split('/').pop())]));
+}
+`;
+/** The icon of the app macOS opens under a bundle id, as the Finder draws it: a PNG in base64. */
+const ICON_SCRIPT = `
+ObjC.import('AppKit');
+function run([bundleId]) {
+  const apps = $.NSWorkspace.sharedWorkspace;
+  const app = apps.URLForApplicationWithBundleIdentifier(bundleId);
+  if (app.isNil()) return '';
+  const side = 128;
+  const picture = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, side, side, 8, 4, true, false, $.NSCalibratedRGBColorSpace, 0, 0);
+  $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(picture));
+  apps.iconForFile(app.path).drawInRect($.NSMakeRect(0, 0, side, side));
+  return ObjC.unwrap(picture.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).base64EncodedStringWithOptions(0));
+}
+`;
+const ASK_MS = 3000;
+const MAX_NAMES = 4;
+
+/**
+ * What a card calls an app: the name of the one macOS opens under its bundle id, then of any other that bears the same id
+ * (`names`, from NAMES_SCRIPT). An app can take the id of another one: a yes counts for the id, so the card says them all.
+ */
+export function shownName({ bundleId, name }: ComputerApp, names: readonly (readonly [string, string])[]): string {
+  if (!names.length) return `${name} (${bundleId})`;
+  const known = names.some((each) => each.includes(name));
+  const all = [...new Set([names[0][0], ...(known ? [] : [name]), ...names.map(([shown]) => shown)])];
+  return all.length > MAX_NAMES ? `${all.slice(0, MAX_NAMES).join(' / ')}…` : all.join(' / ');
+}
+
+/** What one of these scripts says of a bundle id; nothing in the tests, which ask nothing of the Mac. */
+async function askMac(script: string, bundleId: string, env: NodeJS.ProcessEnv): Promise<string> {
+  if (env.OFFICE_COMPUTER_WATCH || !/^[\w.-]+$/.test(bundleId)) return '';
+  const { stdout } = await promisify(execFile)('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, '--', bundleId], { timeout: ASK_MS });
+  return stdout.trim();
+}
+
+/** The names NAMES_SCRIPT gives; none when macOS does not say, nor in the tests. */
+export async function appNames(bundleId: string, env: NodeJS.ProcessEnv = process.env): Promise<[string, string][]> {
+  return JSON.parse(await askMac(NAMES_SCRIPT, bundleId, env) || '[]') as [string, string][];
+}
+
+/** The app's icon, null when macOS has none. */
+export async function appIcon(bundleId: string, env: NodeJS.ProcessEnv = process.env): Promise<Buffer | null> {
+  const icon = await askMac(ICON_SCRIPT, bundleId, env);
+  return icon ? Buffer.from(icon, 'base64') : null;
+}
 
 /** OFFICE_COMPUTER_WATCH names another program, for the tests. */
 export function watchCommand(env: NodeJS.ProcessEnv): [string, string[]] {

@@ -37,7 +37,7 @@ function ConnectGithub({ on, found, checked }: { on: boolean; found: boolean; ch
   const forges = useSessions((s) => s.preferences.forges);
   return (
     <div className="cp-git__body">
-      <EmptyState icon={<PullRequestIcon />} title={words.title} text={words.text}>
+      <EmptyState halo="calm" icon={<PullRequestIcon />} title={words.title} text={words.text}>
         {checked && !found ? <div className="cp-agent-step"><span>{words.missing}</span><Copyable text={IS_WINDOWS ? 'winget install --id GitHub.cli' : 'brew install gh'} /></div>
           : on && checked && <div className="cp-agent-step"><span>{words.signIn}</span><Copyable text="gh auth login" /></div>}
         {!on && (found || !checked) ? <button type="button" className="cp-button" data-variant="primary" data-git-main onClick={() => setPreferences({ forges: { ...forges, github: true } })}>{words.on}</button>
@@ -57,7 +57,7 @@ function CreatePullRequest({ session, place, canCreate }: { session: SessionInfo
   const [failure, setFailure] = useState<string | null>(null);
   const allowed = useCan('gitAct') && canCreate;
   const toChanges = <button type="button" className="cp-button" onClick={() => show(session.id, { tab: 'changes' })}>{words.toChanges}</button>;
-  const empty = (title: string, text: string, end: ReactNode = toChanges) => <div className="cp-git__body"><EmptyState icon={<PullRequestIcon />} title={title} text={text}>{end}</EmptyState></div>;
+  const empty = (title: string, text: string, end: ReactNode = toChanges) => <div className="cp-git__body"><EmptyState halo="calm" icon={<PullRequestIcon />} title={title} text={text}>{end}</EmptyState></div>;
   if (!repo) return empty(t.git.work.noRepository, t.git.work.noRepositoryText, null);
   if (!repo.remote) return empty(words.noRemote, words.noRemoteText, null);
   if (repo.onBase || !repo.branch) return empty(words.onBase(repo.base ?? ''), words.onBaseText);

@@ -44,7 +44,7 @@ const boundedString = (value: unknown, max: number): string | null => (typeof va
 const INSPECT_VIEWS: ReadonlySet<InspectView> = new Set(['mcp', 'context', 'usage']);
 const MCP_ACTIONS: ReadonlySet<McpAction> = new Set(['reconnect', 'enable', 'disable', 'authenticate']);
 const COMPUTER_COMMANDS: ReadonlySet<ComputerCommand> = new Set(['on', 'off', 'resume', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']);
-const COMPUTER_ANSWERS: ReadonlySet<ComputerAnswer> = new Set(['allow', 'refuse']);
+const COMPUTER_ANSWERS: ReadonlySet<ComputerAnswer> = new Set(['allow', 'always', 'refuse']);
 const identifier = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : null);
 /** An MCP server of the user's own: never Open Space's nor a browser's, which nothing here replaces or removes. */
 const userServer = (value: unknown): value is string => isServerName(value) && !isOwnServer(value);
@@ -276,7 +276,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && question ? { t: 'aside', sessionId, question, ...(raw.follow === true ? { follow: true } : {}) } : null;
     }
     case 'asideClose': return sessionId ? { t: 'asideClose', sessionId } : null;
-    case 'presence': return typeof raw.active === 'boolean' ? { t: 'presence', active: raw.active, ...(raw.input === true ? { input: true as const } : {}) } : null;
+    case 'presence': return typeof raw.active === 'boolean' ? { t: 'presence', active: raw.active, ...(raw.input === true ? { input: true as const } : {}), ...(raw.shown === true ? { shown: true as const } : {}) } : null;
     case 'pushSubscribe': {
       // an address of the push services we send to, and the phone's keys, checked field by field (server/push.ts)
       const subscription = parsePushSubscription(raw.subscription);
@@ -668,6 +668,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const cardId = identifier(raw.cardId), answer = raw.answer as ComputerAnswer;
       return sessionId && cardId && COMPUTER_ANSWERS.has(answer) ? { t: 'computerAnswer', sessionId, cardId, answer } : null;
     }
+    case 'computerForget': return typeof raw.bundleId === 'string' && raw.bundleId && raw.bundleId.length <= 200 ? { t: 'computerForget', bundleId: raw.bundleId } : null;
     case 'computerStop': return sessionId ? { t: 'computerStop', sessionId } : null;
     case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) ? { t: 'deviceOffer', via: raw.via as DeviceVia } : null;
     case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': return { t: raw.t };

@@ -17,6 +17,8 @@ describe('parseClientMessage', () => {
   it('reads that a tab of this computer was just touched, as true only', () => {
     assert.deepEqual(parseClientMessage({ t: 'presence', active: true, input: true }), { t: 'presence', active: true, input: true });
     assert.deepEqual(parseClientMessage({ t: 'presence', active: true, input: 'yes' }), { t: 'presence', active: true });
+    assert.deepEqual(parseClientMessage({ t: 'presence', active: false, shown: true }), { t: 'presence', active: false, shown: true });
+    assert.deepEqual(parseClientMessage({ t: 'presence', active: false, shown: 1 }), { t: 'presence', active: false });
   });
 
   it('takes the browser of the accounts a session uses, a known one only', () => {
@@ -245,7 +247,8 @@ describe('the messages of the Mac apps', () => {
       assert.deepEqual(parseClientMessage({ t: 'computer', sessionId: 's1', action }), { t: 'computer', sessionId: 's1', action });
     }
     assert.deepEqual(parseClientMessage({ t: 'computerStop', sessionId: 's1' }), { t: 'computerStop', sessionId: 's1' });
-    for (const answer of ['allow', 'refuse']) {
+    assert.deepEqual(parseClientMessage({ t: 'computerForget', bundleId: 'com.apple.Notes' }), { t: 'computerForget', bundleId: 'com.apple.Notes' });
+    for (const answer of ['allow', 'always', 'refuse']) {
       assert.deepEqual(parseClientMessage({ t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer }), { t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer });
     }
   });
@@ -255,12 +258,14 @@ describe('the messages of the Mac apps', () => {
       { t: 'computer', sessionId: 's1', action: 'click' },
       { t: 'computer', sessionId: 's1' },
       { t: 'computer', sessionId: 1, action: 'on' },
-      { t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer: 'always' },
+      { t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer: 'forever' },
       { t: 'computerAnswer', sessionId: 's1', cardId: 7, answer: 'allow' },
       { t: 'computerAnswer', sessionId: 's1', answer: 'allow' },
       { t: 'computerAnswer', cardId: 'c-1', answer: 'allow' },
       { t: 'computerStop', sessionId: { id: 's1' } },
       { t: 'computerStop' },
+      { t: 'computerForget' },
+      { t: 'computerForget', bundleId: '' },
     ]) assert.equal(parseClientMessage(message), null, JSON.stringify(message));
   });
 });

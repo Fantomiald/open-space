@@ -30,7 +30,7 @@ const type: ComputerAction = { kind: 'type' };
 const press = (...keys: string[]): ComputerAction => ({ kind: 'press', keys });
 const ALL_ACTIONS: ComputerAction[] = [{ kind: 'open', app: EDIT }, { kind: 'look' }, click, type, press('Return'), { kind: 'scroll', at: INSIDE }];
 
-const context = (over: Partial<GateContext> = {}): GateContext => ({ now: NOW, planMode: false, atriumInFront: false, cardWaiting: false, ...over });
+const context = (over: Partial<GateContext> = {}): GateContext => ({ now: NOW, planMode: false, atriumInFront: false, atriumShown: false, cardWaiting: false, ...over });
 const AGREED = new Set([EDIT.bundleId]);
 const verdict = (action: ComputerAction, on: Reading | null = reading(), over: Partial<GateContext> = {}, agreed: ReadonlySet<string> = AGREED) =>
   judge(on, action, agreed, context(over));
@@ -119,7 +119,8 @@ describe('apps that ask at each action, agreed or not', () => {
     ['passwords', ['com.apple.keychainaccess', 'com.apple.Passwords', 'com.apple.Passwords.MenuBarExtra', 'com.1password.1password', 'com.agilebits.onepassword7', 'com.bitwarden.desktop', 'com.dashlane.dashlanephonefinal', 'com.lastpass.LastPass', 'org.keepassxc.keepassxc', 'me.proton.pass.electron', 'in.sinew.Enpass-Desktop', 'com.nordpass.macos', 'com.markmcguill.strongbox.mac', 'com.keepersecurity.passwordmanager', 'com.hicknhacksoftware.MacPass'].map((id) => app(id, id))],
     ['system', ['com.apple.systempreferences'].map((id) => app(id, id))],
     ['terminal', ['com.apple.Terminal', 'com.googlecode.iterm2', 'net.kovidgoyal.kitty', 'org.alacritty', 'io.alacritty', 'com.github.wez.wezterm', 'dev.warp.Warp-Stable', 'com.mitchellh.ghostty', 'co.zeit.hyper', 'org.tabby', 'com.raphaelamorim.rio', 'dev.commandline.waveterm', 'com.termius-dmg.mac'].map((id) => app(id, id))],
-    ['automation', ['com.apple.ScriptEditor2', 'com.apple.Automator', 'com.apple.shortcuts'].map((id) => app(id, id))],
+    ['code', ['com.microsoft.VSCode', 'com.microsoft.VSCodeInsiders', 'com.todesktop.230313mzl4w4u92', 'dev.zed.Zed', 'com.apple.dt.Xcode', 'com.jetbrains.WebStorm'].map((id) => app(id, id))],
+    ['automation', ['com.apple.ScriptEditor2', 'com.apple.Automator', 'com.apple.shortcuts', 'com.raycast.macos', 'com.runningwithcrayons.Alfred'].map((id) => app(id, id))],
     ['atrium', ['io.github.fantomiald.open-space', 'com.github.Electron'].map((id) => app(id, id))],
     ['unidentified', [app('', 'Some tool')]],
   ];
@@ -157,6 +158,18 @@ describe('apps that ask at each action, agreed or not', () => {
     assert.deepEqual(verdict(click, reading(chrome), {}, agreed), ALLOW);
     assert.deepEqual(verdict(click, reading(chrome), { atriumInFront: true }, agreed), ask(chrome, true, 'atrium'));
     assert.deepEqual(verdict({ kind: 'open', app: EDIT }, reading(chrome), { atriumInFront: true }), ALLOW);
+  });
+
+  it('takes a web browser for Atrium while a page of Atrium is on screen without the focus, and no other app', () => {
+    const chrome = app('com.google.Chrome', 'Google Chrome');
+    assert.deepEqual(verdict(click, reading(chrome), { atriumShown: true }, new Set([chrome.bundleId])), ask(chrome, true, 'atrium'));
+    assert.deepEqual(verdict(click, reading(), { atriumShown: true }), ALLOW);
+  });
+
+  it('says what the Finder can do, and asks for it once', () => {
+    const finder = app('com.apple.finder', 'Finder');
+    assert.deepEqual(verdict(click, reading(finder)), ask(finder, false, 'files'));
+    assert.deepEqual(verdict(click, reading(finder), {}, new Set([finder.bundleId])), ALLOW);
   });
 });
 

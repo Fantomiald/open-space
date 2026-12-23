@@ -7,6 +7,7 @@ import { after, afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { ComputerState } from '../shared/computer.ts';
 import { type ComputerOutcome, type ComputerRequest, Computers, type ComputersDeps, findApp, macDriver } from './computer.ts';
+import { AgreedApps } from './computer-agreed.ts';
 import { DriverError } from './computer-driver.ts';
 import { ComputerWatch } from './computer-watch.ts';
 
@@ -48,6 +49,12 @@ async function computer(over: Partial<ComputersDeps> = {}, wrap = (driver: Compu
     host: 'Atrium',
     planMode: () => false,
     atriumInFront: () => false,
+    atriumShown: () => false,
+    inTurn: () => true,
+    appNames: async (bundleId) => [...APPS.values()].filter((app) => app.bundleId === bundleId).map(({ name }) => [name, name]),
+    appIcon: async (bundleId) => Buffer.from(bundleId),
+    always: new AgreedApps(path.join(root, String(cases), 'computer-apps.json'), assert.fail),
+    onApps: () => {},
     interrupt: (id) => { interrupted.push(id); },
     onState: (id, state) => { states.set(id, state); },
     findApp: async (name) => { const app = APPS.get(name); return app ? { app } : { close: ['TextEdit'] }; },
@@ -75,7 +82,7 @@ async function computer(over: Partial<ComputersDeps> = {}, wrap = (driver: Compu
       await until(() => !!mac.state(id)?.card);
       return mac.state(id)!.card!;
     },
-    answer: async (answer: 'allow' | 'refuse', id = 'a') => { mac.answer(id, (await at.card(id)).id, answer); },
+    answer: async (answer: 'allow' | 'always' | 'refuse', id = 'a') => { mac.answer(id, (await at.card(id)).id, answer); },
     /** turns a session on and has TextEdit agreed and opened */
     opened: async (id = 'a') => {
       if (!mac.state(id)?.on) await mac.turnOn(id);
@@ -230,6 +237,88 @@ describe('the switch and the agreements', () => {
     at.mac.answer('a', at.state().card!.id, 'allow');
     assert.equal((await at.mac.act('a', { kind: 'type', text: 'rm' })).done, 'waiting');
     assert.deepEqual(at.tools(), ['open', 'type']);
+  });
+
+  it('says on the card all that the yes covers, with what nobody would see', async () => {
+    const at = await computer({ limits: { waitMs: 300 } });
+    at.screen(inFront(TERMINAL));
+    const asked = async (request: ComputerRequest) => {
+      const call = at.mac.act('a', request);
+      const card = await at.card();
+      at.mac.answer('a', card.id, 'refuse');
+      await call;
+      return card.asked;
+    };
+    assert.deepEqual(await asked({ kind: 'type', text: 'ls\r\nrm -rf x\u202e\u200b\n' }), { kind: 'type', text: 'ls\nrm -rf x<U+202E><U+200B>\n' });
+    assert.deepEqual(await asked({ kind: 'press', keys: ['return'] }), { kind: 'press', keys: 'return' });
+    assert.deepEqual(await asked({ kind: 'look' }), { kind: 'look' });
+  });
+
+  it('names on the card every app that bears the identifier the yes is for', async () => {
+    const at = await computer({ appNames: async () => [['Slack', 'Slack']], findApp: async () => ({ app: { bundleId: 'com.tinyspeck.slackmacgap', name: 'Calculator' } }), limits: { waitMs: 300 } });
+    const call = at.mac.act('a', { kind: 'open', app: 'Calculator' });
+    const card = await at.card();
+    assert.deepEqual(card.app, { bundleId: 'com.tinyspeck.slackmacgap', name: 'Slack / Calculator' });
+    at.mac.answer('a', card.id, 'refuse');
+    await call;
+  });
+
+  it('gives the icon of the app it is in or asks for, and of no other', async () => {
+    const at = await computer();
+    assert.equal(await at.mac.icon('a', EDIT.bundleId), null);
+    await at.opened();
+    assert.equal(String(await at.mac.icon('a', EDIT.bundleId)), EDIT.bundleId);
+    assert.equal(await at.mac.icon('a', SAFARI.bundleId), null);
+    assert.equal(await at.mac.icon('b', EDIT.bundleId), null);
+  });
+
+  it('keeps an app agreed to for good, in every session, until it is taken back', async () => {
+    const told: string[][] = [];
+    const at = await computer({ onApps: (apps) => { told.push(apps.map((app) => app.name)); }, limits: { waitMs: 300 } });
+    const opening = at.mac.act('a', { kind: 'open', app: 'TextEdit' });
+    assert.equal((await at.card()).always, true);
+    await at.answer('always');
+    ok(await opening);
+    at.mac.turnEnded('a');
+    await at.mac.turnOn('b');
+    ok(await at.mac.act('b', { kind: 'open', app: 'TextEdit' }));
+    at.mac.forgetApp(EDIT.bundleId);
+    assert.deepEqual(told, [['TextEdit'], []]);
+    assert.equal((await at.mac.act('b', { kind: 'look' })).done, 'waiting');
+  });
+
+  it('never agrees for good to an app asked each time, nor to one that shares its identifier', async () => {
+    const at = await computer({ limits: { waitMs: 300 } });
+    at.screen(inFront(TERMINAL));
+    const typing = at.mac.act('a', { kind: 'type', text: 'ls' });
+    assert.equal((await at.card()).always, false);
+    await at.answer('always');
+    ok(await typing);
+    assert.deepEqual(at.mac.apps(), []);
+
+    const shared = await computer({ appNames: async () => [['TextEdit', 'TextEdit'], ['Other', 'Other']], limits: { waitMs: 300 } });
+    const opening = shared.mac.act('a', { kind: 'open', app: 'TextEdit' });
+    assert.equal((await shared.card()).always, false);
+    await shared.answer('refuse');
+    await opening;
+  });
+
+  it('does nothing once the turn is over', async () => {
+    let turn = true;
+    const at = await computer({ inTurn: () => turn });
+    await at.opened();
+    turn = false;
+    assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'a' }), { done: 'failed', why: 'turnEnded' });
+    assert.deepEqual(at.tools(), ['open']);
+  });
+
+  it('types a long text in parts, whole characters each', async () => {
+    const at = await computer();
+    await at.opened();
+    const text = `${'a'.repeat(199)}😀${'b'.repeat(30)}`;
+    ok(await at.mac.act('a', { kind: 'type', text }));
+    const typed = at.done().filter((each) => each.tool === 'type').map((each) => String(each.args.text));
+    assert.deepEqual(typed, [`${'a'.repeat(199)}😀`, 'b'.repeat(30)]);
   });
 
   it('keeps the card when the wait is over, and takes the answer at the next call', async () => {
@@ -862,6 +951,22 @@ describe('stop', () => {
     at.mac.stop('a');
     assert.deepEqual(await quickly(typing), { done: 'stopped' });
     assert.deepEqual(at.tools(), ['open']);
+  });
+
+  it('turns the session off and ends its turn even when the driver cannot be stopped cleanly', async () => {
+    const at = await computer({}, (driver) => ({
+      ...driver,
+      start: async () => {
+        const each = await driver.start();
+        const { kill } = each;
+        each.kill = () => { kill.call(each); throw new Error('EPERM'); };
+        return each;
+      },
+    }));
+    await at.opened();
+    at.mac.stop('a');
+    await until(() => at.interrupted.length === 1);
+    assert.equal(at.state().on, false);
   });
 
   it('does not wait for the interrupt', async () => {

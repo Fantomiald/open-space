@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, afterEach, describe, it } from 'node:test';
 import type { Reading } from './computer-gate.ts';
-import { ComputerWatch, WATCH_SCRIPT, watchCommand } from './computer-watch.ts';
+import { ComputerWatch, shownName, WATCH_SCRIPT, watchCommand } from './computer-watch.ts';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'computer-watch-'));
 const watches: ComputerWatch[] = [];
@@ -189,5 +189,20 @@ $.NSRunLoop.currentRunLoop.runUntilDate = () => { written += 1; if (written === 
 {${WATCH_SCRIPT}}`);
     await until(() => seen.length === 2);
     assert.equal(watch.secureName(), 'AXTextField/AXSecureTextField');
+  });
+});
+
+describe('the name of an app on its card', () => {
+  const slack = { bundleId: 'com.tinyspeck.slackmacgap', name: 'Slack' };
+  it('is the one macOS opens, in the words of this Mac', () => {
+    assert.equal(shownName({ bundleId: 'com.apple.calculator', name: 'Calculator' }, [['Calculatrice', 'Calculator']]), 'Calculatrice');
+  });
+  it('says every app that bears the same identifier', () => {
+    assert.equal(shownName({ ...slack, name: 'Calculator' }, [['Slack', 'Slack']]), 'Slack / Calculator');
+    assert.equal(shownName({ ...slack, name: 'Calculator' }, [['Calculator', 'Calculator'], ['Slack', 'Slack']]), 'Calculator / Slack');
+    assert.equal(shownName(slack, ['a', 'b', 'c', 'd', 'e'].map((name) => [name, name] as const)), 'a / Slack / b / c…');
+  });
+  it('adds the identifier when macOS says nothing', () => {
+    assert.equal(shownName(slack, []), 'Slack (com.tinyspeck.slackmacgap)');
   });
 });
