@@ -1,0 +1,50 @@
+# The live browser picture in Rune
+
+Measured on macOS (Apple silicon), Rust 1.100.1, Rune at `42a2073936bd98a4bc24c3029bb7245ebdb3808e`. "Tried" means run here; "read" means taken from the documentation or the source.
+
+**It works in Rune.** `--part picture` shows the picture of the open session's browser, or of the Mac app its agent uses, and sends the clicks, drags, scrolls, keys and accents back to the page.
+
+## Figures (tried)
+
+One minute of a page that redraws at every frame (1920 × 1080, 300 moving boxes with text), a window of 1200 × 800 points at scale 2 drawn on the GPU without a screen, while the computer was busy with other builds (load average 25 to 45).
+
+| | |
+| --- | --- |
+| Pictures shown in 60 s | 3,536 |
+| Drawing a new picture (upload and draw) | median 4.3 ms, 95th 9.5 ms, worst 28.8 ms |
+| From the page's own drawing to the window's | median 37 ms, 95th 60 ms, worst 190 ms (Chrome's screencast, the server, the decoding and the drawing) |
+| Memory of the window's process, the GPU's included | 282 MB after 6 s, 290 MB after 24 s, 291 MB from 36 to 54 s |
+
+## What Rune gave (tried)
+
+- `Pixels`: a picture replaced from any thread and drawn by the next frame, without the view being built again, in the same buffers.
+- `on_drag` with the click count, so that a double click is one; `pointer_buttons` for the right and middle buttons; `on_wheel`.
+- `ime_cursor` and `App::on_ime`: dead keys and compositions for an element that is not a text field.
+- A headless runtime to press, drag, scroll and compose in tests, and a stepper on the GPU for the figures and pictures.
+
+## How it is built
+
+- One thread reads the multipart stream, another decodes (`zune-jpeg`, `zune-png`): when decoding or drawing is late, pictures are skipped and only the newest is shown.
+- The stream has no lengths, so a picture ends where the next one's headers start. Its `Content-Type` can be the one of the picture before: the first bytes say what it is.
+- The view is asked over HTTP/1.0, so that the server sends it as it is, not in chunks.
+- A view that ends says why and offers "Show again": nothing is asked again by itself.
+- Leaving the picture, or the view, lets go of the buttons and keys still held on the page.
+- Cmd+Q, W, H and M stay the app's. Cmd+V sends the text of the clipboard.
+
+## What is missing or not tried
+
+- Not built: the address bar, the tabs, the screen formats, the testers' browsers (the session's own only), the agent's cursor and outline, the zoom by pinch, and the page's cursor shape.
+- A key has no physical code from Rune: the code sent is the US one of the letter or digit, and empty for the rest.
+- The Mac apps picture was tried against the fake Mac of the tests, not a real one. Its "password field" note is not shown: the server's messages about it are not read.
+- A server that stops answering without closing leaves the last picture without a word, as the page does.
+- A dead key, a Japanese keyboard, the system clipboard, VoiceOver and a window on screen were not tried: composition and paste were given to the headless runtime.
+- Linux, Windows and touch: not tried.
+
+## Try it
+
+```sh
+cd native && cargo test --workspace
+npm ci && npm run build && node native/tools/serve.ts    # from the root; prints a pair link
+# in another terminal, from native/, with a Chrome installed (it is run headless, on made up pages of this computer)
+ATRIUM_PAIR='<the pair link>' cargo test --release -p atrium-rune --features tooling --lib real_browser -- --ignored --nocapture --test-threads=1
+```

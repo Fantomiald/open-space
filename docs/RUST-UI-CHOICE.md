@@ -38,7 +38,7 @@ Of the 23 groups of screens: 12 exist, 8 partial, 1 to build, 2 stay a web view.
 | Session list | exists | tried | A list of 2,300 sessions with the keyboard is built. Sections, tags, menus and drag are not. |
 | Message box | partial | tried | Text field, compositions and drafts are built. Attachments, pasted pictures, the @ and / lists and dictation are not. |
 | Files and code editor | exists | read | A code editor and a tree. |
-| Browser view | partial | read | Pictures can be drawn. A live stream and the input sent back are ours. **The live browser picture was not tried.** |
+| Browser view | partial | tried | [The live picture and the input sent back work](native/picture.md). The address bar, the tabs and the testers' browsers are not built. |
 | Automations | exists | read | Forms, tables, dialogs. |
 | Accounts and agents | exists | read | Forms, dialogs, progress bars. |
 | Board, recap, saved pages | web view | read | Lists and Markdown exist. Saved pages are web pages. |

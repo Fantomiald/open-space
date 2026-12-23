@@ -233,14 +233,15 @@ const FIRST_ANSWER: Duration = Duration::from_secs(60);
 /// Passes on the pictures of the view until it ends; why it did.
 fn follow(link: &Link, source: &Source, stop: &Mutex<Stop>, parts: &Sender<Result<Vec<u8>, String>>) -> String {
     const GONE: &str = "The server is not there.";
-    const ENDED: &str = "The picture stopped: the browser closed, or the server went.";
+    let mac = matches!(source, Source::Computer { .. });
+    let ended = if mac { "The picture stopped: the Mac apps were turned off, or the server went." } else { "The picture stopped: the browser closed, or the server went." };
     let Some(path) = source.path() else { return "There is no such session.".into() };
     let Ok(cookie) = link.cookie() else { return GONE.into() };
     let Ok(mut stream) = link.dial() else { return GONE.into() };
     {
         let mut stop = lock(stop);
         if stop.stopped {
-            return ENDED.into();
+            return ended.into();
         }
         stop.socket = stream.try_clone().ok();
     }
@@ -261,12 +262,16 @@ fn follow(link: &Link, source: &Source, stop: &Mutex<Stop>, parts: &Sender<Resul
         }
     };
     let status = String::from_utf8_lossy(&head).split_whitespace().nth(1).unwrap_or("nothing").to_owned();
+    // the view of the Mac apps is only there while the session has them on
+    if status == "404" && mac {
+        return "The session is not using the Mac apps.".into();
+    }
     if status != "200" {
         return format!("The server has no picture to show (HTTP {status}).");
     }
     // a page that stands still sends nothing: silence is not an end
     if stream.set_read_timeout(None).is_err() {
-        return ENDED.into();
+        return ended.into();
     }
     let mut cut = Parts::default();
     let mut bytes = body;
@@ -276,7 +281,7 @@ fn follow(link: &Link, source: &Source, stop: &Mutex<Stop>, parts: &Sender<Resul
                 if let Some(last) = pictures.into_iter().next_back()
                     && parts.send(Ok(last)).is_err()
                 {
-                    return ENDED.into();
+                    return ended.into();
                 }
             }
             Err(why) => return format!("The picture stopped: {why}."),
@@ -286,7 +291,7 @@ fn follow(link: &Link, source: &Source, stop: &Mutex<Stop>, parts: &Sender<Resul
                 bytes.clear();
                 bytes.extend_from_slice(&chunk[..read]);
             }
-            _ => return ENDED.into(),
+            _ => return ended.into(),
         }
     }
 }
@@ -424,8 +429,8 @@ mod tests {
 
     /// 2 × 1: a red pixel, a blue one.
     const PNG: &[u8] = &[
-        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0, 123, 64, 232, 221, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 248, 207,
-        0, 4, 255, 1, 7, 0, 1, 255, 61, 125, 140, 73, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0, 123, 64, 232, 221, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 248,
+        207, 0, 4, 255, 1, 7, 0, 1, 255, 61, 125, 140, 73, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
     ];
     const JPEG: &[u8] = include_bytes!("picture_test.jpg");
 
@@ -440,7 +445,10 @@ mod tests {
         for session in ["", "a b", "a\r\nHost: x", "../a", "a?b"] {
             assert_eq!(Source::Computer { session: session.into() }.path(), None, "{session:?}");
         }
-        assert_eq!(browser().input(json!({ "kind": "text", "text": "é" })), Some(json!({ "t": "browserInput", "sessionId": "ab-1", "lane": 2, "input": { "kind": "text", "text": "é" } })));
+        assert_eq!(
+            browser().input(json!({ "kind": "text", "text": "é" })),
+            Some(json!({ "t": "browserInput", "sessionId": "ab-1", "lane": 2, "input": { "kind": "text", "text": "é" } }))
+        );
         assert_eq!(Source::Computer { session: "a".into() }.input(json!({})), None);
     }
 
@@ -627,6 +635,31 @@ mod tests {
         let link = Link::parse(Some(&format!("http://127.0.0.1:{port}/pair?secret=a"))).unwrap();
         let (_watch, seen) = watching(link, Duration::ZERO);
         assert_eq!(next(&seen), "The server is not there.");
+    }
+
+    #[test]
+    fn the_mac_apps_that_are_off_are_said_in_their_own_words() {
+        let (_write, writes) = channel();
+        let (link, _asked) = server("404 Not Found", writes);
+        let (send, seen) = channel();
+        let _watch = watch(link, Source::Computer { session: "a".into() }, move |one| {
+            if let Seen::Ended(why) = one {
+                let _ = send.send(why);
+            }
+            Vec::new()
+        });
+        assert_eq!(next(&seen), "The session is not using the Mac apps.");
+        let (write, writes) = channel();
+        let (link, _asked) = server("200 OK", writes);
+        let (send, seen) = channel();
+        let _watch = watch(link, Source::Computer { session: "a".into() }, move |one| {
+            if let Seen::Ended(why) = one {
+                let _ = send.send(why);
+            }
+            Vec::new()
+        });
+        drop(write);
+        assert_eq!(next(&seen), "The picture stopped: the Mac apps were turned off, or the server went.");
     }
 
     #[test]

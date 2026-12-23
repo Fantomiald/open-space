@@ -253,16 +253,12 @@ impl Place for Picture {
         let kit = Kit::neutral(dark);
         let source = |key: &str, words: &str, computer: bool| {
             let shown = me.computer == computer;
-            Button::new(words)
-                .variant(if shown { ButtonVariant::Neutral } else { ButtonVariant::Ghost })
-                .build(&kit)
-                .key(key)
-                .role("tab")
-                .a11y_selected(shown)
-                .on_press(move |app: &mut Atrium, _: &mut Tx| {
+            Button::new(words).variant(if shown { ButtonVariant::Neutral } else { ButtonVariant::Ghost }).build(&kit).key(key).role("tab").a11y_selected(shown).on_press(
+                move |app: &mut Atrium, _: &mut Tx| {
                     app.picture.computer = computer;
                     follow(app, false);
-                })
+                },
+            )
         };
         let words = match &me.said {
             _ if me.live.is_none() => "No session is open.",
@@ -337,8 +333,8 @@ mod tests {
 
     /// 2 × 1: a red pixel, a blue one.
     const PNG: &[u8] = &[
-        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0, 123, 64, 232, 221, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 248, 207,
-        0, 4, 255, 1, 7, 0, 1, 255, 61, 125, 140, 73, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0, 123, 64, 232, 221, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 248,
+        207, 0, 4, 255, 1, 7, 0, 1, 255, 61, 125, 140, 73, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
     ];
 
     /// A server with one session: it pairs, talks on the WebSocket and streams the views.
@@ -587,7 +583,16 @@ mod tests {
         }
         assert_eq!(
             briefs(it.sent()),
-            ["keyDown é  0", "keyUp é  0", "keyDown Enter Enter 0", "keyUp Enter Enter 0", "keyDown Tab Tab 0", "keyUp Tab Tab 0", "keyDown Escape Escape 0", "keyUp Escape Escape 0"]
+            [
+                "keyDown é  0",
+                "keyUp é  0",
+                "keyDown Enter Enter 0",
+                "keyUp Enter Enter 0",
+                "keyDown Tab Tab 0",
+                "keyUp Tab Tab 0",
+                "keyDown Escape Escape 0",
+                "keyUp Escape Escape 0"
+            ]
         );
         // what a dead key or a Japanese keyboard composes comes through the input method
         it.rt.ime(Ime::Preedit("^".into(), None, Vec::new()));
@@ -665,5 +670,213 @@ mod tests {
         it.rt.key(key(Key::Enter));
         it.rt.wheel_xy(x, y, 0.0, -10.0);
         assert!(it.sent().is_empty());
+    }
+
+    // What follows needs a throwaway server (native/tools/serve.ts) and the Chrome it starts headless, on a made up
+    // page of this computer. ATRIUM_PAIR='<its link>', then:
+    //   cargo test --release -p atrium-rune --features tooling --lib real_browser -- --ignored --nocapture
+
+    /// The made up pages; what they say comes back as words.
+    fn site() -> (String, Receiver<String>) {
+        const PAGE: &str = r#"<!doctype html><meta charset=utf-8><title>Made up page</title>
+<style>body{margin:0;height:3000px;font:40px sans-serif;background:#fff}div,button,input{position:absolute;box-sizing:border-box}
+button{left:100px;top:100px;width:600px;height:200px;font-size:60px}input{left:100px;top:400px;width:900px;height:150px;font-size:80px}
+#d{left:1100px;top:100px;width:600px;height:400px;background:#cde}</style>
+<button id=b>Count</button><input id=i autocomplete=off><div id=d>drag</div>
+<script>const say=w=>fetch('/said?'+encodeURIComponent(w)),b=document.getElementById('b'),i=document.getElementById('i'),d=document.getElementById('d');let n=0,from=null;
+b.onclick=e=>say('click '+(++n)+' detail '+e.detail);b.ondblclick=()=>say('double');b.oncontextmenu=e=>{e.preventDefault();say('context')};
+i.oninput=()=>say('value '+i.value);i.onkeydown=e=>{if(e.key==='Enter')say('enter '+i.value)};
+d.onmousedown=e=>from=e.clientX;document.onmouseup=e=>{if(from!==null)say('dragged '+Math.round((e.clientX-from)/10)*10);from=null};
+addEventListener('scrollend',()=>say('scrolled '+(scrollY>0)));say('loaded')</script>"#;
+        // a page that redraws at every frame, with the time it was drawn in black and white blocks at the top
+        const MOVING: &str = r#"<!doctype html><title>Moving</title><body style=margin:0><canvas id=c width=1920 height=1080></canvas>
+<script>const g=c.getContext('2d');function draw(){const now=Date.now();g.fillStyle='#fff';g.fillRect(0,0,1920,1080);
+for(let k=0;k<300;k++){g.fillStyle=`hsl(${(k*37+now/20)%360},70%,50%)`;g.fillRect((k*97+now/3)%1900,60+(k*53+now/5)%1000,60,40);g.fillStyle='#000';g.fillText('line '+k,(k*97+now/3)%1900,60+(k*53+now/5)%1000)}
+for(let bit=0;bit<42;bit++){g.fillStyle=Math.floor(now/2**bit)%2?'#000':'#fff';g.fillRect(bit*40,0,40,40)}requestAnimationFrame(draw)}draw();fetch('/said?loaded')</script>"#;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://127.0.0.1:{}/", listener.local_addr().unwrap().port());
+        let (say, said) = channel();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let say = say.clone();
+                std::thread::spawn(move || {
+                    let mut head = [0; 4096];
+                    let Ok(read) = stream.read(&mut head) else { return };
+                    let path = String::from_utf8_lossy(&head[..read]).split_whitespace().nth(1).unwrap_or_default().to_owned();
+                    if let Some(words) = path.strip_prefix("/said?") {
+                        let _ = say.send(decoded(words));
+                    }
+                    let body = match path.as_str() {
+                        "/" => PAGE,
+                        "/moving" => MOVING,
+                        _ => "",
+                    };
+                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                });
+            }
+        });
+        (address, said)
+    }
+
+    /// What `encodeURIComponent` wrote.
+    fn decoded(words: &str) -> String {
+        let mut bytes = Vec::new();
+        let mut rest = words.bytes();
+        while let Some(byte) = rest.next() {
+            if byte == b'%' {
+                let hex: String = rest.by_ref().take(2).map(char::from).collect();
+                bytes.push(u8::from_str_radix(&hex, 16).unwrap());
+            } else {
+                bytes.push(byte);
+            }
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    fn navigate(state: &Atrium, url: &str) {
+        let session = state.state.opened().expect("a session");
+        assert!(state.outbox.send(&json!({ "t": "browser", "sessionId": session, "lane": 0, "action": { "kind": "navigate", "url": url } })));
+    }
+
+    fn real() -> (Atrium, Link) {
+        let link = Link::pair().expect("ATRIUM_PAIR: the link of native/tools/serve.ts");
+        let (outbox, news) = link::start(link.clone());
+        (Atrium::new(outbox, news, Some(link.clone()), Some(Part::Picture)), link)
+    }
+
+    #[test]
+    #[ignore = "needs a throwaway server and Chrome"]
+    fn a_real_browser_takes_what_the_window_sends() {
+        let (address, said) = site();
+        let (atrium, _) = real();
+        let mut rt = app_of(atrium).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        until(&mut rt, "the first picture", |rt, _| rt.state.picture.size().0 > 0);
+        navigate(&rt.state, &address);
+        let heard = |rt: &mut Runtime<Atrium>, want: &str| {
+            let end = Instant::now() + Duration::from_secs(20);
+            let mut others = Vec::new();
+            loop {
+                rt.frame(1.0 / 60.0);
+                match said.recv_timeout(Duration::from_millis(5)) {
+                    Ok(words) if words == want => return println!("the page: {words}"),
+                    Ok(words) => others.push(words),
+                    Err(_) => assert!(Instant::now() < end, "the page did not say {want:?}, only {others:?}"),
+                }
+            }
+        };
+        heard(&mut rt, "loaded");
+        until(&mut rt, "a picture of the page", |rt, tree| rt.state.picture.size() == (1920, 1080) && !tree.contains("Waiting"));
+        let [x, y, w, h] = rt.presented("screen").unwrap().0;
+        let scale = (w / 1920.0).min(h / 1080.0);
+        let at = |px: f32, py: f32| (x + (w - 1920.0 * scale) / 2.0 + px * scale, y + (h - 1080.0 * scale) / 2.0 + py * scale);
+        let press = |rt: &mut Runtime<Atrium>, (x, y): (f32, f32)| {
+            rt.pointer_down(x, y);
+            rt.frame(1.0 / 60.0);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+        };
+        let tap = |rt: &mut Runtime<Atrium>, one: Key| {
+            rt.key(key(one.clone()));
+            rt.frame(1.0 / 60.0);
+            rt.key_up(key(one));
+            rt.frame(1.0 / 60.0);
+        };
+        press(&mut rt, at(400.0, 200.0));
+        heard(&mut rt, "click 1 detail 1");
+        press(&mut rt, at(400.0, 200.0));
+        heard(&mut rt, "double");
+        let (bx, by) = at(400.0, 200.0);
+        rt.button_down(bx, by, PointerButton::Secondary);
+        rt.frame(1.0 / 60.0);
+        rt.button_up(bx, by, PointerButton::Secondary);
+        heard(&mut rt, "context");
+        let (from, to) = (at(1150.0, 300.0), at(1450.0, 300.0));
+        rt.pointer_down(from.0, from.1);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_move(to.0, to.1);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(to.0, to.1);
+        rt.frame(1.0 / 60.0);
+        heard(&mut rt, "dragged 300");
+        press(&mut rt, at(500.0, 475.0));
+        tap(&mut rt, Key::Text("é".into()));
+        heard(&mut rt, "value é");
+        rt.ime(Ime::Commit("ê".into()));
+        heard(&mut rt, "value éê");
+        tap(&mut rt, Key::Text("!".into()));
+        heard(&mut rt, "value éê!");
+        tap(&mut rt, Key::Backspace);
+        heard(&mut rt, "value éê");
+        rt.paste(" and more");
+        heard(&mut rt, "value éê and more");
+        tap(&mut rt, Key::Enter);
+        heard(&mut rt, "enter éê and more");
+        let (sx, sy) = at(960.0, 800.0);
+        rt.wheel_xy(sx, sy, 0.0, -600.0);
+        heard(&mut rt, "scrolled true");
+        // the browser is closed under the window's feet
+        let session = rt.state.state.opened().unwrap().to_owned();
+        rt.state.outbox.send(&json!({ "t": "browser", "sessionId": session, "lane": 0, "action": { "kind": "stop" } }));
+        until(&mut rt, "the browser closed", |_, tree| tree.contains("The picture stopped"));
+        println!("closed browser: said");
+    }
+
+    /// When the page drew this picture, from the blocks at its top.
+    #[cfg(feature = "tooling")]
+    fn drawn_at(pixels: &rune::Pixels) -> Option<u128> {
+        pixels.with_rgba(|width, _, rgba| (width == 1920).then(|| (0..42).fold(0_u128, |time, bit| time | u128::from(rgba[(20 * 1920 + bit * 40 + 20) * 4] < 128) << bit)))?
+    }
+
+    #[test]
+    #[ignore = "needs a throwaway server and Chrome"]
+    #[cfg(feature = "tooling")]
+    fn a_real_browser_streams_for_a_minute() {
+        use rune::tooling::HeadlessStepperConfig;
+        let (address, said) = site();
+        let (atrium, _) = real();
+        // on the GPU, as under a window: each step uploads the picture and draws it
+        let config = HeadlessStepperConfig { size: Some((1200., 800.)), scale: 2.0, ..HeadlessStepperConfig::default() };
+        let mut window = app_of(atrium).headless_stepper(config).expect("a GPU");
+        let end = Instant::now() + Duration::from_secs(20);
+        while window.state().picture.size().0 == 0 {
+            window.step_by(1.0 / 60.0).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+            assert!(Instant::now() < end, "no picture");
+        }
+        navigate(window.state(), &format!("{address}moving"));
+        assert_eq!(said.recv_timeout(Duration::from_secs(20)).as_deref(), Ok("loaded"));
+        let start = Instant::now();
+        let (mut steps, mut ages) = (Vec::new(), Vec::new());
+        // its memory is read from outside: `top -l 1 -pid <this> -stats mem`, the GPU's included
+        println!("process {}", std::process::id());
+        let (mut last, mut stepped) = (None, Instant::now());
+        while start.elapsed() < Duration::from_secs(62) {
+            let drawn = window.state().picture.live.as_ref().and_then(|live| drawn_at(&live.pixels));
+            if drawn == last || drawn.is_none() {
+                std::thread::sleep(Duration::from_millis(1));
+                continue;
+            }
+            last = drawn;
+            let from = Instant::now();
+            window.step_by((from - stepped).as_secs_f64()).unwrap();
+            stepped = from;
+            // the first two seconds: Chrome is still loading the page
+            if start.elapsed() > Duration::from_secs(2) {
+                steps.push(from.elapsed().as_secs_f64() * 1000.0);
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+                ages.push(now.saturating_sub(drawn.unwrap()) as f64);
+            }
+        }
+        let figures = |what: &str, mut all: Vec<f64>| {
+            all.sort_by(f64::total_cmp);
+            let over = all.iter().filter(|one| **one > 50.0).count();
+            println!("{what}: median {:.1} ms, 95th {:.1} ms, worst {:.1} ms, {over} over 50 ms", all[all.len() / 2], all[all.len() * 95 / 100], all[all.len() - 1]);
+            all[all.len() - 1]
+        };
+        println!("{} pictures in 60 s", steps.len());
+        let step = figures("drawing a new picture", steps);
+        figures("from the page's drawing to the window's", ages);
+        assert!(step < 50.0, "a frame took {step} ms");
     }
 }
