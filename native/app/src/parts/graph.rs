@@ -33,9 +33,13 @@ const WAIT: f32 = 40.0;
 struct Pull {
     from: String,
     ko: bool,
-    /// the handle it left, and where the pointer is, both in the graph
+    /// the handle it left, in the graph
     origin: [f32; 2],
-    at: [f32; 2],
+    /// where the handle and the pointer are on the pane: the graph moves under the pointer when it pans or zooms
+    grab: [f32; 2],
+    pointer: [f32; 2],
+    /// the camera the wire was last drawn with
+    drawn: [f32; 3],
 }
 
 #[derive(Default)]
@@ -56,8 +60,9 @@ pub struct Graph {
     pull: Option<Pull>,
     /// why the last link pulled was not made
     note: Option<&'static str>,
-    /// the server's pipeline took the place of what was changed here: said until another one is shown
-    lost: bool,
+    /// the pipelines where the server's took the place of what was changed here, with their names: said on each,
+    /// until it is left
+    lost: HashMap<String, String>,
 }
 
 fn new_canvas(edit: bool) -> NodeGraphState {
@@ -337,13 +342,17 @@ impl Graph {
 
     /// Another pipeline, or a run of it: a new canvas.
     fn show(&mut self, team: Option<String>, run: Option<String>, tx: &mut Tx) {
+        // the user leaving a pipeline has seen what was said on it; one the server removed is left by no choice of theirs
+        let there = |id: &str| self.server.teams.iter().any(|team| team.id == id);
+        if let Some(left) = self.team.as_deref().filter(|left| there(left) && Some(*left) != team.as_deref()) {
+            self.lost.retain(|id, _| id != left && there(id));
+        }
         self.team = team;
         self.run = run;
         self.canvas = new_canvas(self.run.is_none());
         self.placed = false;
         self.pull = None;
         self.note = None;
-        self.lost = false;
         self.sync();
         self.frame(tx);
     }
@@ -381,6 +390,8 @@ impl Graph {
     fn connect(&mut self, from: &str, to: &str, ko: bool) {
         let Some(team) = self.draft() else { return };
         match graph::link(&team, from, to, ko) {
+            // the launch onto a step it already starts: nothing to keep
+            Ok(next) if next == team => {}
             Ok(next) => self.edit(next),
             Err(why) => self.note = Some(why.words()),
         }
@@ -403,25 +414,31 @@ impl Graph {
         near.or_else(inside).map(|node| node.id.as_str().to_owned())
     }
 
+    /// What moves the graph on the pane: where its origin is, and the zoom.
+    fn camera(&self) -> [f32; 3] {
+        let [x, y] = self.canvas.world_to_screen([0.0, 0.0]);
+        [x, y, self.canvas.scale()]
+    }
+
     fn pull(&mut self, id: &str, ko: bool, drag: &Drag) {
         match drag.phase {
             Phase::Down => {
                 if let Some(origin) = self.canvas.port_world_position(&PortEndpoint::new(id, if ko { "ko" } else { "ok" })) {
                     self.note = None;
-                    self.pull = Some(Pull { from: id.to_owned(), ko, origin, at: origin });
+                    let grab = self.canvas.world_to_screen(origin);
+                    self.pull = Some(Pull { from: id.to_owned(), ko, origin, grab, pointer: grab, drawn: self.camera() });
                 }
             }
             Phase::Move => {
-                let scale = self.canvas.scale();
                 if let Some(pull) = &mut self.pull {
-                    pull.at = [pull.origin[0] + drag.dx / scale, pull.origin[1] + drag.dy / scale];
+                    pull.pointer = [pull.grab[0] + drag.dx, pull.grab[1] + drag.dy];
                 }
             }
             Phase::Up => {
                 let Some(pull) = self.pull.take() else { return };
                 // in the void, on itself, or given up with Escape: nothing
                 if !drag.cancelled()
-                    && let Some(over) = self.under(pull.at).filter(|over| *over != pull.from)
+                    && let Some(over) = self.under(self.canvas.screen_to_world(pull.pointer)).filter(|over| *over != pull.from)
                 {
                     self.connect(&pull.from, &over, pull.ko);
                 }
@@ -470,12 +487,13 @@ impl Place for Graph {
     fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
         let Some(teams) = graph::parse(message) else { return };
         let graph = &mut app.graph;
-        let mut lost = false;
-        graph.edited.retain(|id, _| {
+        graph.edited.retain(|id, edited| {
             let was = graph.server.teams.iter().find(|team| &team.id == id);
             let is = teams.teams.iter().find(|team| &team.id == id);
             let kept = was == is;
-            lost |= !kept;
+            if !kept {
+                graph.lost.insert(id.clone(), edited.name.clone());
+            }
             kept
         });
         graph.server = teams;
@@ -488,11 +506,16 @@ impl Place for Graph {
         } else {
             graph.sync();
         }
-        graph.lost |= lost;
     }
 
     fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
         let graph = &mut app.graph;
+        let camera = graph.camera();
+        // a pan by the wheel moves the graph without building it again
+        if let Some(pull) = graph.pull.as_mut().filter(|pull| pull.drawn != camera) {
+            pull.drawn = camera;
+            return true;
+        }
         if !graph.stale || graph.pull.is_some() || *graph.canvas.phase() != NodeGraphPhase::Idle {
             return false;
         }
@@ -524,6 +547,24 @@ fn soft(tone: Tone) -> Color {
 
 fn pill(words: &str, ink: Color, ground: Color) -> El {
     el().px(8.0).py(2.0).radius(8.0).fill(ground).child(text(words.to_owned()).font(type_::LABEL).color(ink).nowrap().unselectable())
+}
+
+/// How wide the page lets a wait's name be: under the ring in a run laid sideways, beside it otherwise.
+fn wait_width(sideways: bool) -> f32 {
+    if sideways { 88.0 } else { 160.0 }
+}
+
+/// A wait's name before the step `to`, on two lines at most.
+fn wait_pill(to: &str, words: &str, sideways: bool) -> El {
+    // a column, so that the name is measured against the pill's width and wraps
+    col()
+        .key(format!("wait:{to}"))
+        .max_w(wait_width(sideways))
+        .px(8.0)
+        .py(2.0)
+        .radius(8.0)
+        .fill(soft(Tone::Ask))
+        .child(text(words.to_owned()).font(type_::LABEL).color(tone(Tone::Ask)).max_lines(2).unselectable())
 }
 
 fn button(key: String, label: &str, pressed: bool, cx: &mut Cx<Atrium>, on_press: impl Fn(&mut Graph, &mut Tx) + 'static) -> El {
@@ -606,10 +647,14 @@ fn card_body(card: &Card, selected: bool, sideways: bool, edit: bool, t: tok::Th
         let line = el().fill(t.text_secondary.alpha(0.6));
         body = if sideways {
             let y = card.height / 2.0;
-            body.child(line.absolute(0.0, y).size(WAIT, 1.5)).child(ring.absolute(-8.0, y - 8.0)).child(pill(wait, tone(Tone::Ask), soft(Tone::Ask)).absolute(-24.0, y + 12.0))
+            // under the ring, ending where the card begins
+            let name = row().absolute(WAIT - wait_width(true), y + 12.0).size(wait_width(true), 40.0).justify_center().child(wait_pill(&card.id, wait, true));
+            body.child(line.absolute(0.0, y).size(WAIT, 1.5)).child(ring.absolute(-8.0, y - 8.0)).child(name)
         } else {
             let x = NODE_WIDTH / 2.0;
-            body.child(line.absolute(x, 0.0).size(1.5, WAIT)).child(ring.absolute(x - 8.0, -8.0)).child(pill(wait, tone(Tone::Ask), soft(Tone::Ask)).absolute(x + 14.0, -10.0))
+            // beside the ring, level with it on one line or two
+            let name = col().absolute(x + 14.0, -20.0).size(wait_width(false), 40.0).justify_center().items_start().child(wait_pill(&card.id, wait, false));
+            body.child(line.absolute(x, 0.0).size(1.5, WAIT)).child(ring.absolute(x - 8.0, -8.0)).child(name)
         };
     }
     // the dots links are pulled from, and those they reach
@@ -646,9 +691,10 @@ fn wire(graph: &Graph, size: [f32; 2], color: Color) -> Option<El> {
     let port = PortEndpoint::new(pull.from.as_str(), if pull.ko { "ko" } else { "ok" });
     let out = graph.canvas.nodes().iter().find(|node| node.id == port.node)?.ports.iter().find(|spec| spec.id == port.port)?.side;
     let into = if out == PortSide::Right { Side::Left } else { Side::Top };
-    let (one, two) = graph::controls(pull.origin, side(out), pull.at, into);
-    let points: Vec<[f32; 2]> = (0..=24).map(|step| graph.canvas.world_to_screen(eval_cubic(pull.origin, one, two, pull.at, step as f32 / 24.0))).collect();
-    Some(canvas(Shape::new().stroke_with(points, false, 1.5, LineCap::Round, color)).absolute(0.0, 0.0).size(size[0], size[1]).inert().a11y_hidden())
+    let at = graph.canvas.screen_to_world(pull.pointer);
+    let (one, two) = graph::controls(pull.origin, side(out), at, into);
+    let points: Vec<[f32; 2]> = (0..=24).map(|step| graph.canvas.world_to_screen(eval_cubic(pull.origin, one, two, at, step as f32 / 24.0))).collect();
+    Some(canvas(Shape::new().stroke_with(points, false, 1.5, LineCap::Round, color)).key("wire").absolute(0.0, 0.0).size(size[0], size[1]).inert().a11y_hidden())
 }
 
 fn view(graph: &Graph, cx: &mut Cx<Atrium>) -> El {
@@ -698,7 +744,8 @@ fn view(graph: &Graph, cx: &mut Cx<Atrium>) -> El {
             |edge, _| {
                 // the name of the link, as a place to stop on; drawn only when a wait is set on it
                 match edge.label.as_deref().and_then(|label| label.split_once(", waits: ")) {
-                    Some((_, wait)) => el().center().child(pill(wait, tone(Tone::Ask), soft(Tone::Ask))),
+                    // Rune gives a label one line of height: the name takes the two it may need, about the same middle
+                    Some((_, wait)) => el().center().child(col().size(wait_width(sideways), 40.0).min_h(40.0).center().child(wait_pill(edge.to.node.as_str(), wait, sideways))),
                     None => el(),
                 }
             },
@@ -711,7 +758,7 @@ fn view(graph: &Graph, cx: &mut Cx<Atrium>) -> El {
         pane = pane.child(wire);
     }
     // the links from the launch are not stops for the keys, as in the page: named here
-    let mut launch = col().role("list").label("Links from the launch").absolute(0.0, 0.0).size(1.0, 1.0);
+    let mut launch = col().key("launch").role("list").label("Links from the launch").absolute(0.0, 0.0).size(1.0, 1.0);
     for edge in graph.canvas.edges().iter().filter(|edge| edge.from.node.as_str() == START) {
         let name = edge.label.clone().unwrap_or_default();
         launch = launch.child(el().role("listitem").label(name).size(1.0, 1.0));
@@ -723,14 +770,21 @@ fn view(graph: &Graph, cx: &mut Cx<Atrium>) -> El {
             Some(member) => format!("{line}, KO from {}", member.name),
             None => line.to_owned(),
         };
-        pane = pane.child(el().role("status").label(line.clone()).absolute(12.0, 12.0).child(pill(&line, t.text, t.card).a11y_hidden()));
+        pane = pane.child(el().key("run-line").role("status").label(line.clone()).absolute(12.0, 12.0).child(pill(&line, t.text, t.card).a11y_hidden()));
     }
     let unsaved = graph.team.as_ref().is_some_and(|id| graph.edited.contains_key(id)).then_some("Changes stay in this window: nothing is saved yet.");
-    let lost = graph.lost.then_some("The pipeline changed on the server: what was changed here before is gone.");
-    if let Some(note) = graph.note.or(lost).or(unsaved) {
-        pane = pane.child(el().role("status").label(note).absolute(12.0, size[1] - 40.0).child(pill(note, t.text_secondary, t.card).a11y_hidden()));
+    // one that is gone from the server cannot be shown to say it: it is named here
+    let removed = graph
+        .lost
+        .iter()
+        .find(|(id, _)| !graph.server.teams.iter().any(|team| team.id == **id))
+        .map(|(_, name)| format!("{name} was removed on the server: what was changed here is gone."));
+    let changed = graph.team.as_ref().is_some_and(|id| graph.lost.contains_key(id)).then_some("The pipeline changed on the server: what was changed here before is gone.");
+    if let Some(note) = graph.note.map(str::to_owned).or(removed).or_else(|| changed.or(unsaved).map(str::to_owned)) {
+        pane = pane.child(el().key("note").role("status").label(note.clone()).absolute(12.0, size[1] - 40.0).child(pill(&note, t.text_secondary, t.card).a11y_hidden()));
     }
     let tools = row()
+        .key("tools")
         .absolute(size[0] - 216.0, size[1] - 44.0)
         .gap(4.0)
         .child(button("zoom-out".into(), "Zoom out", false, cx, |graph, tx| graph.zoom(1.0 / 1.2, tx)))
@@ -1255,6 +1309,107 @@ mod tests {
             }
         }
         assert_eq!(window.after("b"), ["a", "c"]);
+    }
+
+    #[test]
+    fn a_pan_or_a_zoom_in_the_middle_of_a_pull_leaves_the_drop_under_the_pointer() {
+        for zoom in [false, true] {
+            let mut window = Window::new(&three(), &[]);
+            let from = window.handle("ok", "b");
+            let held = [from[0] + 20.0, from[1] + 20.0];
+            window.rt.pointer_down(from[0], from[1]);
+            window.frames();
+            window.rt.pointer_move(held[0], held[1]);
+            window.frames();
+            if zoom {
+                window.rt.magnify_event(MagnifyEvent::new(-0.3).at(200.0, 200.0));
+            } else {
+                window.rt.wheel_event(WheelEvent::new(-300.0, 0.0).at(held[0], held[1]));
+            }
+            window.frames();
+            let target = window.card("c");
+            window.rt.pointer_move(target[0], target[1]);
+            window.frames();
+            window.rt.pointer_up(target[0], target[1]);
+            window.frames();
+            assert_eq!(window.after("c"), ["b"], "zoom {zoom}, let go at {target:?}: {:?}", window.graph().note);
+        }
+    }
+
+    #[test]
+    fn what_the_server_took_back_is_said_on_that_pipeline_only() {
+        let two = |name: &str, more: bool| {
+            let mut members = three();
+            if more {
+                members.push(member("d", &[]));
+            }
+            let team = |id: &str, name: &str, members: &[Value]| json!({ "id": id, "name": name, "lead": { "name": "Lena" }, "members": members });
+            json!({ "t": "teams", "state": { "teams": [team("t", name, &members), team("u", "Other", &three())], "runs": [] } }).to_string()
+        };
+        let mut window = Window::new(&three(), &[]);
+        window.tell(two("Release", false));
+        let from = window.card("a");
+        window.drag(from, [from[0] + 100.0, from[1]]);
+        let other = window.middle("team:u");
+        window.click(other);
+        window.tell(two("Release", true));
+        assert!(!window.tree().contains("is gone"), "not about this one: {}", window.tree());
+        let back = window.middle("team:t");
+        window.click(back);
+        assert!(window.tree().contains("changed on the server"), "said where it happened: {}", window.tree());
+        // once seen and left, it is not said again
+        let other = window.middle("team:u");
+        window.click(other);
+        let back = window.middle("team:t");
+        window.click(back);
+        assert!(!window.tree().contains("is gone"), "{}", window.tree());
+    }
+
+    #[test]
+    fn a_pipeline_changed_here_and_removed_by_the_server_is_named() {
+        let mut window = Window::new(&three(), &[]);
+        let from = window.card("a");
+        window.drag(from, [from[0] + 100.0, from[1]]);
+        let other = json!({ "id": "u", "name": "Other", "lead": { "name": "Lena" }, "members": three() });
+        window.tell(json!({ "t": "teams", "state": { "teams": [other], "runs": [] } }).to_string());
+        assert!(window.tree().contains("Release was removed on the server: what was changed here is gone."), "{}", window.tree());
+    }
+
+    #[test]
+    fn launch_pulled_onto_a_step_it_already_starts_changes_nothing() {
+        let mut window = Window::new(&three(), &[]);
+        let (from, to) = (window.handle("ok", START), window.card("a"));
+        window.drag(from, to);
+        assert!(!window.tree().contains("nothing is saved"), "{}", window.tree());
+        // onto one that waits, it clears the wait
+        let (from, to) = (window.handle("ok", START), window.card("b"));
+        window.drag(from, to);
+        assert!(window.after("b").is_empty());
+        assert!(window.tree().contains("nothing is saved"));
+    }
+
+    #[test]
+    fn a_long_wait_name_is_cut_to_two_lines_as_on_the_page() {
+        let long = json!({ "kind": "you", "label": "Your review of the whole release before anything goes out to anyone" });
+        // b has one link: its wait is on it; c has two: its wait stands before its card
+        let (mut b, mut c) = (member("b", &["a"]), member("c", &["a", "x"]));
+        b["wait"] = long.clone();
+        c["wait"] = long;
+        let run = json!({ "id": "r1", "teamId": "t", "teamName": "Release", "members": [] });
+        let mut window = Window::new(&[member("a", &[]), member("x", &[]), b, c], &[run]);
+        for (sideways, wide) in [(false, 160.0), (true, 88.0)] {
+            if sideways {
+                let at = window.middle("run:r1");
+                window.click(at);
+                assert!(window.card("a")[0] < window.card("b")[0]);
+            }
+            for id in ["b", "c"] {
+                let [_, _, width, height] = window.rt.presented(&format!("wait:{id}")).expect(id).0;
+                let zoom = window.graph().canvas.scale();
+                assert!(width <= wide * zoom + 1.0, "{id}, sideways {sideways}: {width} wide");
+                assert!(height > 25.0 * zoom && height <= 40.0 * zoom, "{id}, sideways {sideways}: two lines, {height}");
+            }
+        }
     }
 
     #[test]

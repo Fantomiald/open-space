@@ -16,11 +16,12 @@ The canvas of `src/command/TeamFlow.tsx` on Rune's node graph, at the pinned rev
 
 | Rune | Done here | For the editor |
 | --- | --- | --- |
-| A link pulled from a port is kept only when let go near another port; no word of where else it was let go | The dots are our own elements inside the card, with their own drag and wire: a drop near a dot or anywhere on a card links, and a refusal says why, as on the page. Rune's ports stay under them for the keys | keep it |
+| A link pulled from a port is kept only when let go near another port; no word of where else it was let go | The dots are our own elements inside the card, with their own drag and wire: a drop near a dot or anywhere on a card links, also after a pan or a zoom in the middle of the pull, and a refusal says why, as on the page. Rune's ports stay under them for the keys | keep it |
 | Cards are not measured: a node has the size it is given | The height of each kind of card is computed (`cards`) | a card with more on it needs its height there |
 | Nodes off screen are not built, so the keys and a screen reader miss them | `overscan` set so large that all are built | enough for 12 agents, tried with 40 |
 | A link that cannot be selected is not in the accessibility tree | The links from the launch are listed for it | |
 | A link's label sits at the middle of the curve | A wait on a link is drawn there (the page puts it a little further) | |
+| A card in hand goes with the ground when the wheel pans or zooms meanwhile, not with the pointer (Rune adds the pointer's travel to where the card was) | Not done: it lands where it is drawn. A link pulled by our own dots does follow the pointer | correct the move by the camera's, or upstream |
 | No dashed border | The lead and a held card have a plain border | |
 | No moving dashes on a link whose step is at work | Dashes that stand still | |
 | A double click on the ground fits the view, and it cannot be turned off | Left as it is (the page does nothing) | |
