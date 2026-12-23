@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { automatonPersonId, roleLabel, type AutomatonRun } from '../../shared/automata.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, providerCan, type PermissionMode } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, PERMISSION_MODES, providerCan, type PermissionMode } from '../../shared/protocol.ts';
 import type { TriggerScript } from '../../shared/scripts.ts';
 import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_HOOK_RUNS, DEFAULT_TRIGGER, hookUrl, inputOf, MAX_HOOK_RUNS, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerAuthor, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
@@ -11,6 +11,7 @@ import { buildFeed } from '../state/feed.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { canNow, useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
+import { useRunOptions } from '../state/agent-options.ts';
 import { dayGroups, folderChoices, monthlyOf, nextStart, SCRIPT_ONLY, scheduleOf, startsChanged, versionChanges, withCondition } from '../state/triggers.ts';
 import { AgentModel, AgentSelect, useOffersAgents } from './AgentFields.tsx';
 import { Copyable } from './Copyable.tsx';
@@ -87,6 +88,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
     return () => clearTimeout(timer);
   }, [draft.cwd, askAgentRoles]);
   const offersAgents = useOffersAgents(draft.provider);
+  const runOptions = useRunOptions(draft.provider);
   const roles = agentRoles?.cwd === draft.cwd.trim() ? agentRoles.roles : [];
   const manages = useCan('saveTrigger');
   const shared = useSessions((s) => s.places?.shared) ?? sharedPlaces(defaults.maxLive ?? DEFAULT_MAX_LIVE);
@@ -302,11 +304,11 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
               </select>
             )}
           </Row>
-          {providerCan(draft.provider, 'effort') && (
+          {runOptions.efforts.length > 0 && (
             <Row id="trigger-effort" icon={<GaugeIcon />} title={fields.effort} hint={fields.effortHint}>
               <select value={draft.effort} aria-label={fields.effort} onChange={(e) => change({ effort: e.target.value as TriggerInput['effort'] })}>
                 <option value="">{fields.effortDefault}</option>
-                {EFFORTS.map((effort) => <option key={effort} value={effort}>{capitalized(t.composer.tune.efforts[effort])}</option>)}
+                {runOptions.efforts.map((effort) => <option key={effort} value={effort}>{capitalized(t.composer.tune.efforts[effort])}</option>)}
               </select>
             </Row>
           )}

@@ -10,17 +10,17 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.7': {
-        title: 'Plus de sessions à la fois',
+      '2.9': {
+        title: 'Ta pull request, sans quitter Atrium',
         items: {
-          live: { title: 'Choisis ta limite', text: 'De 3 à 40 sessions en vie en même temps. Le réglage montre les places prises et prévient si c’est lourd pour ton ordinateur.' },
-          kept: { title: 'Toujours une place pour toi', text: '2 places sont gardées pour les sessions que tu ouvres. Automates et pipelines attendent leur tour.' },
-          webhooks: { title: 'Webhooks en parallèle', text: 'Choisis combien de runs un webhook lance à la fois, de 1 à 20. Les autres appels attendent.' },
-          wakes: { title: 'Chacun se réveille à son tour', text: 'Un agent en veille attend une place pour se réveiller, et lit alors ce qu’il a reçu.' },
+          git: { title: 'Le panneau Git', text: 'À côté de la session: ce qui a changé, le commit, le push, puis la PR avec sa CI et ses commentaires. Un clic demande à l’agent de réparer.' },
+          tools: { title: 'Une connexion, tous tes agents', text: 'Linear, Jira, Notion, Sentry et d’autres: connecte-toi une fois, l’outil marche avec Claude, Codex, Gemini et les autres.' },
+          accounts: { title: 'Deux boîtes, deux comptes', text: 'Le même outil peut avoir plusieurs connexions. Tu choisis quel compte ou quel agent ouvre laquelle.' },
+          mods: { title: 'Des mods prêts à installer', text: 'Kanban, coûts, Jira, Linear, Sentry. Ou décris l’écran que tu veux, un agent le construit.' },
+          mentions: { title: '@ un outil', text: 'Tape @Linear ou @Sentry dans un message: l’agent sait duquel se servir.' },
         },
-        thanks: 'Merci à JbPons.',
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', liveSessions: 'Ouvrir le réglage', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', tools: 'Brancher mes outils', settings: 'Ouvrir le réglage', liveSessions: 'Ouvrir le réglage', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions' },
   },
 };

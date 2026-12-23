@@ -1,5 +1,37 @@
 # Versions
 
+## 2.9.0
+
+- Panneau Git, à côté de chaque session: ce qui a changé, fichier par fichier, avec le diff. Tu choisis les fichiers, l'IA peut écrire le message, et tu commites, pousses ou prépares la PR d'ici.
+- La PR se suit au même endroit: la CI, les relectures, les commentaires, et ce qui bloque la fusion. Un clic demande à la session de réparer la CI ou de traiter un commentaire.
+- Le pilote de PR peut s'en charger seul: il propose chaque correctif, ou les envoie, selon ce que tu choisis.
+- Page Outils: connecte Linear, Jira, Notion, Sentry, Vercel, Supabase et d'autres une seule fois. L'outil marche ensuite avec tous tes agents: Claude, Codex, Gemini, Kimi et ceux que tu ajoutes.
+- Un outil peut avoir plusieurs connexions, une par boîte. Tu choisis quel compte ou quel agent ouvre laquelle, et les jetons restent sur ton ordinateur.
+- Page Mods: Kanban, coûts, Jira, Linear et Sentry s'installent en un clic. Ou décris l'écran que tu veux, un agent le construit.
+- Le mod Sentry se sert d'un compte de la page Outils, sans clé à coller. Installe-le deux fois pour suivre deux boîtes.
+- « @ » propose aussi tes outils branchés, avec leur logo.
+- Pipelines: dans la conversation du groupe, ce qu'un agent dit à chacun est séparé, au lieu d'être replié derrière « Voir plus ».
+- Pipelines: un agent qui a fini est rappelé quand un coéquipier le tague dans sa réponse.
+
+## 2.8.0
+
+- Quand un agent finit un changement, il te montre le résultat dans une carte: les captures d'avant et d'après côte à côte, ou une par option quand tu dois choisir.
+- Sans écran (un bug, une API, une base), la carte montre ce qui a été vérifié. Les tests réussis sont comptés, et un clic ouvre ce que la commande a vraiment écrit.
+- Ces résultats sont lus par Atrium dans les commandes de la session, pas écrits par l'agent. La carte dit aussi quand un test échouait avant, quand il a raté, ou quand des fichiers ont changé depuis.
+- Clique sur une image pour la voir en grand et passer à la suivante avec les flèches. Deux images de même forme se superposent, pratique pour comparer une maquette et son rendu.
+- Une carte refaite devient une v2, et l'ancienne se replie. Une question ou un simple renommage n'en a pas.
+- Dans un pipeline, la carte de chaque agent s'affiche aussi dans la conversation du groupe, sous son nom.
+- Plusieurs images envoyées ensemble par un agent s'affichent dans une seule liste qui défile.
+
+## 2.7.1
+
+- Codex, Gemini, Kimi ou un autre agent ACP: le menu du modèle montre ses propres réglages. Effort, mode rapide et le reste, selon ce que l'agent propose pour ton compte et ton modèle.
+- Ils se changent en pleine session, sans la relancer. Atrium retient tes choix pour chaque agent quand tu passes de l'un à l'autre.
+- Aussi dans le lanceur, les automates et les pipelines. Un agent jamais utilisé montre ses réglages après son premier message.
+- L'ultracode reste réservé à Claude Code, et les permissions restent celles d'Atrium.
+- Avec beaucoup de sessions lancées par des automates, le serveur ne se fige plus toutes les deux secondes.
+- Merci à JbPons.
+
 ## 2.7.0
 
 - Choisis combien de sessions peuvent être en vie à la fois: de 3 à 40, dans Réglages > Nouvelles sessions. Ça s'applique tout de suite, et baisser le nombre n'arrête aucune session.

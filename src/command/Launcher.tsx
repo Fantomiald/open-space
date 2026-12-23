@@ -14,6 +14,7 @@ import { BranchName } from './BranchCard.tsx';
 import { Switch } from './Switch.tsx';
 import { AddMenu, AttachmentStrip, DropOverlay } from './Attachments.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
+import { useNamedTools } from './useNamedTools.ts';
 import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useShortcutText } from './useShortcut.ts';
@@ -58,6 +59,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const [model, setModel] = useState(preferences.model);
   const [effort, setEffort] = useState<Effort | undefined>(preferences.effort || undefined);
   const [ultracode, setUltracode] = useState(false);
+  const [agentChoices, setAgentChoices] = useState<Partial<Record<WorkerCli, Record<string, string>>>>({});
   const [fastMode, setFastMode] = useState(false);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(preferences.permissionMode);
   const defaultAccount = useDefaultAccount();
@@ -73,6 +75,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const agentModel = agentPick?.provider === provider ? agentPick.model : '';
   const setAgentModel = (model: string) => setAgentPick({ provider, model });
   const onAgent = provider !== 'claude';
+  const namedTools = useNamedTools(account ?? defaultAccount, provider === 'claude' ? null : provider);
   const chooseProvider = (next: WorkerCli | 'claude') => { setChosenProvider(next); setAgentPick(null); if (next !== 'claude') setResumeId(null); };
   // the settings arrive with the server's hello, maybe after the launcher showed
   useEffect(() => { setModel(preferences.model); setEffort(preferences.effort || undefined); setPermissionMode(preferences.permissionMode); }, [preferences.model, preferences.effort, preferences.permissionMode]);
@@ -142,6 +145,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (change.ultracode !== undefined && providerCan(provider, 'ultracode')) setUltracode(change.ultracode);
     if (change.fastMode !== undefined && providerCan(provider, 'fastMode')) setFastMode(change.fastMode);
     if (change.permissionMode !== undefined) setPermissionMode(change.permissionMode);
+    if (change.options && provider !== 'claude') setAgentChoices({ ...agentChoices, [provider]: { ...agentChoices[provider], ...change.options } });
   };
 
   const message = text.trim();
@@ -161,7 +165,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     const isolate = isolated ? { isolate: startBase && startBase !== repo?.branch ? { base: startBase } : {} } : {};
     const name = agent ? { agent: agent.id } : {};
     // the text and the pictures stay when they could not leave (too long, not connected)
-    if (!createSession({ cwd, model, ...(effort && providerCan(provider, 'effort') ? { effort } : {}), ...(ultracode && providerCan(provider, 'ultracode') ? { ultracode } : {}), ...(fastMode && providerCan(provider, 'fastMode') ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...isolate, account: account ?? defaultAccount, ...(!resuming ? { provider, ...(onAgent && agentModel ? { providerModel: agentModel } : {}) } : {}) })) return;
+    if (!createSession({ cwd, model, ...(effort && providerCan(provider, 'effort') ? { effort } : {}), ...(ultracode && providerCan(provider, 'ultracode') ? { ultracode } : {}), ...(fastMode && providerCan(provider, 'fastMode') ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...isolate, account: account ?? defaultAccount, ...(!resuming ? { provider, ...(onAgent && agentModel ? { providerModel: agentModel } : {}), ...(provider !== 'claude' && agentChoices[provider] ? { providerOptions: agentChoices[provider] } : {}) } : {}) })) return;
     done();
   };
 
@@ -259,7 +263,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
           <CommandField
             provider={provider}
             ref={field} id="launcher-field" label={words.fieldLabel} value={text} onChange={setText} onSubmit={() => { if (message || attachments.items.length || resuming) start(); }}
-            onPaste={attachments.onPaste} people={mentionable} paths={{ cwd }}
+            onPaste={attachments.onPaste} people={mentionable} tools={namedTools} paths={{ cwd }}
             placeholder={resuming ? words.placeholderResume : words.placeholder}
           />
           {shown && (
@@ -269,7 +273,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
               {(agents.length > 0 || teams.length > 0) && <WhoPicker agents={agents} teams={teams} chosen={who} onChoose={chooseWho} />}
               {!team && (
                 <TuneMenu
-                  tuning={onAgent ? { model: agentModel, permissionMode } : { model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune}
+                  tuning={onAgent ? { model: agentModel, permissionMode, chosen: agentChoices[provider] } : { model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune}
                   isolation={canIsolate && !(repo && (offer.shown || isolated)) ? { isolated, onChange: chooseIsolated } : undefined} account={{ id: account ?? defaultAccount, onChange: setAccount }}
                   provider={resuming || limited ? undefined : { value: provider, onChange: chooseProvider }}
                 />

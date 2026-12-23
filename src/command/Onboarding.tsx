@@ -12,7 +12,7 @@ import { IS_WINDOWS } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
 import { askModeFor, installCommand, type SetupAgent, setupAgents, type SetupCli, setupDefault, signInLine } from '../state/setup-agents.ts';
 import {
-  AutomatonIcon, BrandMark, CheckIcon, ClaudeIcon, ChevronDownIcon, DashboardIcon, FolderIcon, HandIcon, PencilIcon, PipelineIcon, PlusIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TuneIcon, GuardIcon,
+  AutomatonIcon, BrandMark, CheckIcon, ClaudeIcon, ChevronDownIcon, McpIcon, FolderIcon, HandIcon, PencilIcon, PipelineIcon, PlusIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TuneIcon, GuardIcon,
 } from './Icons.tsx';
 import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
@@ -160,10 +160,10 @@ export function Onboarding() {
           <div className="cp-onb__rail-card">
             <BrandMark />
             <hr />
-            <i data-here><SessionsIcon /></i><i><PipelineIcon /></i><i><AutomatonIcon /></i><i><DashboardIcon /></i>
+            <i data-here><SessionsIcon /></i><i><PipelineIcon /></i><i><AutomatonIcon /></i><i><McpIcon /></i><i><ModsIcon /></i>
           </div>
           <div className="cp-onb__rail-card">
-            <i><SearchIcon /></i><i><ModsIcon /></i><i><SettingsIcon /></i>
+            <i><SearchIcon /></i><i><SettingsIcon /></i>
           </div>
         </nav>
         <main className="cp-onb__stage" aria-labelledby="onboarding-title">

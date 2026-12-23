@@ -71,7 +71,7 @@
   .cp-app[data-mode='focus'][data-view] .cp-header[data-rail] .cp-header__mode { display: none; }
   .cp-app[data-mode='focus'][data-view] .cp-header[data-rail] .cp-header__tabs { flex-direction: row; width: auto; gap: 2px; }
   .cp-app[data-mode='focus'][data-view] .cp-header[data-rail] .cp-header__tabs::before { content: none; }
-  .cp-app[data-mode='focus'][data-view] .cp-header[data-rail] :is(.cp-header__tab, .cp-icon-button, .cp-header__search, .cp-account__trigger, .cp-mods > .cp-button) { width: 2.5rem; height: 2.5rem; border-radius: var(--radius-md); }
+  .cp-app[data-mode='focus'][data-view] .cp-header[data-rail] :is(.cp-header__tab, .cp-icon-button, .cp-header__search, .cp-account__trigger) { width: 2.5rem; height: 2.5rem; border-radius: var(--radius-md); }
   .cp-app[data-mode='focus'][data-view] .cp-header[data-rail] :is(.cp-account__menu, .cp-quota__details) { top: calc(100% + var(--float-gap)); bottom: auto; left: auto; right: 0; }
   .cp-app[data-mode='focus'][data-view]:has(.cp-main[data-detail='true']) { grid-template-rows: minmax(0, 1fr); }
   .cp-app[data-mode='focus'][data-view]:has(.cp-main[data-detail='true']) > .cp-header[data-rail] { display: none; }
@@ -139,11 +139,6 @@
 }
 @media (pointer: coarse) {
   .cp-app[data-mode='focus'][data-view]:where(:not(.cp-out)) .cp-composer > .cp-queue .cp-queue__item .cp-icon-button { opacity: 0.6; }
-}
-@media (max-width: 700px) {
-  :root[data-mode='focus'] dialog.cp-modal .cp-mods__field :is(input, input:focus) { min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; }
-  :root[data-mode='focus'] dialog.cp-modal .cp-mods__field { background: var(--theme-field, #1f2024); border-color: var(--theme-line, var(--tint-3)); }
-  :root[data-mode='focus'] dialog.cp-modal .cp-mods__field:focus-within { border-color: var(--tint-4); }
 }
 :root[data-mode='focus'] dialog.cp-modal .cp-find__heading { background: var(--theme-work, #17181b); }
 @media (max-width: 40rem) {

@@ -8,15 +8,16 @@ import { cut, permissionDetail, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, AttentionKind, ResultCheck, ResultInfo, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import { effortOption, speedOption, switchOf } from '../shared/agent-options.ts';
 import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
-import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
+import { CommandLog, type ResultItem, type ResultRequest } from './result-card.ts';
+import { askedTools, chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
 import { foldTag, renamedTags, renamedTagsByHand, tagsByHand } from '../shared/tags.ts';
 import type { CodeRepo } from '../shared/tag-rules.ts';
 import { agentLaunch } from './conversations.ts';
-import { providerCan } from '../shared/providers.ts';
 import { handoffText, type Provider } from './handoff.ts';
 import { agentLabel } from './workers/registry.ts';
 import { st } from './i18n/index.ts';
@@ -54,7 +55,7 @@ export interface SessionDeps {
   /** a sub-agent is done, its task finished or stopped (`type`: its subagent_type) */
   onSubagentLeft?: (type: string) => void;
   /** files Claude sent the user (its SendUserFile), once stored */
-  onFiles?: (caption: string, files: SentFile[]) => void;
+  onFiles?: (caption: string, files: SentFile[], result?: ResultInfo) => void;
   /** whether the session's process was launched with the shared browser (server/shared-browser.ts) */
   sharedBrowser?: () => boolean;
   /** whether the session's process was launched with the user's own Chrome (claude --chrome) */
@@ -271,6 +272,7 @@ export class Session {
   /** what the vault needs to know of it, read without a snapshot (server/secrets.ts KeyPlace) */
   get keyPlace() { return { name: this.info.name, cwd: this.info.cwd, project: this.info.project, trigger: !!this.info.trigger, untrusted: !!this.info.untrusted, spawned: !!this.info.spawned }; }
   get alive() { return !!this.process?.alive; }
+  get state() { return this.info.state; }
   /** its process is alive but asked to go, having waited long enough: it no longer counts against the limit */
   get leaving() { return !!this.process?.alive && this.stopRequest?.reason === 'idle'; }
   /** True when a SendMessage address ("uds:/tmp/…" or the path alone) is this session's live process. */
@@ -295,8 +297,13 @@ export class Session {
     this.record({ k: 'note', text: st.sessions.nextMessageContinues });
   }
 
+  private readonly commandLog = new CommandLog();
+  private shownResult: string | null = null;
+
   /** Records an event in the log and sends it to the clients. */
   private record(ev: OfficeEvent) {
+    this.commandLog.note(ev);
+    if (ev.k === 'start' || ev.k === 'end') this.shownResult = null;
     const logged = this.deps.log.append(this.now(), ev);
     this.deps.broadcast({ t: 'ev', sessionId: this.info.id, seq: logged.seq, at: logged.at, ev });
   }
@@ -516,6 +523,7 @@ export class Session {
     this.switchedFrom ??= from;
     this.info.provider = to === 'claude' ? undefined : to;
     this.info.commands = undefined;
+    this.info.agentOptions = undefined;
     if (reason === 'user' || to === this.info.limitOrigin?.agent) this.info.limitOrigin = undefined;
     else this.info.limitOrigin ??= { agent: from, ...(this.info.pausedUntil === undefined ? {} : { backAt: this.info.pausedUntil }) };
     const note = st.sessions.providerTakes(agentLabel(to));
@@ -884,6 +892,7 @@ export class Session {
       onCommand: (command) => this.learnRepo(() => this.deps.codeRepoOfCommand?.(command)),
       onInit: (init) => this.onInit(init),
       // an agent's commands are its session's own: Claude Code's are the folder's
+      onOptions: (options) => { if (this.info.provider) { this.info.agentOptions = options.length ? options : undefined; this.publish(); } },
       onCommands: (commands) => { if (this.info.provider) { this.info.commands = commands; this.publish(); } else this.deps.onCommandDetails(commands); },
       onQuota: (quota) => { this.deps.onQuota(quota); this.askUsage(); },
       onSpend: (dollars, model, uncounted) => this.onSpend(dollars, model, uncounted),
@@ -906,19 +915,8 @@ export class Session {
       saveImage: (image) => this.deps.saveImage(image),
       onContext: ({ used, max }) => { this.info.context = { used: used ?? this.info.context?.used ?? 0, max: max ?? this.info.context?.max ?? 0 }; },
       onFiles: (who, caption, files, display, generated) => this.afterCopies(async () => {
-        const stored = await Promise.all(files.map((file) => this.deps.copyFile?.(file.path) ?? null));
-        this.onEvent({
-          k: 'files', who, ...(caption.trim() ? { caption } : {}), ...(generated ? { generated } : {}),
-          files: files.map((file, index) => {
-            const extension = stored[index]?.split('.').pop();
-            // a page is previewed unless Claude sent it as a mere attachment ('attach'); an SVG is a picture
-            return {
-              title: path.basename(file.path), stored: stored[index], image: file.image || extension === 'svg', size: file.size,
-              ...(extension === 'html' && display !== 'attach' ? { page: true as const } : {}),
-              ...(extension && VIDEO_EXTENSIONS.has(extension) && display !== 'attach' ? { video: true as const } : {}),
-            };
-          }),
-        });
+        const sent = await this.keepFiles(files, display);
+        this.onEvent({ k: 'files', who, ...(caption.trim() ? { caption } : {}), ...(generated ? { generated } : {}), files: sent });
       }),
       onArtifact: (who, artifact) => this.afterCopies(async () => {
         const stored = artifact.path ? await this.deps.copyFile?.(artifact.path) ?? null : null;
@@ -934,7 +932,7 @@ export class Session {
     const provider = this.info.provider;
     const acp = provider ? { acp: { provider, ...(this.info.providerConversations?.[provider] ? { conversation: this.info.providerConversations[provider] } : {}), onConversation: (id: string) => this.onProviderConversation(provider, id), history: () => this.lostHistory(provider) } } : {};
     const handle: ProcessHandle = this.deps.spawnProcess(
-      { ...acp, cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.launchedName, ...this.deps.identity?.(), ...(this.info.agent && this.deps.agentWays?.(this.info.agent) ? { ways: this.deps.agentWays(this.info.agent) } : {}), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
+      { ...acp, cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, ...(this.pushesHeld ? { holdPushes: true } : {}), name: this.launchedName, ...this.deps.identity?.(), ...(this.info.agent && this.deps.agentWays?.(this.info.agent) ? { ways: this.deps.agentWays(this.info.agent) } : {}), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
       {
         onMessage: (message) => {
           if (this.process !== handle) return; // a previous process still talking
@@ -1216,6 +1214,33 @@ export class Session {
     return this.info.subagents.length > 0 || !!this.info.background || !!this.remote;
   }
 
+  private async keepFiles(files: readonly { path: string; size: number; image: boolean }[], display: string): Promise<SentFile[]> {
+    const stored = await Promise.all(files.map((file) => this.deps.copyFile?.(file.path) ?? null));
+    return files.map((file, index) => {
+      const extension = stored[index]?.split('.').pop();
+      // a page is previewed unless Claude sent it as a mere attachment ('attach'); an SVG is a picture
+      return {
+        title: path.basename(file.path), stored: stored[index], image: file.image || extension === 'svg', size: file.size,
+        ...(extension === 'html' && display !== 'attach' ? { page: true as const } : {}),
+        ...(extension && VIDEO_EXTENSIONS.has(extension) && display !== 'attach' ? { video: true as const } : {}),
+      };
+    });
+  }
+
+  /** Shows a result card in the thread, one subject a turn: the same title again replaces the card. */
+  async showResult(request: ResultRequest, files: readonly (ResultItem & { size: number; image: boolean })[]): Promise<ResultCheck[] | 'oneCard' | 'noProof' | 'sameImage'> {
+    const subject = request.title.toLowerCase();
+    if (this.shownResult !== null && this.shownResult !== subject) return 'oneCard';
+    const checks = request.checks.map(({ command, label }) => ({ ...this.commandLog.check(command), ...(label ? { label } : {}) }));
+    if (!files.length && checks.every((check) => check.status === 'unseen')) return 'noProof';
+    const sent = await this.keepFiles(files, 'render');
+    const kept = sent.flatMap((file) => file.stored ?? []);
+    if (new Set(kept).size < kept.length) return 'sameImage';
+    this.shownResult = subject;
+    this.onEvent({ k: 'files', who: 'chef', caption: request.title, files: sent, result: { title: request.title, labels: files.map((file) => file.label), checks } });
+    return checks;
+  }
+
   private afterCopies(task: () => Promise<void>) {
     this.copies = this.copies.then(task).catch(() => undefined);
   }
@@ -1260,7 +1285,7 @@ export class Session {
       // the last sub-agent working in the background is done: the idle process may now be released
       if (!this.info.subagents.length && this.context.state === 'wait') this.armIdleTimer();
     }
-    if (ev.k === 'files') this.deps.onFiles?.(ev.caption ?? '', ev.files);
+    if (ev.k === 'files') this.deps.onFiles?.(ev.caption ?? '', ev.files, ev.result);
     this.record(ev);
     if (ev.k === 'hire' || ev.k === 'leave' || ev.k === 'say') this.publish();
     if (ev.k === 'leave') this.retrySwitch();
@@ -1657,11 +1682,20 @@ export class Session {
     const process = this.process?.alive ? this.process : null;
     const provider = this.info.provider;
     const model = change.model !== undefined && change.model !== (provider ? this.info.providerModels?.[provider] ?? '' : this.info.model) ? change.model : null;
-    if (provider && !providerCan(provider, 'effort') && (change.effort !== undefined || change.ultracode !== undefined || change.fastMode !== undefined)) throw new Error(st.sessions.claudeOnly(agentLabel(provider)));
+    if (provider) change = this.agentChange(provider, change);
     const effort = change.effort !== undefined && change.effort !== (this.info.effort ?? '') ? change.effort : null;
     const ultracode = change.ultracode !== undefined && change.ultracode !== !!this.info.ultracode ? change.ultracode : null;
     const fastMode = change.fastMode !== undefined && change.fastMode !== !!this.info.fastMode ? change.fastMode : null;
     const permissionMode = change.permissionMode !== undefined && change.permissionMode !== this.info.permissionMode ? change.permissionMode : null;
+    if (change.options && !provider) throw new Error(st.sessions.agentOnly);
+    const options = change.options && provider ? change.options : null;
+    if (options && provider) {
+      const kept = { ...this.info.providerOptions?.[provider], ...options };
+      for (const id of Object.keys(kept)) if (!kept[id]) delete kept[id];
+      this.info.providerOptions = { ...this.info.providerOptions, [provider]: Object.keys(kept).length ? kept : undefined };
+      // shown at once: the agent says what it is really on when it answers
+      if (this.info.agentOptions) this.info.agentOptions = this.info.agentOptions.map((option) => (options[option.id] && option.values.some((value) => value.id === options[option.id]) ? { ...option, current: options[option.id] } : option));
+    }
     // on another agent, the model is that agent's (providerModels), and only the model and the mode apply at once
     if (model !== null && provider) {
       this.info.providerModels = { ...this.info.providerModels, [provider]: model || undefined };
@@ -1677,7 +1711,7 @@ export class Session {
     if (fastMode !== null) Object.assign(this.info, { fastMode: fastMode || undefined, fastModeBlocked: undefined });
     if (permissionMode !== null) this.info.permissionMode = permissionMode;
     this.publish();
-    if (provider) { await this.tuneAgent(process, model, permissionMode); return; }
+    if (provider) { await this.tuneAgent(process, model, permissionMode, options); return; }
     if (model !== null) await process?.control({ subtype: 'set_model', model: model || 'default' });
     if (effort !== null) await process?.control({ subtype: 'apply_flag_settings', settings: { effortLevel: effort || null } });
     // Claude Code takes "manual" as its "default" mode
@@ -1688,16 +1722,36 @@ export class Session {
   }
 
   /**
+   * On an agent, an effort and fast mode are its own options of those kinds (shared/agent-options.ts), when it said it
+   * has them and takes that value; ultracode, and what it does not offer, stay Claude Code's.
+   */
+  private agentChange(provider: WorkerCli, change: TuneChange): TuneChange {
+    const { effort, fastMode, ultracode, ...rest } = change;
+    if (effort === undefined && fastMode === undefined && ultracode === undefined) return change;
+    const offered = this.info.agentOptions ?? [];
+    const level = effortOption(offered), speed = speedOption(offered);
+    const fast = speed ? switchOf(speed) : null;
+    const mapped: Record<string, string> = {};
+    if (effort && level?.values.some((value) => value.id === effort)) mapped[level.id] = effort;
+    else if (effort !== undefined) throw new Error(st.sessions.claudeOnly(agentLabel(provider)));
+    if (fastMode !== undefined && speed && fast) mapped[speed.id] = fastMode ? fast.on : fast.off;
+    else if (fastMode !== undefined) throw new Error(st.sessions.claudeOnly(agentLabel(provider)));
+    if (ultracode !== undefined) throw new Error(st.sessions.claudeOnly(agentLabel(provider)));
+    return { ...rest, options: { ...mapped, ...rest.options } };
+  }
+
+  /**
    * A session on another agent takes a model and a mode at once (server/workers/acp-session.ts); a mode it can only take
    * when it starts (its variables change) releases the process, now or at the end of its turn, so the next message starts
    * it in that mode.
    */
-  private async tuneAgent(process: ProcessHandle | null, model: string | null, permissionMode: PermissionMode | null) {
+  private async tuneAgent(process: ProcessHandle | null, model: string | null, permissionMode: PermissionMode | null, options: Record<string, string> | null) {
     if (model !== null && process) {
       const answer = await process.control({ subtype: 'set_model', model: model || 'default' });
       this.info.activeModel = asString(answer.model);
       this.publish();
     }
+    if (options && process) await process.control({ subtype: 'set_options', options });
     if (permissionMode === null || !process) return;
     try {
       await process.control({ subtype: 'set_permission_mode', mode: permissionMode });
@@ -1729,6 +1783,16 @@ export class Session {
   async applySettings(changes: Record<string, unknown>) {
     if (this.process?.alive) await this.process.control({ subtype: 'apply_flag_settings', settings: changes });
   }
+
+  private pushesHeld = false;
+  /** While on, a push from the session's shell asks the user, whatever its mode (checked with 2.1.354: flag settings reach the running process). */
+  holdPushes(on: boolean) {
+    if (this.pushesHeld === on) return;
+    this.pushesHeld = on;
+    if (this.info.provider || !this.process?.alive) return;
+    this.process.control({ subtype: 'apply_flag_settings', settings: { permissions: { ask: askedTools(on) } } }).catch(() => { this.releaseAfterTurn = true; });
+  }
+  get isBusy(): boolean { return this.busy || this.preparing; }
 
   private titling = false;
   private launchedName = '';

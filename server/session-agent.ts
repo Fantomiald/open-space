@@ -1,13 +1,14 @@
 // Which agent, model and permission mode a session started through the MCP (create_session) really gets, and what to tell
 // the caller when it is not what it asked: an agent that cannot start is refused, a model it does not offer falls back
 // on its default with a note.
-import type { AccountInfo, PermissionMode, SessionInfo, WorkerModel } from '../shared/protocol.ts';
+import type { AccountInfo, Effort, PermissionMode, SessionInfo, WorkerModel } from '../shared/protocol.ts';
 import type { WorkerCli } from '../shared/providers.ts';
 import { st } from './i18n/index.ts';
 import { isModelName } from './workers/registry.ts';
 
 /** An agent a session may run on besides Claude; `refusal`: why it cannot start one now, null when it can. */
-export interface SessionAgent { cli: WorkerCli; name: string; refusal: string | null; models: readonly WorkerModel[]; model: string }
+/** `efforts`: Claude Code's efforts its own effort option takes, as it last said (none: unknown, or it has no such option) */
+export interface SessionAgent { cli: WorkerCli; name: string; refusal: string | null; models: readonly WorkerModel[]; model: string; efforts?: readonly Effort[] }
 
 /** The most models of one agent a tool's answer lists: OpenCode may offer hundreds. */
 const MODELS_LISTED = 30;

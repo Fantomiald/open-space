@@ -15,6 +15,7 @@ import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CacheBand } from './CacheBand.tsx';
 import { ContextMeter } from './ClaudeViews.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
+import { useNamedTools } from './useNamedTools.ts';
 import { Dictation, DictationNote, useDictation } from './Dictation.tsx';
 import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
@@ -51,6 +52,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const stacked = use(WindowCompactContext);
   const phone = usePhone();
   const people = useMentionable(session.id);
+  const namedTools = useNamedTools(session.account ?? MAIN_ACCOUNT, session.provider ?? null);
   const suggesting = useSessions((s) => s.preferences.promptSuggestions) && providerCan(session.provider, 'suggestions');
   const stopped = session.state === 'closed' || session.state === 'done' || session.state === 'error';
   const busy = session.state === 'starting' || session.state === 'work' || session.state === 'perm';
@@ -121,7 +123,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const field = (
     <CommandField
       id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
-      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} paths={{ sessionId: session.id }}
+      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} tools={namedTools} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
   );
@@ -138,7 +140,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
     <div className="cp-composer__tools" data-dictating={dictation.phase !== 'idle' || undefined}>
       <AddMenu attachments={attachments} onCommands={() => openPalette(true, '/')} onMention={mention} />
       <Dictation dictation={dictation} />
-      <TuneMenu tuning={session.provider ? { ...session, model: session.providerModels?.[session.provider] ?? '' } : session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={displayName(session)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={{ value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true, ...(session.untrusted ? { blocked: t.composer.tune.providerUntrusted } : {}) }} />
+      <TuneMenu tuning={session.provider ? { ...session, model: session.providerModels?.[session.provider] ?? '', chosen: session.providerOptions?.[session.provider] } : session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={displayName(session)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={{ value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true, ...(session.untrusted ? { blocked: t.composer.tune.providerUntrusted } : {}) }} />
       {inspects && session.context?.max ? <ContextMeter sessionId={session.id} context={session.context} /> : null}
     </div>
   );

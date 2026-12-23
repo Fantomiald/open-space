@@ -28,6 +28,7 @@ let updatesDir: string;
 let modsServer: ReturnType<typeof createWebServer>['modsServer'];
 let modsPort: number;
 let connections = 0;
+const CONNECTION = '0123456789abcdef';
 const HOOK_ID = 'abcdef1234';
 const HOOK_TOKEN = 't'.repeat(43);
 const hooked: string[] = [];
@@ -145,6 +146,11 @@ before(async () => {
       key: (sessionId) => `key-of-${sessionId}`, known: (sessionId) => sessionId === 's1', external: () => externalKey,
       messenger: (botId) => (botId === 'bot00001' ? 'bot-key' : null),
       handle: async (caller, body) => ({ status: 200, json: { caller, body }, ...mcpExtra }),
+    },
+    tools: {
+      known: (sessionId, connection) => sessionId === 's1' && connection === CONNECTION, key: (sessionId, connection) => `key-of-${sessionId}-${connection}`,
+      relay: async (connection, { method, body }, res) => { res.end(`${method} ${connection} ${body}`); },
+      answer: ({ state, code }) => (state === 'waited' ? (code ? 'done' : 'refused') : 'unknown'),
     },
     mods: { kitDir, port: modsPort, key: (id) => `key-of-${id}`, file: (id, relative) => (id === 'ventes' ? resolveInside(modDir, relative || 'index.html') : null) },
     mobileUpdatesDir: updatesDir,
@@ -812,6 +818,24 @@ describe('the triggers\' webhooks and the open-space MCP server', () => {
     assert.equal(refused.status, 400);
     assert.match(refused.body, /"error":"No such account \\"x\\"\. Nothing started\."/);
     assert.equal(hooked.length, before);
+  });
+
+  it('lets a session in to its tools with its key, never a page nor another name', async () => {
+    const at = `/relay/s1/${CONNECTION}/key-of-s1-${CONNECTION}`;
+    assert.equal((await rawPost(at, '{}')).body, `POST ${CONNECTION} {}`);
+    assert.equal((await rawPost(at, '{}', { Origin: `http://127.0.0.1:${port}` })).status, 404);
+    assert.equal((await rawPost(at, '{}', { 'Sec-Fetch-Mode': 'navigate' })).status, 404, 'an address opened in a browser');
+    assert.equal((await rawPost(at, '{}', {}, 'tunnel.example.com')).status, 403);
+    assert.equal((await rawPost(`${at}/more`, '{}')).status, 404);
+    assert.equal((await rawPost(`/relay/s1/${CONNECTION}/key-of-s2-${CONNECTION}`, '{}')).status, 404);
+    assert.equal((await rawPost(`/relay/s2/${CONNECTION}/key-of-s2-${CONNECTION}`, '{}')).status, 404, 'a tool this session does not have');
+  });
+
+  it('takes the browser back from a sign-in, and shows nothing it was given', async () => {
+    assert.equal((await rawRequest('/relay/callback?state=waited&code=abc', `127.0.0.1:${port}`)).status, 200);
+    assert.equal((await rawRequest('/relay/callback?state=waited&error=denied', `127.0.0.1:${port}`)).status, 400);
+    assert.equal((await rawRequest('/relay/callback?state=%3Cscript%3E&code=x', `127.0.0.1:${port}`)).status, 400);
+    assert.equal((await rawRequest('/relay/callback?state=waited&code=abc', 'tunnel.example.com')).status, 403);
   });
 
   it('opens a port with the webhooks alone, for a tunnel', async () => {

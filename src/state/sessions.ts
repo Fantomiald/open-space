@@ -16,14 +16,18 @@ import type { Agent, LibraryAgent } from '../../shared/agents.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, NO_DEVICES, type DeviceScope, type DevicesState } from '../../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
 import { appendRunEvents, type RunLog } from './automata.ts';
-import type { ModInfo, ModSettings } from '../../shared/mods.ts';
+import type { CatalogMod, ModInfo, ModSettings } from '../../shared/mods.ts';
 import { heardModEnv, heardModStore } from './mods.ts';
+import { heardModAnswer } from './mod-services.ts';
+import { type ModWriter, newModWriter, withMods, withSession } from './mod-writer.ts';
+import type { ToolsState } from '../../shared/tools.ts';
 import { heardPaths } from './path-mentions.ts';
 import { keepToast } from './logs.ts';
 import { can } from './scope.ts';
 import type { KeysState, SecretEntry, VaultScope } from '../../shared/secrets.ts';
 import type { MessengerInput } from '../../shared/messengers.ts';
 import { create } from 'zustand';
+import { dropWaiting, setGitTransport, setOfflineText, useGit } from './git.ts';
 import { floatsOutOfSight } from './browser.ts';
 import { browserId, type BrowserState } from '../../shared/browser.ts';
 import type { AppLog, InstalledApp, SimulatorApp } from '../../shared/simulator-app.ts';
@@ -94,6 +98,7 @@ export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: s
 /** What the palette or the "new session" dialog starts with. */
 /** What the launcher starts with: a command in its field, someone of the crew to take it (a click on a visitor). */
 /** `resumeIn`: the launcher opens on that folder's conversations (/resume); `folder`: the folder it starts in (a project's +) */
+export type AddonsPage = 'tools' | 'mods';
 export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
@@ -139,20 +144,26 @@ export interface CommandPostState {
   lastNote: { note: Note; outcome: 'read' | 'saved' | 'conflict' } | null;
   /** the user's mods (shared/mods.ts), as the server last listed them; null until it did */
   mods: ModInfo[] | null;
+  /** the mods Open Space ships, to install (shared/mods.ts) */
+  modCatalog: CatalogMod[];
   /** the mods whose window is open, the last one opened or touched last (on top); kept in this browser across reloads */
   openMods: string[];
   modPage: string | null;
   openModPage: (id: string | null) => void;
   teamAsk: { id: string; at: number } | null;
   askTeamLaunch: (id: string) => void;
-  /** the panel that lists the mods is open */
-  modsOpen: boolean;
+  /** the page of the tools (MCP servers) or of the mods, when one is open */
+  addons: AddonsPage | null;
+  openAddons: (page: AddonsPage | null) => void;
+  tools: ToolsState | null;
+  modWriter: ModWriter | null;
+  describeMod: (request: string) => boolean;
   /** the user's automatons, as the server last told them (shared/automata.ts) */
   automata: AutomataState;
   /** the automatons' panel is open, on a run (null: the first at work, or the last ended) */
   automataOpen: boolean;
   recapOpen: boolean;
-  recapBack: Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen'> | null;
+  recapBack: Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen' | 'addons'> | null;
   absence: Absence | null;
   /** the panel opened on a new trigger's page */
   automataFresh: boolean;
@@ -188,8 +199,12 @@ export interface CommandPostState {
   triggerError: TriggerError | null;
   /** the roles a session of a folder can run as, as last asked for (null: not asked yet) */
   agentRoles: { cwd: string; roles: AgentRole[] } | null;
-  /** the mod whose settings that panel shows, instead of the list */
+  /** the mod whose settings are open, in the panel at the right of the Mods page or of the dashboards */
   modSettings: string | null;
+  /** the mod whose dialog connects it to its service (ModConnect.tsx) */
+  modConnecting: string | null;
+  /** how many times a mod was connected here: the pages of the mods connected ask again each time */
+  modConnections: number;
   directories: string[];
   /** what each session changed in its files, as last asked for */
   changes: Record<string, SessionChanges>;
@@ -336,6 +351,8 @@ export interface CommandPostState {
   awaitingNew: boolean;
   modHere: boolean;
   madeHere: string | null;
+  /** the catalogue's mod being installed for the dashboard shown: placed there once it is in the list */
+  installHere: string | null;
   modsInMaking: readonly string[];
   teamWriters: Readonly<Record<string, TeamWriter>>;
   teamRevisions: Readonly<Record<string, number>>;
@@ -388,17 +405,25 @@ export interface CommandPostState {
   shownPages: Record<string, string>;
   showPage: (sessionId: string, url: string) => void;
   /** takes a browser out of its session's window, which goes back to the conversation */
-  openModsPanel: (open: boolean) => void;
   /** shows a mod's settings in the mods' panel (null: back to the list) */
   openModSettings: (id: string | null) => void;
+  openModConnect: (id: string | null) => void;
+  connectMod: (id: string, env: ModSettings['env']) => boolean;
+  giveConnection: (id: string, connection: string) => boolean;
+  disconnectMod: (id: string) => void;
   configureMod: (id: string, settings: ModSettings) => void;
   /** opens a mod's window, or brings it to the front */
   openMod: (id: string) => void;
   closeMod: (id: string) => void;
   /** asks for a new mod: its folder is made and a session starts writing it, opened here */
-  createMod: (text: string, here?: boolean) => boolean;
+  createMod: (text: string) => boolean;
   placedHere: () => void;
   deleteMod: (id: string) => void;
+  /** installs a mod of the catalogue; `here`: the dashboard shown takes it once it is there */
+  installMod: (entry: string, here?: boolean) => void;
+  /** one more copy of an installed mod, for another account */
+  installAnother: (entry: string) => void;
+  updateMod: (id: string) => void;
   /** shows the session that works in a mod's folder, or starts one there */
   editMod: (id: string) => void;
   openPip: (target: PipTarget) => void;
@@ -637,6 +662,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   editors: [],
   browserLanes: {},
   mods: null,
+  modCatalog: [],
   openMods: readPreference<string[]>('mods-open', []),
   modPage: readPreference<string | null>('mod-page', null),
   openModPage: (id) => {
@@ -659,8 +685,23 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
   teamAsk: null,
   askTeamLaunch: (id) => { get().openTeams(true, id); set({ teamAsk: { id, at: Date.now() } }); },
-  modsOpen: false,
+  addons: null,
+  openAddons: (page) => {
+    if (page && get().modPage) get().openModPage(null);
+    if (page && get().view !== 'focus') get().setView('focus');
+    if (page) set({ automataOpen: false, teamsOpen: false, recapOpen: false, recapBack: null });
+    set({ addons: page, modSettings: null });
+  },
+  tools: null,
+  modWriter: null,
+  describeMod: (request) => {
+    if (isWriting(get().modWriter) || !get().send({ t: 'createMod', text: request, background: true })) return false;
+    set({ modWriter: newModWriter(request) });
+    return true;
+  },
   modSettings: null,
+  modConnecting: null,
+  modConnections: 0,
   pip: readPreference<PipTarget | null>('pip', null),
   pipDismissed: [],
   outKeys: [],
@@ -729,6 +770,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   awaitingNew: false,
   modHere: false,
   madeHere: null,
+  installHere: null,
   modsInMaking: [],
   teamWriters: {},
   teamRevisions: {},
@@ -769,7 +811,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSettings: {}, simulatorElements: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', androidSupport: message.androidSupport ?? 'noSdk', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, editors: message.editors ?? [],
+          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSettings: {}, simulatorElements: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', androidSupport: message.androidSupport ?? 'noSdk', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, modCatalog: message.modCatalog ?? [], editors: message.editors ?? [],
           awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, sessions),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -801,6 +843,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (seenElsewhere !== s.seen) writePreference('seen', seenElsewhere);
         set({ sessions: { ...previous, [message.session.id]: message.session }, seen: seenElsewhere });
         followTeamWriter(previous[message.session.id], message.session);
+        if (s.modWriter) set({ modWriter: withSession(s.modWriter, previous[message.session.id], message.session) });
         if (s.awaitingNew && !previous[message.session.id]) {
           // a new session with several open joins them when there is room, else takes the place of the one in use
           // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
@@ -838,6 +881,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'setup': set((s) => ({ setupGit: message.git, setupChecks: s.setupChecks + 1 })); break;
       case 'terminals': set({ terminals: message.choices }); break;
       case 'forges': set({ forges: message.forges }); break;
+      case 'tools': set({ tools: message.state }); break;
       case 'trustNeeded': if (lastCreate) set({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate } }); break;
       case 'forgotten': {
         const { [message.sessionId]: _removed, ...sessions } = s.sessions;
@@ -897,6 +941,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'claudeAccount': set({ claudeAccount: message.account }); break;
       case 'accounts': set({ accounts: message.accounts }); break;
       case 'appUpdate': set({ appUpdate: message.update }); break;
+      case 'git': case 'gitStale': case 'gitFiles': case 'gitDone': case 'pr': case 'prFiles': useGit.getState().receive(message); break;
       case 'changes': set({ changes: { ...s.changes, [message.sessionId]: message.changes } }); break;
       case 'browser': {
         const id = browserId(message.sessionId, message.lane);
@@ -995,19 +1040,22 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'mods': {
         const ready = message.mods.filter((mod) => !mod.draft && s.modsInMaking.includes(mod.id));
         const gone = s.modsInMaking.filter((id) => !message.mods.some((mod) => mod.id === id));
-        set({ mods: message.mods, ...(ready.length || gone.length ? { modsInMaking: s.modsInMaking.filter((id) => !gone.includes(id) && !ready.some((mod) => mod.id === id)) } : {}) });
+        const installed = s.installHere ? message.mods.find((mod) => mod.catalog?.id === s.installHere) : undefined;
+        set({ mods: message.mods, modWriter: withMods(s.modWriter, message.mods), ...(installed ? { installHere: null, madeHere: installed.id } : {}), ...(ready.length || gone.length ? { modsInMaking: s.modsInMaking.filter((id) => !gone.includes(id) && !ready.some((mod) => mod.id === id)) } : {}) });
         for (const mod of ready) s.toast('success', t.mods.ready(mod.name));
         break;
       }
       case 'modCreated':
         if (s.modHere) set({ modHere: false, madeHere: message.id, modsInMaking: [...s.modsInMaking, message.id] });
+        else if (s.modWriter && !s.modWriter.modId) set({ modWriter: { ...s.modWriter, modId: message.id, sessionId: message.sessionId }, modsInMaking: [...s.modsInMaking, message.id] });
         else get().openMod(message.id);
         break;
       case 'modEnv': heardModEnv(message.id, message.env); break;
+      case 'modAnswer': heardModAnswer(message.call, message.answer); break;
       case 'modStore': heardModStore(message.id, message.name, message.value); break;
       case 'toast':
         s.toast(message.kind, message.text, true);
-        if (message.kind === 'error') set({ awaitingNew: false, teamWriters: withoutPending(s.teamWriters) });
+        if (message.kind === 'error') set({ awaitingNew: false, teamWriters: withoutPending(s.teamWriters), ...(s.modWriter && !s.modWriter.modId ? { modWriter: null } : {}) });
         break;
       // emptied from a page (this one or another): this page's own toasts go too
       case 'logs': set({ serverLogs: message.entries, ...(message.cleared ? { shownToasts: [] } : {}) }); break;
@@ -1036,7 +1084,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   show: (sessionId) => {
-    if (get().recapOpen || get().modPage) get().setView('focus');
+    if (get().recapOpen || get().modPage || get().addons) get().setView('focus');
     const s = get();
     if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
         const runId = s.sessions[sessionId]?.team?.runId;
@@ -1211,9 +1259,24 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (get().selectedId === sessionId) get().showPanel('pages');
   },
 
-  openModsPanel: (open) => set({ modsOpen: open, modSettings: null }),
-
-  openModSettings: (id) => set({ modsOpen: true, modSettings: id }),
+  openModSettings: (id) => {
+    if (id && get().view !== 'dashboards') get().openAddons('mods');
+    set({ modSettings: id });
+  },
+  openModConnect: (id) => set({ modConnecting: id }),
+  connectMod: (id, env) => {
+    const s = get();
+    if (!s.send({ t: 'connectMod', id, env })) return false;
+    set({ modConnections: s.modConnections + 1 });
+    return true;
+  },
+  giveConnection: (id, connection) => {
+    const s = get();
+    if (!s.send({ t: 'connectMod', id, connection })) return false;
+    set({ modConnections: s.modConnections + 1 });
+    return true;
+  },
+  disconnectMod: (id) => { get().send({ t: 'disconnectMod', id }); },
 
   configureMod: (id, settings) => { get().send({ t: 'configureMod', id, settings }); },
 
@@ -1240,9 +1303,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     get().undockMod(id);
   },
 
-  createMod: (text, here = false) => {
-    if (!get().send({ t: 'createMod', text, ...(here ? { background: true as const } : {}) })) return false;
-    set(here ? { modHere: true, modsOpen: false } : { awaitingNew: true, modsOpen: false });
+  createMod: (text) => {
+    if (!get().send({ t: 'createMod', text, background: true })) return false;
+    set({ modHere: true });
     return true;
   },
 
@@ -1259,11 +1322,15 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     get().send({ t: 'deleteMod', id });
   },
 
+  installMod: (entry, here = false) => { if (get().send({ t: 'installMod', entry }) && here) set({ installHere: entry }); },
+  installAnother: (entry) => { get().send({ t: 'installMod', entry, another: true }); },
+  updateMod: (id) => { get().send({ t: 'updateMod', id }); },
+
   editMod: (id) => {
     const s = get();
     const mod = s.mods?.find((each) => each.id === id);
     if (!mod) return;
-    set({ modsOpen: false });
+    s.setView('focus');
     const session = Object.values(s.sessions).find((each) => each.cwd === mod.folder);
     if (session) s.show(session.id);
     else s.createSession({ cwd: mod.folder, model: s.preferences.model || undefined, permissionMode: s.preferences.permissionMode });
@@ -1346,6 +1413,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (s.recapOpen) set({ recapOpen: false, recapBack: null });
     if (s.automataOpen) set({ automataOpen: false });
     if (s.teamsOpen) set({ teamsOpen: false });
+    if (s.addons || s.modSettings) set({ addons: null, modSettings: null });
     if (s.modPage) s.openModPage(null);
     writePreference('view', view);
     if (view !== 'focus') set({ launcherOpen: false });
@@ -1394,6 +1462,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (open && get().modPage) get().openModPage(null);
     if (open && get().view !== 'focus') get().setView('focus');
     if (open && get().teamsOpen) set({ teamsOpen: false });
+    if (open && get().addons) set({ addons: null });
     if (open && get().recapOpen) set({ recapOpen: false, recapBack: null });
     // a thread is read again each time it is shown: what was kept may have missed events while the page was away
     set((state) => ({ automataOpen: open, automataFresh: open && fresh, automatonId: open ? runId : null, automatonAgent: open && runId ? agent : null, automatonLogs: !open ? {} : runId ? Object.fromEntries(Object.entries(state.automatonLogs).filter(([id]) => id !== runId)) : state.automatonLogs }));
@@ -1401,15 +1470,16 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
   openRecap: (open) => {
     if (open && get().modPage) get().openModPage(null);
-    const { view, automataOpen, teamsOpen, recapOpen, recapBack } = get();
+    const { view, automataOpen, teamsOpen, addons, recapOpen, recapBack } = get();
     if (open === recapOpen) return;
-    if (open) set({ recapOpen: true, recapBack: { view, automataOpen, teamsOpen }, view: 'focus', automataOpen: false, teamsOpen: false });
+    if (open) set({ recapOpen: true, recapBack: { view, automataOpen, teamsOpen, addons }, view: 'focus', automataOpen: false, teamsOpen: false, addons: null });
     else set({ recapOpen: false, recapBack: null, ...recapBack });
   },
   openTeams: (open, teamId = null) => {
     if (open && get().modPage) get().openModPage(null);
     if (open && get().view !== 'focus') get().setView('focus');
     if (open && get().automataOpen) set({ automataOpen: false });
+    if (open && get().addons) set({ addons: null });
     if (open && get().recapOpen) set({ recapOpen: false, recapBack: null });
     set({ teamsOpen: open, teamId: open ? teamId : null, teamError: null });
   },
@@ -1473,7 +1543,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
    * mode the open ones stay, and the launcher opens beside them.
    */
   openNewSession: (draft) => {
-    if (draft && (get().recapOpen || get().modPage)) get().setView('focus');
+    if (draft && (get().recapOpen || get().modPage || get().addons)) get().setView('focus');
     const s = get();
     if (draft && s.view === 'focus' && (s.openIds.length || s.columns.length)) set({ launcherOpen: true, zoomedId: null });
     else if (draft) s.select(null);
@@ -1531,8 +1601,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 /** Sessions waiting for the user and not seen yet, for the tab title. */
 export const selectAttentionCount = (state: CommandPostState) => userQueue(Object.values(state.sessions), state.teams.runs, state.seen).length;
 
-type Pages = Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen' | 'recapOpen'> & Partial<Pick<CommandPostState, 'modPage'>>;
-export const selectSessionsCovered = (state: Pages) => !!state.modPage || state.view === 'dashboards' || state.automataOpen || state.teamsOpen || state.recapOpen;
+type Pages = Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen' | 'recapOpen'> & Partial<Pick<CommandPostState, 'modPage' | 'addons'>>;
+export const selectSessionsCovered = (state: Pages) => !!state.modPage || !!state.addons || state.view === 'dashboards' || state.automataOpen || state.teamsOpen || state.recapOpen;
 
 /** Whether Escape is the selected session's (interrupt it, close a side view, close it): not while Settings or a page lies over it. */
 export const escapeReachesSessions = (state: Pages & Pick<CommandPostState, 'settingsOpen'>) => !state.settingsOpen && !selectSessionsCovered(state);
@@ -1544,3 +1614,7 @@ export const commandsIn = (state: Pick<CommandPostState, 'commands' | 'folderCom
 export const outdatedSessions = (sessions: readonly SessionInfo[], version: string | undefined) =>
   version ? sessions.filter((session) => session.claudeVersion !== undefined && session.claudeVersion !== version) : [];
 export const selectOutdatedCount = (state: CommandPostState) => outdatedSessions(Object.values(state.sessions), state.claude?.version).length;
+
+setOfflineText(() => t.git.offline);
+setGitTransport((message) => useSessions.getState().send(message));
+useSessions.subscribe((state, before) => { if (state.connection !== before.connection && state.connection !== 'live') dropWaiting(); });

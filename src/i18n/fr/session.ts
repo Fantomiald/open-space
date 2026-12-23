@@ -184,7 +184,13 @@ export const session = {
     },
     /** the files a session sent (SendUserFile) and the picture viewer */
     files: { read: 'Lire', open: 'Voir en grand', play: 'Lire la vidéo', listen: 'Écouter', pause: 'Pause', seek: 'Avancer dans le son', unplayable: 'Ce son ne se lit pas ici', download: 'Télécharger', missing: 'pas gardé (trop gros ou introuvable)' },
-    viewer: { loading: 'Chargement…', unreadable: 'Impossible de lire ce fichier.', close: 'Fermer', original: 'Ouvrir l’original', onClaude: 'Ouvrir sur claude.ai' },
+    result: {
+      checks: 'Vérifications', replaced: 'remplacée',
+      status: { passed: 'réussi', failed: 'échoué', stale: 'fichiers modifiés depuis', unseen: 'pas confirmé' },
+      tests: (passed: number, failed: number) => (failed ? `${failed} ${failed > 1 ? 'échecs' : 'échec'} sur ${passed + failed}` : `${passed} ${passed > 1 ? 'tests réussis' : 'test réussi'}`),
+      fixed: 'échouait avant', more: (count: number) => `${count} lignes de plus`,
+    },
+    viewer: { overlay: 'Superposer', overlaySlide: (left: string, right: string) => `${left} à gauche, ${right} à droite`, previous: 'Précédent', next: 'Suivant', loading: 'Chargement…', unreadable: 'Impossible de lire ce fichier.', close: 'Fermer', original: 'Ouvrir l’original', onClaude: 'Ouvrir sur claude.ai' },
     /** a page a session published on claude.ai (its Artifact tool) */
     artifact: { open: (title: string) => `Voir « ${title} » en grand`, enlarge: 'Voir en grand', onClaude: 'Ouvrir sur claude.ai' },
     compacted: (auto: boolean, before: number, after: number, idle = false) => `Conversation ${idle ? 'compactée pendant la pause' : auto ? 'compactée automatiquement' : 'compactée'}: ${tokenCount(before, 'fr-FR')} → ${tokenCount(after, 'fr-FR')} jetons`,

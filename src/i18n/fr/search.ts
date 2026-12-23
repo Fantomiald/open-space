@@ -27,6 +27,7 @@ export const search = {
   states: { work: 'Au travail', waiting: 'À toi', ready: 'Prête', resting: 'En veille', closed: 'En veille', error: 'Erreur' },
   actions: {
     newSession: 'Nouvelle session',
+    tools: 'Outils',
     mods: 'Mods',
     settings: 'Ouvrir les réglages',
     usage: 'Usage et coûts',
@@ -47,6 +48,7 @@ export const search = {
   /** more words each action answers to */
   actionWords: {
     newSession: 'lancer créer démarrer agent',
+    tools: 'outils mcp serveur connecter brancher linear jira notion sentry github figma',
     mods: 'mod fenêtre widget graphique panneau',
     settings: 'préférences options',
     usage: 'coût prix dépense tokens facture dollars',

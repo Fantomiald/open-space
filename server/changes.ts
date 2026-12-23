@@ -12,7 +12,7 @@ import { asArray, asString, isJson } from './json.ts';
 
 const EDITING_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const FILE_LIMIT = 200;
-const PATCH_LIMIT = 80 * 1024;
+export const PATCH_LIMIT = 80 * 1024;
 const TOTAL_LIMIT = 800 * 1024;
 const UNTRACKED_LIMIT = 4 * 1024 * 1024;
 /** Git's empty tree: what a repository without any commit is compared with. */
@@ -158,7 +158,7 @@ export function splitPatch(text: string): Map<string, string> {
 const cutPatch = (patch: string): { patch: string; truncated?: true } => (patch.length > PATCH_LIMIT ? { patch: patch.slice(0, patch.lastIndexOf('\n', PATCH_LIMIT) + 1), truncated: true } : { patch });
 
 /** A new file not yet known to git, as an addition of all its lines. */
-async function untracked(file: string): Promise<Omit<FileChange, 'path'>> {
+export async function untracked(file: string): Promise<Omit<FileChange, 'path'>> {
   const info = await stat(file).catch(() => null);
   if (!info) return { status: 'deleted', added: 0, removed: 0, patch: '' };
   if (info.size > UNTRACKED_LIMIT) return { status: 'added', added: 0, removed: 0, patch: '', truncated: true };
@@ -227,6 +227,13 @@ async function branchWork(cwd: string, base: string): Promise<{ top: string; sta
   }
 }
 
+/** The files a session and its sub-agents wrote with their editing tools, the last written last. */
+export async function writtenFiles(cwd: string, sessionId: string, home?: string, logged: readonly string[] = []): Promise<string[]> {
+  const perTranscript: string[][] = [];
+  for (const file of await transcripts(cwd, sessionId, home)) perTranscript.push(await editedIn(file));
+  return [...new Set([...perTranscript.flat(), ...logged])];
+}
+
 /**
  * The changes of a session's files. `allowed`: whether a folder may be read (inside the roots); a file outside them, or
  * outside any git repository, is listed without its diff. `base`: the session works on a branch of its own, which is
@@ -234,9 +241,7 @@ async function branchWork(cwd: string, base: string): Promise<{ top: string; sta
  * transcript of Claude Code holds.
  */
 export async function sessionChanges(cwd: string, sessionId: string, allowed: (directory: string) => boolean, home?: string, base?: string, logged: readonly string[] = []): Promise<SessionChanges> {
-  const perTranscript: string[][] = [];
-  for (const file of await transcripts(cwd, sessionId, home)) perTranscript.push(await editedIn(file));
-  const edited = [...new Set([...perTranscript.flat(), ...logged])];
+  const edited = await writtenFiles(cwd, sessionId, home, logged);
   const branch = base ? await branchWork(cwd, base) : null;
   const files = [...new Set([...(branch?.files ?? []), ...edited])].slice(-FILE_LIMIT);
   const repositories = new Map<string, string[]>();

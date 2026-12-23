@@ -121,7 +121,7 @@ export function useRailMenu() {
   const pinsMods = useCanSet('railMods'), addsShortcuts = useCanSet('railShortcuts'), creates = useCan('createMod');
   const allowed = useAllowed();
   const small = useMedia(SMALL_SCREEN);
-  const { openModsPanel, setPreferences } = useSessions.getState();
+  const { openAddons, setPreferences } = useSessions.getState();
   const words = t.mods.shortcuts;
   const known = pins.filter((id) => mods.some((mod) => mod.id === id));
   const free = mods.filter((mod) => !mod.draft && !pins.includes(mod.id));
@@ -130,7 +130,7 @@ export function useRailMenu() {
       const Icon = MOD_ICONS[mod.icon];
       return { label: mod.name, icon: <Icon />, run: () => setPreferences({ railMods: [...known, mod.id] }) };
     }),
-    { label: t.mods.dashboards.allMods, icon: <ModsIcon />, run: () => openModsPanel(true), apart: true },
+    { label: t.mods.dashboards.allMods, icon: <ModsIcon />, run: () => openAddons('mods'), apart: true },
   ];
   const kinds = (['pipeline', 'trigger', 'command', 'session'] as const).filter((kind) => allowed[kind]);
   const full = count >= MAX_RAIL_SHORTCUTS;
@@ -150,7 +150,7 @@ export function useRailMenu() {
             </Submenu>
           )}
           {addsShortcuts && full && <MenuItems close={close} items={[{ label: words.add, title: words.full(MAX_RAIL_SHORTCUTS), icon: <PlusIcon />, run: close, disabled: true }]} />}
-          {creates && <MenuItems close={close} items={[{ label: t.mods.dashboards.newMod, icon: <PlusIcon />, run: () => openModsPanel(true) }]} />}
+          {creates && <MenuItems close={close} items={[{ label: t.mods.dashboards.newMod, icon: <PlusIcon />, run: () => openAddons('mods') }]} />}
         </ContextMenu>
       )}
       {adding && <ShortcutPicker kind={adding} onClose={() => setAdding(null)} />}

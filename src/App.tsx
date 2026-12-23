@@ -6,7 +6,8 @@ import { TeamsPage } from './command/TeamsDialog.tsx';
 import { RecapPage } from './command/RecapPage.tsx';
 import { onTouch, touch } from './lib/touch.ts';
 import { ABSENCE_MS, AWAY_MS } from '../shared/absence.ts';
-import { ModsDialog } from './command/ModsPanel.tsx';
+import { ModConnectDialog } from './command/ModConnect.tsx';
+import { AddonsPage } from './command/AddonsPage.tsx';
 import { ModWindows } from './command/ModWindows.tsx';
 import { Dashboards } from './command/Dashboards.tsx';
 import { BrowserPip } from './command/BrowserPip.tsx';
@@ -34,7 +35,8 @@ import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
 import { runningDrawings, runningShells } from './state/feed.ts';
 import { runSessions } from './state/teams.ts';
-import { can, isLimited } from './state/scope.ts';
+import { can } from './state/scope.ts';
+import { dashboardsClosed } from './state/dashboards-shown.ts';
 import { isRunning } from './state/labels.ts';
 import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
@@ -59,10 +61,10 @@ export function App() {
   const view = useSessions((s) => s.view);
   usePhoneBack(usePhone());
   useEffect(() => { document.documentElement.dataset.mode = 'focus'; }, []);
-  const noMods = useSessions((s) => isLimited(s.scope) && !s.mods?.length);
+  const noDashboards = useSessions(dashboardsClosed);
   useEffect(() => {
-    if (noMods && view === 'dashboards') useSessions.getState().setView('focus');
-  }, [view, noMods]);
+    if (noDashboards && view === 'dashboards') useSessions.getState().setView('focus');
+  }, [view, noDashboards]);
   const attention = useSessions(selectAttentionCount);
   const selectedId = useSessions((s) => s.selectedId);
   const aquarium = useSessions((s) => s.preferences.aquarium);
@@ -75,7 +77,8 @@ export function App() {
   const automataPage = useSessions((s) => s.automataOpen && s.view === 'focus');
   const teamsPage = useSessions((s) => s.teamsOpen && s.view === 'focus');
   const recapPage = useSessions((s) => s.recapOpen && s.view === 'focus');
-  const page = automataPage || teamsPage || recapPage;
+  const addonsPage = useSessions((s) => (s.view === 'focus' ? s.addons : null));
+  const page = automataPage || teamsPage || addonsPage !== null || recapPage;
   const covered = useSessions(selectSessionsCovered);
   usePageStyle();
   useCacheAlerts();
@@ -253,7 +256,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // a session or a mod's window opened from the dashboards (the search, the mods' dialog, a notification) is shown in the office
+  // a session or a mod's window opened from the dashboards (the search, a notification) is shown in the office
   useEffect(() => useSessions.subscribe((s, before) => {
     if (s.view !== 'dashboards') return;
     const session = s.selectedId && s.selectedId !== before.selectedId;
@@ -280,7 +283,7 @@ export function App() {
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
       <main className="cp-main" data-detail={view !== 'dashboards' && !page && selectedId !== null} data-view={view} data-page={page ? 'automata' : undefined}>
         <div className="cp-main__content">
-          {recapPage ? <RecapPage /> : teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : null}
+          {recapPage ? <RecapPage /> : teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : addonsPage ? <AddonsPage key={addonsPage} page={addonsPage} /> : view === 'dashboards' ? <Dashboards /> : null}
           <Activity mode={covered ? 'hidden' : 'visible'}><SessionList /></Activity>
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
@@ -294,7 +297,7 @@ export function App() {
       <SettingsDialog />
       <BoardDialog />
       <BranchesDialog />
-      <ModsDialog />
+      <ModConnectDialog />
       <TrustDialog />
       {known && <WhatsNew />}
       {known && <NoticeCards />}

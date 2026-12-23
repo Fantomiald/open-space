@@ -1,6 +1,7 @@
 // The contract between the browser and the bridge (the Node server driving Claude Code).
 // Everything goes through one JSON WebSocket. Erasable syntax only: Node reads this file as is
 // (no compilation step), and so does Vite.
+import type { GitAction, GitFile, GitOutcome, GitRange, GitState, PrAction, PrDetail, PrPilot } from './git.ts';
 import type { RailShortcut } from './rail.ts';
 import type { Absence } from './absence.ts';
 import type { AccountColor } from './account-colors.ts';
@@ -24,7 +25,8 @@ import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
 import type { ShortcutAction } from './shortcuts.ts';
-import type { ModInfo, ModSettings } from './mods.ts';
+import type { HiddenServers, ToolsState, ToolUses } from './tools.ts';
+import type { CatalogMod, ModAnswer, ModInfo, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
 import type { CostReport } from './usage.ts';
 import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
@@ -86,7 +88,7 @@ export type OfficeEvent =
   | { k: 'shell_done'; id: string; code: number | null; output: string; ms: number; byUser?: true }
   /** files a session's Claude (or one of its sub-agents) sent the user with its SendUserFile tool, and what it said of them */
   /** `generated`: a picture an agent made for the session (the generate_image tool): who made it, from what, its size in pixels */
-  | { k: 'files'; who: string; caption?: string; files: SentFile[]; generated?: GeneratedPicture }
+  | { k: 'files'; who: string; caption?: string; files: SentFile[]; generated?: GeneratedPicture; result?: ResultInfo }
   /** a page Claude published on claude.ai with its Artifact tool: its address there, and `stored` the copy of its HTML under /attachments/ (null when it could not be kept) */
   | { k: 'artifact'; who: string; title: string; url: string; stored: string | null; /** the page with the files it loads, served under /pages/ */ bundle?: string }
   /** the conversation was summarized to free its context (/compact, or automatically when full): its size before and after, in tokens */
@@ -116,6 +118,13 @@ export const TEXT_EXTENSIONS: ReadonlySet<string> = new Set(['md', 'markdown', '
 export interface GeneratedPicture { by: WorkerCli; prompt: string; width?: number; height?: number; run?: string }
 
 export interface ImageFailure { by: WorkerCli; cause: 'limit' | 'signedOut' | 'noImage' | 'error'; reason: string }
+
+export type CheckStatus = 'passed' | 'failed' | 'stale' | 'unseen';
+/** `status`: read from the session's own commands (server/result-card.ts), never from what the agent says */
+/** `label`: what it checks, in the agent's words; `output`: what it wrote; `fixed`: it failed earlier in the session, and passes now */
+export interface ResultCheck { command: string; label?: string; status: CheckStatus; output?: ToolOutput; fixed?: true }
+/** A result card (the show_result tool): `labels` name its files, in their order; none when only its checks show the work. */
+export interface ResultInfo { title: string; labels: string[]; checks: ResultCheck[] }
 
 export interface SentFile { title: string; stored: string | null; image: boolean; page?: true; video?: true; size: number }
 
@@ -213,6 +222,8 @@ export const isPermissionMode = (value: unknown): value is PermissionMode => PER
 
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
 export interface SubagentInfo { id: string; name: string; type: string; task?: string }
+import type { WorkerOption } from './agent-options.ts';
+export type { WorkerOption, WorkerOptionValue } from './agent-options.ts';
 export { type AddedAgent, agentClis, IMAGE_AGENTS, type ImageAgentChoice, imageOrder, isWorkerCli, providerCan, providerName, type ProviderCapability, type WorkerCli } from './providers.ts';
 /**
  * Each built-in agent of shared/providers.ts in the settings: `<cli>Worker`, whether sessions may hand it work or run on it, when its
@@ -239,7 +250,8 @@ export type WorkerKind = 'review' | 'task' | 'image';
 export type WorkerSignIn = 'ready' | 'signedOut';
 export interface WorkerModel { id: string; name: string }
 export interface WorkerLimit { percent: number; windowMinutes: number; resetsAt: number }
-export interface WorkerDetails { models: WorkerModel[]; limits: WorkerLimit[]; plan?: string }
+/** `options`: what its sessions can be set to besides the model, as it last said (shared/agent-options.ts) */
+export interface WorkerDetails { models: WorkerModel[]; limits: WorkerLimit[]; plan?: string; options?: WorkerOption[] }
 /** A helper another CLI runs for a session (server/workers/registry.ts); `since`: when it started, in ms. */
 export interface WorkerInfo { id: string; name: string; worker: WorkerCli; kind: WorkerKind; since: number }
 /**
@@ -290,7 +302,9 @@ export interface FileDiff { path: string; created: boolean; added: number; remov
 
 /** What a tool call gave back, for the thread: its first lines and how many it had (`read`: a file read, only counted). */
 /** `image`: the stored name (server/attachments.ts) of the picture a Read call gave back, shown with the detailed actions. */
-export interface ToolOutput { lines: string[]; total: number; read?: true; image?: string }
+/** `end`: its last lines, when `lines` stops before them; `tests`: what a test runner counted (server/test-count.ts) */
+export interface ToolOutput { lines: string[]; total: number; read?: true; image?: string; end?: string[]; tests?: TestCount }
+export interface TestCount { passed: number; failed: number }
 /** What a session changed: the files with changes not committed yet, the latest first; `touched`: all the files it wrote. */
 export interface SessionChanges { files: FileChange[]; added: number; removed: number; touched: number }
 
@@ -532,6 +546,10 @@ export interface SessionInfo {
   providerSeen?: Partial<Record<'claude' | WorkerCli, number>>;
   /** the model chosen in this session for each agent */
   providerModels?: Partial<Record<WorkerCli, string>>;
+  /** what was chosen in this session for each agent's own options (effort, speed…), by option id */
+  providerOptions?: Partial<Record<WorkerCli, Record<string, string>>>;
+  /** the options the agent it runs on offers this session now, with their current values (ACP configOptions); kept, so the menu has them before the agent starts again */
+  agentOptions?: WorkerOption[];
   /** the slash commands of the agent it runs on (ACP available_commands_update), offered by "/" instead of Claude Code's; not kept */
   commands?: SlashCommand[];
   /** the agent a usage limit made it leave, and when that limit resets (epoch ms, absent once it did): it is offered to go back there */
@@ -672,7 +690,8 @@ export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
 
 /** What the session's model panel changes ('' : the default); what is left out stays as it is. */
-export interface TuneChange { model?: string; effort?: Effort | ''; ultracode?: boolean; fastMode?: boolean; permissionMode?: PermissionMode }
+/** `options`: an agent's own options, by id (shared/agent-options.ts); they apply to a session on an agent only */
+export interface TuneChange { model?: string; effort?: Effort | ''; ultracode?: boolean; fastMode?: boolean; permissionMode?: PermissionMode; options?: Record<string, string> }
 
 /** A model Claude Code offers (from its initialize answer): `value` is what --model takes ('default' : its default). */
 /** A model Claude Code offers: `fast` when it takes fast mode. */
@@ -713,6 +732,8 @@ export interface SessionOptions {
   provider?: WorkerCli | 'claude';
   /** the model of that agent for this session ('' or absent: the setting's); `model` stays Claude's */
   providerModel?: string;
+  /** that agent's own options for this session, by id (effort, speed…) */
+  providerOptions?: Record<string, string>;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
@@ -823,6 +844,10 @@ export interface Preferences extends WorkerPreferences {
   tagRules?: TagRules;
   railMods?: string[];
   railShortcuts?: RailShortcut[];
+  /** the user's MCP servers each account's sessions start without (Tools page); absent: every account sees them all */
+  hiddenServers?: HiddenServers;
+  /** the connection each account or agent uses of each tool (Tools page); absent: the first one */
+  toolUses?: ToolUses;
   automataPaused: boolean;
   runPermissionMinutes: number;
   /** when an agent hits its usage limit, the sessions it stopped go on with another one, and back, without asking */
@@ -1030,6 +1055,18 @@ export type ClientMessage =
   | { t: 'suggestRoots' }
   /** reads the forges' CLIs again (answered with `forges`) */
   | { t: 'forges' }
+  /** the Tools page is opened: reads the MCP servers and how each stands (server/tools.ts, answered with `tools`); `again`: even those just read; `list`: only which servers there are, for "@" to name them */
+  | { t: 'tools'; again?: true; list?: true }
+  /** signs in to a tool of the catalogue (shared/tools.ts), or to the user's own server by its address: a new connection each time (server/connections.ts); a `claudeOnly` tool is added to Claude Code instead, which signs `account` in */
+  | { t: 'addTool'; tool: string; account?: string }
+  | { t: 'addServer'; name: string; url: string }
+  /** opens the browser again for a connection, stops waiting for it, or signs it out and forgets it */
+  | { t: 'connection'; id: string; do: 'login' | 'cancel' | 'remove' }
+  | { t: 'nameConnection'; id: string; label: string }
+  /** signs out of a tool everywhere and removes it */
+  | { t: 'removeServer'; name: string }
+  /** signs an account in to a server (the browser opens), stops waiting for it, or signs it out */
+  | { t: 'serverLogin' | 'serverLoginCancel' | 'serverLogout'; name: string; account: string }
   | { t: 'checkSetup' }
   | { t: 'testNotification' }
   /** stops watching a session's pull request (`unlink`: also takes it off the session) */
@@ -1101,6 +1138,14 @@ export type ClientMessage =
   | { t: 'checkApp' }
   /** what a session changed in its files */
   | { t: 'changes'; sessionId: string }
+  /** the Git panel (shared/git.ts): the session's repositories, the files of a range, an action (`id` comes back in gitDone) */
+  | { t: 'git'; sessionId: string }
+  | { t: 'gitFiles'; sessionId: string; root: string; range: GitRange }
+  | { t: 'gitAct'; sessionId: string; id: string; action: GitAction }
+  /** a linked pull request read in detail now (`known`: what is known is enough if recent), its files, an action on it or its pilot */
+  | { t: 'pr'; sessionId: string; url: string; known?: true }
+  | { t: 'prFiles'; sessionId: string; url: string }
+  | { t: 'prAct'; sessionId: string; url: string; id: string; action: PrAction }
   /** the explorer of a session's folder: a folder listed ('' : the session's folder), a file read or saved, a file or a folder made, renamed or deleted */
   | { t: 'listFolder'; sessionId: string; folder: string }
   | { t: 'readFile'; sessionId: string; path: string }
@@ -1150,12 +1195,24 @@ export type ClientMessage =
   | { t: 'searchNotes'; query: string }
   /** a new mod (shared/mods.ts): its folder is made, and a session starts there with what the user asks it to be */
   | { t: 'createMod'; text: string; background?: true }
+  /** installs a mod of the catalogue (shared/mods.ts CatalogMod): a copy in the user's mods; `another`: one more, for another account */
+  | { t: 'installMod'; entry: string; another?: true }
+  /** brings a mod installed from the catalogue to the catalogue's version: its page is replaced, its data and settings stay */
+  | { t: 'updateMod'; id: string }
   /** puts a mod's folder in the Trash */
   | { t: 'deleteMod'; id: string }
   /** the user has a mod's window open: its data counts as seen */
   | { t: 'modSeen'; id: string }
   /** what the user set in a mod's settings */
   | { t: 'configureMod'; id: string; settings: ModSettings }
+  /** the user connects a mod to its service: it may read and act there, with the variables it asked for */
+  | { t: 'connectMod'; id: string; env: { name: string; value: string }[] }
+  /** the same, with a connection of the Tools page instead */
+  | { t: 'connectMod'; id: string; connection: string }
+  /** ends it, and forgets the variables it asked for */
+  | { t: 'disconnectMod'; id: string }
+  /** an operation a mod's page asks of its service through the server (answered with `modAnswer`, under the same `call`) */
+  | { t: 'modCall'; id: string; call: string; operation: string; args: Record<string, unknown> }
   /** the variables the user gave a mod, which its page asks for (answered with `modEnv`) */
   | { t: 'modEnv'; id: string }
   /** a value a mod's page saved (answered with `modStore`) */
@@ -1253,7 +1310,7 @@ export type ClientMessage =
   | { t: 'terminalClose'; terminalId: string };
 
 export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; simulators?: Record<string, SimulatorState>; simulatorApps?: Record<string, SimulatorApp>; simulatorSupport?: SimulatorSupport; androidSupport?: AndroidSupport; iosFolders?: string[]; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; simulators?: Record<string, SimulatorState>; simulatorApps?: Record<string, SimulatorApp>; simulatorSupport?: SimulatorSupport; androidSupport?: AndroidSupport; iosFolders?: string[]; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
   | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[] }
   /** the questions Claude's usage limit asks now (server/limit-question.ts), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
@@ -1270,6 +1327,8 @@ export type ServerMessage =
   | { t: 'setup'; git: string | null }
   /** what the forges' CLIs say (on connect and after `forges`) */
   | { t: 'forges'; forges: ForgeStatus[] }
+  /** the user's MCP servers, once the Tools page asked, then at every change */
+  | { t: 'tools'; state: ToolsState }
   | { t: 'terminals'; choices: TerminalChoice[] }
   /** every tab of the integrated terminal, sent on connect and whenever one opens, ends or closes; `available` false: no pseudo-terminal on this computer (node-pty did not load) */
   | { t: 'terminalTabs'; available: boolean; tabs: TerminalTab[] }
@@ -1307,6 +1366,13 @@ export type ServerMessage =
   /** where the Mac app is with a new Open Space (only when the bridge runs inside it) */
   | { t: 'appUpdate'; update: AppUpdate }
   | { t: 'changes'; sessionId: string; changes: SessionChanges }
+  | { t: 'git'; sessionId: string; state: GitState }
+  /** something changed in the session's repositories: a page that shows them asks again */
+  | { t: 'gitStale'; sessionId: string }
+  | { t: 'gitFiles'; sessionId: string; root: string; range: GitRange; files: GitFile[] }
+  | { t: 'gitDone'; id: string; outcome: GitOutcome }
+  | { t: 'pr'; sessionId: string; url: string; detail?: PrDetail; pilot: PrPilot; error?: string }
+  | { t: 'prFiles'; sessionId: string; url: string; files: GitFile[]; error?: string }
   /** a folder of a session's explorer; `entries` null: it is not there any more */
   | { t: 'folder'; sessionId: string; folder: string; entries: FileEntry[] | null }
   /** a file of a session's explorer: read, saved, or not saved because it changed on the disk since (as it is now) */
@@ -1339,6 +1405,8 @@ export type ServerMessage =
   /** the answer to 'findPaths': the best paths for `query`, at most MAX_PATH_MATCHES */
   | { t: 'paths'; id: number; query: string; paths: PathEntry[] }
   | { t: 'costs'; report: CostReport }
+  /** what a mod's service answered its page (`modCall`) */
+  | { t: 'modAnswer'; call: string; answer: ModAnswer }
   /** the user's mods, whenever one is made, changed or removed */
   | { t: 'mods'; mods: ModInfo[] }
   /** the mod just made for the user's request, and the session writing it */

@@ -23,10 +23,11 @@ import { hasSharedBrowser } from './browser.ts';
 import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
+import { agentRunner, type NamedTool, type ToolRunner, toolsNotSessions } from '../shared/tools.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
 import { displayName, isNumberedName } from '../shared/session-names.ts';
 import type { AgentTurn } from '../shared/agent-usage.ts';
-import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, ResultInfo, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import { awaitsResult, RESULT_TRIES, type ResultWriter } from './turn-result.ts';
@@ -44,12 +45,13 @@ import { mayRestWhenDone } from './spawned.ts';
 import { MAX_NAME } from './messages.ts';
 import { isSavedTag, parseTagsByHand, storedTags, type SavedTag, type TagFallback } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
+import { storedChoices, storedOptions } from '../shared/agent-options.ts';
 import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import { draftTitle, pickSessionName } from './names.ts';
 import type { Titler } from './auto-title.ts';
-import { loggedFiles, sessionChanges } from './changes.ts';
+import { loggedFiles, sessionChanges, writtenFiles } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { MAX_FIRST_MESSAGE, Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
@@ -103,7 +105,7 @@ export interface SessionManagerDeps {
   home?: string;
   /** a session now waits for the user (see Session's deps) */
   onAttention?: SessionDeps['onAttention'];
-  onFiles?: (sessionId: string, caption: string, files: SentFile[]) => void;
+  onFiles?: (sessionId: string, caption: string, files: SentFile[], result?: ResultInfo) => void;
   onSubagentLeft?: (sessionId: string, type: string) => void;
   /** a turn ended (after the manager's own work on it) */
   onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
@@ -178,6 +180,12 @@ export interface SessionManagerDeps {
   agentsFound?: () => WorkerCli[];
   /** an agent the user turned off in Settings > Accounts (its switch): never started nor switched to */
   agentOff?: (cli: WorkerCli) => boolean;
+  /** the tools Open Space hands a session of this account or agent (server/tool-relay.ts), their addresses by name */
+  toolServers?: (sessionId: string, runner: ToolRunner) => Record<string, string>;
+  /** the MCP servers of Claude Code a session on this account starts without (shared/tools.ts deniedServers) */
+  hiddenServers?: (account: string) => readonly string[];
+  /** the tools "@" can name in a session of this account or agent (shared/tools.ts) */
+  tools?: (runner: ToolRunner, claude: boolean) => readonly NamedTool[];
   /** a limit question was just asked (its first session joined it): the phones are told once */
   onLimitQuestion?: (question: LimitQuestion, words: { title: string; body: string }) => void;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
@@ -648,6 +656,7 @@ export class SessionManager {
     const mcp = this.deps.openSpaceMcp?.(id, !!info?.untrusted);
     const openSpaceMcpUrl = mcp ? asString(asJson(asJson(asJson(JSON.parse(mcp)).mcpServers)['open-space']).url) || undefined : undefined;
     const model = info?.providerModels?.[acp.provider] ?? this.deps.providerModel?.(acp.provider) ?? '';
+    const chosen = info?.providerOptions?.[acp.provider];
     const env = this.deps.secrets?.env(id) ?? {};
     // a role (a run's, a pipeline agent's) is read as text: the agent has no --agent
     const role = launch.agent ? roleText(launch.cwd, launch.agent, this.deps.home) : '';
@@ -655,12 +664,13 @@ export class SessionManager {
     // Chrome nor the testers (Claude Code's); kept as launched, so the shared browser lets it in
     const mcpConfig = info && !info.untrusted ? this.browserLaunch(id).mcpConfig : undefined;
     this.launchedBrowsers.set(id, mcpConfig ? { mcpConfig } : {});
+    const toolsMcp = this.toolsMcp(id, agentRunner(acp.provider), launch.restrict?.mcpServers);
     const extras = {
       ...(role ? { role } : {}), ...(launch.worktree ? { worktree: launch.worktree } : {}), ...(launch.run ? { run: true } : {}),
       ...(mcpConfig ? { browser: true, shared: hasSharedBrowser(mcpConfig) } : {}),
     };
     return this.deps.spawnAcpProcess({
-      ...launch, ...acp, model, ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
+      ...launch, ...acp, model, ...(chosen ? { options: chosen } : {}), ...(info?.strictModes ? { strictModes: true as const } : {}), ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}), ...(toolsMcp ? { toolsMcp } : {}),
       systemPrompt: acpIdentityPrompt(launch.runOf ?? launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl, launch.ways, extras),
     }, handlers);
   }
@@ -852,6 +862,29 @@ export class SessionManager {
     return log;
   }
 
+  /** The tools a message names with "@" ("@Linear"), each with how the session reaches it. */
+  private introduceTools(tools: readonly NamedTool[], text: string, claude: boolean): string[] {
+    const written = new Set(findMentions(text, tools.map((tool) => tool.name)).map((mention) => mention.name));
+    return tools.filter((tool) => written.has(tool.name)).map((tool) => (tool.server ? st.prompt.mentionTool(tool.name, tool.server, claude) : st.prompt.mentionGithub(tool.name)));
+  }
+
+  /** The tools "@" can name in this session. */
+  private toolsOf(sessionId: string, text: string, others: readonly { name: string; title?: string }[]): NamedTool[] {
+    if (!this.deps.tools || !text.includes('@')) return [];
+    const provider = this.sessions.get(sessionId)?.snapshot().provider;
+    return toolsNotSessions(this.deps.tools(provider ? agentRunner(provider) : this.accountOf(sessionId), !provider), others);
+  }
+
+  /**
+   * The --mcp-config of the tools Open Space is signed in to, for a session of `runner`: like the open-space server, not
+   * for a folder that was not trusted; without those its trigger or its role turns off.
+   */
+  private toolsMcp(id: string, runner: ToolRunner, off: readonly string[] = []): string | undefined {
+    if (this.sessions.get(id)?.snapshot().untrusted) return undefined;
+    const servers = Object.entries(this.deps.toolServers?.(id, runner) ?? {}).filter(([name]) => !off.includes(name));
+    return servers.length ? JSON.stringify({ mcpServers: Object.fromEntries(servers.map(([name, url]) => [name, { type: 'http', url }])) }) : undefined;
+  }
+
   /**
    * The other sessions a message of `sessionId` names with "@", by name or tag: each woken up (a released process cannot be reached)
    * and introduced to Claude, with how to write to it, or as asleep when it cannot be woken ('' : none named).
@@ -859,9 +892,11 @@ export class SessionManager {
   private introduceMentioned(sessionId: string, text: string): string {
     const others = [...this.sessions.values()].map((session) => ({ session, info: session.snapshot() })).filter(({ info }) => info.id !== sessionId);
     const runId = this.sessions.get(sessionId)?.snapshot().team?.runId;
+    const tools = this.toolsOf(sessionId, text, [...others.map(({ info }) => info), ...(this.deps.pipelines?.() ?? [])]);
+    const toolNames = new Set(tools.map((tool) => tool.name.toLowerCase()));
     const mates = new Set((runId ? this.deps.teamNames?.(runId) ?? [] : []).map((name) => name.toLowerCase()));
     const runs = (this.deps.pipelines?.() ?? []).filter((run) => run.id !== runId);
-    const mentions = findMentions(text, mentionNames([...others.map(({ info }) => info), ...runs])).filter((each) => !mates.has(each.name.toLowerCase()));
+    const mentions = findMentions(text, mentionNames([...others.map(({ info }) => info), ...runs])).filter((each) => !mates.has(each.name.toLowerCase()) && !toolNames.has(each.name.toLowerCase()));
     const pipelines = runs.flatMap((run) => {
       const mention = mentions.find((each) => isNamedBy(each.name, run));
       const lead = this.sessions.get(run.leadSessionId);
@@ -872,6 +907,7 @@ export class SessionManager {
       return mention ? [{ session, info, mention: mention.name }] : [];
     });
     return [
+      ...this.introduceTools(tools, text, !this.sessions.get(sessionId)?.snapshot().provider),
       ...pipelines.map(({ run, lead, mention }) => (lead.wake() ? st.prompt.mentionPipeline(mention, run.name, lead.shownName, lead.addressName) : st.prompt.mentionAsleep(mention, lead.shownName))),
       ...found.map(({ session, info, mention }) => (session.wake() ? st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title })) : st.prompt.mentionAsleep(mention, session.shownName))),
     ].join('\n');
@@ -894,7 +930,9 @@ export class SessionManager {
         if (browsers.chrome) this.deps.openUserChrome?.();
         const openSpaceMcp = this.deps.openSpaceMcp?.(info.id, !!this.sessions.get(info.id)?.snapshot().untrusted);
         const workers = this.workersOf(info.id);
-        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
+        const hiddenServers = this.deps.hiddenServers?.(account) ?? [];
+        const toolsMcp = this.toolsMcp(info.id, account, launch.restrict?.mcpServers);
+        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(toolsMcp ? { toolsMcp } : {}), ...(hiddenServers.length ? { hiddenServers } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,
@@ -929,7 +967,7 @@ export class SessionManager {
       bundlePage: (page, files) => bundlePage(attachmentsFolder(this.deps.config.dataDir), page, files),
       onAttention: (kind, session) => this.deps.onAttention?.(kind, session),
       onSubagentLeft: (type) => this.deps.onSubagentLeft?.(info.id, type),
-      onFiles: (caption, files) => this.deps.onFiles?.(info.id, caption, files),
+      onFiles: (caption, files, result) => this.deps.onFiles?.(info.id, caption, files, result),
       sharedBrowser: () => this.hasSharedBrowser(info.id),
       chrome: () => !!this.launchedBrowsers.get(info.id)?.chrome,
       ...(this.deps.secrets ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),
@@ -1087,6 +1125,18 @@ export class SessionManager {
     const logged = provider || providerConversations ? loggedFiles((await this.readLog(id, 0)).events, cwd) : [];
     return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base, logged);
   }
+
+  /** The files a session wrote with its editing tools, for the Git panel (server/git-panel.ts). */
+  async written(id: string): Promise<string[]> {
+    const { cwd, conversationId, provider, providerConversations } = this.session(id).snapshot();
+    return writtenFiles(cwd, conversationId ?? id, this.deps.home, provider || providerConversations ? loggedFiles((await this.readLog(id, 0)).events, cwd) : []);
+  }
+  allows(directory: string): boolean { return resolveAllowedDirectory(directory, this.roots()) !== null; }
+  /** Starts a turn on a prompt of Atrium's own, shown in the thread as `shown`; throws when the session cannot take one now. */
+  ask(id: string, prompt: string, shown: string) { this.session(id).instruct(prompt, shown); }
+  busyNow(id: string): boolean { return this.sessions.get(id)?.isBusy ?? false; }
+  /** Whether the pushes of the session's own shell ask the user first (server/pilot.ts). */
+  holdPushes(id: string, on: boolean) { this.sessions.get(id)?.holdPushes(on); }
 
   /** The Claude Code conversations of an allowed folder that are not open here yet; with `query`, those that contain its words. */
   async conversations(directory: string, query?: string, signal?: AbortSignal): Promise<Conversation[]> {
@@ -1317,11 +1367,10 @@ export class SessionManager {
       info.provider = started.provider;
     }
     if (info.provider) {
-      // what only Claude Code has is not kept for an agent (providerCan); the session's own model wins over the setting's
-      info.effort = undefined;
+      // ultracode is Claude Code's alone; an effort and fast mode go to the agent's options of those kinds, when it has them (acp-session.ts)
       info.ultracode = undefined;
-      info.fastMode = undefined;
       if (options.providerModel) info.providerModels = { [info.provider]: options.providerModel };
+      if (options.providerOptions) info.providerOptions = { [info.provider]: options.providerOptions };
     }
     // the project of its keys (server/vault.ts), read now from the folder the user chose and kept: never read again from
     // files its agent could write (one naming another repository); its worktrees are of the same repository
@@ -1413,6 +1462,12 @@ export class SessionManager {
   liveCount() {
     return [...this.sessions.values()].filter((session) => session.alive && !session.leaving).length;
   }
+
+  /**
+   * Its state, null when it is gone. Pipelines and triggers ask it for many sessions every two seconds: list() copies
+   * every session at each call.
+   */
+  stateOf(id: string): SessionInfo['state'] | null { return this.sessions.get(id)?.state ?? null; }
 
   /** A message sent to it now would start a process: it has none, and nothing else holds its queue (folder being made, usage limit). */
   sleeps(id: string): boolean {
@@ -2015,6 +2070,7 @@ export class SessionManager {
   }
   /** The user saw the session up to `seq`, on one of their screens (SessionInfo.seenSeq); nothing for a session gone meanwhile. */
   markSeen(id: string, seq: number) { this.sessions.get(id)?.markSeen(seq); }
+  showResult(id: string, ...args: Parameters<Session['showResult']>) { return this.session(id).showResult(...args); }
   setPending(id: string, items: readonly unknown[]): string[] { return this.session(id).setPending(items); }
   dismissPending(id: string, itemId: string) { this.session(id).dismissPending(itemId); }
   dismissSuggestedTag(id: string) { this.session(id).suggestTag(undefined); this.save(); }
@@ -2237,6 +2293,8 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     providerConversations: storedByCli(raw.providerConversations, isWorkerCli, (value) => (typeof value === 'string' && AGENT_CONVERSATION.test(value) ? value : undefined)),
     providerSeen: storedByCli(raw.providerSeen, (key): key is Provider => key === 'claude' || isWorkerCli(key), (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
     providerModels: storedByCli(raw.providerModels, isWorkerCli, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
+    providerOptions: storedByCli(raw.providerOptions, isWorkerCli, storedChoices),
+    agentOptions: isWorkerCli(raw.provider) && storedOptions(raw.agentOptions).length ? storedOptions(raw.agentOptions) : undefined,
     limitOrigin: parseLimitOrigin(raw),
     agentLimits: storedByCli(raw.agentLimits, isWorkerCli, (value) => (typeof value === 'number' && value > 0 ? value : undefined)),
     pendingHandoff: parseRelay(raw.pendingHandoff),

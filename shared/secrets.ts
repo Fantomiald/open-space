@@ -41,7 +41,7 @@ export interface KeysCard {
 }
 
 /** Where a key of the vault is kept: its scope, and whose it is for a project, a trigger or a mod. */
-export type VaultScope = { kind: 'project'; path: string } | { kind: 'all' } | { kind: 'trigger'; id: string } | { kind: 'mod'; id: string } | { kind: 'account'; id: string };
+export type VaultScope = { kind: 'project'; path: string } | { kind: 'all' } | { kind: 'trigger'; id: string } | { kind: 'mod'; id: string } | { kind: 'account'; id: string } | { kind: 'tool'; id: string };
 
 /** A key of the vault as the page sees it (never its value): Settings > Keys. `owner`: the project's folder, the trigger's or the mod's id. */
 export interface StoredKey {

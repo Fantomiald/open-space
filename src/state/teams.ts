@@ -3,6 +3,7 @@ import { asksUser, DEFAULT_TEAM, isDownstream, koPending, LEAD, MEMBER_ENDS, mem
 import { DEFAULT_SCRIPT_MINUTES, type ScriptOutcome } from '../../shared/scripts.ts';
 import { plainText } from '../lib/format.ts';
 import { attentionKind, isWorking, type SeenSequences } from './queue.ts';
+import { findMentions } from '../../shared/mentions.ts';
 
 export type RunState = 'working' | 'asking' | 'waiting' | 'failed' | 'resting' | 'halted';
 
@@ -446,4 +447,20 @@ export function lastSentence(text: string, most = 140): string {
   const sentences = flat.split(/(?<=[.!?])\s+/).filter((each) => each.length > 1);
   const last = sentences.at(-1) ?? flat;
   return last.length > most ? `${last.slice(0, most - 1).trimEnd()}…` : last;
+}
+
+export function addressedParts(text: string, names: readonly string[]): string[] {
+  const parts: string[][] = [[]];
+  let fence = '';
+  let afterBlank = false;
+  for (const line of text.split('\n')) {
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? '';
+    const addressed = !fence && afterBlank && line.startsWith('@') && findMentions(line, names)[0]?.start === 0;
+    if (addressed) parts.push([]);
+    parts.at(-1)!.push(line);
+    if (!fence) fence = mark;
+    else if (mark.startsWith(fence) && line.trim() === mark) fence = '';
+    afterBlank = line.trim() === '';
+  }
+  return parts.map((lines) => lines.join('\n').trim()).filter(Boolean);
 }

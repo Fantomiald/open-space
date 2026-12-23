@@ -29,8 +29,18 @@ const tag = process.env.FAKE_ACP_TAG ? `${process.env.FAKE_ACP_TAG} ` : '';
 const sessions = new Map();
 let made = 0;
 
+const EFFORTS = [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }];
+const SPEEDS = [{ value: 'off', name: 'Standard' }, { value: 'fast', name: 'Fast' }];
+const POLICIES = [{ value: 'ask', name: 'Ask' }, { value: 'never', name: 'Never ask' }];
+/** the efforts of the session's model: its last model takes one more, and a change of model puts the effort back to medium */
+const effortsOf = (session) => (session.model === MODELS[MODELS.length - 1].value ? [...EFFORTS, { value: 'max', name: 'Max' }] : EFFORTS);
+
 const optionsOf = (session) => [
   { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: session.model, options: MODELS },
+  { id: 'reasoning', name: 'Reasoning', category: 'thought_level', type: 'select', currentValue: session.reasoning, options: effortsOf(session) },
+  { id: 'speed', name: 'Speed', category: 'speed', type: 'select', currentValue: session.speed, options: SPEEDS },
+  { id: 'web_search', name: 'Web search', type: 'boolean', currentValue: session.web_search },
+  { id: 'approval_policy', name: 'Approval policy', type: 'select', currentValue: session.approval_policy, options: POLICIES },
   { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: session.mode, options: MODES },
 ];
 
@@ -44,7 +54,7 @@ const sessionOf = (sessionId) => {
 const openSpaceOf = (servers) => (servers ?? []).find((server) => server.type === 'http' && server.name === 'open-space')?.url ?? null;
 
 const open = (sessionId, cwd, servers) => {
-  const session = { cwd, model: 'fake-small', mode: 'default', turns: 0, cancel: null, told: false, openSpace: openSpaceOf(servers) };
+  const session = { cwd, model: 'fake-small', mode: 'default', reasoning: 'medium', speed: 'off', web_search: false, approval_policy: 'ask', turns: 0, cancel: null, told: false, openSpace: openSpaceOf(servers) };
   sessions.set(sessionId, session);
   return session;
 };
@@ -179,7 +189,8 @@ async function turn({ params, client }) {
   if (wants('ask')) done.push(await ask(client, sessionId));
   if (wants('slow') && !(await slow(session))) return { stopReason: 'cancelled' };
   if (pictures) done.push(`saw ${pictures} picture${pictures > 1 ? 's' : ''}`);
-  const words = `${tag}${session.model} ${done.length ? done.join(', ') : 'did nothing'}.`;
+  const set = [session.reasoning !== 'medium' ? session.reasoning : '', session.speed === 'fast' ? 'fast' : '', session.web_search ? 'web' : '', session.approval_policy !== 'ask' ? session.approval_policy : ''].filter(Boolean).map((each) => ` ${each}`).join('');
+  const words = `${tag}${session.model}${set} ${done.length ? done.join(', ') : 'did nothing'}.`;
   await say(client, sessionId, words.slice(0, 12));
   await say(client, sessionId, words.slice(12));
   await update(client, sessionId, { sessionUpdate: 'usage_update', used: 1000 * session.turns, size: 200000, cost: { amount: 0.01 * session.turns, currency: 'USD' } });
@@ -205,9 +216,11 @@ const app = agent({ name: 'fake-acp-agent' })
   })
   .onRequest('session/set_config_option', ({ params }) => {
     const session = sessionOf(params.sessionId);
-    const known = params.configId === 'model' ? MODELS : params.configId === 'mode' ? MODES : null;
-    if (!known?.some((each) => each.value === params.value)) throw new RequestError(-32602, `Unknown value ${params.value} for ${params.configId}`);
+    const known = { model: MODELS, mode: MODES, reasoning: effortsOf(session), speed: SPEEDS, approval_policy: POLICIES }[params.configId] ?? null;
+    const flag = params.configId === 'web_search' && typeof params.value === 'boolean';
+    if (!flag && !known?.some((each) => each.value === params.value)) throw new RequestError(-32602, `Unknown value ${params.value} for ${params.configId}`);
     session[params.configId] = params.value;
+    if (params.configId === 'model') session.reasoning = 'medium';
     return { configOptions: optionsOf(session) };
   })
   .onRequest('session/set_mode', ({ params }) => {

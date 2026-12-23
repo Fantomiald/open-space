@@ -4,11 +4,12 @@
 // session reads (in the vault, else OFFICE_DIR/mods-env.json: see `keys`), and go only to its page when it asks. The folder's CLAUDE.md, the rules a session writing a mod reads, is Open Space's own
 // (the kit's GUIDE.md): written again whenever it differs.
 import { createHmac } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
-import { hasNewData, isModId, MOD_DATA_FOLDER, modIdFor, readManifest, type ModInfo, type ModSettings } from '../shared/mods.ts';
+import type { Language } from '../shared/i18n.ts';
+import { hasNewData, isModId, MAX_MOD_NAME, MOD_DATA_FOLDER, modIdFor, readCatalogMod, readManifest, toolOfMod, type CatalogMod, type ModInfo, type ModSettings } from '../shared/mods.ts';
 import { asJson } from './json.ts';
 import { resolveInside } from './paths.ts';
 import { pruneShelf, type KeyShelf } from './vault.ts';
@@ -63,11 +64,15 @@ export interface ModsOptions {
   folder: string;
   /** where the kit ships (GUIDE.md, starter.html, served under /mod-kit/) */
   kitDir: string;
+  /** where the mods Open Space ships are (one folder each: mod.json, index.html); none without it */
+  catalogDir?: string;
   /** OFFICE_DIR/mods-seen.json */
   seenFile: string;
   /** the variables given to each mod, by mod id: in the vault (server/vault.ts), else OFFICE_DIR/mods-env.json (server/key-file.ts) */
   keys: KeyShelf;
-  /** OFFICE_DIR/mods-trashed.json: the mods put in the Trash, whose variables stay until the Trash is emptied */
+  /** the connection of the Tools page the user gave a mod (server/connections.ts) */
+  uses?: (id: string) => string | null;
+  /** OFFICE_DIR/mods-trashed.json:the mods put in the Trash, whose variables stay until the Trash is emptied */
   trashFile: string;
   /** the Trash folder, given by the tests */
   trash?: string;
@@ -182,7 +187,7 @@ export class Mods {
   }
 
   /** Tells the pages when the list is not what they last got. */
-  private announce() {
+  announce() {
     const mods = this.list();
     const now = JSON.stringify(mods);
     if (now === this.last) return;
@@ -204,12 +209,17 @@ export class Mods {
       let raw: unknown = null;
       try { raw = JSON.parse(readFileSync(manifest, 'utf8')); } catch { /* being written */ }
       const dataAt = changedAt(path.join(own, MOD_DATA_FOLDER));
+      const read = readManifest(raw, id);
+      const envSet = this.options.keys.names(id);
+      const uses = toolOfMod(read) ? this.options.uses?.(id) ?? null : null;
       mods.push({
-        ...readManifest(raw, id), id, folder: own, url: modUrl(secret, id, this.options.port),
+        ...read, id, folder: own, url: modUrl(secret, id, this.options.port),
         version: changedAt(own) ?? 0,
         unread: hasNewData(dataAt, this.seen[id]),
         dataAt,
-        envSet: this.options.keys.names(id),
+        envSet,
+        uses,
+        connected: read.connection !== null && (uses !== null || read.env.every((need) => envSet.includes(need.name))),
       });
     }
     return mods.sort((a, b) => a.name.localeCompare(b.name));
@@ -228,6 +238,70 @@ export class Mods {
     if (!made) throw new Error(`mod ${id} was not made`);
     this.writeAddress(made);
     return made;
+  }
+
+  /** The mods Open Space ships, by id: every folder of the catalogue whose mod.json reads. */
+  catalog(): CatalogMod[] {
+    const { catalogDir } = this.options;
+    if (!catalogDir) return [];
+    let names: string[];
+    try { names = readdirSync(catalogDir).filter(isModId).sort(); } catch { return []; }
+    return names.flatMap((id) => {
+      try { return readCatalogMod(JSON.parse(readFileSync(path.join(catalogDir, id, 'mod.json'), 'utf8')), id) ?? []; } catch { return []; }
+    });
+  }
+
+  /** The files of a catalogue's mod but its mod.json, which the installed copy has one of its own, and the pictures of it the Mods page shows. */
+  private copyPage(entry: CatalogMod, own: string) {
+    const source = resolveInside(this.options.catalogDir ?? '', entry.id);
+    if (!source) throw new Error(`mod ${entry.id} is not in the catalogue`);
+    cpSync(source, own, { recursive: true, filter: (file) => file !== path.join(source, 'mod.json') && !/^preview\.\w+\.webp$/.test(path.basename(file)) });
+  }
+
+  /** What a catalogue's mod says of its service, written in the installed copy's mod.json. */
+  private connectionOf({ connection, env }: CatalogMod, language: Language) {
+    return { ...(connection ? { connection } : {}), ...(env.length ? { env: env.map((need) => ({ ...need, label: need.label[language] })) } : {}) };
+  }
+
+  /**
+   * Installs a mod of the catalogue: a copy of its page in a folder of the user's mods, named and described in
+   * `language`. The one already installed from it when there is one, unless `another` is asked for (a second company's
+   * Sentry), whose name ends with `called` when it has one; null when the catalogue has no such mod.
+   */
+  install(id: string, language: Language, another?: { called: string }): ModInfo | null {
+    const entry = this.catalog().find((each) => each.id === id);
+    if (!entry) return null;
+    const copies = this.list().filter((mod) => mod.catalog?.id === entry.id);
+    if (copies.length && !another) return copies[0];
+    const { folder } = this.options;
+    const made = modIdFor(entry.id.replaceAll('-', ' '), new Set(readdirSync(folder)));
+    const name = copies.length ? `${entry.name[language]} ${another?.called || copies.length + 1}`.slice(0, MAX_MOD_NAME) : entry.name[language];
+    const own = path.join(folder, made);
+    mkdirSync(own, { mode: 0o700 });
+    this.copyPage(entry, own);
+    const { icon, width, height, refresh, version } = entry;
+    writeFileSync(path.join(own, 'mod.json'), `${JSON.stringify({ name, description: entry.description[language], icon, width, height, refresh, draft: false, ...this.connectionOf(entry, language), catalog: { id: entry.id, version } }, null, 2)}\n`);
+    this.announce();
+    const mod = this.list().find((each) => each.id === made);
+    if (mod) this.writeAddress(mod);
+    return mod ?? null;
+  }
+
+  /**
+   * Brings a mod installed from the catalogue to the catalogue's version: its page is replaced, what it saved and what
+   * the user set (name, icon, pace, variables) stay. False when there is nothing newer.
+   */
+  update(id: string, language: Language): boolean {
+    const mod = this.list().find((each) => each.id === id);
+    const entry = this.catalog().find((each) => each.id === mod?.catalog?.id);
+    if (!mod?.catalog || !entry || entry.version <= mod.catalog.version) return false;
+    this.copyPage(entry, mod.folder);
+    const manifest = path.join(mod.folder, 'mod.json');
+    let raw: Record<string, unknown> = {};
+    try { raw = asJson(JSON.parse(readFileSync(manifest, 'utf8'))); } catch { /* rewritten whole */ }
+    writeFileSync(manifest, `${JSON.stringify({ ...raw, ...this.connectionOf(entry, language), catalog: { id: entry.id, version: entry.version } }, null, 2)}\n`);
+    this.announce();
+    return true;
   }
 
   /** The rules for writing a mod: the folder's CLAUDE.md. */
@@ -291,6 +365,22 @@ export class Mods {
     const before = keys.names(id);
     for (const name of before) if (!settings.env.some((each) => each.name === name)) keys.drop(id, name);
     keys.set(id, settings.env.filter(({ value }) => value));
+    this.announce();
+  }
+
+  /** The user connects a mod to its service: keeps the variables given among those it asks for. */
+  connect(id: string, given: readonly { name: string; value: string }[]) {
+    const mod = this.list().find((each) => each.id === id);
+    if (!mod?.connection) return;
+    this.options.keys.set(id, given.filter(({ name, value }) => value && mod.env.some((need) => need.name === name)));
+    this.announce();
+  }
+
+  /** Ends it: the variables its service asked for are forgotten, the others stay. */
+  disconnect(id: string) {
+    const mod = this.list().find((each) => each.id === id);
+    if (!mod?.connection) return;
+    for (const { name } of mod.env) if (mod.envSet.includes(name)) this.options.keys.drop(id, name);
     this.announce();
   }
 

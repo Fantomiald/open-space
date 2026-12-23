@@ -2,19 +2,22 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import { inputOfTeam, type Team, type TeamInput } from '../../shared/teams.ts';
 import { isWorking } from './queue.ts';
 
-export interface TeamWriter {
+export interface Writer {
   sessionId: string | null;
   request: string;
+  step: 'writing' | 'done' | 'unchanged' | 'failed';
+}
+
+export interface TeamWriter extends Writer {
   knownTeams: readonly string[];
   changed: boolean;
-  step: 'writing' | 'done' | 'unchanged' | 'failed';
 }
 
 type TeamWriters = Readonly<Record<string, TeamWriter>>;
 
 export const newTeamWriter = (request: string, teams: readonly Team[]): TeamWriter => ({ sessionId: null, request, knownTeams: teams.map((team) => team.id), changed: false, step: 'writing' });
 
-export const isWriting = (writer: TeamWriter | undefined) => writer?.step === 'writing';
+export const isWriting = (writer: Writer | null | undefined) => writer?.step === 'writing';
 
 const sorted = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(sorted);
