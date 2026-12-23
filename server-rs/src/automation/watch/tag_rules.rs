@@ -120,7 +120,7 @@ impl TagRuleRunner {
         true
     }
 
-    /// Looks at a session, once the one asking is done with it.
+    /// Looks at a session, once the one asking is done with it (within a LocalSet, as `consider_run` and `all`).
     pub fn consider(&self, info: &SessionInfo) {
         if let Some(team) = &info.team {
             self.consider_run(&team.run_id);

@@ -99,9 +99,12 @@ impl Tail {
             return Ok(String::new());
         }
         file.seek(SeekFrom::Start(offset))?;
-        let mut bytes = std::mem::take(&mut self.rest);
-        let read = file.take(PIECE_BYTES.min(size - offset)).read_to_end(&mut bytes)?;
+        let mut piece = Vec::new();
+        let read = file.take(PIECE_BYTES.min(size - offset)).read_to_end(&mut piece)?;
         self.offset = Some(offset + read as u64);
+        // only now: a read that failed keeps the line it was waiting for
+        let mut bytes = std::mem::take(&mut self.rest);
+        bytes.append(&mut piece);
         if skip_first && let Some(end) = bytes.iter().position(|byte| *byte == b'\n') {
             bytes.drain(..=end);
         }
@@ -178,7 +181,7 @@ fn agent_of(name: &str) -> Option<&str> {
 
 /// Whether a run's transcript can be looked for: a conversation id and a full folder, as Claude Code keys them.
 fn has_transcript(run: &AutomatonRun) -> bool {
-    is_conversation_id(&run.session_id) && Path::new(&run.cwd).is_absolute()
+    is_conversation_id(&run.session_id) && Path::new(&run.cwd).has_root()
 }
 
 /// A run file as last read, known by its size and change time.

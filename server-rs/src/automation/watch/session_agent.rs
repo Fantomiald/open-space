@@ -25,7 +25,7 @@ pub struct SessionAgent {
 /// The most models of one agent a tool's answer lists: OpenCode may offer hundreds.
 const MODELS_LISTED: usize = 30;
 
-/// A Claude alias, or (second) any name that says it is Claude's.
+/// Claude Code's own names for a model.
 static CLAUDE_ALIAS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:default|best|opusplan|opus|sonnet|haiku|fable)(?:\[1m\])?$").expect("a pattern"));
 /// server/workers/registry.ts isModelName
 static MODEL_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,99}$").expect("a pattern"));

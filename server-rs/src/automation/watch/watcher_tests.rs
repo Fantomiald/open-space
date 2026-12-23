@@ -250,11 +250,13 @@ async fn says_what_it_could_not_read_and_looks_again() {
     // a folder where the transcript should be: opened, then not readable
     fs::remove_file(&ops.transcript).unwrap();
     fs::create_dir(&ops.transcript).unwrap();
+    // some file systems give an empty folder no size, and nothing would be read
+    fs::write(ops.transcript.join("held"), "").unwrap();
     let watch = AutomataWatch::new(ops.deps.clone());
     watch.poll().await;
     assert!(ops.deps.logged.borrow()[0].starts_with("automatons: "));
     assert!(ops.deps.states().is_empty());
-    fs::remove_dir(&ops.transcript).unwrap();
+    fs::remove_dir_all(&ops.transcript).unwrap();
     watch.poll().await;
     assert_eq!(ops.deps.states().len(), 1);
 }
