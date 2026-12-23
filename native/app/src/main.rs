@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 
 use atrium_core::Part;
-use atrium_rune::desktop::{background, old_data, server, window};
+use atrium_rune::desktop::{background, old_data, server, webview, window};
 use atrium_rune::{Atrium, app};
 
 const USAGE: &str = "usage: ATRIUM_PAIR=<pair link> atrium-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>] [--size <W>x<H>] [--theme dark|light] [--script <file.json>]";
@@ -57,6 +57,9 @@ fn headless_flags(args: &Args) -> Vec<String> {
 
 fn main() -> ExitCode {
     use atrium_core::net::link;
+
+    // before any other thread, and before the window picks how it is drawn
+    webview::choose_display();
 
     let tooling = cfg!(any(debug_assertions, feature = "tooling"));
     let started = args(std::env::args().skip(1), tooling).and_then(|args| {

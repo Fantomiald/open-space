@@ -12,11 +12,12 @@ use rune::{Cx, El, NativeView, PresentedOutcome, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, Placement, Popover};
 use serde_json::Value;
 
+use crate::desktop::webview::{self, Heard};
 use crate::{Atrium, Place};
 
 /// how long a page has to load before the panel says it is not coming
 const PATIENCE: Duration = Duration::from_secs(10);
-/// what the page tells of a mouse button going down in it (`PRESS`): Rune hears nothing of it
+/// what the page tells of a mouse button going down in it (`webview::PRESS`)
 const PRESSED: &str = r#"{"openSpace":"pressed"}"#;
 
 #[derive(Default)]
@@ -28,6 +29,8 @@ pub struct ModWindows {
     trouble: Option<String>,
     /// the theme the window was last drawn in: what the page is told
     dark: Cell<bool>,
+    /// the page's place in the pixels of the screen; kept from page to page, as layout tells only of changes
+    size: (u32, u32),
     #[cfg(all(target_os = "macos", debug_assertions))]
     proof: Option<proof::Proof>,
 }
@@ -53,6 +56,8 @@ struct Page {
     /// when the web view was made
     opened: Option<Instant>,
     loaded: bool,
+    /// the panel was drawn again to say it is late
+    late: bool,
     /// asked to be told when its holder is on screen
     awaited: bool,
 }
@@ -107,6 +112,14 @@ impl Page {
 }
 
 impl ModWindows {
+    /// Only macOS has a web view that follows its holder by itself: the others are told.
+    fn sized(&mut self, size: (u32, u32)) {
+        self.size = size;
+        if let Some(web) = self.page.as_ref().and_then(|page| page.web.as_ref()) {
+            web.resize(size);
+        }
+    }
+
     /// The web view needs its holder in the window, and Rune puts it there once the frame is drawn, after its `poll`,
     /// waking nobody: asks to be told when that frame is on screen.
     fn await_holder(&mut self, tx: &mut Tx) {
@@ -141,7 +154,7 @@ impl ModWindows {
         }
         // a menu left open would open again over the next page
         self.menu = false;
-        self.trouble = None;
+        self.trouble = first.and_then(|_| webview::why_not());
         self.page = first.map(|first| Page { name: first.name.clone(), url: first.url.0.clone(), version: first.version, ..Page::default() });
     }
 }
@@ -179,7 +192,7 @@ impl Place for ModWindows {
         let t = tok::theme(dark);
         let line = |words: &str| {
             let words = words.to_owned();
-            el().role("status").label(words.clone()).padding(12.0).child(text(words).font(type_::BODY).color(t.text_secondary))
+            col().key("mod-line").w_full().role("status").label(words.clone()).padding(12.0).child(text(words).font(type_::BODY).color(t.text_secondary).wrap())
         };
         let kit = Kit::neutral(dark);
         let mut overlays = Vec::new();
@@ -224,7 +237,10 @@ impl Place for ModWindows {
                     (None, true) => line("The mod is hidden"),
                     (None, false) => {
                         let late = (page.opened.is_some() && page.stuck(Instant::now())).then(|| line("The mod is not loading. Reload it from the menu."));
-                        let slot = el().key("mod-page").w_full().grow(1.0).min_h(0.0).native_view(&page.slot);
+                        let slot = el().key("mod-page").w_full().grow(1.0).min_h(0.0).native_view(&page.slot).on_layout_tx(|app: &mut Atrium, [_, _, width, height], tx| {
+                            let pixels = |points: f32| (points * tx.scale()).round() as u32;
+                            app.mod_windows.sized((pixels(width), pixels(height)));
+                        });
                         // as tall as its content, no taller than the panel
                         let slot = match page.fit {
                             Some(fit) => slot.max_h(fit),
@@ -267,8 +283,15 @@ impl Place for ModWindows {
         let Some(page) = &mut me.page else { return driven };
         let mut changed = driven;
         if page.web.is_none() && me.trouble.is_none() && page.slot.in_window() {
-            match web::Web::open(&page.slot, &page.url, app.waker.clone()) {
+            match web::Web::open(&page.slot, &page.url, me.size, app.waker.clone()) {
                 Ok(web) => {
+                    // a frame once patience ran out, to say that no page came
+                    if let Some(wake) = app.waker.clone() {
+                        std::thread::spawn(move || {
+                            std::thread::sleep(PATIENCE + Duration::from_secs(1));
+                            wake();
+                        });
+                    }
                     page.web = Some(web);
                     page.opened = Some(Instant::now());
                 }
@@ -278,20 +301,23 @@ impl Place for ModWindows {
         }
         while let Some(heard) = me.page.as_ref().and_then(|page| page.web.as_ref()).and_then(web::Web::heard) {
             match heard {
-                web::Heard::Said(message) => me.said(&message),
-                web::Heard::Loaded => {
+                Heard::Said(message) => me.said(&message),
+                Heard::Loaded => {
                     if let Some(page) = &mut me.page {
                         page.loaded = true;
                     }
                 }
                 // a page that asks for a bad address is not worth a word
-                web::Heard::Left(url) => drop(tx.open_url(&url)),
-                web::Heard::Stopped => me.trouble = Some("The mod stopped. Reload it from the menu.".to_owned()),
+                Heard::Left(url) => drop(tx.open_url(&url)),
+                Heard::Stopped => me.trouble = Some("The mod stopped. Reload it from the menu.".to_owned()),
             }
             changed = true;
         }
         me.await_holder(tx);
         let Some(page) = &mut me.page else { return changed };
+        // the frame asked once patience ran out: nothing else changed, and the line must be drawn
+        let late = page.opened.is_some() && page.stuck(Instant::now());
+        changed |= std::mem::replace(&mut page.late, late) != late;
         for message in page.due(me.dark.get(), !me.hidden, app.state.sessions()) {
             if let Some(web) = &page.web {
                 web.tell(&answer(&message));
@@ -305,28 +331,19 @@ impl Place for ModWindows {
 #[cfg(all(target_os = "macos", debug_assertions))]
 mod proof;
 
-/// The web view itself, and what it tells.
+/// The web view itself, and what it tells. On Linux a process of its own draws the page.
+#[cfg(target_os = "linux")]
+use crate::desktop::webview::helper as web;
+#[cfg(not(target_os = "linux"))]
 mod web {
     use std::sync::mpsc::{Receiver, channel};
-    use std::time::Duration;
 
     use atrium_core::state::workspace::modview::{base, bridge, leaving, stays};
     use rune::{NativeView, Waker};
 
-    /// Tells the window of a mouse button going down in the page, so that the menu closes.
-    const PRESS: &str = r#"addEventListener('mousedown', () => window.ipc.postMessage('{"openSpace":"pressed"}'), true)"#;
-
-    pub enum Heard {
-        /// the page, through `window.parent.postMessage`
-        Said(String),
-        /// an address for the browser
-        Left(String),
-        /// the page came
-        Loaded,
-        /// the process that draws the page is gone
-        #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only macOS says it so far
-        Stopped,
-    }
+    #[cfg(target_os = "windows")]
+    use crate::desktop::webview;
+    use crate::desktop::webview::{Heard, PRESS, top_only};
 
     pub struct Web {
         pub view: wry::WebView,
@@ -334,15 +351,8 @@ mod web {
     }
 
     impl Web {
-        pub fn open(slot: &NativeView, url: &str, waker: Option<Waker>) -> wry::Result<Self> {
+        pub fn open(slot: &NativeView, url: &str, size: (u32, u32), waker: Option<Waker>) -> wry::Result<Self> {
             let (send, heard) = channel();
-            // a frame once patience ran out, to say that no page came
-            if let Some(wake) = waker.clone() {
-                std::thread::spawn(move || {
-                    std::thread::sleep(super::PATIENCE + Duration::from_secs(1));
-                    wake();
-                });
-            }
             let say = move |one| {
                 if send.send(one).is_ok()
                     && let Some(wake) = &waker
@@ -352,10 +362,16 @@ mod web {
             };
             let own = base(url).to_owned();
             let (said, spoken, kept, left, loaded) = (say.clone(), own.clone(), own.clone(), say.clone(), say.clone());
-            let builder = wry::WebViewBuilder::new()
+            #[cfg(target_os = "windows")]
+            let mut context = webview::context();
+            #[cfg(target_os = "windows")]
+            let builder = wry::WebViewBuilder::new_with_web_context(&mut context);
+            #[cfg(not(target_os = "windows"))]
+            let builder = wry::WebViewBuilder::new();
+            let builder = builder
                 .with_url(url)
-                .with_initialization_script(bridge(&own))
-                .with_initialization_script(PRESS)
+                .with_initialization_script(top_only(&bridge(&own)))
+                .with_initialization_script(top_only(PRESS))
                 .with_on_page_load_handler(move |event, _| {
                     if matches!(event, wry::PageLoadEvent::Finished) {
                         loaded(Heard::Loaded);
@@ -386,6 +402,8 @@ mod web {
                 builder.with_on_web_content_process_terminate_handler(move || say(Heard::Stopped))
             };
             let view = builder.build_as_child(slot)?;
+            #[cfg(target_os = "windows")]
+            webview::watch(&view, say)?;
             #[cfg(target_os = "macos")]
             {
                 use wry::WebViewExtMacOS;
@@ -393,7 +411,20 @@ mod web {
                 // SAFETY: called on the main thread, on a web view that is alive
                 unsafe { view.webview().configuration().preferences().setJavaScriptCanOpenWindowsAutomatically(false) };
             }
-            Ok(Self { view, heard })
+            let web = Self { view, heard };
+            web.resize(size);
+            Ok(web)
+        }
+
+        /// The web view of macOS follows its holder; WebView2 is told.
+        pub fn resize(&self, _size: (u32, u32)) {
+            #[cfg(target_os = "windows")]
+            {
+                use wry::dpi::{PhysicalPosition, PhysicalSize};
+                let size = PhysicalSize::new(_size.0.max(1), _size.1.max(1));
+                // a page that is going away keeps its size
+                let _ = self.view.set_bounds(wry::Rect { position: PhysicalPosition::new(0, 0).into(), size: size.into() });
+            }
         }
 
         pub fn heard(&self) -> Option<Heard> {
@@ -592,6 +623,17 @@ mod tests {
     }
 
     #[test]
+    fn a_window_left_alone_still_says_that_no_page_came() {
+        let (mut rt, _send) = with_mod();
+        // as if the web view had been made longer ago than a page takes
+        rt.state.mod_windows.page.as_mut().unwrap().opened = Instant::now().checked_sub(PATIENCE * 2);
+        // the frame the timer asks for: nothing else happens
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.accessibility_json().to_string().contains("The mod is not loading"), "{}", rt.accessibility_json());
+    }
+
+    #[test]
     fn the_menu_hides_the_page_and_shows_it_again() {
         let (mut rt, _send) = with_mod();
         press(&mut rt, "mod-menu-trigger");
@@ -619,6 +661,52 @@ mod tests {
         assert_eq!(rt.native_views()[0].view_id, second);
         tell(&send, json!({ "t": "mods", "mods": mods(2) }));
         until(&mut rt, "a new page", |rt| rt.native_views().first().is_some_and(|draw| draw.view_id != second));
+    }
+
+    #[test]
+    fn a_system_with_no_web_view_says_why_and_the_rest_works() {
+        let why = "Mods need the system's web view, which is not installed.";
+        crate::desktop::webview::pretend(Some(why));
+        let (mut rt, send) = window();
+        tell(&send, json!({ "t": "hello", "sessions": [{ "id": "a", "name": "Count the lines", "state": "wait" }], "mods": mods(1) }));
+        says(&mut rt, why);
+        says(&mut rt, "Count the lines");
+        settle(&mut rt);
+        // the words are longer than the panel is wide: all of them must be there to read
+        let [_, _, _, height] = rt.presented("mod-line").expect("the line").0;
+        assert!(height > 50.0, "on one line, cut at the edge: {height}");
+        assert!(rt.native_views().is_empty(), "no place is held for a page that cannot come");
+        assert!(!asked_for_its_holder(&rt));
+        // still so after a reload, and gone with the mod
+        press(&mut rt, "mod-menu-trigger");
+        press(&mut rt, "mod-reload");
+        says(&mut rt, why);
+        tell(&send, json!({ "t": "mods", "mods": [] }));
+        says(&mut rt, "No mod");
+        crate::desktop::webview::pretend(None);
+    }
+
+    #[test]
+    fn the_page_is_given_the_size_of_its_place_in_pixels() {
+        let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
+        let (send, news) = unbounded();
+        let mut rt = app(Atrium::new(outbox, news, None, None::<Part>)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 2.0 });
+        rt.frame(0.0);
+        tell(&send, json!({ "t": "hello", "sessions": [], "mods": mods(1) }));
+        until(&mut rt, "a place for the page", |rt| !rt.native_views().is_empty());
+        settle(&mut rt);
+        let [_, _, w, h] = rt.presented("mod-page").expect("the page's place").0;
+        let size = rt.state.mod_windows.size;
+        assert_eq!(size, ((w * 2.0).round() as u32, (h * 2.0).round() as u32));
+        assert!(size.0 > 600);
+        // the place does not change for a page made again, and layout only tells of changes
+        press(&mut rt, "mod-menu-trigger");
+        press(&mut rt, "mod-reload");
+        assert_eq!(rt.state.mod_windows.size, size, "a reloaded page");
+        tell(&send, json!({ "t": "mods", "mods": mods(2) }));
+        until(&mut rt, "the new version", |rt| rt.state.mod_windows.page.as_ref().is_some_and(|page| page.version == 2));
+        settle(&mut rt);
+        assert_eq!(rt.state.mod_windows.size, size, "a new version");
     }
 
     #[test]

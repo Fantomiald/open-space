@@ -148,6 +148,8 @@ dependencies = [
  "sha1 0.10.7",
  "tungstenite",
  "ureq",
+ "webkit2gtk",
+ "webview2-com",
  "wry",
 ]
 
