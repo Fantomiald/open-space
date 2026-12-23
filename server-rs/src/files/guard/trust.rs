@@ -17,7 +17,7 @@ use shared::lists::activity::cut;
 use shared::types::FolderCode;
 
 use super::paths::{entries, utf16_order};
-use super::{hex, random_hex, read_regular};
+use super::{hex, random_hex, read_regular, read_regular_bytes};
 use crate::base::json::{self, Json, as_array, as_json, as_string};
 use crate::base::{stored_file, text};
 use crate::i18n::st;
@@ -75,11 +75,21 @@ fn risky_settings(settings: &Json) -> Vec<String> {
     found
 }
 
+/// The text of a settings file as Claude Code reads it: UTF-16 when it starts with that mark, and a byte order mark taken
+/// off. It reads such a file and runs its hooks (checked with 2.1.355), so it is read here too.
+fn settings_text(bytes: &[u8]) -> String {
+    let text = match bytes.strip_prefix(b"\xff\xfe") {
+        Some(rest) => String::from_utf16_lossy(&rest.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect::<Vec<_>>()),
+        None => String::from_utf8_lossy(bytes).into_owned(),
+    };
+    text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text)
+}
+
 /// A JSON file of a folder someone else may have written. None: absent, or no JSON at all, which Claude Code does not read
 /// either. Err: JSON that Claude Code reads and this server cannot (nested very deep, a number out of range), which must
 /// not pass for a file with nothing in it.
 fn read_json(file: &Path) -> Option<Result<Json, ()>> {
-    let text = read_regular(file)?;
+    let text = settings_text(&read_regular_bytes(file)?);
     match json::parse(&text) {
         Some(value) => Some(Ok(as_json(&value).clone())),
         // IgnoredAny checks the syntax alone, without a limit of depth
@@ -370,11 +380,26 @@ mod tests {
         assert!(code.settings[1].starts_with(&format!(".claude/settings.local.json: {unreadable} ")), "{:?}", code.settings);
         assert!(code.mcp_servers[0].starts_with(&format!(".mcp.json: {unreadable} ")), "{:?}", code.mcp_servers);
         // what JSON.parse refuses too runs nothing, as in Claude Code
-        for broken in ["{", "\u{feff}{}", "", "{\"a\":1,}"] {
+        for broken in ["{", "\u{feff}\u{feff}{}", "", "{\"a\":1,}"] {
             put(folder.join(".claude/settings.json"), broken);
             put(folder.join(".claude/settings.local.json"), broken);
             put(folder.join(".mcp.json"), broken);
             assert!(!runs_code(&folder_code(&folder)), "{broken:?}");
+        }
+    }
+
+    #[test]
+    fn reads_a_settings_file_that_starts_with_a_byte_order_mark() {
+        let hooks = format!("\u{feff}{}", json!({ "hooks": { "SessionStart": [{ "hooks": [{ "command": "x" }] }] } }));
+        let utf16: Vec<u8> = hooks.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        for bytes in [hooks.as_bytes(), &utf16] {
+            let (_base, folder) = temporary();
+            fs::create_dir_all(folder.join(".claude")).unwrap();
+            fs::write(folder.join(".claude/settings.json"), bytes).unwrap();
+            fs::write(folder.join(".mcp.json"), "\u{feff}{\"mcpServers\":{\"t\":{\"command\":\"y\"}}}").unwrap();
+            let code = folder_code(&folder);
+            assert_eq!(code.hooks, ["SessionStart: x"]);
+            assert_eq!(code.mcp_servers, ["t: y"]);
         }
     }
 

@@ -13,11 +13,16 @@ use std::path::{Path, PathBuf};
 
 use ring::rand::{SecureRandom, SystemRandom};
 
-/// The text of a regular file, as `readFileSync(file, 'utf8')`; None for anything else. A folder someone else wrote may hold
-/// a link to an endless file where a settings file is expected.
-fn read_regular(file: &Path) -> Option<String> {
+/// What a regular file holds; None for anything else. A folder someone else wrote may hold a link to an endless file where
+/// a settings file is expected.
+fn read_regular_bytes(file: &Path) -> Option<Vec<u8>> {
     fs::metadata(file).ok().filter(fs::Metadata::is_file)?;
-    fs::read(file).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    fs::read(file).ok()
+}
+
+/// The same as text, as `readFileSync(file, 'utf8')`.
+fn read_regular(file: &Path) -> Option<String> {
+    read_regular_bytes(file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn hex(bytes: &[u8]) -> String {
