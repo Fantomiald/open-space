@@ -243,3 +243,36 @@ async fn refuses_a_certificate_no_authority_of_this_computer_signed() {
         () = try_it => {}
     }
 }
+
+/// machines.json goes both ways: the old server opens what this one saved, and this one what the old server saves.
+#[tokio::test]
+async fn opens_the_file_of_the_old_server_and_saves_one_it_opens() {
+    /// Reads the file as the old server does, then puts a machine of its own there.
+    const SCRIPT: &str = "
+        import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
+        import { writeFileSync } from 'node:fs';
+        import { Machines } from './server/machines.ts';
+        const file = process.argv[1];
+        const read = new Machines(file).list();
+        for (const each of read) createPrivateKey({ key: { ...each.key }, format: 'jwk' });
+        console.log(read.filter((each) => each.cookie).length);
+        const key = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' });
+        const cookie = 'c'.repeat(12) + '.' + 't'.repeat(43);
+        writeFileSync(file, JSON.stringify({ machines: [{ id: 'abcd1234', name: 'old', address: 'https://box.example.ts.net', cookie, key }] }));
+    ";
+    local(async {
+        let (machine, (_folder, file)) = (StandIn::new().await, folder());
+        pair(&Machines::new(file.clone()), &machine, true).await.0.unwrap();
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        let run = std::process::Command::new("node").args(["--input-type=module", "-e", SCRIPT, file.to_str().unwrap()]).current_dir(root).output();
+        let Some(output) = run.ok().filter(|output| output.status.success() || Path::new(root).join("server/machines.ts").exists()) else {
+            assert!(std::env::var_os("CI").is_none(), "Node and server/ are needed to try the file both ways");
+            return;
+        };
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "1");
+        let old = Machines::new(file).get("abcd1234").expect("the old server's machine");
+        assert!(old.cookie.is_some() && old.key.is_some_and(|key| key.key().is_some()), "its key signs here");
+    })
+    .await;
+}
