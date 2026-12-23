@@ -23,7 +23,8 @@ const source = {
     }
   },
   moves: (ticket) => OpenSpace.call('moves', { key: ticket.id }),
-  move: (ticket, move) => OpenSpace.call('move', { key: ticket.id, move }),
+  move: (ticket, move, set) => OpenSpace.call('move', { key: ticket.id, move, ...(set ? { set } : {}) }),
+  set: (ticket, field, value) => OpenSpace.call('set', { key: ticket.id, field, value }),
   assign: (ticket, person) => OpenSpace.call('assign', { key: ticket.id, person }),
   prioritize: (ticket, priority) => OpenSpace.call('prioritize', { key: ticket.id, priority }),
   label: (ticket, label, on) => OpenSpace.call('label', { key: ticket.id, label, on }),
@@ -31,5 +32,6 @@ const source = {
   comment: (ticket, text) => OpenSpace.call('comment', { key: ticket.id, text }),
   places: () => OpenSpace.call('projects'),
   kinds: (project) => OpenSpace.call('kinds', { project }),
-  create: ({ place, kind, title, text }) => OpenSpace.call('create', { project: place, kind, title, text }),
+  needs: (project, kind) => (kind ? OpenSpace.call('needs', { project, kind }) : []),
+  create: ({ place, kind, title, text, set }) => OpenSpace.call('create', { project: place, kind, title, text, set }),
 };

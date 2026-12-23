@@ -23,11 +23,13 @@ const source = (() => {
   const SCALE = 'issueEstimationType issueEstimationAllowZero issueEstimationExtended';
   const READ = `query Ticket($id: String!, $moves: Int, $people: Int) {
     issue(id: $id) {
-      ...Ticket description
+      ...Ticket description dueDate project { id name } cycle { id number name } attachments(first: 50) { nodes { title url } }
       comments(first: 50) { nodes { id body createdAt user { name } botActor { name } } }
       team {
         ${SCALE} inheritIssueEstimation parent { ${SCALE} }
         states(first: $moves) { nodes { id name type position } }
+        projects(first: 100) { nodes { id name } }
+        cycles(first: 20, filter: { isPast: { eq: false } }) { nodes { id number name } }
         members(first: $people) { nodes { id name active } }
       }
     }
@@ -39,6 +41,7 @@ const source = (() => {
   const TEAMS = 'query Teams { teams(first: 100) { nodes { id name key } } }';
   const UPDATE = 'mutation Update($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }';
   const COMMENT = 'mutation Comment($input: CommentCreateInput!) { commentCreate(input: $input) { success } }';
+  const LINK = 'mutation Link($id: String!, $url: String!) { attachmentLinkURL(issueId: $id, url: $url) { success } }';
   const CREATE = 'mutation Create($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id } } }';
   const VIEWER = 'query Viewer { viewer { id } }';
 
@@ -83,6 +86,17 @@ const source = (() => {
     if (!scale) return null;
     return { options: [...(zero ? [0] : []), ...(extended ? scale : scale.slice(0, SHORT_SCALE))].map((value) => ({ value, label: pointLabel(type, value) })) };
   }
+  const cycleOf = ({ id, number, name }) => ({ id, name: name || `Cycle ${number}` });
+  function fieldsOf(issue) {
+    const choice = (id, name, current, options) => ({ id, name, kind: 'choice', value: current?.id ?? null, required: false, options: current && !options.some((option) => option.id === current.id) ? [current, ...options] : options });
+    return [
+      { id: 'links', name: 'Links', kind: 'links', value: issue.attachments.nodes.map(({ title, url }) => ({ title, url })), required: false },
+      { id: 'dueDate', name: 'Due date', kind: 'date', value: issue.dueDate, required: false },
+      choice('project', 'Project', issue.project, issue.team.projects.nodes),
+      choice('cycle', 'Cycle', issue.cycle && cycleOf(issue.cycle), issue.team.cycles.nodes.map(cycleOf)),
+    ];
+  }
+  const INPUTS = { dueDate: 'dueDate', project: 'projectId', cycle: 'cycleId' };
   function filterOf(mine, query) {
     const asked = query.trim(), named = /^([a-z][a-z0-9]*)-(\d{1,9})$/i.exec(asked);
     if (named) return { team: { key: { eqIgnoreCase: named[1] } }, number: { eq: Number(named[2]) } };
@@ -111,7 +125,7 @@ const source = (() => {
         people: issue.team.members.nodes.filter((member) => member.active).map(({ id: person, name }) => ({ id: person, name })),
         priorities: PRIORITIES.map((name, level) => ({ id: String(level), name, level: LEVELS[level] })),
         labelling: { options: issueLabels.nodes.filter((label) => !label.isGroup).map(({ id: label, name }) => ({ id: label, name })) },
-        estimating: estimatingOf(issue.team),
+        estimating: estimatingOf(issue.team), fields: fieldsOf(issue),
       };
     },
     async moves(ticket) {
@@ -119,6 +133,7 @@ const source = (() => {
       return movesOf(team.states).filter((move) => move.id !== ticket.status.id);
     },
     move: (ticket, stateId) => update(ticket, { stateId }),
+    set: (ticket, field, value) => field === 'links' ? write(LINK, { id: ticket.id, url: value }) : update(ticket, { [INPUTS[field]]: value }),
     assign: (ticket, assigneeId) => update(ticket, { assigneeId }),
     prioritize: (ticket, priority) => update(ticket, { priority: Number(priority) }),
     label: (ticket, label, on) => update(ticket, on ? { addedLabelIds: [label] } : { removedLabelIds: [label] }),
@@ -138,6 +153,7 @@ const source = (() => {
     read: (id) => OpenSpace.call('ticket', { key: id }),
     moves: (ticket) => OpenSpace.call('moves', { key: ticket.id }),
     move: (ticket, move) => OpenSpace.call('move', { key: ticket.id, move }),
+    set: (ticket, field, value) => OpenSpace.call('set', { key: ticket.id, field, value }),
     assign: (ticket, person) => OpenSpace.call('assign', { key: ticket.id, person }),
     prioritize: (ticket, priority) => OpenSpace.call('prioritize', { key: ticket.id, priority }),
     label: (ticket, label, on) => OpenSpace.call('label', { key: ticket.id, label, on }),

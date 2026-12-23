@@ -13,6 +13,9 @@
   const latest = new Map(); // name -> last value
   const refreshers = new Set();
   let envAsked = [];
+  // an agent acted through the mod: what the page shows of its service has changed
+  const ACTED = 'atrium-acted';
+  const refreshAll = () => Promise.allSettled([...refreshers].map(async (refresh) => refresh()));
   let themed;
   const ready = new Promise((resolve) => { themed = resolve; });
   const say = (message) => host?.postMessage({ openSpace: message.kind, ...message }, '*');
@@ -37,16 +40,14 @@
       for (const resolve of asked) resolve({ ...(message.env ?? {}) });
     }
     // the window's refresh button turns until every refresh is done (a function may return a promise)
-    if (message.openSpace === 'refresh') {
-      const runs = [...refreshers].map((refresh) => { try { return refresh(); } catch (error) { return Promise.reject(error); } });
-      Promise.allSettled(runs).then(() => say({ kind: 'refreshed' }));
-    }
-    if (message.openSpace === 'store') heardStored(message.name, message.value ?? null);
+    if (message.openSpace === 'refresh') refreshAll().then(() => say({ kind: 'refreshed' }));
+    if (message.openSpace === 'store' && message.name === ACTED) refreshAll();
+    else if (message.openSpace === 'store') heardStored(message.name, message.value ?? null);
     if (message.openSpace === 'answer') {
       const { answer } = message, asked = calls.get(message.call);
       calls.delete(message.call);
       if (answer.ok) asked?.resolve(answer.value);
-      else asked?.reject(Object.assign(new Error(answer.message), { reason: answer.reason }));
+      else asked?.reject(Object.assign(new Error(answer.message), { reason: answer.reason, fields: answer.fields ?? [] }));
     }
   });
   // alone in a tab (opened by hand, or a test): the classic look, and no data
@@ -834,7 +835,37 @@
     }
   });
 
-  window.OpenSpace = { ready, watch, data, env, onRefresh, runTrigger, launchPipeline, draftSession, connect, call, store, json, format, h, icon, get language() { return language; } };
+  const TOASTS = 4, TOAST_MS = { bad: 8000, other: 4500 };
+  let toasts = null;
+  /**
+   * Says `text` at the top of the mod for a moment, as Atrium does: `tone` 'good', 'bad', 'warn' or 'info', and `action`
+   * ({ label, run }) for a button. A click puts it away, and it waits while the pointer is on it. Returns what puts it away.
+   */
+  function toast(text, { tone = null, action = null } = {}) {
+    if (!toasts) { toasts = h('div', { class: 'os-toasts', role: 'status', 'aria-live': 'polite' }); root.append(toasts); }
+    const said = String(text);
+    for (const each of [...toasts.children]) if (each.firstChild.textContent === said) each.remove();
+    let timer = null;
+    const line = h('div', { class: 'os-toast', 'data-tone': tone });
+    const dismiss = () => { clearTimeout(timer); line.remove(); };
+    const wait = () => { clearTimeout(timer); timer = setTimeout(dismiss, TOAST_MS[tone] ?? TOAST_MS.other); };
+    const words = h('button', { class: 'os-toast__text', type: 'button' }, said);
+    words.addEventListener('click', dismiss);
+    line.append(words);
+    if (action) {
+      const button = h('button', { class: 'os-button', type: 'button', 'data-size': 'small' }, action.label);
+      button.addEventListener('click', () => { dismiss(); action.run(); });
+      line.append(button);
+    }
+    line.addEventListener('pointerenter', () => clearTimeout(timer));
+    line.addEventListener('pointerleave', wait);
+    toasts.append(line);
+    while (toasts.children.length > TOASTS) toasts.firstChild.remove();
+    wait();
+    return dismiss;
+  }
+
+  window.OpenSpace = { ready, watch, data, env, onRefresh, toast, runTrigger, launchPipeline, draftSession, connect, call, store, json, format, h, icon, get language() { return language; } };
   const contentHeight = () => {
     const body = document.body;
     // what the content covers, nested parts included (a wrapper in display: contents has no box of its own)

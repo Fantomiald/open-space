@@ -42,10 +42,12 @@ const SERVICE_TOOLS: Record<ModService, string> = { jira: 'atlassian', linear: '
 export const toolOfMod = ({ connection }: { connection: ModService | null }) => (connection ? SERVICE_TOOLS[connection] : undefined);
 /** The largest call a mod's page may make through the server (the kit's OpenSpace.call), in bytes of JSON. */
 export const MAX_MOD_CALL = 128 * 1024;
+/** the name its windows are told under once an agent acted through a mod (the kit's page then refreshes) */
+export const MOD_ACTED = 'atrium-acted';
 /** What names an operation of a service the server speaks to (server/mod-jira.ts), or a call waiting for its answer. */
 export const isModCallName = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
 /** What the server answers a mod's call: what the operation gives, or why not (`disconnected`: nobody is connected, or the service refuses who asks). */
-export type ModAnswer = { ok: true; value: unknown } | { ok: false; reason: 'disconnected' | 'failed'; message: string };
+export type ModAnswer = { ok: true; value: unknown } | { ok: false; reason: 'disconnected' | 'failed'; message: string; /** a ticket's fields to fill before asking again */ fields?: readonly unknown[] };
 export const isModStoreName =(value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
 export const MAX_MOD_ENV_LABEL = 80;
 

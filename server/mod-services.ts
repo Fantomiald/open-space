@@ -11,14 +11,21 @@ import { jiraOperations } from './mod-jira.ts';
 import { jiraAccountOperations } from './mod-jira-account.ts';
 import { linearOperations } from './mod-linear.ts';
 import { sentryOperations, type ToolAccess } from './mod-sentry.ts';
+import type { TicketField } from './ticket-fields.ts';
 import type { ToolCalls } from './tool-calls.ts';
 
 /** Why a call did not go through: nobody is connected (or the service refuses who asks), or anything else. */
 export class ServiceError extends Error {
   readonly reason: 'disconnected' | 'failed';
-  constructor(reason: 'disconnected' | 'failed', message: string) {
+  /** the ids of the fields the service named in its refusal */
+  readonly named: readonly string[];
+  /** what to fill before asking again */
+  readonly fields: readonly TicketField[];
+  constructor(reason: 'disconnected' | 'failed', message: string, { named = [], fields = [] }: { named?: readonly string[]; fields?: readonly TicketField[] } = {}) {
     super(message);
     this.reason = reason;
+    this.named = named;
+    this.fields = fields;
   }
 }
 
@@ -27,7 +34,7 @@ export type ServiceOperations = Record<string, (args: Json) => Promise<unknown>>
 
 export interface ServiceDeps {
   envOf: (id: string) => Record<string, string>;
-  tools: Pick<ToolCalls, 'names' | 'call' | 'forget'>;
+  tools: Pick<ToolCalls, 'names' | 'takes' | 'call' | 'forget'>;
   gh: GhRunner;
 }
 
@@ -35,7 +42,7 @@ function operationsFor(mod: ModInfo, { envOf, tools, gh }: ServiceDeps): Service
   const { uses } = mod;
   if (mod.connection === 'github' && uses === GH_ACCOUNT) return githubOperations(gh);
   if (uses) {
-    const tool: ToolAccess = { names: () => tools.names(uses), call: (name, args) => tools.call(uses, name, args), act: (name, args) => tools.call(uses, name, args, true), forget: () => tools.forget(uses) };
+    const tool: ToolAccess = { names: () => tools.names(uses), takes: (name, argument) => tools.takes(uses, name, argument), call: (name, args) => tools.call(uses, name, args), act: (name, args) => tools.call(uses, name, args, true), forget: () => tools.forget(uses) };
     if (mod.connection === 'sentry') return sentryOperations(tool);
     if (mod.connection === 'jira') return jiraAccountOperations(uses, tool);
     if (mod.connection === 'linear') return linearOperations(tool);
@@ -52,7 +59,7 @@ export async function callService(mod: ModInfo | undefined, operation: string, a
     if (!run) throw new ServiceError('failed', st.mods.services.unknown(operation));
     return { ok: true, value: (await run(args)) ?? null };
   } catch (error) {
-    if (error instanceof ServiceError) return { ok: false, reason: error.reason, message: error.message };
+    if (error instanceof ServiceError) return { ok: false, reason: error.reason, message: error.message, ...(error.fields.length ? { fields: error.fields } : {}) };
     return { ok: false, reason: 'failed', message: st.mods.services.unreachable };
   }
 }

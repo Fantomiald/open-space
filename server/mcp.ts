@@ -29,7 +29,7 @@ import { ALL_PERMISSIONS, ANDROID_PERMISSIONS, ANSWERS, isRoute, openableUrl, pl
 import { BUILT_IN_CLIS, isBuiltIn } from '../shared/providers.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type ResultCheck, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
-import { isShippedLogo, MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type CatalogMod, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
+import { isModStoreName, isShippedLogo, MAX_MOD_CALL, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type CatalogMod, type ModAnswer, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
 import { TOOL_LOGOS } from '../shared/tool-logos.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
@@ -54,6 +54,7 @@ import { agentModelPick, claudeModelPick, findSessionAgent, fromAutomation, list
 import type { SessionOptions, WorkerCli, WorkerInfo } from '../shared/protocol.ts';
 import { agentLabel, isModelName, parseDelegate, type DelegateRequest } from './workers/registry.ts';
 import { RUN_TOOLS } from './claude-process.ts';
+import { actionsOf, isReached, SAVE, SAVED, toldActions } from './mod-actions.ts';
 import { MAX_RESULT_CHECKS, MAX_RESULT_ITEMS, readResult, type ResultRequest } from './result-card.ts';
 import { FIND_TOOLS, modeFromSession, specOf } from './workers/agents.ts';
 
@@ -207,6 +208,13 @@ export interface OpenSpaceApi {
   saveListSections: (sections: ListSections) => Promise<void>;
   /** the mod's name, icon and pace as the settings of its window change them; `env` as given (a name with '' keeps its value) */
   configureMod: (id: string, settings: ModSettings) => Promise<void>;
+  /** asks a mod's service for one of its operations, as its page does; `acts`: the mod's windows then refresh */
+  callMod: (mod: ModInfo, operation: string, args: Json, acts: boolean) => Promise<ModAnswer>;
+  /** the names a mod's page saved something under, and what is there */
+  savedNames: (id: string) => string[];
+  savedInMod: (id: string, name: string) => Promise<unknown>;
+  /** false when the mod keeps too many names already */
+  saveInMod: (id: string, name: string, value: unknown) => boolean;
   /** puts the mod's folder in the Trash; false when there is no such mod */
   deleteMod: (id: string) => Promise<boolean>;
   /** sends a file of an allowed folder to a bot's chat */
@@ -721,7 +729,7 @@ export const TOOLS: Tool[] = [
   { name: 'pipeline_verdict', for: ['session'], description: 'Agents of a pipeline: your step\'s outcome, given right before ending your part (a KO once your part is done is refused: tell the lead with pipeline_say). ok=false when it fails (red tests, QA KO, red CI, a check KO): those waiting for you then wait as your "if KO" setting says; ok=true otherwise. Without it, your part counts as OK.', inputSchema: { type: 'object', properties: { ok: { type: 'boolean' }, reason: { type: 'string', description: 'Why, in one short line' } }, required: ['ok', 'reason'] }, annotations: write },
   { name: 'start_pipeline_agent', for: ['session'], description: 'Lead only: starts an agent of your pipeline that still waits, now.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' } }, required: ['name'] }, annotations: write },
   { name: 'pipeline_send_back', for: ['session'], description: 'Gives an agent of your pipeline who is done (or failed) their part back to rework, with a note: they start on it again, and once done their work comes back to you (an agent who sent it starts again on it). Not counted in the room\'s messages; at most 10 times per agent and run.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' }, note: { type: 'string', description: 'What to rework, and why, said to them as a colleague in the chat: short plain sentences, the main points first, no numbered list nor code dump (they read the details in your session)' } }, required: ['name', 'note'] }, annotations: write },
-  { name: 'list_mods', description: 'Lists the Atrium mods: small windows the user\'s agents make (a page in a folder), with their id, name and folder.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_mods', description: 'Lists the Atrium mods: small windows the user\'s agents make (a page in a folder), with their id, name and folder, and the service (Jira, Linear, Sentry, GitHub) some are connected to: read_mod and act_on_mod use it.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
     name: 'create_mod',
     description: 'Makes a new mod, e.g. "my Claude costs this week". From a session: makes its folder (a draft from the starter) and gives you its path and the rules; you then write the mod yourself, there. build: "session" instead hands it to a new session that builds it in the background, like Mods > New mod (always the case from outside a session).',
@@ -741,6 +749,18 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   { name: 'update_mod', description: 'Asks for a change to a mod: its session (or a new one in its folder) makes it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, request: { type: 'string', description: 'The change, in the user\'s words' } }, required: ['id', 'request'] }, annotations: write },
+  {
+    name: 'read_mod', for: ['session', 'external'],
+    description: 'Reads through a mod, with the account the user connected it to: the tickets of a Jira or Linear mod, the errors of a Sentry one, and what any mod\'s page saved (a kanban\'s tasks). action left out: lists what this mod can read, and what act_on_mod can do with it.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The mod\'s id (list_mods)' }, action: { type: 'string' }, args: { type: 'object', description: 'The action\'s own arguments, as the list gives them' } }, required: ['id'] },
+    annotations: { ...read, openWorldHint: true },
+  },
+  {
+    name: 'act_on_mod', for: ['session', 'external'],
+    description: 'Acts through a mod, in the user\'s name, on what they asked for: fill any field of a ticket by its name (a pull request\'s address in "Deliverable URL"), move it, comment on it, resolve an error, change what the mod\'s page saved. The mod shows it at once. read_mod without an action lists the actions and their arguments.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The mod\'s id (list_mods)' }, action: { type: 'string' }, args: { type: 'object', description: 'The action\'s own arguments' } }, required: ['id', 'action'] },
+    annotations: { ...write, openWorldHint: true },
+  },
   { name: 'delete_mod', description: 'Deletes a mod (its folder goes to the Trash).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
   { name: 'list_dashboards', description: 'Lists the dashboards of Atrium\'s Dashboards view: grids of mods, with each tile\'s mod and place (x, w in columns of 12; y, h in rows).', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
@@ -2141,7 +2161,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (member.script && !waitsForLead) return failure(st.teams.mcp.scriptStart(member.name));
       return (await api.startTeammate(own.run.id, member.id)) ? text('started') : failure(st.teams.mcp.cannotStart(member.name));
     }
-    case 'list_mods': return text(api.mods().map(({ id, name, description, icon, folder, draft }) => ({ id, name, description, icon, folder, draft })));
+    case 'list_mods': return text(api.mods().map(({ id, name, description, icon, folder, draft, connection }) => ({ id, name, description, icon, folder, draft, ...(connection ? { service: connection } : {}) })));
     case 'create_mod': {
       const request = asString(args.request).trim().slice(0, MAX_MOD_REQUEST);
       if (!request) return failure(st.mods.mcp.noRequest);
@@ -2182,6 +2202,29 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (fromAutomation(calling) && !api.placeForRun()) return failure(st.triggers.mcp.noPlaceForRun(KEPT_PLACES));
       const edited = await api.editMod(asString(args.id), request, fromAutomation(calling));
       return edited ? text(edited) : failure(st.mods.mcp.unknown(api.mods().map((mod) => mod.id)));
+    }
+    case 'read_mod':
+    case 'act_on_mod': {
+      const mod = api.mods().find((each) => each.id === asString(args.id)), writes = name === 'act_on_mod';
+      if (!mod) return failure(st.mods.mcp.unknown(api.mods().map((each) => each.id)));
+      if (writes && calling?.permissionMode === 'plan') return failure(st.triggers.mcp.planning);
+      const actions = actionsOf(mod), asked = asString(args.action).trim(), given = asJson(args.args);
+      const unreached = mod.connection && !isReached(mod) ? st.mods.mcp.unreached(mod.connected) : null;
+      if (!asked && !writes) return text({ id: mod.id, name: mod.name, service: mod.connection, ...(unreached ? { note: unreached } : {}), read_mod: toldActions(actions, false), act_on_mod: toldActions(actions, true), saved: api.savedNames(mod.id) });
+      const action = actions.find((each) => each.name === asked && each.writes === writes);
+      if (!action) return failure([unreached, st.mods.mcp.noAction(asked, actions.filter((each) => each.writes === writes).map((each) => each.name))].filter(Boolean).join(' '));
+      if (action.name === SAVED || action.name === SAVE) {
+        const { name, value } = given;
+        if (!writes && name === undefined) return text(api.savedNames(mod.id));
+        if (!isModStoreName(name)) return failure(st.mods.mcp.badName);
+        if (!writes) return text(JSON.stringify(await api.savedInMod(mod.id, name)));
+        if (value === undefined || JSON.stringify(value).length > MAX_MOD_STORE) return failure(st.mods.mcp.badSave(MAX_MOD_STORE / 1024));
+        return api.saveInMod(mod.id, name, value) ? text('saved') : failure(st.mods.mcp.badSave(MAX_MOD_STORE / 1024));
+      }
+      if (JSON.stringify(given).length > MAX_MOD_CALL) return failure(st.mods.mcp.badSave(MAX_MOD_CALL / 1024));
+      const answer = await api.callMod(mod, action.name, given, writes);
+      if (answer.ok) return text(answer.value ?? 'done');
+      return failure(answer.fields?.length ? `${answer.message}\n${st.mods.mcp.toFill}\n${JSON.stringify(answer.fields, null, 2)}` : answer.message);
     }
     case 'delete_mod': return (await api.deleteMod(asString(args.id))) ? text('deleted') : failure(st.mods.mcp.unknown(api.mods().map((mod) => mod.id)));
     case 'list_dashboards': {

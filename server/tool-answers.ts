@@ -28,6 +28,21 @@ export function recordIn(answer: unknown, isRecord: (record: Json) => boolean): 
   return null;
 }
 
+/** What a tool says when it refuses: its own words, out of the JSON some wrap them in, and the fields it names. */
+export function refusalIn(text: string): { said: string; named: string[] } {
+  const start = text.indexOf('{');
+  let raw: unknown = null;
+  try { raw = start < 0 ? null : JSON.parse(text.slice(start)); } catch { /* plain words */ }
+  if (!isJson(raw)) return { said: text, named: [] };
+  const errors = recordIn(raw, (record) => isJson(record.errors) && Object.values(record.errors).some((each) => typeof each === 'string'))?.errors;
+  const byField = isJson(errors) ? Object.entries(errors).filter((entry): entry is [string, string] => typeof entry[1] === 'string') : [];
+  const listed = recordIn(raw, (record) => Array.isArray(record.errorMessages) && record.errorMessages.length > 0)?.errorMessages;
+  const general = (Array.isArray(listed) ? listed : []).filter((each) => typeof each === 'string');
+  const { message } = recordIn(raw, (record) => typeof record.message === 'string' && !!record.message) ?? {};
+  const said = [...general, ...byField.map(([, words]) => words)].join(' ') || (typeof message === 'string' ? message : '');
+  return { said: said || text, named: byField.map(([field]) => field) };
+}
+
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
 
 export function plainText(text: string): string {
@@ -49,8 +64,8 @@ export function asker(service: string, tool: ToolAccess, onlyReads: string, gate
     } catch (error) {
       if (!(error instanceof ToolCallError)) throw error;
       if (error.reason === 'signedOut') throw new ServiceError('disconnected', st.mods.services.disconnected);
-      const said = error.message.replace(/\s+/g, ' ').trim().slice(0, MAX_SAID);
-      throw new ServiceError('failed', error.reason === 'refused' && said ? st.mods.services.said(service, said) : st.mods.services.unreachable);
+      const refusal = refusalIn(error.message), said = refusal.said.replace(/\s+/g, ' ').trim().slice(0, MAX_SAID);
+      throw new ServiceError('failed', error.reason === 'refused' && said ? st.mods.services.said(service, said) : st.mods.services.unreachable, { named: refusal.named });
     }
   }
   return { read: (name: string, args: Json) => ask(name, args, false), write: (name: string, args: Json) => ask(name, args, true) };

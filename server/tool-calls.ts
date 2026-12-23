@@ -20,7 +20,7 @@ export class ToolCallError extends Error {
   }
 }
 
-interface Session { id: string | null; protocol: string; names: ReadonlySet<string> }
+interface Session { id: string | null; protocol: string; names: ReadonlySet<string>; inputs: ReadonlyMap<string, ReadonlySet<string>> }
 
 export class ToolCalls {
   private readonly connections: Connections;
@@ -35,6 +35,9 @@ export class ToolCalls {
 
   /** The names of what the tool lets this connection do. */
   async names(connection: string) { return (await this.session(connection)).names; }
+
+  /** Whether the tool's `name` takes this argument: what a service adds to its tools is used only once it is there. */
+  async takes(connection: string, name: string, argument: string) { return (await this.session(connection)).inputs.get(name)?.has(argument) ?? false; }
 
   /** What the tool's `name` gives, as JSON. */
   async call(connection: string, name: string, args: Json, prose = false): Promise<Json> {
@@ -69,21 +72,24 @@ export class ToolCalls {
   }
 
   private async open(connection: string): Promise<Session> {
-    const session: Session = { id: null, protocol: PROTOCOL, names: new Set() };
+    const session: Session = { id: null, protocol: PROTOCOL, names: new Set(), inputs: new Map() };
     const hello = await this.ask(connection, 'initialize', { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: MCP_CLIENT.name, version: '1' } }, session);
     if (hello === 'ended') throw new ToolCallError('unreachable');
     session.protocol = asString(hello.protocolVersion) || PROTOCOL;
     await this.post(connection, { jsonrpc: '2.0', method: 'notifications/initialized' }, session).then((answer) => answer.body?.cancel());
-    const names = new Set<string>();
+    const names = new Set<string>(), inputs = new Map<string, ReadonlySet<string>>();
     let cursor = '';
     for (let page = 0; page < MAX_PAGES; page++) {
       const found = await this.ask(connection, 'tools/list', cursor ? { cursor } : {}, session);
       if (found === 'ended') throw new ToolCallError('unreachable');
-      for (const tool of asArray(found.tools)) if (isJson(tool)) names.add(asString(tool.name));
+      for (const tool of asArray(found.tools)) if (isJson(tool)) {
+        names.add(asString(tool.name));
+        inputs.set(asString(tool.name), new Set(Object.keys(asJson(asJson(tool.inputSchema).properties))));
+      }
       cursor = asString(found.nextCursor);
       if (!cursor) break;
     }
-    return { ...session, names };
+    return { ...session, names, inputs };
   }
 
   private async post(connection: string, message: Json, session: Session): Promise<Response> {

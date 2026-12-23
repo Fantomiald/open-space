@@ -9,6 +9,8 @@ import { ToolCallError } from './tool-calls.ts';
 /** The connection's calls to its tool (server/tool-calls.ts). */
 export interface ToolAccess {
   names: () => Promise<ReadonlySet<string>>;
+  /** whether its tool `name` takes this argument */
+  takes: (name: string, argument: string) => Promise<boolean>;
   call: (name: string, args: Json) => Promise<Json>;
   act: (name: string, args: Json) => Promise<Json>;
   /** what the tool allows is read again: the user may have signed in again since */

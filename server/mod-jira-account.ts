@@ -3,6 +3,8 @@ import { asArray, asJson, asString, isJson, type Json } from './json.ts';
 import { ACCOUNT_ID, ISSUE_KEY, LIST_FIELDS, levelOf, matching, MAX_QUERY, MAX_TEXT, MAX_TICKETS, MAX_TITLE, NUMERIC_ID, POINTS_NAME, refused, statusOf, ticketOf, ticketsJql, written } from './mod-jira.ts';
 import type { ToolAccess } from './mod-sentry.ts';
 import { ServiceError, type ServiceOperations } from './mod-services.ts';
+import { fieldsOf, jiraValue, shownField, type LongText, type TicketField } from './ticket-fields.ts';
+import { createWith, moveTicket, setField, type TicketService } from './ticket-moves.ts';
 import { asker, plainText, recordIn, rowsIn, unlessDisconnected } from './tool-answers.ts';
 
 const KEPT_MS = 5 * 60_000;
@@ -47,6 +49,26 @@ const prioritiesIn = (field: Json | boolean | null) => asArray(asJson(field).all
   .map((each) => { const name = asString(each) || asString(asJson(each).name); return { id: asString(asJson(each).id) || name, name }; })
   .filter(({ name }) => name).map((priority) => ({ ...priority, level: levelOf(priority) }));
 
+const markdown: LongText = (raw) => { const text = asString(raw); return { text: /<\/?[a-z]/i.test(text) ? plainText(text) : text, whole: !/<\/?[a-z]/i.test(text) }; };
+const encode: TicketService['encode'] = (field, value) => jiraValue(field, value, (text) => text, (id) => ({ id }));
+const listed = (values: Json) => Object.entries(values).map(([id, value]) => ({ id, value }));
+
+function editableFields(answer: Json): unknown {
+  const holder = recordIn(answer, (record) => Object.entries(record).some(([key, value]) => isSection(key, value)));
+  const section = holder && Object.entries(holder).find(([key, value]) => isSection(key, value))?.[1];
+  return isJson(section) && isJson(section.fields) ? section.fields : section ?? {};
+}
+
+/** A ticket's own fields with their values; those only read when the connection may not write. */
+function ownFields(answer: Json, issue: Json, writes: boolean): TicketField[] {
+  const fields = asJson(issue.fields), custom = new Map(Object.values(asJson(fields.customFields)).filter(isJson).map((each) => [asString(each.id), each.value]));
+  const found = fieldsOf(editableFields(answer), (id) => custom.get(id) ?? fields[id], markdown), parent = asJson(fields.parent), title = asString(asJson(parent.fields).summary);
+  return [
+    ...(writes ? found : found.flatMap((field) => (typeof field.value === 'string' || typeof field.value === 'number' ? shownField(field.id, field.name, String(field.label ?? field.options?.find((option) => option.id === field.value)?.name ?? field.value)) : []))),
+    ...shownField('parent', 'Parent', [asString(parent.key), title].filter(Boolean).join(' · ')), ...shownField('reporter', 'Reporter', asString(asJson(fields.reporter).displayName)),
+  ];
+}
+
 export function jiraAccountOperations(account: string, tool: ToolAccess): ServiceOperations {
   const { read, write } = asker('Jira', tool, st.mods.services.jiraReads, {
     reads: 'executeRead', writes: 'executeWrite', wrap: (name, args) => ({ name, cloudId: args.cloudId, inputs: args }),
@@ -72,7 +94,8 @@ export function jiraAccountOperations(account: string, tool: ToolAccess): Servic
   }
 
   const readIssue = async (key: string, extra: Json = {}) => read('getJiraIssue', { cloudId: (await placeNow()).site, issueIdOrKey: key, ...extra });
-  const edit = async (key: string, fields: Json) => { await write('editJiraIssue', { cloudId: (await placeNow()).site, issueIdOrKey: key, fields }); };
+  const edit = async (key: string, fields: Json) => { await write('editJiraIssue', { cloudId: (await placeNow()).site, issueIdOrKey: key, fields: listed(fields) }); };
+  const mayWrite = async () => { const names = await tool.names(); return names.has('editJiraIssue') || names.has('executeWrite'); };
   const keyOf = (args: Json) => matching(args, 'key', ISSUE_KEY).toUpperCase();
 
   async function pointsField(key: string): Promise<string | null> {
@@ -90,11 +113,34 @@ export function jiraAccountOperations(account: string, tool: ToolAccess): Servic
   }
 
   async function movesOf(key: string) {
-    const found = await read('listJiraIssueTransitions', { cloudId: (await placeNow()).site, issueIdOrKey: key });
+    const found = await read('listJiraIssueTransitions', { cloudId: (await placeNow()).site, issueIdOrKey: key, expand: 'transitions.fields' });
     return rowsIn(found, (row) => !!row.id && (!!row.to || !!row.toStatus)).map((row) => {
       const to = row.to ?? row.toStatus;
-      return { id: String(row.id), name: asString(row.name), status: statusOf(typeof to === 'string' ? { id: to, name: to } : to) };
+      const needs = fieldsOf(row.fields, () => null, markdown).filter((field) => field.required);
+      return { id: String(row.id), name: asString(row.name), status: statusOf(typeof to === 'string' ? { id: to, name: to } : to), ...(needs.length ? { needs } : {}) };
     });
+  }
+
+  const serviceFor = (key: string): TicketService => ({
+    async fields() {
+      const found = await readIssue(key, { view: 'evidence', includeEditableFields: true });
+      return ownFields(found, issueIn(found) ?? {}, true);
+    },
+    moves: () => movesOf(key),
+    encode,
+    edit: (values) => edit(key, values),
+    go: async (id, values) => write('transitionJiraIssue', { cloudId: (await placeNow()).site, issueIdOrKey: key, transition: { id }, ...(Object.keys(values).length ? { fields: listed(values) } : {}) }),
+  });
+
+  async function kindsOf(projectIdOrKey: string) {
+    const found = await read('listJiraProjectIssueTypesMetadata', { cloudId: (await placeNow()).site, projectIdOrKey });
+    return rowsIn(found, (row) => !!row.id && !!asString(row.name)).filter((kind) => kind.subtask !== true);
+  }
+  async function needsOf(projectIdOrKey: string, kind: string): Promise<TicketField[]> {
+    const issueTypeId = (await kindsOf(projectIdOrKey)).find((each) => each.name === kind)?.id;
+    if (!issueTypeId) return refused('kind');
+    const found = await read('getJiraIssueTypeMetaWithFields', { cloudId: (await placeNow()).site, projectIdOrKey, issueTypeId: String(issueTypeId) });
+    return fieldsOf(rowsIn(found, (row) => !!asString(row.fieldId)), () => null, markdown).filter((field) => field.required);
   }
 
   return {
@@ -113,7 +159,7 @@ export function jiraAccountOperations(account: string, tool: ToolAccess): Servic
     },
 
     async ticket(args) {
-      const key = keyOf(args), place = await placeNow(), names = await tool.names();
+      const key = keyOf(args), place = await placeNow(), writes = await mayWrite();
       const [found, moves, said] = await Promise.all([
         readIssue(key, { view: 'evidence', includeEditableFields: true }), movesOf(key),
         read('listJiraIssueComments', { cloudId: place.site, issueIdOrKey: key, orderBy: '-created', maxResults: COMMENTS }),
@@ -121,7 +167,7 @@ export function jiraAccountOperations(account: string, tool: ToolAccess): Servic
       const issue = issueIn(found);
       if (!issue) throw new ServiceError('failed', st.mods.services.unreachable);
       place.points = pointsIn(found) ?? place.points;
-      const writes = names.has('editJiraIssue') || names.has('executeWrite'), can = (field: string) => writes && editableIn(found, field) !== false;
+      const can = (field: string) => writes && editableIn(found, field) !== false;
       const ticket = ticketFrom(issue, place), priorities = writes ? prioritiesIn(editableIn(found, 'priority')) : [];
       return {
         ...ticket, priority: priorities.find(({ name }) => name === ticket.priority?.name) ?? ticket.priority,
@@ -129,7 +175,7 @@ export function jiraAccountOperations(account: string, tool: ToolAccess): Servic
         comments: rowsIn(said, (row) => 'body' in row && 'created' in row).map((comment) => ({
           id: String(comment.id ?? ''), author: asString(asJson(comment.author).displayName) || asString(comment.author), at: asString(comment.created), text: plainText(asString(comment.body)),
         })).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
-        priorities,
+        priorities, fields: ownFields(found, issue, writes),
         can: { assign: can('assignee'), label: can('labels'), estimate: !!place.points && can(place.points) },
       };
     },
@@ -142,11 +188,12 @@ export function jiraAccountOperations(account: string, tool: ToolAccess): Servic
     },
 
     async move(args) {
-      const key = keyOf(args), transitionId = matching(args, 'move', NUMERIC_ID);
-      await write('transitionJiraIssue', { cloudId: (await placeNow()).site, issueIdOrKey: key, transitionId });
+      await moveTicket(args, NUMERIC_ID, serviceFor(keyOf(args)));
     },
 
-    async assign(args) { await edit(keyOf(args), { assignee: args.person === null ? null : { accountId: matching(args, 'person', ACCOUNT_ID) } }); },
+    async set(args) { await setField(args, serviceFor(keyOf(args))); },
+
+    async assign(args) { await edit(keyOf(args), { assignee: args.person === null ? null : { id: matching(args, 'person', ACCOUNT_ID) } }); },
 
     async prioritize(args) {
       const priority = matching(args, 'priority', KIND);
@@ -182,17 +229,18 @@ export function jiraAccountOperations(account: string, tool: ToolAccess): Servic
 
     async kinds(args) {
       const projectIdOrKey = matching(args, 'project', PROJECT_KEY);
-      const found = await read('listJiraProjectIssueTypesMetadata', { cloudId: (await placeNow()).site, projectIdOrKey });
-      return rowsIn(found, (row) => !!row.id && !!asString(row.name)).filter((kind) => kind.subtask !== true).map(({ name }) => ({ id: name, name }));
+      return (await kindsOf(projectIdOrKey)).map(({ name }) => ({ id: name, name }));
     },
+
+    needs: async (args) => needsOf(matching(args, 'project', PROJECT_KEY), matching(args, 'kind', KIND)),
 
     async create(args) {
       const text = args.text === undefined || args.text === '' ? '' : written(args, 'text', MAX_TEXT);
       const asked = { projectKey: matching(args, 'project', PROJECT_KEY), issueType: matching(args, 'kind', KIND), summary: written(args, 'title', MAX_TITLE).replace(/\s+/g, ' '), ...(text ? { description: text } : {}) };
       const { site, me } = await placeNow();
-      const made = await write('createJiraIssue', { cloudId: site, ...asked });
+      const made = await createWith(args, () => needsOf(asked.projectKey, asked.issueType), encode, (values) => write('createJiraIssue', { cloudId: site, ...asked, ...(Object.keys(values).length ? { fields: listed(values) } : {}) }));
       const key = asString(recordIn(made, (record) => ISSUE_KEY.test(asString(record.key)))?.key);
-      const assigned = !!key && !!me && await edit(key, { assignee: { accountId: me } }).then(() => true, () => false);
+      const assigned = !!key && !!me && await edit(key, { assignee: { id: me } }).then(() => true, () => false);
       return { id: key || null, assigned };
     },
   };

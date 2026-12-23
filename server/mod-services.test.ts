@@ -7,7 +7,7 @@ const mod = (extra: Partial<ModInfo>): ModInfo => ({
   id: 'x', name: 'x', description: '', icon: 'puzzle', logo: null, width: 380, height: 320, draft: false, refresh: 0, env: [], trigger: null, pipeline: null, refreshTrigger: null, catalog: null,
   connection: 'jira', folder: '/mods/x', url: '', version: 0, unread: false, dataAt: null, addedAt: 0, envSet: [], uses: null, connected: true, ...extra,
 });
-const deps: ServiceDeps = { envOf: () => ({}), tools: { names: async () => new Set(), call: async () => ({}), forget: () => {} }, gh: async () => ({ code: 1, stdout: '', stderr: 'no' }) };
+const deps: ServiceDeps = { envOf: () => ({}), tools: { names: async () => new Set(), takes: async () => true, call: async () => ({}), forget: () => {} }, gh: async () => ({ code: 1, stdout: '', stderr: 'no' }) };
 const reasonOf = async (target: ModInfo | undefined, operation: string) => {
   const answer = await callService(target, operation, {}, deps);
   return answer.ok ? 'ok' : answer.reason;

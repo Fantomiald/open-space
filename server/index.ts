@@ -119,8 +119,8 @@ import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, open
 import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, USE_MAC_APPS_TOOL, type RunTune, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
 import type { GhRunner } from './mod-github.ts';
-import { callService, ServiceError } from './mod-services.ts';
-import { toolOfMod, type ModInfo } from '../shared/mods.ts';
+import { callService, ServiceError, type ServiceDeps } from './mod-services.ts';
+import { MOD_ACTED, toolOfMod, type ModInfo } from '../shared/mods.ts';
 import { ToolCalls } from './tool-calls.ts';
 import { Connections } from './connections.ts';
 import { relay, relayKey } from './tool-relay.ts';
@@ -1099,6 +1099,7 @@ async function prMessage(sessionId: string, url: string, known: boolean): Promis
   }
 }
 const ghForMods: GhRunner = async (args) => { if (!forges.isOn('github')) throw new ServiceError('failed', st.forges.off('github')); return runCli('gh', args); };
+const modServices: ServiceDeps = { envOf: (id) => mods.envOf(id), tools: toolCalls, gh: ghForMods };
 const forgesMessage = (): ServerMessage => ({ t: 'forges', forges: forges.status });
 /** Reads the forges' CLIs again and tells every page. */
 async function detectForges() {
@@ -1714,6 +1715,19 @@ const mcpApi: OpenSpaceApi = {
     await applyPreferences(parsePreferences(allowed));
   },
   configureMod: (id, modSettings) => mods.configure(id, modSettings),
+  callMod: async (mod, operation, args, acts) => {
+    const answer = await callService(mod, operation, args, modServices);
+    // a refused move may have filled a field first: the windows read again either way
+    if (acts) broadcast({ t: 'modStore', id: mod.id, name: MOD_ACTED, value: Date.now() });
+    return answer;
+  },
+  savedNames: (id) => mods.storedNames(id),
+  savedInMod: (id, name) => mods.stored(id, name),
+  saveInMod: (id, name, value) => {
+    if (!mods.store(id, name, value)) return false;
+    broadcast({ t: 'modStore', id, name, value });
+    return true;
+  },
   saveDashboards: (dashboards) => applyPreferences({ dashboards }),
   saveListSections: (listSections) => applyPreferences({ listSections }),
   callerFolder: (caller) => ('session' in caller ? sessions.folderOf(caller.session) ?? null : null),
@@ -2627,7 +2641,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'disconnectMod': connections.takeFromMod(message.id); mods.disconnect(message.id); mods.announce(); break;
     // not waited for: a slow service never holds the page's other messages
     case 'modCall':
-      void callService(mods.list().find((mod) => mod.id === message.id), message.operation, message.args, { envOf: (id) => mods.envOf(id), tools: toolCalls, gh: ghForMods })
+      void callService(mods.list().find((mod) => mod.id === message.id), message.operation, message.args, modServices)
         .then((answer) => send({ t: 'modAnswer', call: message.call, answer }));
       break;
     case 'modEnv':

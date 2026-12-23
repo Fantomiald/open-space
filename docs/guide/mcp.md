@@ -45,6 +45,8 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `list_roles` | All | Lists the Claude Code roles (`.claude/agents`) a folder can use. |
 | `create_agent` | All | Adds someone to the crew, with optional jobs among `cyber`, `devops`, `tech`, `product`, `design`, `data`, `marketing`, `hr`. |
 | `list_mods` | All | Lists the mods with their id, name and folder. |
+| `read_mod` | Session, external | Reads through a mod, with the account you connected it to: Jira or Linear tickets, Sentry errors, and what any mod's page saved. Without `action`, lists what the mod can do. |
+| `act_on_mod` | Session, external | Acts through a mod in your name: fill any field of a ticket by its name, move it, comment on it, resolve an error. A refused move answers with the fields to fill. The mod's window refreshes at once. Refused in plan mode. |
 | `create_mod` | All | Makes a new mod from a request. From a session, by default the session gets the folder and writes the mod itself. `build: "session"` hands it to a new session instead, which is also what happens from outside. |
 | `update_mod` | All | Asks for a change to a mod. Its session, or a new one in its folder, makes it. |
 | `delete_mod` | All | Deletes a mod. Its folder goes to the Trash. |

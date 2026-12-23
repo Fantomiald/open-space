@@ -166,7 +166,7 @@ describe('jira ticket', () => {
 
   it('refuses arguments that are not what they should be, before any write', async () => {
     const wrong: [string, Record<string, unknown>][] = [
-      ['ticket', { key: '../myself' }], ['ticket', { key: 'SHOP-7?x=1' }], ['ticket', {}], ['moves', { key: 'SHOP' }], ['people', { key: 'SHOP-7&project=X' }], ['move', { key: 'SHOP-7', move: 'x' }],
+      ['ticket', { key: '../myself' }], ['ticket', { key: 'SHOP-7?x=1' }], ['ticket', {}], ['moves', { key: 'SHOP' }], ['people', { key: 'SHOP-7&project=X' }], ['move', { key: 'SHOP-7', move: 'x' }], ['move', { key: 'SHOP-7' }], ['set', { key: 'SHOP-7', field: 'nope', value: 'x' }],
       ['assign', { key: 'SHOP-7' }], ['assign', { key: 'SHOP-7', person: 'a b' }], ['prioritize', { key: 'SHOP-7', priority: { id: 1 } }], ['label', { key: 'SHOP-7', label: 'a b' }], ['estimate', { key: 'SHOP-7', points: '3' }],
       ['estimate', { key: 'SHOP-7', points: -1 }], ['comment', { key: 'SHOP-7', text: ' ' }], ['comment', { key: 'SHOP-7', text: 'x'.repeat(20_001) }], ['kinds', { project: '1/2' }], ['create', { project: '1', kind: '1', title: '' }], ['tickets', { query: 'x'.repeat(101) }],
     ];

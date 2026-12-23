@@ -176,6 +176,14 @@ export class Mods {
     try { return JSON.parse(await readFile(path.join(own, STORE, `${name}.json`), 'utf8')); } catch { return null; }
   }
 
+  /** The names a mod's page saved something under. */
+  storedNames(id: string): string[] {
+    const own = this.folderOf(id);
+    let names: string[] = [];
+    try { names = own ? readdirSync(path.join(own, STORE)).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length)) : []; } catch { /* none yet */ }
+    return [...new Set([...names, ...(this.unwritten.get(id)?.keys() ?? [])])].sort();
+  }
+
   /** Keeps what a mod's page saved, written a little later; false when the mod is gone or has too many names already. */
   store(id: string, name: string, value: unknown): boolean {
     const own = this.folderOf(id);

@@ -39,7 +39,7 @@ function access(answers: Record<string, Json>, names: readonly string[], fails: 
     if (fails[asked]) throw fails[asked];
     return answers[asked] ?? {};
   };
-  const tool: ToolAccess = { names: async () => new Set(names), forget: () => {}, call: answer, act: answer };
+  const tool: ToolAccess = { names: async () => new Set(names), takes: async () => true, forget: () => {}, call: answer, act: answer };
   return { tool, calls };
 }
 let accounts = 0;
@@ -98,13 +98,13 @@ describe('a mod’s Jira through a connection', () => {
     const { operations, calls } = jira();
     const last = () => { const [name, { cloudId, issueIdOrKey, ...sent }] = calls.at(-1) ?? ['', {}]; return [name, cloudId, issueIdOrKey, sent]; };
     await operations.move({ key: 'WEB-12', move: '31' });
-    assert.deepEqual(last(), ['transitionJiraIssue', 'cloud', 'WEB-12', { transitionId: '31' }]);
+    assert.deepEqual(last(), ['transitionJiraIssue', 'cloud', 'WEB-12', { transition: { id: '31' } }]);
     await operations.assign({ key: 'WEB-12', person: null });
-    assert.deepEqual(last(), ['editJiraIssue', 'cloud', 'WEB-12', { fields: { assignee: null } }]);
+    assert.deepEqual(last(), ['editJiraIssue', 'cloud', 'WEB-12', { fields: [{ id: 'assignee', value: null }] }]);
     await operations.label({ key: 'WEB-12', label: 'back', on: true });
-    assert.deepEqual(last(), ['editJiraIssue', 'cloud', 'WEB-12', { fields: { labels: ['front', 'back'] } }]);
+    assert.deepEqual(last(), ['editJiraIssue', 'cloud', 'WEB-12', { fields: [{ id: 'labels', value: ['front', 'back'] }] }]);
     await operations.estimate({ key: 'WEB-12', points: 5 });
-    assert.deepEqual(last(), ['editJiraIssue', 'cloud', 'WEB-12', { fields: { customfield_10073: 5 } }]);
+    assert.deepEqual(last(), ['editJiraIssue', 'cloud', 'WEB-12', { fields: [{ id: 'customfield_10073', value: 5 }] }]);
     await operations.comment({ key: 'WEB-12', text: 'ok' });
     assert.deepEqual(last(), ['addOrEditJiraIssueComment', 'cloud', 'WEB-12', { commentBody: 'ok' }]);
   });
@@ -129,7 +129,7 @@ describe('a mod’s Jira through a connection', () => {
 
   it('refuses what the page has no business asking, before anything is sent', async () => {
     const { operations, calls } = jira();
-    for (const [name, args] of [['move', { key: '../x', move: '1' }], ['move', { key: 'WEB-1', move: 'x' }], ['create', { project: 'a/b', kind: 'Bug', title: 'x' }], ['comment', { key: 'WEB-1', text: ' ' }], ['estimate', { key: 'WEB-1', points: -1 }]] as const) {
+    for (const [name, args] of [['move', { key: '../x', move: '1' }], ['move', { key: 'WEB-1', move: '' }], ['create', { project: 'a/b', kind: 'Bug', title: 'x' }], ['comment', { key: 'WEB-1', text: ' ' }], ['estimate', { key: 'WEB-1', points: -1 }]] as const) {
       await assert.rejects(async () => operations[name](args), { reason: 'failed' }, name);
     }
     assert.equal(calls.length, 0);

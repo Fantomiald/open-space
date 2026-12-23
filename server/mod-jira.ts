@@ -4,6 +4,8 @@
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asString, isJson, type Json } from './json.ts';
 import { ServiceError, type ServiceOperations } from './mod-services.ts';
+import { fieldsOf, jiraValue, shownField, type LongText, type TicketField } from './ticket-fields.ts';
+import { createWith, moveTicket, setField, type TicketService } from './ticket-moves.ts';
 
 const SITE = /^[a-z0-9-]+\.atlassian\.net$/;
 export const ISSUE_KEY = /^[A-Za-z][A-Za-z0-9_]{0,19}-\d{1,9}$/;
@@ -153,8 +155,19 @@ export function ticketOf(raw: unknown, host: string, me: string, pointsFields: r
   };
 }
 
-const movesOf = (raw: unknown) => asArray(asJson(raw).transitions).filter(isJson)
-  .map((transition) => ({ id: asString(transition.id), name: asString(transition.name), status: statusOf(transition.to) })).filter((move) => move.id);
+const isPlain = (raw: unknown, depth = 0): boolean => isJson(raw) && !raw.marks && ['doc', 'paragraph', 'text', 'hardBreak'].includes(asString(raw.type)) && depth < MAX_DEPTH && asArray(raw.content).every((each) => isPlain(each, depth + 1));
+const documentText: LongText = (raw) => ({ text: textOfDocument(raw), whole: !raw || isPlain(raw) });
+const encode: TicketService['encode'] = (field, value) => jiraValue(field, value, documentOf, (accountId) => ({ accountId }));
+
+const movesOf = (raw: unknown) => asArray(asJson(raw).transitions).filter(isJson).map((transition) => {
+  const needs = fieldsOf(transition.fields, () => null, documentText).filter((field) => field.required);
+  return { id: asString(transition.id), name: asString(transition.name), status: statusOf(transition.to), ...(needs.length ? { needs } : {}) };
+}).filter((move) => move.id);
+
+function ownFields(editable: Json, values: Json): TicketField[] {
+  const parent = asJson(values.parent), title = asString(asJson(parent.fields).summary);
+  return [...fieldsOf(editable, (id) => values[id], documentText), ...shownField('parent', 'Parent', [asString(parent.key), title].filter(Boolean).join(' · ')), ...shownField('reporter', 'Reporter', asString(asJson(values.reporter).displayName))];
+}
 
 /** The first thing Jira says is wrong, short enough for a line. */
 function complaintOf(raw: unknown): string {
@@ -201,7 +214,7 @@ export function jiraOperations(credentials: Readonly<Record<string, string>>, fe
     let answer: unknown = null;
     try { answer = text ? JSON.parse(text) : null; } catch { if (response.ok) throw new ServiceError('failed', st.mods.services.unreachable); }
     if (response.ok) return answer;
-    throw Object.assign(new ServiceError('failed', complaintOf(answer).replaceAll(token, '…') || `${st.mods.services.unreachable} (${response.status})`), { status: response.status });
+    throw Object.assign(new ServiceError('failed', complaintOf(answer).replaceAll(token, '…') || `${st.mods.services.unreachable} (${response.status})`, { named: Object.keys(asJson(asJson(answer).errors)) }), { status: response.status });
   }
 
   /** Who the key belongs to. Jira answers some reads to a stranger, with nothing in them: this one tells a key that no longer works. */
@@ -230,6 +243,21 @@ export function jiraOperations(credentials: Readonly<Record<string, string>>, fe
   }
 
   const editable = async (path: string) => asJson(asJson(await ask('GET', `${path}/editmeta`)).fields);
+  const WHOLE = 'fields=*all,-comment,-worklog,-attachment';
+  const serviceFor = (path: string): TicketService => ({
+    async fields() {
+      const [about, issue] = await Promise.all([editable(path), ask('GET', `${path}?${WHOLE}`)]);
+      return ownFields(about, asJson(asJson(issue).fields));
+    },
+    moves: async () => movesOf(await ask('GET', `${path}/transitions?expand=transitions.fields`)),
+    encode,
+    edit: (fields) => ask('PUT', path, { fields }),
+    go: (id, fields) => ask('POST', `${path}/transitions`, { transition: { id }, ...(Object.keys(fields).length ? { fields } : {}) }),
+  });
+  async function needsOf(project: string, kind: string) {
+    const answer = asJson(await ask('GET', `/rest/api/3/issue/createmeta/${project}/issuetypes/${kind}?maxResults=200`));
+    return fieldsOf(answer.fields ?? answer.results, () => null, documentText).filter((field) => field.required);
+  }
 
   return {
     me: () => me(),
@@ -260,8 +288,8 @@ export function jiraOperations(credentials: Readonly<Record<string, string>>, fe
       const path = issuePath(args);
       const [user, points] = await Promise.all([me(), pointsFields()]);
       const [issue, moves, fields, comments] = await Promise.all([
-        ask('GET', `${path}?fields=${[...LIST_FIELDS, 'description', ...points].join(',')}`),
-        ask('GET', `${path}/transitions`),
+        ask('GET', `${path}?${WHOLE}`),
+        ask('GET', `${path}/transitions?expand=transitions.fields`),
         editable(path),
         ask('GET', `${path}/comment?orderBy=-created&maxResults=${MAX_COMMENTS}`),
       ]);
@@ -273,11 +301,12 @@ export function jiraOperations(credentials: Readonly<Record<string, string>>, fe
           id: asString(comment.id), author: asString(asJson(comment.author).displayName), at: asString(comment.created), text: textOfDocument(comment.body),
         })).reverse(),
         priorities: asArray(asJson(fields.priority).allowedValues).map(priorityOf).filter((priority) => priority !== null),
+        fields: ownFields(fields, asJson(asJson(issue).fields)),
         can: { assign: isJson(fields.assignee), label: isJson(fields.labels), estimate: points.some((id) => isJson(fields[id])) },
       };
     },
 
-    async moves(args) { return movesOf(await ask('GET', `${issuePath(args)}/transitions`)); },
+    async moves(args) { return serviceFor(issuePath(args)).moves(); },
 
     async people(args) {
       const key = matching(args, 'key', ISSUE_KEY).toUpperCase();
@@ -285,7 +314,9 @@ export function jiraOperations(credentials: Readonly<Record<string, string>>, fe
       return users.filter((user) => user.active !== false).map((user) => ({ id: asString(user.accountId), name: asString(user.displayName) })).filter((user) => user.id);
     },
 
-    async move(args) { await ask('POST', `${issuePath(args)}/transitions`, { transition: { id: matching(args, 'move', NUMERIC_ID) } }); },
+    async move(args) { await moveTicket(args, NUMERIC_ID, serviceFor(issuePath(args))); },
+
+    async set(args) { await setField(args, serviceFor(issuePath(args))); },
 
     async assign(args) {
       const accountId = args.person === null ? null : matching(args, 'person', ACCOUNT_ID);
@@ -323,6 +354,8 @@ export function jiraOperations(credentials: Readonly<Record<string, string>>, fe
       return asArray(answer.issueTypes).filter((kind) => asJson(kind).subtask !== true).map(named).filter((kind) => kind.id);
     },
 
+    needs: async (args) => needsOf(matching(args, 'project', NUMERIC_ID), matching(args, 'kind', NUMERIC_ID)),
+
     /** Creates a ticket, then gives it to the user; `assigned` is false when the project would not have it. */
     async create(args) {
       const text = args.text === undefined || args.text === '' ? '' : written(args, 'text', MAX_TEXT);
@@ -331,7 +364,8 @@ export function jiraOperations(credentials: Readonly<Record<string, string>>, fe
         summary: written(args, 'title', MAX_TITLE).replace(/\s+/g, ' '), ...(text ? { description: documentOf(text) } : {}),
       };
       const user = await me();
-      const key = asString(asJson(await ask('POST', '/rest/api/3/issue', { fields })).key);
+      const made = await createWith(args, () => needsOf(fields.project.id, fields.issuetype.id), encode, (values) => ask('POST', '/rest/api/3/issue', { fields: { ...values, ...fields } }));
+      const key = asString(asJson(made).key);
       if (!ISSUE_KEY.test(key)) throw new ServiceError('failed', st.mods.services.unreachable);
       const assigned = await ask('PUT', `/rest/api/3/issue/${key}/assignee`, { accountId: user.id }).then(() => true, () => false);
       return { id: key, assigned };

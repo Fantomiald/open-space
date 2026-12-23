@@ -192,6 +192,13 @@ function fakeApi() {
       done.push(`change ${id} ${request}${fromRun ? ' from a run' : ''}`);
       return { sessionId: 's9' };
     },
+    callMod: async (mod, operation, args, acts) => {
+      done.push(`call ${mod.id} ${operation} ${JSON.stringify(args)}${acts ? ' acts' : ''}`);
+      return operation === 'move' && !args.set ? { ok: false, reason: 'failed', message: 'Deliverable URL is required', fields: [{ id: 'customfield_1', name: 'Deliverable URL', kind: 'url' }] } : { ok: true, value: operation === 'me' ? { id: 'me-1' } : null };
+    },
+    savedNames: () => ['tasks'],
+    savedInMod: async (_id, name) => (name === 'tasks' ? [{ id: 't1', title: 'Call' }] : null),
+    saveInMod: (id, name, value) => { done.push(`save ${id} ${name} ${JSON.stringify(value)}`); return true; },
     deleteMod: async (id) => {
       const at = mods.findIndex((mod) => mod.id === id);
       if (at < 0) return false;
@@ -1337,6 +1344,32 @@ describe('the open-space MCP server', () => {
     assert.match((await tool(api, 'list_agents')).text, /"name": "Domo"/);
     assert.match((await tool(api, 'list_roles')).text, /home-automation/);
     assert.equal((await tool(api, 'run_trigger', { id: 'abcdef1234' })).isError, false);
+  });
+
+  it('reads and acts through a mod: its service once connected, and what its page saved', async () => {
+    const { api, done } = fakeApi();
+    await tool(api, 'create_mod', { request: 'x' });
+    const mod = api.mods()[0]!;
+    done.length = 0;
+    const list = async () => JSON.parse((await tool(api, 'read_mod', { id: 'couts' })).text);
+    const names = (actions: { action: string }[]) => actions.map((each) => each.action);
+    assert.deepEqual([names((await list()).read_mod), names((await list()).act_on_mod), (await list()).saved], [['saved'], ['save'], ['tasks']]);
+    assert.match((await tool(api, 'read_mod', { id: 'couts', action: 'saved', args: { name: 'tasks' } })).text, /Call/);
+    assert.equal((await tool(api, 'act_on_mod', { id: 'couts', action: 'save', args: { name: 'tasks', value: [] } })).isError, false);
+    for (const args of [{ name: '../x', value: 1 }, { name: 'tasks' }, { name: 'tasks', value: 'x'.repeat(300_000) }]) assert.equal((await tool(api, 'act_on_mod', { id: 'couts', action: 'save', args })).isError, true);
+    Object.assign(mod, { connection: 'linear', connected: true, uses: null });
+    assert.equal((await tool(api, 'act_on_mod', { id: 'couts', action: 'move', args: { key: 'A-1' } })).isError, true, 'a key only its page uses');
+    Object.assign(mod, { connection: 'jira', uses: 'a'.repeat(16) });
+    assert.ok(names((await list()).act_on_mod).includes('set'));
+    assert.equal((await tool(api, 'act_on_mod', { id: 'couts', action: 'set', args: { key: 'A-1', field: 'Deliverable URL', value: 'https://x.y' } })).isError, false);
+    const refused = await tool(api, 'act_on_mod', { id: 'couts', action: 'move', args: { key: 'A-1', move: 'Review' } });
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /is required[\s\S]*Deliverable URL/);
+    assert.match((await tool(api, 'read_mod', { id: 'couts', action: 'me' })).text, /me-1/);
+    assert.equal((await tool(api, 'read_mod', { id: 'couts', action: 'set' })).isError, true, 'reading never writes');
+    assert.equal((await tool(api, 'read_mod', { id: 'nope' })).isError, true);
+    assert.deepEqual(done, ['save couts tasks []', 'call couts set {"key":"A-1","field":"Deliverable URL","value":"https://x.y"} acts', 'call couts move {"key":"A-1","move":"Review"} acts', 'call couts me {}']);
+    assert.ok(!toolsFor(BOT).some((each) => ['read_mod', 'act_on_mod'].includes(each.name)));
   });
 
   it('makes, changes and deletes mods', async () => {

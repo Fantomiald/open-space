@@ -29,7 +29,7 @@ function access(over: { names?: string[]; fails?: Record<string, ToolCallError> 
       if (name === 'find_projects') return args.cursor ? { projects: [{ slug: 'api' }], hasMore: false, nextCursor: null } : { projects: [{ slug: 'web' }], hasMore: true, nextCursor: 'more' };
       return ANSWERS[name] ?? {};
   };
-  const tool: ToolAccess = { names: async () => names, forget: () => {}, call: answer, act: answer };
+  const tool: ToolAccess = { takes: async () => true, names: async () => names, forget: () => {}, call: answer, act: answer };
   return { operations: sentryOperations(tool), calls };
 }
 const inAcme = { organization: 'acme' };

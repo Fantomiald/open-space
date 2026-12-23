@@ -65,7 +65,6 @@
       <select id="sorts" class="os-select"></select>
       <button id="mine" class="os-button" type="button" aria-pressed="false"></button>
     </div>
-    <p id="listProblem" class="problem" role="alert" hidden></p>
     <div id="list" class="rows"></div>
     <p id="more" class="os-note" hidden></p>
   </div>
@@ -291,7 +290,7 @@
     },
   };
 
-  const { h, icon, format, ready, watch, env, connect, draftSession, onRefresh, store } = OpenSpace;
+  const { h, icon, format, ready, watch, env, connect, draftSession, onRefresh, store, toast } = OpenSpace;
   let { source } = window;
   const STATES = ['open', 'resolved', 'ignored'];
   const TYPING_MS = 400;
@@ -300,12 +299,12 @@
   const CRUMBS = { page: 'globe', click: 'hand', call: 'server', data: 'database', error: 'circle-alert', log: 'terminal' };
   const LEVELS = { fatal: ['bad', 'circle-x'], error: ['bad', 'circle-x'], warning: ['warn', 'triangle-alert'] };
   const element = (id) => document.getElementById(id);
-  const [connecting, loading, trouble, split, states, updated, figures, search, organizations, projects, environments, sorts, mine, listProblem, list, more, detail] = ['connecting', 'loading', 'trouble', 'split', 'states', 'updated', 'figures', 'search', 'organizations', 'projects', 'environments', 'sorts', 'mine', 'listProblem', 'list', 'more', 'detail'].map(element);
+  const [connecting, loading, trouble, split, states, updated, figures, search, organizations, projects, environments, sorts, mine, list, more, detail] = ['connecting', 'loading', 'trouble', 'split', 'states', 'updated', 'figures', 'search', 'organizations', 'projects', 'environments', 'sorts', 'mine', 'list', 'more', 'detail'].map(element);
   let words = WORDS.en;
 
   const filter = { status: 'open', project: '', environment: '', sort: 'date', mine: false, text: '', me: null };
   const drafts = new Map(), opened = new Set();
-  let setup = null, page = null, current = null, pinned = false, seen = null, busy = null, problem = null, copied = null;
+  let setup = null, page = null, current = null, pinned = false, seen = null, busy = null, copied = null;
   let session = 0, listing = 0, reading = 0, stopping = new AbortController(), connectedAt = null, through = 'keys', organization = null, stateLabels = [], shownId = null;
 
   const onClick = (target, act) => { target.addEventListener('click', act); return target; };
@@ -351,7 +350,7 @@
   async function begin() {
     stopping.abort();
     const own = ++session;
-    setup = null; page = null; current = null; seen = null; busy = null; problem = null; pinned = false;
+    setup = null; page = null; current = null; seen = null; busy = null; pinned = false;
     show(loading);
     try {
       source.close();
@@ -383,7 +382,6 @@
       const [found, numbers] = await Promise.all([source.list(asked, signal), source.figures(asked, signal)]);
       if (own !== listing || whole !== session) return;
       page = { ...found, figures: numbers };
-      listProblem.hidden = true;
       updated.setAttribute('at', new Date().toISOString());
       const same = found.issues.find((issue) => issue.id === current?.id);
       const before = current?.id;
@@ -395,8 +393,7 @@
       if (own !== listing || whole !== session || signal.aborted) return;
       if (error.reason === 'disconnected') { refuse(); return; }
       if (!page) throw error;
-      listProblem.textContent = problemText(error);
-      listProblem.hidden = false;
+      toast(problemText(error), { tone: 'bad' });
     } finally { if (own === listing) list.removeAttribute('aria-busy'); }
   }
 
@@ -418,8 +415,8 @@
   async function act(key, run, after) {
     if (busy || !current) return;
     const issue = current, whole = session;
+    let failed = false;
     busy = { id: issue.id, key };
-    problem = null;
     drawDetail();
     try {
       await run(issue);
@@ -432,18 +429,18 @@
     } catch (error) {
       if (whole !== session) return;
       if (error.reason === 'disconnected') { refuse(); return; }
-      problem = { id: issue.id, key, text: problemText(error) };
+      toast(problemText(error), { tone: 'bad' });
+      failed = true;
     }
     if (whole !== session) return;
     busy = null;
     draw();
-    if (!problem) await load();
+    if (!failed) await load();
   }
 
   function choose(issue) {
     current = issue;
     pinned = false;
-    problem = null;
     split.setAttribute('open', '');
     drawList();
     void read();
@@ -501,13 +498,12 @@
     return words.earlier(time);
   }
   const noteLine = (entry) => h('div', { class: 'comment' }, person(entry.author, 24), h('div', {}, h('div', { class: 'who' }, entry.author, entry.at && h('span', {}, format.ago(entry.at))), h('p', {}, entry.text)));
-  const problemLine = (key) => problem?.id === current.id && problem.key === key && h('p', { class: 'problem', role: 'alert' }, problem.text);
 
   function noteForm(issue) {
     const field = h('textarea', { class: 'os-input', id: 'note', rows: 2, placeholder: words.notePlaceholder, 'aria-label': words.note });
     field.value = drafts.get(issue.id) ?? '';
     field.addEventListener('input', () => drafts.set(issue.id, field.value));
-    const form = h('form', { class: 'reply' }, field, h('button', { class: 'os-button', type: 'submit' }, icon('send'), words.addNote), problemLine('note'));
+    const form = h('form', { class: 'reply' }, field, h('button', { class: 'os-button', type: 'submit' }, icon('send'), words.addNote));
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const text = field.value.trim();
@@ -572,9 +568,8 @@
         writes && open && select(words.ignore, [['', words.ignore, true], ...Object.entries(words.until)], '', status((until) => source.ignore(issue, until))),
         writes && !open && button(words.reopen, 'undo-2', status(() => source.reopen(issue)))),
       !writes && h('p', { class: 'os-note readonly' }, words.readOnly, button(words.allow, 'link', () => connect(), 'quiet')),
-      problemLine('status'),
       !open && h('p', { class: 'os-note' }, settledText(issue)),
-      writes && h('os-section', { title: words.follow }, facts(picks), problemLine('assignee'), problemLine('priority')),
+      writes && h('os-section', { title: words.follow }, facts(picks)),
       issue.days && h('os-section', { title: words.perDay, action: words.days }, h('os-bars', { height: 90, data: JSON.stringify(issue.days.map((day) => ({ label: format.date(day.at, { day: 'numeric', timeZone: 'UTC' }), value: day.count }))) })),
       seen && stackSection(issue),
       ...eventSections(seen?.event),
