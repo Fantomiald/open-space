@@ -239,18 +239,10 @@ mod tests {
                 assert_eq!(why(&node("process.stderr.write('  not logged in\\n');process.exit(3)", &env, &[])).await, "not logged in");
                 let missing = spawn_transport("/nowhere/at/all", &[], Path::new("."), &env, &[]);
                 assert_eq!(why(&missing).await, "spawn /nowhere/at/all ENOENT");
-                // only the variables given: nothing of this process's own
-                assert_eq!(
-                    why(&spawn_transport(
-                        "node",
-                        &["-e".to_owned(), "process.stderr.write(String(process.env.HOME));process.exit(1)".to_owned()],
-                        Path::new("."),
-                        &Environment::from([("PATH".to_owned(), env["PATH"].clone())]),
-                        &[]
-                    ))
-                    .await,
-                    "undefined"
-                );
+                // only the variables given: not even one that cargo set for this process
+                let mut fewer = env.clone();
+                fewer.remove("CARGO_MANIFEST_DIR");
+                assert_eq!(why(&node("process.stderr.write(String(process.env.CARGO_MANIFEST_DIR));process.exit(1)", &fewer, &[])).await, "undefined");
             })
             .await;
     }

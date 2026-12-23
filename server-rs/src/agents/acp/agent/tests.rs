@@ -24,6 +24,7 @@ use crate::agents::acp::replay::{Played, play, recorded, replay};
 use crate::agents::acp::rules::{AskedCall, allowed_by_rules};
 use crate::agents::acp::transport::{Transport, exited, spawn_transport};
 use crate::base::environment;
+use crate::files::guard::paths::real_path;
 
 type Allow = Box<dyn Fn(&ToolCallUpdate) -> bool>;
 
@@ -641,7 +642,8 @@ fn fake(cwd: &Path, env: &[(&str, &str)]) -> Transport {
 
 fn folder() -> (tempfile::TempDir, PathBuf) {
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().canonicalize().unwrap();
+    // not canonicalize(): Windows would give a \\?\ path, which the agent would not write back
+    let path = real_path(folder.path()).unwrap();
     fs::write(path.join("notes.txt"), "one\n").unwrap();
     (folder, path)
 }
