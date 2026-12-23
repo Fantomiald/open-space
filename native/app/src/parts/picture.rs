@@ -1,14 +1,669 @@
-//! The live browser picture: nothing yet.
+//! The live browser picture: the newest picture of the session's browser (or of the Mac app it uses), and the
+//! clicks, drags, scrolls, keys and accents over it sent back to the page. The stream, the decoding and where the
+//! pointer is on the page are in `atrium_core::picture`.
 
-use rune::{Cx, El};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
-use crate::{Atrium, Place, nothing};
+use atrium_core::Part;
+use atrium_core::picture::{Button as Pressed, Hands, Seen, Source, Stage, Watch, watch};
+use atrium_core::state::Change;
+use rune::tok::{self, type_};
+use rune::{Cx, Drag, El, Ime, Key, KeyEvent, Mods, Phase, Pixels, PointerButton, PointerEvent, SurfaceFit, Tx, WheelEvent, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, Kit};
+use serde_json::{Value, json};
+
+use crate::{Atrium, Place};
+
+/// The element that shows the picture and takes what the user does.
+const SCREEN: &str = "screen";
 
 #[derive(Default)]
-pub struct Picture;
+pub struct Picture {
+    /// the picture of the Mac apps is looked at instead of the browser's
+    computer: bool,
+    live: Option<Live>,
+    said: Status,
+    hands: Hands,
+    /// the size the screen was last laid out at, in points
+    area: (f64, f64),
+    /// the keyboard goes to the page
+    focused: bool,
+    since: Option<Instant>,
+}
+
+/// One view being watched. Its own pixels and words: a view left behind writes to nobody.
+struct Live {
+    source: Source,
+    pixels: Pixels,
+    heard: Arc<Mutex<Option<Status>>>,
+    _watch: Watch,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+enum Status {
+    #[default]
+    Waiting,
+    Shown,
+    Unreadable,
+    Ended(String),
+}
+
+impl Picture {
+    /// The pixels and the size of the picture, for the tests and the measures.
+    pub fn size(&self) -> (u32, u32) {
+        self.live.as_ref().map_or((0, 0), |live| live.pixels.size())
+    }
+
+    fn stage(&self, area: (f32, f32)) -> Stage {
+        Stage { area: (f64::from(area.0), f64::from(area.1)), picture: self.size() }
+    }
+
+    fn now(&mut self) -> f64 {
+        self.since.get_or_insert_with(Instant::now).elapsed().as_secs_f64()
+    }
+}
+
+/// Sends what the user did to the browser watched: nothing for the Mac apps, and nothing kept for later.
+fn send(app: &Atrium, input: impl IntoIterator<Item = Value>) {
+    let Some(live) = &app.picture.live else { return };
+    for one in input {
+        if let Some(message) = live.source.input(one) {
+            app.outbox.send(&message);
+        }
+    }
+}
+
+fn let_go(app: &mut Atrium) {
+    let held = app.picture.hands.let_go();
+    send(app, held);
+}
+
+/// Watches the view of the session that is open, when this part is the one shown; `again` even if it is already.
+fn follow(app: &mut Atrium, again: bool) {
+    let wanted = app.state.opened().filter(|_| app.part == Some(Part::Picture)).map(|session| {
+        let session = session.to_owned();
+        if app.picture.computer { Source::Computer { session } } else { Source::Browser { session, lane: 0 } }
+    });
+    if !again && wanted.as_ref() == app.picture.live.as_ref().map(|live| &live.source) {
+        return;
+    }
+    let_go(app);
+    app.picture.live = None;
+    app.picture.said = Status::Waiting;
+    let (Some(source), Some(link)) = (wanted, app.link.clone()) else { return };
+    let pixels = Pixels::new();
+    let heard: Arc<Mutex<Option<Status>>> = Arc::default();
+    let (drawn, told, waker) = (pixels.clone(), heard.clone(), app.waker.clone());
+    let mut last = Status::Waiting;
+    let watch = watch(link, source.clone(), move |seen| {
+        let (status, spare) = match seen {
+            // drawn by the next frame, without the view being built again
+            Seen::Picture(frame) => (Status::Shown, drawn.replace(frame.width, frame.height, frame.rgba)),
+            Seen::Unreadable => (Status::Unreadable, Vec::new()),
+            Seen::Ended(why) => (Status::Ended(why), Vec::new()),
+        };
+        if status != last {
+            last = status.clone();
+            *told.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status);
+            if let Some(wake) = &waker {
+                wake();
+            }
+        }
+        spare
+    });
+    app.picture.live = Some(Live { source, pixels, heard, _watch: watch });
+}
+
+/// The key as a browser names it (KeyboardEvent.key and .code); None for one a page has no use for.
+// ponytail: the code is the US one of the letter or the digit, empty for the rest; Rune gives no physical key here
+fn named(key: &Key) -> Option<(String, String)> {
+    let typed = |text: String| {
+        let mut letters = text.chars();
+        let code = match (letters.next(), letters.next()) {
+            (Some(' '), None) => "Space".to_owned(),
+            (Some(letter), None) if letter.is_ascii_alphabetic() => format!("Key{}", letter.to_ascii_uppercase()),
+            (Some(digit), None) if digit.is_ascii_digit() => format!("Digit{digit}"),
+            _ => String::new(),
+        };
+        Some((text, code))
+    };
+    let name = match key {
+        Key::Text(text) => return typed(text.clone()),
+        Key::Command(letter) => return typed(letter.to_string()),
+        Key::Function(number) => return Some((format!("F{number}"), format!("F{number}"))),
+        Key::Enter => "Enter",
+        Key::Backspace => "Backspace",
+        Key::Delete => "Delete",
+        Key::Left => "ArrowLeft",
+        Key::Right => "ArrowRight",
+        Key::Up => "ArrowUp",
+        Key::Down => "ArrowDown",
+        Key::Home => "Home",
+        Key::End => "End",
+        Key::PageUp => "PageUp",
+        Key::PageDown => "PageDown",
+        Key::Insert => "Insert",
+        Key::Escape => "Escape",
+        Key::Tab => "Tab",
+        _ => return None,
+    };
+    Some((name.to_owned(), name.to_owned()))
+}
+
+/// The bits of CDP: alt 1, ctrl 2, meta 4, shift 8.
+fn modifiers(mods: Mods) -> u8 {
+    // off macOS `cmd` is the Control key, which `ctrl` says already
+    let meta = mods.logo || (mods.cmd && !mods.ctrl);
+    u8::from(mods.alt) | u8::from(mods.ctrl) << 1 | u8::from(meta) << 2 | u8::from(mods.shift) << 3
+}
+
+/// Quit, close, hide and minimise stay the app's; paste comes back as the text of the clipboard.
+fn kept_by_app(event: &KeyEvent) -> bool {
+    event.mods.cmd && matches!(event.key, Key::Command('q' | 'w' | 'h' | 'm' | 'v'))
+}
+
+fn key_down(app: &mut Atrium, event: &KeyEvent, _: &mut Tx) -> bool {
+    if kept_by_app(event) {
+        return false;
+    }
+    let Some((name, code)) = named(&event.key) else { return false };
+    let input = app.picture.hands.key_down(&name, &code, modifiers(event.mods));
+    send(app, [input]);
+    true
+}
+
+fn key_up(app: &mut Atrium, event: &KeyEvent, _: &mut Tx) -> bool {
+    let Some((name, code)) = named(&event.key) else { return false };
+    let input = app.picture.hands.key_up(&name, &code, modifiers(event.mods));
+    let taken = input.is_some();
+    send(app, input);
+    taken
+}
+
+fn drag(app: &mut Atrium, drag: &mut Drag, tx: &mut Tx) {
+    let stage = app.picture.stage((drag.w, drag.h));
+    let at = (f64::from(drag.x), f64::from(drag.y));
+    let held = modifiers(tx.mods());
+    let input = match drag.phase {
+        Phase::Down => {
+            tx.focus(SCREEN, false);
+            let button = match tx.button() {
+                PointerButton::Secondary => Pressed::Right,
+                PointerButton::Middle => Pressed::Middle,
+                _ => Pressed::Left,
+            };
+            app.picture.hands.press(&stage, at, button, drag.clicks, held)
+        }
+        Phase::Move => {
+            let now = app.picture.now();
+            app.picture.hands.drag(&stage, at, held, now)
+        }
+        Phase::Up => app.picture.hands.release(&stage, at, drag.clicks, held),
+    };
+    send(app, input);
+}
+
+fn hover(app: &mut Atrium, pointer: PointerEvent, tx: &mut Tx) {
+    let stage = app.picture.stage((pointer.w, pointer.h));
+    let now = app.picture.now();
+    let input = app.picture.hands.hover(&stage, (f64::from(pointer.x), f64::from(pointer.y)), modifiers(tx.mods()), now);
+    send(app, input);
+    // nothing of the window changes
+    tx.live_only();
+}
+
+fn wheel(app: &mut Atrium, wheel: WheelEvent, _: &mut Tx) -> bool {
+    let stage = Stage { area: app.picture.area, picture: app.picture.size() };
+    // Rune says where the content goes, a browser where the page scrolls to
+    let delta = (0.0 - f64::from(wheel.dx), 0.0 - f64::from(wheel.dy));
+    if delta != (0.0, 0.0) {
+        send(app, app.picture.hands.wheel(&stage, (f64::from(wheel.x), f64::from(wheel.y)), delta));
+    }
+    true
+}
+
+impl Picture {
+    /// What a dead key or an input method composed (`App::on_ime`).
+    pub fn ime(app: &mut Atrium, ime: &Ime, _: &mut Tx) -> bool {
+        if !app.picture.focused {
+            return false;
+        }
+        if let Ime::Commit(words) = ime
+            && !words.is_empty()
+        {
+            send(app, [json!({ "kind": "text", "text": words })]);
+        }
+        true
+    }
+
+    /// The clipboard, pasted while the page has the keyboard (the window's root hears it).
+    pub fn paste(app: &mut Atrium, words: &str, _: &mut Tx) {
+        if app.picture.focused && !words.is_empty() {
+            send(app, [json!({ "kind": "text", "text": words })]);
+        }
+    }
+}
 
 impl Place for Picture {
-    fn view(_: &Atrium, cx: &mut Cx<Atrium>) -> El {
-        nothing("picture", "Picture", cx)
+    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        let me = &app.picture;
+        let dark = cx.system_dark();
+        let t = tok::theme(dark);
+        let kit = Kit::neutral(dark);
+        let source = |key: &str, words: &str, computer: bool| {
+            let shown = me.computer == computer;
+            Button::new(words)
+                .variant(if shown { ButtonVariant::Neutral } else { ButtonVariant::Ghost })
+                .build(&kit)
+                .key(key)
+                .role("tab")
+                .a11y_selected(shown)
+                .on_press(move |app: &mut Atrium, _: &mut Tx| {
+                    app.picture.computer = computer;
+                    follow(app, false);
+                })
+        };
+        let words = match &me.said {
+            _ if me.live.is_none() => "No session is open.",
+            Status::Waiting => "Waiting for the picture.",
+            Status::Shown => "",
+            Status::Unreadable => "A picture could not be read: the one before stays.",
+            Status::Ended(why) => why,
+        };
+        let mut header = row().w_full().gap(8.0).items_center().child(source("source-browser", "Browser", false)).child(source("source-computer", "Mac apps", true));
+        if !words.is_empty() {
+            header = header.child(row().key("picture-status").role("status").label(words.to_owned()).child(text(words.to_owned()).font(type_::BODY).color(t.text_secondary)));
+        }
+        if matches!(me.said, Status::Ended(_)) {
+            header = header.child(Button::new("Show again").build(&kit).key("show-again").on_press(|app: &mut Atrium, _: &mut Tx| follow(app, true)));
+        }
+        let mut body = col().w_full().grow(1.0).min_h(0.0);
+        if let Some(live) = &me.live {
+            let screen = el().key(SCREEN).w_full().grow(1.0).min_h(0.0).pixels_fit(&live.pixels, SurfaceFit::Fit).on_layout(|app: &mut Atrium, [_, _, width, height]| {
+                app.picture.area = (f64::from(width), f64::from(height));
+            });
+            let screen = match live.source {
+                Source::Computer { .. } => screen.role("image").label("The app the session's agent uses"),
+                Source::Browser { .. } => {
+                    let screen = screen
+                        .role("application")
+                        .label("The session's browser: click, type and scroll in the page")
+                        .focusable(true)
+                        .pointer_buttons([PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle])
+                        .on_drag(drag)
+                        .on_pointer_move_local(hover)
+                        .on_wheel(wheel)
+                        .on_key(key_down)
+                        .on_key_up(key_up)
+                        .on_focus_change(|app: &mut Atrium, focused, _: &mut Tx| {
+                            app.picture.focused = focused;
+                            if !focused {
+                                let_go(app);
+                            }
+                        });
+                    // turns the input method on, for dead keys and compositions
+                    if me.focused { screen.child(el().size(1.0, 1.0).ime_cursor()) } else { screen }
+                }
+            };
+            body = body.child(screen);
+        }
+        col().key("picture").role("region").label("Picture").w_full().grow(1.0).min_h(0.0).padding(12.0).gap(8.0).child(header).child(body)
+    }
+
+    fn changed(app: &mut Atrium, _: &Change, _: &mut Tx) {
+        follow(app, false);
+    }
+
+    fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
+        let Some(status) = app.picture.live.as_ref().and_then(|live| live.heard.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()) else { return false };
+        app.picture.said = status;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app as app_of;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::time::{Duration, Instant};
+
+    use atrium_core::link::{self, Link};
+    use rune::{Env, Ime, Key, KeyEvent, Mods, PointerButton, Runtime};
+    use serde_json::{Value, json};
+
+    /// 2 × 1: a red pixel, a blue one.
+    const PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0, 123, 64, 232, 221, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 248, 207,
+        0, 4, 255, 1, 7, 0, 1, 255, 61, 125, 140, 73, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+
+    /// A server with one session: it pairs, talks on the WebSocket and streams the views.
+    struct Fake {
+        /// the request line of each view asked for, and where its bytes are written
+        views: Receiver<(String, Sender<Vec<u8>>)>,
+        /// what the window sent
+        sent: Receiver<Value>,
+    }
+
+    fn fake() -> (Link, Fake) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let link = Link::parse(Some(&format!("http://127.0.0.1:{}/pair?secret=made-up", listener.local_addr().unwrap().port()))).unwrap();
+        let (view, views) = channel();
+        let (message, sent) = channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (view, message) = (view.clone(), message.clone());
+                std::thread::spawn(move || serve(stream, &view, &message));
+            }
+        });
+        (link, Fake { views, sent })
+    }
+
+    fn serve(mut stream: TcpStream, view: &Sender<(String, Sender<Vec<u8>>)>, message: &Sender<Value>) {
+        let mut head = [0; 2048];
+        let read = stream.peek(&mut head).unwrap_or(0);
+        let head_text = String::from_utf8_lossy(&head[..read]).into_owned();
+        if head_text.starts_with("GET /ws ") {
+            let mut socket = tungstenite::accept(stream).unwrap();
+            let hello = json!({ "t": "hello", "sessions": [{ "id": "a", "name": "A", "title": null, "state": "wait" }] });
+            socket.send(tungstenite::Message::text(hello.to_string())).unwrap();
+            while let Ok(one) = socket.read() {
+                if let tungstenite::Message::Text(text) = one {
+                    let value: Value = serde_json::from_str(&text).unwrap();
+                    if value["t"] == "browserInput" {
+                        let _ = message.send(value);
+                    }
+                }
+            }
+            return;
+        }
+        assert!(stream.read(&mut head).unwrap() > 0);
+        if head_text.starts_with("GET /pair") {
+            let _ = write!(stream, "HTTP/1.1 303 See Other\r\nset-cookie: poste_session=k; Path=/\r\nContent-Length: 0\r\n\r\n");
+            return;
+        }
+        let (write, writes) = channel::<Vec<u8>>();
+        let _ = view.send((head_text.lines().next().unwrap_or_default().to_owned(), write));
+        let _ = write!(stream, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n--frame\r\nContent-Type: image/png\r\n\r\n");
+        for bytes in writes {
+            if stream.write_all(&bytes).is_err() {
+                return;
+            }
+        }
+    }
+
+    fn picture(data: &[u8]) -> Vec<u8> {
+        [data, b"\r\n--frame\r\nContent-Type: image/png\r\n\r\n"].concat()
+    }
+
+    fn window() -> (Runtime<Atrium>, Fake) {
+        let (link, fake) = fake();
+        let (outbox, news) = link::start(link.clone());
+        let mut rt = app_of(Atrium::new(outbox, news, Some(link), Some(Part::Picture))).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        (rt, fake)
+    }
+
+    fn until(rt: &mut Runtime<Atrium>, what: &str, done: impl Fn(&Runtime<Atrium>, &str) -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            rt.frame(1.0 / 60.0);
+            let tree = rt.accessibility_json().to_string();
+            if done(rt, &tree) {
+                return;
+            }
+            assert!(Instant::now() < end, "{what}: {tree}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The window with a picture shown, the server's end of its view, and where the picture is: its middle and
+    /// its left, top, width and height (2:1, centred in the screen).
+    struct Shown {
+        rt: Runtime<Atrium>,
+        fake: Fake,
+        view: Sender<Vec<u8>>,
+        middle: (f32, f32),
+        rect: [f32; 4],
+    }
+
+    fn shown() -> Shown {
+        let (mut rt, fake) = window();
+        let mut asked = None;
+        let end = Instant::now() + Duration::from_secs(10);
+        while asked.is_none() {
+            rt.frame(1.0 / 60.0);
+            asked = fake.views.recv_timeout(Duration::from_millis(5)).ok();
+            assert!(Instant::now() < end, "no view asked for");
+        }
+        let (request, view) = asked.unwrap();
+        assert_eq!(request, "GET /browser/a/view?lane=0 HTTP/1.0");
+        view.send(picture(PNG)).unwrap();
+        until(&mut rt, "the picture", |rt, tree| rt.state.picture.size() == (2, 1) && !tree.contains("Waiting for the picture"));
+        rt.frame(1.0 / 60.0);
+        let [x, y, w, h] = rt.presented("screen").expect("the screen").0;
+        let height = w / 2.0;
+        assert!(height < h, "bands above and under: {w} × {h}");
+        Shown { rt, fake, view, middle: (x + w / 2.0, y + h / 2.0), rect: [x, y + (h - height) / 2.0, w, height] }
+    }
+
+    impl Shown {
+        /// What the window sent since the last time: the inputs only.
+        fn sent(&mut self) -> Vec<Value> {
+            self.rt.frame(1.0 / 60.0);
+            let mut sent = Vec::new();
+            while let Ok(one) = self.fake.sent.recv_timeout(Duration::from_millis(200)) {
+                assert_eq!((&one["sessionId"], &one["lane"]), (&json!("a"), &json!(0)));
+                sent.push(one["input"].clone());
+                self.rt.frame(1.0 / 60.0);
+            }
+            sent
+        }
+
+        fn click(&mut self, x: f32, y: f32) {
+            self.rt.pointer_down(x, y);
+            self.rt.frame(1.0 / 60.0);
+            self.rt.pointer_up(x, y);
+            self.rt.frame(1.0 / 60.0);
+        }
+    }
+
+    fn brief(input: &Value) -> String {
+        match input["kind"].as_str().unwrap() {
+            "mouse" => format!("{} {} {} {} {}", input["type"].as_str().unwrap(), input["button"].as_str().unwrap(), input["clicks"], input["x"], input["y"]),
+            "key" => format!("{} {} {} {}", input["type"].as_str().unwrap(), input["key"].as_str().unwrap(), input["code"].as_str().unwrap(), input["modifiers"]),
+            "text" => format!("text {}", input["text"].as_str().unwrap()),
+            _ => format!("wheel {} {} {} {}", input["x"], input["y"], input["dx"], input["dy"]),
+        }
+    }
+
+    fn briefs(sent: Vec<Value>) -> Vec<String> {
+        sent.iter().map(brief).filter(|one| !one.starts_with("mouseMoved none")).collect()
+    }
+
+    fn key(key: Key) -> KeyEvent {
+        KeyEvent { key, mods: Mods::NONE }
+    }
+
+    #[test]
+    fn a_key_of_the_window_is_named_as_a_browser_names_it() {
+        let named = |key| named(&key).map(|(name, code)| format!("{name}/{code}"));
+        for (given, want) in [
+            (Key::Text("a".into()), "a/KeyA"),
+            (Key::Text("A".into()), "A/KeyA"),
+            (Key::Text("é".into()), "é/"),
+            (Key::Text("1".into()), "1/Digit1"),
+            (Key::Text(" ".into()), " /Space"),
+            (Key::Command('c'), "c/KeyC"),
+            (Key::Enter, "Enter/Enter"),
+            (Key::Backspace, "Backspace/Backspace"),
+            (Key::Left, "ArrowLeft/ArrowLeft"),
+            (Key::Down, "ArrowDown/ArrowDown"),
+            (Key::PageDown, "PageDown/PageDown"),
+            (Key::Escape, "Escape/Escape"),
+            (Key::Tab, "Tab/Tab"),
+            (Key::Function(5), "F5/F5"),
+        ] {
+            assert_eq!(named(given.clone()).as_deref(), Some(want), "{given:?}");
+        }
+        assert_eq!(named(Key::CapsLock), None);
+    }
+
+    #[test]
+    fn the_modifiers_are_counted_as_chrome_counts_them() {
+        let with = |mods: Mods| modifiers(mods);
+        assert_eq!(with(Mods::NONE), 0);
+        assert_eq!(with(Mods { alt: true, ..Mods::NONE }), 1);
+        assert_eq!(with(Mods { ctrl: true, ..Mods::NONE }), 2);
+        assert_eq!(with(Mods { cmd: true, logo: true, shift: true, ..Mods::NONE }), 12);
+        // off macOS, `cmd` is Control
+        assert_eq!(with(Mods { cmd: true, ctrl: true, ..Mods::NONE }), 2);
+    }
+
+    #[test]
+    fn the_picture_fills_the_part_and_says_what_it_waits_for() {
+        let (mut rt, fake) = window();
+        until(&mut rt, "asked", |_, tree| tree.contains("Waiting for the picture"));
+        let (_, view) = fake.views.recv_timeout(Duration::from_secs(10)).unwrap();
+        view.send(picture(PNG)).unwrap();
+        until(&mut rt, "shown", |_, tree| !tree.contains("Waiting for the picture"));
+        let [_, top, width, height] = rt.presented("screen").unwrap().0;
+        assert!(width > 1100.0 && height > 600.0 && top + height <= 800.0, "{width} × {height} at {top}");
+        view.send(picture(b"spoilt")).unwrap();
+        until(&mut rt, "unreadable", |_, tree| tree.contains("A picture could not be read"));
+        view.send(picture(PNG)).unwrap();
+        until(&mut rt, "read again", |_, tree| !tree.contains("A picture could not be read"));
+    }
+
+    #[test]
+    fn a_click_a_double_click_a_right_click_and_a_drag_reach_the_page() {
+        let mut it = shown();
+        let (x, y) = it.middle;
+        it.click(x, y);
+        it.click(x, y);
+        assert_eq!(briefs(it.sent()), ["mousePressed left 1 0.5 0.5", "mouseReleased left 1 0.5 0.5", "mousePressed left 2 0.5 0.5", "mouseReleased left 2 0.5 0.5"]);
+        std::thread::sleep(Duration::from_millis(600));
+        it.rt.button_down(x, y, PointerButton::Secondary);
+        it.rt.frame(1.0);
+        it.rt.button_up(x, y, PointerButton::Secondary);
+        assert_eq!(briefs(it.sent()), ["mousePressed right 1 0.5 0.5", "mouseReleased right 1 0.5 0.5"]);
+        let [left, top, width, _] = it.rect;
+        it.rt.pointer_down(x, y);
+        it.rt.frame(1.0);
+        it.rt.pointer_move(left + width * 0.75, y);
+        it.rt.frame(1.0);
+        // let go outside the picture
+        it.rt.pointer_up(left + width * 0.75, top - 4.0);
+        assert_eq!(briefs(it.sent()), ["mousePressed left 1 0.5 0.5", "mouseMoved left 0 0.75 0.5", "mouseReleased left 1 0.75 0.0"]);
+        // over a band, nothing is pressed
+        it.click(x, top - 4.0);
+        assert!(briefs(it.sent()).is_empty());
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_page() {
+        let mut it = shown();
+        let (x, y) = it.middle;
+        // the fingers move the content up: the page goes down
+        it.rt.wheel_xy(x, y, 0.0, -120.0);
+        assert_eq!(briefs(it.sent()), ["wheel 0.5 0.5 0.0 120.0"]);
+    }
+
+    #[test]
+    fn keys_accents_and_pastes_reach_the_page_once_the_picture_is_clicked() {
+        let mut it = shown();
+        let (x, y) = it.middle;
+        it.click(x, y);
+        it.sent();
+        for one in [Key::Text("é".into()), Key::Enter, Key::Tab, Key::Escape] {
+            it.rt.key(key(one.clone()));
+            it.rt.frame(1.0 / 60.0);
+            it.rt.key_up(key(one));
+            it.rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(
+            briefs(it.sent()),
+            ["keyDown é  0", "keyUp é  0", "keyDown Enter Enter 0", "keyUp Enter Enter 0", "keyDown Tab Tab 0", "keyUp Tab Tab 0", "keyDown Escape Escape 0", "keyUp Escape Escape 0"]
+        );
+        // what a dead key or a Japanese keyboard composes comes through the input method
+        it.rt.ime(Ime::Preedit("^".into(), None, Vec::new()));
+        it.rt.ime(Ime::Commit("ê".into()));
+        assert_eq!(briefs(it.sent()), ["text ê"]);
+        it.rt.paste("two words");
+        assert_eq!(briefs(it.sent()), ["text two words"]);
+    }
+
+    #[test]
+    fn the_apps_own_shortcuts_stay_with_the_app() {
+        let mut it = shown();
+        let (x, y) = it.middle;
+        it.click(x, y);
+        it.sent();
+        let command = |c| KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, logo: true, ..Mods::NONE } };
+        for c in ['q', 'w', 'h', 'm'] {
+            it.rt.key(command(c));
+            it.rt.frame(1.0 / 60.0);
+        }
+        assert!(briefs(it.sent()).is_empty());
+        it.rt.key(command('a'));
+        assert_eq!(briefs(it.sent()), ["keyDown a KeyA 4"]);
+        // ⌘V is Rune's: it reads the clipboard, which comes back through `paste`
+        it.rt.key(command('v'));
+        assert!(briefs(it.sent()).is_empty());
+    }
+
+    #[test]
+    fn leaving_the_picture_lets_go_of_what_is_held() {
+        let mut it = shown();
+        let (x, y) = it.middle;
+        it.rt.pointer_down(x, y);
+        it.rt.frame(1.0 / 60.0);
+        it.rt.key(key(Key::Text("a".into())));
+        it.rt.frame(1.0 / 60.0);
+        // the window loses the pointer, then the keyboard goes elsewhere
+        it.rt.cancel_pointer();
+        assert_eq!(briefs(it.sent()), ["mousePressed left 1 0.5 0.5", "keyDown a KeyA 0", "mouseReleased left 1 0.5 0.5"]);
+        let [bx, by, bw, bh] = it.rt.presented("source-browser").expect("the button").0;
+        it.click(bx + bw / 2.0, by + bh / 2.0);
+        assert_eq!(briefs(it.sent()), ["keyUp a KeyA 0"]);
+        it.rt.key(key(Key::Text("b".into())));
+        assert!(briefs(it.sent()).is_empty(), "no key goes to the page once it is left");
+    }
+
+    #[test]
+    fn a_closed_browser_is_said_and_shown_again_when_asked() {
+        let mut it = shown();
+        drop(std::mem::replace(&mut it.view, channel().0));
+        until(&mut it.rt, "stopped", |_, tree| tree.contains("The picture stopped"));
+        // nothing is asked again by itself
+        std::thread::sleep(Duration::from_millis(300));
+        it.rt.frame(1.0);
+        assert!(it.fake.views.try_recv().is_err());
+        let [x, y, w, h] = it.rt.presented("show-again").expect("the button").0;
+        it.click(x + w / 2.0, y + h / 2.0);
+        let (request, view) = it.fake.views.recv_timeout(Duration::from_secs(10)).expect("asked again");
+        assert_eq!(request, "GET /browser/a/view?lane=0 HTTP/1.0");
+        view.send(picture(PNG)).unwrap();
+        until(&mut it.rt, "shown again", |_, tree| !tree.contains("The picture stopped") && !tree.contains("Waiting"));
+    }
+
+    #[test]
+    fn the_picture_of_the_mac_apps_is_looked_at_only() {
+        let mut it = shown();
+        let [x, y, w, h] = it.rt.presented("source-computer").expect("the button").0;
+        it.click(x + w / 2.0, y + h / 2.0);
+        let (request, view) = it.fake.views.recv_timeout(Duration::from_secs(10)).expect("asked");
+        assert_eq!(request, "GET /computer/a/view HTTP/1.0");
+        view.send(picture(PNG)).unwrap();
+        until(&mut it.rt, "shown", |_, tree| !tree.contains("Waiting"));
+        let (x, y) = it.middle;
+        it.click(x, y);
+        it.rt.key(key(Key::Enter));
+        it.rt.wheel_xy(x, y, 0.0, -10.0);
+        assert!(it.sent().is_empty());
     }
 }

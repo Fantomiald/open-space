@@ -140,7 +140,7 @@ pub fn app(atrium: Atrium) -> App<Atrium> {
     spec.setup = Some(setup);
     spec.poll = Some(poll);
     spec.on_key = Some(feed::key);
-    spec.with_state(atrium)
+    spec.with_state(atrium).on_ime(Picture::ime)
 }
 
 fn setup(app: &mut Atrium, waker: Waker) {
@@ -188,7 +188,8 @@ fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
             .child(el().w(1.0).h_full().fill(t.separator))
             .child(col().w(320.0).h_full().child(ModView::view(app, cx))),
     };
-    col().w_full().h_full().fill(t.bg).child(connection(app, cx)).child(body)
+    // a paste with no text field focused is heard by the root only
+    col().w_full().h_full().fill(t.bg).on_paste(Picture::paste).child(connection(app, cx)).child(body)
 }
 
 /// The line at the top: whether the server is there.

@@ -355,6 +355,8 @@ impl Hands {
     pub fn press(&mut self, stage: &Stage, at: (f64, f64), button: Button, clicks: u32, modifiers: u8) -> Option<Value> {
         let on = fraction(stage.area, stage.picture, at)?;
         self.pressed = Some((button, on));
+        // the first move of a drag is never held back
+        self.moved = None;
         Some(mouse("mousePressed", on, button.name(), clicks, modifiers))
     }
 
@@ -386,8 +388,13 @@ impl Hands {
         Some(json!({ "kind": "wheel", "x": x, "y": y, "dx": delta.0, "dy": delta.1 }))
     }
 
+    /// A key is the one of its code, which shift does not change; one without a code is the one of its name.
+    fn held(&self, name: &str, code: &str) -> Option<usize> {
+        self.keys.iter().position(|(held_name, held_code)| if code.is_empty() { held_code.is_empty() && held_name == name } else { held_code == code })
+    }
+
     pub fn key_down(&mut self, name: &str, code: &str, modifiers: u8) -> Value {
-        if !self.keys.iter().any(|(_, held)| held == code) {
+        if self.held(name, code).is_none() {
             self.keys.push((name.into(), code.into()));
         }
         key("keyDown", name, code, modifiers)
@@ -395,7 +402,7 @@ impl Hands {
 
     /// None for a key that was not pressed over the picture.
     pub fn key_up(&mut self, name: &str, code: &str, modifiers: u8) -> Option<Value> {
-        let held = self.keys.iter().position(|(_, held)| held == code)?;
+        let held = self.held(name, code)?;
         self.keys.remove(held);
         Some(key("keyUp", name, code, modifiers))
     }
@@ -698,6 +705,10 @@ mod tests {
         assert_eq!(hands.key_up("a", "KeyA", 0), Some(key("keyUp", "a", "KeyA", 0)));
         assert_eq!(hands.key_up("a", "KeyA", 0), None);
         assert_eq!(hands.key_up("e", "KeyE", 0), None, "the letter that ended a dead key was never pressed");
+        // two keys without a code are two keys
+        hands.key_down("é", "", 0);
+        assert_eq!(hands.key_up("à", "", 0), None);
+        assert_eq!(hands.key_up("é", "", 0), Some(key("keyUp", "é", "", 0)));
     }
 
     #[test]
