@@ -3,10 +3,10 @@ import { stageOf, type GitFile, type PrThread } from '../../shared/git.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { diffRows, type DiffRow } from '../state/diff.ts';
-import { entryAt, filesKey, pathKey, prKey, rangeKey, threadsAt, useGit, type FileSource, type OpenFile } from '../state/git.ts';
+import { entryAt, filesKey, pathKey, prKey, rangeKey, replyKey, threadsAt, useGit, type FileSource, type OpenFile } from '../state/git.ts';
 import { commentKey, composeReview, lineKey, rowTarget, useLineComments, useSessionComments, type LineComment } from '../state/line-comments.ts';
 import { useSessions } from '../state/sessions.ts';
-import { Face, FileCounts, FilePath } from './GitParts.tsx';
+import { Face, FileCounts, FilePath, toastFailure } from './GitParts.tsx';
 import { AgentIcon, BackIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, MessageIcon, PencilIcon, RemoveIcon } from './Icons.tsx';
 import { Prose } from './Prose.tsx';
 import { Segmented } from './Segmented.tsx';
@@ -72,7 +72,26 @@ function CommentCard({ comment, target, editing, onEdit, onClose, onSendAll, ses
   );
 }
 
-function ThreadCard({ thread }: { thread: PrThread }) {
+function Answer({ sessionId, url, thread }: { sessionId: string; url: string; thread: PrThread }) {
+  const key = replyKey(url, thread.id), text = useGit((s) => s.drafts[key]) ?? '', author = thread.comments[0]?.author ?? '';
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const done = toastFailure(await useGit.getState().actPr(sessionId, url, { kind: 'reply', thread: thread.id, text, resolve: false }));
+    setBusy(false);
+    if (done) useGit.getState().draft(key, null);
+  };
+  return (
+    <form className="cp-git-thread__answer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+      <input value={text} maxLength={5000} disabled={busy} placeholder={t.git.code.answer(author)} aria-label={t.git.code.answer(author)} autoComplete="off" onChange={(event) => useGit.getState().draft(key, event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.blur(); } }} />
+      <button type="submit" className="cp-button" data-size="small" disabled={busy || !text.trim()}>{t.git.pr.send}</button>
+    </form>
+  );
+}
+
+function ThreadCard({ thread, sessionId, url }: { thread: PrThread; sessionId: string; url: string | undefined }) {
+  const canAnswer = useCan('prAct') && !!url && !thread.resolved;
   return (
     <div className="cp-line-comment cp-git-thread" data-resolved={thread.resolved || undefined}>
       {thread.comments.map((comment, index) => (
@@ -81,6 +100,7 @@ function ThreadCard({ thread }: { thread: PrThread }) {
           <Prose text={comment.body} className="cp-git-thread__text" />
         </div>
       ))}
+      {canAnswer && <Answer sessionId={sessionId} url={url} thread={thread} />}
     </div>
   );
 }
@@ -96,7 +116,7 @@ function useColours(rows: readonly DiffRow[], path: string): readonly string[] |
   return coloured?.rows === rows ? coloured.lines : null;
 }
 
-function Diff({ session, file, open, threads }: { session: SessionInfo; file: GitFile; open: OpenFile; threads: readonly PrThread[] }) {
+function Diff({ session, file, open, threads, url }: { session: SessionInfo; file: GitFile; open: OpenFile; threads: readonly PrThread[]; url: string | undefined }) {
   const words = t.session.changes;
   const rows = useMemo(() => diffRows(file.patch), [file.patch]);
   const colours = useColours(rows, file.path);
@@ -112,6 +132,7 @@ function Diff({ session, file, open, threads }: { session: SessionInfo; file: Gi
   return (
     <div ref={body} className="cp-diff cp-git-code__diff" data-commentable={canSend || undefined}>
       <table className="cp-code">
+        <colgroup><col className="cp-git-code__numbers" /><col /><col className="cp-git-code__margin" /></colgroup>
         <tbody>
           {rows.map((row, index) => {
             if (row.kind === 'hunk' && index === 0 && row.after <= 1) return null;
@@ -138,7 +159,7 @@ function Diff({ session, file, open, threads }: { session: SessionInfo; file: Gi
                 {(shown || here.length > 0) && (
                   <tr className="cp-diff__thread">
                     <td colSpan={3}>
-                      {here.map((thread) => <ThreadCard key={thread.id} thread={thread} />)}
+                      {here.map((thread) => <ThreadCard key={thread.id} thread={thread} sessionId={session.id} url={url} />)}
                       {shown && <CommentCard sessionId={session.id} comment={comment} target={{ path: absolute, ...target, code: row.text }} editing={editing === key} onEdit={edit} onClose={() => setEditing(null)} onSendAll={sendAll} />}
                     </td>
                   </tr>
@@ -232,7 +253,7 @@ export function GitCode({ session, open }: { session: SessionInfo; open: OpenFil
         </span>
       </header>
       <div className="cp-git-code__body">
-        {file ? <Diff key={`${rangeKey(open.source)} ${open.path}`} session={session} file={file} open={open} threads={detail && open.source.kind !== 'work' ? detail.threads : NO_THREADS} /> : <p className="cp-git__empty">{files ? words.gone : words.reading}</p>}
+        {file ? <Diff key={`${rangeKey(open.source)} ${open.path}`} session={session} file={file} open={open} threads={detail && open.source.kind !== 'work' ? detail.threads : NO_THREADS} url={detail?.state === 'open' || detail?.state === 'draft' ? detail.url : undefined} /> : <p className="cp-git__empty">{files ? words.gone : words.reading}</p>}
       </div>
       <PendingComments session={session} />
     </section>

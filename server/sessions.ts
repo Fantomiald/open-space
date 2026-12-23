@@ -52,7 +52,8 @@ import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import { draftTitle, pickSessionName } from './names.ts';
 import type { Titler } from './auto-title.ts';
-import { loggedFiles, sessionChanges, writtenFiles } from './changes.ts';
+import { loggedFiles, sessionChanges, shellRuns, writtenFiles } from './changes.ts';
+import type { ShellRun } from './shell-runs.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { MAX_FIRST_MESSAGE, Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
@@ -1181,6 +1182,11 @@ export class SessionManager {
   async written(id: string): Promise<string[]> {
     const { cwd, conversationId, provider, providerConversations } = this.session(id).snapshot();
     return writtenFiles(cwd, conversationId ?? id, this.deps.home, provider || providerConversations ? loggedFiles((await this.readLog(id, 0)).events, cwd) : []);
+  }
+  /** The commands it ran, which may have changed files too (server/shell-writes.ts). */
+  async shellRuns(id: string): Promise<ShellRun[]> {
+    const { cwd, conversationId } = this.session(id).snapshot();
+    return shellRuns(cwd, conversationId ?? id, this.deps.home);
   }
   allows(directory: string): boolean { return resolveAllowedDirectory(directory, this.roots()) !== null; }
   /** Starts a turn on a prompt of Atrium's own, shown in the thread as `shown`; throws when the session cannot take one now. */

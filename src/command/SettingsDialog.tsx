@@ -10,7 +10,7 @@ import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, agentClis, agentOn, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, GIT_STYLES, agentClis, agentOn, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars, homeRelative } from '../lib/format.ts';
@@ -19,7 +19,7 @@ import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, 
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
+  ActivityIcon, TextSizeIcon, PencilIcon, PullRequestIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
@@ -46,6 +46,7 @@ import { markStarred } from './StarPrompt.tsx';
 import { agentName } from '../state/agent-name.ts';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
+import { MERGE_METHODS } from '../../shared/git.ts';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
@@ -56,14 +57,14 @@ export const IN_APP = /Electron/.test(navigator.userAgent);
 const ACCOUNT_ROWS: ReadonlySet<string> = new Set([...BUILT_IN_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)]), 'agents', 'defaultProvider', 'providerFallback', 'providerFallbackOrder', 'imageAgent', 'imageRelay']);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, git: BranchIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
 const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs']);
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
-  ['sessions', ['sessions', 'tags', 'claude', 'folders']],
+  ['sessions', ['sessions', 'tags', 'git', 'claude', 'folders']],
   ['access', ['accounts', 'keys', 'devices', 'connections']],
   ['follow', ['usage', 'logs', 'about']],
 ];
@@ -74,6 +75,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
   sessions: [['defaults', ['maxLive', 'model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'absenceRecap', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ...(IS_MAC ? [['computer', ['computerApps']] as const] : []), ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule']], ['byTag', ['sectionsByTag']]],
+  git: [['commits', ['gitSuggest', 'gitStyle', 'gitRule']], ['pullRequests', ['gitReview', 'gitPullRule', 'gitMerge']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
@@ -566,6 +568,31 @@ function SettingsEditor() {
       case 'autoTagRule': return !draft.autoTag ? null : (
         <Row key={id} id={id} flash={flash} wide icon={<TagIcon />} title={rows.autoTagRule.title} hint={rows.autoTagRule.hint}>
           <textarea aria-labelledby={`setting-${id}-title`} rows={2} maxLength={300} value={draft.autoTagRule} onChange={(e) => change({ autoTagRule: e.target.value })} placeholder={rows.autoTagRule.placeholder} />
+        </Row>
+      );
+      case 'gitSuggest': return (
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.gitSuggest.title} hint={rows.gitSuggest.hint}>
+          <Switch checked={draft.gitSuggest} onChange={(gitSuggest) => change({ gitSuggest })} label={rows.gitSuggest.title} />
+        </Row>
+      );
+      case 'gitStyle': return (
+        <Row key={id} id={id} flash={flash} icon={<TextSizeIcon />} title={rows.gitStyle.title} hint={rows.gitStyle.hints[draft.gitStyle]}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.gitStyle} onChange={(gitStyle) => change({ gitStyle })} options={GIT_STYLES.map((style) => [style, rows.gitStyle.options[style]] as const)} />
+        </Row>
+      );
+      case 'gitReview': return (
+        <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows.gitReview.title} hint={rows.gitReview.hint}>
+          <Switch checked={draft.gitReview} onChange={(gitReview) => change({ gitReview })} label={rows.gitReview.title} />
+        </Row>
+      );
+      case 'gitRule': case 'gitPullRule': return (
+        <Row key={id} id={id} flash={flash} wide icon={<PencilIcon />} title={rows[id].title} hint={rows[id].hint}>
+          <textarea aria-labelledby={`setting-${id}-title`} rows={2} maxLength={300} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })} placeholder={rows[id].placeholder} />
+        </Row>
+      );
+      case 'gitMerge': return (
+        <Row key={id} id={id} flash={flash} icon={<PullRequestIcon />} title={rows.gitMerge.title} hint={rows.gitMerge.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.gitMerge} onChange={(gitMerge) => change({ gitMerge })} options={(['', ...MERGE_METHODS] as const).map((method) => [method, method ? t.git.pr.methods[method] : rows.gitMerge.repository] as const)} />
         </Row>
       );
       case 'agentNote': return (

@@ -1,23 +1,30 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { branchFrom, type GitAction, type GitFile, type GitOutcome, type GitRepo, type GitState } from '../../shared/git.ts';
 import { agentClis } from '../../shared/providers.ts';
-import { agentOn, type SessionInfo } from '../../shared/protocol.ts';
+import { agentOn, type PullRequestLink, type SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
 import { agentName } from '../state/agent-name.ts';
-import { batchesOf, countsOf, isTicked, pathKey, placesOf, prKey, toneOf, useGit, viewOf, type FileSource, type GitPlace } from '../state/git.ts';
+import { batchesOf, countsOf, isTicked, pathKey, placesOf, prKey, rangeKey, toneOf, useGit, viewOf, type FileSource, type GitPlace } from '../state/git.ts';
+import { flowOf, liveLink, type GitFlow, type GitStatus, type GitStep } from '../state/git-steps.ts';
 import { useSessions } from '../state/sessions.ts';
 import { gitSummary } from '../state/pending.ts';
 import { usePendingLater } from '../state/pending-later.ts';
 import { GitCode, PendingComments, useSourceFiles } from './GitCode.tsx';
-import { ChoiceMenu, ConfirmButton, FileCounts, FilePath, Fold, MainAction, Notice, Section, Tick, type Choice } from './GitParts.tsx';
-import { GitPullRequest } from './GitPullRequest.tsx';
-import { BranchIcon, ChevronDownIcon, CommitIcon, DownloadIcon, ExternalLinkIcon, PlanIcon, RefreshIcon, SparklesIcon, UndoIcon } from './Icons.tsx';
+import { ChoiceMenu, ConfirmButton, FileCounts, FilePath, Fold, MainAction, MainPair, Notice, StateRow, Tick, toastFailure, type Choice } from './GitParts.tsx';
+import { CreatePullRequest, Ended, Feedback, Merge, OtherPullRequest, PullRequestStep, usePullRequest } from './GitPullRequest.tsx';
+import { AutopilotSwitch, Foot, GitFootContext, LiveLog, statusWords, Timeline, useAutopilot, type AutopilotControl } from './GitSteps.tsx';
+import { BranchIcon, ChevronDownIcon, CommitIcon, DownloadIcon, PlanIcon, RefreshIcon, SparklesIcon, TuneIcon, UndoIcon } from './Icons.tsx';
 import { LineCounts } from './LineCounts.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Segmented } from './Segmented.tsx';
-import { useCan } from './useCan.ts';
+import { useCan, useCanSet } from './useCan.ts';
 
+const FEW = 6;
+const WATCHED: ReadonlySet<GitStatus['kind']> = new Set(['nothing', 'checking', 'waiting', 'elsewhere', 'ready', 'reading']);
+const SUGGEST_DELAY_MS = 1200;
+/** the changes a message was proposed for: asked once for the same ones */
+const suggested = new Set<string>();
 const EMPTY: GitState = { repos: [], outside: [], points: [], reviewing: false };
 
 export function useGitCount(session: SessionInfo | undefined): number | undefined {
@@ -35,81 +42,118 @@ export function GitPanel({ session, center = false }: { session: SessionInfo; ce
   const view = useGit((s) => viewOf(s.views, session.id));
   const open = useGit((s) => s.open[session.id]);
   const prs = useGit((s) => s.prs);
-  const { show, read, readPr, act } = useGit.getState();
+  const { show, read, readPr } = useGit.getState();
   const places = useMemo(() => placesOf((state ?? EMPTY).repos, session.pullRequests ?? []), [state, session.pullRequests]);
   const [first, setFirst] = useState<string | null>(null);
   const place = places.find((each) => each.key === (view.root ?? view.url ?? first)) ?? places.find((each) => each.repo?.files.some((file) => file.mine)) ?? places[0];
-  const [outcome, setOutcome] = useState<{ kind: 'update'; root: string; result: GitOutcome } | null>(null);
-  const [updating, setUpdating] = useState(false);
   const canAct = useCan('gitAct');
-  const shownKey = place?.key ?? null;
+  const shownKey = place?.key ?? null, link = place && liveLink(place);
   useEffect(() => { setFirst(shownKey); }, [shownKey]);
+  usePullRequest(session, link);
+  const entry = link && prs[prKey(session.id, link.url)];
+  const flow = useMemo(() => (state && place ? flowOf(state, place, entry) : null), [state, place, entry]);
+  const control = useAutopilot(session, place, link, flow);
   if (open && !center) return <GitCode session={session} open={open} />;
-  const words = t.git, repo = place?.repo, link = place?.link;
-  const tab = !repo && link ? 'pr' : view.tab;
-  const total = (state ?? EMPTY).repos.reduce((sum, each) => sum + each.files.filter((file) => file.mine).length, 0);
-  const tone = link ? toneOf(link, prs[prKey(session.id, link.url)]) : undefined;
+  const words = t.git, repo = place?.repo, theirs = !!entry?.detail && !entry.detail.mine;
   const refresh = () => { read(session.id); if (link) readPr(session.id, link.url); };
-  const update = async () => {
-    if (!repo?.base) return;
-    setUpdating(true);
-    const result = await act(session.id, { kind: 'update', root: repo.root });
-    setUpdating(false);
-    setOutcome({ kind: 'update', root: repo.root, result });
-  };
-  const failed = outcome && outcome.root === repo?.root && !outcome.result.ok ? outcome.result : null;
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.defaultPrevented) return;
     event.preventDefault();
     event.currentTarget.querySelector<HTMLButtonElement>('[data-git-main]')?.click();
   };
-  const select = (key: string) => { const next = places.find((each) => each.key === key); show(session.id, next?.repo ? { root: key, url: null } : { root: null, url: key, tab: 'pr' }); };
+  const select = (key: string) => { const next = places.find((each) => each.key === key); show(session.id, next?.repo ? { root: key, url: null } : { root: null, url: key }); };
+  const base = link?.base ?? repo?.base;
   return (
     <section className="cp-git" aria-label={words.title} onKeyDown={onKeyDown}>
-      <header className="cp-git__bar">
-        <Segmented
-          label={words.title} value={tab} onChange={(next) => show(session.id, { tab: next, ...(next === 'changes' && !repo ? { root: places.find((each) => each.repo)?.key ?? null, url: null } : {}) })}
-          items={[
-            { key: 'changes' as const, label: <>{words.changes}{total > 0 && <span className="cp-git__count">{total}</span>}</> },
-            { key: 'pr' as const, label: <>{tone && <i className="cp-git-dot" data-tone={tone} />}{link ? words.pullRequestNumber(link.number) : words.pullRequest}</>, title: tone ? words.tones[tone] : undefined },
-          ]}
-        />
-        <span className="cp-git__end">
-          <button type="button" className="cp-icon-button" aria-label={words.refresh} title={words.refresh} onClick={refresh}><RefreshIcon /></button>
-          {link && tab === 'pr' && <a className="cp-icon-button" href={link.url} target="_blank" rel="noreferrer" aria-label={words.open} title={words.open}><ExternalLinkIcon /></a>}
-        </span>
-      </header>
       {place && (
-        <div className="cp-git__where">
-          {places.length > 1 && <Places places={places} current={place} session={session} onSelect={select} />}
-          <BranchIcon /><code title={repo?.branch ?? link?.head}>{repo ? repo.branch ?? words.detached : link?.head}</code>
-          {(link?.base ?? repo?.base) && !repo?.onBase && <span className="cp-git__into">{words.into((tab === 'pr' && link?.base) || repo?.base || link?.base || '')}</span>}
-          {canAct && !!repo?.behind && repo.base && !repo.operation && !failed && (
-            <button type="button" className="cp-button cp-git__end" data-variant="quiet" data-size="small" disabled={updating} title={words.updateTitle(repo.base, repo.behind)} onClick={() => { void update(); }}>{updating ? <span className="cp-git-spin" aria-hidden="true" /> : <DownloadIcon />}{words.update(repo.base, repo.behind)}</button>
-          )}
-        </div>
+        <header className="cp-git__bar">
+          <BranchIcon /><b title={repo?.branch ?? link?.head}>{repo ? repo.branch ?? words.detached : link?.head}</b>
+          {base && !repo?.onBase && <span className="cp-git__into">{words.into(base)}</span>}
+          <span className="cp-git__end">{canAct && flow && !flow.over && !theirs && link?.state !== 'closed' && (link ? link.forge === 'github' : !!repo?.remote) && <AutopilotSwitch control={control} />}</span>
+        </header>
       )}
-      {failed && repo && (
-        <div className="cp-git__top">
-          <Notice
-            tone="warn" title={words.commit.conflict(repo.base ?? '')}
-            end={<>
-              {failed.conflict && <button type="button" className="cp-button" data-size="small" onClick={() => { setOutcome(null); void act(session.id, { kind: 'settle', root: repo.root, files: failed.conflict! }).then(toastFailure); }}>{words.commit.settle}</button>}
-              <button type="button" className="cp-button" data-variant="quiet" data-size="small" onClick={() => setOutcome(null)}>{words.close}</button>
-            </>}
-          >{failed.why}{failed.conflict && ` ${failed.conflict.slice(0, 5).join(', ')}`}</Notice>
-        </div>
-      )}
+      {places.length > 1 && place && <div className="cp-git__where"><Places places={places} current={place} session={session} onSelect={select} /></div>}
       {!state ? <div className="cp-git__body"><EmptyState halo="busy" icon={<BranchIcon />} title={words.reading} /></div>
-        : tab === 'pr' ? <GitPullRequest key={place?.key ?? 'none'} session={session} place={place} places={places} />
-          : <Changes session={session} state={state} place={place} />}
+        : !place || !flow ? <div className="cp-git__body"><EmptyState halo="calm" icon={<BranchIcon />} title={words.work.noRepository} text={words.work.noRepositoryText} /><Outside files={state.outside} /></div>
+          : theirs ? <OtherPullRequest session={session} detail={entry.detail!} pilot={entry.pilot} />
+            : <Flow key={place.key} session={session} state={state} place={place} link={link} flow={flow} control={control} places={places} onRefresh={refresh} />}
     </section>
   );
 }
 
-export function toastFailure(outcome: GitOutcome) {
-  if (!outcome.ok) useSessions.getState().toast('error', outcome.why);
-  return outcome.ok;
+function Flow({ session, state, place, link, flow, control, places, onRefresh }: { session: SessionInfo; state: GitState; place: GitPlace; link: PullRequestLink | undefined; flow: GitFlow; control: AutopilotControl; places: readonly GitPlace[]; onRefresh: () => void }) {
+  const words = t.git, { repo } = place;
+  const entry = useGit((s) => (link ? s.prs[prKey(session.id, link.url)] : undefined)), detail = entry?.detail;
+  const reading = useGit((s) => !!s.open[session.id]);
+  const canAct = useCan('gitAct');
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [opened, setOpened] = useState<{ at: GitStep; step: GitStep | null } | null>(null);
+  const open = opened?.at === flow.step ? opened.step : flow.over ? null : flow.step;
+  const current = flow.steps.indexOf(flow.step), at = (step: GitStep) => flow.steps.indexOf(step);
+  const done = (step: GitStep) => flow.over || at(step) < current || (!!link && at(step) > current && (step === 'review' || step === 'pull'));
+  const reachable = (step: GitStep) => (step === 'changes' ? !!repo : step === 'review' ? !!repo && (at(step) <= current || !!link) : at(step) <= current || (!!link && step !== 'merge'));
+  const mine = repo?.files.filter((file) => file.mine) ?? [], counts = countsOf(mine);
+  const ticks = useGit((s) => s.ticks[session.id]);
+  const notes: Partial<Record<GitStep, ReactNode>> = {
+    changes: repo && (flow.step === 'changes' && repo.files.length ? words.steps.picked(repo.files.filter((file) => isTicked(ticks, repo.root, file)).length, repo.files.length) : repo.commits.length ? words.steps.sent(repo.commits.length) : undefined),
+    review: repo?.reviewed && words.steps.reviewed[repo.reviewed],
+    pull: link && `#${link.number}`,
+    feedback: flow.step === 'merge' ? words.steps.green : undefined,
+  };
+  const content: Record<GitStep, () => ReactNode> = {
+    changes: () => repo && <Changes session={session} state={state} repo={repo} />,
+    review: () => repo && <Review session={session} state={state} repo={repo} current={flow.step === 'review'} />,
+    pull: () => (link ? <PullRequestStep link={link} detail={detail} /> : <CreatePullRequest session={session} place={place} />),
+    feedback: () => (link && <Feedback session={session} link={link} entry={entry} />),
+    merge: () => (link && detail && entry && <Merge session={session} detail={detail} pilot={entry.pilot} places={places} />),
+  };
+  const [title, text] = statusWords(flow.status);
+  const working = session.state === 'work' || session.state === 'perm';
+  const status = (
+    <div className="cp-git__status" data-tone={flow.tone} role="status">
+      <b>{title}</b>{text && <span title={text}>{text}</span>}
+      <span className="cp-git__end">{flow.step === 'changes' && counts.added + counts.removed > 0 && <LineCounts added={counts.added} removed={counts.removed} />}<button type="button" className="cp-icon-button" aria-label={words.refresh} title={words.refresh} onClick={onRefresh}><RefreshIcon /></button></span>
+    </div>
+  );
+  return (
+    <GitFootContext value={slot}>
+      <div className="cp-git__body" data-steps="">
+        <Timeline flow={flow} status={status} steps={flow.steps.map((key) => ({ key, note: notes[key], content: content[key] }))} open={open} onOpen={(step) => setOpened({ at: flow.step, step })} reachable={reachable} done={done} live={flow.busy && working && <LiveLog sessionId={session.id} />} />
+        {flow.over && detail && <Ended session={session} detail={detail} />}
+        <ToFinish session={session} />
+      </div>
+      {!reading && <PendingComments session={session} />}
+      {canAct && flow.driving && <footer className="cp-git__send cp-git__driving"><span>{WATCHED.has(flow.status.kind) ? words.autopilot.watching : words.autopilot.driving}</span><button type="button" className="cp-button" onClick={() => { void control.turn(false); }}>{words.autopilot.takeOver}</button></footer>}
+      {canAct && flow.status.kind === 'stopped' && <footer className="cp-git__send">{flow.status.problem?.includes('\n') && <Notice tone="warn" title={title} log={flow.status.problem} />}<MainPair left={words.autopilot.takeOver} onLeft={() => { void control.turn(false); }} label={words.autopilot.again} onClick={() => { void control.turn(true); }} /></footer>}
+      <div ref={setSlot} className="cp-git__slot" hidden={flow.driving || flow.status.kind === 'stopped' || !canAct} />
+    </GitFootContext>
+  );
+}
+
+function UpdateFromBase({ session, repo }: { session: SessionInfo; repo: GitRepo }) {
+  const words = t.git;
+  const [updating, setUpdating] = useState(false);
+  const [failure, setFailure] = useState<Extract<GitOutcome, { ok: false }> | null>(null);
+  const { act } = useGit.getState();
+  if (!repo.behind || !repo.base || repo.operation) return null;
+  const update = async () => {
+    setUpdating(true);
+    const outcome = await act(session.id, { kind: 'update', root: repo.root });
+    setUpdating(false);
+    setFailure(outcome.ok ? null : outcome);
+  };
+  if (failure) {
+    return (
+      <Notice
+        tone="warn" title={words.commit.conflict(repo.base)}
+        end={<>
+          {failure.conflict && <button type="button" className="cp-button" data-size="small" onClick={() => { setFailure(null); void act(session.id, { kind: 'settle', root: repo.root, files: failure.conflict! }).then(toastFailure); }}>{words.commit.settle}</button>}
+          <button type="button" className="cp-button" data-variant="quiet" data-size="small" onClick={() => setFailure(null)}>{words.close}</button>
+        </>}
+      >{failure.why}{failure.conflict && ` ${failure.conflict.slice(0, 5).join(', ')}`}</Notice>
+    );
+  }
+  return <StateRow icon={<DownloadIcon />} title={words.pr.behind(repo.base, repo.behind)} end={<button type="button" className="cp-button" data-size="small" disabled={updating} title={words.updateTitle(repo.base, repo.behind)} onClick={() => { void update(); }}>{updating && <span className="cp-git-spin" aria-hidden="true" />}{words.update}</button>} />;
 }
 
 function Places({ places, current, session, onSelect }: { places: readonly GitPlace[]; current: GitPlace; session: SessionInfo; onSelect: (key: string) => void }) {
@@ -119,87 +163,78 @@ function Places({ places, current, session, onSelect }: { places: readonly GitPl
   return <ChoiceMenu className="cp-button cp-git__picker" label={t.git.places} trigger={<>{label(current)}<ChevronDownIcon /></>} choices={places.map((place) => ({ key: place.key, label: place.name, text: place.repo ? place.repo.branch ?? '' : place.link?.title, checked: place.key === current.key, run: () => onSelect(place.key) }))} />;
 }
 
-function Changes({ session, state, place }: { session: SessionInfo; state: GitState; place: GitPlace | undefined }) {
-  const words = t.git.work, repo = place?.repo;
+function Changes({ session, state, repo }: { session: SessionInfo; state: GitState; repo: GitRepo }) {
   const ticks = useGit((s) => s.ticks[session.id]);
   const batches = useMemo(() => batchesOf(state.repos, ticks), [state.repos, ticks]);
-  const canAct = useCan('gitAct'), reading = useGit((s) => !!s.open[session.id]);
-  if (!repo) return <div className="cp-git__body"><EmptyState halo="calm" icon={<BranchIcon />} title={words.noRepository} text={words.noRepositoryText} /><Outside files={state.outside} /></div>;
-  const mine = repo.files.filter((file) => file.mine), conflicts = repo.files.filter((file) => file.status === 'conflict').length, counts = countsOf(mine);
-  const title = state.points.length ? words.look(state.points.length) : conflicts ? words.conflicts(conflicts) : mine.length ? words.files(mine.length) : repo.operation === 'merge' ? words.merging : repo.unpushed ? words.unpushed(repo.unpushed) : repo.commits.length ? words.clean : words.nothing;
+  const canAct = useCan('gitAct');
   return (
     <>
-      <div className="cp-git__body">
-        <header className="cp-git__lead">
-          <div>
-            <h2>{title}</h2>
-            {mine.length > 0 ? <p><LineCounts added={counts.added} removed={counts.removed} /></p> : !repo.commits.length && !repo.unpushed && !conflicts && <p>{words.nothingText}</p>}
-          </div>
-          {canAct && mine.length > 0 && <ReviewButton session={session} reviewing={state.reviewing} />}
-        </header>
-        {state.points.length > 0 && (
-          <Section title={words.points} note={words.pointsFrom}>
-            <ul className="cp-git__list">
-              {state.points.map((point) => (
-                <li key={point.id} className="cp-git-item">
-                  <div className="cp-git-item__text">
-                    <button type="button" className="cp-git-item__title" disabled={!point.path || !point.root} onClick={() => useGit.getState().openFile(session.id, { root: point.root ?? repo.root, path: point.path, source: { kind: 'work' }, ...(point.line ? { line: point.line } : {}) })}>{point.text}</button>
-                    {point.path && <span className="cp-git-item__from"><FilePath path={point.path} /></span>}
-                  </div>
-                  <button type="button" className="cp-button" data-size="small" title={words.seenTitle} onClick={() => { void useGit.getState().act(session.id, { kind: 'seen', point: point.id }); }}>{words.seen}</button>
-                </li>
-              ))}
-            </ul>
-          </Section>
-        )}
-        <FilesSection session={session} repo={repo} />
-        <Commits session={session} repo={repo} />
-        <Outside files={state.outside} />
-        <ToFinish session={session} />
-      </div>
-      {!reading && <PendingComments session={session} />}
-      {canAct && <CommitBox key={repo.root} session={session} repo={repo} batches={batches} hasPr={!!place?.link && place.link.state !== 'merged' && place.link.state !== 'closed'} />}
+      <FilesSection session={session} repo={repo} />
+      {canAct && <UpdateFromBase session={session} repo={repo} />}
+      <Commits session={session} repo={repo} />
+      <Outside files={state.outside} />
+      {canAct && <CommitBox key={repo.root} session={session} repo={repo} batches={batches} />}
     </>
   );
 }
 
-function ReviewButton({ session, reviewing }: { session: SessionInfo; reviewing: boolean }) {
-  const words = t.git.work;
+function Review({ session, state, repo, current }: { session: SessionInfo; state: GitState; repo: GitRepo; current: boolean }) {
+  const words = t.git.review;
   const preferences = useSessions((s) => s.preferences), status = useSessions((s) => s.workerStatus);
-  const ready = agentClis(preferences).filter((cli) => status[cli] === 'ready' && agentOn(cli, preferences));
-  if (reviewing) return <span className="cp-git__quiet cp-git__busy"><span className="cp-git-spin" aria-hidden="true" />{words.reviewing}</span>;
-  const review = (by?: string) => { void useGit.getState().act(session.id, { kind: 'review', ...(by ? { by } : {}) }).then(toastFailure); };
-  if (!ready.length) return <button type="button" className="cp-button" data-size="small" title={words.reviewTitle} onClick={() => review()}>{words.review}</button>;
-  const choices: Choice[] = [...ready.map((cli) => ({ key: cli, label: words.reviewBy(agentName(cli, preferences)), run: () => review(cli) })), { key: 'self', label: words.reviewSelf, run: () => review() }];
-  return <ChoiceMenu className="cp-button cp-git__picker" label={words.reviewTitle} trigger={<>{words.review}<ChevronDownIcon /></>} choices={choices} />;
+  const { act, openFile } = useGit.getState();
+  const [busy, setBusy] = useState(false);
+  const ready = agentClis(preferences).filter((cli) => status[cli] === 'ready' && cli !== session.provider && agentOn(cli, preferences));
+  const run = async (action: GitAction) => { setBusy(true); toastFailure(await act(session.id, action)); setBusy(false); };
+  const ask = (by?: string) => { void run({ kind: 'review', ...(by ? { by } : {}) }); };
+  const [first, ...others] = ready;
+  const choices: Choice[] = first ? [...others.map((cli) => ({ key: cli, label: words.by(agentName(cli, preferences)), run: () => ask(cli) })), { key: 'self', label: words.self, run: () => ask() }] : [];
+  const idle = current && !state.reviewing && !state.fixing;
+  return (
+    <>
+      {state.points.length > 0 ? (
+        <ul className="cp-git__list">
+          {state.points.map((point) => (
+            <li key={point.id} className="cp-git-item">
+              <div className="cp-git-item__text">
+                <button type="button" className="cp-git-item__title" disabled={!point.path || !point.root} onClick={() => openFile(session.id, { root: point.root ?? repo.root, path: point.path, source: { kind: 'branch' }, ...(point.line ? { line: point.line } : {}) })}>{point.text}</button>
+                {point.path && <span className="cp-git-item__from"><FilePath path={point.path} />{point.line}</span>}
+              </div>
+              {idle && <button type="button" className="cp-button" data-size="small" title={t.git.work.seenTitle} onClick={() => { void act(session.id, { kind: 'seen', point: point.id }); }}>{t.git.work.seen}</button>}
+            </li>
+          ))}
+        </ul>
+      ) : !state.reviewing && !state.fixing && <p className="cp-git__quiet">{repo.reviewed ? words[repo.reviewed] : words.title}</p>}
+      {idle && (
+        <Foot>
+          {state.points.length ? <MainPair left={words.leave} onLeft={() => { void run({ kind: 'passReview', root: repo.root }); }} label={words.fix(state.points.length)} busy={busy} onClick={() => { void run({ kind: 'fixPoints', root: repo.root }); }} />
+            : <MainPair left={words.pass} onLeft={() => { void run({ kind: 'passReview', root: repo.root }); }} label={words.ask} note={first ? words.by(agentName(first, preferences)) : undefined} busy={busy} choices={choices} onClick={() => ask(first)} />}
+        </Foot>
+      )}
+    </>
+  );
 }
 
 function FilesSection({ session, repo }: { session: SessionInfo; repo: GitRepo }) {
   const view = useGit((s) => viewOf(s.views, session.id));
-  const chosen = view.range;
-  const range: FileSource = chosen.kind === 'commit' && !repo.commits.some((commit) => commit.sha === chosen.sha) ? { kind: 'work' } : chosen;
+  const chosen = view.range, sent = !repo.onBase && repo.commits.length > 0 && !repo.files.some((file) => file.mine);
+  const range: FileSource = chosen.kind === 'commit' && !repo.commits.some((commit) => commit.sha === chosen.sha) ? { kind: 'work' } : chosen.kind === 'work' && sent ? { kind: 'branch' } : chosen;
   const files = useSourceFiles(session.id, repo.root, range);
   const words = t.git.work;
   const { show } = useGit.getState();
   const label = range.kind === 'commit' ? repo.commits.find((commit) => commit.sha === range.sha)?.subject ?? words.ranges.commit : words.ranges[range.kind as 'work' | 'branch' | 'since'];
   const work = range.kind === 'work';
-  const own = work ? repo.files.filter((file) => file.mine) : files ?? [], others = work ? repo.files.filter((file) => !file.mine) : [];
+  const own = work ? repo.files.filter((file) => file.mine) : files ?? [], others = repo.files.filter((file) => !file.mine);
   const ranges: Choice[] = [
-    { key: 'work', label: words.ranges.work, checked: work, run: () => show(session.id, { range: { kind: 'work' } }) },
+    ...(sent ? [] : [{ key: 'work', label: words.ranges.work, checked: work, run: () => show(session.id, { range: { kind: 'work' } }) }]),
     ...(!repo.onBase ? [{ key: 'branch', label: words.ranges.branch, checked: range.kind === 'branch', run: () => show(session.id, { range: { kind: 'branch' } }) }] : []),
     ...repo.commits.slice(0, 12).map((commit): Choice => ({ key: commit.sha, label: commit.subject, icon: <CommitIcon />, checked: range.kind === 'commit' && range.sha === commit.sha, run: () => show(session.id, { range: { kind: 'commit', sha: commit.sha } }) })),
   ];
-  if (work && !own.length && !others.length && !repo.commits.length) return null;
   return (
     <>
-      <Section
-        title={words.list} note={own.length ? words.count(own.length) : undefined}
-        end={ranges.length > 1 && <ChoiceMenu quiet className="cp-button cp-git__range" label={words.ranges.label} trigger={<><span>{label}</span><ChevronDownIcon /></>} choices={ranges} />}
-      >
-        {!work && !files ? <p className="cp-git__empty">{t.git.reading}</p> : <FileList session={session} root={repo.root} files={own} source={range} ticks={work} />}
-        {work && !own.length && <p className="cp-git__empty">{words.committed}</p>}
-      </Section>
-      {others.length > 0 && <Fold title={words.others} note={words.othersNote(others.length)}><FileList session={session} root={repo.root} files={others} source={range} ticks />{repo.more > 0 && <p className="cp-git__empty">{words.hidden(repo.more)}</p>}</Fold>}
+      {repo.commits.length > 0 && ranges.length > 1 && <ChoiceMenu quiet className="cp-button cp-git__range" label={words.ranges.label} trigger={<><span>{label}</span><ChevronDownIcon /></>} choices={ranges} />}
+      {!work && !files ? <p className="cp-git__empty">{t.git.reading}</p> : <FileList key={rangeKey(range)} session={session} root={repo.root} files={own} source={range} ticks={work} />}
+      {(work || sent) && others.length > 0 && <FileList session={session} root={repo.root} files={others} source={{ kind: 'work' }} ticks />}
+      {repo.more > 0 && <p className="cp-git__empty">{words.hidden(repo.more)}</p>}
     </>
   );
 }
@@ -210,6 +245,8 @@ export function FileList({ session, root, files, source, ticks = false }: { sess
   const open = useGit((s) => s.open[session.id]);
   const canAct = useCan('gitAct') && ticks;
   const [undone, setUndone] = useState<{ path: string; undo: string } | null>(null);
+  const [all, setAll] = useState(false);
+  const shown = all || files.length <= FEW + 1 ? files : files.slice(0, FEW);
   const { tick, openFile, act } = useGit.getState();
   const discard = async (file: GitFile) => {
     const outcome = await act(session.id, { kind: 'discard', root, path: file.path });
@@ -217,14 +254,15 @@ export function FileList({ session, root, files, source, ticks = false }: { sess
   };
   return (
     <ul className="cp-git__files">
-      {files.map((file) => (
-        <li key={file.path} className="cp-git-file" data-open={open?.path === file.path && open.root === root ? true : undefined}>
+      {shown.map((file) => (
+        <li key={file.path} className="cp-git-file" data-off={canAct && !isTicked(ticked, root, file) ? true : undefined} data-open={open?.path === file.path && open.root === root ? true : undefined}>
           {canAct && <Tick checked={isTicked(ticked, root, file)} disabled={file.status === 'conflict'} label={words.tick(file.path)} onChange={(on) => tick(session.id, pathKey(root, file.path), on)} />}
-          <button type="button" className="cp-git-file__open" aria-label={words.openFile(file.path)} onClick={() => openFile(session.id, { root, path: file.path, source })}><FilePath path={file.path} />{file.by && <span className="cp-git__quiet">{words.by(file.by)}</span>}</button>
+          <button type="button" className="cp-git-file__open" aria-label={words.openFile(file.path)} onClick={() => openFile(session.id, { root, path: file.path, source })}><FilePath path={file.path} />{file.by && <span className="cp-git__who" title={words.by(file.by)}>{file.by}</span>}</button>
           <FileCounts file={file} />
           {canAct && file.status !== 'conflict' && <ConfirmButton className="cp-icon-button cp-git-file__undo" label={words.discard} confirm={words.discardAgain} onConfirm={() => { void discard(file); }}><UndoIcon /></ConfirmButton>}
         </li>
       ))}
+      {files.length > FEW + 1 && <li><button type="button" className="cp-git__see" aria-expanded={all} onClick={() => setAll(!all)}>{all ? words.seeLess : words.seeOthers(files.length - FEW)}</button></li>}
       {undone && (
         <li className="cp-git-file cp-git-file--undone" role="status">
           <span>{words.discarded(undone.path.split('/').at(-1) ?? undone.path)}</span>
@@ -269,11 +307,12 @@ function ToFinish({ session }: { session: SessionInfo }) {
 
 type Refusal = { root: string; name: string; outcome: Extract<GitOutcome, { ok: false }>; committed: boolean };
 
-function CommitBox({ session, repo, batches, hasPr }: { session: SessionInfo; repo: GitRepo; batches: ReturnType<typeof batchesOf>; hasPr: boolean }) {
+function CommitBox({ session, repo, batches }: { session: SessionInfo; repo: GitRepo; batches: ReturnType<typeof batchesOf> }) {
   const words = t.git.commit;
   const draftKey = `commit ${session.id}`;
   const draft = useGit((s) => s.drafts[draftKey]);
-  const { act, draft: setDraft, show } = useGit.getState();
+  const { act, draft: setDraft } = useGit.getState();
+  const suggests = useSessions((s) => s.preferences.gitSuggest), canTune = useCanSet('gitStyle');
   const [busy, setBusy] = useState<'commit' | 'write' | null>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -318,14 +357,22 @@ function CommitBox({ session, repo, batches, hasPr }: { session: SessionInfo; re
     setBusy(null);
     setRefusal(outcome.ok ? null : { ...refused, outcome: { ...outcome, refused: 'push' } });
   };
-  const write = async () => {
+  const write = async (asked = true) => {
     const batch = batches[0];
     if (!batch) return;
     setBusy('write');
     const outcome = await act(session.id, { kind: 'suggest', root: batch.repo.root, files: batch.files, for: 'commit' });
     setBusy(null);
-    if (toastFailure(outcome) && outcome.ok && outcome.text) setDraft(draftKey, outcome.text);
+    if ((asked ? toastFailure(outcome) : outcome.ok) && outcome.ok && outcome.text) setDraft(draftKey, outcome.text);
   };
+  const stamp = batches.map(({ repo: { root, files }, files: ticked }) => `${root} ${ticked.map((path) => { const file = files.find((each) => each.path === path); return `${path}:${file?.added}:${file?.removed}`; }).join()}`).join('\n');
+  const wanted = suggests && !working && !merging && !busy && !text && batches.length > 0 && !repo.flight && !suggested.has(`${session.id} ${stamp}`);
+  const propose = useEffectEvent(() => { suggested.add(`${session.id} ${stamp}`); void write(false); });
+  useEffect(() => {
+    if (!wanted) return;
+    const later = setTimeout(() => propose(), SUGGEST_DELAY_MS);
+    return () => clearTimeout(later);
+  }, [wanted]);
   const branch = branchFrom(text);
   const onBase = batches.filter((batch) => batch.repo.onBase);
   const notice = refusal && (
@@ -343,9 +390,9 @@ function CommitBox({ session, repo, batches, hasPr }: { session: SessionInfo; re
     const ready = !!text.trim();
     const choices: Choice[] = [
       { key: 'only', label: words.only, text: words.onlyText, run: () => { void run(false); } },
-      ...(!hasPr ? [{ key: 'open', label: words.open, text: onBase.length ? words.toBranch(onBase[0]!.repo.base ?? '', branch) : words.openText, run: () => { void run(false, branch).then((done) => { if (done) show(session.id, { tab: 'pr' }); }); } }] : []),
+      ...(onBase.length ? [{ key: 'branch', label: words.branch, text: words.toBranch(onBase[0]!.repo.base ?? '', branch), run: () => { void run(true, branch); } }] : []),
     ];
-    const note = working ? words.busy : onBase.length ? words.onBase(onBase[0]!.repo.base ?? '') : words.from(batches.map((batch) => ({ name: batch.repo.name, count: batch.files.length })));
+    const note = working ? words.busy : onBase.length ? words.onBase(onBase[0]!.repo.base ?? '') : batches.length > 1 ? words.from(batches.map((batch) => ({ name: batch.repo.name, count: batch.files.length }))) : undefined;
     content = (
       <>
         <div className="cp-git__message">
@@ -354,14 +401,13 @@ function CommitBox({ session, repo, batches, hasPr }: { session: SessionInfo; re
             onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.nativeEvent.isComposing) event.preventDefault(); }}
           />
           <button type="button" className="cp-icon-button" aria-label={words.write} title={words.write} disabled={busy !== null} aria-busy={busy === 'write'} onClick={() => { void write(); }}>{busy === 'write' ? <span className="cp-git-spin" aria-hidden="true" /> : <SparklesIcon />}</button>
+          {canTune && <button type="button" className="cp-icon-button" aria-label={words.tune} title={words.tune} onClick={() => useSessions.getState().openSettings(true, 'git')}><TuneIcon /></button>}
         </div>
         <MainAction label={ready ? words.push : busy === 'write' ? words.writing : words.writeFirst} note={note} busy={busy !== null} choices={ready && !busy ? choices : undefined} onClick={() => { void (ready ? run(true) : write()); }} />
       </>
     );
   } else if (repo.unpushed > 0) {
     content = <MainAction label={words.pushCommits(repo.unpushed)} busy={busy === 'commit'} onClick={() => { void single({ kind: 'push', root: repo.root }); }} />;
-  } else if (!hasPr && repo.commits.length > 0 && !repo.onBase && repo.remote) {
-    content = <MainAction label={words.createPr} onClick={() => show(session.id, { tab: 'pr' })} />;
   }
-  return content || notice ? <footer className="cp-git__send">{notice}{content}</footer> : null;
+  return content || notice ? <Foot>{notice}{content}</Foot> : null;
 }

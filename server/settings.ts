@@ -24,8 +24,9 @@ import { isLogoPicture } from '../shared/tool-logos.ts';
 import { isConnectionId, isServerName, NO_CONNECTION } from '../shared/tools.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, IMAGE_AGENTS, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, GIT_STYLES, IDLE_COMPACT_MINUTES, IMAGE_AGENTS, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
 import { type AddedAgent, BUILT_IN_CLIS, isAddedCli, providerOrder, type Relay } from '../shared/providers.ts';
+import { MERGE_METHODS } from '../shared/git.ts';
 import { asArray, isJson } from './json.ts';
 import { readStoredJson } from './stored-file.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
@@ -57,6 +58,12 @@ export const DEFAULT_PREFERENCES: Preferences = {
   idleCompact: 0,
   autoTag: false,
   autoTagRule: '',
+  gitSuggest: true,
+  gitStyle: 'repo',
+  gitRule: '',
+  gitPullRule: '',
+  gitReview: true,
+  gitMerge: '',
   savedTags: [],
   autoTagFallback: 'suggest',
   sectionsByTag: true,
@@ -126,7 +133,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (TERMINAL_MODES.includes(raw.terminalMode as TerminalMode)) found.terminalMode = raw.terminalMode as TerminalMode;
   if (typeof raw.notifications === 'boolean') found.notifications = raw.notifications;
   if (typeof raw.maxLive === 'number' && Number.isInteger(raw.maxLive) && raw.maxLive >= MIN_MAX_LIVE && raw.maxLive <= MAX_MAX_LIVE) found.maxLive = raw.maxLive;
-  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'sectionsByTag', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
+  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'gitSuggest', 'gitReview', 'sectionsByTag', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   if (raw.effort === '' || EFFORTS.some((effort) => effort === raw.effort)) found.effort = raw.effort as Preferences['effort'];
   if (RUN_PERMISSION_MINUTES.some((minutes) => minutes === raw.runPermissionMinutes)) found.runPermissionMinutes = raw.runPermissionMinutes as number;
   if (IDLE_COMPACT_MINUTES.some((minutes) => minutes === raw.idleCompact)) found.idleCompact = raw.idleCompact as number;
@@ -185,6 +192,9 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (savedTags) found.savedTags = savedTags;
   if (TAG_FALLBACKS.some((fallback) => fallback === raw.autoTagFallback)) found.autoTagFallback = raw.autoTagFallback as Preferences['autoTagFallback'];
   if (typeof raw.autoTagRule === 'string') found.autoTagRule = raw.autoTagRule.trim().slice(0, MAX_TAG_RULE);
+  for (const key of ['gitRule', 'gitPullRule'] as const) if (typeof raw[key] === 'string') found[key] = raw[key].trim().slice(0, MAX_TAG_RULE);
+  if (GIT_STYLES.some((style) => style === raw.gitStyle)) found.gitStyle = raw.gitStyle as Preferences['gitStyle'];
+  if (raw.gitMerge === '' || MERGE_METHODS.some((method) => method === raw.gitMerge)) found.gitMerge = raw.gitMerge as Preferences['gitMerge'];
   for (const cli of BUILT_IN_CLIS) {
     const on = raw[workerKey(cli)];
     const model = raw[workerModelKey(cli)];

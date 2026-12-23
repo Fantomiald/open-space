@@ -231,9 +231,11 @@ export class GithubPullRequests {
   }
 
   /** Merges at the commit the user saw: GitHub refuses if anything was pushed since. */
-  async merge(link: Target, method: MergeMethod, headSha: string) {
-    await this.gh(['pr', 'merge', String(link.number), '-R', this.repo(link), `--${method}`, '--match-head-commit', headSha]);
+  async merge(link: Target, method: MergeMethod, headSha: string, words: { title?: string; body?: string } = {}) {
+    const written = method === 'rebase' ? [] : [...(words.title ? ['--subject', words.title.trim()] : []), ...(words.body === undefined ? [] : ['--body', words.body.trim()])];
+    await this.gh(['pr', 'merge', String(link.number), '-R', this.repo(link), `--${method}`, '--match-head-commit', headSha, ...written]);
   }
+  async reopen(link: Target) { await this.gh(['pr', 'reopen', String(link.number), '-R', this.repo(link)]); }
   async ready(link: Target) { await this.gh(['pr', 'ready', String(link.number), '-R', this.repo(link)]); }
   async askReview(link: Target, login: string) { await this.gh(['pr', 'edit', String(link.number), '-R', this.repo(link), '--add-reviewer', login]); }
 

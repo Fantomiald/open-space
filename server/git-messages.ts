@@ -46,6 +46,7 @@ export function parseGitAction(raw: unknown): GitAction | null {
   if (raw.kind === 'review') return raw.by === undefined ? { kind: 'review' } : typeof raw.by === 'string' && /^[\w-]{1,60}$/.test(raw.by) ? { kind: 'review', by: raw.by } : null;
   const root = absolute(raw.root);
   if (!root) return null;
+  const on = typeof raw.on === 'boolean' ? raw.on : null;
   switch (raw.kind) {
     case 'commit': {
       const message = filled(raw.message, MAX_MESSAGE), files = list(raw.files, repoPath);
@@ -58,8 +59,11 @@ export function parseGitAction(raw: unknown): GitAction | null {
     case 'restore': { const undo = filled(raw.undo, 60); return undo ? { kind: 'restore', root, undo } : null; }
     case 'suggest': { const files = list(raw.files, repoPath); return files && (raw.for === 'commit' || raw.for === 'pullRequest') ? { kind: 'suggest', root, files, for: raw.for } : null; }
     case 'open': { const title = filled(raw.title, 256), body = text(raw.body, MAX_BODY); return title && body !== null ? { kind: 'open', root, title, body, draft: raw.draft === true } : null; }
-    case 'settle': { const files = list(raw.files, repoPath); return files ? { kind: 'settle', root, files } : null; }
+    case 'settle': { const files = list(raw.files, repoPath); return files ? { kind: 'settle', root, files, ...(raw.own === true ? { own: true as const } : {}) } : null; }
     case 'repair': { const output = text(raw.output, MAX_OUTPUT); return output === null ? null : { kind: 'repair', root, output }; }
+    case 'fixPoints': case 'passReview': return { kind: raw.kind, root };
+    case 'fly': return on === null ? null : { kind: 'fly', root, on };
+    case 'flyOption': { const option = PILOT_OPTIONS.find((each) => each === raw.option); return option && on !== null ? { kind: 'flyOption', root, option, on } : null; }
     default: return null;
   }
 }
@@ -69,7 +73,7 @@ export function parsePrAction(raw: unknown): PrAction | null {
   const sha = typeof raw.headSha === 'string' && SHA.test(raw.headSha) ? raw.headSha : null;
   const method = MERGE_METHODS.find((each) => each === raw.method);
   switch (raw.kind) {
-    case 'triage': case 'cancelFix': case 'ready': case 'review': return { kind: raw.kind };
+    case 'triage': case 'cancelFix': case 'ready': case 'reopen': case 'review': return { kind: raw.kind };
     case 'mode': return raw.mode === 'auto' || raw.mode === 'manual' ? { kind: 'mode', mode: raw.mode } : null;
     case 'option': { const option = PILOT_OPTIONS.find((each) => each === raw.option); return option && typeof raw.on === 'boolean' ? { kind: 'option', option, on: raw.on } : null; }
     case 'fix': { const items = list(raw.items, (item) => filled(item, 300), 200); return items?.length ? { kind: 'fix', items } : null; }
@@ -78,7 +82,10 @@ export function parsePrAction(raw: unknown): PrAction | null {
     case 'reply': { const thread = filled(raw.thread, 300), said = text(raw.text, MAX_MESSAGE); return thread && said !== null && (said.trim() || raw.resolve === true) ? { kind: 'reply', thread, text: said, resolve: raw.resolve === true } : null; }
     case 'rerun': { const check = filled(raw.check, 300); return check ? { kind: 'rerun', check } : null; }
     case 'method': return method ? { kind: 'method', method } : null;
-    case 'merge': return method && sha ? { kind: 'merge', method, headSha: sha } : null;
+    case 'merge': {
+      const title = raw.title === undefined ? undefined : filled(raw.title, 256), body = raw.body === undefined ? undefined : text(raw.body, MAX_BODY);
+      return method && sha && title !== null && body !== null ? { kind: 'merge', method, headSha: sha, ...(title === undefined ? {} : { title }), ...(body === undefined ? {} : { body }) } : null;
+    }
     case 'askReview': return typeof raw.login === 'string' && LOGIN.test(raw.login) ? { kind: 'askReview', login: raw.login } : null;
     case 'submitReview': {
       const body = text(raw.body, MAX_BODY);

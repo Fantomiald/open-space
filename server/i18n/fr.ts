@@ -786,7 +786,8 @@ export const fr = {
     notLinked: 'Cette PR n’est pas liée à ta session.',
     unwatched: 'Elle n’est plus surveillée.',
     ended: 'Cette PR est déjà fusionnée ou fermée: rien à surveiller.',
-    news: { checksPassed: 'checks passés', checksFailed: 'checks en échec', approved: 'approuvée', changesRequested: 'changements demandés', commented: 'commentée', merged: 'fusionnée', closed: 'fermée sans fusion' },
+    news: { checksPassed: 'checks passés', checksFailed: 'checks en échec', approved: 'approuvée', changesRequested: 'changements demandés', commented: 'commentée', conflicts: 'en conflit', merged: 'fusionnée', closed: 'fermée sans fusion' },
+    shown: (number: number, repo: string, news: readonly string[]) => `PR #${number} (${repo}): ${news.join(', ')}.`,
     summary: (number: number, repo: string, news: readonly string[], url: string) => `PR #${number} (${repo}): ${news.join(', ')}. ${url}`,
     /** written to the session that watches it */
     wake: (summary: string) => `(Note d’Atrium: ${summary} Regarde ce qu’il en est et continue ta tâche si elle le demande.)`,

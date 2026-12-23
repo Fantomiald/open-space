@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { GitFile } from '../../shared/git.ts';
+import type { GitFile, GitOutcome } from '../../shared/git.ts';
 import { t } from '../i18n/index.ts';
 import { splitPath } from '../lib/format.ts';
 import { MODIFIER } from '../lib/platform.ts';
+import { useSessions } from '../state/sessions.ts';
 import { LineCounts } from './LineCounts.tsx';
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+
+export function toastFailure(outcome: GitOutcome) {
+  if (!outcome.ok) useSessions.getState().toast('error', outcome.why);
+  return outcome.ok;
+}
 
 export function Tick({ checked, label, onChange, disabled }: { checked: boolean; label: string; onChange: (checked: boolean) => void; disabled?: boolean }) {
   return <button type="button" role="checkbox" className="cp-git-tick" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}><CheckIcon /></button>;
@@ -17,6 +23,17 @@ export function Section({ title, note, end, children }: { title: string; note?: 
     <section className="cp-git__section" aria-label={title}>
       <header className="cp-git__section-head"><h3>{title}</h3>{note && <span className="cp-git__quiet">{note}</span>}{end && <span className="cp-git__end">{end}</span>}</header>
       {children}
+    </section>
+  );
+}
+
+export function StateRow({ icon, title, note, tone, children, open: opened = false, end }: { icon: ReactNode; title: string; note?: ReactNode; tone?: 'good' | 'warn' | 'bad' | 'work'; children?: ReactNode; open?: boolean; end?: ReactNode }) {
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? opened, words = <><span className="cp-git-row__icon" data-tone={tone}>{icon}</span><span className="cp-git-row__name">{title}</span>{note && <span className="cp-git__quiet">{note}</span>}</>;
+  return (
+    <section className="cp-git-row" aria-label={title}>
+      <header>{children ? <button type="button" aria-expanded={open} onClick={() => setChosen(!open)}>{words}</button> : <div>{words}</div>}{end}</header>
+      {open && children}
     </section>
   );
 }
@@ -77,6 +94,10 @@ export function MainAction({ label, onClick, disabled, busy, choices, note, end 
       </div>
     </>
   );
+}
+
+export function MainPair({ left, onLeft, ...main }: { left: string; onLeft: () => void } & Parameters<typeof MainAction>[0]) {
+  return <div className="cp-git-pair"><button type="button" className="cp-button" data-variant="quiet" disabled={main.busy} onClick={onLeft}>{left}</button><div><MainAction {...main} /></div></div>;
 }
 
 export function ConfirmButton({ label, confirm, onConfirm, className = 'cp-button', children, disabled }: { label: string; confirm: string; onConfirm: () => void; className?: string; children?: ReactNode; disabled?: boolean }) {

@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import {
   autoItems, boardOf, checkId, checksState, CONFLICT, DEFAULT_PILOT_OPTIONS, fixable, MERGE_METHODS, newPilot, PILOT_ATTEMPTS, PILOT_BUDGET_USD, PILOT_OPTIONS, stageOf,
-  type GitFile, type GitOutcome, type PrAction, type PrDetail, type PrFix, type PrPilot, type PrPoint, type PrVerdict, type ReviewPoint, type Verdict,
+  type GitFile, type GitOutcome, type MergeMethod, type PilotOptions, type PrAction, type PrDetail, type PrFix, type PrPilot, type PrPoint, type PrVerdict, type ReviewPoint, type Verdict,
 } from '../shared/git.ts';
 import type { PullRequestLink } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
@@ -40,7 +40,7 @@ export interface PilotGit {
 
 export interface PilotDeps {
   file: string;
-  github: Pick<GithubPullRequests, 'detail' | 'log' | 'reply' | 'rerun' | 'review' | 'merge' | 'ready' | 'askReview'>;
+  github: Pick<GithubPullRequests, 'detail' | 'log' | 'reply' | 'rerun' | 'review' | 'merge' | 'ready' | 'reopen' | 'askReview'>;
   git: PilotGit;
   link(sessionId: string, url: string): PullRequestLink | undefined;
   place(sessionId: string, link: PullRequestLink): Promise<Place | null>;
@@ -56,9 +56,12 @@ export interface PilotDeps {
   /** the link's own state is read again, after something was done to the pull request */
   refresh(sessionId: string, url: string): void;
   log(message: string, error?: unknown): void;
+  /** the way of merging chosen in the settings; '' for the repository's own */
+  method?: () => MergeMethod | '';
   now?: () => number;
 }
 
+const without = <T>(all: Record<string, T>, id: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id));
 const keyOf = (sessionId: string, url: string) => `${sessionId} ${url}`;
 export const dataTag = () => `github-data-${randomBytes(8).toString('hex')}`;
 /** Words from GitHub in their block, whatever looks like a block's tag taken out of them. */
@@ -98,7 +101,7 @@ function readPilot(raw: unknown): PrPilot | null {
     options: Object.fromEntries(PILOT_OPTIONS.map((option) => [option, typeof options[option] === 'boolean' ? options[option] : DEFAULT_PILOT_OPTIONS[option]])) as PrPilot['options'],
     attempts: asNumber(raw.attempts), costUsd: asNumber(raw.costUsd), choices: strings(raw.choices), heads: asArray(raw.heads).map((each) => asString(each)).filter(Boolean),
     ...(['attempts', 'budget', 'moved', 'empty', 'failed'].includes(asString(raw.stopped)) ? { stopped: raw.stopped as PrPilot['stopped'] } : {}),
-    ...(asString(raw.problem) ? { problem: asString(raw.problem) } : {}), ...(method ? { method } : {}),
+    ...(asString(raw.problem) ? { problem: asString(raw.problem) } : {}), ...(method ? { method } : {}), ...(asString(raw.toldReady) ? { toldReady: asString(raw.toldReady) } : {}),
     verdicts: Object.fromEntries(Object.entries(asJson(raw.verdicts)).filter((entry) => isJson(entry[1]) && VERDICTS.has(asString(entry[1].verdict)))) as unknown as PrPilot['verdicts'],
     ...(Array.isArray(raw.points) ? { points: readPoints(raw.points) } : {}),
     // a fix whose turn was cut by a restart is there to look at: its commits are on the branch
@@ -113,6 +116,7 @@ export class Pilots {
   /** what the session had spent when its fix began */
   private readonly spentAt = new Map<string, number>();
   private readonly acting = new Set<string>();
+  private readonly seenReady = new Map<string, string>();
   private saving: Promise<void> = Promise.resolve();
 
   constructor(deps: PilotDeps) { this.deps = deps; }
@@ -151,6 +155,13 @@ export class Pilots {
     return next;
   }
 
+  /** The automatic mode goes on where the autopilot opened the pull request (server/autopilot.ts), with the same options. */
+  async engage(sessionId: string, url: string, options: PilotOptions) {
+    this.set(sessionId, url, { options });
+    await this.act(sessionId, url, { kind: 'mode', mode: 'auto' });
+  }
+  halt(sessionId: string, url: string, problem: string) { this.stop(sessionId, url, 'failed', problem); }
+
   forget(sessionId: string) {
     for (const key of [...this.pilots.keys()]) if (key.startsWith(`${sessionId} `)) { this.pilots.delete(key); this.details.delete(key); }
     this.save();
@@ -167,8 +178,11 @@ export class Pilots {
   async read(sessionId: string, url: string): Promise<PrDetail> {
     const link = this.link(sessionId, url);
     const place = await this.deps.place(sessionId, link);
-    const detail = await this.deps.github.detail(link, place?.root ?? null);
+    const found = await this.deps.github.detail(link, place?.root ?? null);
+    const detail: PrDetail = place && found.state !== 'merged' && found.state !== 'closed' && !await this.deps.git.holds(place.root, found.headSha) ? { ...found, moved: true } : found;
     this.details.set(keyOf(sessionId, url), detail);
+    const { verdicts, choices } = this.of(sessionId, url);
+    if (!detail.conflicts && !detail.computing && verdicts[CONFLICT]) this.set(sessionId, url, { verdicts: without(verdicts, CONFLICT), choices: without(choices, CONFLICT) });
     return detail;
   }
   known(sessionId: string, url: string) { return this.details.get(keyOf(sessionId, url)); }
@@ -214,7 +228,8 @@ export class Pilots {
           await this.deps.github.rerun(link, check);
           break;
         }
-        case 'merge': await this.deps.github.merge(link, action.method, action.headSha); break;
+        case 'merge': await this.deps.github.merge(link, action.method, action.headSha, action); break;
+        case 'reopen': await this.deps.github.reopen(link); break;
         case 'ready': await this.deps.github.ready(link); break;
         case 'askReview': await this.deps.github.askReview(link, action.login); break;
         case 'submitReview':
@@ -264,7 +279,7 @@ export class Pilots {
     const logs = await Promise.all(checks.slice(0, LOGS).map(async (check) => st.git.log(checkId(check.name), await this.deps.github.log(link, check))));
     const others = checks.slice(LOGS).map((check) => st.git.log(checkId(check.name), check.url ? st.git.logElsewhere(check.url) : ''));
     const threads = chosen.filter((point) => point.thread);
-    const decided = threads.flatMap((point) => (point.choice ? [st.git.decided(point.id, point.choice)] : []));
+    const decided = chosen.flatMap((point) => (point.choice ? [st.git.decided(point.id, point.choice)] : []));
     const parts = [
       chosen.some((point) => point.kind === 'conflict') ? st.git.fixConflict(detail.base) : '',
       checks.length ? `${st.git.fixChecks}\n\n${dataBlock(tag, [...logs, ...others].join('\n\n'))}` : '',
@@ -360,7 +375,7 @@ export class Pilots {
       if (!text && !settles) continue;
       try { await this.deps.github.reply(link, thread, text, settles); } catch (error) { failures.push(error instanceof Error ? error.message : String(error)); }
     }
-    this.set(sessionId, url, { heads: [...pilot.heads, head].slice(-KEPT), choices: Object.fromEntries(Object.entries(pilot.choices).filter(([id]) => !fix.items.includes(id))) }, 'fix', 'stopped');
+    this.set(sessionId, url, { heads: [...pilot.heads, head].slice(-KEPT), verdicts: without(pilot.verdicts, CONFLICT), choices: Object.fromEntries(Object.entries(pilot.choices).filter(([id]) => !fix.items.includes(id))) }, 'fix', 'stopped');
     if (failures.length) this.set(sessionId, url, { problem: st.git.notAnswered(failures.length, failures[0]!) });
   }
 
@@ -380,15 +395,23 @@ export class Pilots {
     const pilot = this.of(sessionId, url);
     if (pilot.stopped || pilot.fix || pilot.busy || this.deps.busy(sessionId) || detail.state === 'merged' || detail.state === 'closed') return;
     if (!detail.root) return this.stop(sessionId, url, 'failed', st.git.notHere(detail.head));
-    if (!pilot.heads.includes(detail.headSha) && !await this.deps.git.holds(detail.root, detail.headSha)) return this.stop(sessionId, url, 'moved');
+    if (!pilot.heads.includes(detail.headSha) && detail.moved) return this.stop(sessionId, url, 'moved');
     const board = boardOf(detail, pilot), items = autoItems(board, pilot.options, detail.checks);
     if (items.length) {
       if (pilot.attempts >= PILOT_ATTEMPTS) return this.stop(sessionId, url, 'attempts');
       if (pilot.costUsd >= PILOT_BUDGET_USD) return this.stop(sessionId, url, 'budget');
       return this.fix(sessionId, detail, items, true);
     }
-    const method = pilot.method ?? detail.methods[0];
-    if (pilot.options.merge && method && detail.canWrite && stageOf(detail, pilot, board) === 'mergeable' && checksState(detail.checks) === 'success') {
+    if (stageOf(detail, pilot, board) !== 'mergeable') return;
+    const preferred = this.deps.method?.() ?? '', method = [pilot.method, preferred].find((each) => !!each && detail.methods.includes(each)) || detail.methods[0];
+    if (!pilot.options.merge) {
+      // just pushed, its checks may not be there yet: told at the next look
+      if (pilot.toldReady === detail.headSha || this.seenReady.get(keyOf(sessionId, url)) !== detail.headSha) { this.seenReady.set(keyOf(sessionId, url), detail.headSha); return; }
+      this.set(sessionId, url, { toldReady: detail.headSha });
+      this.tell(sessionId, st.git.toldMergeable(detail.number, detail.repo));
+      return;
+    }
+    if (method && detail.canWrite && checksState(detail.checks) === 'success') {
       await this.deps.github.merge(this.link(sessionId, url), method, detail.headSha);
       this.tell(sessionId, st.git.toldMerged(detail.number, detail.repo));
       this.deps.refresh(sessionId, url);

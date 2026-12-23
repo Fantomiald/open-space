@@ -16,6 +16,14 @@ test('git actions: the wrong ones are dropped whole', () => {
   assert.deepEqual([parseGitRange({ kind: 'since', sha }), parseGitRange({ kind: 'since', sha: 'HEAD' }), parseGitRange({ kind: 'branch', x: 1 })], [{ kind: 'since', sha }, null, { kind: 'branch' }]);
 });
 
+test('the autopilot and its options, the words of a merge', () => {
+  assert.deepEqual(parseGitAction({ kind: 'fly', root, on: true }), { kind: 'fly', root, on: true });
+  assert.deepEqual(parseGitAction({ kind: 'flyOption', root, option: 'review', on: false }), { kind: 'flyOption', root, option: 'review', on: false });
+  assert.deepEqual(parsePrAction({ kind: 'merge', method: 'squash', headSha: sha, title: 'Export (#7)', body: '' }), { kind: 'merge', method: 'squash', headSha: sha, title: 'Export (#7)', body: '' });
+  for (const bad of [{ kind: 'fly', root }, { kind: 'flyOption', root, option: 'all', on: true }, { kind: 'fixPoints', root: 'web' }]) assert.equal(parseGitAction(bad), null);
+  assert.equal(parsePrAction({ kind: 'merge', method: 'squash', headSha: sha, title: ' ' }), null);
+});
+
 test('pull request actions: a merge names its commit, a review its event, its lines and its files', () => {
   assert.deepEqual(parsePrAction({ kind: 'merge', method: 'squash', headSha: sha }), { kind: 'merge', method: 'squash', headSha: sha });
   assert.deepEqual(parsePrAction({ kind: 'submitReview', event: 'APPROVE', body: '', points: [], headSha: sha }), { kind: 'submitReview', event: 'APPROVE', body: '', points: [], headSha: sha });

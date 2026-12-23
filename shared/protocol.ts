@@ -1,7 +1,7 @@
 // The contract between the browser and the bridge (the Node server driving Claude Code).
 // Everything goes through one JSON WebSocket. Erasable syntax only: Node reads this file as is
 // (no compilation step), and so does Vite.
-import type { GitAction, GitFile, GitOutcome, GitRange, GitState, PrAction, PrDetail, PrPilot } from './git.ts';
+import type { GitAction, GitFile, GitOutcome, GitRange, GitState, MergeMethod, PrAction, PrDetail, PrPilot } from './git.ts';
 import type { RailShortcut } from './rail.ts';
 import type { Absence } from './absence.ts';
 import type { AccountColor } from './account-colors.ts';
@@ -771,6 +771,16 @@ export interface Preferences extends WorkerPreferences {
   autoTag: boolean;
   /** the user's own rule for that tag ("the ticket key when there is one"), given to the model ('' : none) */
   autoTagRule: string;
+  /** the Git panel proposes a commit message as soon as there is something to commit (server/git-panel.ts) */
+  gitSuggest: boolean;
+  gitStyle: GitStyle;
+  /** the user's own rules for commit messages and for pull requests ('' : none) */
+  gitRule: string;
+  gitPullRule: string;
+  /** the autopilot has the changes reviewed before it opens the pull request */
+  gitReview: boolean;
+  /** how a pull request merges first ('' : as the repository says) */
+  gitMerge: MergeMethod | '';
   savedTags: SavedTag[];
   autoTagFallback: TagFallback;
   /** a session tagged like one of the user's sections goes in it, before where it was put by hand (shared/list-sections.ts) */
@@ -910,6 +920,9 @@ export type ChecksState = 'none' | 'pending' | 'success' | 'failure';
 export type ReviewState = 'approved' | 'changes_requested' | 'commented' | 'none';
 
 /** A pull request linked to a session, as last read from its forge. */
+export const GIT_STYLES = ['repo', 'conventional', 'short'] as const;
+export type GitStyle = (typeof GIT_STYLES)[number];
+
 export interface PullRequestLink {
   forge: Forge;
   /** "github.com", or the Gitea instance's base URL */
@@ -928,6 +941,8 @@ export interface PullRequestLink {
   headSha?: string;
   /** when the latest review asking for changes was given: a new one is news even when changes were asked already */
   changesAt?: string;
+  /** it conflicts with its base; absent: not known */
+  conflicts?: boolean;
   /** the server polls it and wakes the session when its checks fail or changes are requested (the rest only updates it) */
   watched: boolean;
   /** epoch ms of the last read from the forge */

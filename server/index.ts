@@ -81,6 +81,7 @@ import { createTranscriber } from './voice.ts';
 import { commitFiles, commitsSince, dropCommits, headOf, inTurn, pushBranch, runGit } from './git.ts';
 import { GitPanel } from './git-panel.ts';
 import { askHaiku, haikuArgs, readHaikuAnswer } from './haiku.ts';
+import { Autopilot } from './autopilot.ts';
 import { Pilots } from './pilot.ts';
 import { GithubPullRequests } from './pull-request.ts';
 import { nameOfAccount } from './account-names.ts';
@@ -88,6 +89,7 @@ import { Forges, PULL_REQUEST_POLL_MS, PullRequests, runCli } from './forges.ts'
 import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText, tellDesk } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
+import type { TurnEnd } from './session.ts';
 import { Settings } from './settings.ts';
 import { findTerminals, installedEditors, openFolder, openInEditor, openTerminal, openWebPage } from './desktop.ts';
 import { createScripts } from './scripts.ts';
@@ -639,6 +641,7 @@ let teamsLater: Teams | undefined;
 let tagRuleRunner: TagRuleRunner | undefined;
 let gitPanel: GitPanel | undefined;
 let pilots: Pilots | undefined;
+let autopilots: Autopilot | undefined;
 let pipelineRuns: () => readonly TeamRun[] = () => [];
 /** the agents found and signed in, once they are looked for (below) */
 let agentsReady = (): WorkerCli[] => [];
@@ -730,8 +733,7 @@ const sessions = new SessionManager({
     simulatorApps.turnEnded(sessionId).catch((error: unknown) => log('cannot launch the app again', error));
     void teamsLater?.turnEnded(sessionId, how);
     computers.turnEnded(sessionId);
-    gitPanel?.turnEnded(sessionId);
-    pilots?.turnEnded(sessionId, how).catch((error: unknown) => log('pull request pilot', error));
+    gitTurnEnded(sessionId, how).catch((error: unknown) => log('git panel', error));
     refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
   },
   onRestedAlone: (sessionId) => { browsers.stopSession(sessionId).catch((error: unknown) => log('cannot stop the browser of a session at rest', error)); },
@@ -964,6 +966,7 @@ const pullRequests = new PullRequests({
     else sessions.send(sessionId, text);
   },
   notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
+  show: showNews,
   log,
   followsAll: () => usesPullRequests(settings.preferences.tagRules),
   driven: (sessionId, url) => pilots?.isAuto(sessionId, url) ?? false,
@@ -973,9 +976,22 @@ const pullRequests = new PullRequests({
 const github = new GithubPullRequests((command, args) => { if (!forges.isOn('github')) throw new Error(st.forges.off('github')); return runCli(command, args); });
 const infoOf = (sessionId: string) => sessions.list().find((session) => session.id === sessionId);
 const gitStale = (sessionId: string) => broadcast({ t: 'gitStale', sessionId });
-const panel = new GitPanel({
+/** News of a session's branch or pull request, on this computer and the phones. */
+function showNews(sessionId: string, text: string) {
+  const session = infoOf(sessionId);
+  if (!session) return;
+  const title = session.title || session.name;
+  tellScreen(title, text, sessionId);
+  pushNotice(title, text, sessionId, 'question');
+}
+const tellGitNews = (sessionId: string, text: string) => {
+  showNews(sessionId, text);
+  messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error));
+};
+const panel: GitPanel = new GitPanel({
   sessions: () => sessions.list(),
   written: (sessionId) => sessions.written(sessionId),
+  shellRuns: (sessionId) => sessions.shellRuns(sessionId),
   allows: (folder) => sessions.allows(folder),
   instruct: (sessionId, prompt, shown) => sessions.ask(sessionId, prompt, shown),
   nameOf: (session) => (!session.titleDraft && session.title) || session.name,
@@ -986,6 +1002,13 @@ const panel = new GitPanel({
     if (!claude) return null;
     const output = await askHaiku(claude, buildClaudeEnvironment(process.env, config.passthrough), haikuArgs(system, message));
     return output === null ? null : readHaikuAnswer(output);
+  },
+  writing: () => ({ style: settings.preferences.gitStyle, rule: settings.preferences.gitRule, pullRule: settings.preferences.gitPullRule }),
+  autopilot: {
+    of: (sessionId, root) => autopilots?.of(sessionId, root),
+    optionsOf: (sessionId, root) => autopilots?.optionsOf(sessionId, root),
+    fly: (sessionId, root, on) => autopilots?.fly(sessionId, root, on),
+    choose: (sessionId, root, option, on) => autopilots?.choose(sessionId, root, option, on),
   },
   stale: gitStale,
   log,
@@ -1010,16 +1033,38 @@ const pilotsOn = new Pilots({
   spent: (sessionId) => sessions.spent(sessionId),
   hold: (sessionId, on) => sessions.holdPushes(sessionId, on),
   changed: showPilot,
-  notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
+  method: () => settings.preferences.gitMerge,
+  notify: tellGitNews,
   refresh: (sessionId, url) => {
     pullRequests.refresh(sessionId, url).then(() => pilotsOn.read(sessionId, url)).then(() => showPilot(sessionId, url)).catch((error: unknown) => log(`pull request ${url}: cannot read it`, error));
     gitStale(sessionId);
   },
   log,
 });
+const autopilot = new Autopilot({
+  file: path.join(config.dataDir, 'autopilots.json'),
+  state: (sessionId) => panel.state(sessionId),
+  act: (sessionId, action) => panel.act(sessionId, action),
+  session: infoOf,
+  busy: (sessionId) => sessions.busyNow(sessionId),
+  spent: (sessionId) => sessions.spent(sessionId),
+  reviewer: (session) => agentsReady().find((cli) => cli !== session.provider),
+  reviews: () => settings.preferences.gitReview,
+  pilots: pilotsOn,
+  notify: tellGitNews,
+  stale: gitStale,
+  log,
+});
 gitPanel = panel;
 pilots = pilotsOn;
-await pilotsOn.load(new Set(sessions.list().map((session) => session.id)));
+autopilots = autopilot;
+async function gitTurnEnded(sessionId: string, how: TurnEnd) {
+  await gitPanel?.turnEnded(sessionId, how);
+  await pilots?.turnEnded(sessionId, how).catch((error: unknown) => log('pull request pilot', error));
+  await autopilots?.turnEnded(sessionId, how);
+}
+const knownSessions = new Set(sessions.list().map((session) => session.id));
+await Promise.all([pilotsOn.load(knownSessions), autopilot.load(knownSessions)]);
 /** What is known of a pull request is shown again without a read for this long. */
 const PR_FRESH_MS = 20_000;
 async function prMessage(sessionId: string, url: string, known: boolean): Promise<ServerMessage> {
@@ -1039,7 +1084,10 @@ async function detectForges() {
   broadcast(forgesMessage());
 }
 detectForges().catch((error: unknown) => log('cannot read the forges', error));
-setInterval(() => { pullRequests.poll().catch((error: unknown) => log('cannot read the pull requests', error)); }, PULL_REQUEST_POLL_MS).unref();
+setInterval(() => {
+  pullRequests.poll().catch((error: unknown) => log('cannot read the pull requests', error));
+  autopilot.poll().catch((error: unknown) => log('autopilot', error));
+}, PULL_REQUEST_POLL_MS).unref();
 
 /** the keys each trigger hands its runs: in the vault, else in a file (server/key-file.ts) */
 const triggerKeys = await keyShelf('trigger', 'trigger-keys.json');
@@ -2147,7 +2195,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
     case 'wake': sessions.callBack(message.sessionId); break;
     case 'rest': await sessions.rest(message.sessionId); computers.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
-    case 'forget': pilotsOn.forget(message.sessionId); panel.forget(message.sessionId); await sessions.forget(message.sessionId, message.branch); await browsers.forget(message.sessionId); break;
+    case 'forget': pilotsOn.forget(message.sessionId); autopilot.forget(message.sessionId); panel.forget(message.sessionId); await sessions.forget(message.sessionId, message.branch); await browsers.forget(message.sessionId); break;
     case 'computer': {
       const session = sessionOf(message.sessionId);
       if (session) await computerCommand(computers, followComputer, computerSupported, session, message.action);
@@ -2332,6 +2380,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       try {
         await pilotsOn.act(message.sessionId, message.url, message.action);
         send({ t: 'gitDone', id: message.id, outcome: { ok: true } });
+        if (message.action.kind === 'mode' && message.action.mode === 'auto') autopilot.sweep(message.sessionId).catch((error: unknown) => log('autopilot', error));
       } catch (error) {
         send({ t: 'gitDone', id: message.id, outcome: { ok: false, why: error instanceof Error ? error.message : String(error) } });
         showPilot(message.sessionId, message.url);

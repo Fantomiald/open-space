@@ -26,7 +26,7 @@ function setUp(given: Partial<PrDetail> = {}) {
     file: path.join(folder, `${++files}.json`),
     github: {
       detail: async () => detail, log: async () => 'expected 1, got 2', rerun: async (_link, check) => { done.push(`rerun ${check.name}`); }, review: async (_link, event, _body, points) => { done.push(`review ${event} ${points.length}`); },
-      reply: async (_link, each, text, resolve) => { done.push(`reply ${each.id} "${text}"${resolve ? ' settled' : ''}`); }, merge: async (_link, method, sha) => { done.push(`merge ${method} ${sha.slice(0, 2)}`); }, ready: async () => {}, askReview: async () => {},
+      reply: async (_link, each, text, resolve) => { done.push(`reply ${each.id} "${text}"${resolve ? ' settled' : ''}`); }, merge: async (_link, method, sha) => { done.push(`merge ${method} ${sha.slice(0, 2)}`); }, ready: async () => {}, reopen: async () => { done.push('reopen'); }, askReview: async () => {},
     },
     git: {
       head: async () => world.head, holds: async () => world.holds, commits: async () => world.commits, leftovers: async () => world.left.map((name) => ({ path: name, status: 'modified', added: 1, removed: 0, patch: '', mine: true })),
@@ -116,6 +116,40 @@ test('automatic: it stops when someone else pushed or nothing changed, and merge
   await merges.pilots.act(S, URL, { kind: 'option', option: 'merge', on: true });
   await merges.pilots.act(S, URL, { kind: 'mode', mode: 'auto' });
   assert.deepEqual(merges.done, ['merge squash aa']);
+});
+
+test('a conflict that is a product choice waits for the user, then is settled their way', async () => {
+  const { pilots, world, done, asked, told, change, pilot } = setUp({ conflicts: true });
+  await pilots.act(S, URL, { kind: 'mode', mode: 'auto' });
+  assert.match(asked[0]!, /merge --abort/);
+  pilots.report(S, URL, [{ id: CONFLICT, verdict: 'ask', title: 'Once or three times?', options: ['Once', 'Three times'] }]);
+  world.busy = false;
+  await pilots.turnEnded(S, 'done');
+  assert.deepEqual([asked.length, done.length, pilot().stopped], [1, 0, undefined]);
+  assert.match(told.at(-1)!, /#7/);
+  await pilots.drive(S, URL);
+  assert.equal(asked.length, 1);
+  await pilots.act(S, URL, { kind: 'choose', item: CONFLICT, choice: 'Once' });
+  assert.match(asked[1]!, /conflict: Once/);
+  Object.assign(world, { busy: false, head: B, commits: ['merge'] });
+  await pilots.turnEnded(S, 'done');
+  assert.deepEqual([done, pilot().verdicts[CONFLICT]], [['push export'], undefined]);
+  change({ conflicts: false, headSha: B, checks: [{ name: 'tests', state: 'success' }] });
+  await pilots.drive(S, URL);
+  assert.equal(told.length, 1);
+  await pilots.drive(S, URL);
+  await pilots.drive(S, URL);
+  assert.equal(told.length, 2, 'ready to merge is told once');
+});
+
+test('a pull request whose branch moved on GitHub says so, and can be opened again', async () => {
+  const { pilots, world, done } = setUp();
+  world.holds = false;
+  assert.equal((await pilots.read(S, URL)).moved, true);
+  world.holds = true;
+  assert.equal((await pilots.read(S, URL)).moved, undefined);
+  await pilots.act(S, URL, { kind: 'reopen' });
+  assert.deepEqual(done, ['reopen']);
 });
 
 test('a pilot is found again after a restart, its fix there to look at', async () => {

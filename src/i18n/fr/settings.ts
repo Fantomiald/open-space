@@ -157,12 +157,13 @@ export const settings = {
     searchKeys: (keys: string) => `Chercher un réglage (${keys})`,
     sections: {
       general: 'Général', sessions: 'Nouvelles sessions', claude: 'Claude Code', accounts: 'Comptes', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', devices: 'Appareils', keys: 'Clés',
-      usage: 'Usage et coûts', shortcuts: 'Raccourcis', logs: 'Journaux', about: 'À propos', tags: 'Tags et sections',
+      usage: 'Usage et coûts', shortcuts: 'Raccourcis', logs: 'Journaux', about: 'À propos', git: 'Commits et PR', tags: 'Tags et sections',
     },
     /** more words the search finds a whole section by */
     keywords: { devices: 'téléphone mobile tailscale QR code iPhone Android appairer lier' },
     intros: {
       general: 'La langue, l’affichage des fils, les sons et les notifications.',
+      git: 'Ce qu’Atrium écrit dans le panneau Git, et comment une pull request s’ouvre et se fusionne.',
       tags: 'Ce que tes sessions portent et où elles se rangent. À la main avec la touche T, ou tout seul avec les règles.',
       sessions: 'Comment démarrent les nouvelles sessions. Chacune peut ensuite changer dans son réglage.',
       claude: 'Les réglages du /config de Claude Code, pour les sessions d’Atrium seulement. Ton Claude Code du terminal garde les siens.',
@@ -178,7 +179,7 @@ export const settings = {
       about: 'La version d’Atrium et de Claude Code.',
     },
     groups: {
-      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', tags: 'Tags', rules: 'Règles', yourTags: 'Tes tags', autoTag: 'Tag automatique', byTag: 'Ranger par tag', branches: 'Branches', browser: 'Navigateur', computer: 'Apps du Mac', places: 'Dossiers de travail', system: 'Système', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'Autres agents', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand un agent atteint sa limite',
+      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', tags: 'Tags', rules: 'Règles', yourTags: 'Tes tags', autoTag: 'Tag automatique', byTag: 'Ranger par tag', branches: 'Branches', commits: 'Commits', pullRequests: 'Pull requests', browser: 'Navigateur', computer: 'Apps du Mac', places: 'Dossiers de travail', system: 'Système', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'Autres agents', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand un agent atteint sa limite',
     },
     inherit: (value: string) => `Comme Claude Code (${value})`,
     inheritAction: 'Comme Claude Code',
@@ -279,6 +280,12 @@ export const settings = {
       pipelineNews: { title: 'Suivi détaillé des pipelines', hint: 'Les agents d’un pipeline annoncent chaque étape dans la conversation de groupe. Désactivé, ils n’écrivent qu’au passage de relais (moins de tokens).' },
       sectionsByTag: { title: 'Une section par tag', hint: 'Une session va dans la section qui porte le nom d’un de ses tags, même rangée ailleurs à la main. Le tag automatique choisit alors parmi tes sections.' },
       autoTagRule: { title: 'Consigne pour le tag', hint: 'Ce que le tag doit être quand ça s’applique. Sinon, il reste tiré du sujet.', placeholder: 'Si on parle d’un ticket, mets sa clé (PROJ-1576).' },
+      gitSuggest: { title: 'Proposer un message de commit', hint: 'Dès qu’il y a quelque chose à commiter, tant que le panneau Git est ouvert (Haiku, moins d’un centime).' },
+      gitStyle: { title: 'Style des messages', hints: { repo: 'Reprend la langue et la forme des derniers commits du dépôt.', conventional: 'fix(panier): refuse les codes expirés', short: 'Moins de 50 caractères, sans préfixe.' }, options: { repo: 'Comme le dépôt', conventional: 'Conventional', short: 'Court' } },
+      gitRule: { title: 'Consigne pour les commits', hint: 'Suivie à chaque message proposé.', placeholder: 'Commence par la clé du ticket quand la branche en a une.' },
+      gitReview: { title: 'Relire avant d’ouvrir', hint: 'L’autopilote fait relire tes changements par un agent avant d’ouvrir la pull request. Se change aussi branche par branche.' },
+      gitPullRule: { title: 'Consigne pour les pull requests', hint: 'Suivie pour le titre et la description proposés.', placeholder: 'Termine par comment tester, en deux lignes.' },
+      gitMerge: { title: 'Fusion par défaut', hint: 'Si le dépôt l’autorise. Sinon, sa façon à lui.', repository: 'Comme le dépôt' },
       codexWorker: { title: 'Codex', hint: 'Prêt: des sessions peuvent tourner dessus, y passer quand un autre agent est à sa limite et lui confier une tâche ou une relecture, sur ton abonnement ChatGPT.', missing: 'Pas installé: installe le CLI Codex et Node.js 18 ou plus récent, puis lance codex login dans un terminal.', signedOut: 'Pas connecté: lance codex login dans un terminal.', usage: (percent: number, window: string, reset: string) => `${percent} % utilisé sur ${window}, repart ${reset}.`, window: (minutes: number) => (minutes >= 1440 ? `${Math.round(minutes / 1440)} jours` : `${Math.round(minutes / 60)} h`), plan: (plan: string) => `Plan ${plan}.` },
       codexModel: { title: 'Modèle de Codex', hint: 'Quand la session n’en choisit pas.', placeholder: 'Par défaut de l’agent' },
       geminiWorker: { title: 'Gemini', hint: 'Prêt: des sessions peuvent tourner dessus, y passer quand un autre agent est à sa limite et lui confier une tâche ou une relecture, sur ton compte Google.', missing: 'Pas installé: installe Antigravity (le CLI agy), puis lance agy acp --login dans un terminal.', signedOut: 'Pas connecté: lance agy acp --login dans un terminal.' },

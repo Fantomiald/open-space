@@ -36,7 +36,17 @@ export interface GitRepo {
   more: number;
   /** the branch's own, the latest first */
   commits: GitCommit[];
+  /** how the branch's review before its pull request ended; absent: none yet */
+  reviewed?: ReviewEnd;
+  /** the autopilot at work on it until its pull request is open (server/autopilot.ts); its pilot goes on then */
+  flight?: GitFlight;
+  /** what the autopilot may do on it, on or off */
+  options?: PilotOptions;
 }
+
+export type ReviewEnd = 'clean' | 'fixed' | 'skipped';
+export type FlightStep = 'commit' | 'repair' | 'review' | 'fix' | 'open';
+export interface GitFlight { options: PilotOptions; step?: FlightStep; attempts: number; costUsd: number; stopped?: PilotStop; problem?: string }
 
 export interface GitState {
   repos: GitRepo[];
@@ -45,6 +55,8 @@ export interface GitState {
   /** what a review of the changes says to look at, and whether one is under way */
   points: ReviewPoint[];
   reviewing: boolean;
+  /** the session is on what that review found */
+  fixing?: true;
 }
 
 /** Which changes a list of files shows: what is not committed, the whole branch, one commit, or what came since a commit (a fix). */
@@ -60,9 +72,15 @@ export type GitAction =
   | { kind: 'suggest'; root: string; files: string[]; for: 'commit' | 'pullRequest' }
   | { kind: 'open'; root: string; title: string; body: string; draft: boolean }
   /** handed to the session: the base's conflicts, what a hook refused, a review of what is not committed (by another agent, `by`) */
-  | { kind: 'settle'; root: string; files: string[] }
+  | { kind: 'settle'; root: string; files: string[]; own?: true }
   | { kind: 'repair'; root: string; output: string }
   | { kind: 'review'; by?: string }
+  /** the points of that review handed to the session, or left as they are; without points, the review is passed */
+  | { kind: 'fixPoints'; root: string }
+  | { kind: 'passReview'; root: string }
+  /** the autopilot of a repository without a pull request yet */
+  | { kind: 'fly'; root: string; on: boolean }
+  | { kind: 'flyOption'; root: string; option: PilotOption; on: boolean }
   /** a point of that review was looked at */
   | { kind: 'seen'; point: string };
 
@@ -100,6 +118,8 @@ export interface PrDetail {
   head: string;
   headSha: string;
   conflicts: boolean;
+  /** its branch has commits on GitHub that the folder here has not */
+  moved?: true;
   /** GitHub is still working out whether it merges */
   computing: boolean;
   /** GitHub holds the merge back (a review or a check it requires) */
@@ -121,10 +141,10 @@ export interface PrDetail {
 // ── the pilot ──
 
 export type PilotMode = 'manual' | 'auto';
-export const PILOT_OPTIONS = ['checks', 'comments', 'conflicts', 'merge'] as const;
+export const PILOT_OPTIONS = ['review', 'checks', 'comments', 'conflicts', 'merge'] as const;
 export type PilotOption = (typeof PILOT_OPTIONS)[number];
 export type PilotOptions = Record<PilotOption, boolean>;
-export const DEFAULT_PILOT_OPTIONS: PilotOptions = { checks: true, comments: true, conflicts: true, merge: false };
+export const DEFAULT_PILOT_OPTIONS: PilotOptions = { review: true, checks: true, comments: true, conflicts: true, merge: false };
 /** Where the automatic mode stops for one pull request and tells the user. */
 export const PILOT_ATTEMPTS = 3;
 export const PILOT_BUDGET_USD = 2;
@@ -155,6 +175,8 @@ export interface PrPilot {
   /** the heads this pilot pushed or started from: another one is someone else's push */
   heads: string[];
   method?: MergeMethod;
+  /** the head the user was told is ready to merge */
+  toldReady?: string;
 }
 export const newPilot = (): PrPilot => ({ mode: 'manual', options: { ...DEFAULT_PILOT_OPTIONS }, attempts: 0, costUsd: 0, verdicts: {}, choices: {}, heads: [] });
 
@@ -169,8 +191,10 @@ export type PrAction =
   | { kind: 'reply'; thread: string; text: string; resolve: boolean }
   | { kind: 'rerun'; check: string }
   | { kind: 'method'; method: MergeMethod }
-  | { kind: 'merge'; method: MergeMethod; headSha: string }
+  /** `title` and `body`: the words of the commit it makes, GitHub's own without them */
+  | { kind: 'merge'; method: MergeMethod; headSha: string; title?: string; body?: string }
   | { kind: 'ready' }
+  | { kind: 'reopen' }
   | { kind: 'askReview'; login: string }
   | { kind: 'review' }
   | { kind: 'submitReview'; event: 'COMMENT' | 'REQUEST_CHANGES' | 'APPROVE'; body: string; points: { path: string; line: number | null; text: string }[]; headSha: string };
@@ -205,7 +229,10 @@ const answered = (thread: PrThread, author: string) => thread.comments.length > 
 /** Every point of a pull request in its group: what the user decides, what blocks the merge, what to fix, what to leave, what is settled. */
 export function boardOf(detail: PrDetail, pilot: PrPilot): PrBoard {
   const board: PrBoard = { ask: [], blocks: [], elsewhere: [], fix: [], unsorted: [], leave: [], done: [] };
-  if (detail.conflicts) board.blocks.push({ id: CONFLICT, kind: 'conflict' });
+  if (detail.conflicts) {
+    const verdict = pilot.verdicts[CONFLICT], choice = pilot.choices[CONFLICT];
+    (verdict?.verdict === 'ask' && !choice ? board.ask : board.blocks).push({ id: CONFLICT, kind: 'conflict', ...(verdict ? { verdict } : {}), ...(choice ? { choice } : {}) });
+  }
   for (const check of detail.checks) {
     if (check.state !== 'failure') continue;
     const id = checkId(check.name);
