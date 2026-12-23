@@ -10,16 +10,14 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.12': {
-        title: 'Reviens en arrière, sans rien perdre',
-        thanks: 'Merci à JbPons pour le deuxième ordinateur.',
+      '2.13': {
+        title: 'Du premier commit à la fusion',
         items: {
-          rewind: { title: 'Revenir avant un message', text: 'Clic droit sur un message: la conversation repart de là, avec les fichiers d’avant si tu veux. « Annuler » remet tout.' },
-          fork: { title: 'Repartir dans une nouvelle session', text: 'Tente une autre piste depuis n’importe quel message. La session d’origine ne bouge pas.' },
-          retry: { title: 'Réessayer avec un autre modèle', text: 'Relance la dernière réponse et passe d’une version à l’autre.' },
-          quote: { title: 'Citer et envoyer', text: 'Sélectionne un passage pour le citer, ou envoie un message à une autre session.' },
-          machine: { title: 'Un deuxième ordinateur', text: 'Des sessions sur un VPS ou un Mac mini, suivies d’ici. Elles continuent quand ton ordinateur dort.' },
-          pipelines: { title: 'Des pipelines plus complets', text: 'Pièces jointes, dictée, rapports entiers et pages publiées, dans la conversation du groupe.' },
+          git: { title: 'Le panneau Git en cinq étapes', text: 'Changements, relecture, pull request, retours de l’équipe, fusion: une seule page te dit où tu en es et quoi faire ensuite.' },
+          autopilot: { title: 'L’autopilote', text: 'Il commite, pousse, ouvre la pull request et corrige ce qui bloque. Il s’arrête après 3 essais ou 2 $, et tu reprends la main quand tu veux.' },
+          mac: { title: 'Les apps du Mac en arrière-plan', text: 'L’agent travaille dans une app sans la mettre devant. Ta souris reste à toi, et tu le suis dans l’onglet Apps du Mac.' },
+          agents: { title: 'Des agents plus autonomes', text: 'Ils écrivent aux autres sessions, lancent du travail sur un ordinateur lié et te proposent de connecter un outil qui leur manque.' },
+          logos: { title: 'Un logo pour chaque mod', text: 'Cherche GitHub, Slack ou un autre dans les réglages du mod, ou importe ton image.' },
         },
       },
     },

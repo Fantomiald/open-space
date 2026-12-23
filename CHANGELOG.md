@@ -1,5 +1,17 @@
 # Versions
 
+## 2.13.0
+
+- Panneau Git refait: une seule page en cinq étapes, changements, relecture, pull request, retours de l'équipe et fusion. Il dit où tu en es et ce qu'il reste à faire.
+- Avant d'ouvrir la pull request, un agent peut relire tes changements. Tu fais corriger ce qu'il trouve, ou tu le laisses.
+- L'autopilote mène le travail du premier commit à la pull request, puis répare les checks, répond aux commentaires et résout les conflits. Il s'arrête après 3 essais ou 2 $, et ne fusionne que si tu l'as choisi.
+- Réglages > Commits et PR: le style des messages, tes consignes pour les commits et les pull requests, la relecture et la façon de fusionner.
+- Apps du Mac: l'agent travaille en arrière-plan. La fenêtre de l'app quitte ton écran le temps qu'il s'en serve, puis revient à sa place. Ta souris et ton clavier restent à toi. Si tu vas dans cette app, il attend et reprend seul.
+- Les apps du Mac passent par Cua Driver à la place de Peekaboo: si tu t'en servais, clique une fois sur « Installer » dans l'onglet (14 Mo). Une app qui démarre peut encore passer devant un court instant.
+- Les agents peuvent faire plus d'eux-mêmes: écrire à une autre session, repartir d'un message, lancer une session sur un ordinateur lié, installer un mod du catalogue. Un message d'une session dit toujours qu'il ne vient pas de toi.
+- Quand un outil ou les apps du Mac lui manquent, l'agent te propose de les activer. Tu acceptes, et la session reprend seule avec.
+- Mods: choisis un logo (GitHub, Slack et d'autres) ou importe ton image, et le chargement prend la forme de la page.
+
 ## 2.12.0
 
 - Reviens avant un message, d'un clic droit ou par ses « … »: la conversation repart de là, avec les fichiers comme ils étaient si tu veux, et ton message revient dans le champ. « Annuler » remet tout. Échap deux fois dans le champ vide fait pareil.

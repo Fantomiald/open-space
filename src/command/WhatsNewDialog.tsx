@@ -4,7 +4,7 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, CloseIcon, DeskIcon, ExternalLinkIcon, ForkIcon, PipelineIcon, QuoteIcon, RefreshIcon, UndoIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, MacAppsIcon, MessageIcon, ModsIcon, PullRequestIcon, SparklesIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -16,14 +16,13 @@ type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys'
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '2.12': {
+  '2.13': {
     items: [
-      { id: 'rewind', icon: UndoIcon },
-      { id: 'fork', icon: ForkIcon },
-      { id: 'retry', icon: RefreshIcon },
-      { id: 'quote', icon: QuoteIcon },
-      { id: 'machine', icon: DeskIcon, action: 'devices' },
-      { id: 'pipelines', icon: PipelineIcon, action: 'pipelines' },
+      { id: 'git', icon: PullRequestIcon },
+      { id: 'autopilot', icon: SparklesIcon },
+      { id: 'mac', icon: MacAppsIcon },
+      { id: 'agents', icon: MessageIcon, action: 'tools' },
+      { id: 'logos', icon: ModsIcon, action: 'mods' },
     ],
   },
 };

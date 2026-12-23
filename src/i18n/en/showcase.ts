@@ -11,16 +11,14 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.12': {
-        title: 'Go back without losing anything',
-        thanks: 'Thanks to JbPons for the second computer.',
+      '2.13': {
+        title: 'From the first commit to the merge',
         items: {
-          rewind: { title: 'Go back before a message', text: 'Right-click a message: the conversation goes on from there, with the files as they were if you want. “Undo” brings it all back.' },
-          fork: { title: 'Go on in a new session', text: 'Try another way from any message. The original session stays as it is.' },
-          retry: { title: 'Try again with another model', text: 'Ask the last answer again, and switch from one version to the other.' },
-          quote: { title: 'Quote and send', text: 'Select some text to quote it, or send a message to another session.' },
-          machine: { title: 'A second computer', text: 'Sessions on a VPS or a Mac mini, followed from here. They go on while your computer sleeps.' },
-          pipelines: { title: 'Fuller pipelines', text: 'Attachments, dictation, whole reports and published pages, in the group’s conversation.' },
+          git: { title: 'The Git panel in five steps', text: 'Changes, review, pull request, the team’s feedback, merge: one page tells you where you are and what comes next.' },
+          autopilot: { title: 'The autopilot', text: 'It commits, pushes, opens the pull request and fixes what blocks it. It stops after 3 tries or $2, and you take over whenever you want.' },
+          mac: { title: 'Mac apps in the background', text: 'The agent works in an app without bringing it to the front. Your mouse stays yours, and you follow along in the Mac apps tab.' },
+          agents: { title: 'More capable agents', text: 'They write to other sessions, start work on a linked computer and offer to connect a tool they are missing.' },
+          logos: { title: 'A logo for each mod', text: 'Look for GitHub, Slack or another one in the mod’s settings, or import your own picture.' },
         },
       },
     },
