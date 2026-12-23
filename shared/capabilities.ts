@@ -10,7 +10,8 @@
  * - `device-allow-1`: "Autoriser" from the native app's Live Activity (`POST /device/allow`, once, never always).
  * - `activity-push-1`: the native app's Live Activity and widget kept right once it is closed (`apnsActivity`, shared/glance.ts).
  * - `rewind-1`: going back before a message or on from it in a new session, and the versions of the last answer (`cut` and `uncut` events, shared/cuts.ts; `rewind`, `undoRewind`, `retry`, `showVersion`, `fork`).
+ * - `computer-1`: another computer linked here (server/computer-scope.ts): `unlinkMe`, `hello.version` and `hello.boot`.
  */
-export const CAPABILITIES = ['protocol-1', 'seen-1', 'apns-1', 'mobile-updates-1', 'device-allow-1', 'activity-push-1', 'rewind-1'] as const;
+export const CAPABILITIES = ['protocol-1', 'seen-1', 'apns-1', 'mobile-updates-1', 'device-allow-1', 'activity-push-1', 'computer-1', 'rewind-1'] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];

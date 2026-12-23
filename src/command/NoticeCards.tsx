@@ -72,7 +72,7 @@ export function NoticeCards() {
 
   if (shown === 'signedOut' && expired) {
     const words = t.common.signedOutCard;
-    const stopped = Object.values(sessions).filter((session) => session.signedOut && (session.account ?? MAIN_ACCOUNT) === expired.id).length;
+    const stopped = Object.values(sessions).filter((session) => !session.machine && session.signedOut && (session.account ?? MAIN_ACCOUNT) === expired.id).length;
     const later = () => setPutOff((ids) => [...ids, expired.id]);
     return (
       <NoticeCard key={expired.id} icon={<AlertIcon />} title={words.title(accountName(expired))} text={expired.failed ?? words.text(stopped)} close={words.close} onClose={later}>

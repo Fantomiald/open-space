@@ -4,6 +4,7 @@ import type { ComputerSignal } from '../state/computer.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { AgentFace, AgentTitle, type Subagent } from './Feed.tsx';
 import { AgentIcon, ChevronDownIcon, CloseIcon, DiffIcon, FolderIcon, GlobeIcon, MacAppsIcon, MessageIcon, PhoneIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
+import { useBrowserTab } from './MachineBadge.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useCan } from './useCan.ts';
 import { useHasSimulator } from './useSimulator.ts';
@@ -20,7 +21,7 @@ interface ViewsProps { session: SessionInfo | undefined; pages: number; driving:
 interface WorkView { view: PanelView; label: string; title: string; icon: ReactNode; count?: number; live?: boolean; asks?: boolean }
 
 export function useWorkViews({ session, pages, driving, computer, flow, changes = 0 }: ViewsProps): WorkView[] {
-  const browserAvailable = useSessions((s) => s.browserAvailable);
+  const browser = useBrowserTab(session?.machine);
   const simulates = useHasSimulator(session);
   const touching = useSessions((s) => !!session && !!s.simulators[session.id]?.act);
   // a linked phone browses the files only when the desktop allows it (server/device-scope.ts)
@@ -32,7 +33,7 @@ export function useWorkViews({ session, pages, driving, computer, flow, changes 
     ...(flow === 'first' ? [follow] : []),
     { view: 'changes', label: words.changes, title: words.changes, icon: <DiffIcon />, count: changes },
     ...(browsesFiles ? [{ view: 'files' as const, label: words.files, title: words.files, icon: <FolderIcon /> }] : []),
-    ...(browserAvailable ? [{ view: 'browser' as const, label: words.browser, title: driving ? live.browserLive : words.browser, icon: <GlobeIcon />, live: driving }] : []),
+    ...(browser.shown ? [{ view: 'browser' as const, label: words.browser, title: browser.missing ?? (driving ? live.browserLive : words.browser), icon: <GlobeIcon />, live: driving }] : []),
     ...(simulates ? [{ view: 'simulator' as const, label: words.simulator, title: touching ? live.simulatorLive : words.simulator, icon: <PhoneIcon />, live: touching }] : []),
     ...(computer === undefined ? [] : [{ view: 'computer' as const, label: t.computer.tab, title: computerTitle(computer), icon: <MacAppsIcon />, live: computer === 'acting', asks: computer === 'asks' }]),
     ...(pages > 0 || window.openSpaceDesktop ? [{ view: 'pages' as const, label: words.pages, title: words.pages, icon: <PagesIcon />, count: pages }] : []),

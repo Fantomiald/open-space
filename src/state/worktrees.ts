@@ -67,10 +67,14 @@ export interface BranchLine {
   locked: boolean;
 }
 
-/** The rows of the cleaning panel, with the session on each (by its worktree, or the conversation noted on the branch). */
-export function branchLines(rows: readonly BranchRow[], sessions: readonly SessionInfo[]): BranchLine[] {
+/**
+ * The rows of the cleaning panel, with the session on each (by its worktree, or the conversation noted on the branch).
+ * `machine`: whose repository it is; another computer can have the same paths and branches.
+ */
+export function branchLines(rows: readonly BranchRow[], sessions: readonly SessionInfo[], machine?: string): BranchLine[] {
+  const there = sessions.filter((session) => session.machine === machine);
   return rows.map((row) => {
-    const session = sessions.find((candidate) => {
+    const session = there.find((candidate) => {
       const worktree = candidate.worktree;
       if (worktree) return (row.folder !== null && worktree.root === row.folder) || (!!row.branch && worktree.branch === row.branch);
       return false;

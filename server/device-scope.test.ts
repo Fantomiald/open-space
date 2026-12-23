@@ -4,8 +4,9 @@ import type { Messenger } from '../shared/messengers.ts';
 import { NO_TRIGGERS, type Trigger } from '../shared/triggers.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
 import { deviceMay, deviceMaySwitch, deviceScope, deviceSession, forDevice } from './device-scope.ts';
-import { DEFAULT_DEVICE_PERMISSIONS, DEVICE_PERMISSIONS, NO_DEVICES, parseDevicePermissions, type DevicePermission, type DevicePermissions } from '../shared/devices.ts';
+import { DEFAULT_DEVICE_PERMISSIONS, DEVICE_PERMISSIONS, NO_DEVICES, parseDevicePermissions, type DeviceKind, type DevicePermission, type DevicePermissions } from '../shared/devices.ts';
 import { parseClientMessage } from './messages.ts';
+import { DEFAULT_PREFERENCES } from './settings.ts';
 
 const NONE: DevicePermissions = { notes: false, files: false, branches: false, triggers: false, preferences: false, full: false };
 /** Every permission but full access, which lets everything through. */
@@ -51,7 +52,7 @@ const refused: ClientMessage[] = [
   { t: 'saveKey', name: 'TOKEN', value: 'x', scope: { kind: 'all' } },
   { t: 'secrets', sessionId: 's1', entries: [{ name: 'TOKEN', value: 'x' }] },
   { t: 'externalMcp', enabled: true },
-  { t: 'deviceOffer', via: 'tailscale' },
+  { t: 'deviceOffer', via: 'tailscale', kind: 'mobile' },
   { t: 'accessRetry' },
   { t: 'deviceDecide', requestId: 'r', allow: true },
   { t: 'deviceRevokeAll' },
@@ -369,6 +370,55 @@ describe('a linked device with full access', () => {
     for (const secret of ['/Users/me', 'secret brief', 'secret part', 'secret way']) assert.ok(!shown.includes(secret), secret);
     assert.ok(shown.includes('Pico'));
     assert.equal(forDevice(message, FULL), message);
+  });
+});
+
+describe('a phone and the machines of this computer', () => {
+  const full = { ...DEFAULT_DEVICE_PERMISSIONS, full: true };
+  const info = { id: 'abcdefgh', name: 'box', address: 'https://box.example.ts.net', state: 'online' as const };
+
+  it('never links nor manages one, full access or not', () => {
+    for (const permissions of [DEFAULT_DEVICE_PERMISSIONS, full]) {
+      for (const message of [{ t: 'machineLink', address: 'x' }, { t: 'machineLinkCancel' }, { t: 'machineRename', id: info.id, name: 'x' }, { t: 'machineRemove', id: info.id }, { t: 'machineRetry', id: info.id }] as const) assert.equal(deviceMay(message, permissions), false);
+    }
+  });
+
+  it('hears of them without their address, full access or not', () => {
+    for (const permissions of [DEFAULT_DEVICE_PERMISSIONS, full]) {
+      assert.deepEqual(forDevice({ t: 'machines', machines: [info], linking: { code: '123456' } }, permissions), { t: 'machines', machines: [{ id: info.id, name: 'box', state: 'online' }], linking: null });
+      const hello = { t: 'hello', claude: { found: false }, preferences: DEFAULT_PREFERENCES, machines: [{ ...info, sessions: [] }] } as unknown as ServerMessage;
+      const shown = JSON.stringify(forDevice(hello, permissions));
+      assert.ok(shown.includes('box') && !shown.includes('ts.net'), shown);
+    }
+  });
+
+  it('keeps which machine a message is about, once redacted', () => {
+    assert.deepEqual(forDevice({ t: 'claude', claude: { found: true, path: '/bin/claude' }, machine: info.id }, DEFAULT_DEVICE_PERMISSIONS), { t: 'claude', claude: { found: true }, machine: info.id });
+  });
+});
+
+describe('a phone and the other computers linked to this one', () => {
+  const full = { ...DEFAULT_DEVICE_PERMISSIONS, full: true };
+  const offered = (kind: DeviceKind): ServerMessage => ({
+    t: 'devices', state: { ...NO_DEVICES, pairing: { via: 'tailscale', kind, url: 'https://laptop.example.ts.net/computer#id.code', expiresAt: 1, request: { id: 'r', name: 'box', code: '123456' } } },
+  });
+
+  it('never offers to link one nor answers one that asks, full access or not', () => {
+    for (const permissions of [DEFAULT_DEVICE_PERMISSIONS, full]) {
+      assert.equal(deviceMay({ t: 'deviceOffer', via: 'tailscale', kind: 'computer' }, permissions), false);
+      for (const allow of [true, false]) assert.equal(deviceMay({ t: 'deviceDecide', requestId: 'r', allow }, permissions, 'computer'), false);
+    }
+  });
+
+  it('still adds a phone with full access', () => {
+    assert.equal(deviceMay({ t: 'deviceOffer', via: 'tailscale', kind: 'mobile' }, full), true);
+    assert.equal(deviceMay({ t: 'deviceDecide', requestId: 'r', allow: true }, full, 'mobile'), true);
+  });
+
+  it('hears nothing of one being linked: neither its address nor who asks', () => {
+    assert.equal(forDevice(offered('computer'), DEFAULT_DEVICE_PERMISSIONS), null);
+    assert.deepEqual(forDevice(offered('computer'), full), { t: 'devices', state: NO_DEVICES });
+    assert.deepEqual(forDevice(offered('mobile'), full), offered('mobile'));
   });
 });
 

@@ -138,7 +138,7 @@ function SettingsToc({ scroller, section }: { scroller: RefObject<HTMLDivElement
     if (!root) return;
     const found = () => [...root.querySelectorAll<HTMLElement>(TOC_HEADINGS)];
     const read = () => {
-      const texts = found().map((head) => [...head.childNodes].filter((node) => !(node instanceof HTMLElement && node.matches('.cp-devices__step-number'))).map((node) => node.textContent).join('').trim());
+      const texts = found().map((head) => [...head.childNodes].filter((node) => !(node instanceof HTMLElement && node.matches('.cp-devices__tools'))).map((node) => node.textContent).join('').trim());
       const next = texts.map((text, at) => ({ text, id: `${text}#${texts.slice(0, at).filter((other) => other === text).length}` }));
       setHeads((current) => (current.map((head) => head.id).join('\n') === next.map((head) => head.id).join('\n') ? current : next));
     };
@@ -218,7 +218,7 @@ function SettingsEditor() {
   const search = useRef<HTMLInputElement>(null);
   const accountCount = useSessions((s) => s.accounts.length + Object.keys(s.workerStatus).length);
   const keyCount = useSessions((s) => s.keys.keys.length);
-  const deviceCount = useSessions((s) => s.devices.devices.length);
+  const deviceCount = useSessions((s) => s.devices.devices.length + Object.keys(s.machines).length);
   const outdated = useSessions(selectOutdatedCount);
   const news = appUpdate?.state === 'ready' || appUpdate?.state === 'downloading' || outdated > 0;
   const counts: Partial<Record<SettingsSection, number>> = { accounts: accountCount, keys: keyCount, devices: deviceCount };

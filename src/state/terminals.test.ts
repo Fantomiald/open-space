@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import type { TerminalTab } from '../../shared/terminal.ts';
-import { afterOpened, afterTabs, chunkInput, EMPTY_BOOK, openingFor, type TerminalBook } from './terminals.ts';
+import type { ClientMessage, ServerMessage } from '../../shared/protocol.ts';
+import { t as words } from '../i18n/index.ts';
+import { useSessions } from './sessions.ts';
+import { afterOpened, afterTabs, chunkInput, EMPTY_BOOK, openingFor, openTerminal, type TerminalBook, useTerminals } from './terminals.ts';
 
 const tab = (id: string, sessionId = 's1'): TerminalTab => ({ id, sessionId, title: id });
 const book = (over: Partial<TerminalBook>): TerminalBook => ({ ...EMPTY_BOOK, ...over });
@@ -45,6 +48,96 @@ describe('the tabs of the integrated terminal', () => {
     const before = book({ tabs: [tab('a'), tab('b', 's2')], active: { s1: 'a', s2: 'b' }, pastes: { a: { text: 'ls', run: true } } });
     const after = afterTabs(before, [tab('b', 's2')]);
     assert.deepEqual([after.active, after.pastes], [{ s2: 'b' }, {}]);
+  });
+});
+
+describe('the tabs of a machine’s terminals', () => {
+  it('are listed apart: neither computer’s list takes the other’s tabs, nor says it has no terminal', () => {
+    const tabs = () => useTerminals.getState().tabs.map((each) => each.id).sort();
+    const there = tab('abcd1234_t1', 'abcd1234_s1');
+    useTerminals.getState().receive({ t: 'terminalTabs', available: true, tabs: [tab('a')] });
+    useTerminals.getState().receive({ t: 'terminalTabs', available: false, tabs: [there], machine: 'abcd1234' });
+    assert.deepEqual([tabs(), useTerminals.getState().available], [['a', 'abcd1234_t1'], true]);
+    useTerminals.getState().receive({ t: 'terminalTabs', available: true, tabs: [tab('b')] });
+    assert.deepEqual(tabs(), ['abcd1234_t1', 'b']);
+    useTerminals.getState().receive({ t: 'terminalTabs', available: true, tabs: [], machine: 'abcd1234' });
+    assert.deepEqual(tabs(), ['b']);
+  });
+});
+
+describe('the terminal of a session of a machine', () => {
+  const M = 'abcd1234', THERE = `${M}_s1`;
+  const sent: ClientMessage[] = [];
+  const toasts: string[] = [];
+  const machine = (state: 'online' | 'offline') => useSessions.setState({ machines: { [M]: { id: M, name: 'Studio', state, heard: 1 } } });
+
+  beforeEach(() => {
+    sent.length = 0;
+    toasts.length = 0;
+    useSessions.setState({
+      connection: 'live', send: (message) => { sent.push(message); return true; }, toast: (_kind, text) => { toasts.push(text); },
+      preferences: { ...useSessions.getState().preferences, terminalMode: 'external' },
+    });
+    useTerminals.setState({ ...EMPTY_BOOK, available: false, shown: {} });
+    machine('online');
+  });
+
+  it('is always the built-in one, whatever this computer’s settings and terminal', () => {
+    openTerminal(THERE);
+    assert.equal(useTerminals.getState().shown[THERE], true);
+    assert.deepEqual(sent.map((message) => message.t), ['terminalOpen']);
+    openTerminal(THERE);
+    assert.equal(useTerminals.getState().shown[THERE], false);
+  });
+
+  it('opens a window for a session of this computer, as before', () => {
+    openTerminal('here');
+    assert.deepEqual(sent, [{ t: 'openTerminal', sessionId: 'here' }]);
+  });
+
+  it('keeps no command for later while the machine is away, and says so', () => {
+    useTerminals.setState({ tabs: [tab(`${M}_t1`, THERE)], active: { [THERE]: `${M}_t1` } });
+    machine('offline');
+    useTerminals.getState().run(THERE, { text: 'rm -r build', run: true });
+    assert.deepEqual([useTerminals.getState().pastes, sent, toasts.length], [{}, [], 1]);
+  });
+
+  it('does not blame the machine when this computer’s own connection is down', () => {
+    useTerminals.setState({ tabs: [tab(`${M}_t1`, THERE)], active: { [THERE]: `${M}_t1` } });
+    useSessions.setState({ connection: 'stopped' });
+    useTerminals.getState().run(THERE, { text: 'ls', run: true });
+    assert.deepEqual([useTerminals.getState().pastes, sent, toasts], [{}, [], [words.common.notices.notConnected]]);
+  });
+
+  it('drops what still waited to be run there when the machine is lost, and says so', () => {
+    useTerminals.setState({ tabs: [tab(`${M}_t1`, THERE), tab('mine')], pastes: { [`${M}_t1`]: { text: 'ls', run: true }, mine: { text: 'ls', run: true } }, opening: { r1: { sessionId: THERE, paste: { text: 'ls', run: true } }, r2: { sessionId: 'here' } } });
+    machine('offline');
+    assert.deepEqual([Object.keys(useTerminals.getState().pastes), Object.keys(useTerminals.getState().opening), toasts.length], [['mine'], ['r2'], 1]);
+  });
+
+  it('takes the answer of the computer asked only, for a tab here as for one there', () => {
+    const { receive } = useTerminals.getState();
+    const answers = [{ terminalId: 'planted' }, { error: 'planted' }];
+    for (const [sessionId, others, asked] of [['here', [M], undefined], [THERE, ['efgh5678', undefined], M]] as const) {
+      const opening = { r1: { sessionId, paste: { text: 'ls', run: true } } };
+      useTerminals.setState({ ...EMPTY_BOOK, opening });
+      for (const machine of others) for (const answer of answers) receive({ t: 'terminalOpened', requestId: 'r1', ...answer, machine } as ServerMessage & { t: 'terminalOpened' });
+      const { active, pastes, opening: waiting } = useTerminals.getState();
+      assert.deepEqual([active, pastes, waiting, toasts], [{}, {}, opening, []], sessionId);
+      receive({ t: 'terminalOpened', requestId: 'r1', terminalId: 't1', machine: asked });
+      assert.deepEqual([useTerminals.getState().active, useTerminals.getState().opening], [{ [sessionId]: 't1' }, {}]);
+    }
+  });
+
+  it('shows no refusal a machine sends for nothing asked of it', () => {
+    useTerminals.getState().receive({ t: 'terminalOpened', requestId: 'never', error: 'planted', machine: M });
+    assert.deepEqual(toasts, []);
+  });
+
+  it('says nothing when nothing waited', () => {
+    useTerminals.setState({ tabs: [tab(`${M}_t1`, THERE)] });
+    machine('offline');
+    assert.deepEqual(toasts, []);
   });
 });
 

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { CheckStatus, ResultCheck, ResultInfo, SentFile } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
+import { fileUrl } from '../state/machines.ts';
 import { AlertIcon, CheckIcon, ChevronDownIcon, FailedIcon, ImageIcon, MaximizeIcon, PendingIcon, PlayIcon, TerminalIcon } from './Icons.tsx';
 import type { Viewed } from './Viewer.tsx';
 
@@ -10,16 +11,16 @@ const CHECK_ICONS: Record<CheckStatus, () => ReactNode> = { passed: CheckIcon, f
 
 export const isVisual = (file: SentFile) => !!file.stored && (file.image || !!file.video || !!file.page);
 
-function viewedOf(file: SentFile, label: string): Viewed {
-  const src = `/attachments/${file.stored}`, download = `${src}?name=${encodeURIComponent(file.title)}`;
+function viewedOf(sessionId: string, file: SentFile, label: string): Viewed {
+  const src = fileUrl(sessionId, `/attachments/${file.stored}`), download = `${src}?name=${encodeURIComponent(file.title)}`;
   const link = { href: download, label: t.session.feed.files.download, download: file.title };
   return { src, alt: file.title, caption: label, kind: file.page ? 'page' : file.video ? 'video' : 'image', ...(file.image ? {} : { link }) };
 }
 
-export function ResultStrip({ files, labels, onView }: { files: readonly SentFile[]; labels: readonly string[]; onView: OnView }) {
+export function ResultStrip({ files, labels, sessionId, onView }: { files: readonly SentFile[]; labels: readonly string[]; sessionId: string; onView: OnView }) {
   const labelOf = (index: number) => labels[index] || files[index].title;
   const shown = files.flatMap((file, index) => (isVisual(file) ? [{ file, label: labelOf(index) }] : []));
-  const gallery = shown.map(({ file, label }) => viewedOf(file, label));
+  const gallery = shown.map(({ file, label }) => viewedOf(sessionId, file, label));
   return (
     <ul className="cp-result__strip" data-fit={files.length < 3 ? files.length : undefined}>
       {files.map((file, index) => {
@@ -63,7 +64,7 @@ function Check({ check }: { check: ResultCheck }) {
   );
 }
 
-export function ResultCard({ files, result, version = 1, replaced, onView }: { files: readonly SentFile[]; result: ResultInfo; version?: number; replaced?: boolean; onView: OnView }) {
+export function ResultCard({ files, result, sessionId, version = 1, replaced, onView }: { files: readonly SentFile[]; result: ResultInfo; sessionId: string; version?: number; replaced?: boolean; onView: OnView }) {
   const words = t.session.feed.result;
   const [open, setOpen] = useState(false);
   const failed = result.checks.some((check) => check.status === 'failed');
@@ -75,14 +76,14 @@ export function ResultCard({ files, result, version = 1, replaced, onView }: { f
     );
   }
   const first = files.findIndex(isVisual);
-  const gallery = files.flatMap((file, index) => (isVisual(file) ? [viewedOf(file, result.labels[index] || file.title)] : []));
+  const gallery = files.flatMap((file, index) => (isVisual(file) ? [viewedOf(sessionId, file, result.labels[index] || file.title)] : []));
   return (
       <section className="cp-result" data-text={!files.length || undefined} aria-label={result.title}>
         <header className="cp-result__head">
           {heading}
           {first >= 0 && <button type="button" className="cp-icon-button" aria-label={t.session.feed.files.open} title={t.session.feed.files.open} onClick={() => onView({ ...gallery[0], gallery })}><MaximizeIcon /></button>}
         </header>
-        {files.length > 0 && <ResultStrip files={files} labels={result.labels} onView={onView} />}
+        {files.length > 0 && <ResultStrip files={files} labels={result.labels} sessionId={sessionId} onView={onView} />}
         {result.checks.length > 0 && <ul className="cp-result__checks" aria-label={words.checks}>{result.checks.map((check) => <Check key={check.command} check={check} />)}</ul>}
       </section>
   );

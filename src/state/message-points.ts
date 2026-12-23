@@ -16,9 +16,9 @@ export function answerOf(items: readonly FeedItem[], turnId: number): (FeedItem 
   return items.slice(start + 1, end).findLast((item): item is FeedItem & { kind: 'assistant' } => item.kind === 'assistant' && item.agent === null);
 }
 
-export const isLastTurn = (items: readonly FeedItem[], turnId: number) => {
-  const at = items.findIndex((item) => item.id === turnId);
-  return at !== -1 && !items.slice(at + 1).some((item) => item.kind === 'user' || item.kind === 'turn');
-};
+export function lastTurnOf(items: readonly FeedItem[]): number | null {
+  const last = items.findLast((item) => item.kind === 'user' || item.kind === 'turn');
+  return last?.kind === 'turn' ? last.id : null;
+}
 
 export const goesBack = (session: SessionInfo | undefined) => !!session && !session.team && providerCan(session.provider, 'duplicate') && (session.resumable || !!session.forkOf);

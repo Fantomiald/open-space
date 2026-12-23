@@ -4,6 +4,7 @@
 // the file meanwhile, and the user then picks their text or the disk's (server/files.ts).
 import { create } from 'zustand';
 import { type FileAction, type FileEntry, PREVIEW_TYPES, type ServerMessage, type SessionFile } from '../../shared/protocol.ts';
+import { fileUrl, machineOf, reachOf } from './machines.ts';
 import { useSessions } from './sessions.ts';
 
 export interface OpenFile extends SessionFile {
@@ -79,7 +80,7 @@ export function previewOf(name: string): Preview | null {
 }
 
 /** Where the page gets a file of a session's folder to preview it (http.ts, /files/); `loaded` asks it again once changed. */
-export const previewUrl = (sessionId: string, path: string, loaded: number) => `/files/${encodeURIComponent(sessionId)}/${path.split('/').map(encodeURIComponent).join('/')}?v=${loaded}`;
+export const previewUrl = (sessionId: string, path: string, loaded: number) => fileUrl(sessionId, `/files/${encodeURIComponent(sessionId)}/${path.split('/').map(encodeURIComponent).join('/')}?v=${loaded}`);
 
 export function fileKind(name: string): FileKind {
   const lower = name.toLowerCase();
@@ -170,8 +171,8 @@ export const useFiles = create<FilesState>((set, get) => {
 
     open: (sessionId, path) => {
       if (explorer(sessionId).file?.path === path) return;
-      waitFor(sessionId, path);
-      send({ t: 'readFile', sessionId, path });
+      // refused (nothing connected there): the file is not shown as on its way
+      if (send({ t: 'readFile', sessionId, path })) waitFor(sessionId, path);
     },
 
     openAt: (sessionId, path, line) => {
@@ -230,7 +231,17 @@ export const useFiles = create<FilesState>((set, get) => {
     refresh: (sessionId) => {
       const each = explorer(sessionId);
       for (const folder of ['', ...each.expanded]) send({ t: 'listFolder', sessionId, folder });
-      if (each.file && each.file.draft === null && !each.file.loading) send({ t: 'readFile', sessionId, path: each.file.path });
+      if (each.file && each.file.draft === null) send({ t: 'readFile', sessionId, path: each.file.path });
     },
   };
+});
+
+// a machine lost in the middle of a save: its answer may never come, so the user's text can be saved again
+useSessions.subscribe((state, previous) => {
+  if (state.machines === previous.machines && state.connection === previous.connection) return;
+  for (const [sessionId, explorer] of Object.entries(useFiles.getState().explorers)) {
+    const machine = machineOf(sessionId);
+    if (!explorer.file?.saving || !machine || reachOf(state, machine) !== null) continue;
+    useFiles.setState(({ explorers }) => ({ explorers: { ...explorers, [sessionId]: { ...explorer, file: explorer.file && { ...explorer.file, saving: false } } } }));
+  }
 });

@@ -25,6 +25,6 @@ function keepOnly(stays: (key: string) => boolean) {
 }
 
 /** Forgets the drafts of the sessions that are gone. */
-export const keepDrafts = (sessionIds: readonly string[]) => keepOnly((key) => key === LAUNCHER_DRAFT || key.startsWith(RUN_DRAFT) || sessionIds.includes(key));
+export const keepDrafts = (keeps: (sessionId: string) => boolean) => keepOnly((key) => key === LAUNCHER_DRAFT || key.startsWith(RUN_DRAFT) || keeps(key));
 
 export const keepRunDrafts = (runIds: readonly string[]) => keepOnly((key) => !key.startsWith(RUN_DRAFT) || runIds.includes(key.slice(RUN_DRAFT.length)));

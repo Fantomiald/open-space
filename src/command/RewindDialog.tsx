@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { t } from '../i18n/index.ts';
 import { useCan } from './useCan.ts';
+import { machineOf } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ForkIcon, MessageIcon, UndoIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
@@ -55,13 +56,15 @@ export function RewoundLine({ sessionId, id, exchanges, files }: { sessionId: st
   );
 }
 
-export function ForkedLine({ from, name }: { from: string; name: string }) {
-  const known = useSessions((s) => !!s.sessions[from]);
+export function ForkedLine({ sessionId, from, name }: { sessionId: string; from: string; name: string }) {
+  const machine = machineOf(sessionId);
+  const source = machine ? `${machine}_${from}` : from;
+  const known = useSessions((s) => !!s.sessions[source]);
   const words = t.session.message;
   return (
     <li className="cp-feed__item cp-thread-line" data-kind="forked">
       <ForkIcon /><span>{words.forkedFrom(name)}</span>
-      {known && <button type="button" onClick={() => useSessions.getState().show(from)}>{words.open}</button>}
+      {known && <button type="button" onClick={() => useSessions.getState().show(source)}>{words.open}</button>}
     </li>
   );
 }

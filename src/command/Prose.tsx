@@ -5,6 +5,7 @@ import { mdToHtml } from '../lib/markdown.ts';
 import { namedLogo } from './useNamedTools.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useTerminals } from '../state/terminals.ts';
+import { machineOf } from '../state/machines.ts';
 import { CodeRunContext, runCodeOnClick } from './copyCode.ts';
 import { drawDiagrams } from './diagrams.ts';
 import { RUN_ICON_HTML } from './Icons.tsx';
@@ -76,7 +77,7 @@ export function Prose({ text, className, mentions, paths = false }: { text: stri
   // what the parse depends on: only the names written in this text, compared by content
   const written = useMemo(() => [...new Set([...writtenNames(text, names), ...writtenNames(text, own.split('\n'))])].join('\n'), [text, names, own]);
   const runIn = use(CodeRunContext);
-  const runs = useTerminals((s) => s.available) && runIn !== null;
+  const runs = useTerminals((s) => runIn !== null && (s.available || machineOf(runIn) !== null));
   const logos = useSessions((s) => s.preferences.toolLogos);
   const html = useMemo(() => mdToHtml(text, written.split('\n'), runs ? RUN : undefined, { tools: new Map(tools.map((tool) => [tool.name.toLowerCase(), namedLogo(tool, logos)])), paths }), [text, written, runs, tools, logos, paths]);
   const root = useRef<HTMLDivElement>(null);

@@ -11,7 +11,6 @@ import type { LaunchOptions, ProcessFactory, ProcessHandle, ProcessHandlers } fr
 import type { Config } from './config.ts';
 import { projectFolder } from './conversations.ts';
 import { asJson } from './json.ts';
-import { st } from './i18n/index.ts';
 import { SessionManager } from './sessions.ts';
 
 const FIXTURE_ID = 'b40531d7-8ea6-4c7f-875e-058a07dcfee9';

@@ -4,6 +4,7 @@ import { reducedMotion } from '../lib/motion.ts';
 import { useSessions } from '../state/sessions.ts';
 import { FeedSearch } from './FeedSearch.tsx';
 import { ChevronDownIcon } from './Icons.tsx';
+import { MessageLayer, type ThreadMessages } from './MessageLayer.tsx';
 import { PROSE_ACTIONS } from './proseActions.ts';
 import { Viewer, type Viewed } from './Viewer.tsx';
 
@@ -119,10 +120,11 @@ interface Props<Entry> {
   empty?: ReactNode;
   viewing: Viewed | null;
   onView: (viewed: Viewed | null) => void;
+  messages: ThreadMessages;
   children: ReactNode;
 }
 
-export function ThreadScroller<Entry extends { id: number }>({ entries, dropped = 0, isNews, isMine, thread = null, tail, searching, label, className, listClassName, empty, viewing, onView, children }: Props<Entry>) {
+export function ThreadScroller<Entry extends { id: number }>({ entries, dropped = 0, isNews, isMine, thread = null, tail, searching, label, className, listClassName, empty, viewing, onView, messages, children }: Props<Entry>) {
   const searchSeed = useSessions((s) => s.searchSeed);
   const { scroller, list, handlers, toBottom, below, unread } = useThreadScroll({ entries, dropped, isNews, isMine, thread, tail, listShown: !empty });
   const words = t.session.feed;
@@ -130,7 +132,7 @@ export function ThreadScroller<Entry extends { id: number }>({ entries, dropped 
     <div className="cp-thread">
       {searching && <FeedSearch key={searchSeed} thread={scroller} version={entries} />}
       <div className={className ? `cp-feed ${className}` : 'cp-feed'} ref={scroller} {...PROSE_ACTIONS} {...handlers} tabIndex={0} role="region" aria-label={label}>
-        {empty || <ul className={listClassName} ref={list}>{children}</ul>}
+        {empty || <MessageLayer thread={messages} scroller={scroller}><ul className={listClassName} ref={list}>{children}</ul></MessageLayer>}
       </div>
       {viewing && <Viewer viewed={viewing} onClose={() => onView(null)} />}
       {unread > 0 ? (

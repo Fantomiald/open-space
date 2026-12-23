@@ -6,6 +6,9 @@ import { useNow } from '../lib/useNow.ts';
 import { AgentIcon, ChevronDownIcon, CompactIcon, FailedIcon, FileTextIcon, GlobeIcon, McpIcon, NewFileIcon, PauseIcon, PeerIcon, PencilIcon, PlanIcon, QuestionIcon, ReadyIcon, RevealIcon, SearchIcon, SendIcon, StartingIcon, TerminalIcon, ToolIcon } from './Icons.tsx';
 import type { Viewed } from './Viewer.tsx';
 import { Prose } from './Prose.tsx';
+import { MessageButtons, type ThreadMessages, TurnButtons } from './MessageLayer.tsx';
+import { lastTurnOf } from '../state/message-points.ts';
+import { ForkedLine, RewoundLine } from './RewindDialog.tsx';
 import { ActionBlock } from './ActionBlock.tsx';
 import { DiffBlock } from './DiffBlock.tsx';
 import { actionName, currentTurn, threadOf, turnPhase, turnWord, type Feed as FeedData, type FeedItem, type ThreadEntry, type ToolRun } from '../state/feed.ts';
@@ -105,7 +108,7 @@ function Stamp({ at }: { at: number }) {
 }
 
 /** One entry of the thread. Memoised: it follows the time format itself, which `formatClock` reads outside React. */
-const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEntry; sessionId: string; speaker: string; openAgent: (agentId: string) => void; onView: (image: Viewed) => void }) {
+const Item = memo(function Item({ item, sessionId, speaker, last, openAgent, onView }: { item: ThreadEntry; sessionId: string; last: boolean; speaker: string; openAgent: (agentId: string) => void; onView: (image: Viewed) => void }) {
   useSessions((s) => s.preferences.timeFormat);
   const turnDuration = useSessions((s) => s.preferences.turnDuration);
   const mark = messageMark(entryMessage(item, speaker));
@@ -115,12 +118,13 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
     case 'diff':
       return item.call.diff ? <DiffBlock diff={item.call.diff} /> : null;
     case 'action':
-      return <ActionBlock call={item.call} onView={onView} />;
+      return <ActionBlock call={item.call} sessionId={sessionId} onView={onView} />;
     case 'user':
       return (
         <li className="cp-feed__item" data-kind="user" {...mark}>
           <span className="cp-feed__who">{t.session.feed.you}<Stamp at={item.at} /></span>
-          <UserFiles images={item.images} files={item.files} onView={onView} />
+          <UserFiles images={item.images} files={item.files} sessionId={sessionId} onView={onView} />
+          <MessageButtons id={item.id} />
           {item.text && <Prose className="cp-feed__text" text={item.text} paths />}
         </li>
       );
@@ -131,6 +135,10 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
           <Prose className="cp-feed__text" text={item.text} />
         </li>
       );
+    case 'rewound':
+      return <RewoundLine sessionId={sessionId} id={item.id} exchanges={item.exchanges} files={item.files} />;
+    case 'forked':
+      return <ForkedLine sessionId={sessionId} from={item.from} name={item.name} />;
     case 'pictures':
       return <PictureGallery runs={item.runs} sessionId={sessionId} openAgent={openAgent} onView={onView} />;
     case 'subagent':
@@ -149,27 +157,27 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
     case 'peer':
       return <PeerMessage item={item} speaker={speaker} mark={mark} />;
     case 'turn':
-      if (!item.ok && !item.stopped) return <li className="cp-feed__item" data-kind="turn" data-failed><FailedIcon />{turnLine(item)}</li>;
-      return turnDuration ? <li className="cp-feed__item" data-kind="turn">{turnLine(item)}</li> : null;
+      if (!item.ok && !item.stopped) return <li className="cp-feed__item" data-kind="turn" data-failed><FailedIcon />{turnLine(item)}<TurnButtons turnId={item.id} sessionId={sessionId} last={last} /></li>;
+      return <li className="cp-feed__item" data-kind="turn" data-quiet={!turnDuration || undefined}>{turnDuration && turnLine(item)}<TurnButtons turnId={item.id} sessionId={sessionId} last={last} /></li>;
     case 'notice':
       return <li className="cp-feed__item" data-kind="notice">{item.text}</li>;
     case 'branch':
       return <BranchNewsItem item={item} sessionId={sessionId} />;
     case 'files':
       if (item.generated) return <li className="cp-feed__item" data-kind="files" data-generated="true" {...mark}><SentPictures files={item.files} generated={item.generated} sessionId={sessionId} onView={onView} /></li>;
-      if (item.result) return <li className="cp-feed__item" data-kind="result" {...mark}><ResultCard files={item.files} result={item.result} version={item.version} replaced={item.replaced} onView={onView} /></li>;
+      if (item.result) return <li className="cp-feed__item" data-kind="result" {...mark}><ResultCard files={item.files} result={item.result} version={item.version} replaced={item.replaced} sessionId={sessionId} onView={onView} /></li>;
       return (
         <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined} {...mark}>
           <span className="cp-feed__who">{item.author ?? speaker}</span>
           {item.caption && <p className="cp-feed__caption">{item.caption}</p>}
-          <SentFiles files={item.files} caption={item.caption} onView={onView} />
+          <SentFiles files={item.files} caption={item.caption} sessionId={sessionId} onView={onView} />
         </li>
       );
     case 'artifact':
       return (
         <li className="cp-feed__item" data-kind="artifact" data-named={item.author ? 'true' : undefined} {...mark}>
           <span className="cp-feed__who">{item.author ?? speaker}</span>
-          <PageCard page={item} onView={onView} />
+          <PageCard page={item} sessionId={sessionId} onView={onView} />
         </li>
       );
     case 'shell': {
@@ -298,14 +306,23 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   const entries = useMemo(() => threadOf(feed.items, shownAgent ? shownAgent.agentId : null, detailed), [feed.items, shownAgent, detailed]);
   const searching = useSessions((s) => s.searchOpen && s.selectedId === sessionId);
   const draft = drafts[shownAgent ? shownAgent.agentId : 'chef'];
+  const session = useSessions((s) => s.sessions[sessionId]);
+  const messages = useMemo<ThreadMessages>(() => {
+    const known = new Map(entries.map((entry) => [entry.id, entry]));
+    return {
+      field: sessionId, source: speaker, ...(shownAgent ? {} : { session, items: feed.items }),
+      messageOf: (id) => { const entry = known.get(id); return entry ? entryMessage(entry, speaker) : null; },
+    };
+  }, [entries, sessionId, speaker, shownAgent, session, feed.items]);
+  const lastTurn = shownAgent ? null : lastTurnOf(feed.items);
   const empty = loading ? <FeedSkeleton label={t.session.feed.loading} /> : entries.length === 0 && !shownAgent && <p className="cp-muted">{t.session.feed.empty}</p>;
   return (
-    <ThreadScroller entries={entries} isNews={isNews} isMine={isMine} thread={agent} tail={working} searching={searching} label={t.session.feed.region} empty={empty} viewing={viewing} onView={setViewing}>
+    <ThreadScroller entries={entries} isNews={isNews} isMine={isMine} thread={agent} tail={working} searching={searching} label={t.session.feed.region} empty={empty} viewing={viewing} onView={setViewing} messages={messages}>
       {shownAgent && (shownAgent.prompt || shownAgent.task).trim() && (
         <li className="cp-feed__item" data-kind="brief"><span className="cp-feed__who">{t.session.feed.mission}</span><p>{shownAgent.prompt || shownAgent.task}</p></li>
       )}
       {/* the last 300 entries, all of them while searching so nothing escapes the search */}
-      {(searching ? entries : entries.slice(-300)).map((item) => <Item key={item.id} item={item} sessionId={sessionId} speaker={speaker} openAgent={setAgent} onView={setViewing} />)}
+      {(searching ? entries : entries.slice(-300)).map((item) => <Item key={item.id} item={item} sessionId={sessionId} speaker={speaker} last={item.id === lastTurn} openAgent={setAgent} onView={setViewing} />)}
       {draft ? (
         <li className="cp-feed__item" data-kind="assistant" data-draft="true">
           <span className="cp-feed__who">{shownAgent ? shownAgent.name : speaker}</span>

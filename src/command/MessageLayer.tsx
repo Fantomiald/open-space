@@ -1,10 +1,11 @@
-import { createContext, type MouseEvent, type ReactNode, type RefObject, use, useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, type MouseEvent, type ReactNode, type RefObject, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { displayName, isRunning } from '../state/labels.ts';
+import { isRunning } from '../state/labels.ts';
+import { displayName } from '../state/queue.ts';
 import { LAUNCHER_DRAFT, readDraft } from '../state/drafts.ts';
 import type { FeedItem } from '../state/feed.ts';
-import { answerOf, goesBack, isLastTurn, pointOf } from '../state/message-points.ts';
+import { answerOf, goesBack, pointOf } from '../state/message-points.ts';
 import { useQuotes } from '../state/quotes.ts';
 import { useSessions } from '../state/sessions.ts';
 import type { ThreadMessage } from '../state/thread-message.ts';
@@ -31,7 +32,7 @@ type Open =
   | { kind: 'send'; text: string };
 interface Place { at: { x: number; y: number }; keyboard: boolean; anchor: HTMLElement }
 
-interface Layer { thread: ThreadMessages; open: (what: Open, place: Place) => void }
+interface Layer { thread: RefObject<ThreadMessages>; open: (what: Open, place: Place) => void }
 const LayerContext = createContext<Layer | null>(null);
 
 const DESTINATIONS = 8;
@@ -88,7 +89,7 @@ function RetryItems({ session, close }: { session: SessionInfo; close: () => voi
 
 /** What leaves the thread is shown leaving while the item that does it is under the pointer. */
 function fade(root: HTMLElement | null, message: ThreadMessage | null) {
-  root?.querySelectorAll('[data-leaving]').forEach((each) => each.removeAttribute('data-leaving'));
+  for (const each of root?.querySelectorAll('[data-leaving]') ?? []) each.removeAttribute('data-leaving');
   if (!root || !message) return;
   let next = root.querySelector(`[data-message="${message.id}"]`)?.nextElementSibling;
   let leaving = message.mine;
@@ -103,10 +104,12 @@ export function MessageLayer({ thread, scroller, children }: { thread: ThreadMes
   const [menu, setMenu] = useState<(Place & { what: Open; id: number }) | null>(null);
   const [rewinding, setRewinding] = useState<{ before: number; text: string; own: boolean } | null>(null);
   const forks = useCan('fork'), rewinds = useCan('previewRewind');
-  const { session, items, messageOf } = thread;
+  const { session, items } = thread;
   const close = useCallback(() => { fade(scroller.current, null); setMenu(null); }, [scroller]);
   const open = useCallback((what: Open, place: Place) => setMenu((last) => ({ ...place, what, id: (last?.id ?? 0) + 1 })), []);
-  const layer = useMemo(() => ({ thread, open }), [thread, open]);
+  const latest = useRef(thread);
+  latest.current = thread;
+  const layer = useMemo(() => ({ thread: latest, open }), [open]);
 
   useEffect(() => {
     const root = scroller.current;
@@ -115,14 +118,14 @@ export function MessageLayer({ thread, scroller, children }: { thread: ThreadMes
       const target = event.target as Element;
       if (event.defaultPrevented || !window.getSelection()?.isCollapsed || target.closest('a, img, video, iframe, input, textarea')) return;
       const marked = target.closest<HTMLElement>('[data-message]');
-      const message = marked && messageOf(Number(marked.dataset.message));
-      if (!message?.text) return;
+      const message = marked && latest.current.messageOf(Number(marked.dataset.message));
+      if (!marked || !message?.text) return;
       event.preventDefault();
       open({ kind: 'message', message }, { at: { x: event.clientX, y: event.clientY }, keyboard: event.button !== 2 && !event.ctrlKey, anchor: marked });
     };
     root.addEventListener('contextmenu', onMenu);
     return () => root.removeEventListener('contextmenu', onMenu);
-  }, [scroller, messageOf, open]);
+  }, [scroller, open]);
 
   const back = goesBack(session);
   const idle = !!session && !isRunning(session);
@@ -179,7 +182,7 @@ export function MessageLayer({ thread, scroller, children }: { thread: ThreadMes
   );
 }
 
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ textOf }: { textOf: () => string | undefined }) {
   const [copied, setCopied] = useState(false);
   const words = t.session.message;
   useEffect(() => {
@@ -188,50 +191,54 @@ function CopyButton({ text }: { text: string }) {
     return () => window.clearTimeout(timer);
   }, [copied]);
   const label = copied ? words.copied : words.copy;
-  return <button type="button" aria-label={label} title={label} onClick={() => { void navigator.clipboard.writeText(text).then(() => setCopied(true)); }}>{copied ? <CheckIcon /> : <CopyIcon />}</button>;
+  const copy = () => { const text = textOf(); if (text) void navigator.clipboard.writeText(text).then(() => setCopied(true)); };
+  return <button type="button" aria-label={label} title={label} onClick={copy}>{copied ? <CheckIcon /> : <CopyIcon />}</button>;
 }
 
-function MoreButton({ message, onOpen }: { message: ThreadMessage; onOpen: Layer['open'] }) {
+function MoreButton({ find, open }: { find: () => ThreadMessage | null | undefined; open: Layer['open'] }) {
   const words = t.session.message;
-  return <button type="button" aria-label={words.more} title={words.more} aria-haspopup="menu" onClick={(event) => onOpen({ kind: 'message', message }, below(event))}><MoreIcon /></button>;
+  const show = (event: MouseEvent<HTMLElement>) => { const message = find(); if (message) open({ kind: 'message', message }, below(event)); };
+  return <button type="button" aria-label={words.more} title={words.more} aria-haspopup="menu" onClick={show}><MoreIcon /></button>;
 }
 
 export function MessageButtons({ id, copies = false }: { id: number; copies?: boolean }) {
   const layer = use(LayerContext);
-  const message = layer?.thread.messageOf(id);
-  if (!layer || !message?.text) return null;
+  if (!layer) return null;
+  const find = () => layer.thread.current.messageOf(id);
   return (
-    <span className="cp-message-actions" data-mine={message.mine || undefined}>
-      {copies && <CopyButton text={message.text} />}
-      <MoreButton message={message} onOpen={layer.open} />
+    <span className="cp-message-actions">
+      {copies && <CopyButton textOf={() => find()?.text} />}
+      <MoreButton find={find} open={layer.open} />
     </span>
   );
 }
 
-export function TurnButtons({ turnId }: { turnId: number }) {
+export function TurnButtons({ turnId, sessionId, last }: { turnId: number; sessionId: string; last: boolean }) {
   const layer = use(LayerContext);
-  const retries = useCan('retry');
+  const allowed = useCan('retry');
   const send = useSessions((s) => s.send);
+  const retries = useSessions((s) => last && goesBack(s.sessions[sessionId]) && !isRunning(s.sessions[sessionId])) && allowed;
+  const versions = useSessions((s) => (last ? s.sessions[sessionId]?.versions : undefined));
   const words = t.session.message;
-  const { session, items, messageOf } = layer?.thread ?? {};
-  const answer = items && answerOf(items, turnId);
-  const message = answer ? messageOf?.(answer.id) : null;
-  if (!layer || !session || !items) return null;
-  const last = retries && goesBack(session) && !isRunning(session) && isLastTurn(items, turnId);
-  const versions = last ? session.versions : undefined;
-  const show = (version: number) => send({ t: 'showVersion', sessionId: session.id, version });
+  if (!layer) return null;
+  const find = () => {
+    const { items, messageOf } = layer.thread.current;
+    const answer = items && answerOf(items, turnId);
+    return answer ? messageOf(answer.id) : null;
+  };
+  const show = (version: number) => send({ t: 'showVersion', sessionId, version });
   return (
-    <span className="cp-message-actions" data-kept={versions ? true : undefined}>
-      {versions && (
+    <span className="cp-message-actions" data-kept={(retries && versions) ? true : undefined}>
+      {retries && versions && (
         <span className="cp-message-actions__versions" role="group" aria-label={words.versions}>
           <button type="button" aria-label={words.previous} title={words.previous} disabled={versions.shown === 0} onClick={() => show(versions.shown - 1)}><ChevronLeftIcon /></button>
           <span>{words.version(versions.shown + 1, versions.list.length)}</span>
           <button type="button" aria-label={words.next} title={words.next} disabled={versions.shown === versions.list.length - 1} onClick={() => show(versions.shown + 1)}><ChevronRightIcon /></button>
         </span>
       )}
-      {message?.text && <CopyButton text={message.text} />}
-      {last && <button type="button" aria-label={words.retry} title={words.retry} aria-haspopup="menu" onClick={(event) => layer.open({ kind: 'retry' }, below(event))}><RefreshIcon /></button>}
-      {message?.text && <MoreButton message={message} onOpen={layer.open} />}
+      <CopyButton textOf={() => find()?.text} />
+      {retries && <button type="button" aria-label={words.retry} title={words.retry} aria-haspopup="menu" onClick={(event) => layer.open({ kind: 'retry' }, below(event))}><RefreshIcon /></button>}
+      <MoreButton find={find} open={layer.open} />
     </span>
   );
 }

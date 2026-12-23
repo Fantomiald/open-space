@@ -81,7 +81,7 @@ export function ModWindow({ mod, depth, spot, detached = false, asPage = false, 
   const pin = useRailPin(mod.id);
   const configures = useCan('configureMod');
   const openMod = (id: string) => { if (!detached && !asPage) useSessions.getState().openMod(id); };
-  const writer = useSessions((s) => Object.values(s.sessions).find((session) => session.cwd === mod.folder));
+  const writer = useSessions((s) => Object.values(s.sessions).find((session) => !session.machine && session.cwd === mod.folder));
   const [placement, setPlacement] = useState<ModPlacement>(() => readPreference(placementKey(mod.id), NOT_PLACED));
   const docked = useSessions((s) => !detached && s.columns.some((column) => column.includes(modSlot(mod.id))));
   const slot = useDock((s) => (detached ? undefined : s.slots[mod.id]));

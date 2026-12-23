@@ -5,7 +5,9 @@ import { t } from '../i18n/index.ts';
 import { diffRows, type DiffRow } from '../state/diff.ts';
 import { entryAt, filesKey, pathKey, prKey, rangeKey, threadsAt, useGit, type FileSource, type OpenFile } from '../state/git.ts';
 import { commentKey, composeReview, lineKey, rowTarget, useLineComments, useSessionComments, type LineComment } from '../state/line-comments.ts';
+import { machineOf } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
+import { useReach } from './MachineBadge.tsx';
 import { Face, FileCounts, FilePath } from './GitParts.tsx';
 import { AgentIcon, BackIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, MessageIcon, PencilIcon, RemoveIcon } from './Icons.tsx';
 import { Prose } from './Prose.tsx';
@@ -23,7 +25,8 @@ export function useSourceFiles(sessionId: string, root: string, source: FileSour
   const files = useGit((s) => (source.kind === 'work' ? undefined : s.files[key]));
   const asked = useRef(source);
   asked.current = source;
-  useEffect(() => { useGit.getState().readFiles(sessionId, root, asked.current); }, [sessionId, root, key, stale]);
+  const reach = useReach(machineOf(sessionId));
+  useEffect(() => { if (reach !== null) useGit.getState().readFiles(sessionId, root, asked.current); }, [sessionId, root, key, reach, stale]);
   return source.kind === 'work' ? work : files;
 }
 
@@ -100,7 +103,7 @@ function Diff({ session, file, open, threads }: { session: SessionInfo; file: Gi
   const words = t.session.changes;
   const rows = useMemo(() => diffRows(file.patch), [file.patch]);
   const colours = useColours(rows, file.path);
-  const canSend = useCan('send') && open.root !== '';
+  const canSend = useCan('send', session) && open.root !== '';
   const absolute = pathKey(open.root, file.path);
   const pending = useSessionComments(session.id);
   const [editing, setEditing] = useState<string | null>(null);

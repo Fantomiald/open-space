@@ -72,6 +72,8 @@ describe('parseClientMessage', () => {
 
 
   it('accepts every well-formed message', () => {
+    assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', ref: '3f1b9c0e-12ab' } }), { t: 'create', options: { cwd: '/a/b', ref: '3f1b9c0e-12ab' } });
+    for (const ref of ['', 'a b', 'x'.repeat(65), 3]) assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/a/b', ref } }), null);
     assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'codex' } }), { t: 'create', options: { cwd: '/a/b', provider: 'codex' } });
     assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'openai' } }), null);
     assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'claude' } }), { t: 'create', options: { cwd: '/a/b', provider: 'claude' } });
@@ -249,6 +251,42 @@ describe('the integrated terminal’s messages', () => {
     assert.deepEqual(parseClientMessage({ t: 'terminalAttach', terminalId: 't-1' }), { t: 'terminalAttach', terminalId: 't-1' });
     assert.equal(parseClientMessage({ t: 'terminalClose', terminalId: '../x' }), null);
     assert.equal(parseClientMessage({ t: 'terminalDetach' }), null);
+  });
+});
+
+describe('a new offer to link a device', () => {
+  it('says which kind of device it is for, and nothing else is taken', () => {
+    for (const kind of ['mobile', 'computer']) assert.deepEqual(parseClientMessage({ t: 'deviceOffer', via: 'tailscale', kind }), { t: 'deviceOffer', via: 'tailscale', kind });
+    assert.equal(parseClientMessage({ t: 'deviceOffer', via: 'tailscale' }), null);
+    assert.equal(parseClientMessage({ t: 'deviceOffer', via: 'tailscale', kind: 'server' }), null);
+  });
+});
+
+describe('a linked computer unlinking itself', () => {
+  it('is a message of its own, and carries nothing else', () => {
+    assert.deepEqual(parseClientMessage({ t: 'unlinkMe', id: 'another' }), { t: 'unlinkMe' });
+  });
+});
+
+describe('the machine a message names', () => {
+  const machine = 'abcdefgh';
+  const about = [
+    { t: 'create', options: { cwd: '/w' } }, { t: 'directories' }, { t: 'conversations', cwd: '/w' }, { t: 'folderInfo', cwd: '/w' },
+    { t: 'branches', cwd: '/w' }, { t: 'cleanBranches', cwd: '/w', branches: [] }, { t: 'findPaths', id: 1, query: 'a', cwd: '/w' },
+  ];
+
+  it('is kept on what is about a folder', () => {
+    for (const message of about) assert.deepEqual(parseClientMessage({ ...message, machine }), { ...parseClientMessage(message), machine });
+  });
+
+  it('drops the whole message when it is not one: it would run here', () => {
+    for (const message of about) for (const bad of ['', 'ABCDEFGH', 'abc', 7, null]) assert.equal(parseClientMessage({ ...message, machine: bad }), null, `${message.t} ${String(bad)}`);
+    assert.equal(parseClientMessage({ t: 'findPaths', id: 1, query: 'a', sessionId: 's1', machine }), null, 'a session says its machine itself');
+  });
+
+  it('is linked, renamed, tried again and removed by its own messages', () => {
+    for (const message of [{ t: 'machineLink', address: 'https://box.example.ts.net/computer#a.b' }, { t: 'machineLinkCancel' }, { t: 'machineRename', id: machine, name: 'Office' }, { t: 'machineRemove', id: machine }, { t: 'machineRetry', id: machine }]) assert.deepEqual(parseClientMessage(message), message);
+    for (const message of [{ t: 'machineLink' }, { t: 'machineLink', address: 'x'.repeat(501) }, { t: 'machineRename', id: machine, name: '  ' }, { t: 'machineRemove', id: '../x' }, { t: 'machineRetry' }]) assert.equal(parseClientMessage(message), null);
   });
 });
 

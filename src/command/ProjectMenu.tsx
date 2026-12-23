@@ -34,8 +34,8 @@ export function ProjectMenu() {
           <button type="button" role="menuitemradio" aria-checked={project === ''} onClick={() => pick('')}>
             <span className="cp-list__check">{project === '' && <CheckIcon />}</span>{words.allProjects}<span className="cp-project-menu__count">{total}</span>
           </button>
-          {projects.map(({ folder, name, count, waiting: asks }) => (
-            <button key={folder} type="button" role="menuitemradio" aria-checked={project === folder} title={words.projectTitle(folder, asks)} onClick={() => pick(folder)}>
+          {projects.map(({ folder, path, name, count, waiting: asks }) => (
+            <button key={folder} type="button" role="menuitemradio" aria-checked={project === folder} title={words.projectTitle(path, asks)} onClick={() => pick(folder)}>
               <span className="cp-list__check">{project === folder && <CheckIcon />}</span>{name}<span className="cp-project-menu__count" data-waiting={asks || undefined}>{count}</span>
             </button>
           ))}

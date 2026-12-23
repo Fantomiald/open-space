@@ -684,3 +684,10 @@
 .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__box .cp-command-field { mask-image: linear-gradient(to bottom, transparent, #000 0.75rem); }
 /* on an agent, the sentence in place of the Resume list keeps the list's height (useResumeHeight): the centred launcher stays put */
 .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-resume[data-agent] { min-height: var(--resume-height, 0px); align-content: start; }
+
+/* the computer of the new session, beside its folder, and why none can start on it for now */
+.cp-launcher__machine { flex: none; }
+.cp-app .cp-launcher__machine select { max-width: 11rem; height: 1.75rem; border-color: transparent; background: none; font-size: var(--text-xs); color: var(--color-text-secondary); text-overflow: ellipsis; }
+.cp-app .cp-launcher__machine[data-away] select { color: var(--color-text-muted); }
+.cp-app .cp-launcher__where .cp-launcher__machine { border-right: var(--border-width) solid var(--panel-edge); }
+.cp-launcher__away { margin: 0; padding: 0 var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted); }

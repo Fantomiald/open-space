@@ -9,7 +9,7 @@ test('what is typed to a pipeline stays until its run is gone', () => {
   writeDraft('s1', 'to a session');
   writeDraft(runDraft('r1'), 'to a pipeline');
   writeDraft(runDraft('r2'), 'to another');
-  keepDrafts(['s2']);
+  keepDrafts((id) => id === 's2');
   assert.deepEqual([readDraft('s1'), readDraft(runDraft('r1'))], ['', 'to a pipeline']);
   writeDraft('s2', 'still here');
   keepRunDrafts(['r1']);

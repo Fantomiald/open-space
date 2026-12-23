@@ -32,13 +32,14 @@ const MAX = { session: 8, message: 24, pipeline: 8, command: 6, slash: 60, actio
 /** The query asks for commands: it starts with "/". */
 export const isCommandQuery = (query: string) => query.trimStart().startsWith('/');
 
-const sessionText = (session: SessionInfo) => [displayName(session), ...(session.tags ?? []), folderName(shownFolder(session)), session.worktree?.branch, session.command, session.lastMessage].filter(Boolean).join(' ');
+type MachineNames = Readonly<Record<string, { name: string }>>;
+const sessionText = (session: SessionInfo, machines: MachineNames) => [displayName(session), machines[session.machine ?? '']?.name, ...(session.tags ?? []), folderName(shownFolder(session)), session.worktree?.branch, session.command, session.lastMessage].filter(Boolean).join(' ');
 
-/** Sessions whose name, tags, folder, last command or last words hold every word; those named so first, then the latest. */
-export function findSessions(sessions: readonly SessionInfo[], query: string): SessionInfo[] {
+/** Sessions whose name, machine, tags, folder, last command or last words hold every word; those named so first, then the latest. */
+export function findSessions(sessions: readonly SessionInfo[], query: string, machines: MachineNames = {}): SessionInfo[] {
   const named = (session: SessionInfo) => matchesAll(`${displayName(session)} ${(session.tags ?? []).join(' ')}`, query);
   return sessions
-    .filter((session) => matchesAll(sessionText(session), query))
+    .filter((session) => matchesAll(sessionText(session, machines), query))
     .sort((a, b) => Number(named(b)) - Number(named(a)) || b.stateSince - a.stateSince);
 }
 
@@ -67,9 +68,9 @@ export function launchablePipelines(pipelines: readonly Pipeline[], query: strin
  */
 export function searchResults(input: {
   query: string; filter: Filter; sessions: readonly SessionInfo[]; hits: readonly SearchHit[]; commands: readonly SlashCommand[];
-  actions: readonly Action[]; settings: readonly SettingEntry[]; pipelines?: readonly Pipeline[];
+  actions: readonly Action[]; settings: readonly SettingEntry[]; pipelines?: readonly Pipeline[]; machines?: MachineNames;
 }): Group[] {
-  const { query, filter, sessions, hits, commands, actions, settings, pipelines = [] } = input;
+  const { query, filter, sessions, hits, commands, actions, settings, pipelines = [], machines } = input;
   const pipelineResults = (): Result[] => launchablePipelines(pipelines, query).slice(0, filter === 'pipeline' ? MAX.pipeline : 1).map(({ pipeline, request }) => ({ kind: 'pipeline', key: `t:${pipeline.id}`, pipeline, request }));
   const typed = query.trim();
   if (isCommandQuery(typed)) {
@@ -87,7 +88,7 @@ export function searchResults(input: {
   }
   const byId = new Map(sessions.map((session) => [session.id, session]));
   const all: Group[] = [
-    { id: 'session', results: findSessions(sessions, typed).slice(0, MAX.session).map((session) => ({ kind: 'session', key: `s:${session.id}`, session })) },
+    { id: 'session', results: findSessions(sessions, typed, machines).slice(0, MAX.session).map((session) => ({ kind: 'session', key: `s:${session.id}`, session })) },
     {
       id: 'message',
       results: hits.flatMap((hit) => {

@@ -4,6 +4,7 @@ import type { PostPage } from '../../shared/teams.ts';
 import { t } from '../i18n/index.ts';
 import { formatSize } from '../lib/format.ts';
 import { pageCopy } from '../state/feed.ts';
+import { fileUrl } from '../state/machines.ts';
 import { previewOf } from '../state/files.ts';
 import { AudioPlayer } from './AudioPlayer.tsx';
 import { DownloadIcon, ExternalLinkIcon, FileIcon, FileTextIcon, PlayIcon } from './Icons.tsx';
@@ -13,25 +14,28 @@ import type { Viewed } from './Viewer.tsx';
 
 type OnView = (viewed: Viewed) => void;
 
-export function SentFiles({ files, caption, onView }: { files: readonly SentFile[]; caption: string; onView: OnView }) {
-  if (files.length > 1 && files.every(isVisual)) return <div className="cp-result" data-plain="true"><ResultStrip files={files} labels={[]} onView={onView} /></div>;
-  return <div className="cp-feed__files">{files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={caption} onView={onView} />)}</div>;
+export function SentFiles({ files, caption, sessionId, onView }: { files: readonly SentFile[]; caption: string; sessionId: string; onView: OnView }) {
+  if (files.length > 1 && files.every(isVisual)) return <div className="cp-result" data-plain="true"><ResultStrip files={files} labels={[]} sessionId={sessionId} onView={onView} /></div>;
+  return <div className="cp-feed__files">{files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={caption} sessionId={sessionId} onView={onView} />)}</div>;
 }
 
-export function UserFiles({ images, files, onView }: { images: readonly string[]; files: readonly UploadedFile[]; onView: OnView }) {
+export function UserFiles({ images, files, sessionId, onView }: { images: readonly string[]; files: readonly UploadedFile[]; sessionId: string; onView: OnView }) {
   const words = t.session.feed;
   return (
     <>
       {images.length > 0 && (
         <div className="cp-feed__images">
-          {images.map((name) => (
-            <button key={name} type="button" title={words.imageTitle} onClick={() => onView({ src: `/attachments/${name}`, alt: words.imageAlt, kind: 'image' })}>
-              <img src={`/attachments/${name}`} alt={words.imageAlt} loading="lazy" />
-            </button>
-          ))}
+          {images.map((name) => {
+            const src = fileUrl(sessionId, `/attachments/${name}`);
+            return (
+              <button key={name} type="button" title={words.imageTitle} onClick={() => onView({ src, alt: words.imageAlt, kind: 'image' })}>
+                <img src={src} alt={words.imageAlt} loading="lazy" />
+              </button>
+            );
+          })}
         </div>
       )}
-      {files.length > 0 && <div className="cp-feed__files">{files.map((file) => <UploadedFileView key={file.id} file={file} onView={onView} />)}</div>}
+      {files.length > 0 && <div className="cp-feed__files">{files.map((file) => <UploadedFileView key={file.id} file={file} sessionId={sessionId} onView={onView} />)}</div>}
     </>
   );
 }
@@ -40,10 +44,10 @@ export function UserFiles({ images, files, onView }: { images: readonly string[]
 const MAX_READ_BYTES = 5_000_000;
 
 /** A file a session sent: a picture or a text to open in large, any other file to download (its own name kept). */
-function SentFileView({ file, onView, caption }: { file: SentFile; onView: OnView; caption: string }) {
+function SentFileView({ file, onView, caption, sessionId }: { file: SentFile; onView: OnView; caption: string; sessionId: string }) {
   const words = t.session.feed.files;
   if (!file.stored) return <span className="cp-file" data-missing="true" title={words.missing}><FileCard name={file.title} meta={words.missing} icon={<FileIcon />} /></span>;
-  const src = `/attachments/${file.stored}`;
+  const src = fileUrl(sessionId, `/attachments/${file.stored}`);
   // older threads have no `video` mark: their stored name tells
   if (file.video || /\.(mp4|m4v|webm|mov)$/.test(file.stored)) return <SentVideo src={src} download={`${src}?name=${encodeURIComponent(file.title)}`} title={file.title} size={file.size} caption={caption} onView={onView} />;
   if (file.page) {
@@ -104,9 +108,9 @@ function FileCard({ name, size, meta, icon, download }: { name: string; size?: n
 }
 
 /** A file the user sent with a message: a video with its first frame, a picture, a PDF, a sound or a text to open in large, any other file to download. */
-function UploadedFileView({ file, onView }: { file: UploadedFile; onView: OnView }) {
+function UploadedFileView({ file, sessionId, onView }: { file: UploadedFile; sessionId: string; onView: OnView }) {
   const words = t.session.feed.files;
-  const src = `/uploads/${file.id.split('/').map(encodeURIComponent).join('/')}`, download = `${src}?download`;
+  const src = fileUrl(sessionId, `/uploads/${file.id.split('/').map(encodeURIComponent).join('/')}`), download = `${src}?download`;
   const preview = previewOf(file.name);
   if (preview === 'video') return <SentVideo src={src} download={download} title={file.name} size={file.size} caption="" onView={onView} />;
   if (preview === 'audio') return <AudioPlayer src={src} download={download} title={file.name} size={file.size} />;
@@ -142,9 +146,9 @@ function PagePreview({ src, title, onOpen }: { src: string; title: string; onOpe
 }
 
 /** A page a session published on claude.ai: its preview (claude.ai cannot be framed elsewhere), and its address there. */
-export function PageCard({ page, onView }: { page: PostPage; onView: OnView }) {
+export function PageCard({ page, sessionId, onView }: { page: PostPage; sessionId: string; onView: OnView }) {
   const words = t.session.feed.artifact;
-  const src = pageCopy(page);
+  const src = pageCopy(page, sessionId);
   return (
     <div className="cp-artifact">
       {src && <PagePreview src={src} title={page.title} onOpen={() => onView({ src, alt: page.title, caption: page.title, kind: 'page', link: { href: page.url, label: t.session.feed.viewer.onClaude } })} />}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import type { LoggedEvent, OfficeEvent } from '../../shared/protocol.ts';
 import { buildFeed } from './feed.ts';
-import { answerOf, isLastTurn, pointOf } from './message-points.ts';
+import { answerOf, lastTurnOf, pointOf } from './message-points.ts';
 
 const log = (...events: OfficeEvent[]): LoggedEvent[] => events.map((ev, i) => ({ seq: i + 1, at: i, ev }));
 const say = (text: string): OfficeEvent => ({ k: 'say', who: 'chef', text });
@@ -18,7 +18,7 @@ it('goes back before a message of the user, and after an answer: before the next
 it('finds the answer a turn ended with, and the last turn', () => {
   assert.equal(answerOf(items, 4)?.text, 'two');
   assert.equal(answerOf(items, 7)?.text, 'three');
-  assert.deepEqual([isLastTurn(items, 4), isLastTurn(items, 7)], [false, true]);
+  assert.deepEqual([lastTurnOf(items), lastTurnOf(items.slice(0, -1))], [7, null]);
 });
 
 it('hides what a rewind took out, and says how to undo it', () => {

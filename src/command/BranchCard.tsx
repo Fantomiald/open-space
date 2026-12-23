@@ -102,7 +102,7 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
   const stamp = worktree ? `${worktree.status?.head}:${worktree.merge?.step}:${session?.state}:${refused}` : '';
   useEffect(() => { setPending(false); setConfirming(false); }, [stamp]);
   // merging or throwing a branch away from a phone needs the desktop's leave (Settings > Devices)
-  const acts = useCan('branch');
+  const acts = useCan('branch', session);
   if (!acts || !session || !worktree || !card) return null;
   const words = t.branches.card;
   const act = (action: 'merge' | 'pr' | 'discard' | 'dismiss') => { setPending(true); send({ t: 'branch', sessionId, action }); };

@@ -30,7 +30,10 @@ import { PagesView } from './PagesView.tsx';
 import { ChipLine, SessionTabs, useWorkViews, WorkTabs } from './SessionTabs.tsx';
 import { isRunning, stateLabel } from '../state/labels.ts';
 import { attentionKind } from '../state/queue.ts';
+import { quotesOf, useQuotes, withQuotes } from '../state/quotes.ts';
 import { useSessions } from '../state/sessions.ts';
+import { MessageButtons, type ThreadMessages } from './MessageLayer.tsx';
+import { Quotes } from './Quotes.tsx';
 import { addressedParts, failedMember, handedIn, koTakenBy, postOutcome, roomPages, runProgress, runSessions, runState, scriptEnd, scriptRuns } from '../state/teams.ts';
 import { AgentMark } from './AgentMark.tsx';
 import { AttachmentStrip, DropOverlay } from './Attachments.tsx';
@@ -556,10 +559,14 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
   }));
   const cards = resultVersions(posts.filter((post) => post.result), (post) => `${post.from ?? ''}:${post.result?.title ?? ''}`);
   const messages = posts.map((post) => postMessage(post, nameOf, self.name));
+  const spoken: ThreadMessages = {
+    field: runDraft(run.id), source: run.teamName, named: true,
+    messageOf: (id) => messages[posts.findIndex((post) => post.id === id)] ?? null,
+  };
   const empty = posts.length === 0 && !typing.length && <EmptyState halo="calm" icon={<MessageIcon />} title={t.common.empty.groupFeed.title} text={t.common.empty.groupFeed.text} />;
   return (
     <>
-      <ThreadScroller entries={posts} dropped={(posts[0]?.id ?? 1) - 1} isNews={isSpoken} isMine={isOwnPost} tail={typingKey} searching={searching} label={words.region} className="cp-salon__feed" listClassName="cp-chat" empty={empty} viewing={viewing} onView={setViewing}>
+      <ThreadScroller entries={posts} dropped={(posts[0]?.id ?? 1) - 1} isNews={isSpoken} isMine={isOwnPost} tail={typingKey} searching={searching} label={words.region} className="cp-salon__feed" listClassName="cp-chat" empty={empty} viewing={viewing} onView={setViewing} messages={spoken}>
             {posts.map((post, index) => {
               if ((post.kind === 'go' && !post.text) || post.kind === 'returned' || relayed.has(post.id)) return null;
               const next = posts[index + 1];
@@ -630,14 +637,15 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                     )}
                     {script && <ScriptPost run={run} post={post} />}
                     {!script && post.text && !post.result && !post.generated && addressedParts(message.text, mentions).map((part) => <LongText key={part} text={part} names={mentions} paths={mine} searching={searching} />)}
-                    <UserFiles images={post.images ?? []} files={post.uploads ?? []} onView={setViewing} />
-                    {post.page && <PageCard page={post.page} onView={setViewing} />}
-                    {post.result ? <ResultCard files={post.files ?? []} result={post.result} {...cards.get(post)} onView={setViewing} />
+                    <UserFiles images={post.images ?? []} files={post.uploads ?? []} sessionId="" onView={setViewing} />
+                    {post.page && <PageCard page={post.page} sessionId="" onView={setViewing} />}
+                    {post.result ? <ResultCard files={post.files ?? []} result={post.result} sessionId="" {...cards.get(post)} onView={setViewing} />
                       : post.files?.length ? (post.generated
                         ? <SentPictures files={post.files} generated={post.generated} sessionId={person?.sessionId ?? from} onView={setViewing} />
-                        : <SentFiles files={post.files} caption={post.text ?? ''} onView={setViewing} />) : null}
+                        : <SentFiles files={post.files} caption={post.text ?? ''} sessionId="" onView={setViewing} />) : null}
                     {whole && <button type="button" className="cp-chat__more cp-chat__rest" disabled={!opens(whole)} onClick={() => openOwn(whole.id)}>{words.continues(whole.name)}<ChevronRightIcon /></button>}
                   </div>
+                  <MessageButtons id={post.id} copies />
                 </li>
               );
             })}
@@ -805,7 +813,8 @@ function GroupComposer({ run, lead, people, sessions, attachments }: { run: Team
   const reopenTeamRun = useSessions((s) => s.reopenTeamRun);
   const writes = useCan('teamSay'), reopens = useCan('reopenTeamRun');
   const fieldId = `group-field-${run.id}`;
-  const draft = useDraft(runDraft(run.id), fieldId);
+  const draftKey = runDraft(run.id);
+  const draft = useDraft(draftKey, fieldId);
   const { text, setText } = draft;
   const dictation = useDraftDictation(draft);
   const namedTools = useNamedTools(lead.account ?? MAIN_ACCOUNT, lead.provider ?? null);
@@ -816,13 +825,14 @@ function GroupComposer({ run, lead, people, sessions, attachments }: { run: Team
     const own = person.sessionId ? sessions[person.sessionId] : undefined;
     return own ? [{ name: person.name, session: { ...own, name: person.name, title: person.name, tags: [] }, detail: person.job }] : [];
   }), [people, sessions]);
-  const ready = (text.trim() !== '' || attachments.items.length > 0) && !attachments.preparing;
+  const quotes = useQuotes(quotesOf(draftKey));
+  const ready = (text.trim() !== '' || quotes.length > 0 || attachments.items.length > 0) && !attachments.preparing;
   const submit = () => {
-    const body = text.trim();
+    const body = withQuotes(text.trim(), quotes);
     if (!ready) return;
     if (body.length > MAX_TEAM_TASK) { useSessions.getState().toast('error', words.tooLong(MAX_TEAM_TASK.toLocaleString(locale()))); return; }
     const sent = send({ t: 'teamSay', runId: run.id, text: body, ...(attachments.uploads.length ? { images: attachments.uploads } : {}), ...(attachments.files.length ? { files: attachments.files } : {}) });
-    if (sent) { setText(''); attachments.clear(); }
+    if (sent) { setText(''); useQuotes.getState().clear(draftKey); attachments.clear(); }
   };
   const startCommand = () => {
     const input = field.current;
@@ -843,6 +853,7 @@ function GroupComposer({ run, lead, people, sessions, attachments }: { run: Team
   return (
     <form className="cp-composer cp-salon__composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <DictationNote dictation={dictation} />
+      <Quotes field={draftKey} />
       <AttachmentStrip attachments={attachments} />
       <CommandField
         ref={field} id={fieldId} label={words.send} value={text} onChange={setText} onSubmit={submit} onPaste={attachments.onPaste}
