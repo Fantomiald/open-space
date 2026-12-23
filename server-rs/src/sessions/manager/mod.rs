@@ -313,7 +313,8 @@ impl Drop for Alarm {
 
 /// The side question of a session, and how to withdraw it while it is asked.
 struct AsideEntry {
-    #[allow(dead_code)] // the side questions are not carried yet
+    /// which question it is: the answer of one replaced or put away is dropped
+    asked: Rc<()>,
     aside: Aside,
     stop: Option<AsideStop>,
 }
@@ -330,7 +331,7 @@ struct State {
     /// the latest read of git for each session: an older read that ends after it is dropped
     git_reads: HashMap<String, u64>,
     command_names: Vec<String>,
-    command_details: HashMap<String, SlashCommand>,
+    command_details: Record<SlashCommand>,
     /// the commands of each session folder, as probed
     folder_commands: Record<Vec<SlashCommand>>,
     models: Vec<ModelChoice>,

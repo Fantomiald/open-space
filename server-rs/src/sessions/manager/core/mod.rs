@@ -1,7 +1,7 @@
 //! Open, save, close.
 
 mod close;
-mod names;
+pub(super) mod names;
 mod open;
 mod places;
 mod seat;
@@ -87,7 +87,7 @@ impl SessionManager {
                 logs: HashMap::new(),
                 git_reads: HashMap::new(),
                 command_names: Vec::new(),
-                command_details: HashMap::new(),
+                command_details: Default::default(),
                 folder_commands: Default::default(),
                 models: Vec::new(),
                 probes: HashMap::new(),
