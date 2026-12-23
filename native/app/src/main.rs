@@ -6,7 +6,7 @@ use atrium_core::Part;
 use atrium_rune::desktop::{background, old_data, server, window};
 use atrium_rune::{Atrium, app};
 
-const USAGE: &str = "usage: ATRIUM_PAIR=<pair link> atrium-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>]";
+const USAGE: &str = "usage: ATRIUM_PAIR=<pair link> atrium-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>] [--size <W>x<H>] [--theme dark|light] [--script <file.json>]";
 
 #[derive(Debug, Default, PartialEq)]
 struct Args {
@@ -15,6 +15,8 @@ struct Args {
     /// how long the server has to speak before the picture and the tree are taken
     after: Option<f64>,
     part: Option<Part>,
+    /// Rune's own headless flags, given to it as they are
+    passed: Vec<String>,
 }
 
 /// `tooling`: whether this build has Rune's headless tools.
@@ -22,7 +24,7 @@ fn args(mut given: impl Iterator<Item = String>, tooling: bool) -> Result<Args, 
     let mut args = Args::default();
     while let Some(arg) = given.next() {
         match arg.as_str() {
-            "--shot" | "--tree" if !tooling => return Err(format!("{arg} needs a build with --features tooling (headless.sh makes one)")),
+            "--shot" | "--tree" | "--size" | "--theme" | "--script" if !tooling => return Err(format!("{arg} needs a build with --features tooling (headless.sh makes one)")),
             "--shot" => args.shot = Some(given.next().ok_or(USAGE)?),
             "--tree" => args.tree = Some(given.next().ok_or(USAGE)?),
             "--after" => {
@@ -30,10 +32,14 @@ fn args(mut given: impl Iterator<Item = String>, tooling: bool) -> Result<Args, 
                 args.after = Some(seconds.ok_or(USAGE)?);
             }
             "--part" => args.part = Some(Part::parse(&given.next().ok_or(USAGE)?)?),
+            "--size" | "--theme" | "--script" => {
+                let value = given.next().ok_or(USAGE)?;
+                args.passed.extend([arg, value]);
+            }
             _ => return Err(USAGE.into()),
         }
     }
-    if args.after.is_some() && args.shot.is_none() && args.tree.is_none() {
+    if (args.after.is_some() || !args.passed.is_empty()) && args.shot.is_none() && args.tree.is_none() {
         return Err(USAGE.into());
     }
     Ok(args)
@@ -44,6 +50,7 @@ fn headless_flags(args: &Args) -> Vec<String> {
     let mut flags: Vec<String> = [("--snap", &args.shot), ("--tree", &args.tree)].into_iter().filter_map(|(flag, file)| Some([flag.to_owned(), file.clone()?])).flatten().collect();
     if !flags.is_empty() {
         flags.extend(["--realtime".to_owned(), "--at".to_owned(), args.after.unwrap_or(3.0).to_string()]);
+        flags.extend(args.passed.iter().cloned());
     }
     flags
 }
@@ -103,6 +110,17 @@ mod tests {
             assert_eq!(read(given, true), Err(USAGE.into()), "{given:?}");
         }
         assert_eq!(read(&["--part", "list"], true), Err("no part \"list\": graph, terminal, picture or diff".into()));
+    }
+
+    #[test]
+    fn the_size_the_theme_and_the_script_of_a_picture_are_runes_own() {
+        let given = ["--shot", "a.png", "--size", "900x900", "--theme", "dark", "--script", "steps.json"];
+        assert_eq!(headless_flags(&read(&given, true).unwrap())[5..], given[2..]);
+        for flag in ["--size", "--theme", "--script"] {
+            assert_eq!(read(&[flag, "a"], false), Err(format!("{flag} needs a build with --features tooling (headless.sh makes one)")));
+            assert_eq!(read(&[flag, "a"], true), Err(USAGE.into()));
+            assert_eq!(read(&["--shot", "a.png", flag], true), Err(USAGE.into()));
+        }
     }
 
     #[test]
