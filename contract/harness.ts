@@ -50,9 +50,12 @@ function shaped(value: unknown, shape: unknown): boolean {
 
 export type Page = Awaited<ReturnType<typeof open>>;
 
+/** How a page connects, when not as a browser of this computer does: its headers, and the query of its address. */
+export interface As { headers: Record<string, string>; query?: string }
+
 /** A page's connection. `said`: the server's output, for the message of a wait that fails. */
-async function open(port: number, cookie: string, said: () => string) {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie, origin: `http://127.0.0.1:${port}` }, maxPayload: 256_000_000 });
+async function open(port: number, { headers, query = '' }: As, said: () => string) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws${query}`, { headers, maxPayload: 256_000_000 });
   const messages: ServerMessage[] = [];
   const news = new EventEmitter();
   let closed = false;
@@ -64,9 +67,10 @@ async function open(port: number, cookie: string, said: () => string) {
     closed = true;
     news.emit('news');
   });
+  // an upgrade refused is the caller's to catch: this rejects
+  await once(socket, 'open', { signal: AbortSignal.timeout(WAIT_SECONDS * 1000) });
   // 'close' follows, and tells whoever waits
   socket.on('error', (error) => console.error('websocket:', error.message));
-  await once(socket, 'open', { signal: AbortSignal.timeout(WAIT_SECONDS * 1000) });
 
   return {
     messages,
@@ -167,9 +171,9 @@ export async function start(t: Pick<TestContext, 'after'>, { command = process.e
     root, office, roots, work, home, port, hooksPort, modsPort, cookie,
     pid: () => child!.pid!,
     stable: (value: unknown) => stable(value, volatile),
-    /** A page that connects now: its first message is `hello`. */
-    async connect() {
-      const page = await open(port, cookie, () => printed);
+    /** A page that connects now: its first message is `hello`. `as`: another computer's or a phone's headers. */
+    async connect(as: As = { headers: { cookie, origin: `http://127.0.0.1:${port}` } }) {
+      const page = await open(port, as, () => printed);
       pages.push(page);
       return page;
     },
