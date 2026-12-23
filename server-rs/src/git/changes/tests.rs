@@ -201,6 +201,13 @@ async fn counts_every_line_of_a_long_new_file() {
     assert_eq!((huge.status.clone(), huge.added.0, huge.patch.as_str(), huge.truncated), (FileStatus::Added, 0.0, "", true));
 }
 
+/// git names a file with "/" on Windows too: with node's "\\" the files of a subfolder were not found in its answers.
+#[test]
+fn names_a_file_as_git_does() {
+    let (top, file) = if cfg!(windows) { ("C:/work/repo", r"c:\work\repo\src\a.ts") } else { ("/work/repo", "/work/repo/src/a.ts") };
+    assert_eq!(relative(top, file), "src/a.ts");
+}
+
 #[tokio::test]
 async fn shows_the_whole_work_of_a_branch_commits_included() {
     let (_folder, base) = temporary();
