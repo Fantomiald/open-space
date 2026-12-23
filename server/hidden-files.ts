@@ -5,7 +5,7 @@ import { isWithin } from './paths.ts';
 /** The folders of OFFICE_DIR a session reads: the files the user sends and the mods (both --add-dir), the files kept for the thread. */
 export const OPEN_FOLDERS: readonly string[] = ['uploads', 'mods', 'attachments'];
 
-/** Open to the sessions, but never to a device's file explorer: the mobile app's updates, which a session publishes for the user, signed (mobile-updates.ts). */
+/** Open to the sessions, but not to the file explorer of a device without full access: the mobile app's updates, which a session publishes for the user, signed (mobile-updates.ts). */
 const PUBLISHED_FOLDERS: readonly string[] = ['mobile-updates'];
 
 /**

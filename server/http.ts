@@ -6,6 +6,7 @@ import { createReadStream, statSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { ATTACHMENT_NAME, readBundle, SHOWN_EXTENSIONS, VIDEO_EXTENSIONS } from './attachments.ts';
 import { PREVIEW_TYPES, TEXT_EXTENSIONS } from '../shared/protocol.ts';
@@ -29,7 +30,7 @@ import { TESTERS } from './browser.ts';
 import { MAX_HOOK_BODY, type TriggerRunOutcome } from '../shared/triggers.ts';
 import { MAX_MCP_BODY, type Caller, type McpReply } from './mcp.ts';
 import { MANIFEST, SERVICE_WORKER } from '../shared/pwa.ts';
-import { assetFile, latestUpdate, manifestAnswer } from './mobile-updates.ts';
+import { latestUpdate, manifestAnswer, openAsset } from './mobile-updates.ts';
 import { type Transcriber, VoiceUnavailable } from './voice.ts';
 
 /** The file types served: the compiled UI's, and what sessions send or publish. */
@@ -812,14 +813,22 @@ export function createWebServer(options: WebServerOptions) {
     if (!dir || (req.method !== 'GET' && req.method !== 'HEAD')) { res.writeHead(404).end(); return; }
     if (url.pathname === '/mobile-updates/manifest') {
       const header = (name: string) => (typeof req.headers[name] === 'string' ? req.headers[name] : '');
-      const update = header('expo-platform') === 'ios' ? latestUpdate(dir, header('expo-runtime-version')) : null;
+      const update = header('expo-platform') === 'ios' ? await latestUpdate(dir, header('expo-runtime-version')) : null;
       const answer = manifestAnswer(update, { expectSignature: header('expo-expect-signature') !== '', currentUpdateId: header('expo-current-update-id') || null });
       res.writeHead(answer.status, answer.headers).end(answer.body);
       return;
     }
-    const file = url.pathname.startsWith('/mobile-updates/assets/') ? assetFile(dir, url.pathname.slice('/mobile-updates/assets/'.length)) : null;
-    if (!file) { res.writeHead(404).end(); return; }
-    await serveFile(file, res, { 'Cache-Control': 'public, max-age=31536000, immutable' });
+    const asset = url.pathname.startsWith('/mobile-updates/assets/') ? await openAsset(dir, url.pathname.slice('/mobile-updates/assets/'.length)) : null;
+    if (!asset) { res.writeHead(404).end(); return; }
+    try {
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Content-Length': asset.size, 'Cache-Control': 'public, max-age=31536000, immutable' });
+      if (req.method === 'HEAD') res.end();
+      else await pipeline(asset.chunks(), res);
+    } catch {
+      res.destroy();
+    } finally {
+      await asset.close();
+    }
   }
 
   /** The files of a linked machine, under this computer's rules: a linked computer reaches none (no chains). */

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { resolveInside } from './paths.ts';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import http from 'node:http';
-import type { webcrypto } from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
+import { createHash, type webcrypto } from 'node:crypto';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +21,9 @@ import { DEFAULT_DEVICE_PERMISSIONS, type DevicePermissions } from '../shared/de
 import { VoiceUnavailable } from './voice.ts';
 
 const SECRET = 'test-secret';
+const UPDATE_SIGNATURE = Buffer.alloc(256, 7).toString('base64');
+const BUNDLE = Buffer.alloc(3_000_001, 'var bundle;é');
+const sha256 = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 const COOKIE = `poste_session=${SECRET}`;
 let base: string;
 let server: ReturnType<typeof createWebServer>['server'];
@@ -119,12 +125,12 @@ before(async () => {
   writeFileSync(path.join(modDir, 'data', 'today.json'), '[]');
   updatesDir = path.join(base, 'mobile-updates');
   mkdirSync(path.join(updatesDir, 'updates', 'u-1'), { recursive: true });
-  writeFileSync(path.join(updatesDir, 'updates', 'u-1', 'manifest.json'), '{"id":"u-1"}');
-  writeFileSync(path.join(updatesDir, 'updates', 'u-1', 'signature.txt'), 'c2ln');
+  writeFileSync(path.join(updatesDir, 'updates', 'u-1', 'manifest.json'), '{"id":"u-1","runtimeVersion":"rt-1"}');
+  writeFileSync(path.join(updatesDir, 'updates', 'u-1', 'signature.txt'), UPDATE_SIGNATURE);
   mkdirSync(path.join(updatesDir, 'runtimes', 'rt-1'), { recursive: true });
   writeFileSync(path.join(updatesDir, 'runtimes', 'rt-1', 'latest.json'), '{"id":"u-1"}');
   mkdirSync(path.join(updatesDir, 'assets'));
-  writeFileSync(path.join(updatesDir, 'assets', 'f'.repeat(64)), 'var bundle;');
+  writeFileSync(path.join(updatesDir, 'assets', sha256(BUNDLE)), BUNDLE);
   port = await freePort();
   hooksPort = await freePort();
   modsPort = await freePort();
@@ -197,16 +203,100 @@ describe('HTTP requests', () => {
     const manifest = await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: asked });
     assert.equal(manifest.status, 200);
     assert.match(manifest.headers.get('content-type') ?? '', /^multipart\/mixed; boundary=/);
-    assert.match(await manifest.text(), /expo-signature: sig="c2ln", keyid="main"/);
+    const body = await manifest.text();
+    assert.ok(body.includes(`expo-signature: sig="${UPDATE_SIGNATURE}", keyid="main"`));
+    assert.ok(body.includes('\r\n\r\n{"id":"u-1","runtimeVersion":"rt-1"}\r\n--'));
     assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: { ...asked, 'expo-current-update-id': 'u-1' } })).status, 204);
     assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: { ...asked, 'expo-runtime-version': 'other' } })).status, 204);
     assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: { ...asked, 'expo-platform': 'android' } })).status, 204);
-    const asset = await fetch(`http://127.0.0.1:${port}/mobile-updates/assets/${'f'.repeat(64)}`);
+    const asset = await fetch(`http://127.0.0.1:${port}/mobile-updates/assets/${sha256(BUNDLE)}`);
     assert.equal(asset.status, 200);
-    assert.equal(await asset.text(), 'var bundle;');
+    assert.equal(asset.headers.get('content-length'), String(BUNDLE.length));
+    assert.ok(BUNDLE.equals(Buffer.from(await asset.arrayBuffer())), 'byte for byte');
+    const head = await fetch(`http://127.0.0.1:${port}/mobile-updates/assets/${sha256(BUNDLE)}`, { method: 'HEAD' });
+    assert.equal(head.headers.get('content-length'), String(BUNDLE.length));
     assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/assets/${'0'.repeat(64)}`)).status, 404);
     assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/other`)).status, 404);
     assert.equal((await rawRequest('/mobile-updates/manifest', 'rebind.attacker.example')).status, 403);
+  });
+
+  describe('the updates folder, once a session wrote in it', { skip: process.platform === 'win32' && 'links and pipes need POSIX' }, () => {
+    const at = (...parts: string[]) => path.join(updatesDir, ...parts);
+    const asset = (hex: string) => fetch(`http://127.0.0.1:${port}/mobile-updates/assets/${hex}`, { signal: AbortSignal.timeout(2000) });
+    const manifest = () => fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: { 'expo-platform': 'ios', 'expo-runtime-version': 'rt-1', 'expo-expect-signature': 'sig' }, signal: AbortSignal.timeout(2000) });
+    const replaced = async (file: string, put: () => void, check: () => Promise<void>) => {
+      renameSync(file, `${file}.kept`);
+      try { put(); await check(); } finally { rmSync(file, { recursive: true, force: true }); renameSync(`${file}.kept`, file); }
+    };
+
+    it('gives no key through a hard link, as an asset, a manifest or a signature', async () => {
+      const secret = path.join(base, 'secret.txt');
+      linkSync(secret, at('assets', 'b'.repeat(64)));
+      assert.equal((await asset('b'.repeat(64))).status, 404);
+      for (const name of ['manifest.json', 'signature.txt']) {
+        const file = at('updates', 'u-1', name);
+        await replaced(file, () => linkSync(secret, file), async () => assert.equal((await manifest()).status, 204, name));
+      }
+      assert.equal((await manifest()).status, 200);
+    });
+
+    it('follows no linked folder, the updates folder itself included', async () => {
+      for (const folder of [at('assets'), at('updates'), at('updates', 'u-1'), at('runtimes'), at('runtimes', 'rt-1'), updatesDir]) {
+        await replaced(folder, () => symlinkSync(`${folder}.kept`, folder), async () => {
+          if (folder === at('assets') || folder === updatesDir) assert.equal((await asset(sha256(BUNDLE))).status, 404, folder);
+          if (folder !== at('assets')) assert.equal((await manifest()).status, 204, folder);
+        });
+      }
+    });
+
+    it('stays up and gives nothing when a link or a pipe takes the place of a file already checked', async () => {
+      const file = at('assets', sha256(BUNDLE));
+      const original = fsPromises.realpath;
+      const elsewhere = path.join(base, 'elsewhere');
+      writeFileSync(elsewhere, BUNDLE);
+      for (const swap of [() => symlinkSync(elsewhere, file), () => execFileSync('mkfifo', [file])]) {
+        await replaced(file, () => writeFileSync(file, BUNDLE), async () => {
+          let swapped = false;
+          Object.assign(fsPromises, { realpath: async (asked: string) => {
+            const real = await original(asked);
+            if (!swapped && real.endsWith(sha256(BUNDLE))) { swapped = true; rmSync(file); swap(); }
+            return real;
+          } });
+          syncBuiltinESMExports();
+          try {
+            assert.equal((await asset(sha256(BUNDLE))).status, 404);
+            assert.ok(swapped);
+          } finally {
+            Object.assign(fsPromises, { realpath: original });
+            syncBuiltinESMExports();
+          }
+        });
+      }
+      assert.equal((await asset(sha256(BUNDLE))).status, 200);
+    });
+
+    it('answers 404 for a file it cannot read, and cuts an asset rewritten while it is sent', async () => {
+      const file = at('assets', sha256(BUNDLE));
+      await replaced(file, () => { writeFileSync(file, BUNDLE); chmodSync(file, 0); }, async () => {
+        if (process.getuid?.() !== 0) assert.equal((await asset(sha256(BUNDLE))).status, 404);
+      });
+      await replaced(file, () => symlinkSync(file, file), async () => assert.equal((await asset(sha256(BUNDLE))).status, 404));
+      const large = Buffer.alloc(40_000_000, 'large');
+      writeFileSync(at('assets', sha256(large)), large);
+      const res = await new Promise<http.IncomingMessage>((resolve, reject) => { http.get(`http://127.0.0.1:${port}/mobile-updates/assets/${sha256(large)}`, resolve).on('error', reject); });
+      assert.equal(res.statusCode, 200);
+      truncateSync(at('assets', sha256(large)), 0);
+      await assert.rejects(async () => { for await (const _ of res); }, { code: 'ECONNRESET' });
+      assert.equal((await asset(sha256(BUNDLE))).status, 200);
+    });
+
+    it('neither waits on a named pipe nor reads a manifest too big', async () => {
+      const pipe = at('assets', 'c'.repeat(64));
+      execFileSync('mkfifo', [pipe]);
+      assert.equal((await asset('c'.repeat(64))).status, 404);
+      const file = at('updates', 'u-1', 'manifest.json');
+      await replaced(file, () => writeFileSync(file, `{"id":"u-1","runtimeVersion":"rt-1"}${' '.repeat(2_000_000)}`), async () => assert.equal((await manifest()).status, 204));
+    });
   });
 
   it('refuses a foreign Host header (DNS rebinding)', async () => {
