@@ -1,7 +1,7 @@
 //! The message box. Enter sends, Shift+Enter breaks the line, and each session has its own draft.
 
-use atrium_core::composer::{Drafts, TOO_LONG, Typed, typed};
 use atrium_core::state::Change;
+use atrium_core::state::thread::composer::{Drafts, TOO_LONG, Typed, typed};
 use rune::tok::{self, type_};
 use rune::{Cx, El, TextEdit, Tx, auto_grow, col, text, text_input};
 
@@ -79,8 +79,8 @@ impl Place for Composer {
 
 #[cfg(test)]
 mod tests {
-    use crate::list::tests::{Window, nowhere};
-    use atrium_core::link::{self, Link, News, Outbox};
+    use crate::screens::sessions::tests::{Window, nowhere};
+    use atrium_core::net::link::{self, Link, News, Outbox};
     use futures::channel::mpsc::UnboundedReceiver;
     use rune::{Ime, Key};
     use serde_json::{Value, json};
@@ -365,7 +365,7 @@ mod tests {
         window.key(Key::Enter, false);
         assert_eq!(server.sent(), []);
         assert_eq!(text(&window), long);
-        assert!(window.names("status").iter().any(|said| said == atrium_core::composer::TOO_LONG));
+        assert!(window.names("status").iter().any(|said| said == atrium_core::state::thread::composer::TOO_LONG));
     }
 
     #[test]

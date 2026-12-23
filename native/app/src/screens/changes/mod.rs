@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use atrium_core::Part;
-use atrium_core::diff::{Changes, Comments, FileChange, LineComment, LineSide, Status, changes_message, line_key, row_target, rows, session_path};
 use atrium_core::state::Change;
+use atrium_core::state::thread::diff::{Changes, Comments, FileChange, LineComment, LineSide, Status, changes_message, line_key, row_target, rows, session_path};
 use rune::tok::{self, type_};
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, auto_grow, col, row, text, text_input};
 use rune_kit::Kit;
@@ -538,9 +538,9 @@ mod tests {
     use super::file_diff;
     use crate::{Atrium, app};
     use atrium_core::Part;
-    use atrium_core::diff::{Kind, changes_message, rows};
-    use atrium_core::link::{self, Link, News};
+    use atrium_core::net::link::{self, Link, News};
     use atrium_core::state;
+    use atrium_core::state::thread::diff::{Kind, changes_message, rows};
     use futures::channel::mpsc::unbounded;
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
     use rune_kit::diff::LineKind;

@@ -1,12 +1,12 @@
 //! The pipeline graph, on Rune's node graph: the canvas of the page (`src/command/TeamFlow.tsx`), tried in Rune. What
-//! it says and where it puts it is `atrium_core::graph`; Rune pans, zooms, moves cards, routes links and takes the
+//! it says and where it puts it is `atrium_core::state::teams::graph`; Rune pans, zooms, moves cards, routes links and takes the
 //! keys; the cards and the handles one pulls a link from are drawn here. What Rune gave and what is missing:
 //! `docs/native/graph.md`.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use atrium_core::graph::{self, LEAD, NODE_WIDTH, START, Side, Spots, Team, Teams, Tone};
+use atrium_core::state::teams::graph::{self, LEAD, NODE_WIDTH, START, Side, Spots, Team, Teams, Tone};
 use rune::tok::{self, type_};
 use rune::{Color, Cursor, Cx, Drag, El, LineCap, Path, Phase, Shape, Tx, canvas, col, el, row, text};
 use rune_kit::headless::node_graph::{
@@ -798,8 +798,8 @@ mod tests {
     use super::{Graph, KEY};
     use crate::{Atrium, Place, app};
     use atrium_core::Part;
-    use atrium_core::graph::{LEAD, START};
-    use atrium_core::link::{self, Link, News};
+    use atrium_core::net::link::{self, Link, News};
+    use atrium_core::state::teams::graph::{LEAD, START};
     use futures::channel::mpsc::{UnboundedSender, unbounded};
     use rune::{Env, Key, KeyEvent, MagnifyEvent, Mods, Runtime, WheelEvent};
     use rune_kit::headless::node_graph::PortEndpoint;
@@ -952,7 +952,7 @@ mod tests {
         let window = Window::new(&three(), &[]);
         let graph = window.graph();
         let [x, y, w, h] = window.rt.presented("graph-pane").unwrap().0;
-        let view = atrium_core::graph::edit_view(atrium_core::graph::bounds(&graph.spots()), [w, h]);
+        let view = atrium_core::state::teams::graph::edit_view(atrium_core::state::teams::graph::bounds(&graph.spots()), [w, h]);
         let at = graph.spots()["a"];
         let expected = [x + view.x + at[0] * view.zoom, y + view.y + at[1] * view.zoom];
         let drawn = window.rt.presented(&node_el_key(KEY, &"a".into())).unwrap().0;

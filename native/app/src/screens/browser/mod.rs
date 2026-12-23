@@ -1,13 +1,13 @@
 //! The live browser picture: the newest picture of the session's browser (or of the Mac app it uses), and the
 //! clicks, drags, scrolls, keys and accents over it sent back to the page. The stream, the decoding and where the
-//! pointer is on the page are in `atrium_core::picture`.
+//! pointer is on the page are in `atrium_core::state::workspace::picture`.
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use atrium_core::Part;
-use atrium_core::picture::{Button as Pressed, Hands, Seen, Source, Stage, Watch, watch};
 use atrium_core::state::Change;
+use atrium_core::state::workspace::picture::{Button as Pressed, Hands, Seen, Source, Stage, Watch, watch};
 use rune::tok::{self, type_};
 use rune::{Cx, Drag, El, Ime, Key, KeyEvent, Mods, Phase, PhysicalInput, Pixels, PointerButton, PointerEvent, SurfaceFit, Tx, WheelEvent, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit};
@@ -341,7 +341,7 @@ mod tests {
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::time::{Duration, Instant};
 
-    use atrium_core::link::{self, Link};
+    use atrium_core::net::link::{self, Link};
     use rune::{Env, Ime, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, PointerButton, Runtime};
     use serde_json::{Value, json};
 

@@ -1,16 +1,8 @@
 //! What is not drawing: the wire to the server, what the server said, and the logic of each place. No user
 //! interface here.
 
-pub mod composer;
-pub mod diff;
-pub mod graph;
-pub mod link;
-pub mod list;
-pub mod modview;
-pub mod picture;
-pub mod search;
+pub mod net;
 pub mod state;
-pub mod terminal;
 
 /// A piece of the interface that can be shown alone, with `--part <name>`.
 #[derive(Debug, Clone, Copy, PartialEq)]

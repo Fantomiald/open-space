@@ -48,7 +48,7 @@ fn headless_flags(args: &Args) -> Vec<String> {
 }
 
 fn main() -> ExitCode {
-    use atrium_core::link::{self, Link};
+    use atrium_core::net::link::{self, Link};
 
     let tooling = cfg!(any(debug_assertions, feature = "tooling"));
     let started = args(std::env::args().skip(1), tooling).and_then(|args| Ok((args, Link::pair()?)));

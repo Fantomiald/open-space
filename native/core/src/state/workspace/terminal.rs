@@ -845,7 +845,7 @@ mod tests {
 
     #[test]
     fn the_colours_are_those_of_the_page() {
-        let page = include_str!("../../../src/design/terminal-palette.ts");
+        let page = include_str!("../../../../../src/design/terminal-palette.ts");
         for (table, palette) in [("const ANSI_DARK", &Palette::DARK), ("const ANSI_LIGHT", &Palette::LIGHT)] {
             let written = page.split_once(table).and_then(|(_, rest)| rest.split_once("};")).expect(table).0;
             let colours: Vec<u32> = written.split('#').skip(1).map(|hex| u32::from_str_radix(&hex[..6], 16).unwrap()).collect();

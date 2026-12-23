@@ -6,7 +6,7 @@
 fn main() -> Result<(), String> {
     #[cfg(all(target_os = "macos", debug_assertions))]
     {
-        use atrium_core::link::{self, Link};
+        use atrium_core::net::link::{self, Link};
         use atrium_rune::{Atrium, app};
         use rune::WindowOptions;
 

@@ -1,5 +1,5 @@
 //! The terminal: one shell of the opened session, run by the server, drawn on Rune's grid. What the shell writes is
-//! read by `atrium_core::terminal`; here are the messages to the server, the keys, the mouse and the drawing.
+//! read by `atrium_core::state::workspace::terminal`; here are the messages to the server, the keys, the mouse and the drawing.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use atrium_core::Part;
 use atrium_core::state::Change;
-use atrium_core::terminal::{self as engine, Backlog, Cursor, Engine, Line, Mods, Palette, Pick, Pointer, Said, Shape, Tab, Underline, chunks, said};
+use atrium_core::state::workspace::terminal::{self as engine, Backlog, Cursor, Engine, Line, Mods, Palette, Pick, Pointer, Said, Shape, Tab, Underline, chunks, said};
 use rune::tok::{self, Family, TextStyle, type_};
 use rune::{Color, Cx, Drag, El, GridRow, Ime, ImePurpose, Key, KeyEvent, Phase, PointerEvent, Span, TextDecoration, Tx, WheelEvent, col, el, grid, row, text};
 use serde_json::json;
@@ -775,9 +775,9 @@ mod tests {
 
     use super::LINE;
     use atrium_core::Part;
-    use atrium_core::link::{News, Outbox};
+    use atrium_core::net::link::{News, Outbox};
     use atrium_core::state;
-    use atrium_core::terminal::BACKLOG;
+    use atrium_core::state::workspace::terminal::BACKLOG;
     use futures::channel::mpsc::unbounded;
     use rune::{Env, Ime, Key, KeyEvent, Mods, PhysicalInput, Runtime, WheelEvent};
     use serde_json::{Value, json};

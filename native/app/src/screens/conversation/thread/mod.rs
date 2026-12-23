@@ -1,6 +1,6 @@
 //! The conversation: a list that follows its end, with the Markdown of the rows in view, and the search over it.
 
-use atrium_core::search::{Found, Search};
+use atrium_core::state::thread::search::{Found, Search};
 use atrium_core::state::{Change, Row};
 use rune::tok::{self, type_};
 use rune::{Color, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, TextHighlight, Tx, col, row, text, text_input};
@@ -399,7 +399,7 @@ fn markdown(index: usize, source: &str, writing: bool, marks: &Marks, dark: bool
 #[cfg(test)]
 mod tests {
     use crate::{Atrium, app};
-    use atrium_core::link::{self, Link, News};
+    use atrium_core::net::link::{self, Link, News};
     use atrium_core::state;
     use futures::channel::mpsc::unbounded;
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
@@ -756,7 +756,7 @@ mod tests {
 
     /// How many times core finds `query` in texts as they read.
     fn times(read: &[String], query: &str) -> usize {
-        read.iter().map(|text| atrium_core::search::find(text, &atrium_core::search::fold_query(query)).len()).sum()
+        read.iter().map(|text| atrium_core::state::thread::search::find(text, &atrium_core::state::thread::search::fold_query(query)).len()).sum()
     }
 
     #[test]

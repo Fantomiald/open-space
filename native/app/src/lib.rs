@@ -3,26 +3,25 @@
 //! What is not drawing is in `atrium_core`. Here: what the whole screen keeps, how news reaches it, and where each
 //! place plugs in. A place is one file: it draws itself, and may listen to what changes.
 
-pub mod composer;
-pub mod feed;
-pub mod list;
-pub mod modview;
-pub mod parts;
+pub mod screens;
 
 use std::sync::mpsc::{Receiver, Sender};
 
 use atrium_core::Part;
-use atrium_core::link::{Link, News, Outbox};
+use atrium_core::net::link::{Link, News, Outbox};
 use atrium_core::state::{Change, Effects, State};
 use futures::channel::mpsc::UnboundedReceiver;
 use rune::tok::{self, type_};
 use rune::{App, AppSpec, Color, Cx, El, Ime, Tx, Waker, col, el, row, text};
 
-use crate::composer::Composer;
-use crate::feed::Feed;
-use crate::list::List;
-use crate::modview::ModView;
-use crate::parts::{diff::Diff, graph::Graph, picture::Picture, terminal::Terminal};
+use crate::screens::browser::Picture;
+use crate::screens::changes::Diff;
+use crate::screens::composer::r#box::Composer;
+use crate::screens::conversation::thread::Feed;
+use crate::screens::mods::windows::ModView;
+use crate::screens::pipelines::graph::Graph;
+use crate::screens::sessions::List;
+use crate::screens::terminal::{self, Terminal};
 
 /// A piece of the screen. It keeps what is its own in itself, a field of `Atrium`, and reads the rest there.
 pub trait Place {
@@ -139,19 +138,19 @@ pub fn app(atrium: Atrium) -> App<Atrium> {
     let mut spec = AppSpec::<Atrium>::without_init("Atrium", (1200., 800.), view);
     spec.setup = Some(setup);
     spec.poll = Some(poll);
-    spec.on_key = Some(feed::key);
+    spec.on_key = Some(screens::conversation::thread::key);
     spec.with_state(atrium).on_ime(composed)
 }
 
 /// What an input method composes: the window has one hook, the part that has the keyboard takes it.
 fn composed(app: &mut Atrium, ime: &Ime, tx: &mut Tx) -> bool {
-    parts::terminal::ime(app, ime, tx) || Picture::ime(app, ime, tx)
+    terminal::ime(app, ime, tx) || Picture::ime(app, ime, tx)
 }
 
 /// A paste no text field took: for the part that is shown.
 fn pasted(app: &mut Atrium, words: &str, tx: &mut Tx) {
     match app.part {
-        Some(Part::Terminal) => parts::terminal::pasted(app, words, tx),
+        Some(Part::Terminal) => terminal::pasted(app, words, tx),
         Some(Part::Picture) => Picture::paste(app, words, tx),
         _ => {}
     }
@@ -191,7 +190,10 @@ fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
 fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let t = tok::theme(cx.system_dark());
     let body = match app.part {
-        Some(part) => parts::view(part, app, cx),
+        Some(Part::Graph) => Graph::view(app, cx),
+        Some(Part::Terminal) => Terminal::view(app, cx),
+        Some(Part::Picture) => Picture::view(app, cx),
+        Some(Part::Diff) => Diff::view(app, cx),
         None => row()
             .w_full()
             .grow(1.0)
@@ -225,7 +227,7 @@ fn connection(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 mod tests {
     use super::{Atrium, app};
     use atrium_core::Part;
-    use atrium_core::link::{self, Link, News};
+    use atrium_core::net::link::{self, Link, News};
     use atrium_core::state;
     use futures::channel::mpsc::{UnboundedSender, unbounded};
     use rune::{Env, Runtime};

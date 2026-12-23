@@ -1,10 +1,10 @@
-//! The list of sessions: the rows of `atrium_core::list` in a virtual list. The arrows move a cursor, Enter or a click
+//! The list of sessions: the rows of `atrium_core::state::list` in a virtual list. The arrows move a cursor, Enter or a click
 //! opens its session.
 
 use std::borrow::Cow;
 
-use atrium_core::list::{Row, Tone, rows};
 use atrium_core::state::Change;
+use atrium_core::state::list::{Row, Tone, rows};
 use rune::tok::{self, type_};
 use rune::{Color, Cx, El, Key, KeyEvent, Mods, Tx, col, el, row, text};
 use rune_kit::headless::listbox::{aria_listbox, aria_option};
@@ -115,7 +115,7 @@ impl Place for List {
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::{Atrium, app};
-    use atrium_core::link::{Link, News, Outbox};
+    use atrium_core::net::link::{Link, News, Outbox};
     use atrium_core::state;
     use futures::channel::mpsc::unbounded;
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
@@ -180,7 +180,7 @@ pub(crate) mod tests {
 
     /// An outbox with no server behind it.
     pub(crate) fn nowhere() -> (Outbox, futures::channel::mpsc::UnboundedReceiver<News>) {
-        atrium_core::link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"))
+        atrium_core::net::link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"))
     }
 
     /// A session that waits, all of it read, with what `more` says instead.

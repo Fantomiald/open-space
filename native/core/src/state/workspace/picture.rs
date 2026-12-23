@@ -14,7 +14,7 @@ use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 use zune_png::PngDecoder;
 
-use crate::link::Link;
+use crate::net::link::Link;
 
 /// Which picture of a session.
 #[derive(Debug, Clone, PartialEq)]

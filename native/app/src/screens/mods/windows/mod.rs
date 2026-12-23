@@ -1,10 +1,10 @@
 //! The panel of the first mod: its page in a web view (wry) held by Rune's `native_view`, and a menu of the app drawn
-//! above it. What the window answers to the mod kit is in `atrium_core::modview`.
+//! above it. What the window answers to the mod kit is in `atrium_core::state::workspace::modview`.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use atrium_core::modview::{Ask, answer, asked, sessions_data, theme};
+use atrium_core::state::workspace::modview::{Ask, answer, asked, sessions_data, theme};
 use atrium_core::state::{Change, Session, State};
 use rune::tok::{self, type_};
 use rune::{Cx, El, NativeView, PresentedOutcome, Tx, col, el, row, text};
@@ -285,7 +285,7 @@ mod web {
     use std::sync::mpsc::{Receiver, channel};
     use std::time::Duration;
 
-    use atrium_core::modview::{base, bridge, leaving, stays};
+    use atrium_core::state::workspace::modview::{base, bridge, leaving, stays};
     use rune::{NativeView, Waker};
 
     /// Tells the window of a mouse button going down in the page, so that the menu closes.
@@ -386,7 +386,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use atrium_core::Part;
-    use atrium_core::link::{self, Link, News};
+    use atrium_core::net::link::{self, Link, News};
     use atrium_core::state::{self, Session};
     use futures::channel::mpsc::{UnboundedSender, unbounded};
     use rune::native_view::cutout::ClipMask;
