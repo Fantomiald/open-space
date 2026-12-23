@@ -61,6 +61,12 @@ The places are in `PLACES` of [tools/pictures.ts](tools/pictures.ts): a screen w
 
 `headless.sh` builds a release with Rune's headless tools and runs it in a sandbox that cannot reach the window server. Use it rather than `cargo run`, which opens a window: a release build without those tools ignores Rune's headless flags, which is why the program refuses `--shot` and `--tree` there.
 
+## What the installed app remembers
+
+At its first start the app, once packaged, copies `window.json`, `out-windows.json` and the page's `poste:` values from the installed app's folder (`open-space` in the system's folder for app data) into its own (`Atrium`, beside it), then never reads them again. The old folder is only read, so the old app opens it as before. What could not be read is said in one line of `server.log` and tried again at the next start. A build run from its sources does none of this: to try it, give both folders, `ATRIUM_OLD_DATA` and `ATRIUM_DATA` ([old_data.rs](app/src/desktop/old_data.rs)).
+
+The tests read a folder written by the project's Electron with made up data: `node native/app/src/desktop/old_data/fixtures/write.cjs` writes it again.
+
 ## How a screen is written
 
 A screen is a folder of `app/src/screens/`, and it is written without touching anything outside it: every screen is already listed in `lib.rs`, with its field of `Atrium` (named after the folder) and its hooks.
