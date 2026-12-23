@@ -9,13 +9,16 @@ use serde_json::{Map, Value};
 
 use super::once;
 use super::scripts::{parse_script, same_script};
-use super::triggers::{effort_word, is_account_id, is_agent_model_name, is_restricted, is_role_name, no_restrict, parse_allow_rules, parse_restrict, permission_mode, provider_of, round, spawned_policy_of};
+use super::triggers::{
+    effort_word, is_account_id, is_agent_model_name, is_restricted, is_role_name, no_restrict, parse_allow_rules, parse_restrict, permission_mode, provider_of, round,
+    spawned_policy_of,
+};
 use crate::accounts::messengers::is_messenger_id;
 use crate::lists::js;
 use crate::lists::mentions::Names;
 use crate::types::{
-    Effort, Finish, KoPolicy, LateAction, MemberStep, Num, OrEmpty, PermissionMode, PostKind, PullRequestEvent, SpawnedPolicy, Team, TeamError, TeamInput, TeamLead, TeamLimit, TeamMember, TeamRun,
-    TeamRunMember, TeamSpot, TeamWait, TeamsState, Verdict, WaitKind,
+    Effort, Finish, KoPolicy, LateAction, MemberStep, Num, OrEmpty, PermissionMode, PostKind, PullRequestEvent, SpawnedPolicy, Team, TeamError, TeamInput, TeamLead, TeamLimit,
+    TeamMember, TeamRun, TeamRunMember, TeamSpot, TeamWait, TeamsState, Verdict, WaitKind,
 };
 
 pub const MAX_TEAMS: usize = 30;
@@ -953,7 +956,10 @@ mod tests {
     #[test]
     fn answers_what_a_run_and_its_members_can_do() {
         let team = flow();
-        let run_of = |crew: Option<TeamRunCrew>| TeamRun { crew, ..serde_json::from_value(json!({ "id": "r", "teamId": "t", "teamName": "T", "at": 1, "task": "", "members": [] })).expect("a run") };
+        let run_of = |crew: Option<TeamRunCrew>| TeamRun {
+            crew,
+            ..serde_json::from_value(json!({ "id": "r", "teamId": "t", "teamName": "T", "at": 1, "task": "", "members": [] })).expect("a run")
+        };
         assert!(asks_user(&run_of(None), &live("ship", MemberStep::Ready), Some(&team)));
         assert!(asks_user(&run_of(None), &live("ship", MemberStep::Ready), None));
         assert!(!asks_user(&run_of(None), &live("ship", MemberStep::Waiting), Some(&team)));
@@ -961,7 +967,11 @@ mod tests {
         assert!(run_is_live(&run_of(None)) && !run_is_live(&TeamRun { ended: Some(true), ..run_of(None) }));
         assert!(can_send_back(&live("dev", MemberStep::Done)) && !can_send_back(&live("dev", MemberStep::Started)));
         assert!(!can_send_back(&TeamRunMember { sent_back: Some(Num(MAX_SEND_BACKS)), ..live("dev", MemberStep::Failed) }));
-        let runs = [TeamRun { id: "1".into(), at: Num(2.0), ..run_of(None) }, TeamRun { id: "2".into(), at: Num(2.0), ..run_of(None) }, TeamRun { id: "3".into(), at: Num(1.0), ..run_of(None) }];
+        let runs = [
+            TeamRun { id: "1".into(), at: Num(2.0), ..run_of(None) },
+            TeamRun { id: "2".into(), at: Num(2.0), ..run_of(None) },
+            TeamRun { id: "3".into(), at: Num(1.0), ..run_of(None) },
+        ];
         assert_eq!(last_team_runs(&runs)["t"].id, "1");
     }
 

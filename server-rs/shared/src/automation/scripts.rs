@@ -70,7 +70,7 @@ pub fn same_script<T: PartialEq>(a: Option<&T>, b: Option<&T>) -> bool {
 pub fn condition_of(outcome: &ScriptOutcome) -> ScriptCondition {
     match outcome.code {
         _ if outcome.timed_out || outcome.stopped => ScriptCondition::Error,
-        Some(Num(code)) if code == 0.0 => ScriptCondition::Go,
+        Some(Num(0.0)) => ScriptCondition::Go,
         Some(Num(code)) if code == f64::from(NOTHING_TO_DO) => ScriptCondition::Nothing,
         _ => ScriptCondition::Error,
     }
@@ -121,12 +121,27 @@ mod tests {
     #[test]
     fn refuses_a_script_that_does_not_fit() {
         let refused = [
-            json!(null), json!("npm test"), json!(["npm test"]), json!({}), json!({ "command": 3 }), json!({ "command": "" }), json!({ "command": " \n " }),
-            json!({ "command": "echo \0" }), json!({ "command": "x".repeat(MAX_SCRIPT_COMMAND + 1) }),
-            json!({ "command": "x", "minutes": 0 }), json!({ "command": "x", "minutes": MAX_SCRIPT_MINUTES + 1 }), json!({ "command": "x", "minutes": 1.5 }),
-            json!({ "command": "x", "minutes": "10" }), json!({ "command": "x", "minutes": null }),
-            json!({ "command": "x", "keys": "TOKEN" }), json!({ "command": "x", "keys": null }), json!({ "command": "x", "keys": [1] }), json!({ "command": "x", "keys": ["A-B"] }),
-            json!({ "command": "x", "keys": ["1A"] }), json!({ "command": "x", "keys": [""] }), json!({ "command": "x", "keys": keys(MAX_SCRIPT_KEYS + 1) }),
+            json!(null),
+            json!("npm test"),
+            json!(["npm test"]),
+            json!({}),
+            json!({ "command": 3 }),
+            json!({ "command": "" }),
+            json!({ "command": " \n " }),
+            json!({ "command": "echo \0" }),
+            json!({ "command": "x".repeat(MAX_SCRIPT_COMMAND + 1) }),
+            json!({ "command": "x", "minutes": 0 }),
+            json!({ "command": "x", "minutes": MAX_SCRIPT_MINUTES + 1 }),
+            json!({ "command": "x", "minutes": 1.5 }),
+            json!({ "command": "x", "minutes": "10" }),
+            json!({ "command": "x", "minutes": null }),
+            json!({ "command": "x", "keys": "TOKEN" }),
+            json!({ "command": "x", "keys": null }),
+            json!({ "command": "x", "keys": [1] }),
+            json!({ "command": "x", "keys": ["A-B"] }),
+            json!({ "command": "x", "keys": ["1A"] }),
+            json!({ "command": "x", "keys": [""] }),
+            json!({ "command": "x", "keys": keys(MAX_SCRIPT_KEYS + 1) }),
         ];
         for raw in refused {
             assert_eq!(parsed(raw.clone()), None, "{raw:.80}");
@@ -146,7 +161,14 @@ mod tests {
     /// refuses what does not fit
     #[test]
     fn refuses_a_trigger_script_that_does_not_fit() {
-        for raw in [json!({ "command": "" }), json!({ "command": "x", "cwd": 3 }), json!({ "command": "x", "cwd": "a\0b" }), json!({ "command": "x", "only": "yes" }), json!({ "command": "x", "give": 1 }), json!({ "command": "x", "cwd": null })] {
+        for raw in [
+            json!({ "command": "" }),
+            json!({ "command": "x", "cwd": 3 }),
+            json!({ "command": "x", "cwd": "a\0b" }),
+            json!({ "command": "x", "only": "yes" }),
+            json!({ "command": "x", "give": 1 }),
+            json!({ "command": "x", "cwd": null }),
+        ] {
             assert_eq!(trigger(raw.clone()), None, "{raw}");
         }
     }

@@ -13,8 +13,8 @@ use crate::accounts::messengers::parse_messenger_ids;
 use crate::accounts::providers::is_worker_cli;
 use crate::lists::js;
 use crate::types::{
-    AccountsBrowser, AllowPreset, Effort, Num, OrEmpty, PermissionMode, RunEnd, RunTune, Secret, SpawnedPolicy, TriggerAuthor, TriggerError, TriggerInput, TriggerKind, TriggerRestrict, TriggerRun,
-    TriggerRunOutcome, TriggerRunSource, TriggerScript, TriggersState, WorkerCli,
+    AccountsBrowser, AllowPreset, Effort, Num, OrEmpty, PermissionMode, RunEnd, RunTune, Secret, SpawnedPolicy, TriggerAuthor, TriggerError, TriggerInput, TriggerKind,
+    TriggerRestrict, TriggerRun, TriggerRunOutcome, TriggerRunSource, TriggerScript, TriggersState, WorkerCli,
 };
 
 pub const TRIGGER_KINDS: [TriggerKind; 2] = [TriggerKind::Cron, TriggerKind::Webhook];
@@ -59,8 +59,33 @@ pub const KEPT_DELETED: usize = 10;
 
 /// The fields compared between two versions, in the order they are listed; `enabled` is not one.
 const COMPARED: [&str; 27] = [
-    "name", "cwd", "prompt", "kind", "cron", "role", "model", "effort", "permissionMode", "remote", "browser", "account", "allowedTools", "mayStart", "launchChoices", "team", "messengers",
-    "notifyDone", "maxCost", "maxMinutes", "catchUp", "once", "spawned", "restrict", "provider", "script", "atOnce",
+    "name",
+    "cwd",
+    "prompt",
+    "kind",
+    "cron",
+    "role",
+    "model",
+    "effort",
+    "permissionMode",
+    "remote",
+    "browser",
+    "account",
+    "allowedTools",
+    "mayStart",
+    "launchChoices",
+    "team",
+    "messengers",
+    "notifyDone",
+    "maxCost",
+    "maxMinutes",
+    "catchUp",
+    "once",
+    "spawned",
+    "restrict",
+    "provider",
+    "script",
+    "atOnce",
 ];
 
 fn object_of(input: &TriggerInput) -> Map<String, Value> {
@@ -573,7 +598,8 @@ mod tests {
     /// is a number, or text holding one, rounded and kept between 1 and 20
     #[test]
     fn at_once_is_a_number_kept_within_bounds() {
-        let read: Vec<_> = [json!(5), json!("7"), json!(" 12 "), json!(1.5), json!(0), json!(-4), json!(21), json!(1000)].into_iter().map(|value| at_once(value, &hook())).collect();
+        let read: Vec<_> =
+            [json!(5), json!("7"), json!(" 12 "), json!(1.5), json!(0), json!(-4), json!(21), json!(1000)].into_iter().map(|value| at_once(value, &hook())).collect();
         assert_eq!(read, [5.0, 7.0, 12.0, 2.0, 1.0, 1.0, 20.0, 20.0].map(Some));
     }
 
@@ -627,16 +653,24 @@ mod tests {
 
     #[test]
     fn keeps_what_is_left_out_or_of_the_wrong_type() {
-        let base = TriggerInput { account: "work".into(), browser: OrEmpty(Some(AccountsBrowser::Chrome)), remote: false, spawned: SpawnedPolicy::Hide, max_cost: Num(3.0), ..hook() };
-        let read = parse_trigger_input(&json!({ "name": 3, "account": "Not One", "browser": "safari", "remote": "yes", "spawned": "other", "maxCost": -1, "kind": "daily" }), &base).expect("a trigger");
+        let base =
+            TriggerInput { account: "work".into(), browser: OrEmpty(Some(AccountsBrowser::Chrome)), remote: false, spawned: SpawnedPolicy::Hide, max_cost: Num(3.0), ..hook() };
+        let read =
+            parse_trigger_input(&json!({ "name": 3, "account": "Not One", "browser": "safari", "remote": "yes", "spawned": "other", "maxCost": -1, "kind": "daily" }), &base)
+                .expect("a trigger");
         let base = TriggerInput { cron: String::new(), ..base }; // a webhook has no line of its own
         assert_eq!(read, base);
-        assert_eq!(parse_trigger_input(&json!({ "browser": "", "account": "" }), &base).expect("a trigger"), TriggerInput { browser: OrEmpty(None), account: String::new(), ..base });
+        assert_eq!(
+            parse_trigger_input(&json!({ "browser": "", "account": "" }), &base).expect("a trigger"),
+            TriggerInput { browser: OrEmpty(None), account: String::new(), ..base }
+        );
     }
 
     #[test]
     fn trims_cuts_and_rounds_what_is_typed() {
-        let read = parsed(json!({ "name": format!("  {}  ", "n".repeat(70)), "prompt": "  as written  ", "cron": " 0\t8  * *\n1 ", "maxCost": " 2.555 ", "maxMinutes": 2.5, "model": " opus[1m] " }));
+        let read = parsed(
+            json!({ "name": format!("  {}  ", "n".repeat(70)), "prompt": "  as written  ", "cron": " 0\t8  * *\n1 ", "maxCost": " 2.555 ", "maxMinutes": 2.5, "model": " opus[1m] " }),
+        );
         assert_eq!((read.name.len(), read.prompt.as_str(), read.cron.as_str(), read.model.as_str()), (MAX_TRIGGER_NAME, "  as written  ", "0 8 * * 1", "opus[1m]"));
         assert_eq!((read.max_cost, read.max_minutes), (Num(256.0 * 0.01), Num(3.0)));
         assert_eq!(parsed(json!({ "maxCost": 1e9, "maxMinutes": "0x10" })).max_cost, Num(MAX_RUN_COST));
@@ -687,7 +721,16 @@ mod tests {
         assert_eq!(parse_allow_rules(&json!("Edit, Bash(git add a,b)\n\n Read ,Edit")), Some(vec!["Edit".into(), "Bash(git add a,b)".into(), "Read".into()]));
         assert_eq!(parse_allow_rules(&json!(["  Edit ", 3, "", "mcp__open-space__run_trigger"])), Some(vec!["Edit".into(), "mcp__open-space__run_trigger".into()]));
         assert_eq!(parse_allow_rules(&json!([])), Some(Vec::new()));
-        for bad in [json!(1), json!(null), json!({}), json!(["1Edit"]), json!("Bash()"), json!(format!("Bash({})", "😀".repeat(101))), json!(["Bash((a))"]), json!((0..41).map(|at| format!("R{at}")).collect::<Vec<_>>())] {
+        for bad in [
+            json!(1),
+            json!(null),
+            json!({}),
+            json!(["1Edit"]),
+            json!("Bash()"),
+            json!(format!("Bash({})", "😀".repeat(101))),
+            json!(["Bash((a))"]),
+            json!((0..41).map(|at| format!("R{at}")).collect::<Vec<_>>()),
+        ] {
             assert_eq!(parse_allow_rules(&bad), None, "{bad}");
         }
         assert!(parse_allow_rules(&json!(format!("Bash({})", "😀".repeat(100)))).is_some());
@@ -698,9 +741,24 @@ mod tests {
         let base = TriggerRestrict { plugins: vec!["a@b".into()], auto_memory_off: true, ..no_restrict() };
         let read = parse_restrict(&json!({ "claudeMd": ["/a/CLAUDE.md", "**/CLAUDE.md", "C:\\x", "/a/CLAUDE.md"], "skills": ["pdf", "anthropic-skills:pdf"], "mcpServers": ["claude.ai Gmail", "plugin:ecc:chrome-devtools"] }), &base).expect("restrictions");
         assert_eq!((read.plugins.clone(), read.claude_md.len(), read.auto_memory_off), (vec!["a@b".to_owned()], 3, true));
-        assert_eq!(parse_restrict(&json!({ "plugins": ["*"], "autoMemoryOff": false }), &base).map(|read| (read.plugins, read.auto_memory_off)), Ok((vec![ALL_PLUGINS.to_owned()], false)));
-        for bad in [json!(null), json!([]), json!({ "other": [] }), json!({ "plugins": "a@b" }), json!({ "plugins": ["a"] }), json!({ "plugins": null }), json!({ "claudeMd": ["relative/CLAUDE.md"] }),
-            json!({ "claudeMd": ["/a\nb"] }), json!({ "skills": ["é"] }), json!({ "autoMemoryOff": 1 }), json!({ "mcpServers": ["x "] }), json!({ "skills": vec!["s"; MAX_RESTRICTED + 1] })] {
+        assert_eq!(
+            parse_restrict(&json!({ "plugins": ["*"], "autoMemoryOff": false }), &base).map(|read| (read.plugins, read.auto_memory_off)),
+            Ok((vec![ALL_PLUGINS.to_owned()], false))
+        );
+        for bad in [
+            json!(null),
+            json!([]),
+            json!({ "other": [] }),
+            json!({ "plugins": "a@b" }),
+            json!({ "plugins": ["a"] }),
+            json!({ "plugins": null }),
+            json!({ "claudeMd": ["relative/CLAUDE.md"] }),
+            json!({ "claudeMd": ["/a\nb"] }),
+            json!({ "skills": ["é"] }),
+            json!({ "autoMemoryOff": 1 }),
+            json!({ "mcpServers": ["x "] }),
+            json!({ "skills": vec!["s"; MAX_RESTRICTED + 1] }),
+        ] {
             assert_eq!(parse_restrict(&bad, &base), Err(TriggerError::Restrict), "{bad}");
         }
         for own in ["open-space", "playwright", "shared-browser", "claude-in-chrome", "tester-browser-1", "tester-shared-12"] {
@@ -724,7 +782,10 @@ mod tests {
         let on_codex = TriggerInput { provider: Some("codex".into()), model: "a".into(), ..hook() };
         let run = |raw: Value| tuned_trigger(&on_codex, &parse_run_tune(&raw).expect("a tune"));
         assert_eq!(run(json!({ "provider": "claude" })), TriggerInput { provider: None, ..on_codex.clone() });
-        assert_eq!(run(json!({ "provider": "gemini", "model": "b", "effort": "low" })), TriggerInput { provider: Some("gemini".into()), model: "b".into(), effort: OrEmpty(Some(Effort::Low)), ..on_codex.clone() });
+        assert_eq!(
+            run(json!({ "provider": "gemini", "model": "b", "effort": "low" })),
+            TriggerInput { provider: Some("gemini".into()), model: "b".into(), effort: OrEmpty(Some(Effort::Low)), ..on_codex.clone() }
+        );
         assert_eq!(run(json!({})), on_codex);
     }
 
@@ -739,7 +800,9 @@ mod tests {
 
     #[test]
     fn reads_the_public_address_of_the_webhooks() {
-        for (typed, address) in [("", ""), ("  ", ""), (" HTTPS://Example.com:443/a/b//  ", "https://example.com/a/b"), ("http://host:8080/", "http://host:8080"), ("http://host/?", "http://host")] {
+        for (typed, address) in
+            [("", ""), ("  ", ""), (" HTTPS://Example.com:443/a/b//  ", "https://example.com/a/b"), ("http://host:8080/", "http://host:8080"), ("http://host/?", "http://host")]
+        {
             assert_eq!(hooks_address_of(typed).as_deref(), Some(address), "{typed}");
         }
         for bad in ["host.com", "ftp://host", "https://host?q=1", "https://host#x", "https://me@host", "https://:pw@host", "https://", &format!("https://{}", "h".repeat(300))] {
@@ -750,7 +813,20 @@ mod tests {
 
     #[test]
     fn finds_the_last_firing_of_each_trigger() {
-        let run = |id: &str, trigger: &str, at: f64| TriggerRun { id: id.into(), trigger_id: trigger.into(), at: Num(at), source: TriggerRunSource::Cron, outcome: TriggerRunOutcome::Started, session_id: None, error: None, end: None, told: None, places: None, script: None, times: None };
+        let run = |id: &str, trigger: &str, at: f64| TriggerRun {
+            id: id.into(),
+            trigger_id: trigger.into(),
+            at: Num(at),
+            source: TriggerRunSource::Cron,
+            outcome: TriggerRunOutcome::Started,
+            session_id: None,
+            error: None,
+            end: None,
+            told: None,
+            places: None,
+            script: None,
+            times: None,
+        };
         let runs = [run("1", "a", 2.0), run("2", "b", 1.0), run("3", "a", 3.0), run("4", "a", 3.0)];
         let last = last_runs(&runs);
         assert_eq!((last.len(), last["a"].id.as_str(), last["b"].id.as_str()), (2, "3", "2"));

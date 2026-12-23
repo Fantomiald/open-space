@@ -13,6 +13,7 @@ macro_rules! shape {
     };
 }
 
+pub mod automata;
 pub mod cron;
 pub mod scripts;
 pub mod teams;
