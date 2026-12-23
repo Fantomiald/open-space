@@ -4,10 +4,13 @@
 //! look is the page's. A control takes the `Theme` it is drawn in and keeps nothing: what it needs from one frame to the
 //! next (a text being typed, a menu open) is a field of the screen that draws it.
 
+pub mod autosave;
 pub mod buttons;
 pub mod choices;
 pub mod fields;
 pub mod over;
+pub mod qr;
+pub mod undo;
 
 #[cfg(test)]
 mod tests;

@@ -3,7 +3,9 @@
 mod buttons;
 mod choices;
 mod fields;
+mod kept;
 mod over;
+mod qr;
 
 use rune::runtime::ElementInfo;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};
