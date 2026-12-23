@@ -29,7 +29,7 @@ type OnMessage = Box<dyn FnMut(Json)>;
 type OnExit = Box<dyn FnOnce(ExitInfo)>;
 
 /// A scripted stand-in for the claude process: the tests feed it captured lines and watch what the session writes back.
-pub(super) struct FakeProcess {
+pub(in crate::sessions::session) struct FakeProcess {
     pub alive: Cell<bool>,
     pub sent: RefCell<Vec<String>>,
     pub sent_images: RefCell<Vec<usize>>,
@@ -82,7 +82,7 @@ impl FakeProcess {
     }
 }
 
-pub(super) struct Fake(Rc<FakeProcess>);
+pub(in crate::sessions::session) struct Fake(Rc<FakeProcess>);
 
 impl ProcessHandle for Fake {
     fn alive(&self) -> bool {
@@ -124,12 +124,12 @@ impl ProcessHandle for Fake {
     }
 }
 
-pub(super) fn fixture_lines(name: &str) -> Vec<String> {
+pub(in crate::sessions::session) fn fixture_lines(name: &str) -> Vec<String> {
     let file = fixture(&format!("{name}.jsonl"));
     std::fs::read_to_string(file).expect("the fixture is there").lines().filter(|line| !line.is_empty()).map(str::to_owned).collect()
 }
 
-pub(super) struct Deps {
+pub(in crate::sessions::session) struct Deps {
     pub dir: TempDir,
     pub log: SessionLog,
     pub processes: RefCell<Vec<Rc<FakeProcess>>>,
@@ -232,7 +232,7 @@ impl SessionDeps for Rc<Deps> {
 }
 
 /// A session in its own folder, and everything it told.
-pub(super) struct Context {
+pub(in crate::sessions::session) struct Context {
     pub deps: Rc<Deps>,
     pub session: Rc<Session>,
 }
@@ -314,28 +314,28 @@ impl Context {
 }
 
 /// Runs a test on the server's one thread, with time moved by hand.
-pub(super) async fn local<T>(test: impl Future<Output = T>) -> T {
+pub(in crate::sessions::session) async fn local<T>(test: impl Future<Output = T>) -> T {
     LocalSet::new().run_until(test).await
 }
 
 /// Lets `ms` go by, and every task that was due run.
-pub(super) async fn wait(ms: u64) {
+pub(in crate::sessions::session) async fn wait(ms: u64) {
     tokio::time::sleep(Duration::from_millis(ms)).await;
 }
 
 /// The words of a result line.
-pub(super) fn result(text: &str) -> Value {
+pub(in crate::sessions::session) fn result(text: &str) -> Value {
     json!({ "type": "result", "subtype": "success", "is_error": false, "result": text, "duration_ms": 900 })
 }
 
-pub(super) fn init(conversation: &str) -> Value {
+pub(in crate::sessions::session) fn init(conversation: &str) -> Value {
     json!({ "type": "system", "subtype": "init", "model": "m", "slash_commands": [], "session_id": conversation })
 }
 
-pub(super) fn text_message(text: &str) -> Value {
+pub(in crate::sessions::session) fn text_message(text: &str) -> Value {
     json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": text }] } })
 }
 
-pub(super) fn can_use_tool(request_id: &str, tool: &str, input: Value) -> Value {
+pub(in crate::sessions::session) fn can_use_tool(request_id: &str, tool: &str, input: Value) -> Value {
     json!({ "type": "control_request", "request_id": request_id, "request": { "subtype": "can_use_tool", "tool_name": tool, "input": input, "tool_use_id": "t1" } })
 }

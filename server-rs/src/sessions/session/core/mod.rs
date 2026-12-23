@@ -6,7 +6,7 @@ mod lifecycle;
 mod queue;
 mod requests;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 mod turn;
 
 use std::rc::Rc;

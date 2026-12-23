@@ -351,7 +351,6 @@ impl Session {
         inner.cap_timer = Some(timer);
     }
 
-    #[allow(dead_code)] // called by the pause of the usage limit, not carried yet
     pub(crate) fn stop_cap_clock(&self) {
         let now = self.now();
         let mut inner = self.set();
