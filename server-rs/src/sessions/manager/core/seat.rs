@@ -1,0 +1,393 @@
+//! What each session is given: its process, its log, and the rest of the server through the list.
+
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+
+use futures_util::future::{LocalBoxFuture, ready};
+use shared::types::{AddedAgent, AttentionKind, ClaudeSettings, CodeRepo, ImageUpload, Quota, Record, SentFile, ServerMessage, SessionInfo, SlashCommand, WorkerCli};
+
+use crate::claude::asides::Titler;
+use crate::claude::process::{LaunchOptions, ProcessHandle, ProcessHandlers, Ways};
+use crate::claude::stream::normalizer::AgentLaunch;
+use crate::files::guard::attachments::{attachments_folder, bundle_page, copy_attachment, save_attachment};
+use crate::files::guard::paths::resolve_allowed_directory;
+use crate::files::guard::uploads::{upload_path, uploads_folder};
+use crate::git::worktrees::code_repo::{branch_at, code_repo_of, code_repo_of_command};
+use crate::i18n::st;
+use crate::mods::mods_folder;
+use crate::scripts::shell::ShellRunner;
+use crate::sessions::manager::{ManagerDeps, SessionManager};
+use crate::sessions::session::{Session, SessionDeps, TurnEnd};
+use crate::sessions::store::conversations::agent_launch;
+use crate::sessions::store::log::SessionLog;
+
+struct Seat {
+    manager: Weak<SessionManager>,
+    deps: Rc<dyn ManagerDeps>,
+    id: String,
+    log: SessionLog,
+}
+
+impl Seat {
+    fn manager(&self) -> Option<Rc<SessionManager>> {
+        self.manager.upgrade()
+    }
+
+    fn attachments(&self) -> PathBuf {
+        attachments_folder(&self.deps.config().data_dir)
+    }
+
+    /// The account it runs on, unless it runs on an agent: what an agent spends is its own account's, never Claude's.
+    fn claude_account(&self) -> Option<String> {
+        let manager = self.manager()?;
+        let info = manager.get(&self.id)?.snapshot();
+        info.provider.is_none().then(|| manager.account_of(&self.id))
+    }
+}
+
+impl SessionDeps for Seat {
+    fn spawn_process(&self, launch: LaunchOptions, handlers: ProcessHandlers) -> Result<Rc<dyn ProcessHandle>, String> {
+        let manager = self.manager().ok_or_else(|| st().sessions.stopping_no_start.to_owned())?;
+        manager.spawn(&self.id, launch, handlers)
+    }
+
+    fn log(&self) -> SessionLog {
+        self.log.clone()
+    }
+
+    fn broadcast(&self, message: ServerMessage) {
+        self.deps.broadcast(message);
+    }
+
+    fn persist(&self) {
+        if let Some(manager) = self.manager() {
+            manager.save();
+        }
+    }
+
+    fn on_init_commands(&self, names: Vec<String>) {
+        if let Some(manager) = self.manager() {
+            manager.on_init_commands(&self.id, names);
+        }
+    }
+
+    fn on_command_details(&self, commands: Vec<SlashCommand>) {
+        if let Some(manager) = self.manager() {
+            manager.set_command_details(commands);
+        }
+    }
+
+    fn on_quota(&self, quota: Quota) {
+        if let Some(manager) = self.manager() {
+            manager.set_quota(quota, &manager.account_of(&self.id));
+        }
+    }
+
+    fn allowed_directory(&self, cwd: &str) -> Option<String> {
+        self.manager()?.allowed(cwd)
+    }
+
+    fn save_image(&self, image: &ImageUpload) -> Result<String, String> {
+        save_attachment(&self.attachments(), image).map_err(|error| error.to_string())
+    }
+
+    fn live_count(&self) -> usize {
+        self.manager().map_or(0, |manager| manager.live_count())
+    }
+
+    fn max_live(&self) -> usize {
+        self.deps.config().max_live as usize
+    }
+
+    fn idle_ms(&self) -> u64 {
+        self.deps.config().idle_ms
+    }
+
+    fn agent_launch(&self, cwd: &str, conversation: &str, agent: &str) -> Option<AgentLaunch> {
+        let launch = agent_launch(cwd, conversation, agent, &self.deps.home())?;
+        Some(AgentLaunch { call: launch.call, r#type: launch.r#type, description: launch.description })
+    }
+
+    fn on_spend(&self, dollars: f64, uncounted: Option<&str>) {
+        if let Some(manager) = self.manager() {
+            manager.spent_on(&self.id, dollars, uncounted);
+        }
+    }
+
+    fn settles(&self) -> bool {
+        self.claude_account().zip(self.deps.accounts()).is_some_and(|(account, accounts)| accounts.settles(&account))
+    }
+
+    fn costless(&self) -> bool {
+        self.claude_account().zip(self.deps.accounts()).is_some_and(|(account, accounts)| accounts.free(&account))
+    }
+
+    fn on_attention(&self, kind: AttentionKind, session: &SessionInfo) {
+        self.deps.on_attention(kind, session);
+    }
+
+    fn on_subagent_left(&self, kind: &str) {
+        self.deps.on_subagent_left(&self.id, kind);
+    }
+
+    fn on_files(&self, caption: &str, files: &[SentFile]) {
+        self.deps.on_files(&self.id, caption, files);
+    }
+
+    fn shared_browser(&self) -> bool {
+        self.manager().is_some_and(|manager| manager.has_shared_browser(&self.id))
+    }
+
+    fn chrome(&self) -> bool {
+        self.manager().is_some_and(|manager| manager.state.borrow().launched_browsers.get(&self.id).is_some_and(|browsers| browsers.chrome))
+    }
+
+    fn secret_names(&self) -> Option<Vec<String>> {
+        Some(self.deps.secrets()?.names(&self.id))
+    }
+
+    fn titler(&self) -> Option<Titler> {
+        self.deps.titler()
+    }
+
+    fn workers(&self) -> Vec<WorkerCli> {
+        self.manager().map(|manager| manager.workers_of(&self.id)).unwrap_or_default()
+    }
+
+    fn image_workers(&self) -> Vec<WorkerCli> {
+        self.manager().map(|manager| manager.image_workers_of(&self.id)).unwrap_or_default()
+    }
+
+    fn added_agents(&self) -> Vec<AddedAgent> {
+        self.deps.added_agents()
+    }
+
+    fn stop_workers(&self) {
+        if let Some(workers) = self.manager().and_then(|manager| manager.workers()) {
+            workers.stop_session(&self.id);
+        }
+    }
+
+    fn inherited_secrets(&self) -> Vec<String> {
+        self.deps.secrets().filter(|secrets| secrets.lasting()).map(|secrets| secrets.inherited(&self.id)).unwrap_or_default()
+    }
+
+    fn upload_path(&self, id: &str) -> Option<PathBuf> {
+        upload_path(&uploads_folder(&self.deps.config().data_dir), id)
+    }
+
+    fn copy_file(&self, path: String) -> LocalBoxFuture<'static, Option<String>> {
+        let folder = self.attachments();
+        Box::pin(async move { copy_attachment(&folder, Path::new(&path)).await })
+    }
+
+    fn bundle_page(&self, page: String, files: Record<String>) -> LocalBoxFuture<'static, Option<String>> {
+        let folder = self.attachments();
+        let sources: Vec<(String, PathBuf)> = files.iter().map(|(name, path)| (name.to_owned(), PathBuf::from(path))).collect();
+        if sources.is_empty() {
+            return Box::pin(ready(None));
+        }
+        Box::pin(async move { bundle_page(&folder, &page, &sources).await })
+    }
+
+    fn project_home(&self, cwd: &str) -> Option<String> {
+        // every mod's session counts in one project, the mods folder
+        let parent = Path::new(cwd).parent()?;
+        self.deps.config().own_roots.iter().find(|root| root.as_path() == parent).map(|root| root.to_string_lossy().into_owned())
+    }
+
+    fn make_room(&self) -> bool {
+        self.manager().is_some_and(|manager| manager.make_room(&self.id))
+    }
+
+    fn mentioned(&self, text: &str) -> String {
+        self.manager().map(|manager| manager.introduce_mentioned(&self.id, text)).unwrap_or_default()
+    }
+
+    fn identity(&self) -> (String, String) {
+        self.deps.identity()
+    }
+
+    fn agent_ways(&self, id: &str) -> Option<Ways> {
+        self.deps.agent_ways(id)
+    }
+
+    fn claude_settings(&self) -> Option<ClaudeSettings> {
+        self.deps.claude_settings()
+    }
+
+    fn hidden(&self) -> Vec<String> {
+        self.deps.hidden()
+    }
+
+    fn prompt_suggestions(&self) -> bool {
+        self.deps.prompt_suggestions()
+    }
+
+    fn peer_name(&self, address: &str) -> Option<String> {
+        Some(self.manager()?.peer_name(address))
+    }
+
+    fn name_taken(&self, name: &str) -> bool {
+        self.manager().is_some_and(|manager| manager.taken_names(&self.id).contains(&name.to_lowercase()))
+    }
+
+    fn now(&self) -> f64 {
+        self.deps.now()
+    }
+
+    fn run_shell(&self) -> Option<Rc<dyn ShellRunner>> {
+        self.deps.run_shell()
+    }
+
+    fn grace_ms(&self) -> u64 {
+        self.deps.grace_ms()
+    }
+
+    fn on_turn_end(&self, session: &SessionInfo, how: TurnEnd) {
+        if let Some(manager) = self.manager() {
+            manager.turn_ended(&session.id, how);
+        }
+    }
+
+    fn on_agent_turn(&self, tokens: Option<f64>) {
+        if let Some(manager) = self.manager() {
+            manager.record_agent_turn(&self.id, tokens);
+        }
+    }
+
+    fn on_auto_compact_failed(&self) {
+        if let Some(manager) = self.manager() {
+            manager.state.borrow_mut().idle_compact_paused = true;
+        }
+    }
+
+    fn on_cleared(&self) {
+        if let Some(manager) = self.manager() {
+            manager.state.borrow_mut().awaiting_tag.insert(self.id.clone());
+        }
+    }
+
+    fn known_reset(&self) -> Option<f64> {
+        let manager = self.manager()?;
+        manager.known_reset(&manager.account_of(&self.id))
+    }
+
+    fn on_pause_changed(&self) {
+        if let Some(manager) = self.manager() {
+            manager.pause_changed(&self.id);
+        }
+    }
+
+    fn agent_off(&self, provider: &str) -> bool {
+        self.deps.agent_off(provider)
+    }
+
+    fn code_repo(&self, file: &str) -> Option<CodeRepo> {
+        code_repo_of(Path::new(file))
+    }
+
+    fn code_repo_of_command(&self, command: &str) -> Option<CodeRepo> {
+        code_repo_of_command(command, &self.deps.home().to_string_lossy())
+    }
+
+    fn branch_at(&self, root: &str) -> Option<String> {
+        branch_at(Path::new(root))
+    }
+
+    fn run_permission_ms(&self) -> u64 {
+        self.deps.run_permission_ms()
+    }
+}
+
+impl SessionManager {
+    /// The folders a session may run in: the user's, and Atrium's own.
+    pub(crate) fn roots(&self) -> Vec<PathBuf> {
+        let config = self.deps.config();
+        config.roots.iter().chain(&config.own_roots).cloned().collect()
+    }
+
+    /// The real path of a folder inside the roots.
+    pub(crate) fn allowed(&self, directory: &str) -> Option<String> {
+        let home = self.deps.home().to_string_lossy().into_owned();
+        resolve_allowed_directory(directory, &self.roots(), &home).map(|folder| folder.to_string_lossy().into_owned())
+    }
+
+    pub(crate) fn create_session(&self, info: SessionInfo, log: SessionLog) -> Rc<Session> {
+        let seat = Seat { manager: self.this.clone(), deps: self.deps.clone(), id: info.id.clone(), log };
+        Session::new(info, Rc::new(seat))
+    }
+
+    /// The process of a session: Claude Code with its account, its browsers and its tools, or another agent.
+    fn spawn(&self, id: &str, mut launch: LaunchOptions, handlers: ProcessHandlers) -> Result<Rc<dyn ProcessHandle>, String> {
+        if self.stopping() {
+            return Err(st().sessions.stopping_no_start.to_owned());
+        }
+        if launch.acp.is_some() {
+            return self.spawn_on_agent(id, launch, handlers);
+        }
+        let factory = self.deps.spawn_process().ok_or_else(|| st().sessions.claude_missing.to_owned())?;
+        let account = self.account_of(id);
+        if let Some(accounts) = self.deps.accounts() {
+            if accounts.over_budget(&account) {
+                return Err((st().sessions.over_budget)(&accounts.name_of(&account)));
+            }
+            if let Some((was, now)) = accounts.moved(&account) {
+                return Err((st().sessions.account_moved)(&accounts.name_of(&account), &was, &now));
+            }
+            launch.env = accounts.env(&account)?;
+        }
+        launch.env.extend(self.deps.secret_env(id));
+        self.state.borrow_mut().launched_accounts.insert(id.to_owned(), account);
+        let browsers = self.browser_launch(id);
+        self.state.borrow_mut().launched_browsers.insert(id.to_owned(), browsers.clone());
+        if browsers.chrome {
+            self.deps.open_user_chrome();
+        }
+        let untrusted = self.get(id).is_some_and(|session| session.snapshot().untrusted == Some(true));
+        launch.open_space_mcp = self.deps.open_space_mcp(id, untrusted);
+        launch.workers = self.workers_of(id);
+        if !launch.workers.is_empty() {
+            launch.image_workers = self.image_workers_of(id);
+        }
+        launch.allowed_tools.extend(self.tools_allowed_with(&browsers));
+        let data_dir = self.deps.config().data_dir.clone();
+        launch.add_dirs = [uploads_folder(&data_dir), mods_folder(&data_dir)].map(|folder| folder.to_string_lossy().into_owned()).to_vec();
+        (launch.mcp_config, launch.agents, launch.chrome) = (browsers.mcp_config, browsers.agents, browsers.chrome);
+        Ok(factory(launch, handlers))
+    }
+
+    /// The account a session runs on: its own while that account is still there, else the main one ("").
+    pub(crate) fn account_of(&self, id: &str) -> String {
+        let account = self.get(id).and_then(|session| session.snapshot().account);
+        account.filter(|account| self.deps.accounts().is_some_and(|accounts| accounts.has(account))).unwrap_or_default()
+    }
+
+    /// The workers a session may delegate to: none without the open-space tools (an untrusted folder, no MCP server).
+    pub(crate) fn workers_of(&self, id: &str) -> Vec<WorkerCli> {
+        let untrusted = self.get(id).is_some_and(|session| session.snapshot().untrusted == Some(true));
+        if self.deps.open_space_mcp(id, untrusted).is_none() {
+            return Vec::new();
+        }
+        self.workers().map(|workers| workers.available()).unwrap_or_default()
+    }
+
+    fn image_workers_of(&self, id: &str) -> Vec<WorkerCli> {
+        if self.workers_of(id).is_empty() {
+            return Vec::new();
+        }
+        self.workers().map(|workers| workers.image_workers()).unwrap_or_default()
+    }
+
+    /// What an answer cost: on Claude its account's budget, on an agent the usage ledger's at the turn's end.
+    fn spent_on(&self, id: &str, dollars: f64, uncounted: Option<&str>) {
+        let Some(session) = self.get(id) else { return };
+        if session.snapshot().provider.is_none() {
+            if let Some(accounts) = self.deps.accounts() {
+                accounts.spend(&self.account_of(id), dollars, uncounted);
+            }
+        } else if dollars > 0.0 {
+            *self.state.borrow_mut().agent_spent.entry(id.to_owned()).or_default() += dollars;
+        }
+    }
+}
