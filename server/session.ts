@@ -35,6 +35,8 @@ import { checkoutHome } from './worktrees.ts';
 import { draftTitle } from './names.ts';
 import type { Titler } from './auto-title.ts';
 
+const MAX_LEFT = 100;
+
 export interface SessionDeps {
   spawnProcess: ProcessFactory;
   log: SessionLog;
@@ -716,6 +718,8 @@ export class Session {
   }
 
   private moveTo(place: ConversationPlace, filesFollow: boolean) {
+    const left = this.info.resumable ? this.conversationId : undefined;
+    if (left && !this.info.leftConversations?.includes(left)) this.info.leftConversations = [...(this.info.leftConversations ?? []), left].slice(-MAX_LEFT);
     Object.assign(this.info, { conversationId: undefined, forkOf: undefined, forkAt: undefined }, place);
     this.info.filesMovedOn = filesFollow ? undefined : true;
     this.info.context = undefined;

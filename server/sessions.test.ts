@@ -5484,6 +5484,8 @@ describe('going back in a session', () => {
     await started(id, 'other');
     const launch = processes.at(-1)!.launch;
     assert.deepEqual([launch.forkOf, launch.forkAt, launch.resume], [id, 'uuid-A1', false]);
+    assert.deepEqual(find(id).leftConversations, [id]);
+    assert.deepEqual(await manager.conversations(folder), [], 'what it left is not one more conversation to resume');
     assert.notEqual(launch.sessionId, id);
     assert.equal(find(id).rewound, undefined, 'a message sent: nothing to undo any more');
     await turn(id, 'B2', 'after other\n');

@@ -1409,7 +1409,7 @@ export class SessionManager {
   async conversations(directory: string, query?: string, signal?: AbortSignal): Promise<Conversation[]> {
     const cwd = resolveAllowedDirectory(directory, this.roots());
     if (!cwd) throw new Error(st.sessions.outsideRoots);
-    const open = new Set([...this.sessions.values()].map((session) => session.conversationId));
+    const open = new Set([...this.sessions.values()].flatMap((session) => [session.conversationId, ...(session.snapshot().leftConversations ?? [])]));
     const [found, archived] = await Promise.all([
       query ? searchConversations(cwd, query, open, this.deps.home, this.conversationTags.all(), { signal }) : listConversations(cwd, open, this.deps.home),
       desktopArchived(this.deps.home).catch(() => new Set<string>()),
@@ -2539,6 +2539,10 @@ const storedCommands = (raw: unknown): SlashCommand[] => asArray(raw).map(asJson
 const storedTurn = (value: unknown) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined);
 
 const storedId = (value: unknown) => (/^[\w-]{1,100}$/.test(asString(value)) ? asString(value) : undefined);
+const storedLeft = (raw: unknown) => {
+  const left = asArray(raw).flatMap((each) => storedId(each) ?? []);
+  return left.length ? left : undefined;
+};
 const storedPlace = (raw: unknown): ConversationPlace => {
   const place = asJson(raw);
   return { conversationId: storedId(place.conversationId), forkOf: storedId(place.forkOf), forkAt: storedId(place.forkAt), resumable: place.resumable === true };
@@ -2608,6 +2612,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     toldPlace: asString(raw.toldPlace) || undefined,
     checkpointFrom: storedTurn(raw.checkpointFrom),
     filesMovedOn: raw.filesMovedOn === true || undefined,
+    leftConversations: storedLeft(raw.leftConversations),
     rewound: storedRewound(raw.rewound),
     versions: storedVersions(raw.versions),
     toldSharedBrowser: raw.toldSharedBrowser === true || undefined,

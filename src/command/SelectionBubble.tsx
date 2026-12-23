@@ -54,7 +54,8 @@ export function SelectionBubble({ scroller, thread, onSend }: { scroller: RefObj
       const under = window.matchMedia('(pointer: coarse)').matches || first.top - element.offsetHeight - GAP < (frame?.top ?? 0);
       const line = under ? last : first;
       const top = under ? line.bottom + GAP : line.top - element.offsetHeight - GAP;
-      const left = Math.max(GAP, Math.min(line.left + line.width / 2 - element.offsetWidth / 2, window.innerWidth - GAP - element.offsetWidth));
+      const edges = { left: (frame?.left ?? 0) + GAP, right: Math.min(frame?.right ?? window.innerWidth, window.innerWidth) - GAP };
+      const left = Math.max(edges.left, Math.min(line.left + line.width / 2 - element.offsetWidth / 2, edges.right - element.offsetWidth));
       element.style.setProperty('--bubble-left', `${Math.round(left)}px`);
       element.style.setProperty('--bubble-top', `${Math.round(top)}px`);
       element.dataset.away = String(!!frame && (line.bottom < frame.top || line.top > frame.bottom));

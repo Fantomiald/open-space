@@ -1,5 +1,5 @@
 // Checkpoints: what a session's repository held at the end of each of its turns, kept as commits under
-// refs/atrium/<session>/<n>, so the user can bring its files back to a turn ("Revenir ici"). Nothing the user sees
+// refs/atrium/<session>/<n>, so the user can bring its files back to a turn (going back before a message). Nothing the user sees
 // in git moves: the commits are made through a temporary index (a copy of theirs), never on a branch, and a restore
 // only writes and removes files of the working tree; HEAD, the index, the branches and the stashes stay as they were.
 // The untracked files git does not ignore are kept too, up to a size; the ignored ones are never touched.

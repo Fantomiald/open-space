@@ -598,6 +598,8 @@ export interface SessionInfo {
   worktree?: WorktreeInfo;
   /** the oldest of its checkpoints still kept (server/checkpoints.ts); absent when it has none */
   checkpointFrom?: number;
+  /** the conversations a rewind or another answer left behind: not offered to resume */
+  leftConversations?: string[];
   /** it went back before a message and has not worked since: what undoing it brings back */
   rewound?: Rewound;
   /** the versions of its last answer, once it was asked again (absent: only one) */

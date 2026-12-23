@@ -239,7 +239,7 @@ function shapes(machine: string) {
   } satisfies Shape<WorktreeInfo>);
   // team, trigger, hidden and spawnedBy are left out: they name things this computer does not have
   const session = z.object({
-    ref: may(str), id, name: str, cwd: str, model: str, activeModel: str, forkOf: may(rawId), forkAt: may(rawId), checkpointFrom: may(num), filesMovedOn: may(yes), rewound: may(rewound), versions: may(versions), claudeVersion: may(str), compacting: may(z.enum(['auto', 'manual'])), quietFrom: may(num), effort: may(z.enum(EFFORTS)),
+    ref: may(str), id, name: str, cwd: str, model: str, activeModel: str, forkOf: may(rawId), forkAt: may(rawId), checkpointFrom: may(num), filesMovedOn: may(yes), leftConversations: may(list(rawId)), rewound: may(rewound), versions: may(versions), claudeVersion: may(str), compacting: may(z.enum(['auto', 'manual'])), quietFrom: may(num), effort: may(z.enum(EFFORTS)),
     ultracode: may(bool), fastMode: may(bool), fastModeBlocked: may(str), permissionMode: z.enum(PERMISSION_MODES), introducedAs: may(str), tags: may(strs), suggestedTag: may(str), title: may(str), titleDraft: may(yes), named: may(yes),
     untrusted: may(bool), pending: may(list(z.object({ id: str, text: str, since: num } satisfies Shape<PendingItem>))), dismissedPending: may(strs),
     git: may(z.object({ dirty: num, unpushed: num, noUpstream: bool, branch: str } satisfies Shape<GitPending>)),

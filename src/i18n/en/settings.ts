@@ -346,7 +346,7 @@ export const settings: Dictionary['settings'] = {
       computerApps: { title: 'Apps always allowed', hint: 'The agent uses them without asking, in the sessions you turn the Mac apps on for.', none: 'None', remove: 'Remove', removeLabel: (name) => `Remove ${name}` },
       keptSites: { title: 'Sites kept signed in', hint: 'The shared browser stays signed in there, subdomains included. One site per line, Google and YouTube already are.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Automatic mini window', hint: 'A tester’s browser opens in a mini window when you leave the Browser view.' },
-      keepCheckpoints: { title: 'Keep a checkpoint per turn', hint: 'The repository’s files at the end of each turn, 50 per session, stored in its .git: what “Go back here” brings back. Off, the next turns keep none.' },
+      keepCheckpoints: { title: 'Keep a checkpoint per turn', hint: 'The repository’s files at the end of each turn, 50 per session, stored in its .git: what going back before a message brings back. Off, the next turns keep none.' },
       agentCursor: { title: 'Agent’s cursor', hint: 'When an agent works in a browser or a simulator, its cursor and an outline in its colour show where it acts.' },
       roots: { title: 'Allowed folders', hint: 'Check the ones where you keep your projects.' },
       defaultFolder: { title: 'Default folder', hint: 'Shift+N starts a session in it.' },

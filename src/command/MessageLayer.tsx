@@ -8,6 +8,7 @@ import type { FeedItem } from '../state/feed.ts';
 import { answerOf, goesBack, pointOf } from '../state/message-points.ts';
 import { useQuotes } from '../state/quotes.ts';
 import { useSessions } from '../state/sessions.ts';
+import { modelName, retryModels } from '../state/retry-models.ts';
 import type { ThreadMessage } from '../state/thread-message.ts';
 import { ContextMenu } from './ContextMenu.tsx';
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CopyIcon, ForkIcon, ForwardIcon, MoreIcon, PlusIcon, RefreshIcon, UndoIcon } from './Icons.tsx';
@@ -43,7 +44,8 @@ const below = (event: MouseEvent<HTMLElement>): Place => {
   return { at: { x: box.left, y: box.bottom + 4 }, keyboard: event.detail === 0, anchor: event.currentTarget };
 };
 
-const focusField = (id: string) => requestAnimationFrame(() => document.getElementById(`composer-field-${id}`)?.focus());
+const fieldOf = (id: string) => `composer-field-${id}`;
+const focusField = (id: string) => requestAnimationFrame(() => document.getElementById(fieldOf(id))?.focus());
 
 function sendTo(target: string, text: string, from: string) {
   useQuotes.getState().quote(target, { text, from });
@@ -62,7 +64,7 @@ function Destinations({ text, thread, close }: { text: string; thread: ThreadMes
   const pick = (target: string) => () => { close(); sendTo(target, text, thread.source); };
   return (
     <>
-      {others.map((session) => <button key={session.id} type="button" role="menuitem" onClick={pick(session.id)}><SessionPin session={session} /><span className="cp-message-menu__name">{displayName(session)}</span></button>)}
+      {others.map((session) => <button key={session.id} type="button" role="menuitem" onClick={pick(session.id)}><span className="cp-message-menu__pin"><SessionPin session={session} /></span><span className="cp-message-menu__name">{displayName(session)}</span></button>)}
       {others.length > 0 && creates && <hr className="cp-list__menu-line" />}
       {creates && <button type="button" role="menuitem" onClick={pick(LAUNCHER_DRAFT)}><PlusIcon />{t.session.message.newSession}</button>}
     </>
@@ -74,15 +76,14 @@ function RetryItems({ session, close }: { session: SessionInfo; close: () => voi
   const send = useSessions((s) => s.send);
   const words = t.session.message;
   const current = session.model || 'default';
-  const retry = (model?: string) => () => { close(); send({ t: 'retry', sessionId: session.id, ...(model === undefined ? {} : { model: model === 'default' ? '' : model }) }); };
-  const nameOf = (value: string, label: string) => (value === 'default' ? t.session.models.default : label.replace(/\s*\(.*\)$/, ''));
+  const retry = (model?: string) => () => { close(); send({ t: 'retry', sessionId: session.id, ...(model === undefined ? {} : { model }) }); };
   const now = models.find((model) => model.value === current);
-  const others = models.filter((model) => model.value !== current);
+  const others = retryModels(models, current);
   return (
     <>
-      <button type="button" role="menuitem" onClick={retry()}><RefreshIcon />{words.retry}{now && <span className="cp-message-menu__hint">{nameOf(now.value, now.label)}</span>}</button>
+      <button type="button" role="menuitem" onClick={retry()}><RefreshIcon />{words.retry}{now && <span className="cp-message-menu__hint">{modelName(now)}</span>}</button>
       {others.length > 0 && <hr className="cp-list__menu-line" />}
-      {others.map((model) => <button key={model.value} type="button" role="menuitem" title={model.description} className="cp-message-menu__model" onClick={retry(model.value)}>{words.retryWith(nameOf(model.value, model.label))}</button>)}
+      {others.map((model) => <button key={model.value} type="button" role="menuitem" title={model.description} className="cp-message-menu__model" onClick={retry(model.value)}>{words.retryWith(modelName(model))}</button>)}
     </>
   );
 }
@@ -128,18 +129,21 @@ export function MessageLayer({ thread, scroller, children }: { thread: ThreadMes
   }, [scroller, open]);
 
   const back = goesBack(session);
+  const lastEscape = useRef(0);
   const idle = !!session && !isRunning(session);
   const selected = useSessions((s) => !!session && s.selectedId === session.id);
   useEffect(() => {
     if (!selected || !session || !items || !back || !idle || !rewinds) return;
-    let last = 0;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') { last = 0; return; }
-      if (event.defaultPrevented || event.repeat || document.querySelector('dialog[open], .cp-context-menu')) return;
-      if (event.timeStamp - last > DOUBLE_PRESS_MS) { last = event.timeStamp; return; }
-      last = 0;
+      if (event.key !== 'Escape') { lastEscape.current = 0; return; }
+      const inField = event.target instanceof Element && event.target.id === fieldOf(session.id);
+      if (!inField || event.repeat || document.querySelector('dialog[open], .cp-context-menu')) return;
+      if (event.defaultPrevented || event.timeStamp - lastEscape.current > DOUBLE_PRESS_MS) { lastEscape.current = event.timeStamp; return; }
+      lastEscape.current = 0;
       const mine = items.findLast((item) => item.kind === 'user');
-      if (mine?.kind === 'user' && !readDraft(session.id).trim()) setRewinding({ before: mine.id, text: mine.text, own: true });
+      if (mine?.kind !== 'user' || readDraft(session.id).trim()) return;
+      event.preventDefault();
+      setRewinding({ before: mine.id, text: mine.text, own: true });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -219,6 +223,7 @@ export function TurnButtons({ turnId, sessionId, last }: { turnId: number; sessi
   const send = useSessions((s) => s.send);
   const retries = useSessions((s) => last && goesBack(s.sessions[sessionId]) && !isRunning(s.sessions[sessionId])) && allowed;
   const versions = useSessions((s) => (last ? s.sessions[sessionId]?.versions : undefined));
+  const model = useSessions((s) => (versions ? s.models.find((each) => each.value === (versions.list[versions.shown]?.model || 'default')) : undefined));
   const words = t.session.message;
   if (!layer) return null;
   const find = () => {
@@ -231,6 +236,7 @@ export function TurnButtons({ turnId, sessionId, last }: { turnId: number; sessi
     <span className="cp-message-actions" data-kept={(retries && versions) ? true : undefined}>
       {retries && versions && (
         <span className="cp-message-actions__versions" role="group" aria-label={words.versions}>
+          {model && <span className="cp-message-actions__model">{modelName(model)}</span>}
           <button type="button" aria-label={words.previous} title={words.previous} disabled={versions.shown === 0} onClick={() => show(versions.shown - 1)}><ChevronLeftIcon /></button>
           <span>{words.version(versions.shown + 1, versions.list.length)}</span>
           <button type="button" aria-label={words.next} title={words.next} disabled={versions.shown === versions.list.length - 1} onClick={() => show(versions.shown + 1)}><ChevronRightIcon /></button>
