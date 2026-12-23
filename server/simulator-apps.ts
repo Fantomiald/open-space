@@ -105,8 +105,8 @@ interface Session {
   /** told once no launch is under way */
   onEnd: (() => void)[];
   number: number;
-  /** the launch under way, as its duration is kept: which app, and whether it builds the whole of it */
-  timed: { app: string; whole: boolean };
+  /** the launch under way, as its duration is kept: which app, whether it builds the whole of it, and how long its device took to start, in ms, left out of what is kept */
+  timed: { app: string; whole: boolean; device: number };
   /** its files when the app was last launched, and whether a turn ended while it was */
   mark: string;
   again: boolean;
@@ -215,7 +215,7 @@ export class SimulatorApps {
     }
     const kept = this.choices.get(sessionId);
     const session: Session = {
-      node: null, folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, beside: new Map(), logs: [], waiting: [], warnings: [], code: Promise.resolve(), onEnd: [], number: 0, timed: { app: '', whole: false }, mark: '', again: false,
+      node: null, folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, beside: new Map(), logs: [], waiting: [], warnings: [], code: Promise.resolve(), onEnd: [], number: 0, timed: { app: '', whole: false, device: 0 }, mark: '', again: false,
       state: { apps, chosen: apps.find((app) => app.id === kept?.chosen)?.id ?? apps[0]?.id ?? null, configuration: kept?.configuration ?? 'Debug', bundleId: null, relaunch: kept?.relaunch ?? false, outdated: false, phase: 'idle', step: null, file: '', since: this.now(), took: 0, failure: null, errors: [], output: '', metro: null, beside: {}, warned: 0, failed: 0 },
     };
     this.sessions.set(sessionId, session);
@@ -268,11 +268,12 @@ export class SimulatorApps {
       step('device');
       const udid = await this.deps.device(sessionId, neededBy(app)).catch((error: unknown) => { throw new LaunchError('device', error instanceof Error ? error.message : String(error)); });
       session.udid = udid;
+      const device = this.now() - session.state.since;
       const current = () => session.turn === turn;
       session.node = isScript(app) ? await this.deps.nodeFor?.(app.root).catch(() => null) ?? null : null;
       const android = isAndroid(udid), native = android ? androidFolder(app) : app.native;
       const timed = [native, app.target || app.id, session.state.configuration].join('\n');
-      this.expect(sessionId, session, { app: timed, whole: !this.times.knows(timed) });
+      this.expect(sessionId, session, { app: timed, whole: !this.times.knows(timed), device });
       if (isScript(app)) await this.alone(native, () => (android ? this.prepareAndroid(session, app, step) : this.prepare(session, app, step)));
       session.mark = await this.deps.mark(codeFolder(session)).catch(() => '');
       const reloads = reloadsCode(app, session.state.configuration);
@@ -321,11 +322,17 @@ export class SimulatorApps {
   /** What the launch under way is, known better as it goes: how long it should take follows. */
   private expect(sessionId: string, session: Session, known: Partial<Session['timed']>) {
     session.timed = { ...session.timed, ...known };
-    this.change(sessionId, session, { usual: this.times.usual(session.timed.app, session.timed.whole, session.state.built ?? 0) });
+    this.change(sessionId, session, { usual: this.usual(session, session.state.built ?? 0) });
   }
 
-  private keepTime({ timed: { app, whole }, state }: Session) {
-    try { this.times.add(app, { ms: this.now() - state.since, built: state.built ?? 0, whole }); } catch (error) { this.deps.log('cannot write down how long the launch took', error); }
+  /** A past launch like the one under way, as long as it would be with the start of this one's device. */
+  private usual({ timed: { app, whole, device } }: Session, built: number) {
+    const past = this.times.usual(app, whole, built);
+    return past && { ...past, ms: past.ms + device };
+  }
+
+  private keepTime({ timed: { app, whole, device }, state }: Session) {
+    try { this.times.add(app, { ms: this.now() - state.since - device, built: state.built ?? 0, whole }); } catch (error) { this.deps.log('cannot write down how long the launch took', error); }
   }
 
   /** A file (a task, for Gradle) more is compiled: told to the pages at their pace. */
@@ -333,7 +340,7 @@ export class SimulatorApps {
     last.count++;
     if (this.now() - last.at < LOG_EVERY_MS) return;
     last.at = this.now();
-    this.change(sessionId, session, { file, built: last.count, usual: this.times.usual(session.timed.app, session.timed.whole, last.count) });
+    this.change(sessionId, session, { file, built: last.count, usual: this.usual(session, last.count) });
   }
 
   private adb(udid: string): Adb {
@@ -876,6 +883,7 @@ export class SimulatorApps {
     if (this.sessions.get(sessionId) !== session) return;
     session.state = { ...session.state, ...changes };
     this.deps.onState(sessionId, session.state);
+    if (session.state.phase === 'crashed' || session.state.phase === 'failed') session.onCode?.();
     if (session.state.phase !== 'launching') for (const tell of session.onEnd.splice(0)) tell();
   }
 }

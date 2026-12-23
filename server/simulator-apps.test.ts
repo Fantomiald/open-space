@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { WebSocketServer } from 'ws';
-import type { AppLog } from '../shared/simulator-app.ts';
+import type { AppLog, PastLaunch } from '../shared/simulator-app.ts';
 import { freePort, metroAt, runningMetro } from './metro.ts';
 import { SimulatorApps, type SimulatorAppsDeps, type Started } from './simulator-apps.ts';
 
@@ -134,7 +134,8 @@ describe('an app launched on the simulator', () => {
     await apps.launch('s1');
     apps.leave('s1', true);
     assert.deepEqual(started.filter((each) => !each.stopped && each.what !== 'build'), []);
-    });
+    assert.equal(state(), undefined);
+  });
 });
 
 describe('an app launched again after changes', () => {
@@ -249,10 +250,36 @@ it('expects a launch to take as long as the last one like it', async () => {
 });
 
 it('keeps no time of a launch that failed', async () => {
-  const { apps, state } = engine(xcodeApp(), { code: 65 });
+  const timesFile = path.join(base, 'failed.json'), kept = async (code: number) => {
+    const apps = new SimulatorApps({ ...engine(xcodeApp(), { code }).deps, timesFile });
+    after(() => apps.shutdown());
+    return (await apps.launch('s1')).phase;
+  };
+  assert.deepEqual([await kept(65), existsSync(timesFile)], ['failed', false]);
+  assert.deepEqual([await kept(0), existsSync(timesFile)], ['running', true]);
+});
+
+it('leaves the start of the device out of the time kept, and adds it to the one expected', async () => {
+  const { deps } = engine(xcodeApp());
+  let now = 1_000_000, boot = 60_000;
+  Object.assign(deps, { now: () => now, device: async () => { now += boot; return UDID; }, timesFile: path.join(base, 'boot.json') });
+  const run = deps.run;
+  deps.run = async (program, args, options) => { if (args.includes('install')) now += 20_000; return run(program, args, options); };
+  const apps = new SimulatorApps(deps);
+  after(() => apps.shutdown());
+  await apps.launch('s1');
+  boot = 5000;
+  assert.equal((await apps.launch('s1')).usual?.ms, 25_000);
+});
+
+it('expects nothing of a version from another one', async () => {
+  const { apps, state } = engine(xcodeApp());
   await apps.launch('s1');
   await apps.launch('s1');
-  assert.deepEqual([state().phase, state().usual], ['failed', null]);
+  assert.ok(state().usual);
+  await apps.act('s1', { kind: 'choose', configuration: 'Release' });
+  await apps.launch('s1');
+  assert.equal(state().usual, null);
 });
 
 describe('what changes under a launch', () => {
@@ -386,6 +413,81 @@ describe('Metro', { skip: process.platform === 'win32' }, () => {
     await new Promise((resolve) => setTimeout(resolve, 60));
     apps.stop('s1');
     await second;
+  });
+
+  it('is not waited for more than 15 s', async (context) => {
+    const root = expoApp(), wait = globalThis.setTimeout, moment = () => new Promise((resolve) => { wait(resolve, 5); });
+    await served(root);
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const { apps, state } = engine(root, { codeStarts: false });
+    let told = false;
+    void apps.launch('s1').then(() => { told = true; });
+    for (let turn = 0; turn < 400 && state()?.phase !== 'running'; turn++) { await moment(); context.mock.timers.tick(1); }
+    context.mock.timers.tick(14_000);
+    await moment();
+    assert.deepEqual([state().phase, told], ['running', false]);
+    context.mock.timers.tick(1000);
+    await moment();
+    assert.equal(told, true);
+  });
+
+  it('of ours that cannot read the code lets the launch end', async () => {
+    const root = expoApp(), { apps, deps, started, state } = engine(root, { codeStarts: false }), start = deps.start;
+    deps.start = (program, args, options) => {
+      const at = args.indexOf('--port');
+      if (at >= 0) {
+        const server = http.createServer((_req, res) => { res.setHeader('X-React-Native-Project-Root', encodeURI(root)); res.end('packager-status:running'); }).listen(Number(args[at + 1]), '127.0.0.1');
+        after(() => server.close());
+      }
+      return start(program, args, options);
+    };
+    const launched = apps.launch('s1'), from = Date.now();
+    await until(() => state()?.phase === 'running');
+    started.find((each) => each.what === 'expo')!.say('iOS Bundling failed 120ms index.js');
+    await launched;
+    assert.ok(Date.now() - from < 10_000);
+  });
+
+  it('is not waited for by an app that falls at its opening on Android, or that does not open', async () => {
+    const apk = 'android/app/build/outputs/apk/debug';
+    const root = folder({
+      'package.json': '{"dependencies":{"expo":"57"}}', 'app.json': '{"expo":{"name":"Carnet"}}', 'node_modules/.bin/expo': '', 'android/gradlew': '', 'android/gradlew.bat': '', 'android/settings.gradle': '', 'android/app/build.gradle': 'plugins { id("com.android.application") }',
+      [`${apk}/output-metadata.json`]: JSON.stringify({ applicationId: 'com.exemple.carnet', variantName: 'debug', elements: [{ outputFile: 'a.apk' }] }), [`${apk}/a.apk`]: '',
+    });
+    await served(root);
+    for (const [opens, phase] of [[true, 'crashed'], [false, 'failed']] as const) {
+      const { deps } = engine(root), start = deps.start;
+      deps.device = async () => 'avd:Pixel_7';
+      deps.start = (program, args, options) => { const fake = start(program, args, options); if (args.some((each) => each.includes(':app:assembleDebug'))) fake.stop(); return { ...fake, done: Promise.resolve(0) }; };
+      deps.adb = () => async (args) => {
+        const asked = args.join(' ');
+        const said = asked.startsWith('install') ? 'Success' : asked.includes('resolve-activity') ? 'com.exemple.carnet/.MainActivity' : asked.includes('logcat') ? 'E/AndroidRuntime: java.lang.IllegalStateException: carte' : asked.includes('am start') && !opens ? 'Error: Activity not started' : '';
+        return { code: 0, stdout: Buffer.from(said), stderr: '' };
+      };
+      const apps = new SimulatorApps(deps);
+      after(() => apps.shutdown());
+      const from = Date.now();
+      await apps.launch('s1');
+      await apps.ended('s1');
+      assert.equal(apps.states().s1.phase, phase);
+      assert.ok(Date.now() - from < 10_000, phase);
+    }
+  });
+
+  it('comes after libraries to install, which the whole app is then built with', async () => {
+    const root = expoApp(), native = path.join(root, 'ios'), timesFile = path.join(base, 'pods.json');
+    await served(root);
+    const whole: PastLaunch = { ms: 280_000, built: 300, whole: true }, short: PastLaunch = { ms: 20_000, built: 2, whole: false };
+    writeFileSync(timesFile, JSON.stringify({ [[native, 'Randos', 'Debug'].join('\n')]: [whole, short], [[native, '.:expo', 'Debug'].join('\n')]: [whole, short] }));
+    const { deps, running } = engine(root), apps = new SimulatorApps({ ...deps, timesFile });
+    after(() => apps.shutdown());
+    assert.deepEqual((await apps.launch('s1')).usual, short);
+    writeFileSync(path.join(native, 'Podfile'), '');
+    const again = apps.launch('s1');
+    await until(() => running('pod').length === 1);
+    assert.deepEqual(apps.states().s1.usual, whole);
+    running('pod')[0].end(0);
+    await again;
   });
 
   it('is asked for the code again, told once the app runs it', async () => {

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { androidApps, appModules, builtApk, devClientLink, gradleCommand, gradleErrors, gradleTask, installAndroid, logcatLine, openAndroid } from './android-apps.ts';
+import { androidApps, appModules, builtApk, devClientLink, gradleCommand, gradleErrors, gradleTask, installAndroid, logcatLine, openAndroid, startsCodeOnAndroid } from './android-apps.ts';
 import { findApps } from './ios-apps.ts';
 import type { Ran } from './simulators.ts';
 
@@ -55,6 +55,11 @@ describe('what Android’s tools print', () => {
     const output = [`e: file://${at('Main.kt')}:2:5 Unresolved reference 'ajouter'.`, `${at('Main.java')}:1: error: cannot find symbol`, `${at('Main.java')}:1: error: cannot find symbol`, `ERROR: ${at('res/a.xml')}:4: AAPT: error: attribute x not found.`, 'w: file:///x.kt:1:1 unused', '/ailleurs/B.java:9: error: no'].join('\n');
     const read = (file: string) => (file.endsWith('.kt') ? 'un\n  ajouter()\n' : 'code');
     assert.deepEqual(gradleErrors(output, [root], read).map(({ file, line, code }) => [file, line, code]), [['Main.kt', 2, 'ajouter()'], ['Main.java', 1, 'code'], [path.join('res', 'a.xml'), 4, ''], ['/ailleurs/B.java', 9, '']]);
+  });
+
+  it('says when an app’s JavaScript starts', () => {
+    assert.equal(startsCodeOnAndroid('I/ReactNativeJS: Running "Nue" with {}'), true);
+    for (const line of ['I/ReactNativeJS: prêt', 'I/Balades: Running "Nue" with {}', '']) assert.equal(startsCodeOnAndroid(line), false, line);
   });
 
   it('tells the app’s own lines from those of Android', () => {

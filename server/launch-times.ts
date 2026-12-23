@@ -8,6 +8,8 @@ const KEPT_LAUNCHES = 6;
 const MAX_APPS = 200;
 /** from how many files on, a launch thought to be short is seen to build the whole app (its products were cleared) */
 const MANY_FILES = 50;
+/** up to how many files a launch never builds a whole app: one built before its times were kept */
+const FEW_FILES = 2;
 
 export class LaunchTimes {
   private readonly file: string | undefined;
@@ -32,9 +34,17 @@ export class LaunchTimes {
     return this.known.get(app)?.filter((each) => each.whole === whole).reduce<PastLaunch | null>((most, each) => (!most || each.built > most.built ? each : most), null) ?? null;
   }
 
-  /** Keeps a launch that went through; throws when the file cannot be written. */
-  add(app: string, launch: PastLaunch) {
-    const kept = [...this.known.get(app) ?? [], launch];
+  /** Whether a launch built the whole app, from what it compiled next to the others: `thought` before it did. */
+  private wasWhole(app: string, { built, whole: thought }: PastLaunch): boolean {
+    if (built <= MANY_FILES) return thought && built > FEW_FILES;
+    return built * 2 >= Math.max(...(this.known.get(app) ?? []).map((each) => each.built), 0);
+  }
+
+  /** Keeps a launch that went through, those thought whole until it compiled far more no longer being so; throws when the file cannot be written. */
+  add(app: string, told: PastLaunch) {
+    const launch = { ...told, whole: this.wasWhole(app, told) };
+    const before = (this.known.get(app) ?? []).map((each) => (launch.whole && each.built * 2 < launch.built ? { ...each, whole: false } : each));
+    const kept = [...before, launch];
     // the oldest of its kind goes: a day of small changes does not forget how long the whole app takes
     const extra = kept.filter((each) => each.whole === launch.whole).length > KEPT_LAUNCHES / 2 ? kept.findIndex((each) => each.whole === launch.whole) : -1;
     if (extra >= 0) kept.splice(extra, 1);
