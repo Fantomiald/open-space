@@ -2226,6 +2226,13 @@ describe('the simulator tool', () => {
     assert.equal((await drive({ ...api, simulators: { ...api.simulators, offeredTo: () => false } }, { action: 'devices' })).isError, true);
   });
 
+  it('says which system image a device lacks', async () => {
+    const { api } = withSimulator(), image = 'system-images;android-37.1;google_apis_playstore_ps16k;arm64-v8a';
+    const devices = async () => [{ udid: 'avd:Pixel_7', name: 'Pixel 7', version: 'Android 17', platform: 'android' as const, family: 'iphone' as const, broken: image, booted: false, sessionId: null, last: false }];
+    const told = await drive({ ...api, simulators: { ...api.simulators, use: { ...api.simulators.use, devices } } }, { action: 'devices' });
+    assert.ok(told.content[0].text!.includes(image));
+  });
+
   it('starts the last device used by default, never another session’s', async () => {
     const { api, asked } = withSimulator();
     assert.equal((await drive(api, { action: 'touch', x: 1, y: 1 })).isError, true, 'none is live');

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { androidEnvironment, androidSupport, controlOf, findSdk } from './android-sdk.ts';
+import { androidEnvironment, androidSupport, controlOf, findSdk, listAvds } from './android-sdk.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'android-sdk-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
@@ -25,6 +25,21 @@ describe('the Android SDK of this computer', () => {
 
   it('gives its programs none of the user’s keys', () => {
     assert.deepEqual(androidEnvironment({ PATH: '/bin', GH_TOKEN: 'x', ANTHROPIC_API_KEY: 'x' }, null), { PATH: '/bin' });
+  });
+
+  it('names the system image of an emulator as sdkmanager takes it, gone or not whole', () => {
+    const home = path.join(base, 'images'), root = path.join(home, 'sdk'), avds = path.join(home, 'avd');
+    write(path.join(root, 'platform-tools', 'adb'));
+    write(path.join(root, 'system-images', 'android-37.1', 'google_apis_playstore_ps16k', 'arm64-v8a', 'package.xml'));
+    const images = { Cut: 'system-images/android-37.1/google_apis_playstore_ps16k/arm64-v8a/', Windows: 'system-images\\android-34\\default\\x86_64\\', Elsewhere: '/images/mine/' };
+    for (const [id, image] of Object.entries(images)) {
+      write(path.join(avds, `${id}.ini`));
+      write(path.join(avds, `${id}.avd`, 'config.ini'), `image.sysdir.1=${image}\n`);
+    }
+    const sdk = findSdk({ ANDROID_HOME: root, ANDROID_AVD_HOME: avds }, 'darwin', home)!;
+    assert.deepEqual(Object.fromEntries(listAvds(sdk).map(({ id, whole, image }) => [id, [whole, image]])), {
+      Cut: [false, 'system-images;android-37.1;google_apis_playstore_ps16k;arm64-v8a'], Windows: [false, 'system-images;android-34;default;x86_64'], Elsewhere: [false, '/images/mine/'],
+    });
   });
 
   it('reaches an emulator by the token it wrote, and not one that asks for more', () => {

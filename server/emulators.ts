@@ -173,7 +173,7 @@ export class Emulators {
     const holders = new Map([...this.live].map(([sessionId, live]) => [live.avd, sessionOfSimulator(sessionId)]));
     return this.avds().map((avd) => ({
       udid: udidOf(avd.id), name: avd.name, version: avd.version, platform: 'android', family: avd.tablet ? 'ipad' : 'iphone', booted: on.has(avd.id) && !this.goingOff.has(avd.id),
-      sessionId: holders.get(avd.id) ?? null, last: avd.id === this.saved.last, ...(avd.whole ? {} : { broken: true as const }),
+      sessionId: holders.get(avd.id) ?? null, last: avd.id === this.saved.last, ...(avd.whole ? {} : { broken: avd.image }),
     }));
   }
 

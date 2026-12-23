@@ -27,7 +27,7 @@ export interface Avd {
   tablet: boolean;
   /** its system image is there: without it, it cannot start */
   whole: boolean;
-  /** where its system image is, from the SDK */
+  /** its system image, as sdkmanager names the package to install; its folder when it is none of the SDK's */
   image: string;
 }
 
@@ -64,6 +64,12 @@ export function readIni(file: string): Record<string, string> {
   } catch { return {}; }
 }
 
+/** "system-images/android-36/default/arm64-v8a/" as the package it comes in: "system-images;android-36;default;arm64-v8a". */
+function imagePackage(folder: string): string {
+  const parts = folder.split(/[\\/]/).filter(Boolean);
+  return parts[0] === 'system-images' && parts.length === 4 ? parts.join(';') : folder;
+}
+
 /** The emulators made on this computer, the newest Android first: phones and tablets, no watch, television nor car. */
 export function listAvds(sdk: AndroidSdk): Avd[] {
   let files: string[];
@@ -78,7 +84,7 @@ export function listAvds(sdk: AndroidSdk): Avd[] {
     const folder = path.isAbsolute(image) ? image : path.join(sdk.root, image);
     return [{
       id, name: config['avd.ini.displayname'] || id.replaceAll('_', ' '), version: versionOf(api), api,
-      tablet: Math.min(width, height) / (density / 160) >= 600, whole: existsSync(path.join(folder, 'system.img')), image,
+      tablet: Math.min(width, height) / (density / 160) >= 600, whole: existsSync(path.join(folder, 'system.img')), image: imagePackage(image),
     }];
   }).sort((a, b) => b.api - a.api || a.name.localeCompare(b.name));
 }

@@ -419,7 +419,7 @@ export const session = {
     noDevicesText: 'Ajoute un iPhone ou un iPad dans Xcode, puis vérifie à nouveau.',
     noEmulatorsText: 'Crée un téléphone Android dans Android Studio (Device Manager), puis vérifie à nouveau.',
     platforms: { label: 'Système', all: 'Tous', ios: 'iOS', android: 'Android' },
-    broken: 'Image système absente', brokenHint: 'Image système absente: télécharge-la dans Android Studio (SDK Manager)',
+    broken: 'Image système absente', brokenHint: 'À installer dans Android Studio (SDK Manager), ou à réinstaller si elle y est déjà:',
     goBack: 'Retour',
     android: {
       startsText: 'Un démarrage prend une trentaine de secondes. Tu peux continuer à écrire à la session.', boot: 'Android démarre',

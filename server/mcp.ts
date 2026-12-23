@@ -1196,7 +1196,7 @@ async function runSimulatorTool({ use: simulators }: OpenSpaceApi['simulators'],
   const [sessionId] = placed;
   if (planning && !['devices', 'screenshot', 'elements', 'wait'].includes(asString(args.action))) return failure(words.planning);
   const shown = () => simulators.states()[sessionId];
-  if (args.action === 'devices') return text((await simulators.devices()).map(({ udid, name, version, booted, broken, sessionId: holder, last }) => ({ udid, name, version, booted, ...(broken ? { broken: 'its system image is missing' } : {}), ...(holder ? { usedBy: holder === owner ? 'you' : 'another session' } : {}), ...(last ? { last } : {}) })));
+  if (args.action === 'devices') return text((await simulators.devices()).map(({ udid, name, version, booted, broken, sessionId: holder, last }) => ({ udid, name, version, booted, ...(broken ? { broken: `its system image is missing or not whole: ${broken}, for the user to install in Android Studio (SDK Manager), or to remove and install again if it is there` } : {}), ...(holder ? { usedBy: holder === owner ? 'you' : 'another session' } : {}), ...(last ? { last } : {}) })));
   if (args.action === 'start') {
     const devices = await simulators.devices();
     const asked = asString(args.device).trim().toLowerCase();

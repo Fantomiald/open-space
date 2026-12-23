@@ -1410,6 +1410,9 @@ button.cp-sim__picked:hover { background: var(--tint-2); }
 .cp-sim__devices ul { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
 .cp-sim__devices li { display: flex; align-items: center; gap: 0.25rem; }
 .cp-sim__devices li > .cp-button { flex: none; }
+.cp-sim__devices li:has(> .cp-sim__lacking) { flex-wrap: wrap; }
+.cp-sim__lacking { flex: 1 0 100%; min-width: 0; margin: 0; padding: 0 0.625rem 0.5rem 2.25rem; font-size: var(--text-2xs); color: var(--color-text-muted); }
+.cp-sim__lacking > code { display: block; font-family: var(--font-mono); overflow-wrap: anywhere; color: var(--color-text); user-select: text; }
 .cp-sim__device { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; padding: 0 0.625rem; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; font-size: var(--text-xs); color: var(--color-text); }
 .cp-sim__device:hover:not(:disabled) { background: var(--tint-1); }
 .cp-sim__device.cp-sim__device:disabled { opacity: 1; cursor: default; }

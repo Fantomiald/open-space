@@ -407,7 +407,7 @@ export const session: Dictionary['session'] = {
     noDevicesText: 'Add an iPhone or an iPad in Xcode, then check again.',
     noEmulatorsText: 'Make an Android phone in Android Studio (Device Manager), then check again.',
     platforms: { label: 'System', all: 'All', ios: 'iOS', android: 'Android' },
-    broken: 'System image missing', brokenHint: 'System image missing: download it in Android Studio (SDK Manager)',
+    broken: 'System image missing', brokenHint: 'To install in Android Studio (SDK Manager), or to reinstall if it is there:',
     goBack: 'Back',
     android: {
       startsText: 'It takes about thirty seconds. You can keep writing to the session.', boot: 'Android starts',
