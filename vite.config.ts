@@ -17,6 +17,8 @@ export default defineConfig({
   server: {
     port: 5174,
     strictPort: true,
+    // thousands of files that cargo writes (and locks, on Windows): nothing the page is made of
+    watch: { ignored: ['**/server-rs/target/**'] },
     proxy: { '/ws': { target: `ws://${bridge}`, ws: true }, '/pair': { target: `http://${bridge}` }, '/sounds': { target: `http://${bridge}` }, '/attachments': { target: `http://${bridge}` }, '/upload': { target: `http://${bridge}` }, '/machines': { target: `http://${bridge}` }, '/transcribe': { target: `http://${bridge}` }, '/browser': { target: `http://${bridge}` }, '/computer': { target: `http://${bridge}` } },
   },
   // two pages: the app, and /link, the page a phone opens from the QR code of Settings > Devices (src/link/main.ts)
