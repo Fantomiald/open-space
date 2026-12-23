@@ -46,7 +46,7 @@ import type { AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { keepDrafts, readDraft, writeDraft } from './drafts.ts';
+import { keepDrafts, keepRunDrafts, readDraft, writeDraft } from './drafts.ts';
 import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
@@ -183,6 +183,7 @@ export interface CommandPostState {
   teamId: string | null;
   /** per team run: its window shows the team's feed (salon, the default) or one agent's conversation */
   teamView: Record<string, 'salon' | 'agent'>;
+  aloneId: string | null;
   /** the linked devices and the pairing under way (Settings > Devices), told to the browsers of this computer only */
   devices: DevicesState;
   /** the places of the live sessions and who waits for one, told to the computer's pages and full devices; null before */
@@ -554,6 +555,13 @@ export interface CommandPostState {
   forgetSecrets: (sessionId: string, names?: string[]) => void;
 }
 
+function roomOf(s: CommandPostState, sessionId: string): string {
+  const runId = s.sessions[sessionId]?.team?.runId;
+  if (!runId || (s.teamView[runId] ?? 'salon') !== 'salon') return sessionId;
+  const lead = s.teams.runs.find((run) => run.id === runId)?.leadSessionId;
+  return s.openIds.find((id) => s.sessions[id]?.team?.runId === runId) ?? (lead && s.sessions[lead] ? lead : sessionId);
+}
+
 let toastId = 0;
 /** the last session asked for: asked again with the user's answer when its folder needs trusting */
 let lastCreate: SessionOptions | null = null;
@@ -644,6 +652,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   launching: null,
   teamId: null,
   teamView: {},
+  aloneId: null,
   devices: NO_DEVICES,
   places: null,
   device: null,
@@ -1022,6 +1031,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'automata': set({ automata: message.state }); break;
       case 'triggers': set({ triggers: { ...message.state, deleted: message.state.deleted ?? [], history: message.state.history ?? {} } }); break;
       case 'teams': {
+        keepRunDrafts(message.state.runs.map((run) => run.id));
         const before = new Set(get().teams.runs.map((run) => run.id));
         const changed = changedElsewhere(s.teams.teams, message.state.teams, sentTeams);
         const teamRevisions = { ...s.teamRevisions };
@@ -1114,9 +1124,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (get().recapOpen || get().modPage || get().addons) get().setView('focus');
     const s = get();
     if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
-        const runId = s.sessions[sessionId]?.team?.runId;
-    const salon = runId && (s.teamView[runId] ?? 'salon') === 'salon' ? s.openIds.find((id) => s.sessions[id]?.team?.runId === runId) : undefined;
-    if (salon) sessionId = salon;
+    sessionId = roomOf(s, sessionId);
     if (s.openIds.includes(sessionId)) { if (s.zoomedId && s.zoomedId !== sessionId) s.zoom(null); s.focus(sessionId); return; }
     const beside = s.selectedId && addTo(s.columns, sessionId, maxColumnsHere(), TILING);
     if (beside) { set({ zoomedId: null }); s.arrange(beside); s.focus(sessionId); return; }
@@ -1134,7 +1142,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
     const runId = s.sessions[sessionId]?.team?.runId;
     if (runId) set({ teamView: { ...s.teamView, [runId]: 'salon' } });
-    s.select(sessionId);
+    s.select(roomOf(get(), sessionId));
   },
 
   toggleOpen: (sessionId) => {
@@ -1541,6 +1549,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const target = to ?? lead;
     set((state) => ({ teamView: { ...state.teamView, [runId]: to === null ? 'salon' : 'agent' } }));
     const s = get();
+    if (s.aloneId) { set({ aloneId: target }); s.focus(target); return; }
     if (target === from && s.openIds.includes(target)) { if (s.zoomedId && s.zoomedId !== target) s.zoom(null); s.focus(target); return; }
     if (s.openIds.includes(from) && !s.openIds.includes(target)) {
       const zoomed = s.zoomedId === from;

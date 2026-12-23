@@ -1,17 +1,16 @@
-import { Activity, lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Activity, memo, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { providerCan, type SessionInfo } from '../../shared/protocol.ts';
 import { LEAD } from '../../shared/teams.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
-import { buildFeed, claudePageLinks, lastNewPage, publishedPages } from '../state/feed.ts';
+import { buildFeed, lastNewPage, publishedPages } from '../state/feed.ts';
 import { isRunning, stateLabel } from '../state/labels.ts';
 import { useMedia } from '../lib/media.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { displayName, attentionKind, isPaused, isWorking } from '../state/queue.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
-import { useTerminals } from '../state/terminals.ts';
 import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
@@ -32,8 +31,9 @@ import { CodeRunContext } from './copyCode.ts';
 import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { Feed, type Subagent } from './Feed.tsx';
 import { FilesView } from './FilesView.tsx';
-import { AgentsPanel, ChipLine, SessionTabs, WorkTabs } from './SessionTabs.tsx';
+import { AgentsPanel, ChipLine, SessionTabs, useWorkViews, WorkTabs } from './SessionTabs.tsx';
 import { TeamBar } from './TeamBar.tsx';
+import { TerminalSlot } from './TerminalSlot.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
 import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PinIcon, PutBackIcon, UnpinIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
@@ -48,6 +48,7 @@ import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
 import { SessionMenuItems, useLeaving, type Leaving } from './SessionMenu.tsx';
 import { useAttachments } from './useAttachments.ts';
 import { useCan } from './useCan.ts';
+import { useClaudePageLinks } from './useClaudePageLinks.ts';
 import { useHasSimulator } from './useSimulator.ts';
 import { usePhone } from '../lib/phone.ts';
 import { useDismiss } from './useDismiss.ts';
@@ -59,14 +60,6 @@ import { FibreLine } from './Fibre.tsx';
 const NO_EVENTS: never[] = [];
 const COMPACT_CHIPS = '(max-width: 84.5rem)';
 const isSideView = (view: PanelView, team: boolean) => view === 'changes' || view === 'files' || view === 'browser' || view === 'simulator' || view === 'computer' || view === 'pages' || view === 'agents' || (view === 'flow' && team);
-
-const TerminalDrawer = lazy(() => import('./TerminalPanel.tsx').then((module) => ({ default: module.TerminalDrawer })));
-
-/** The session's integrated terminal, while its panel is open (src/state/terminals.ts) and the server has one. */
-function TerminalSlot({ sessionId }: { sessionId: string }) {
-  const shown = useTerminals((s) => s.shown[sessionId] === true && s.available);
-  return shown ? <Suspense fallback={null}><TerminalDrawer sessionId={sessionId} /></Suspense> : null;
-}
 
 /**
  * What a session's head keeps out of sight, so it has room for its name: zoom (also a double click on the head), taking
@@ -212,8 +205,10 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     sharedSeen.current = id;
     if (shared && beside) showPage(sessionId, shared.url);
   }, [shared, loaded, beside, sessionId, showPage]);
+  const openPageLinks = useClaudePageLinks(sessionId, pages);
   const splitter = useSplitShare();
   const gitCount = useGitCount(session);
+  const views = useWorkViews({ session, pages: pages.length, driving, computer, flow: team ? 'last' : undefined, changes: gitCount ?? changes?.files.length ?? 0 });
   const openCode = useGit((s) => s.open[sessionId]);
   const gitMoved = useGit((s) => s.stale[sessionId]);
   useGitState(session, beside);
@@ -278,7 +273,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       <Composer key={session.id} session={session} attachments={attachments} />
     </>
   );
-  const tabs = <SessionTabs session={session} view={panelView} pages={pages.length} driving={driving} computer={computer} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={gitCount ?? changes?.files.length ?? 0} />;
+  const tabs = <SessionTabs view={panelView} views={views} agents={agents} agent={agent} setAgent={setAgent} />;
   const working = (isWorking(session) && !isPaused(session)) || undefined;
   const headItems = (close: () => void) => (
             <SessionHeadItems close={close} session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
@@ -290,13 +285,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     <aside
       ref={panel} className="cp-detail" data-active={active} data-working={working} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(displayName(session))} {...attachments.dropTarget}
       onPointerDownCapture={() => focus(session.id)} onFocusCapture={() => focus(session.id)}
-      onClickCapture={(event) => {
-        const link = (event.target as Element).closest('.cp-prose a[href], a.cp-artifact__title');
-        const url = link && claudePageLinks(link.getAttribute('href') ?? '')[0];
-        // only where it can show: live in the Mac app, or Open Space's copy; elsewhere the link opens claude.ai
-        const shows = !!window.openSpaceDesktop || !!pages.find((page) => page.url === url)?.copy;
-        if (url && shows && !event.metaKey && !event.ctrlKey) { event.preventDefault(); event.stopPropagation(); showPage(session.id, url); }
-      }}
+      onClickCapture={openPageLinks}
     >
       <DropOverlay attachments={attachments} />
       {/* a double click on the head, outside its buttons, zooms it (as on a window's title bar) */}
@@ -377,7 +366,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             {bottom}
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
-            <WorkTabs session={session} view={panelView} pages={pages.length} driving={driving} computer={computer} agents={agents} flow={team} changes={gitCount ?? changes?.files.length ?? 0} onClose={closePanel} />
+            <WorkTabs view={panelView} views={views} agents={team ? undefined : agents} onClose={closePanel} />
             {sideContent}
           </section>
           <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={splitter.onMove} onEnd={splitter.onEnd} onReset={splitter.onReset} />

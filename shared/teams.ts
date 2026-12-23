@@ -5,7 +5,7 @@ import { findMentions } from './mentions.ts';
 import type { TagsByHand } from './tags.ts';
 import type { Language } from './i18n.ts';
 import { parseScript, sameScript, type Script, type ScriptOutcome } from './scripts.ts';
-import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type ResultInfo, type SentFile, type WorkerCli } from './protocol.ts';
+import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type GeneratedPicture, type PermissionMode, type ResultInfo, type SentFile, type UploadedFile, type WorkerCli } from './protocol.ts';
 import { isRestricted, parseAllowRules, parseRestrict, providerOf, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
 
 export const MAX_TEAMS = 30;
@@ -152,6 +152,8 @@ export interface TeamRunMember {
 export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined', 'blocked', 'cut', 'halted', 'continued', 'ko', 'event', 'late', 'seat'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
 
+export interface PostPage { title: string; url: string; stored: string | null; bundle: string | null }
+
 export interface TeamPost {
   id: number;
   at: number;
@@ -164,11 +166,16 @@ export interface TeamPost {
   files?: SentFile[];
   /** the result card a member showed (the show_result tool), with `files` */
   result?: ResultInfo;
+  generated?: GeneratedPicture;
+  page?: PostPage;
+  images?: string[];
+  uploads?: UploadedFile[];
+  cut?: true;
 }
 
 export const KEPT_POSTS = 300;
 export const KEPT_ENDED_POSTS = 100;
-export const MAX_POST = 6000;
+export const MAX_POST = MAX_TEAM_TASK;
 export const MAX_CHATTER = 30;
 /** How many times one member can be sent back to work in a run, apart from the room's chatter: a loop between two stops there. */
 export const MAX_SEND_BACKS = 10;

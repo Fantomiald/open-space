@@ -181,6 +181,28 @@ describe('a pipeline run in its window', () => {
     assert.deepEqual(useSessions.getState().openIds, ['lead']);
   });
 
+  it('shows an agent in the window taken out, then the group conversation again', () => {
+    setUp();
+    useSessions.setState({ aloneId: 'lead' });
+    useSessions.getState().focus('lead');
+    const { columns } = useSessions.getState();
+    useSessions.getState().teamTab('run', 'lead', 'dev', 'lead');
+    assert.deepEqual([useSessions.getState().aloneId, useSessions.getState().selectedId, useSessions.getState().teamView.run], ['dev', 'dev', 'agent']);
+    useSessions.getState().teamTab('run', 'dev', null, 'lead');
+    assert.deepEqual([useSessions.getState().aloneId, useSessions.getState().selectedId, useSessions.getState().teamView.run], ['lead', 'lead', 'salon']);
+    assert.equal(useSessions.getState().columns, columns, 'the windows of the page it came from are left as they are');
+    useSessions.setState({ aloneId: null });
+  });
+
+  it('opens the group conversation on its lead, whichever of its agents asked for it', () => {
+    setUp();
+    useSessions.setState({ teams: { teams: [], runs: [{ id: 'run', teamId: 't', teamName: 'T', at: 1, task: '', leadSessionId: 'lead', members: [] }] } });
+    useSessions.getState().select(null);
+    useSessions.getState().show('dev');
+    assert.deepEqual(useSessions.getState().openIds, ['lead']);
+    useSessions.setState({ teams: { teams: [], runs: [] } });
+  });
+
   it('keeps its place beside another window, and its zoom', () => {
     setUp();
     useSessions.getState().select('other');

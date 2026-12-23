@@ -74,7 +74,7 @@ import { homeRelativePath } from '../shared/tag-rules.ts';
 import { UsageLedger } from './usage.ts';
 import { AgentUsage } from './agent-usage.ts';
 import { prepareSounds, soundsFolder } from './sounds.ts';
-import { attachmentsFolder, saveAttachment, SHOWN_EXTENSIONS } from './attachments.ts';
+import { attachmentsFolder, keptImage, saveAttachment, SHOWN_EXTENSIONS } from './attachments.ts';
 import { saveUpload, uploadPath, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
 import { createTranscriber } from './voice.ts';
@@ -714,7 +714,8 @@ const sessions = new SessionManager({
   // ...and before its worktree is removed, once that is safe: a shell standing in the folder would keep Windows from removing it
   beforeWorktreeRemoval: (sessionId) => terminals.closeSession(sessionId),
   log,
-  onFiles: (sessionId, caption, files, result) => { void teams.filesSent(sessionId, caption, files, result); },
+  onFiles: (sessionId, caption, files, result, generated) => { void teams.filesSent(sessionId, caption, files, result, generated); },
+  onPage: (sessionId, page) => { void teams.pagePublished(sessionId, page); },
   onAttention: (kind, session) => {
     if (settings.notifications && !pageInFront()) notify(session, kind, log);
     pushAttention(kind, session);
@@ -1184,11 +1185,11 @@ const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'pipeline_verdict', 'star
 /** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
 const teams = new Teams({
   file: path.join(config.dataDir, 'teams.json'),
-  start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict, account: own, permissionMode, fastMode, ultracode, provider }, onWait) => {
+  start: async ({ team, run, member, name, model, effort, prompt, attached, agent, copy, cwd, role, allowedTools, restrict, account: own, permissionMode, fastMode, ultracode, provider }, onWait) => {
     const chosen = own === undefined ? run.account : own === 'main' ? MAIN_ACCOUNT : own;
     try {
       const { session } = await seated(`${team.name} · ${name}`, onWait, () => (teams.run(run.id)?.ended ? st.teams.closedWhileWaiting : null), () => startSession(
-        { cwd, text: prompt, name, permissionMode: permissionMode ?? team.permissionMode, ...(fastMode ? { fastMode } : {}), ...(ultracode ? { ultracode } : {}), ...(provider ? (model ? { providerModel: model } : {}) : model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(chosen !== undefined && accounts.has(chosen) ? { account: chosen } : {}) },
+        { cwd, text: prompt, ...attached, name, permissionMode: permissionMode ?? team.permissionMode, ...(fastMode ? { fastMode } : {}), ...(ultracode ? { ultracode } : {}), ...(provider ? (model ? { providerModel: model } : {}) : model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(chosen !== undefined && accounts.has(chosen) ? { account: chosen } : {}) },
         { team: { runId: run.id, teamId: team.id, name: team.name, member, ...(agent ? { agent } : {}), ...(copy ? { copy } : {}) }, allowedTools: [...TEAM_TOOLS, ...(allowedTools ?? [])], ...(role ? { role } : {}), ...(restrict ? { restrict } : {}), ...(provider ? { provider } : {}) },
       ));
       const keys = teamKeys.get(run.id);
@@ -1199,6 +1200,14 @@ const teams = new Teams({
       throw error;
     }
   },
+  keepAttached: ({ images = [], files = [] }) => {
+    const uploads = files.flatMap((id) => {
+      const file = uploadPath(uploadsFolder(config.dataDir), id);
+      return file ? [{ id, name: path.basename(file), size: statSync(file).size }] : [];
+    });
+    return { ...(images.length ? { images: images.map((image) => saveAttachment(attachmentsFolder(config.dataDir), image)) } : {}), ...(uploads.length ? { uploads } : {}) };
+  },
+  keptImage: (name) => keptImage(attachmentsFolder(config.dataDir), name),
   send: (sessionId, text, attached) => wakes.send(sessionId, () => sessions.send(sessionId, text, attached?.images, attached?.files)),
   sessionState: stateSeen,
   lastWords: (sessionId) => sessions.lastSaid(sessionId),

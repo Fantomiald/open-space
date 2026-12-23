@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, providerCan, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
 import { sharedPlaces } from '../shared/places.ts';
-import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
+import { LEAD, MEMBER_ID, TEAM_ID, type PostPage, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
 import { accountRelay, agentsAtLimit, isProvider, type Relay, relayAccount, relayList, relayOrder, savedRelays, signInCommand } from '../shared/providers.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type SpawnedPolicy, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
@@ -28,7 +28,7 @@ import { agentRunner, type NamedTool, type ToolRunner, toolsNotSessions } from '
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
 import { displayName, isNumberedName } from '../shared/session-names.ts';
 import type { AgentTurn } from '../shared/agent-usage.ts';
-import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, ResultInfo, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, ResultInfo, GeneratedPicture, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import { awaitsResult, RESULT_TRIES, type ResultWriter } from './turn-result.ts';
@@ -106,7 +106,8 @@ export interface SessionManagerDeps {
   home?: string;
   /** a session now waits for the user (see Session's deps) */
   onAttention?: SessionDeps['onAttention'];
-  onFiles?: (sessionId: string, caption: string, files: SentFile[], result?: ResultInfo) => void;
+  onFiles?: (sessionId: string, caption: string, files: SentFile[], result?: ResultInfo, generated?: GeneratedPicture) => void;
+  onPage?: (sessionId: string, page: PostPage) => void;
   onSubagentLeft?: (sessionId: string, type: string) => void;
   /** a turn ended (after the manager's own work on it) */
   onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
@@ -850,7 +851,7 @@ export class SessionManager {
 
   private async sweepOnce() {
     await this.dropOldThreads().catch((error) => this.deps.log('cannot drop the old threads', error));
-    const [pictures, uploads] = await namedInLogs(this.logsDir, [ATTACHMENT_PATTERN, UPLOAD_PATTERN]);
+    const [pictures, uploads] = await namedInLogs(this.logsDir, [ATTACHMENT_PATTERN, UPLOAD_PATTERN], [path.join(this.deps.config.dataDir, 'teams.json')]);
     await sweepAttachments(attachmentsFolder(this.deps.config.dataDir), pictures, this.now(), this.chromePictures())
       .catch((error) => this.deps.log('cannot sweep the attachments', error));
     await sweepUploads(uploadsFolder(this.deps.config.dataDir), uploads, this.now())
@@ -1018,7 +1019,8 @@ export class SessionManager {
       bundlePage: (page, files) => bundlePage(attachmentsFolder(this.deps.config.dataDir), page, files),
       onAttention: (kind, session) => this.deps.onAttention?.(kind, session),
       onSubagentLeft: (type) => this.deps.onSubagentLeft?.(info.id, type),
-      onFiles: (caption, files, result) => this.deps.onFiles?.(info.id, caption, files, result),
+      onFiles: (caption, files, result, generated) => this.deps.onFiles?.(info.id, caption, files, result, generated),
+      onPage: (page) => this.deps.onPage?.(info.id, page),
       sharedBrowser: () => this.hasSharedBrowser(info.id),
       chrome: () => !!this.launchedBrowsers.get(info.id)?.chrome,
       ...(this.deps.secrets ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),
@@ -1264,7 +1266,7 @@ export class SessionManager {
   address(id: string): string | undefined { return this.sessions.get(id)?.otherAddress; }
 
   lastSaid(id: string): string {
-    const said = this.logs.get(id)?.inMemory.findLast(({ ev }) => ev.k === 'say');
+    const said = this.logs.get(id)?.inMemory.findLast(({ ev }) => ev.k === 'say' && ev.who === 'chef');
     return said?.ev.k === 'say' ? said.ev.text : '';
   }
 

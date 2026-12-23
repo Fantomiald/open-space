@@ -1,28 +1,23 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { TEXT_EXTENSIONS, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
-import { previewOf } from '../state/files.ts';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
 import { permissionTitle } from '../state/labels.ts';
-import { formatClock, formatDuration, formatSize } from '../lib/format.ts';
-import { reducedMotion } from '../lib/motion.ts';
-import { copyCodeOnClick } from './copyCode.ts';
-import { copyWithLinks } from './copyLinks.ts';
+import { formatClock, formatDuration } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
-import { AgentIcon, ChevronDownIcon, CompactIcon, DownloadIcon, ExternalLinkIcon, FailedIcon, FileIcon, FileTextIcon, GlobeIcon, McpIcon, NewFileIcon, PauseIcon, PeerIcon, PencilIcon, PlanIcon, PlayIcon, QuestionIcon, ReadyIcon, RevealIcon, SearchIcon, SendIcon, StartingIcon, TerminalIcon, ToolIcon } from './Icons.tsx';
-import { Viewer, type Viewed } from './Viewer.tsx';
+import { AgentIcon, ChevronDownIcon, CompactIcon, FailedIcon, FileTextIcon, GlobeIcon, McpIcon, NewFileIcon, PauseIcon, PeerIcon, PencilIcon, PlanIcon, QuestionIcon, ReadyIcon, RevealIcon, SearchIcon, SendIcon, StartingIcon, TerminalIcon, ToolIcon } from './Icons.tsx';
+import type { Viewed } from './Viewer.tsx';
 import { Prose } from './Prose.tsx';
 import { ActionBlock } from './ActionBlock.tsx';
 import { DiffBlock } from './DiffBlock.tsx';
-import { actionName, currentTurn, pageCopy, threadOf, turnPhase, turnWord, type Feed as FeedData, type FeedItem, type ThreadEntry, type ToolRun } from '../state/feed.ts';
+import { actionName, currentTurn, threadOf, turnPhase, turnWord, type Feed as FeedData, type FeedItem, type ThreadEntry, type ToolRun } from '../state/feed.ts';
 import { canNow } from './useCan.ts';
-import { AudioPlayer } from './AudioPlayer.tsx';
 import { useSessions } from '../state/sessions.ts';
-import { FeedSearch } from './FeedSearch.tsx';
+import { entryMessage, messageMark } from '../state/thread-message.ts';
 import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
-import { pageTitle } from './PagesView.tsx';
 import { FeedSkeleton } from './Skeleton.tsx';
 import { PictureGallery, SentPictures } from './Pictures.tsx';
-import { isVisual, ResultItem, ResultStrip } from './ResultCard.tsx';
+import { ResultCard } from './ResultCard.tsx';
+import { PageCard, SentFiles, UserFiles } from './ThreadFiles.tsx';
+import { ThreadScroller } from './ThreadScroller.tsx';
 
 export type Subagent = FeedItem & { kind: 'subagent' };
 
@@ -103,155 +98,6 @@ function Tools({ run }: { run: ToolRun }) {
   );
 }
 
-/** `speaker`: the session's name, shown on what its main agent says. `openAgent`: shows a sub-agent's own thread. */
-/** A text file bigger than this is only offered for download: the viewer would choke on it. */
-const MAX_READ_BYTES = 5_000_000;
-
-/** A file a session sent: a picture or a text to open in large, any other file to download (its own name kept). */
-export function SentFileView({ file, onView, caption }: { file: SentFile; onView: (image: Viewed) => void; caption: string }) {
-  const words = t.session.feed.files;
-  if (!file.stored) return <span className="cp-file" data-missing="true" title={words.missing}><FileCard name={file.title} meta={words.missing} icon={<FileIcon />} /></span>;
-  const src = `/attachments/${file.stored}`;
-  // older threads have no `video` mark: their stored name tells
-  if (file.video || /\.(mp4|m4v|webm|mov)$/.test(file.stored)) return <SentVideo src={src} download={`${src}?name=${encodeURIComponent(file.title)}`} title={file.title} size={file.size} caption={caption} onView={onView} />;
-  if (file.page) {
-    const download = `${src}?name=${encodeURIComponent(file.title)}`;
-    return (
-      <div className="cp-artifact">
-        <PagePreview src={src} title={file.title} onOpen={() => onView({ src, alt: file.title, caption: caption || file.title, kind: 'page', link: { href: download, label: words.download, download: file.title } })} />
-        <p className="cp-artifact__bar">
-          <span className="cp-artifact__title">{file.title}</span>
-          <a className="cp-icon-button" href={download} download={file.title} aria-label={words.download} title={words.download}><DownloadIcon /></a>
-        </p>
-      </div>
-    );
-  }
-  if (file.image) {
-    return (
-      <button type="button" className="cp-file__image" title={words.open} onClick={() => onView({ src, alt: file.title, caption: caption || file.title, kind: 'image' })}>
-        <img src={src} alt={file.title} loading="lazy" />
-      </button>
-    );
-  }
-  if (previewOf(file.stored) === 'audio') return <AudioPlayer src={src} download={`${src}?name=${encodeURIComponent(file.title)}`} title={file.title} size={file.size} />;
-  const extension = file.stored.split('.').pop() ?? '';
-  if (TEXT_EXTENSIONS.has(extension) && file.size <= MAX_READ_BYTES) {
-    const kind = extension === 'md' || extension === 'markdown' ? 'markdown' : 'text';
-    const download = `${src}?name=${encodeURIComponent(file.title)}`;
-    return (
-      <button type="button" className="cp-file" title={words.read} onClick={() => onView({ src, alt: file.title, caption: caption || file.title, kind, link: { href: download, label: words.download, download: file.title } })}>
-        <FileCard name={file.title} size={file.size} icon={<FileTextIcon />} />
-      </button>
-    );
-  }
-  return (
-    <a className="cp-file" href={`${src}?name=${encodeURIComponent(file.title)}`} download={file.title} title={words.download}>
-      <FileCard name={file.title} size={file.size} icon={<FileIcon />} download />
-    </a>
-  );
-}
-
-const FILE_TONES: Record<string, string> = {
-  pdf: 'document', doc: 'document', docx: 'document', pages: 'document', key: 'document', ppt: 'document', pptx: 'document',
-  csv: 'table', xls: 'table', xlsx: 'table', numbers: 'table', tsv: 'table', json: 'table', sql: 'table',
-  zip: 'archive', gz: 'archive', tar: 'archive', rar: 'archive', '7z': 'archive', dmg: 'archive', pkg: 'archive', exe: 'archive', ipa: 'archive', apk: 'archive',
-};
-
-function FileCard({ name, size, meta, icon, download }: { name: string; size?: number; meta?: string; icon: ReactNode; download?: boolean }) {
-  const extension = name.includes('.') ? name.split('.').pop()?.toUpperCase() : undefined;
-  return (
-    <>
-      <span className="cp-file__icon" data-tone={FILE_TONES[extension?.toLowerCase() ?? '']} aria-hidden="true">{icon}</span>
-      <span className="cp-file__body">
-        <span className="cp-file__name" title={name}>{name}</span>
-        <span className="cp-file__meta">{meta ?? [extension, size === undefined ? undefined : formatSize(size)].filter(Boolean).join(' · ')}</span>
-      </span>
-      {download && <span className="cp-file__action" aria-hidden="true"><DownloadIcon /></span>}
-    </>
-  );
-}
-
-/** A file the user sent with a message: a video with its first frame, a picture, a PDF, a sound or a text to open in large, any other file to download. */
-function UploadedFileView({ file, onView }: { file: UploadedFile; onView: (viewed: Viewed) => void }) {
-  const words = t.session.feed.files;
-  const src = `/uploads/${file.id.split('/').map(encodeURIComponent).join('/')}`, download = `${src}?download`;
-  const preview = previewOf(file.name);
-  if (preview === 'video') return <SentVideo src={src} download={download} title={file.name} size={file.size} caption="" onView={onView} />;
-  if (preview === 'audio') return <AudioPlayer src={src} download={download} title={file.name} size={file.size} />;
-  if (preview === 'image') {
-    return (
-      <button type="button" className="cp-file__image" title={words.open} onClick={() => onView({ src, alt: file.name, caption: file.name, kind: 'image' })}>
-        <img src={src} alt={file.name} loading="lazy" />
-      </button>
-    );
-  }
-  const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
-  const readable = TEXT_EXTENSIONS.has(extension) && file.size <= MAX_READ_BYTES;
-  const kind = preview === 'pdf' ? 'pdf' : readable ? (extension === 'md' || extension === 'markdown' ? 'markdown' : 'text') : null;
-  if (!kind) {
-    return <a className="cp-file" href={download} download={file.name} title={words.download}><FileCard name={file.name} size={file.size} icon={<FileIcon />} download /></a>;
-  }
-  return (
-    <button type="button" className="cp-file" title={words.open} onClick={() => onView({ src, alt: file.name, caption: file.name, kind, link: { href: download, label: words.download, download: file.name } })}>
-      <FileCard name={file.name} size={file.size} icon={<FileTextIcon />} />
-    </button>
-  );
-}
-
-/** A live preview of a page (a sandboxed copy, laid out wide and scaled down): a click shows it large. */
-function PagePreview({ src, title, onOpen }: { src: string; title: string; onOpen: () => void }) {
-  const words = t.session.feed.artifact;
-  return (
-    <div className="cp-artifact__preview">
-      <iframe src={src} title={title} sandbox="allow-scripts" loading="lazy" tabIndex={-1} />
-      <button type="button" className="cp-artifact__open" aria-label={words.open(title)} title={words.enlarge} onClick={onOpen} />
-    </div>
-  );
-}
-
-/** A page a session published on claude.ai: its preview (claude.ai cannot be framed elsewhere), and its address there. */
-function ArtifactCard({ item, speaker, onView }: { item: FeedItem & { kind: 'artifact' }; speaker: string; onView: (viewed: Viewed) => void }) {
-  const words = t.session.feed.artifact;
-  const src = pageCopy(item);
-  return (
-    <li className="cp-feed__item" data-kind="artifact" data-named={item.author ? 'true' : undefined}>
-      <span className="cp-feed__who">{item.author ?? speaker}</span>
-      <div className="cp-artifact">
-        {src && <PagePreview src={src} title={item.title} onOpen={() => onView({ src, alt: item.title, caption: item.title, kind: 'page', link: { href: item.url, label: t.session.feed.viewer.onClaude } })} />}
-        <p className="cp-artifact__bar">
-          <a className="cp-artifact__title" href={item.url} target="_blank" rel="noopener noreferrer" title={t.session.detail.openPage(pageTitle(item))}>{pageTitle(item)}</a>
-          <a className="cp-icon-button" href={item.url} target="_blank" rel="noopener noreferrer" aria-label={words.onClaude} title={words.onClaude}><ExternalLinkIcon /></a>
-        </p>
-      </div>
-    </li>
-  );
-}
-
-/**
- * A video a session sent: its first frame with a play mark, a click plays it large; its name and a download button
- * under it. One the browser cannot play (a codec it lacks) is only offered for download.
- */
-function SentVideo({ src, download, title, size, caption, onView }: { src: string; download: string; title: string; size: number; caption: string; onView: (viewed: Viewed) => void }) {
-  const words = t.session.feed.files;
-  const [playable, setPlayable] = useState(true);
-  return (
-    <div className="cp-video">
-      {playable && (
-        <button type="button" className="cp-video__open" title={words.play} onClick={() => onView({ src, alt: title, caption: caption || title, kind: 'video', link: { href: download, label: words.download, download: title } })}>
-          {/* "#t=0.1": a first frame to show, rather than a black one */}
-          <video src={`${src}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} onError={() => setPlayable(false)} />
-          <span className="cp-video__play" aria-hidden="true"><PlayIcon /></span>
-        </button>
-      )}
-      <p className="cp-artifact__bar">
-        <span className="cp-artifact__title">{title}</span>
-        <span className="cp-file__size">{formatSize(size)}</span>
-        <a className="cp-icon-button" href={download} download={title} aria-label={words.download} title={words.download}><DownloadIcon /></a>
-      </p>
-    </div>
-  );
-}
-
 /** The time a message was written, when the settings show it (Preferences.timestamps). */
 function Stamp({ at }: { at: number }) {
   const shown = useSessions((s) => s.preferences.timestamps);
@@ -262,6 +108,7 @@ function Stamp({ at }: { at: number }) {
 const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEntry; sessionId: string; speaker: string; openAgent: (agentId: string) => void; onView: (image: Viewed) => void }) {
   useSessions((s) => s.preferences.timeFormat);
   const turnDuration = useSessions((s) => s.preferences.turnDuration);
+  const mark = messageMark(entryMessage(item, speaker));
   switch (item.kind) {
     case 'tools':
       return <Tools run={item} />;
@@ -271,28 +118,15 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
       return <ActionBlock call={item.call} onView={onView} />;
     case 'user':
       return (
-        <li className="cp-feed__item" data-kind="user">
+        <li className="cp-feed__item" data-kind="user" {...mark}>
           <span className="cp-feed__who">{t.session.feed.you}<Stamp at={item.at} /></span>
-          {item.images.length > 0 && (
-            <div className="cp-feed__images">
-              {item.images.map((name) => (
-                <button key={name} type="button" title={t.session.feed.imageTitle} onClick={() => onView({ src: `/attachments/${name}`, alt: t.session.feed.imageAlt, kind: 'image' })}>
-                  <img src={`/attachments/${name}`} alt={t.session.feed.imageAlt} loading="lazy" />
-                </button>
-              ))}
-            </div>
-          )}
-          {item.files.length > 0 && (
-            <div className="cp-feed__files">
-              {item.files.map((file) => <UploadedFileView key={file.id} file={file} onView={onView} />)}
-            </div>
-          )}
+          <UserFiles images={item.images} files={item.files} onView={onView} />
           {item.text && <Prose className="cp-feed__text" text={item.text} paths />}
         </li>
       );
     case 'assistant':
       return (
-        <li className="cp-feed__item" data-kind="assistant" data-named={item.author ? 'true' : undefined}>
+        <li className="cp-feed__item" data-kind="assistant" data-named={item.author ? 'true' : undefined} {...mark}>
           <span className="cp-feed__who">{item.author ?? speaker}<Stamp at={item.at} /></span>
           <Prose className="cp-feed__text" text={item.text} />
         </li>
@@ -313,7 +147,7 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
         </li>
       );
     case 'peer':
-      return <PeerMessage item={item} speaker={speaker} />;
+      return <PeerMessage item={item} speaker={speaker} mark={mark} />;
     case 'turn':
       if (!item.ok && !item.stopped) return <li className="cp-feed__item" data-kind="turn" data-failed><FailedIcon />{turnLine(item)}</li>;
       return turnDuration ? <li className="cp-feed__item" data-kind="turn">{turnLine(item)}</li> : null;
@@ -322,19 +156,22 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
     case 'branch':
       return <BranchNewsItem item={item} sessionId={sessionId} />;
     case 'files':
-      if (item.generated) return <SentPictures files={item.files} generated={item.generated} sessionId={sessionId} onView={onView} />;
-      if (item.result) return <ResultItem item={{ ...item, result: item.result }} onView={onView} />;
+      if (item.generated) return <li className="cp-feed__item" data-kind="files" data-generated="true" {...mark}><SentPictures files={item.files} generated={item.generated} sessionId={sessionId} onView={onView} /></li>;
+      if (item.result) return <li className="cp-feed__item" data-kind="result" {...mark}><ResultCard files={item.files} result={item.result} version={item.version} replaced={item.replaced} onView={onView} /></li>;
       return (
-        <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined}>
+        <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined} {...mark}>
           <span className="cp-feed__who">{item.author ?? speaker}</span>
           {item.caption && <p className="cp-feed__caption">{item.caption}</p>}
-          {item.files.length > 1 && item.files.every(isVisual)
-            ? <div className="cp-result" data-plain="true"><ResultStrip files={item.files} labels={[]} onView={onView} /></div>
-            : <div className="cp-feed__files">{item.files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={item.caption} onView={onView} />)}</div>}
+          <SentFiles files={item.files} caption={item.caption} onView={onView} />
         </li>
       );
     case 'artifact':
-      return <ArtifactCard item={item} speaker={speaker} onView={onView} />;
+      return (
+        <li className="cp-feed__item" data-kind="artifact" data-named={item.author ? 'true' : undefined} {...mark}>
+          <span className="cp-feed__who">{item.author ?? speaker}</span>
+          <PageCard page={item} onView={onView} />
+        </li>
+      );
     case 'shell': {
       const words = t.session.feed.shell;
       const status = !item.done ? words.running : item.code === null ? (item.byUser ? words.stoppedByUser : words.stopped) : item.code === 0 ? formatDuration(item.ms) : words.exit(item.code);
@@ -376,11 +213,11 @@ function SubagentLine({ item, openAgent }: { item: Subagent; openAgent: (agentId
   );
 }
 
-function PeerMessage({ item, speaker }: { item: FeedItem & { kind: 'peer' }; speaker: string }) {
+function PeerMessage({ item, speaker, mark }: { item: FeedItem & { kind: 'peer' }; speaker: string; mark: ReturnType<typeof messageMark> }) {
   // a sub-agent telling how far it got: folded, the user unfolds it if they want to read it
   if (item.subagent) {
     return (
-      <li className="cp-feed__item" data-kind="peer" data-subagent="true">
+      <li className="cp-feed__item" data-kind="peer" data-subagent="true" {...mark}>
         <details className="cp-fold">
           <summary className="cp-fold__summary"><span className="cp-fold__label">{t.session.feed.subagentMessage(item.subagent.name)}</span><span className="cp-fold__preview">{item.text.split('\n')[0]}</span></summary>
           <Prose className="cp-feed__text" text={item.text} />
@@ -389,7 +226,7 @@ function PeerMessage({ item, speaker }: { item: FeedItem & { kind: 'peer' }; spe
     );
   }
   return (
-    <li className="cp-feed__item" data-kind="peer">
+    <li className="cp-feed__item" data-kind="peer" {...mark}>
       <span className="cp-feed__peer">
         <PeerIcon />
         {item.from}<SendIcon /><span className="cp-feed__peer-to">{speaker}</span>
@@ -399,24 +236,10 @@ function PeerMessage({ item, speaker }: { item: FeedItem & { kind: 'peer' }; spe
   );
 }
 
-/**
- * A message being written that no longer fits above the bottom of the thread: its top is put back at the top, and the
- * thread stops following, so a long answer reads at the user's pace as it grows (going back down, or sending, follows
- * again). A short one, or the many short ones an agent writes between its actions, keeps the thread at the bottom.
- */
-function draftOutgrew(thread: HTMLElement): boolean {
-  const drafted = thread.querySelector<HTMLElement>('[data-draft="true"]');
-  if (!drafted) return false;
-  const above = thread.getBoundingClientRect().top - drafted.getBoundingClientRect().top;
-  if (above <= 0) return false;
-  thread.scrollTop -= above;
-  return true;
-}
-
-/** this much of the thread hidden below, and the button to go down shows */
-const BELOW_PX = 120;
 /** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
 const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'pictures', 'notice', 'files', 'artifact', 'branch']);
+const isNews = (entry: ThreadEntry) => UNREAD_KINDS.has(entry.kind);
+const isMine = (entry: ThreadEntry) => entry.kind === 'user';
 
 /** "Brewed for 10 s · done 22:53": how long the turn took and when it ended, like Claude Code's own line. */
 function turnLine(item: FeedItem & { kind: 'turn' }) {
@@ -473,109 +296,29 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   const shownAgent = agents.find((candidate) => candidate.agentId === agent);
   const detailed = useSessions((s) => s.preferences.detailedActions);
   const entries = useMemo(() => threadOf(feed.items, shownAgent ? shownAgent.agentId : null, detailed), [feed.items, shownAgent, detailed]);
-  const scroller = useRef<HTMLDivElement>(null);
-  const stuck = useRef(true);
-  /** the user's last message, once the thread went down for it */
-  const sentSeen = useRef<number | null>(null);
   const searching = useSessions((s) => s.searchOpen && s.selectedId === sessionId);
-  const searchSeed = useSessions((s) => s.searchSeed);
   const draft = drafts[shownAgent ? shownAgent.agentId : 'chef'];
-  // a message of the user's own brings the thread back down, like Claude Code
-  const lastEntry = entries.at(-1);
-  if (lastEntry?.kind === 'user' && lastEntry.id !== sentSeen.current) { sentSeen.current = lastEntry.id; stuck.current = true; }
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && stuck.current) el.scrollTop = el.scrollHeight;
-  }, [entries.length, agent, working]);
-  // scrolled up: how many entries the thread had then; what came since shows in a pill that brings the user down
-  const [awayFrom, setAwayFrom] = useState<number | null>(null);
-  const count = useRef(entries.length);
-  count.current = entries.length;
-  // effects run again when a hidden conversation is shown again (Activity): only another thread goes back to the bottom
-  const shownAgentId = useRef(agent);
-  useEffect(() => {
-    if (shownAgentId.current === agent) return;
-    shownAgentId.current = agent;
-    setAwayFrom(null);
-    stuck.current = true;
-  }, [agent]);
-  // the thread has more below what is shown: a button brings the user down, with what came since when there is any
-  const [below, setBelow] = useState(false);
-  const measureBelow = useCallback((el: HTMLDivElement) => setBelow(el.scrollHeight - el.scrollTop - el.clientHeight > BELOW_PX), []);
-  const unread = !below || awayFrom === null || stuck.current ? 0 : entries.slice(awayFrom).filter((entry) => UNREAD_KINDS.has(entry.kind)).length;
-  // only the user's own scrolling counts: the thread's height changing (a message replacing its draft) scrolls it too
-  const gesture = useRef(0);
-  const onGesture = () => { gesture.current = Date.now(); };
-  // the window resized (another view tiles the sessions differently), or an entry grew (a diff or an output under its
-  // action): a thread at the bottom stays there, unless the user just unfolded something in it
-  const list = useRef<HTMLUListElement>(null);
-  const listShown = !loading && (entries.length > 0 || !!shownAgent);
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const follow = () => {
-      if (stuck.current) {
-        el.scrollTop = el.scrollHeight;
-        if (draftOutgrew(el)) { stuck.current = false; setAwayFrom(count.current + 1); }
-      }
-      measureBelow(el);
-    };
-    const box = new ResizeObserver(follow);
-    box.observe(el);
-    const content = new ResizeObserver(() => { if (Date.now() - gesture.current > 1000) follow(); });
-    if (list.current) content.observe(list.current);
-    return () => { box.disconnect(); content.disconnect(); };
-  }, [listShown, measureBelow]);
-  const onScroll = (el: HTMLDivElement) => {
-    measureBelow(el);
-    if (Date.now() - gesture.current > 1000) return;
-    stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-    if (stuck.current) setAwayFrom(null);
-    else if (awayFrom === null) setAwayFrom(entries.length);
-  };
-  const toBottom = () => {
-    stuck.current = true;
-    setAwayFrom(null);
-    const el = scroller.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: reducedMotion() ? 'auto' : 'smooth' });
-  };
+  const empty = loading ? <FeedSkeleton label={t.session.feed.loading} /> : entries.length === 0 && !shownAgent && <p className="cp-muted">{t.session.feed.empty}</p>;
   return (
-    <div className="cp-thread">
-      {searching && <FeedSearch key={searchSeed} thread={scroller} version={entries} />}
-      <div className="cp-feed" ref={scroller} onClick={(e) => copyCodeOnClick(e.target)} onCopy={copyWithLinks} onScroll={(e) => onScroll(e.currentTarget)} onWheel={onGesture} onTouchMove={onGesture} onKeyDown={onGesture} onPointerDown={onGesture} tabIndex={0} role="region" aria-label={t.session.feed.region}>
-        {loading ? <FeedSkeleton label={t.session.feed.loading} /> : entries.length === 0 && !shownAgent ? <p className="cp-muted">{t.session.feed.empty}</p> : (
-          <ul ref={list}>
-            {shownAgent && (shownAgent.prompt || shownAgent.task).trim() && (
-              <li className="cp-feed__item" data-kind="brief"><span className="cp-feed__who">{t.session.feed.mission}</span><p>{shownAgent.prompt || shownAgent.task}</p></li>
-            )}
-            {/* the last 300 entries, all of them while searching so nothing escapes the search */}
-            {(searching ? entries : entries.slice(-300)).map((item) => <Item key={item.id} item={item} sessionId={sessionId} speaker={speaker} openAgent={setAgent} onView={setViewing} />)}
-            {draft ? (
-              <li className="cp-feed__item" data-kind="assistant" data-draft="true">
-                <span className="cp-feed__who">{shownAgent ? shownAgent.name : speaker}</span>
-                <Prose className="cp-feed__text" text={draft} />
-              </li>
-            ) : working && !shownAgent && <Working items={feed.items} speaker={speaker} sessionId={sessionId} />}
-            {!shownAgent && !draft && <BranchCardView sessionId={sessionId} />}
-            {shownAgent?.report && (
-              <li className="cp-feed__item" data-kind="assistant" data-named="true">
-                <span className="cp-feed__who">{t.session.feed.report}</span>
-                <Prose className="cp-feed__text" text={shownAgent.report} />
-              </li>
-            )}
-          </ul>
-        )}
-      </div>
-      {viewing && <Viewer viewed={viewing} onClose={() => setViewing(null)} />}
-      {unread > 0 ? (
-        <button type="button" className="cp-thread__unread" onClick={toBottom}>
-          {t.session.feed.unread(unread)}<ChevronDownIcon />
-        </button>
-      ) : below && (
-        <button type="button" className="cp-thread__unread" data-bare="true" aria-label={t.session.feed.toBottom} title={t.session.feed.toBottom} onClick={toBottom}>
-          <ChevronDownIcon />
-        </button>
+    <ThreadScroller entries={entries} isNews={isNews} isMine={isMine} thread={agent} tail={working} searching={searching} label={t.session.feed.region} empty={empty} viewing={viewing} onView={setViewing}>
+      {shownAgent && (shownAgent.prompt || shownAgent.task).trim() && (
+        <li className="cp-feed__item" data-kind="brief"><span className="cp-feed__who">{t.session.feed.mission}</span><p>{shownAgent.prompt || shownAgent.task}</p></li>
       )}
-    </div>
+      {/* the last 300 entries, all of them while searching so nothing escapes the search */}
+      {(searching ? entries : entries.slice(-300)).map((item) => <Item key={item.id} item={item} sessionId={sessionId} speaker={speaker} openAgent={setAgent} onView={setViewing} />)}
+      {draft ? (
+        <li className="cp-feed__item" data-kind="assistant" data-draft="true">
+          <span className="cp-feed__who">{shownAgent ? shownAgent.name : speaker}</span>
+          <Prose className="cp-feed__text" text={draft} />
+        </li>
+      ) : working && !shownAgent && <Working items={feed.items} speaker={speaker} sessionId={sessionId} />}
+      {!shownAgent && !draft && <BranchCardView sessionId={sessionId} />}
+      {shownAgent?.report && (
+        <li className="cp-feed__item" data-kind="assistant" data-named="true">
+          <span className="cp-feed__who">{t.session.feed.report}</span>
+          <Prose className="cp-feed__text" text={shownAgent.report} />
+        </li>
+      )}
+    </ThreadScroller>
   );
 }
