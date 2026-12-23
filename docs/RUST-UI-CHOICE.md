@@ -103,6 +103,31 @@ The oldest revision of Rune's two months still builds (tried on one example), so
 
 Look again if a pinned revision has a fault with no way around it, or if the project stops while such a fix is needed.
 
+## Building with each
+
+Only one piece was built in both at the same time, and not on equal terms: the Rune window was new and empty, the GPUI one existed and moved onto the shared core ([the note](../prototype/notes/core.md#the-two-toolkits-for-this-piece)).
+
+| The shared start | Rune | GPUI |
+| --- | --- | --- |
+| Time from first line to working | about 6 minutes, after about 5 of reading its source | about 6 minutes, writing the shared core included |
+| Failed builds | 1 | 1 |
+| Corrections after it built | 2 | 0 |
+
+For the other pieces only Rune has figures. GPUI's list, message box, conversation and bench were written earlier and not timed, and its mod is the one of the earlier prototype.
+
+| Piece, in Rune | Minutes to working, after minutes of reading | Failed builds | Corrections after it built |
+| --- | --- | --- | --- |
+| [Session list and message box](../prototype/notes/rune-list-composer.md) | 4, after 8 | 1 | 4 |
+| [Conversation](../prototype/notes/rune-conversation.md) | 55, about 20 of them reading | 2 | 4 |
+| [Mod with a menu](../prototype/notes/mods.md) | 12, after 5 | 3 | 2 that matter |
+| [Selection and search](../prototype/notes/selection-search.md) | 20, reading included | 1 | 1 |
+| [Bench](../prototype/notes/bench.md) | 4, after 6 | 1 | 2 |
+| [Web build](../prototype/notes/phone.md#the-work) | 10, after 5 | none in Rust | 4 |
+
+Failed builds do not count tests written before the code.
+
+**Tests without a window: both can.** Each has tests that press keys and clicks and read the accessibility tree without opening a window. For a picture of the whole screen, Rune needs no window server at all, while the GPUI prototype draws a hidden window.
+
 ## The server
 
 **Straight to Rust, with no step through Bun.** Bun runs today's server and packs it as one program, but what ships is 18 MiB bigger than with Node (145.3 against 127.1) and 28 MiB bigger to download. It holds about 25 to 31 MiB less memory when idle (the note and [the later measures](../prototype/notes/measures.md#the-server-on-node-and-on-bun)), with the same delay, and needs four changes, its terminal library among them ([the note](../prototype/notes/server-bun.md)). The work would be thrown away once the server is in Rust. A server in Rust was not built or measured.
@@ -237,6 +262,7 @@ In all: 72 parts (3 S, 23 M, 46 L), about 54 hours of building. The last step co
 
 - The graph, the terminal, the live browser picture and the diff, in Rune or in GPUI.
 - A server in Rust.
+- The same pieces built in both toolkits under the same conditions: the times and corrections above do not say which one is faster to build with.
 - A Rune window on a lit screen, beyond two checks by hand: accents and the menu over a mod. Every figure and automated test is taken without a screen.
 - Windows and Linux: nothing built or run. On Linux Wayland a window cannot show a mod, with either toolkit.
 - A real phone, and a screen reader on any of the native windows.

@@ -2,7 +2,7 @@
 
 The window of [prototype/gpui](../gpui), drawn with [Rune](https://github.com/anomalyco/rune) instead, so that the two can be compared. What is not drawing is in [prototype/core](../core) and shared by both. Nothing of Atrium itself changes, and the app does not ship it.
 
-For now the four places (the sessions, the conversation, the message box, the mod) are empty: a line at the top says whether the server is there. Tried on macOS only.
+It has the list of sessions, one conversation in Markdown with selection and search (Cmd+F), the message box and one mod with a menu above it. A line at the top says when the server is not there. Tried on macOS only.
 
 ## Build and test
 
