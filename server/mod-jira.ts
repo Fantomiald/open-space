@@ -119,13 +119,16 @@ export function documentOf(text: string) {
 
 const named = (raw: unknown) => ({ id: asString(asJson(raw).id), name: asString(asJson(raw).name) });
 const personOf = (raw: unknown, me: string) => {
-  const user = asJson(raw), id = asString(user.accountId);
+  const user = asJson(raw), id = asString(user.accountId) || asString(user.displayName);
   return id ? { id, name: asString(user.displayName) || id, me: id === me } : null;
 };
 
+const DOING_NAME = /^(in progress|en cours|en curso|in arbeit|em andamento|in corso)$/i;
+const DONE_NAME = /^(done|complete|terminée?s?|listo|finalizado|fertig|erledigt|concluído|itens concluídos|completato)$/i;
 function categoryOf(status: unknown): 'todo' | 'doing' | 'done' {
-  const key = asJson(asJson(status).statusCategory).key;
-  return key === 'done' ? 'done' : key === 'indeterminate' ? 'doing' : 'todo';
+  const { key, name } = asJson(asJson(status).statusCategory);
+  if (key === 'done' || (!key && DONE_NAME.test(asString(name)))) return 'done';
+  return key === 'indeterminate' || (!key && DOING_NAME.test(asString(name))) ? 'doing' : 'todo';
 }
 export const statusOf = (raw: unknown) => ({ ...named(raw), category: categoryOf(raw) });
 
@@ -136,7 +139,7 @@ export function levelOf({ id, name }: { id: string; name: string }): 'urgent' | 
   if (/lowest|^(low|minor|trivial|faible|basse|mineure)$|plus (faible|basse)/i.test(name)) return 'low';
   return ({ 1: 'urgent', 2: 'high', 4: 'low', 5: 'low' } as const)[id] ?? 'normal';
 }
-const priorityOf = (raw: unknown) => { const priority = named(raw); return priority.id ? { ...priority, level: levelOf(priority) } : null; };
+const priorityOf = (raw: unknown) => { const priority = named(raw); return priority.id || priority.name ? { ...priority, id: priority.id || priority.name, level: levelOf(priority) } : null; };
 
 export function ticketOf(raw: unknown, host: string, me: string, pointsFields: readonly string[]) {
   const issue = asJson(raw), fields = asJson(issue.fields), key = asString(issue.key);

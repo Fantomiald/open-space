@@ -63,6 +63,14 @@ describe('a mod’s Jira through a connection', () => {
     assert.ok(Array.isArray(search?.fields) && search.fields.includes('customfield_10073'));
   });
 
+  it('tells the category of a status when the search gives only its name', async () => {
+    const statuses = [['To Do', 'To Do'], ['Review', 'In Progress'], ['DONE', 'Done'], ['Recette', 'En cours'], ['Livré', 'Terminé']];
+    const issues = statuses.map(([name, category], index) => ({ ...NODE, key: `WEB-${index + 1}`, fields: { ...NODE.fields, status: { name, statusCategory: { name: category } } } }));
+    const { tool } = access({ ...JIRA, searchJiraIssuesUsingJql: { data: { isLast: true, issues } } }, PRIMARY);
+    const { tickets } = await jiraAccountOperations(`account-${++accounts}`, tool).tickets({ mine: true }) as { tickets: Json[] };
+    assert.deepEqual(tickets.map(({ status }) => [(status as Json).name, (status as Json).category]), [['To Do', 'todo'], ['Review', 'doing'], ['DONE', 'done'], ['Recette', 'doing'], ['Livré', 'done']]);
+  });
+
   it('reads a ticket with what can be changed', async () => {
     const ticket = await jira().operations.ticket({ key: 'web-12' }) as Json;
     assert.equal(ticket.text, 'Steps\n\n- Open the cart');
@@ -70,6 +78,20 @@ describe('a mod’s Jira through a connection', () => {
     assert.deepEqual((ticket.moves as Json[]).map((move) => [move.id, (move.status as Json).name, (move.status as Json).category]), [['31', 'Done', 'done']]);
     assert.deepEqual(ticket.can, { assign: true, label: true, estimate: true });
     assert.deepEqual((ticket.priorities as Json[]).map((each) => each.level), ['urgent', 'low']);
+  });
+
+  it('reads a ticket answered alone, whose priority and people come without an id', async () => {
+    const parts = { status: { name: 'Review', statusCategory: { name: 'In Progress' } }, priority: { name: 'Low' }, subtasks: [{ key: 'WEB-99', fields: { summary: 'Not this one' } }] };
+    const alone = { data: { editableFields: { priority: { allowedValues: [{ id: '1', name: 'Highest' }, { id: '4', name: 'Low' }] } }, key: 'WEB-12', fields: { ...NODE.fields, ...parts } } };
+    const listed = { data: { isLast: true, issues: [{ ...NODE, fields: { ...NODE.fields, ...parts, assignee: { displayName: 'Ana' } } }] } };
+    const { tool } = access({ ...JIRA, getJiraIssue: alone, searchJiraIssuesUsingJql: listed }, PRIMARY);
+    const operations = jiraAccountOperations(`account-${++accounts}`, tool);
+    const ticket = await operations.ticket({ key: 'WEB-12' }) as Json;
+    assert.equal(ticket.title, 'Fix the cart');
+    assert.deepEqual(ticket.priority, { id: '4', name: 'Low', level: 'low' });
+    const { tickets } = await operations.tickets({ mine: true }) as { tickets: Json[] };
+    assert.equal((tickets[0].priority as Json).name, 'Low');
+    assert.equal((tickets[0].person as Json).name, 'Ana');
   });
 
   it('changes a ticket as the page asks', async () => {

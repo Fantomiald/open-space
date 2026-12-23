@@ -4,10 +4,11 @@ import { t } from '../i18n/index.ts';
 import { isModShown, modOpening, MOD_OPENINGS, openModAs, toggleMod } from '../state/mod-opening.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { CheckIcon, ColumnsIcon, MaximizeIcon, MOD_ICONS, PencilIcon, PinIcon, PipIcon, PlusIcon, PopOutIcon, SettingsIcon, UnpinIcon } from './Icons.tsx';
+import { CheckIcon, ColumnsIcon, MaximizeIcon, PencilIcon, PinIcon, PipIcon, PlusIcon, PopOutIcon, SettingsIcon, UnpinIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { usePhone } from '../lib/phone.ts';
 import { useCan, useCanSet } from './useCan.ts';
+import { ModMark } from './ModLogo.tsx';
 
 const NONE: readonly string[] = [];
 const NO_MODS: readonly ModInfo[] = [];
@@ -64,12 +65,11 @@ export function RailMods() {
   return (
     <nav className="cp-header__tabs cp-header__pins" aria-label={t.mods.rail}>
       {shown.map((mod) => {
-        const Icon = MOD_ICONS[mod.icon];
         const isOpen = isModShown({ openMods, modPage }, mod.id);
         return (
           <span key={mod.id} className="cp-header__pin" {...triggers(mod.id, true)}>
             <Tooltip text={mod.name}>
-              <button type="button" className="cp-header__tab" aria-pressed={isOpen} aria-label={mod.name} data-news={(mod.unread && !isOpen) || undefined} onClick={() => toggleMod(mod.id)}><Icon /></button>
+              <button type="button" className="cp-header__tab" aria-pressed={isOpen} aria-label={mod.name} data-news={(mod.unread && !isOpen) || undefined} onClick={() => toggleMod(mod.id)}><ModMark mod={mod} /></button>
             </Tooltip>
           </span>
         );

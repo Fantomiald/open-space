@@ -45,7 +45,18 @@
   .problem { margin: 0; font-size: var(--text-xs); color: var(--tone-bad); overflow-wrap: anywhere; }
   os-card[draggable="true"] { cursor: grab; }
   os-card[data-dragged] { opacity: 0.4; }
-  os-column[data-over] { border-radius: var(--radius-lg); background: var(--color-accent-soft); }
+  os-column { position: relative; }
+  os-column > .hide { position: absolute; top: 0; right: 0; background: var(--menu-solid); }
+  .hide { opacity: 0; transition: opacity var(--duration); }
+  :is(os-column, .group):hover .hide, .hide:focus-visible { opacity: 1; }
+  @media (hover: none) { .hide { opacity: 1; } }
+  os-board[narrow] .hide { display: none; }
+  os-board:not([narrow]) { align-items: stretch; align-content: stretch; }
+  os-column[data-over] { border-radius: var(--radius-md); background: var(--tint-1); box-shadow: 0 0 0 6px var(--tint-1); }
+  os-column[data-over] > .os-column__head { order: -2; }
+  os-column[data-over]::before { content: ''; order: -1; flex: none; height: var(--slot, 5rem); border: 1.5px dashed var(--color-border-strong); border-radius: 10px; }
+  os-column[data-over] > .os-column__none { display: none; }
+  .os-button[data-over] { background: var(--tint-3); }
 </style>
 
 <os-connect id="gate"></os-connect>
@@ -68,6 +79,7 @@
       </div>
       <p id="creation" class="problem" role="alert" hidden></p>
     </form>
+    <div id="hiding" class="side" hidden></div>
     <p id="trouble" class="problem" role="alert" hidden></p>
     <os-loading id="waiting" rows="6"></os-loading>
     <os-board id="board" hidden></os-board>
@@ -83,7 +95,7 @@
       board: 'Tableau', list: 'Liste', mine: 'Mes tickets', all: 'Tous', back: 'Tous les tickets',
       search: 'Chercher un titre ou une clé', create: 'Nouveau ticket', title: 'Titre du ticket', text: 'Description, si besoin', place: 'Projet', kind: 'Type', save: 'Créer', cancel: 'Annuler',
       noPlace: 'Aucun projet où créer un ticket.', unassigned: (key) => `${key} est créé, mais n'a pas pu t'être assigné.`,
-      todo: 'À faire', doing: 'En cours', done: 'Terminé',
+      hidden: 'Colonnes masquées', hide: (column) => `Masquer la colonne ${column}`, show: (column) => `Afficher la colonne ${column}`,
       columnEmpty: 'Aucun ticket', none: 'Aucun ticket', noneMine: 'Rien ne t\'est assigné en ce moment.', noneAll: 'Aucun ticket n\'a bougé ces 30 derniers jours.', notFound: 'Aucun ticket trouvé', tryAgain: 'Essaie un autre mot ou une autre clé.',
       more: (count) => `Les ${count} tickets les plus récents. Cherche pour trouver les autres.`,
       noDetail: 'Aucun ticket choisi', noDetailText: 'Le détail d\'un ticket s\'affiche ici.',
@@ -98,7 +110,7 @@
       board: 'Board', list: 'List', mine: 'My issues', all: 'All', back: 'All issues',
       search: 'Search a title or a key', create: 'New issue', title: 'Issue title', text: 'Description, if needed', place: 'Project', kind: 'Type', save: 'Create', cancel: 'Cancel',
       noPlace: 'No project to create an issue in.', unassigned: (key) => `${key} is created, but could not be assigned to you.`,
-      todo: 'To do', doing: 'In progress', done: 'Done',
+      hidden: 'Hidden columns', hide: (column) => `Hide the ${column} column`, show: (column) => `Show the ${column} column`,
       columnEmpty: 'No issue', none: 'No issue', noneMine: 'Nothing is assigned to you right now.', noneAll: 'No issue moved in the last 30 days.', notFound: 'No issue found', tryAgain: 'Try another word or another key.',
       more: (count) => `The ${count} most recent issues. Search to find the others.`,
       noDetail: 'No issue selected', noDetailText: 'An issue\'s details show up here.',
@@ -112,7 +124,7 @@
   };
   const LEVELS = { urgent: ['circle-alert', 'bad'], high: ['chevrons-up', 'warn'], normal: ['equal', null], low: ['chevron-down', null], none: ['minus', null] };
   const CATEGORIES = { todo: [null, 0], doing: ['warn', 0.5], done: ['good', 1] };
-  const MOST_COLUMNS = 5, TYPING = 350;
+  const MOST_COLUMNS = 5, TYPING = 350, SEARCH_LAG = 20_000;
 
   async function start() {
     const { h, icon, format } = OpenSpace;
@@ -142,7 +154,7 @@
     let tickets = null, more = false, listing = 0, listProblem = null;
     let chosen = null, kept = null, ticket = null, reading = 0, readProblem = null;
     let busy = null, failure = null, dragged = null;
-    const drafts = new Map();
+    const drafts = new Map(), landed = new Map();
 
     function refuse(error) {
       if (error.reason !== 'disconnected') return false;
@@ -158,6 +170,11 @@
         const answer = await source.list({ mine, query });
         if (run !== listing) return;
         ({ tickets, more } = answer);
+        for (const [id, { status, until }] of landed) {
+          const late = tickets.find((each) => each.id === id);
+          if (Date.now() > until || late?.status.name.toLowerCase() === status.name.toLowerCase()) landed.delete(id);
+          else if (late) restatus(id, status);
+        }
         listProblem = null;
         updated.setAttribute('at', new Date().toISOString());
       } catch (error) {
@@ -227,8 +244,8 @@
     function columnsOf(all) {
       const real = new Map();
       const rank = Object.keys(CATEGORIES);
-      const idOf = ({ name, category }) => `${category} ${name.toLowerCase()}`;
-      const add = ({ name, category, order = 0 }) => real.set(idOf({ name, category }), { title: name, category, order, holds: (status) => status.category === category && status.name.toLowerCase() === name.toLowerCase() });
+      const idOf = ({ name }) => name.toLowerCase();
+      const add = ({ name, category, order = 0 }) => real.set(idOf({ name, category }), { title: name, category, order, holds: (status) => status.name.toLowerCase() === name.toLowerCase() });
       for (const { status } of [...all, ...(ticket?.moves ?? [])]) if (!known.has(idOf(status))) known.set(idOf(status), status);
       for (const { status } of all) if (!real.has(idOf(status))) add(status);
       const lacking = () => rank.filter((category) => ![...real.values()].some((column) => column.category === category));
@@ -236,11 +253,12 @@
         const spare = lacking();
         if (!real.has(id) && real.size + spare.length + (spare.includes(status.category) ? 0 : 1) <= MOST_COLUMNS) add(status);
       }
-      const general = (category) => ({ title: words[category], category, order: 0, holds: (status) => status.category === category });
-      const missing = lacking();
-      const columns = real.size + missing.length <= MOST_COLUMNS ? [...real.values(), ...missing.map(general)] : rank.map(general);
-      const heard = [...known.keys()], placeOf = (column) => heard.indexOf(idOf({ name: column.title, category: column.category }));
-      return columns.sort((a, b) => rank.indexOf(a.category) - rank.indexOf(b.category) || a.order - b.order || placeOf(a) - placeOf(b));
+      const heard = [...known.keys()], placeOf = (column) => heard.indexOf(idOf({ name: column.title }));
+      return [...real.values()].sort((a, b) => rank.indexOf(a.category) - rank.indexOf(b.category) || a.order - b.order || placeOf(a) - placeOf(b));
+    }
+    function restatus(id, status) {
+      const moved = tickets.find((each) => each.id === id);
+      if (moved) tickets = [{ ...moved, status }, ...tickets.filter((each) => each.id !== id)];
     }
     async function drop(each, column) {
       if (busy || column.holds(each.status)) return;
@@ -248,11 +266,15 @@
       kept = null;
       if (ticket?.id !== chosen) ticket = null;
       let refused = null;
+      const before = tickets, target = tickets.find(({ status }) => column.holds(status))?.status ?? { id: '', name: column.title, category: column.category };
+      restatus(each.id, target);
       const reached = await perform('status', async () => {
         const move = (await source.moves(each)).find(({ status }) => column.holds(status));
         if (!move) { refused = words.noMove(each.key, each.status.name, column.title); return; }
         await source.move(each, move.id);
+        landed.set(each.id, { status: target, until: Date.now() + SEARCH_LAG });
       });
+      if (!reached) tickets = before;
       listProblem = refused ?? (reached ? null : failure?.message ?? listProblem);
       drawList();
       if (connected && ticket?.id !== chosen) read();
@@ -262,23 +284,39 @@
         h('header', {}, h('span', {}, each.key), priorityMark(each)), h('h3', {}, each.title),
         h('footer', {}, mark(each), h('span', { class: 'side' }, points(each), each.person && person(each.person.name, 18))));
       element.addEventListener('open', () => choose(each));
-      element.addEventListener('dragstart', (event) => { dragged = each; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', each.key); element.toggleAttribute('data-dragged', true); });
+      element.addEventListener('dragstart', (event) => { dragged = each; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', each.key); element.toggleAttribute('data-dragged', true); board.style.setProperty('--slot', `${element.offsetHeight}px`); });
       element.addEventListener('dragend', () => { dragged = null; drawList(); });
       return element;
     }
-    function columnOf(column) {
-      const [tone, progress] = CATEGORIES[column.category];
-      const element = h('os-column', { title: column.title, tone, progress, empty: words.columnEmpty }, ...tickets.filter((each) => column.holds(each.status)).map(card));
+    let hidden = [];
+    const nameOf = (column) => column.title.toLowerCase();
+    const isHidden = (column) => hidden.includes(nameOf(column));
+    function toggleColumn(column) {
+      hidden = isHidden(column) ? hidden.filter((each) => each !== nameOf(column)) : [...hidden, nameOf(column)];
+      OpenSpace.store.set('hidden-columns', hidden);
+      drawList();
+    }
+    const hideButton = (column) => query ? null : onClick(h('button', { class: 'os-button hide', type: 'button', 'data-icon': '', 'data-variant': 'quiet', title: words.hide(column.title), 'aria-label': words.hide(column.title) }, icon('minus')), () => toggleColumn(column));
+    function takes(element, column) {
       element.addEventListener('dragover', (event) => { if (!dragged || busy || column.holds(dragged.status)) return; event.preventDefault(); element.toggleAttribute('data-over', true); });
       element.addEventListener('dragleave', (event) => { if (!element.contains(event.relatedTarget)) element.removeAttribute('data-over'); });
       element.addEventListener('drop', (event) => { event.preventDefault(); if (dragged) drop(dragged, column); });
       return element;
     }
+    function showButton(column) {
+      const count = tickets.filter((each) => column.holds(each.status)).length;
+      return takes(onClick(h('button', { class: 'os-button', type: 'button', 'data-size': 'small', title: words.show(column.title), 'aria-label': words.show(column.title) }, icon('plus'), `${column.title} ${count}`), () => toggleColumn(column)), column);
+    }
+    function columnOf(column) {
+      const [tone, progress] = CATEGORIES[column.category];
+      const element = h('os-column', { title: column.title, tone, progress, empty: words.columnEmpty }, ...tickets.filter((each) => column.holds(each.status)).map(card), hideButton(column));
+      return takes(element, column);
+    }
     function groupOf(column) {
       const inside = tickets.filter((each) => column.holds(each.status));
       if (!inside.length) return null;
       const [tone, progress] = CATEGORIES[column.category];
-      return h('div', { class: 'group' }, h('div', { class: 'side' }, h('os-state', { progress, tone }), h('span', {}, column.title), h('span', {}, String(inside.length))),
+      return h('div', { class: 'group' }, h('div', { class: 'side' }, h('os-state', { progress, tone }), h('span', {}, column.title), h('span', {}, String(inside.length)), hideButton(column)),
         h('div', { class: 'rows' }, ...inside.map((each) => row(priorityMark(each) ?? h('span'), each.title, `${each.key} · ${each.person?.name ?? words.nobody}`,
           [mark(each), points(each) && h('span', { class: 'wide' }, points(each))].filter(Boolean), each.id === chosen, () => choose(each)))));
     }
@@ -297,7 +335,10 @@
       groups.hidden = !tickets?.length || view !== 'list';
       rest.hidden = !more;
       rest.textContent = more ? words.more(tickets.length) : '';
-      const columns = tickets?.length ? columnsOf(tickets) : [];
+      const all = tickets?.length ? columnsOf(tickets) : [];
+      const columns = query ? all : all.filter((column) => !isHidden(column)), away = all.filter((column) => !columns.includes(column));
+      hiding.hidden = !away.length;
+      hiding.replaceChildren(...(away.length ? [words.hidden, ...away.map(showButton)] : []));
       board.replaceChildren(...(view === 'board' ? columns.map(columnOf) : []));
       groups.replaceChildren(...(view === 'list' ? columns.map(groupOf).filter(Boolean) : []));
     }
@@ -482,6 +523,8 @@
     leaving.addEventListener('click', () => toggleCreate(false));
     placing.addEventListener('change', () => prepare(fillKinds));
     creating.addEventListener('submit', (event) => { event.preventDefault(); create(); });
+
+    OpenSpace.store.watch('hidden-columns', (value) => { hidden = Array.isArray(value) ? value : []; if (connected) drawList(); });
 
     let heard = null;
     OpenSpace.watch('connection', async (connection) => {

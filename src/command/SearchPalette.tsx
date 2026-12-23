@@ -15,7 +15,7 @@ import { MODIFIER } from '../lib/platform.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { settingEntries } from '../state/settings-index.ts';
 import {
-  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, KeyboardIcon, McpIcon, MOD_ICONS, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
+  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, KeyboardIcon, McpIcon, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { runOwnCommand } from './ownCommands.ts';
@@ -25,6 +25,7 @@ import { Segmented } from './Segmented.tsx';
 import { Snippet } from './Snippet.tsx';
 import { TagChips } from './TagChips.tsx';
 import { useShortcutText } from './useShortcut.ts';
+import { ModMark } from './ModLogo.tsx';
 
 const NO_MODS: ModInfo[] = [];
 /** The id of the action that opens a mod: this, then the mod's id. */
@@ -273,10 +274,10 @@ function PaletteContent() {
       );
       case 'action': {
         const mod = result.action.startsWith(MOD_ACTION) ? mods.find((each) => `${MOD_ACTION}${each.id}` === result.action) : undefined;
-        const ActionIcon = mod ? MOD_ICONS[mod.icon] : ACTION_ICONS[result.action as ActionId];
+        const ActionIcon = ACTION_ICONS[result.action as ActionId];
         return (
           <div key={result.key} {...attributes}>
-            <span className="cp-find__icon">{ActionIcon ? <ActionIcon /> : <CostIcon />}</span>
+            <span className="cp-find__icon">{mod ? <ModMark mod={mod} /> : ActionIcon ? <ActionIcon /> : <CostIcon />}</span>
             <span className="cp-find__text"><span className="cp-find__line"><span className="cp-find__name">{result.label}</span></span></span>
           </div>
         );
