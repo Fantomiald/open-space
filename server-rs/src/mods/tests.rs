@@ -1,0 +1,501 @@
+use super::*;
+use crate::keys::key_file::KeyFile;
+use crate::keys::vault::tests::entry;
+use serde_json::json;
+use shared::types::{ModEnvValue, ModIcon};
+use std::cell::Cell;
+use std::collections::VecDeque;
+use std::fs;
+use std::time::SystemTime;
+use tokio::task::LocalSet;
+use tokio::time::{advance, timeout};
+
+async fn local(test: impl Future<Output = ()>) {
+    LocalSet::new().run_until(test).await;
+}
+
+/// A folder holding the kit and a Trash, and in it one folder per data folder of a test.
+struct Base {
+    folder: tempfile::TempDir,
+    changes: Rc<RefCell<Vec<Vec<ModInfo>>>>,
+    logged: Rc<RefCell<Vec<String>>>,
+    /// how long the fake Trash takes
+    slow: Rc<Cell<Duration>>,
+    /// errors the next moves to the Trash fail with
+    refusals: Rc<RefCell<VecDeque<io::ErrorKind>>>,
+}
+
+impl Base {
+    fn new() -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let kit = folder.path().join("kit");
+        fs::create_dir(&kit).unwrap();
+        fs::write(kit.join("GUIDE.md"), "# the rules\n").unwrap();
+        fs::write(kit.join("starter.html"), "<!doctype html><os-loading></os-loading>\n").unwrap();
+        fs::create_dir(folder.path().join("Trash")).unwrap();
+        Self { folder, changes: Rc::default(), logged: Rc::default(), slow: Rc::default(), refusals: Rc::default() }
+    }
+
+    fn path(&self, relative: &str) -> PathBuf {
+        self.folder.path().join(relative)
+    }
+
+    fn mods(&self, name: &str) -> Rc<Mods> {
+        let trash = self.path("Trash");
+        let (slow, refusals) = (self.slow.clone(), self.refusals.clone());
+        let move_to_trash: Trash = Box::new(move |folder| {
+            let target = trash.join(folder.file_name().unwrap());
+            let (wait, refusal) = (slow.get(), refusals.borrow_mut().pop_front());
+            Box::pin(async move {
+                tokio::time::sleep(wait).await;
+                match refusal {
+                    Some(kind) => Err(kind.into()),
+                    None => fs::rename(folder, &target).map(|()| Some(target)),
+                }
+            })
+        });
+        let (changes, logged) = (self.changes.clone(), self.logged.clone());
+        Mods::new(ModsOptions {
+            folder: self.path(name).join("mods"),
+            kit_dir: self.path("kit"),
+            seen_file: self.path(name).join("seen.json"),
+            keys: Rc::new(KeyFile::new(&self.path(name).join("env.json"), |_| {})),
+            trash_file: self.path(name).join("trashed.json"),
+            trash: move_to_trash,
+            secret: Secret::from("secret".to_owned()),
+            port: 4850,
+            on_change: Box::new(move |mods| changes.borrow_mut().push(mods.to_vec())),
+            log: Box::new(move |message| logged.borrow_mut().push(message.to_owned())),
+        })
+    }
+
+    fn prepared(&self, name: &str) -> Rc<Mods> {
+        let mods = self.mods(name);
+        mods.prepare().unwrap();
+        mods
+    }
+
+    fn empty_the_trash(&self) {
+        fs::remove_dir_all(self.path("Trash")).unwrap();
+        fs::create_dir(self.path("Trash")).unwrap();
+    }
+}
+
+fn settings(name: &str, env: &[(&str, &str)]) -> ModSettings {
+    let env = env.iter().map(|&(name, value)| ModEnvValue { name: name.to_owned(), value: Secret::from(value.to_owned()) }).collect();
+    ModSettings { name: name.to_owned(), description: String::new(), icon: ModIcon::List, refresh: Num(0.0), refresh_trigger: None, env }
+}
+
+fn env(mods: &Mods, id: &str) -> Value {
+    serde_json::to_value(mods.env_of(id)).unwrap()
+}
+
+fn read(file: PathBuf) -> Value {
+    serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+}
+
+/// writes the settings in mod.json, keeps the variables apart, and a variable given without a value keeps its own
+#[tokio::test]
+async fn writes_the_settings_and_keeps_the_variables_apart() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("settings");
+        let made = mods.create("settings test").unwrap();
+        let manifest = Path::new(&made.folder).join("mod.json");
+        fs::write(&manifest, r#"{"name":"Old","width":500,"env":[{"name":"TOKEN","label":"Ton token"}]}"#).unwrap();
+        let mut given = settings("Tickets", &[("TOKEN", "abc"), ("EMAIL", "me@x.y")]);
+        (given.description, given.refresh, given.refresh_trigger) = ("Mes tickets".to_owned(), Num(300.0), Some("916f9cd5fbc90b8c".to_owned()));
+        mods.configure(&made.id, &given).unwrap();
+        let text = fs::read_to_string(&manifest).unwrap();
+        assert_eq!(
+            json::parse(&text).unwrap(),
+            json!({ "name": "Tickets", "width": 500, "env": [{ "name": "TOKEN", "label": "Ton token" }], "description": "Mes tickets", "icon": "list", "refresh": 300,
+                "refreshTrigger": "916f9cd5fbc90b8c" })
+        );
+        assert!(text.contains("\"refresh\": 300,") && text.ends_with("}\n"), "written as JSON.stringify does: {text}");
+        let listed = || mods.list().into_iter().find(|each| each.id == made.id).unwrap();
+        assert_eq!(listed().manifest.refresh_trigger.as_deref(), Some("916f9cd5fbc90b8c"));
+        assert!(!text.contains("abc"), "no value in the folder its agent reads");
+        assert_eq!(listed().env_set, ["EMAIL", "TOKEN"]);
+        mods.configure(&made.id, &settings("Tickets", &[("TOKEN", "")])).unwrap();
+        assert_eq!(env(&mods, &made.id), json!({ "TOKEN": "abc" }), "kept without a new value, forgotten when left out");
+        let again = base.prepared("settings");
+        assert_eq!(env(&again, &made.id), json!({ "TOKEN": "abc" }), "read back after a restart");
+        again.remove(&made.id).await.unwrap();
+        assert_eq!(env(&again, &made.id), json!({ "TOKEN": "abc" }), "kept while it is in the Trash");
+        assert_eq!(serde_json::to_value(again.in_trash()).unwrap(), json!({ (made.id.clone()): "Tickets" }));
+        base.empty_the_trash();
+        again.check_trash();
+        assert_eq!(env(&again, &made.id), json!({}), "gone once the Trash is emptied");
+        assert!(again.in_trash().is_empty());
+    })
+    .await;
+}
+
+/// keeps the variables of a mod put back from the Trash, and forgets those of mods gone for good
+#[tokio::test]
+async fn keeps_the_variables_of_a_mod_put_back() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("restore");
+        let made = mods.create("restore test").unwrap();
+        mods.configure(&made.id, &settings("Back", &[("TOKEN", "abc")])).unwrap();
+        mods.remove(&made.id).await.unwrap();
+        fs::rename(base.path("Trash").join(&made.id), &made.folder).unwrap();
+        mods.check_trash();
+        assert!(mods.in_trash().is_empty());
+        assert_eq!(env(&mods, &made.id), json!({ "TOKEN": "abc" }));
+        KeyFile::new(&base.path("restore/env.json"), |_| {}).set("long-gone", &[entry("OLD", "old")]).unwrap();
+        let again = base.prepared("restore");
+        assert_eq!(env(&again, "long-gone"), json!({}), "neither here nor in the Trash");
+        assert_eq!(env(&again, &made.id), json!({ "TOKEN": "abc" }));
+    })
+    .await;
+}
+
+/// writes the rules as the folder’s CLAUDE.md, and makes a new mod a draft from the starter
+#[tokio::test]
+async fn writes_the_rules_and_makes_a_draft() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("new");
+        assert_eq!(fs::read_to_string(base.path("new/mods/CLAUDE.md")).unwrap(), "# the rules\n");
+        assert_eq!(mods.guide(), "# the rules\n");
+        let made = mods.create("Mes ventes du jour").unwrap();
+        assert_eq!(made.id, "mes-ventes-jour");
+        assert!(made.manifest.draft);
+        let key = mod_key(&Secret::from("secret".to_owned()), &made.id);
+        assert_eq!(made.url.expose(), format!("http://mes-ventes-jour.localhost:4850/mods/{}/mes-ventes-jour/", key.expose()));
+        let own = Path::new(&made.folder);
+        assert!(fs::read_to_string(own.join("index.html")).unwrap().contains("os-loading"));
+        assert_eq!(fs::read_to_string(own.join(".address")).unwrap().trim(), made.url.expose());
+        assert_eq!(
+            fs::read_to_string(own.join("mod.json")).unwrap(),
+            "{\n  \"name\": \"mes-ventes-jour\",\n  \"description\": \"\",\n  \"icon\": \"puzzle\",\n  \"width\": 380,\n  \"height\": 320,\n  \"draft\": true\n}\n"
+        );
+        assert_eq!(mods.create("Mes ventes du jour").unwrap().id, "mes-ventes-jour-2");
+        assert_eq!(base.changes.borrow().last().map(Vec::len), Some(2), "the pages are told");
+    })
+    .await;
+}
+
+/// lists the folders with a manifest, by name
+#[tokio::test]
+async fn lists_the_folders_with_a_manifest() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("list");
+        let folder = base.path("list/mods");
+        for (id, manifest) in [("zeta", r#"{"name":"Alpha"}"#), ("alpha", r#"{"name":"Zed"}"#), ("broken", "{not json")] {
+            fs::create_dir(folder.join(id)).unwrap();
+            fs::write(folder.join(id).join("mod.json"), manifest).unwrap();
+        }
+        fs::create_dir(folder.join("no-manifest")).unwrap();
+        fs::create_dir(folder.join("Not-An-Id")).unwrap();
+        fs::write(folder.join("Not-An-Id").join("mod.json"), "{}").unwrap();
+        let names: Vec<String> = mods.list().into_iter().map(|each| each.manifest.name).collect();
+        assert_eq!(names, ["Alpha", "broken", "Zed"]);
+    })
+    .await;
+}
+
+/// serves a mod’s shown files only, never outside its folder
+#[tokio::test]
+async fn serves_the_shown_files_only() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("files");
+        let made = mods.create("files test").unwrap();
+        mods.create("files test").unwrap();
+        let own = Path::new(&made.folder);
+        fs::write(own.join(".env"), "KEY=1").unwrap();
+        fs::create_dir(own.join("data")).unwrap();
+        fs::write(own.join("data/sales.json"), "[]").unwrap();
+        let outside = base.path("outside.txt");
+        fs::write(&outside, "not the mod's").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, own.join("hosts")).unwrap();
+        // without the right to make links Windows makes none, and `hosts` is then a missing file
+        #[cfg(windows)]
+        let _ = std::os::windows::fs::symlink_file(&outside, own.join("hosts"));
+        assert!(mods.file(&made.id, "").is_some_and(|file| file.ends_with("index.html")));
+        assert!(mods.file(&made.id, "data/sales.json").is_some());
+        for refused in [".env", ".address", "../files-test-2/index.html", "hosts", "missing.js", "data", "/etc/hosts"] {
+            assert_eq!(mods.file(&made.id, refused), None, "{refused}");
+        }
+        #[cfg(windows)]
+        assert_eq!(mods.file(&made.id, "data\\..\\.env"), None, "a backslash separates too");
+        assert_eq!(mods.file("../x", "index.html"), None);
+    })
+    .await;
+}
+
+fn changed_later(file: &Path) {
+    let later = SystemTime::now() + Duration::from_secs(60);
+    fs::File::options().write(true).open(file).unwrap().set_modified(later).unwrap();
+}
+
+/// has news when its data changes, until the user has it open
+#[tokio::test]
+async fn has_news_until_the_user_has_it_open() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("seen");
+        let made = mods.create("seen test").unwrap();
+        assert!(!mods.list()[0].unread, "no data yet");
+        let data = Path::new(&made.folder).join("data");
+        fs::create_dir(&data).unwrap();
+        fs::write(data.join("today.json"), "{}").unwrap();
+        assert!(mods.list()[0].unread);
+        mods.mark_seen(&made.id).unwrap();
+        assert!(!mods.list()[0].unread);
+        changed_later(&data.join("today.json"));
+        assert!(mods.list()[0].unread);
+        // what was seen is kept across restarts
+        mods.mark_seen(&made.id).unwrap();
+        let again = base.prepared("seen");
+        assert!(!again.list()[0].unread);
+    })
+    .await;
+}
+
+/// keeps what a page saves, out of sight: no news, no new version, read back after a restart
+#[tokio::test]
+async fn keeps_what_a_page_saves() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("store");
+        let made = mods.create("store test").unwrap();
+        let version = mods.list()[0].version;
+        let items = json!([{ "text": "pain", "done": true }]);
+        assert_eq!(mods.stored(&made.id, "items"), Value::Null);
+        assert!(mods.store(&made.id, "items", items.clone()));
+        assert_eq!(mods.stored(&made.id, "items"), items, "before it is written");
+        mods.stop();
+        assert_eq!(read(Path::new(&made.folder).join(".store/items.json")), items);
+        assert!(!mods.list()[0].unread);
+        assert_eq!(mods.list()[0].version, version);
+        let again = base.prepared("store");
+        assert_eq!(again.stored(&made.id, "items"), items);
+        assert!(!again.store("gone", "items", json!(1)));
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn writes_a_burst_of_saves_once_a_moment_later() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("burst");
+        let made = mods.create("burst test").unwrap();
+        let file = Path::new(&made.folder).join(".store/n.json");
+        mods.store(&made.id, "n", json!(1.0));
+        tokio::task::yield_now().await;
+        advance(Duration::from_millis(399)).await;
+        mods.store(&made.id, "n", json!(2.0));
+        assert!(!file.exists());
+        advance(Duration::from_millis(2)).await;
+        tokio::task::yield_now().await;
+        assert_eq!(fs::read_to_string(&file).unwrap(), "2", "a whole number without .0");
+        // and the next save waits its turn again
+        mods.store(&made.id, "n", json!(3));
+        tokio::task::yield_now().await;
+        advance(Duration::from_millis(401)).await;
+        tokio::task::yield_now().await;
+        assert_eq!(fs::read_to_string(&file).unwrap(), "3");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn takes_no_more_than_a_hundred_names_nor_one_that_leaves_the_store() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("names");
+        let made = mods.create("names test").unwrap();
+        assert!(!mods.store(&made.id, "../mod", json!(1)));
+        assert_eq!(mods.stored(&made.id, "../mod"), Value::Null);
+        for n in 0..50 {
+            assert!(mods.store(&made.id, &format!("written-{n}"), json!(n)));
+        }
+        mods.flush_store();
+        for n in 0..50 {
+            assert!(mods.store(&made.id, &format!("waiting-{n}"), json!(n)));
+        }
+        assert!(!mods.store(&made.id, "one-more", json!(1)));
+        assert!(mods.store(&made.id, "written-0", json!("again")), "a name it has already");
+        assert!(mods.store(&made.id, "waiting-0", json!("again")));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn says_when_what_a_page_saved_cannot_be_written() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("unsaved");
+        let made = mods.create("unsaved test").unwrap();
+        fs::write(Path::new(&made.folder).join(".store"), "in the way").unwrap();
+        assert!(mods.store(&made.id, "items", json!("kept")));
+        mods.flush_store();
+        assert!(base.logged.borrow().iter().any(|line| line.starts_with(&format!("cannot save the data of mod {}: ", made.id))), "{:?}", base.logged);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn takes_what_a_page_just_saved_to_the_trash_with_the_mod() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("last");
+        let made = mods.create("last test").unwrap();
+        mods.store(&made.id, "items", json!("just typed"));
+        mods.remove(&made.id).await.unwrap();
+        assert_eq!(read(base.path("Trash").join(&made.id).join(".store/items.json")), json!("just typed"));
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn finishes_a_removal_nobody_waits_for_any_more() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("cut");
+        let made = mods.create("cut test").unwrap();
+        mods.configure(&made.id, &settings("Cut", &[("TOKEN", "abc")])).unwrap();
+        base.slow.set(Duration::from_secs(5));
+        assert!(timeout(Duration::from_secs(1), mods.remove(&made.id)).await.is_err());
+        advance(Duration::from_secs(5)).await;
+        tokio::task::yield_now().await;
+        assert!(!Path::new(&made.folder).exists());
+        assert_eq!(serde_json::to_value(mods.in_trash()).unwrap(), json!({ (made.id.clone()): "Cut" }));
+        assert_eq!(env(&base.prepared("cut"), &made.id), json!({ "TOKEN": "abc" }));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn keeps_a_mod_the_trash_refuses_and_what_it_holds() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("refused");
+        let made = mods.create("refused test").unwrap();
+        mods.configure(&made.id, &settings("Stays", &[("TOKEN", "abc")])).unwrap();
+        base.refusals.borrow_mut().push_back(io::ErrorKind::PermissionDenied);
+        assert_eq!(mods.remove(&made.id).await.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(mods.list().len(), 1);
+        assert!(mods.in_trash().is_empty());
+        assert_eq!(env(&mods, &made.id), json!({ "TOKEN": "abc" }));
+    })
+    .await;
+}
+
+/// Where the system only deletes (no Trash) or does not say where (the Recycle Bin).
+#[tokio::test]
+async fn forgets_the_variables_at_once_when_the_mod_is_deleted() {
+    local(async {
+        let base = Base::new();
+        let keys = Rc::new(KeyFile::new(&base.path("keys.json"), |_| {}));
+        let mods = Mods::new(ModsOptions {
+            folder: base.path("mods"),
+            kit_dir: base.path("kit"),
+            seen_file: base.path("seen.json"),
+            keys: keys.clone(),
+            trash_file: base.path("trashed.json"),
+            trash: Box::new(|folder| Box::pin(async move { fs::remove_dir_all(folder).map(|()| None) })),
+            secret: Secret::from("secret".to_owned()),
+            port: 4850,
+            on_change: Box::new(|_| {}),
+            log: Box::new(|_| {}),
+        });
+        mods.prepare().unwrap();
+        let made = mods.create("deleted test").unwrap();
+        mods.configure(&made.id, &settings("Gone", &[("TOKEN", "abc")])).unwrap();
+        mods.remove(&made.id).await.unwrap();
+        assert!(keys.all().is_empty());
+        assert!(mods.in_trash().is_empty() && mods.list().is_empty());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn looks_at_the_trash_every_minute_until_stopped() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("minute");
+        let made = mods.create("minute test").unwrap();
+        mods.configure(&made.id, &settings("Minute", &[("TOKEN", "abc")])).unwrap();
+        mods.remove(&made.id).await.unwrap();
+        tokio::task::yield_now().await;
+        base.empty_the_trash();
+        advance(Duration::from_secs(61)).await;
+        tokio::task::yield_now().await;
+        assert!(mods.in_trash().is_empty());
+        assert_eq!(env(&mods, &made.id), json!({}));
+    })
+    .await;
+}
+
+/// A Trash the server may not look into (macOS privacy rules) is not an empty one.
+#[cfg(unix)]
+#[tokio::test]
+async fn keeps_the_variables_when_the_trash_cannot_be_looked_at() {
+    use std::os::unix::fs::PermissionsExt;
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("hidden");
+        let made = mods.create("hidden test").unwrap();
+        mods.configure(&made.id, &settings("Hidden", &[("TOKEN", "abc")])).unwrap();
+        mods.remove(&made.id).await.unwrap();
+        fs::set_permissions(base.path("Trash"), fs::Permissions::from_mode(0o000)).unwrap();
+        mods.check_trash();
+        fs::set_permissions(base.path("Trash"), fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(env(&mods, &made.id), json!({ "TOKEN": "abc" }));
+        assert!(!mods.in_trash().is_empty());
+    })
+    .await;
+}
+
+async fn until(what: impl Fn() -> bool) {
+    timeout(Duration::from_secs(20), async {
+        while !what() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("it happens");
+}
+
+#[tokio::test]
+async fn tells_the_pages_when_a_session_writes_in_a_mod() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("watched");
+        let made = mods.create("watched test").unwrap();
+        fs::write(Path::new(&made.folder).join("mod.json"), r#"{"name":"Written by its agent"}"#).unwrap();
+        until(|| base.changes.borrow().last().is_some_and(|list| list[0].manifest.name == "Written by its agent")).await;
+        // stopped, it says no more
+        mods.stop();
+        let told = base.changes.borrow().len();
+        fs::write(Path::new(&made.folder).join("mod.json"), r#"{"name":"After the stop"}"#).unwrap();
+        tokio::time::sleep(SETTLE * 3).await;
+        assert_eq!(base.changes.borrow().len(), told);
+    })
+    .await;
+}
+
+/// Linux tells of each file opened: the list would read the mods again after each reading of them, without end.
+#[test]
+fn reading_a_mod_is_no_change_to_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("mod.json");
+    fs::write(&file, "{}").unwrap();
+    let (told, heard) = std::sync::mpsc::channel();
+    let _watcher = watcher(folder.path(), move |event| drop(told.send(event))).unwrap();
+    // a Mac may tell what happened just before it started to watch
+    while heard.recv_timeout(Duration::from_millis(500)).is_ok() {}
+    fs::read(&file).unwrap();
+    fs::read_dir(folder.path()).unwrap().count();
+    let after = heard.recv_timeout(Duration::from_millis(500));
+    assert!(after.is_err(), "{after:?}");
+}
