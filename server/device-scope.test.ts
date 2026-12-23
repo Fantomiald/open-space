@@ -66,6 +66,10 @@ const refused: ClientMessage[] = [
   { t: 'saveTeam', team: {} as never },
   { t: 'restoreTrigger', id: 'abcdef1234', at: 1 },
   { t: 'remoteControl', sessionId: 's1', enabled: true },
+  // the user's MCP servers: read, added, removed and signed in to from the computer
+  { t: 'tools' }, { t: 'addTool', tool: 'linear' }, { t: 'addServer', name: 'mine', url: 'https://mcp.example.com' }, { t: 'removeServer', name: 'linear' },
+  { t: 'connection', id: '0123456789abcdef', do: 'login' }, { t: 'nameConnection', id: '0123456789abcdef', label: 'Work' },
+  { t: 'serverLogin', name: 'linear', account: '' }, { t: 'serverLoginCancel', name: 'linear', account: '' }, { t: 'serverLogout', name: 'linear', account: '' },
 ];
 
 /** What each permission opens, as Settings > Devices promises it. */

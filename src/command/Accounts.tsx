@@ -269,7 +269,7 @@ function defaultFirst(accounts: AccountInfo[], chosen: string): AccountInfo[] {
 const NO_AGENTS: readonly WorkerCli[] = [];
 
 /** The agents a new session can start on: signed in, on, and never from a phone without full access. */
-function useReadyAgents(): readonly WorkerCli[] {
+export function useReadyAgents(): readonly WorkerCli[] {
   const status = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
   const limited = useSessions((s) => isLimited(s.scope));

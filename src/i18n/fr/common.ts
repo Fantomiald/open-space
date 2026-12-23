@@ -205,6 +205,8 @@ export const common = {
     disconnected: 'Pas relié au serveur',
     rooms: 'Vues',
     dashboards: 'Dashboards',
+    tools: 'Outils',
+    mods: 'Mods',
     dashboardsNews: 'Dashboards: du nouveau dans un mod',
     recap: 'Pendant ton absence',
     automataTab: 'Automates',

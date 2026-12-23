@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "icon": "note",
+  "width": 1240,
+  "height": 640,
+  "refresh": 300,
+  "connection": "jira",
+  "name": { "fr": "Jira", "en": "Jira" },
+  "description": {
+    "fr": "Tes tickets Jira par état: les glisser, les assigner, les commenter, en créer",
+    "en": "Your Jira issues by status: drag them, assign them, comment on them, create new ones"
+  },
+  "env": [
+    { "name": "JIRA_SITE", "label": { "fr": "L'adresse de ton Jira", "en": "Your Jira address" }, "example": "mon-equipe.atlassian.net", "plain": true },
+    { "name": "JIRA_EMAIL", "label": { "fr": "L'email de ton compte Atlassian", "en": "Your Atlassian account's email" }, "example": "lea@example.com", "plain": true },
+    { "name": "JIRA_TOKEN", "label": { "fr": "Un jeton d'API", "en": "An API token" }, "url": "https://id.atlassian.com/manage-profile/security/api-tokens", "example": "ATATT3x…" }
+  ]
+}

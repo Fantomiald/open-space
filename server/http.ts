@@ -17,7 +17,11 @@ import type { DevicePermissions, DeviceVia } from '../shared/devices.ts';
 import { parseClaimInput, parseLinkInput, parseTrustedInput, type ClaimOutcome, type DeviceKey, type LinkInput, type LinkOutcome } from './devices.ts';
 import { ID_PATTERN } from '../shared/push.ts';
 import { parsePushSubscription, type PushSubscription } from './push.ts';
+import { isConnectionId } from '../shared/tools.ts';
+import { st } from './i18n/index.ts';
 import { isJson } from './json.ts';
+import type { SignInAnswer } from './connections.ts';
+import { MAX_RELAYED_BODY, type RelayedRequest } from './tool-relay.ts';
 import { browserId } from '../shared/browser.ts';
 import { isModId, PHONE_MODS_PORT } from '../shared/mods.ts';
 import { TESTERS } from './browser.ts';
@@ -92,6 +96,14 @@ export interface WebServerOptions {
   };
   /** the triggers' webhooks (server/triggers.ts): fires the trigger whose id and token match, with the body as data */
   hooks?: (id: string, token: string, body: string) => Promise<TriggerRunOutcome | 'unknown' | { refused: string }>;
+  /** the tools the sessions reach through Open Space (server/tool-relay.ts), and where the browser comes back from their sign-in */
+  tools?: {
+    /** whether a session may use the connection now, and its key to it */
+    known: (sessionId: string, connection: string) => boolean;
+    key: (sessionId: string, connection: string) => string;
+    relay: (connection: string, request: RelayedRequest, res: http.ServerResponse) => Promise<void>;
+    answer: (answer: SignInAnswer) => 'done' | 'refused' | 'unknown';
+  };
   /** the open-space MCP server (server/mcp.ts) */
   mcp?: {
     /** a session's key, and whether the session exists */
@@ -182,6 +194,12 @@ const PAGE_SKELETON = '<!doctype html><meta charset="utf-8"><meta name="viewport
  * viewer closes on it, Viewer.tsx).
  */
 const ESCAPE_RELAY = "<script>addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('open-space:escape','*')})</script>";
+
+/** What the browser shows once back from a tool's sign-in. */
+const SIGNED_IN_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const signedInPage = ({ title, text }: { title: string; text: string }) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Atrium</title>`
+  + '<style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-content:center;gap:8px;padding:24px;text-align:center;background:#0c0d11;color:#eceef4;font:15px/1.5 system-ui,-apple-system,sans-serif}h1{margin:0;font-size:22px;letter-spacing:-.02em}p{margin:0;color:#9a9fae}</style>'
+  + `<h1>${title}</h1><p>${text}</p>`;
 
 type McpOptions = NonNullable<WebServerOptions['mcp']>;
 
@@ -490,6 +508,34 @@ export function createWebServer(options: WebServerOptions) {
   }
 
   /**
+   * /relay/<session>/<connection>/<key>: a tool, for a session (server/tool-relay.ts), let in like /mcp/: by its key, never
+   * from a page nor from a phone.
+   */
+  async function serveTool(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    const [session = '', connection = '', key = '', ...rest] = url.pathname.slice('/relay/'.length).split('/');
+    const tools = options.tools;
+    const allowed = !!tools && !rest.length && req.headers.origin === undefined && req.headers['sec-fetch-mode'] !== 'navigate' && hostKind(policy, req) === 'local' && /^[\w-]{1,100}$/.test(session) && isConnectionId(connection)
+      && secretsMatch(tools.key(session, connection), key) && tools.known(session, connection);
+    if (!allowed) { res.writeHead(404).end(); req.resume(); return; }
+    const body = await readBody(req, res, MAX_RELAYED_BODY);
+    if (body === null) return;
+    await tools.relay(connection, { method: req.method ?? '', headers: req.headers, body }, res);
+  }
+
+  /**
+   * GET /relay/callback: the browser back from a tool's sign-in, from another site, so without our cookie: the state it
+   * brings, made for this one sign-in, is what lets it in (server/connections.ts). It only ever gets a line of text.
+   */
+  function serveSignIn(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    req.resume();
+    if (!options.tools || req.method !== 'GET' || hostKind(policy, req) !== 'local') { res.writeHead(404).end(); return; }
+    const { searchParams: given } = url;
+    const outcome = options.tools.answer({ state: given.get('state') ?? '', code: given.get('code'), issuer: given.get('iss') });
+    const words = st.tools.back[outcome];
+    res.writeHead(outcome === 'done' ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': SIGNED_IN_CSP }).end(signedInPage(words));
+  }
+
+  /**
    * The mods port, under <mod>.localhost: /mods/<key>/<mod>/<file>, a file of that mod's folder, to its page (no cookie:
    * the key, in the address the page was given, lets it in), asked again each time since its session changes it;
    * /mod-kit/<file>, the kit every mod loads.
@@ -647,6 +693,8 @@ export function createWebServer(options: WebServerOptions) {
     if (!hostAllowed(policy, req)) { res.writeHead(403).end('Forbidden host.'); return; }
     if (!url) { res.writeHead(400).end('Bad request.'); return; }
     if (url.pathname.startsWith('/mcp/')) { await serveMcp(req, res, url); return; }
+    if (url.pathname === '/relay/callback') { serveSignIn(req, res, url); return; }
+    if (url.pathname.startsWith('/relay/')) { await serveTool(req, res, url); return; }
     if (url.pathname === '/pair') { pair(req, res, url); return; }
     if (url.pathname.startsWith('/mobile-updates/')) { await serveMobileUpdates(req, res, url); return; }
     if (url.pathname === '/link' || url.pathname === '/link/claim' || url.pathname === '/link/tailscale' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }

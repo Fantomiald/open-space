@@ -38,7 +38,7 @@ const MAX_PROJECTS = 50;
 const TOUCH_WRITE_MS = 60_000;
 
 const sameScope = (a: VaultScope, b: VaultScope) =>
-  a.kind === b.kind && (a.kind === 'project' ? a.path === (b as typeof a).path : a.kind === 'trigger' || a.kind === 'mod' || a.kind === 'account' ? a.id === (b as typeof a).id : true);
+  a.kind === b.kind && (a.kind === 'project' ? a.path === (b as typeof a).path : a.kind === 'trigger' || a.kind === 'mod' || a.kind === 'account' || a.kind === 'tool' ? a.id === (b as typeof a).id : true);
 const ownerOf = (scope: VaultScope) => (scope.kind === 'project' ? scope.path : scope.kind === 'all' ? undefined : scope.id);
 const strings = (raw: unknown) => (Array.isArray(raw) ? raw.filter((each): each is string => typeof each === 'string') : []);
 
@@ -46,10 +46,12 @@ function parseScope(raw: unknown): VaultScope | null {
   if (!isJson(raw)) return null;
   if (raw.kind === 'all') return { kind: 'all' };
   if (raw.kind === 'project' && typeof raw.path === 'string' && path.isAbsolute(raw.path)) return { kind: 'project', path: raw.path };
-  if ((raw.kind === 'trigger' || raw.kind === 'mod' || raw.kind === 'account') && typeof raw.id === 'string' && raw.id) return { kind: raw.kind, id: raw.id };
+  if ((raw.kind === 'trigger' || raw.kind === 'mod' || raw.kind === 'account' || raw.kind === 'tool') && typeof raw.id === 'string' && raw.id) return { kind: raw.kind, id: raw.id };
   return null;
 }
 
+/** Whose keys a shelf holds: each trigger's, each mod's, each API account's, each connection's to a tool (server/connections.ts). */
+export type ShelfKind = 'trigger' | 'mod' | 'account' | 'tool';
 /** The name an API account's key is kept under (scope `account`, its id). */
 export const ACCOUNT_KEY = 'API_KEY';
 
@@ -100,7 +102,7 @@ export class Vault {
 
   /** The keys, for the page: never their values. */
   list(): StoredKey[] {
-    return this.entries.filter((entry) => entry.scope.kind !== 'account').map(({ id, name, scope, usedIn, lastUsed }) => ({ id, name, scope: scope.kind, ...(ownerOf(scope) ? { owner: ownerOf(scope) } : {}), usedIn: [...usedIn], ...(lastUsed ? { lastUsed: { ...lastUsed } } : {}) }));
+    return this.entries.filter((entry) => entry.scope.kind !== 'account' && entry.scope.kind !== 'tool').map(({ id, name, scope, usedIn, lastUsed }) => ({ id, name, scope: scope.kind, ...(ownerOf(scope) ? { owner: ownerOf(scope) } : {}), usedIn: [...usedIn], ...(lastUsed ? { lastUsed: { ...lastUsed } } : {}) }));
   }
 
   has(id: string) { return this.entries.some((entry) => entry.id === id); }
@@ -144,7 +146,7 @@ export class Vault {
   }
 
   /** The names of a kind of owner's keys, by owner (a trigger's or a mod's, for the page). */
-  namesBy(kind: 'trigger' | 'mod' | 'account'): Record<string, string[]> {
+  namesBy(kind: ShelfKind): Record<string, string[]> {
     const names: Record<string, string[]> = {};
     for (const entry of this.entries) {
       if (entry.scope.kind !== kind || entry.value === null) continue;
@@ -262,9 +264,9 @@ export interface KeyShelf {
 /** A KeyShelf in the vault: the keys of each trigger, or each mod, under a scope of its own. */
 export class VaultShelf implements KeyShelf {
   private readonly vault: Vault;
-  private readonly kind: 'trigger' | 'mod' | 'account';
+  private readonly kind: ShelfKind;
 
-  constructor(vault: Vault, kind: 'trigger' | 'mod' | 'account') {
+  constructor(vault: Vault, kind: ShelfKind) {
     this.vault = vault;
     this.kind = kind;
   }

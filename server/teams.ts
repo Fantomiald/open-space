@@ -2,12 +2,13 @@
 // starts the lead's session, then each agent whose conditions are met; when an agent's turn ends, it is done: the lead
 // is told what it said, and the agents waiting for it start, given its last words. An agent that waits for the user's go
 // is ready once the others it waits for are done, and starts when the user (or the lead) says so.
+import { shortResult, storedResult } from './result-card.ts';
 import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { isLanguage, type Language } from '../shared/i18n.ts';
 import { MAX_SCRIPT_OUTPUT, type ScriptOutcome } from '../shared/scripts.ts';
 import { parseTagsByHand, renamedTags, renamedTagsByHand, storedTags, tagsByHand } from '../shared/tags.ts';
-import { ACCOUNT_ID, isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo, type WorkerCli } from '../shared/protocol.ts';
+import { ACCOUNT_ID, isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type ResultInfo, type SentFile, type SessionInfo, type WorkerCli } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isDownstream, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
   membersWithout, parseTeamInput, POST_KINDS, repoMatches, scriptsToPass, startsAtLaunch, STUCK_STEPS, TEAM_ID, taggedNames, unknownTags, waitsForUser,
@@ -217,9 +218,10 @@ function parseStored(raw: unknown): TeamsState {
       if (!kind) return [];
       const members = asArray(post.members).filter((each): each is string => typeof each === 'string');
       const files = asArray(post.files).flatMap(sentFileOf).slice(0, MAX_POST_FILES);
+      const result = storedResult(post.result);
       return [{
         id: asNumber(post.id), at: asNumber(post.at), kind, ...(asString(post.from) ? { from: asString(post.from) } : {}),
-        ...(asString(post.text) ? { text: asString(post.text).slice(0, MAX_POST) } : {}), ...(members.length ? { members } : {}), ...(files.length ? { files } : {}),
+        ...(asString(post.text) ? { text: asString(post.text).slice(0, MAX_POST) } : {}), ...(members.length ? { members } : {}), ...(files.length ? { files } : {}), ...(result ? { result } : {}),
       }];
     }).slice(ended ? -KEPT_ENDED_POSTS : -KEPT_POSTS);
     const crew = parseCrew(entry.crew);
@@ -718,11 +720,11 @@ export class Teams {
     await this.store();
   }
 
-  /** What a member sent the user (its SendUserFile): shown in the room too, under its name, sent to nobody. */
-  async filesSent(sessionId: string, caption: string, files: SentFile[]) {
+  /** What a member sent the user (its SendUserFile, or a result card): shown in the room too, under its name, sent to nobody. */
+  async filesSent(sessionId: string, caption: string, files: SentFile[], result?: ResultInfo) {
     const found = this.runOf(sessionId);
-    if (!found || found.run.ended || !files.length) return;
-    this.post(found.run, { kind: 'message', from: found.member, ...(caption.trim() ? { text: defused(caption.trim()).slice(0, MAX_POST) } : {}), files: files.slice(0, MAX_POST_FILES) });
+    if (!found || found.run.ended || !(files.length || result)) return;
+    this.post(found.run, { kind: 'message', from: found.member, ...(caption.trim() ? { text: defused(caption.trim()).slice(0, MAX_POST) } : {}), files: files.slice(0, MAX_POST_FILES), ...(result ? { result: shortResult(result) } : {}) });
     await this.store();
   }
 
@@ -934,17 +936,22 @@ export class Teams {
     if (updated) run.updated = run.updated!.filter((each) => each !== found.member);
     const answered = how === 'done' && !!said && replying && !spoke;
     const repeats = updated && this.onlyWaits(run, found.member, sessionId) && !/[?@]/.test(said);
-    if (answered && !repeats) this.post(run, { kind: 'say', from: found.member, text: said });
     const asker = run.askedBy?.[found.member];
+    const member = run.members.find((each) => each.memberId === found.member);
+    const open = !!member && (member.step === 'started' || STUCK_STEPS.includes(member.step));
+    if (answered && !repeats) {
+      // a part still open passes its tags on once it ends (endStep), when it is known who gets the work anyway
+      const asked = plan && member && !open ? this.askedInReply(run, plan, said, [found.member, ...(asker ? [asker] : [])]) : [];
+      this.post(run, { kind: 'say', from: found.member, text: said, ...(asked.length ? { members: asked } : {}) });
+      for (const id of asked) this.deliver(run, id, words.message(this.nameOf(plan!, found.member), said), true);
+    }
     if (asker) {
       const { [found.member]: _answered, ...others } = run.askedBy!;
       run.askedBy = others;
       if (answered && plan) this.deliver(run, asker, words.message(this.nameOf(plan, found.member), said), false);
     }
-    const member = run.members.find((each) => each.memberId === found.member);
     if (found.member === LEAD || !member) { await this.store(); return; }
     const name = plan ? this.nameOf(plan, member.memberId) : member.name ?? member.memberId;
-    const open = member.step === 'started' || STUCK_STEPS.includes(member.step);
     if (open && how === 'exited') {
       if (member.step === 'started') {
         member.step = 'interrupted';
@@ -1008,7 +1015,12 @@ export class Teams {
     const targets = this.koTargets(plan, run, member);
     const recheck = this.toRecheck(plan, run, member);
     const report = this.reports(run, member, ending, script);
-    if (report) this.postReport(run, member, said, script ? null : plan, [...recheck.map((each) => each.memberId), ...targets.map((each) => each.id)]);
+    const already = [...recheck.map((each) => each.memberId), ...targets.map((each) => each.id)];
+    if (report) this.postReport(run, member, said, script ? null : plan, already);
+    else if (ending.answered && plan) {
+      const skipped = [member.memberId, LEAD, ...already, ...(member.returnTo ? [member.returnTo] : [])];
+      for (const id of this.askedInReply(run, plan, said, skipped)) this.deliver(run, id, this.words(run).message(name, said), true);
+    }
     this.postEnd(run, member, ending, report);
     if (await this.tellEnd(run, member, { name, told, spoke, script, targets, policy: koPolicyOf(own?.onKo) })) return;
     // what an agent said to one of them by its name is its note; a script's output is not read for one
@@ -1074,6 +1086,15 @@ export class Teams {
     const asked = tags ? this.tagged(tags, said).filter((id) => !skipped.has(id)) : [];
     this.post(run, { kind: 'say', from: member.memberId, text: said, ...(asked.length ? { members: asked } : {}) });
     for (const id of asked) this.deliver(run, id, this.words(run).message(this.nameOf(tags!, member.memberId), said), true);
+  }
+
+  /** Those an answer tags with @Name, `skipped` aside. It counts as the room's chatter: two agents could thank each other forever. */
+  private askedInReply(run: TeamRun, plan: TeamPlan, said: string, skipped: string[]): string[] {
+    const asked = this.tagged(plan, said).filter((id) => !skipped.includes(id));
+    if (!asked.length || run.halted) return [];
+    run.chatter = (run.chatter ?? 0) + 1;
+    if (run.chatter === MAX_CHATTER) this.tellLead(run, this.words(run).paused(MAX_CHATTER, this.options.user()), true);
+    return run.chatter > MAX_CHATTER ? [] : asked;
   }
 
   private postEnd(run: TeamRun, member: TeamRunMember, { spoke, replying }: Ending, report: boolean) {

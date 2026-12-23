@@ -1475,6 +1475,21 @@ describe('mentions', () => {
     await manager.shutdown();
   });
 
+  it('tells Claude which MCP server a tool named by "@" is, before a session only tagged so', async () => {
+    const tools = [{ name: 'GitHub', tool: 'github', server: null }, { name: 'Linear', tool: 'linear', server: 'linear-2' }];
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { tools: () => tools });
+    await manager.init();
+    const tagged = await manager.create({ cwd: projectA(), name: 'Léa', text: 'hi' });
+    manager.setTags(tagged.id, ['linear'], true);
+    await manager.create({ cwd: projectA(), name: 'Iris', text: 'prends mon ticket @linear' });
+    assert.equal(processes[1].sent[0], `prends mon ticket @linear\n\n${st.prompt.mentionTool('Linear', 'linear-2', true)}`);
+    await manager.create({ cwd: projectA(), name: 'Linear', text: 'hi' });
+    await manager.create({ cwd: projectA(), name: 'Paul', text: 'demande à @linear et @github' });
+    assert.ok(processes[3].sent[0].includes(st.prompt.mentionGithub('GitHub')));
+    assert.ok(!processes[3].sent[0].includes('linear-2'), 'the session called Linear');
+    await manager.shutdown();
+  });
+
   it('at the limit, waking the session named never lets the process of the one naming it go', async () => {
     let clock = 1_000;
     const { manager, processes, find } = setup({ maxLive: 2 }, undefined, () => clock);
@@ -1750,6 +1765,30 @@ describe('a normal turn', () => {
     assert.ok(sent.every((file) => file.stored && ATTACHMENT_NAME.test(file.stored)));
     const artifact = events.find((ev) => ev.k === 'artifact');
     assert.ok(artifact?.k === 'artifact' && artifact.url === url && artifact.title === 'Report' && artifact.stored === sent[0].stored, 'the same page, stored once');
+    await manager.shutdown();
+  });
+
+  it('shows a result card: one subject a turn, its checks read from the commands it ran', async () => {
+    const { manager, processes, messages } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'add an export button' });
+    const emit = (message: Record<string, unknown>) => processes[0].handlers.onMessage(message);
+    emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'npm test' } }] } });
+    emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'b1', content: 'ok' }] } });
+    const file = path.join(projectA(), 'after.png');
+    writeFileSync(file, 'x');
+    const files = [{ path: file, label: 'After', size: 1, image: true }];
+    const request = { title: 'Export', items: files, checks: [{ command: 'npm test', label: 'Tests' }, { command: 'npm run lint', label: '' }] };
+    const checks = [{ command: 'npm test', status: 'passed', output: { lines: ['ok'], total: 1 }, label: 'Tests' }, { command: 'npm run lint', status: 'unseen' }];
+    assert.equal(await manager.showResult(id, request, [...files, { ...files[0], label: 'Before' }]), 'sameImage');
+    assert.deepEqual(await manager.showResult(id, request, files), checks);
+    assert.equal(await manager.showResult(id, { ...request, title: 'Another' }, files), 'oneCard');
+    assert.equal(await manager.showResult(id, { title: 'Export', items: [], checks: [{ command: 'npm run lint', label: '' }] }, []), 'noProof');
+    assert.deepEqual(await manager.showResult(id, { ...request, title: 'export' }, files), checks, 'the same subject again');
+    const cards = messages.flatMap((m) => (m.t === 'ev' && m.sessionId === id && m.ev.k === 'files' ? [m.ev] : []));
+    assert.equal(cards.length, 2);
+    assert.deepEqual(cards[0].result, { title: 'Export', labels: ['After'], checks });
+    assert.ok(cards[0].files[0].stored && cards[0].files[0].image);
     await manager.shutdown();
   });
 
@@ -3876,6 +3915,23 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     process.handlers.onMessage({ type: 'assistant', message: { id: `m-${text}`, content: [{ type: 'text', text }] } });
     process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: text, duration_ms: 5 });
   };
+
+  it('hands the connected tools to every agent, but those turned off for a run, and none in a folder not trusted', async () => {
+    const { agents, deps } = withAgents();
+    const asked: string[] = [];
+    const toolServers = (_id: string, runner: string) => { asked.push(runner); return { linear: 'http://127.0.0.1:1/relay/l', notion: 'http://127.0.0.1:1/relay/n' }; };
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { ...deps, toolServers, agentsReady: () => ['codex'] });
+    await manager.init();
+    const names = (process: FakeProcess) => Object.keys(JSON.parse(process.launch.toolsMcp ?? '{"mcpServers":{}}').mcpServers);
+    await manager.create({ cwd: projectA(), text: 'hi' });
+    await manager.create({ cwd: projectA(), text: 'hi', provider: 'codex' });
+    await until(() => agents.length === 1);
+    assert.deepEqual([names(processes[0]), names(agents[0])], [['linear', 'notion'], ['linear', 'notion']]);
+    assert.deepEqual(asked, ['', 'agent:codex']);
+    await manager.create({ cwd: projectA(), text: 'hi' }, { restrict: { plugins: [], mcpServers: ['linear'], claudeMd: [], skills: [], autoMemoryOff: false } });
+    assert.deepEqual(names(processes[1]), ['notion']);
+    await manager.shutdown();
+  });
 
   it('titles a session on an agent through the titler, keeps its draft without an answer, and learns its repository from a command\'s folder', async () => {
     const { agents, deps } = withAgents();

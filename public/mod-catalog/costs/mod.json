@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "icon": "coins",
+  "width": 980,
+  "height": 820,
+  "refresh": 300,
+  "name": { "fr": "Coûts", "en": "Costs" },
+  "description": {
+    "fr": "Ce que coûtent tes sessions, tes limites et ton budget du mois",
+    "en": "What your sessions cost, your limits and your monthly budget"
+  }
+}

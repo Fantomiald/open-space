@@ -5,7 +5,7 @@ import { findMentions } from './mentions.ts';
 import type { TagsByHand } from './tags.ts';
 import type { Language } from './i18n.ts';
 import { parseScript, sameScript, type Script, type ScriptOutcome } from './scripts.ts';
-import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile, type WorkerCli } from './protocol.ts';
+import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type ResultInfo, type SentFile, type WorkerCli } from './protocol.ts';
 import { isRestricted, parseAllowRules, parseRestrict, providerOf, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
 
 export const MAX_TEAMS = 30;
@@ -160,6 +160,8 @@ export interface TeamPost {
   /** the members an unlock started, the one waiting, or those a message was for */
   members?: string[];
   files?: SentFile[];
+  /** the result card a member showed (the show_result tool), with `files` */
+  result?: ResultInfo;
 }
 
 export const KEPT_POSTS = 300;

@@ -207,6 +207,8 @@ export const common: Dictionary['common'] = {
     disconnected: 'Not connected to the server',
     rooms: 'Views',
     dashboards: 'Dashboards',
+    tools: 'Tools',
+    mods: 'Mods',
     dashboardsNews: 'Dashboards: something new in a mod',
     recap: 'While you were away',
     automataTab: 'Automatons',

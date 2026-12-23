@@ -203,6 +203,22 @@ describe('a handoff to another provider in the thread', () => {
   });
 });
 
+describe('result cards in the thread', () => {
+  const card = (title: string): OfficeEvent => ({ k: 'files', who: 'chef', caption: title, files: [{ title: 'a.png', stored: 'a.png', image: true, size: 1 }], result: { title, labels: ['After'], checks: [] } });
+  const feedOf = (...events: OfficeEvent[]) => buildFeed(events.map((ev, index) => ({ seq: index + 1, at: index, ev })));
+
+  it('numbers the cards of a title and folds the older ones', () => {
+    const cards = feedOf(card('Export'), card('Menu'), card('export')).items.flatMap((item) => (item.kind === 'files' ? [[item.version, item.replaced === true]] : []));
+    assert.deepEqual(cards, [[1, true], [1, false], [2, false]]);
+  });
+
+  it('leaves out the calls that make the card, one refused too: the agent does it again or answers without', () => {
+    const call = (id: string, ok: boolean): OfficeEvent[] => [{ k: 'act', who: 'chef', id, tool: 'mcp__open-space__show_result', detail: 'show result' }, { k: 'act_done', who: 'chef', id, ok }];
+    assert.deepEqual(threadOf(feedOf(...call('1', true), card('Export')).items, null).map((entry) => entry.kind), ['files']);
+    assert.deepEqual(threadOf(feedOf(...call('1', false)).items, null), []);
+  });
+});
+
 describe('a picture an agent generated in the thread', () => {
   const hire: OfficeEvent = { k: 'hire', id: 'w1', type: 'image', name: 'Codex', task: 'un phare', prompt: 'un phare', worker: 'codex' };
   const picture = (name: string, run?: string): OfficeEvent => ({ k: 'files', who: 'chef', caption: 'Générée par Codex', generated: { by: 'codex', prompt: 'un phare', width: 1200, height: 500, ...(run ? { run } : {}) }, files: [{ title: name, stored: name, image: true, size: 9 }] });
@@ -668,6 +684,16 @@ describe('markdown', () => {
     const html = mdToHtml('*ok* @Ana Lou voit https://a.example/x?y=1. mail ana@lou.example', ['Ana', 'Ana Lou']);
     assert.match(html, /<em>ok<\/em> <span class="cp-mention"><span class="cp-at">@<\/span>Ana Lou<\/span> voit <a href="https:\/\/a.example\/x\?y=1" target="_blank"/);
     assert.ok(!html.includes('@</span>lou'), 'not an email');
+  });
+
+  it('shows the tools with their logo, and the files of a message the user wrote', () => {
+    const tools = new Map([['linear', 'linear'], ['mine', 'server']]);
+    const html = mdToHtml('vois @linear, @mine et @docs/un_nom_long.md, lou@docs/a.md', [], undefined, { tools, paths: true });
+    assert.match(html, /data-is="tool" style="--mention: #7c86f0"><span class="cp-at"><span class="cp-tool-mark" data-mono="true" style='--mark: url\("\/tools\/linear\.svg"\)'><\/span>@<\/span>linear<\/span>,/);
+    assert.ok(html.includes('/tools/server.svg'));
+    assert.match(html, /data-is="file" style="[^"]*">.*@<\/span>docs\/un_nom_long\.md<\/span>, lou/);
+    assert.equal(html.match(/data-is="file"/g)?.length, 1, 'not inside a word');
+    assert.ok(!mdToHtml('@a.ts @linear').includes('data-is'), 'only when asked');
   });
 });
 

@@ -1,0 +1,698 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sentry</title>
+<link rel="stylesheet" href="/mod-kit/kit.css">
+<script src="/mod-kit/kit.js"></script>
+<script src="source.js"></script>
+<script src="account.js"></script>
+<style>
+  :is(os-split, os-loading, os-stats, .trouble)[hidden] { display: none; }
+  .bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+  .bar os-tabs { max-width: 100%; }
+  .side { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+  .filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .filters > * { flex: 1 1 8rem; min-width: 0; }
+  .filters > .os-input { flex: 2 1 12rem; }
+  .filters > .os-button { flex: none; }
+  .rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin-inline: calc(var(--space-2) * -1); }
+  .rows[aria-busy="true"] { opacity: 0.6; }
+  .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); width: 100%; padding: var(--space-2); border: 0; border-radius: var(--radius-md); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--duration); }
+  .row:hover { background: var(--tint-1); }
+  .row[aria-current="true"] { background: var(--tint-2); }
+  .row:focus-visible { outline-offset: -2px; }
+  .text { min-width: 0; }
+  .title, .sub { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .title { font-weight: var(--weight-medium); }
+  .sub { font-size: var(--text-xs); color: var(--color-text-muted); }
+  .value { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .count { min-width: 2.25rem; text-align: right; }
+  .mono { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+  .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: var(--space-2); border-radius: var(--radius-md); background: var(--shade-1); }
+  .frame { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); min-width: 0; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); color: var(--color-text-muted); }
+  .frame[data-own] { background: var(--tint-2); color: var(--color-text); }
+  .frame > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .frame > :first-child { flex: 0 1 auto; max-width: 45%; }
+  .frame > :nth-child(2) { flex: 0 1 auto; max-width: 50%; }
+  .frame > .code { flex: 1 0 100%; color: var(--color-text-muted); white-space: pre; }
+  .os-button[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-text); }
+  os-detail > .os-actions > [data-variant="primary"] { flex: 1 1 100%; }
+  .os-actions .os-select { flex: 1 1 0; width: auto; min-width: 7rem; }
+  .pick { width: auto; max-width: 11rem; }
+  .readonly { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .problem { margin: 0; font-size: var(--text-xs); color: var(--tone-bad); overflow-wrap: anywhere; }
+  .trouble { display: grid; justify-items: center; gap: var(--space-3); }
+  .thread { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .comment { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); }
+  .comment p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+  .who { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+  .who span { font-size: var(--text-xs); font-weight: var(--weight-regular); color: var(--color-text-muted); }
+  .reply { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-2); margin-top: var(--space-3); }
+  @container (max-width: 26rem) { .wide { display: none; } }
+</style>
+
+<os-connect id="connecting"></os-connect>
+<os-loading id="loading" rows="5" block hidden></os-loading>
+<div id="trouble" class="trouble" hidden></div>
+<os-split id="split" hidden>
+  <div>
+    <div class="bar"><os-tabs id="states"></os-tabs><span class="side"><os-updated id="updated" label="Sentry"></os-updated></span></div>
+    <os-stats id="figures" hidden></os-stats>
+    <div class="filters">
+      <input id="search" class="os-input" type="search" maxlength="200" autocomplete="off" spellcheck="false">
+      <select id="organizations" class="os-select"></select>
+      <select id="projects" class="os-select"></select>
+      <select id="environments" class="os-select"></select>
+      <select id="sorts" class="os-select"></select>
+      <button id="mine" class="os-button" type="button" aria-pressed="false"></button>
+    </div>
+    <p id="listProblem" class="problem" role="alert" hidden></p>
+    <div id="list" class="rows"></div>
+    <p id="more" class="os-note" hidden></p>
+  </div>
+  <os-detail id="detail"></os-detail>
+</os-split>
+<script>
+  const WORDS = {
+    fr: {
+      back: 'Toutes les erreurs',
+      states: { open: 'À traiter', resolved: 'Résolues', ignored: 'Ignorées' },
+      search: 'Rechercher une erreur',
+      project: 'Projet',
+      allProjects: 'Tous les projets',
+      environment: 'Environnement',
+      allEnvironments: 'Tous les environnements',
+      sort: 'Trier',
+      sorts: { date: 'Vues en dernier', new: 'Les plus récentes', freq: 'Les plus fréquentes', user: 'Le plus de personnes' },
+      mine: 'Assignées à moi',
+      received: 'Erreurs reçues, 24 h',
+      before: 'vs 24 h avant',
+      fresh: 'Nouvelles, 24 h',
+      forMe: 'Assignées à moi',
+      more: (count) => `Les ${count} premières. Affine la recherche pour voir les autres.`,
+      times: 'Fois sur 14 jours',
+      levels: { fatal: 'Critique', error: 'Erreur', warning: 'Alerte', info: 'Info', debug: 'Debug' },
+      tags: { new: 'Nouvelle', regressed: 'Revenue', escalating: 'En hausse' },
+      resolvedTag: 'Résolue',
+      ignoredTag: 'Ignorée',
+      fix: 'Corriger avec une session',
+      resolve: 'Résoudre',
+      now: 'Maintenant',
+      next: 'À la prochaine version',
+      ignore: 'Ignorer',
+      until: { forever: 'Pour toujours', day: 'Pendant 24 h', count: 'Jusqu\'à 100 nouvelles fois' },
+      reopen: 'Rouvrir',
+      open: 'Ouvrir dans Sentry',
+      resolvedNow: 'Résolue. Elle se rouvre toute seule si elle revient.',
+      resolvedNext: 'Résolue à la prochaine version. Elle se rouvre si elle revient après.',
+      resolvedIn: (release) => `Résolue dans la version ${release}.`,
+      ignoredUntil: (when) => `Ignorée jusqu'à ${when}.`,
+      ignoredTimes: (count) => `Ignorée tant qu'elle ne revient pas ${count} fois de plus.`,
+      ignoredEscalating: 'Ignorée tant qu\'elle n\'augmente pas nettement.',
+      ignoredForever: 'Ignorée pour toujours.',
+      ignoredForNow: 'Ignorée pour l\'instant.',
+      readOnly: 'Cette connexion peut seulement lire Sentry.',
+      allow: 'Autoriser les actions',
+      organization: 'Organisation',
+      follow: 'Suivi',
+      assignee: 'Assignée à',
+      nobody: 'Personne',
+      me: (name) => `Moi (${name})`,
+      meAlone: 'Moi',
+      priority: 'Priorité',
+      priorities: { high: 'Haute', medium: 'Moyenne', low: 'Basse' },
+      noPriority: 'Aucune',
+      perDay: 'Par jour',
+      days: '14 jours',
+      where: 'Où ça casse',
+      noStack: 'Sentry n\'a pas de pile d\'appels pour cette erreur.',
+      moreFrames: (count) => (count === 1 ? 'Voir 1 ligne de plus' : `Voir ${count} lignes de plus`),
+      lessFrames: 'Voir moins',
+      copy: 'Copier la pile',
+      copied: 'Pile copiée',
+      last: 'Dernière occurrence',
+      noEvent: 'Sentry ne garde plus d\'occurrence de cette erreur ici.',
+      person: 'Personne',
+      browser: 'Navigateur',
+      system: 'Système',
+      runtime: 'Moteur',
+      release: 'Version',
+      page: 'Page',
+      just: 'Juste avant',
+      earlier: (time) => `${time} avant`,
+      theError: 'erreur',
+      details: 'Détails',
+      total: 'Fois en tout',
+      users: 'Personnes touchées',
+      first: 'Première fois',
+      latest: 'Dernière fois',
+      notes: 'Notes',
+      noNotes: 'Aucune note pour l\'instant.',
+      notePlaceholder: 'Ajouter une note pour l\'équipe',
+      note: 'Note',
+      addNote: 'Ajouter la note',
+      nothing: 'Rien à afficher',
+      choose: 'Choisis une erreur dans la liste.',
+      noResult: 'Aucun résultat',
+      noResultText: (text) => `Rien ne correspond à « ${text} ».`,
+      noMine: 'Rien pour toi',
+      noMineText: 'Aucune erreur ne t\'est assignée ici.',
+      noOpen: 'Plus aucune erreur',
+      noOpenText: 'Tout est réglé ici.',
+      noResolved: 'Aucune erreur résolue',
+      noResolvedText: 'Celles que tu résous arrivent ici.',
+      noIgnored: 'Aucune erreur ignorée',
+      noIgnoredText: 'Celles que tu ignores arrivent ici.',
+      noProject: 'Aucun projet',
+      noProjectText: 'Ton compte ne voit aucun projet dans cette organisation.',
+      trouble: 'Impossible de lire Sentry',
+      retry: 'Réessayer',
+      reconnect: 'Changer la connexion',
+      problems: {
+        organization: 'Cette organisation est introuvable avec ce jeton. Vérifie son nom, celui de l\'adresse de ton Sentry.',
+        address: 'Sentry a donné une adresse inattendue: rien ne lui a été envoyé.',
+        network: 'Sentry ne répond pas. Vérifie ta connexion.',
+        rights: 'Ton jeton n\'a pas le droit de faire ça: il lui faut Issue & Event en Read & Write.',
+        missing: 'Sentry ne trouve plus cet élément.',
+        broken: 'Sentry a un souci de son côté. Réessaie dans un moment.',
+        unchanged: 'Sentry n\'a rien changé: tu n\'as peut-être pas accès à ce projet.',
+        other: 'Ça n\'a pas marché.',
+      },
+      limit: (seconds) => (seconds ? `Trop de demandes pour Sentry. Réessaie dans ${seconds} s.` : 'Trop de demandes pour Sentry. Réessaie dans un moment.'),
+      said: (text) => `Sentry répond: ${text}`,
+      draft: { ask: 'Corrige cette erreur Sentry.', link: 'Lien', place: 'Endroit', file: 'Fichier', release: 'Version', environment: 'Environnement', stack: 'Pile d\'appels', before: 'Juste avant' },
+    },
+    en: {
+      back: 'All errors',
+      states: { open: 'To do', resolved: 'Resolved', ignored: 'Ignored' },
+      search: 'Search errors',
+      project: 'Project',
+      allProjects: 'All projects',
+      environment: 'Environment',
+      allEnvironments: 'All environments',
+      sort: 'Sort',
+      sorts: { date: 'Last seen', new: 'Newest', freq: 'Most frequent', user: 'Most people' },
+      mine: 'Assigned to me',
+      received: 'Errors received, 24 h',
+      before: 'vs 24 h before',
+      fresh: 'New, 24 h',
+      forMe: 'Assigned to me',
+      more: (count) => `The first ${count}. Narrow the search to see the others.`,
+      times: 'Times in 14 days',
+      levels: { fatal: 'Critical', error: 'Error', warning: 'Warning', info: 'Info', debug: 'Debug' },
+      tags: { new: 'New', regressed: 'Came back', escalating: 'Rising' },
+      resolvedTag: 'Resolved',
+      ignoredTag: 'Ignored',
+      fix: 'Fix with a session',
+      resolve: 'Resolve',
+      now: 'Now',
+      next: 'In the next release',
+      ignore: 'Ignore',
+      until: { forever: 'Forever', day: 'For 24 h', count: 'Until 100 more times' },
+      reopen: 'Reopen',
+      open: 'Open in Sentry',
+      resolvedNow: 'Resolved. It reopens by itself if it comes back.',
+      resolvedNext: 'Resolved in the next release. It reopens if it comes back after that.',
+      resolvedIn: (release) => `Resolved in release ${release}.`,
+      ignoredUntil: (when) => `Ignored until ${when}.`,
+      ignoredTimes: (count) => `Ignored until it happens ${count} more times.`,
+      ignoredEscalating: 'Ignored until it clearly rises.',
+      ignoredForever: 'Ignored forever.',
+      ignoredForNow: 'Ignored for now.',
+      readOnly: 'This connection can only read Sentry.',
+      allow: 'Allow changes',
+      organization: 'Organization',
+      follow: 'Tracking',
+      assignee: 'Assigned to',
+      nobody: 'Nobody',
+      me: (name) => `Me (${name})`,
+      meAlone: 'Me',
+      priority: 'Priority',
+      priorities: { high: 'High', medium: 'Medium', low: 'Low' },
+      noPriority: 'None',
+      perDay: 'Per day',
+      days: '14 days',
+      where: 'Where it breaks',
+      noStack: 'Sentry has no stack trace for this error.',
+      moreFrames: (count) => (count === 1 ? 'Show 1 more line' : `Show ${count} more lines`),
+      lessFrames: 'Show less',
+      copy: 'Copy the stack',
+      copied: 'Stack copied',
+      last: 'Latest event',
+      noEvent: 'Sentry no longer keeps an event of this error here.',
+      person: 'Person',
+      browser: 'Browser',
+      system: 'System',
+      runtime: 'Runtime',
+      release: 'Release',
+      page: 'Page',
+      just: 'Just before',
+      earlier: (time) => `${time} before`,
+      theError: 'error',
+      details: 'Details',
+      total: 'Times in all',
+      users: 'People affected',
+      first: 'First seen',
+      latest: 'Last seen',
+      notes: 'Notes',
+      noNotes: 'No notes yet.',
+      notePlaceholder: 'Add a note for the team',
+      note: 'Note',
+      addNote: 'Add note',
+      nothing: 'Nothing to show',
+      choose: 'Pick an error in the list.',
+      noResult: 'No results',
+      noResultText: (text) => `Nothing matches "${text}".`,
+      noMine: 'Nothing for you',
+      noMineText: 'No error is assigned to you here.',
+      noOpen: 'No errors left',
+      noOpenText: 'Everything is settled here.',
+      noResolved: 'No resolved errors',
+      noResolvedText: 'The ones you resolve show up here.',
+      noIgnored: 'No ignored errors',
+      noIgnoredText: 'The ones you ignore show up here.',
+      noProject: 'No projects',
+      noProjectText: 'Your account sees no project in this organization.',
+      trouble: 'Cannot read Sentry',
+      retry: 'Try again',
+      reconnect: 'Change the connection',
+      problems: {
+        organization: 'This organization cannot be found with this token. Check its name, the one in your Sentry address.',
+        address: 'Sentry gave an unexpected address: nothing was sent to it.',
+        network: 'Sentry is not answering. Check your connection.',
+        rights: 'Your token is not allowed to do this: it needs Issue & Event on Read & Write.',
+        missing: 'Sentry can no longer find this.',
+        broken: 'Sentry has a problem on its side. Try again in a moment.',
+        unchanged: 'Sentry changed nothing: you may not have access to this project.',
+        other: 'That did not work.',
+      },
+      limit: (seconds) => (seconds ? `Too many requests for Sentry. Try again in ${seconds} s.` : 'Too many requests for Sentry. Try again in a moment.'),
+      said: (text) => `Sentry says: ${text}`,
+      draft: { ask: 'Fix this Sentry error.', link: 'Link', place: 'Place', file: 'File', release: 'Release', environment: 'Environment', stack: 'Stack trace', before: 'Just before' },
+    },
+  };
+
+  const { h, icon, format, ready, watch, env, connect, draftSession, onRefresh, store } = OpenSpace;
+  let { source } = window;
+  const STATES = ['open', 'resolved', 'ignored'];
+  const TYPING_MS = 400;
+  const SHOWN_FRAMES = 6;
+  const DRAFT_LENGTH = 4000;
+  const CRUMBS = { page: 'globe', click: 'hand', call: 'server', data: 'database', error: 'circle-alert', log: 'terminal' };
+  const LEVELS = { fatal: ['bad', 'circle-x'], error: ['bad', 'circle-x'], warning: ['warn', 'triangle-alert'] };
+  const element = (id) => document.getElementById(id);
+  const [connecting, loading, trouble, split, states, updated, figures, search, organizations, projects, environments, sorts, mine, listProblem, list, more, detail] = ['connecting', 'loading', 'trouble', 'split', 'states', 'updated', 'figures', 'search', 'organizations', 'projects', 'environments', 'sorts', 'mine', 'listProblem', 'list', 'more', 'detail'].map(element);
+  let words = WORDS.en;
+
+  const filter = { status: 'open', project: '', environment: '', sort: 'date', mine: false, text: '', me: null };
+  const drafts = new Map(), opened = new Set();
+  let setup = null, page = null, current = null, pinned = false, seen = null, busy = null, problem = null, copied = null;
+  let session = 0, listing = 0, reading = 0, stopping = new AbortController(), connectedAt = null, through = 'keys', organization = null, stateLabels = [], shownId = null;
+
+  const onClick = (target, act) => { target.addEventListener('click', act); return target; };
+  const button = (label, name, act, variant) => onClick(h('button', { class: 'os-button', type: 'button', 'data-variant': variant }, icon(name), label), act);
+  const facts = (data) => Object.assign(h('os-facts'), { data });
+  const heading = (over, title, link, ...under) => h('div', { class: 'os-heading' }, h('div', { class: 'side' }, ...over), link, h('h2', {}, title), ...under);
+  const person = (name, size = 20) => h('os-avatar', { name, size, title: name });
+  const levelOf = (issue) => (issue.level ? LEVELS[issue.level] ?? ['idle', 'info'] : ['bad', 'bug']);
+  const timesOf = (issue) => (issue.days ? issue.days.reduce((total, day) => total + day.count, 0) : null);
+  const hitsText = (hits) => `${format.number(hits.number)}${hits.more ? '+' : ''}`;
+  function row(lead, title, sub, value, selected, open) {
+    return onClick(h('button', { class: 'row', type: 'button', 'aria-current': String(selected) }, lead,
+      h('span', { class: 'text' }, h('span', { class: 'title', title }, title), h('span', { class: 'sub', title: sub }, sub)),
+      h('span', { class: 'value' }, ...value)), open);
+  }
+  function select(label, options, value, change) {
+    const field = h('select', { class: 'os-select', 'aria-label': label }, ...options.map(([key, text, placeholder]) => h('option', { value: key, disabled: placeholder, hidden: placeholder }, text)));
+    field.value = value;
+    field.addEventListener('change', () => change(field.value));
+    return field;
+  }
+  function problemText(error) {
+    if (error.code === 'told') return error.message;
+    if (error.code === 'limit') return words.limit(error.wait);
+    if (error.code === 'said' && error.text) return words.said(error.text);
+    return words.problems[error.code] ?? words.problems.other;
+  }
+
+  function show(which) {
+    for (const each of [loading, trouble, split]) each.hidden = each !== which;
+  }
+  function refuse() {
+    stopping.abort();
+    session += 1;
+    connecting.setAttribute('refused', '');
+    show(null);
+  }
+  function showTrouble(error) {
+    trouble.replaceChildren(h('os-error', { title: words.trouble, text: problemText(error) }), h('div', { class: 'os-actions' }, button(words.retry, 'refresh-cw', () => { void begin(); }), button(words.reconnect, 'link', () => connect(), 'quiet')));
+    show(trouble);
+  }
+
+  async function begin() {
+    stopping.abort();
+    const own = ++session;
+    setup = null; page = null; current = null; seen = null; busy = null; problem = null; pinned = false;
+    show(loading);
+    try {
+      source.close();
+      source = through === 'account' ? window.accountSource : window.source;
+      source.open(through === 'account' ? null : await env());
+      const found = await source.setup(organization ?? await store.get('organization'));
+      if (own !== session) return;
+      setup = found;
+      filter.me = found.me;
+      if (!found.me) filter.mine = false;
+      if (!found.projects.some((each) => each.id === filter.project)) filter.project = '';
+      if (!found.environments.includes(filter.environment)) filter.environment = '';
+      drawFilters();
+      await load();
+      if (own === session && page) show(split);
+    } catch (error) {
+      if (own !== session) return;
+      if (error.reason === 'disconnected') refuse(); else showTrouble(error);
+    }
+  }
+
+  async function load() {
+    stopping.abort();
+    stopping = new AbortController();
+    const { signal } = stopping, own = ++listing, whole = session;
+    const asked = { ...filter };
+    list.setAttribute('aria-busy', 'true');
+    try {
+      const [found, numbers] = await Promise.all([source.list(asked, signal), source.figures(asked, signal)]);
+      if (own !== listing || whole !== session) return;
+      page = { ...found, figures: numbers };
+      listProblem.hidden = true;
+      updated.setAttribute('at', new Date().toISOString());
+      const same = found.issues.find((issue) => issue.id === current?.id);
+      const before = current?.id;
+      if (same) current = same; else if (!pinned) current = found.issues[0] ?? null;
+      draw();
+      if (current && (current.id !== before || !seen)) void read();
+      else if (current) void read(true);
+    } catch (error) {
+      if (own !== listing || whole !== session || signal.aborted) return;
+      if (error.reason === 'disconnected') { refuse(); return; }
+      if (!page) throw error;
+      listProblem.textContent = problemText(error);
+      listProblem.hidden = false;
+    } finally { if (own === listing) list.removeAttribute('aria-busy'); }
+  }
+
+  async function read(quiet = false) {
+    const issue = current, own = ++reading, whole = session;
+    if (!quiet || seen?.id !== issue.id) { seen = { id: issue.id }; drawDetail(); }
+    const settle = (promise, key) => promise.then((value) => ({ [key]: value }), (error) => {
+      if (error.reason === 'disconnected') throw error;
+      return { [`${key}Problem`]: problemText(error) };
+    });
+    try {
+      const [event, notes, members] = await Promise.all([settle(source.latest(issue.id, filter.environment), 'event'), settle(source.notes(issue.id), 'notes'), source.members && setup.writes ? settle(source.members(issue.project.id), 'members') : {}]);
+      if (own !== reading || whole !== session || current?.id !== issue.id) return;
+      seen = { ...(quiet ? seen : {}), id: issue.id, eventProblem: undefined, notesProblem: undefined, ...event, ...notes, ...members };
+      drawDetail();
+    } catch { if (whole === session) refuse(); }
+  }
+
+  async function act(key, run, after) {
+    if (busy || !current) return;
+    const issue = current, whole = session;
+    busy = { id: issue.id, key };
+    problem = null;
+    drawDetail();
+    try {
+      await run(issue);
+      after?.(issue);
+      const fresh = await source.issue(issue.id);
+      if (whole !== session) return;
+      if (current?.id === issue.id) { current = { ...fresh, days: issue.days }; pinned = true; }
+      const known = page.issues.findIndex((each) => each.id === issue.id);
+      if (known >= 0) page.issues[known] = { ...fresh, days: issue.days };
+    } catch (error) {
+      if (whole !== session) return;
+      if (error.reason === 'disconnected') { refuse(); return; }
+      problem = { id: issue.id, key, text: problemText(error) };
+    }
+    if (whole !== session) return;
+    busy = null;
+    draw();
+    if (!problem) await load();
+  }
+
+  function choose(issue) {
+    current = issue;
+    pinned = false;
+    problem = null;
+    split.setAttribute('open', '');
+    drawList();
+    void read();
+  }
+  function refilter() {
+    pinned = false;
+    void load();
+  }
+
+  const stackLine = (frame) => `${frame.file}${frame.line === null ? '' : `:${frame.line}`}`;
+  const keptFrames = (frames) => {
+    const own = frames.filter((frame) => frame.own);
+    return own.length ? frames.filter((frame, index) => frame.own || index < 2) : frames;
+  };
+  async function copyStack(issue, event) {
+    const text = [[event.type, event.message].filter(Boolean).join(': '), ...event.frames.map((frame) => `  at ${frame.name || '?'} (${stackLine(frame)})`)].join('\n');
+    try { await navigator.clipboard.writeText(text); } catch {
+      const field = h('textarea', {}, text);
+      document.body.append(field);
+      field.select();
+      document.execCommand('copy');
+      field.remove();
+    }
+    copied = issue.id;
+    drawDetail();
+  }
+  const withoutPeople = (text) => String(text ?? '')
+    .replace(/[^\s@<>"'()]+@[^\s@<>"'()]+\.[a-z]{2,}/gi, '[email]')
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[ip]')
+    .replace(/(?<![\w:])(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{0,4}(?![\w:])/gi, '[ip]');
+  function sessionText(issue) {
+    const event = seen?.id === issue.id ? seen.event : null, labels = words.draft;
+    const spot = event?.frames.find((frame) => frame.own) ?? event?.frames[0];
+    const stack = keptFrames(event?.frames ?? []).slice(0, 15).map((frame) => `- ${frame.name || '?'} (${stackLine(frame)})${frame.own && frame.code.trim() ? `\n  ${frame.code.trim().slice(0, 160)}` : ''}`);
+    const crumbs = (event?.crumbs ?? []).map((each) => `- ${[each.title, each.text].filter(Boolean).join(', ').slice(0, 200)}`);
+    const lines = [
+      labels.ask, '', `${issue.shortId} ${issue.type}${issue.message ? `: ${issue.message.slice(0, 600)}` : ''}`,
+      issue.link && `${labels.link}: ${issue.link}`, spot && `${labels.file}: ${stackLine(spot)}`, issue.place && `${labels.place}: ${issue.place}`,
+      event?.release && `${labels.release}: ${event.release}`, event?.environment && `${labels.environment}: ${event.environment}`,
+      ...(stack.length ? ['', `${labels.stack}:`, ...stack] : []), ...(crumbs.length ? ['', `${labels.before}:`, ...crumbs] : []),
+    ];
+    return withoutPeople(lines.filter((line) => line !== null && line !== undefined && line !== false).join('\n')).slice(0, DRAFT_LENGTH);
+  }
+
+  function settledText(issue) {
+    const { nextRelease, release, until, times } = issue.details;
+    if (issue.status === 'resolved') return nextRelease ? words.resolvedNext : release ? words.resolvedIn(release) : words.resolvedNow;
+    if (until) return words.ignoredUntil(format.date(until, { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }));
+    if (times) return words.ignoredTimes(format.number(times));
+    return issue.substatus === 'archived_until_escalating' ? words.ignoredEscalating : issue.substatus === 'archived_until_condition_met' ? words.ignoredForNow : words.ignoredForever;
+  }
+  function gapText(seconds) {
+    if (seconds === null) return '';
+    const time = seconds < 60 ? `${format.number(Math.round(seconds * 10) / 10)} s` : format.duration(seconds / 60);
+    return words.earlier(time);
+  }
+  const noteLine = (entry) => h('div', { class: 'comment' }, person(entry.author, 24), h('div', {}, h('div', { class: 'who' }, entry.author, entry.at && h('span', {}, format.ago(entry.at))), h('p', {}, entry.text)));
+  const problemLine = (key) => problem?.id === current.id && problem.key === key && h('p', { class: 'problem', role: 'alert' }, problem.text);
+
+  function noteForm(issue) {
+    const field = h('textarea', { class: 'os-input', id: 'note', rows: 2, placeholder: words.notePlaceholder, 'aria-label': words.note });
+    field.value = drafts.get(issue.id) ?? '';
+    field.addEventListener('input', () => drafts.set(issue.id, field.value));
+    const form = h('form', { class: 'reply' }, field, h('button', { class: 'os-button', type: 'submit' }, icon('send'), words.addNote), problemLine('note'));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const text = field.value.trim();
+      if (text) void act('note', () => source.note(issue, text), () => drafts.delete(issue.id));
+    });
+    return form;
+  }
+  function assigneeField(issue) {
+    const members = seen?.members ?? setup.members, held = issue.assignee && (issue.assignee.key ?? members.find((each) => each.name === issue.assignee.name)?.key ?? 'other');
+    const known = members.filter((each) => each.key !== setup.me);
+    const me = members.find((each) => each.key === setup.me);
+    const options = [['', words.nobody], ...(setup.me ? [[setup.me, me ? words.me(me.name) : words.meAlone]] : []), ...known.map((each) => [each.key, each.name])];
+    if (held && !options.some(([key]) => key === held)) options.push([held, issue.assignee.name]);
+    return select(words.assignee, options, held ?? '', (actor) => { void act('assignee', () => source.assign(issue, actor)); });
+  }
+  function priorityField(issue) {
+    const options = Object.entries(words.priorities);
+    return select(words.priority, issue.priority ? options : [['', words.noPriority, true], ...options], issue.priority ?? '', (priority) => { void act('priority', () => source.prioritize(issue, priority)); });
+  }
+  function stackSection(issue) {
+    const { event, eventProblem } = seen;
+    if (!event) return h('os-section', { title: words.where }, eventProblem ? h('p', { class: 'problem' }, eventProblem) : event === null ? h('p', { class: 'os-note' }, words.noEvent) : h('os-loading', { rows: 3 }));
+    if (!event.frames.length) return h('os-section', { title: words.where }, h('p', { class: 'os-note' }, words.noStack));
+    const whole = opened.has(issue.id), kept = keptFrames(event.frames).slice(0, SHOWN_FRAMES), hiddenCount = event.frames.length - kept.length;
+    const first = event.frames.find((frame) => frame.own);
+    return h('os-section', { title: words.where },
+      h('div', { class: 'stack mono' }, ...(whole ? event.frames : kept).map((frame) => h('div', { class: 'frame', 'data-own': frame.own || null }, h('span', { title: frame.name }, frame.name || '?'), h('span', { title: stackLine(frame) }, stackLine(frame).split('/').at(-1)), frame === first && frame.code.trim() && h('span', { class: 'code', title: frame.code.trim() }, frame.code.trim())))),
+      h('div', { class: 'os-actions' }, button(copied === issue.id ? words.copied : words.copy, copied === issue.id ? 'check' : 'copy', () => { void copyStack(issue, event); }, 'quiet'),
+        hiddenCount > 0 && button(whole ? words.lessFrames : words.moreFrames(hiddenCount), whole ? 'chevron-up' : 'chevron-down', () => { if (whole) opened.delete(issue.id); else opened.add(issue.id); drawDetail(); }, 'quiet')));
+  }
+  function eventSections(event) {
+    if (!event) return [];
+    const mono = (text) => h('span', { class: 'mono', title: text }, text);
+    const known = [[words.person, event.person && mono(event.person)], [words.browser, event.browser], [words.system, event.system], [words.runtime, !event.browser && event.runtime], [words.release, event.release], [words.page, event.page && mono(event.page)], [words.environment, event.environment]];
+    const crumbs = [...event.crumbs.map((each) => ({ icon: CRUMBS[each.kind], title: each.title, text: each.text, value: gapText(each.seconds) })), { icon: 'bug', color: 'bad', title: event.type || current.type, text: current.place, value: words.theError }];
+    return [
+      h('os-section', { title: words.last, action: event.at ? format.ago(event.at) : null }, facts(known.filter(([, value]) => value).map(([label, value]) => ({ label, value })))),
+      event.crumbs.length > 0 && h('os-section', { title: words.just }, Object.assign(h('os-list'), { data: crumbs })),
+    ];
+  }
+
+  function drawDetail() {
+    const issue = current;
+    if (!issue) { detail.show(h('os-empty', { title: words.nothing, text: words.choose })); shownId = null; return; }
+    const open = issue.status === 'open', times = timesOf(issue);
+    const writes = setup.writes !== false, level = issue.level ?? (seen?.id === issue.id ? seen.event?.level : null);
+    const typing = document.activeElement?.id === 'note' && shownId === issue.id ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    const keep = shownId === issue.id ? detail.scrollTop : 0;
+    const status = (run) => (value) => { void act('status', () => run(value)); };
+    const link = issue.link && h('a', { class: 'os-button', 'data-icon': true, 'data-variant': 'quiet', href: issue.link, target: '_blank', rel: 'noopener noreferrer', title: words.open, 'aria-label': words.open }, icon('external-link'));
+    const tags = [h('span', { class: 'mono' }, issue.shortId), level && h('os-tag', { color: LEVELS[level]?.[0] ?? 'idle' }, words.levels[level] ?? level),
+      open ? words.tags[issue.substatus] && h('os-tag', { color: issue.substatus === 'new' ? 'info' : 'warn' }, words.tags[issue.substatus])
+        : h('os-tag', { color: issue.status === 'resolved' ? 'good' : 'idle', icon: issue.status === 'resolved' ? 'check' : 'pause' }, issue.status === 'resolved' ? words.resolvedTag : words.ignoredTag)];
+    const picks = [{ label: words.assignee, value: assigneeField(issue) }, issue.priority !== undefined && { label: words.priority, value: priorityField(issue) }].filter(Boolean);
+    for (const { value } of picks) value.classList.add('pick');
+    const notes = seen?.notes;
+    detail.show(...[
+      heading(tags.filter(Boolean), issue.type, link),
+      issue.message && h('p', { class: 'mono' }, issue.message),
+      h('div', { class: 'os-actions' }, open && typeof draftSession === 'function' && button(words.fix, 'play', () => draftSession(sessionText(issue)), 'primary'),
+        writes && open && select(words.resolve, [['', words.resolve, true], ['now', words.now], ['next', words.next]], '', status((when) => source.resolve(issue, when))),
+        writes && open && select(words.ignore, [['', words.ignore, true], ...Object.entries(words.until)], '', status((until) => source.ignore(issue, until))),
+        writes && !open && button(words.reopen, 'undo-2', status(() => source.reopen(issue)))),
+      !writes && h('p', { class: 'os-note readonly' }, words.readOnly, button(words.allow, 'link', () => connect(), 'quiet')),
+      problemLine('status'),
+      !open && h('p', { class: 'os-note' }, settledText(issue)),
+      writes && h('os-section', { title: words.follow }, facts(picks), problemLine('assignee'), problemLine('priority')),
+      issue.days && h('os-section', { title: words.perDay, action: words.days }, h('os-bars', { height: 90, data: JSON.stringify(issue.days.map((day) => ({ label: format.date(day.at, { day: 'numeric', timeZone: 'UTC' }), value: day.count }))) })),
+      seen && stackSection(issue),
+      ...eventSections(seen?.event),
+      h('os-section', { title: words.details }, facts([
+        { label: words.users, value: format.number(issue.users) },
+        times !== null && { label: words.times, value: format.number(times) },
+        { label: words.total, value: format.number(issue.count) },
+        issue.firstSeen && { label: words.first, value: format.ago(issue.firstSeen) },
+        issue.lastSeen && { label: words.latest, value: format.ago(issue.lastSeen) },
+      ].filter(Boolean))),
+      h('os-section', { title: words.notes, action: notes?.length ? String(notes.length) : null },
+        seen?.notesProblem ? h('p', { class: 'problem' }, seen.notesProblem) : notes ? (notes.length ? h('div', { class: 'thread' }, ...notes.map(noteLine)) : h('p', { class: 'os-note' }, words.noNotes)) : h('os-loading', { rows: 2 }),
+        writes && noteForm(issue)),
+    ].filter(Boolean));
+    if (busy) for (const control of detail.querySelectorAll('.os-actions .os-select, .os-actions button, .pick, .reply button, .reply textarea')) control.disabled = true;
+    detail.scrollTop = keep;
+    shownId = issue.id;
+    if (typing) { const field = element('note'); field.focus({ preventScroll: true }); field.setSelectionRange(...typing); }
+  }
+  function emptyList() {
+    const [title, text] = !setup.projects.length ? [words.noProject, words.noProjectText]
+      : filter.text ? [words.noResult, words.noResultText(filter.text)]
+      : filter.mine ? [words.noMine, words.noMineText]
+      : filter.status === 'resolved' ? [words.noResolved, words.noResolvedText]
+      : filter.status === 'ignored' ? [words.noIgnored, words.noIgnoredText] : [words.noOpen, words.noOpenText];
+    return h('os-empty', { title, text });
+  }
+  function drawFigures() {
+    const { fresh, mine: assigned, received } = page.figures;
+    const shown = [];
+    if (received) {
+      const change = received.before ? received.now / received.before - 1 : null;
+      shown.push(h('os-stat', { label: words.received, value: format.number(received.now), ...(change === null ? {} : { delta: `${change > 0 ? '+' : ''}${format.percent(change)}`, tone: change > 0 ? 'bad' : 'good', hint: words.before }) }));
+    }
+    if (fresh) shown.push(h('os-stat', { label: words.fresh, value: hitsText(fresh) }));
+    if (assigned) shown.push(h('os-stat', { label: words.forMe, value: hitsText(assigned) }));
+    figures.replaceChildren(...shown);
+    figures.hidden = !shown.length;
+  }
+  function drawList() {
+    stateLabels = STATES.map((key) => (page.hits[key] ? `${words.states[key]} ${hitsText(page.hits[key])}` : words.states[key]));
+    states.options = stateLabels;
+    states.setAttribute('value', stateLabels[STATES.indexOf(filter.status)]);
+    list.replaceChildren(...(page.issues.length ? page.issues.map((issue) => {
+      const [tone, mark] = levelOf(issue), times = timesOf(issue);
+      return row(h('os-tile', { icon: mark, color: issue.status === 'open' ? tone : 'idle', size: 28 }), [issue.type, issue.message].filter(Boolean).join(': '), [issue.project.slug, issue.place, issue.lastSeen && format.ago(issue.lastSeen)].filter(Boolean).join(' · '),
+        [issue.days && h('os-spark', { width: 72, height: 20, tone, values: JSON.stringify(issue.days.map((day) => day.count)), class: 'wide' }), issue.assignee && person(issue.assignee.name), h('span', { class: 'count', title: times === null ? words.total : words.times }, format.compact(times ?? issue.count))].filter(Boolean),
+        issue.id === current?.id, () => choose(issue));
+    }) : [emptyList()]));
+    const hits = page.hits[filter.status];
+    more.hidden = page.issues.length < source.limit || (hits && !hits.more && hits.number <= page.issues.length);
+    more.textContent = words.more(source.limit);
+  }
+  function draw() {
+    if (!page) return;
+    drawFigures();
+    drawList();
+    drawDetail();
+  }
+
+  function drawFilters() {
+    const options = (field, label, given, value) => {
+      field.setAttribute('aria-label', label);
+      field.replaceChildren(...given.map(([key, text]) => h('option', { value: key }, text)));
+      field.value = value;
+    };
+    options(projects, words.project, [['', words.allProjects], ...setup.projects.map((each) => [each.id, each.slug])], filter.project);
+    options(environments, words.environment, [['', words.allEnvironments], ...setup.environments.map((each) => [each, each])], filter.environment);
+    options(sorts, words.sort, Object.entries(words.sorts), filter.sort);
+    environments.hidden = !setup.environments.length;
+    const choices = setup.organizations ?? [];
+    options(organizations, words.organization, choices.map((each) => [each, each]), setup.organization ?? '');
+    organizations.hidden = choices.length < 2;
+    mine.hidden = !setup.me;
+    mine.setAttribute('aria-pressed', String(filter.mine));
+  }
+  function listen() {
+    let typing = 0;
+    search.addEventListener('input', () => {
+      clearTimeout(typing);
+      typing = setTimeout(() => { filter.text = search.value.trim(); refilter(); }, TYPING_MS);
+    });
+    states.addEventListener('change', (event) => { filter.status = STATES[stateLabels.indexOf(event.detail)] ?? 'open'; refilter(); });
+    organizations.addEventListener('change', () => { organization = organizations.value; store.set('organization', organization); void begin(); });
+    projects.addEventListener('change', () => { filter.project = projects.value; refilter(); });
+    environments.addEventListener('change', () => { filter.environment = environments.value; seen = null; refilter(); });
+    sorts.addEventListener('change', () => { filter.sort = sorts.value; refilter(); });
+    mine.addEventListener('click', () => { filter.mine = !filter.mine; mine.setAttribute('aria-pressed', String(filter.mine)); refilter(); });
+    onRefresh(async () => {
+      if (split.hidden) { if (!trouble.hidden) await begin(); return; }
+      await load();
+    });
+    watch('connection', (connection) => {
+      if (!connection?.connected) {
+        connectedAt = null;
+        stopping.abort();
+        session += 1;
+        source.close();
+        connecting.removeAttribute('refused');
+        show(null);
+        return;
+      }
+      if (connection.at === connectedAt) return;
+      connectedAt = connection.at;
+      through = connection.through;
+      connecting.removeAttribute('refused');
+      void begin();
+    });
+  }
+
+  async function start() {
+    await ready;
+    words = (OpenSpace.language ?? navigator.language ?? 'en').startsWith('fr') ? WORDS.fr : WORDS.en;
+    split.setAttribute('back', words.back);
+    search.placeholder = words.search;
+    search.setAttribute('aria-label', words.search);
+    mine.textContent = words.mine;
+    listen();
+  }
+  void start();
+</script>

@@ -14,6 +14,8 @@ import './design/redesign-pipelines.css';
 import './design/redesign-automata.css';
 import './design/redesign-recap.css';
 import './design/computer.css';
+import './design/git.css';
+import './design/addons.css';
 import './design/onboarding.css';
 import './design/redesign-mobile.css';
 import './design/fibre.css';

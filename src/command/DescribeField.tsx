@@ -1,0 +1,33 @@
+import { t } from '../i18n/index.ts';
+import { useSessions } from '../state/sessions.ts';
+import { isWriting, type Writer } from '../state/team-writer.ts';
+import { Fibre } from './Fibre.tsx';
+import { SendUpIcon, SparklesIcon, StartingIcon } from './Icons.tsx';
+
+export interface DescribeWords { title: string; label?: string; send: string; busy: string; follow: string; asking: string; see: string }
+
+export function DescribeField({ value, writer, words = t.teams.describe, maxLength, named, onChange, onSend }: {
+  value: string; writer?: Writer | null; words?: DescribeWords; maxLength?: number; named?: boolean; onChange: (value: string) => void; onSend: () => void;
+}) {
+  const session = useSessions((s) => (writer?.sessionId ? s.sessions[writer.sessionId] : undefined));
+  const { show, setView } = useSessions.getState();
+  const writing = isWriting(writer);
+  const asking = writing && session?.state === 'perm';
+  const busy = writing && !asking;
+  const follow = () => { if (session) { setView('focus'); show(session.id); } };
+  const answered = !writing && !value && session && (writer?.step === 'unchanged' || writer?.step === 'failed');
+  return (
+    <div className="cp-teams__describe" data-busy={busy || undefined} aria-busy={busy || undefined}>
+      <SparklesIcon />
+      <input value={writing ? writer?.request ?? '' : value} readOnly={writing} placeholder={words.title} aria-label={words.label ?? words.title} maxLength={maxLength} autoComplete="off"
+        onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !writing) { e.preventDefault(); onSend(); } }} />
+      {busy && <span className="cp-sr-only" role="status">{words.busy}</span>}
+      {busy && <button type="button" className="cp-icon-button cp-describe__busy" aria-label={words.follow} title={words.follow} disabled={!session} onClick={follow}><StartingIcon /></button>}
+      {asking && <button type="button" className="cp-button cp-describe__see" onClick={follow}>{words.asking}</button>}
+      {answered && <button type="button" className="cp-button cp-describe__see" onClick={follow}>{words.see}</button>}
+      {!writing && named && <button type="button" className="cp-button" data-variant="primary" disabled={!value.trim()} onClick={onSend}>{words.send}</button>}
+      {!writing && !named && value.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.send} title={words.send} onClick={onSend}><SendUpIcon /></button>}
+      {busy && <Fibre />}
+    </div>
+  );
+}

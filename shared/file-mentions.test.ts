@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { folderOfPath, pathMention, rankPaths, type PathEntry } from './file-mentions.ts';
+import { findPathMentions, folderOfPath, pathMention, rankPaths, type PathEntry } from './file-mentions.ts';
 
 const file = (path: string): PathEntry => ({ path, folder: false });
 const folder = (path: string): PathEntry => ({ path, folder: true });
@@ -44,5 +44,17 @@ describe('file mentions', () => {
   it('tells the folder an entry is in, the root as ""', () => {
     assert.equal(folderOfPath('src/command/Composer.tsx'), 'src/command');
     assert.equal(folderOfPath('README.md'), '');
+  });
+});
+
+describe('the paths written in a message', () => {
+  const found = (text: string) => findPathMentions(text).map(({ start, end, folder }) => [text.slice(start, end), folder]);
+
+  it('finds files and folders, quoted or not, without the punctuation after them', () => {
+    assert.deepEqual(found('lis @src/app.ts, @README.md et (@docs/) puis @"mes notes/le plan.md".'), [['@src/app.ts', false], ['@README.md', false], ['@docs/', true], ['@"mes notes/le plan.md"', false]]);
+  });
+
+  it('takes neither a name, a package nor an email for one', () => {
+    assert.deepEqual(found('@Ana @types/node lou@example.com @ @/ @...'), []);
   });
 });
