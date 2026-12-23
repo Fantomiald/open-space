@@ -1,0 +1,1 @@
+//! Settings, name, remote control.

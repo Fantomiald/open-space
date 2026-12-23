@@ -1,0 +1,1 @@
+//! Terminals inside the page.
