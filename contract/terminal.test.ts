@@ -68,7 +68,7 @@ test('a tab runs the shell in the session’s folder and takes what is typed', L
   const [shell] = await tabs(page, from, (list) => list.length === 1);
   assert.deepEqual(shell, { id: terminalId, sessionId: id, title: 'sh', shell: 'posix' });
   await run(page, terminalId, 'echo $((6*7))', /42\r$/m);
-  const [, folder] = await run(page, terminalId, 'pwd', /(\/[^\s$]*)\r$/m);
+  const [, folder] = await run(page, terminalId, 'echo at=$PWD', /at=(\/\S+)\r$/m);
   assert.equal(server.stable(folder), '<root>/work/app');
 });
 
