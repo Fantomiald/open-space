@@ -1,14 +1,150 @@
-//! Accounts, usage, keys, logs and notices.
+//! Accounts, usage, keys, logs and notices: what the server says of the accounts, the vault, the costs and its own log
+//! (the half of `src/state/sessions.ts` the store does not keep), and the logic of the places that show them.
+
+pub mod agents;
+pub mod catalog;
+pub mod keys;
+pub mod logs;
+pub mod notices;
+pub mod setup;
+pub mod spend;
+pub mod star;
+pub mod usage;
+pub mod whats_new;
+pub mod windows;
+
+#[cfg(test)]
+mod tests;
+
+use std::cmp::Ordering;
+
+use serde_json::json;
 
 use super::Effects;
-use crate::protocol::Message;
+use crate::help::format::Locale;
+use crate::protocol::{AccountInfo, ClaudeAccount, ClaudeUpdate, CostReport, KeysState, LogEntry, LogLevel, Message};
+use crate::rules::tags::unaccented;
+use crate::words;
+
+/// The most lines the server keeps, and Settings > Logs shows (`MAX_SERVER_LOG`, shared/protocol.ts).
+pub const MAX_SERVER_LOG: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Change {}
+pub enum Change {
+    Accounts,
+    /// the account of this computer, and its `claude update`
+    Claude,
+    Keys,
+    Costs,
+    Logs,
+}
 
 #[derive(Default)]
-pub struct Accounts;
+pub struct Accounts {
+    accounts: Vec<AccountInfo>,
+    claude: Option<ClaudeAccount>,
+    claude_update: Option<ClaudeUpdate>,
+    keys: Option<KeysState>,
+    costs: Option<CostReport>,
+    /// the toasts this window raised itself: in memory only
+    toasts: Vec<LogEntry>,
+    /// none until Settings > Logs asked for them
+    server_logs: Option<Vec<LogEntry>>,
+}
+
+/// Keeps what was said, and says so when it is news.
+fn keep<T: PartialEq + Clone>(kept: &mut T, said: &T, change: Change, effects: &mut Effects) {
+    if kept != said {
+        kept.clone_from(said);
+        effects.changed(change);
+    }
+}
 
 impl Accounts {
-    pub fn hear(&mut self, _: &Message, _: &mut Effects) {}
+    pub fn hear(&mut self, message: &Message, effects: &mut Effects) {
+        match message {
+            Message::Accounts { accounts } => keep(&mut self.accounts, accounts, Change::Accounts, effects),
+            Message::ClaudeAccount { account } => keep(&mut self.claude, &Some(account.clone()), Change::Claude, effects),
+            Message::ClaudeUpdate { update } => keep(&mut self.claude_update, &Some(update.clone()), Change::Claude, effects),
+            Message::Keys { state } => keep(&mut self.keys, &Some(state.clone()), Change::Keys, effects),
+            Message::Costs { report } => keep(&mut self.costs, &Some(report.clone()), Change::Costs, effects),
+            Message::Logs { entries, cleared } => {
+                if *cleared == Some(true) {
+                    self.toasts.clear();
+                }
+                self.server_logs = Some(entries.clone());
+                effects.changed(Change::Logs);
+            }
+            Message::LogEntry { entry } => {
+                // before the list was asked for, the list it asks for will hold this line
+                let Some(lines) = &mut self.server_logs else { return };
+                lines.push(entry.clone());
+                lines.drain(..lines.len().saturating_sub(MAX_SERVER_LOG));
+                effects.changed(Change::Logs);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn accounts(&self) -> &[AccountInfo] {
+        &self.accounts
+    }
+
+    pub fn claude(&self) -> Option<&ClaudeAccount> {
+        self.claude.as_ref()
+    }
+
+    pub fn claude_update(&self) -> Option<&ClaudeUpdate> {
+        self.claude_update.as_ref()
+    }
+
+    pub fn keys(&self) -> Option<&KeysState> {
+        self.keys.as_ref()
+    }
+
+    pub fn costs(&self) -> Option<&CostReport> {
+        self.costs.as_ref()
+    }
+
+    pub fn server_logs(&self) -> Option<&[LogEntry]> {
+        self.server_logs.as_deref()
+    }
+
+    /// The lines of Settings > Logs, newest first.
+    pub fn log_lines(&self) -> Vec<LogEntry> {
+        logs::log_lines(&self.toasts, self.server_logs.as_deref().unwrap_or_default())
+    }
+
+    /// A toast this window raised itself, at `at`.
+    pub fn keep_toast(&mut self, level: LogLevel, text: &str, at: f64, effects: &mut Effects) {
+        self.toasts = logs::keep_toast(&self.toasts, level, text, at);
+        effects.changed(Change::Logs);
+    }
+
+    /// Empties Settings > Logs. `live`: the server can be told; it cannot, nothing is cleared.
+    pub fn clear_logs(&mut self, live: bool, effects: &mut Effects) {
+        if !live {
+            return;
+        }
+        effects.send.push(json!({ "t": "clearLogs" }));
+        self.toasts.clear();
+        self.server_logs = Some(Vec::new());
+        effects.changed(Change::Logs);
+    }
+
+    /// Asks for the costs; `fresh`: read again rather than from what the server kept.
+    pub fn load_costs(fresh: bool, effects: &mut Effects) {
+        effects.send.push(if fresh { json!({ "t": "costs", "fresh": true }) } else { json!({ "t": "costs" }) });
+    }
+}
+
+/// The language numbers are written in.
+fn locale() -> Locale {
+    if words::language() == "en" { Locale::En } else { Locale::Fr }
+}
+
+/// As `localeCompare` orders names: without case nor accents first, then the small letter before the capital.
+fn alphabetical(a: &str, b: &str) -> Ordering {
+    let plain = |text: &str| unaccented(&text.to_lowercase());
+    plain(a).cmp(&plain(b)).then_with(|| b.cmp(a))
 }
