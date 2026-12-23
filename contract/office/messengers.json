@@ -1,0 +1,5 @@
+[
+  { "id": "bot00001", "kind": "telegram", "name": "Phone bot", "token": "made-up-bot-token-1", "chatId": 4242, "username": "made_up_bot", "linkCode": null, "allSessions": true, "model": "", "conversation": "66666666-6666-4666-8666-666666666666", "keyRequests": [7], "lastAsked": "{{ago 1d}}", "extra": "kept" },
+  { "id": "bot00002", "kind": "telegram", "name": "Unlinked bot", "token": "made-up-bot-token-2", "chatId": null, "username": null, "linkCode": "old-code", "allSessions": false, "model": "claude-haiku-5-5", "conversation": null },
+  { "id": "nope", "name": "No token" }
+]

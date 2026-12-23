@@ -1,0 +1,10 @@
+{
+  "main": "Work",
+  "accounts": [
+    { "id": "side", "name": "Side project", "extra": 1 },
+    { "id": "router", "name": "Router", "api": { "provider": "openrouter", "url": "", "region": "", "models": { "opus": "made-up/big", "sonnet": "made-up/medium", "haiku": "made-up/small" }, "budget": 25 }, "spent": { "month": "{{month}}", "dollars": 1.5 } }
+  ],
+  "emails": { "side": "dev@example.com", "gone": "nobody@example.com" },
+  "colors": { "side": "teal" },
+  "extra": true
+}

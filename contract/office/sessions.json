@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "sessions": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111", "cwd": "{{work}}", "state": "wait", "name": "Alpha",
+      "title": "Tidy the invoice page", "model": "claude-haiku-5-5", "activeModel": "claude-haiku-5-5", "effort": "low",
+      "permissionMode": "plan", "tags": ["billing"], "conversationId": "11111111-1111-4111-8111-111111111111",
+      "stateSince": "{{ago 2h}}", "createdAt": "{{ago 3d}}", "turns": 3, "resumable": true, "seenSeq": 2,
+      "command": "", "lastMessage": "Tidy the invoice page", "lastWords": "Done, the totals line up.",
+      "result": { "text": "The totals line up.", "turn": 3 },
+      "pending": [{ "id": "p1", "text": "Choose the colour of the button", "since": "{{ago 1h}}" }],
+      "context": { "used": 1200, "max": 200000 },
+      "cache": { "requests": [{ "at": "{{ago 2h}}", "model": "claude-haiku-5-5", "read": 900, "write": 200, "uncached": 100, "output": 50 }], "totals": { "requests": 1, "read": 900, "write": 200, "uncached": 100, "output": 50, "rebuilds": 0, "rebuildUsd": 0 } },
+      "aFieldOfTheFuture": "dropped at the next save"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222", "cwd": "{{work}}", "state": "work", "name": "Beta", "tag": "legacy",
+      "stateSince": "{{ago 1d}}", "createdAt": "{{ago 4d}}", "turns": 1, "resumable": true,
+      "restricted": true, "lastSeq": 2
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333", "cwd": "{{work}}", "state": "closed", "name": "Gamma",
+      "permissionMode": "auto", "account": "side", "stateSince": "{{ago 5h}}", "createdAt": "{{ago 5d}}", "turns": 2, "resumable": true,
+      "team": { "runId": "run00001", "teamId": "team0001", "name": "Build", "member": "m1" },
+      "trigger": { "id": "trig0001", "name": "Morning check" }
+    },
+    { "id": "not an id", "cwd": "{{work}}", "state": "wait", "name": "Nobody" }
+  ],
+  "commands": [{ "name": "compact", "description": "Summarize the conversation" }],
+  "quota": null,
+  "quotas": {},
+  "limitQuestions": [{ "id": "limit001", "account": "side", "direction": "away", "resetsAt": "{{in 30d}}", "sessions": ["33333333-3333-4333-8333-333333333333"] }]
+}

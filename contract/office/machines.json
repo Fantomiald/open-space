@@ -1,0 +1,8 @@
+{
+  "machines": [
+    { "id": "box00001", "name": "Build box", "address": "https://made-up-box.invalid.ts.net", "cookie": "cookie000001.made-up-cookie-made-up-cookie-made-up-00000", "key": "{{machinePrivateKey}}", "extra": 1 },
+    { "id": "box00002", "name": "Old box", "address": "https://made-up-old-box.invalid.ts.net" },
+    { "id": "box00003", "name": "Elsewhere", "address": "https://example.com" }
+  ],
+  "extra": true
+}

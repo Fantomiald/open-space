@@ -1,0 +1,4 @@
+{"seq":1,"at":"{{ago 3h}}","ev":{"k":"start","text":"Tidy the invoice page"}}
+{"seq":2,"at":"{{ago 3h}}","ev":{"k":"say","who":"chef","text":"Done, the totals line up. See aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.txt and {{office}}/uploads/0123456789abcdef/notes.txt"}}
+a line cut by a crash {"seq":3,
+{"seq":3,"at":"{{ago 3h}}","ev":{"k":"end","ok":true,"text":"Done, the totals line up.","ms":1200}}

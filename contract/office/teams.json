@@ -1,0 +1,13 @@
+{
+  "teams": [
+    { "id": "team0001", "name": "Build", "note": "Build then review", "cwd": "{{work}}", "permissionMode": "auto", "createdAt": "{{ago 15d}}", "lead": { "name": "Lee", "prompt": "Lead.", "model": "", "effort": "" },
+      "members": [{ "id": "m1", "name": "Dee", "job": "Developer", "command": "", "prompt": "Build.", "model": "", "effort": "", "after": [] }, { "id": "m2", "name": "Kit", "job": "Reviewer", "command": "", "prompt": "Review.", "model": "", "effort": "", "after": ["m1"] }], "extra": 1 }
+  ],
+  "runs": [
+    { "id": "run00001", "teamId": "team0001", "teamName": "Build", "leadName": "Lee", "leadSessionId": "33333333-3333-4333-8333-333333333333", "at": "{{ago 1d}}", "task": "Add the export button",
+      "members": [{ "memberId": "m1", "step": "started", "sessionId": "33333333-3333-4333-8333-333333333333", "startedAt": "{{ago 1d}}", "name": "Dee" }, { "memberId": "m2", "step": "waiting" }],
+      "feed": [{ "id": 1, "at": "{{ago 1d}}", "kind": "message", "from": "m1", "text": "Starting." }], "tags": ["billing"], "extra": 1 },
+    { "id": "run00000", "teamId": "team0001", "teamName": "Build", "at": "{{ago 6d}}", "task": "Fix the footer", "members": [{ "memberId": "m1", "step": "done", "verdict": "ok" }], "ended": true }
+  ],
+  "extra": true
+}

@@ -1,0 +1,6 @@
+{
+  "notes": { "NOTES_KEY": "made-up-notes-key" },
+  "oldmod": { "OLD_KEY": "made-up-old-key" },
+  "spare": { "SPARE_KEY": "made-up-spare-key" },
+  "vanished": { "LOST_KEY": "made-up-lost-key" }
+}

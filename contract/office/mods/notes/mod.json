@@ -1,0 +1,1 @@
+{ "name": "Notes", "description": "A list of things", "icon": "puzzle", "width": 380, "height": 320, "extra": "kept", "env": [{ "name": "NOTES_KEY", "label": "The key" }] }

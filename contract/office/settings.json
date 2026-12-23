@@ -1,0 +1,21 @@
+{
+  "onboarded": true,
+  "onboarding": 2,
+  "notifications": false,
+  "language": "en",
+  "autoTag": false,
+  "absenceRecap": false,
+  "roots": ["{{roots}}"],
+  "defaultFolder": "{{work}}",
+  "threadFont": "mono",
+  "model": "claude-haiku-5-5",
+  "agentNote": "Keep answers short.",
+  "savedTags": [{ "name": "billing", "hint": "invoices and payments" }],
+  "favoriteNotes": ["Ideas.md"],
+  "maxLive": 7,
+  "customName": "Stand-in",
+  "customCommand": "node {{project}}/server/fixtures/fake-acp-agent.mjs",
+  "customWorker": false,
+  "customModel": "",
+  "aSettingOfTheFuture": { "kept": false }
+}
