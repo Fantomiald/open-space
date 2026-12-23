@@ -128,12 +128,12 @@ pub fn last_branch(folder: &Path, id: &str) -> String {
     records(&slice).filter_map(|record| record["gitBranch"].as_str().filter(|branch| !branch.is_empty()).map(str::to_owned)).last().unwrap_or_default()
 }
 
-/// How a sub-agent of a conversation was launched: its Agent call (`call`), its type (`kind`) and what it was asked.
+/// The Agent call that started a sub-agent, its type and what it was asked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentLaunch {
     pub call: String,
-    pub kind: String,
-    pub description: String,
+    pub r#type: String,
+    pub description: Option<String>,
 }
 
 /// From the record Claude Code keeps next to its transcript (<conversation>/subagents/agent-<agentId>.meta.json, checked
@@ -146,7 +146,7 @@ pub fn agent_launch(cwd: &str, conversation: &str, agent: &str, home: &Path) -> 
     let meta = json::parse(&String::from_utf8_lossy(&fs::read(file).ok()?))?;
     let text = |key: &str| meta[key].as_str().unwrap_or_default().to_owned();
     let call = text("toolUseId");
-    (!call.is_empty()).then(|| AgentLaunch { call, kind: text("agentType"), description: text("description") })
+    (!call.is_empty()).then(|| AgentLaunch { call, r#type: text("agentType"), description: Some(text("description")) })
 }
 
 /// The start or the end of a file, without the line cut in the middle.

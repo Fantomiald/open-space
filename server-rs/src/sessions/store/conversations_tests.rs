@@ -308,7 +308,7 @@ fn launched() -> Home {
 #[test]
 fn reads_how_a_sub_agent_was_launched() {
     let launch = agent_launch(CWD, A, "af0bd0a530450e836", launched().path());
-    assert_eq!(launch, Some(AgentLaunch { call: "toolu_01XrkihB9qTwFQgufxpbKzLp".into(), kind: "opus".into(), description: "Vidéos".into() }));
+    assert_eq!(launch, Some(AgentLaunch { call: "toolu_01XrkihB9qTwFQgufxpbKzLp".into(), r#type: "opus".into(), description: Some("Vidéos".into()) }));
 }
 
 /// gives nothing for an unknown, unreadable or suspicious id

@@ -11,6 +11,7 @@ use std::rc::Rc;
 use shared::types::{LoggedEvent, Num, OfficeEvent};
 use tokio::io::BufReader;
 
+use crate::agents::specs::handoff::relayed;
 use crate::base::json::{self, Value, as_number};
 use crate::base::lines::Lines;
 
@@ -22,22 +23,14 @@ pub fn switched_off_folder(logs: &Path) -> PathBuf {
     logs.join("off")
 }
 
-/// What a released log keeps in memory: what people said, and what a handoff to another provider reads (the main agent's
-/// commands, reads and edits, and where the thread was cleared).
+/// What a released log keeps in memory: what people said, and what a handoff to another provider reads.
 fn kept(event: &OfficeEvent) -> bool {
-    let (kind, who, tool) = match event {
-        OfficeEvent::Start { .. } | OfficeEvent::Say { .. } | OfficeEvent::Report { .. } | OfficeEvent::End { .. } | OfficeEvent::Peer { .. } | OfficeEvent::Cleared => {
-            return true;
-        }
-        OfficeEvent::Act { who, tool, .. } => ("act", who.as_str(), tool.as_str()),
-        OfficeEvent::Other(unread) => {
-            let text = |key: &str| unread.0.get(key).and_then(Value::as_str).unwrap_or_default();
-            (text("k"), text("who"), text("tool"))
-        }
-        _ => return false,
-    };
-    matches!(kind, "start" | "say" | "report" | "end" | "peer" | "cleared")
-        || (kind == "act" && who == "chef" && matches!(tool, "Bash" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "Read" | "NotebookRead"))
+    match event {
+        OfficeEvent::Say { .. } | OfficeEvent::Report { .. } | OfficeEvent::End { .. } | OfficeEvent::Peer { .. } => true,
+        // one said by an older version, which lacks a field
+        OfficeEvent::Other(unread) => matches!(unread.0.get("k").and_then(Value::as_str), Some("start" | "say" | "report" | "end" | "peer")),
+        _ => relayed(event),
+    }
 }
 
 /// The file opened to append to, its last line ended: the one a crash (or a full disk) cut has no end, and the next line
