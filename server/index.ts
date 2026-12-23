@@ -1652,7 +1652,11 @@ const mcpApi: OpenSpaceApi = {
   renameTag,
   tune: (sessionId, change) => sessions.tune(sessionId, change),
   duplicate: (sessionId) => sessions.duplicate(sessionId),
-  setPending: (sessionId, items) => sessions.setPending(sessionId, items),
+  setPending: (sessionId, items) => {
+    const removed = sessions.setPending(sessionId, items);
+    teams.pendingChanged(sessionId).catch((error: unknown) => log('teams: cannot free a blocked agent', error));
+    return removed;
+  },
   showResult: async (sessionId, request) => {
     const session = sessions.list().find((each) => each.id === sessionId);
     const allowed = [...config.roots, ...(session ? [session.cwd] : []), attachmentsFolder(config.dataDir), uploadsFolder(config.dataDir), os.tmpdir(), '/tmp'];

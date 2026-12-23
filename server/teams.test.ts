@@ -639,6 +639,45 @@ describe('teams', () => {
     assert.equal(teams.run(run.id)!.feed!.length, posts);
   });
 
+  it('shows a blocked agent at work again as soon as it leaves nothing pending, even when the user wrote in its own session', async () => {
+    const pending = new Map<string, string[]>();
+    const { teams, run } = await launched({ members: input().members.map((each) => (each.id === 'm2' ? { ...each, finish: 'verdict' as const } : each)) }, {}, { pending: (id) => pending.get(id) ?? [] });
+    pending.set('s3', ['Écrire go PR']);
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.members[1].step, 'blocked');
+    await teams.pendingChanged('s3');
+    assert.equal(teams.run(run.id)!.members[1].step, 'blocked', 'the line is still there');
+    pending.delete('s3');
+    await teams.pendingChanged('s3');
+    assert.equal(teams.run(run.id)!.members[1].step, 'started');
+    assert.equal(teams.run(run.id)!.members[1].blocked, undefined);
+  });
+
+  it('frees a blocked agent whose turn ends clear without its verdict', async () => {
+    const pending = new Map<string, string[]>();
+    const { teams, run } = await launched({ members: input().members.map((each) => (each.id === 'm2' ? { ...each, finish: 'verdict' as const } : each)) }, {}, { pending: (id) => pending.get(id) ?? [] });
+    pending.set('s3', ['Écrire go PR']);
+    await teams.turnEnded('s3', 'done');
+    pending.delete('s3');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.members[1].step, 'started');
+    assert.equal(teams.run(run.id)!.members[1].blocked, undefined);
+  });
+
+  it('marks a block said again after an answer, and not a new one', async () => {
+    const pending = new Map<string, string[]>();
+    const { teams, run } = await launched({}, {}, { pending: (id) => pending.get(id) ?? [] });
+    pending.set('s3', ['Accepter dans Sonar']);
+    await teams.turnEnded('s3', 'done');
+    assert.ok(!teams.run(run.id)!.members[1].blockedAgain);
+    await teams.userSays(run.id, '@Malo pourquoi pas toi ?');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.members[1].blockedAgain, true);
+    pending.set('s3', ['Donner un accès']);
+    await teams.turnEnded('s3', 'done');
+    assert.ok(!teams.run(run.id)!.members[1].blockedAgain);
+  });
+
   it('hands an end-of-part report to the teammate it tags, who answers in the thread', async () => {
     const { teams, run, sent, said } = await launched();
     said.set('s2', 'Maquettes prêtes.');
