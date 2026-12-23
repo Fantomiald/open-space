@@ -1,7 +1,7 @@
 // A phone, linked through a stand-in for Tailscale, and what it may and may not send once linked.
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
