@@ -1,6 +1,6 @@
 {
   "name": "open-space",
-  "version": "2.7.1",
+  "version": "2.8.0",
   "private": true,
   "description": "The ADE to run a whole team of coding agents: sessions, pipelines, automations and dashboards in one app.",
   "author": "Fantomiald",

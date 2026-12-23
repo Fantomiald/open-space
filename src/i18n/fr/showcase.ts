@@ -10,15 +10,14 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.7': {
-        title: 'Plus de sessions à la fois',
+      '2.8': {
+        title: 'Le résultat, en une carte',
         items: {
-          live: { title: 'Choisis ta limite', text: 'De 3 à 40 sessions en vie en même temps. Le réglage montre les places prises et prévient si c’est lourd pour ton ordinateur.' },
-          kept: { title: 'Toujours une place pour toi', text: '2 places sont gardées pour les sessions que tu ouvres. Automates et pipelines attendent leur tour.' },
-          webhooks: { title: 'Webhooks en parallèle', text: 'Choisis combien de runs un webhook lance à la fois, de 1 à 20. Les autres appels attendent.' },
-          wakes: { title: 'Chacun se réveille à son tour', text: 'Un agent en veille attend une place pour se réveiller, et lit alors ce qu’il a reçu.' },
+          card: { title: 'Avant, après, d’un coup d’œil', text: 'Quand un agent finit un changement visible, il montre ses captures côte à côte. Tu dois choisir ? Il t’en montre une par option.' },
+          checks: { title: 'Des tests vraiment passés', text: 'Pour un bug ou une API, la carte montre les vérifications. Atrium lit leur résultat lui-même, un clic ouvre la sortie.' },
+          compare: { title: 'Superpose deux images', text: 'Ouvre une image et fais glisser: idéal pour comparer une maquette et son rendu.' },
+          versions: { title: 'Seulement quand il faut', text: 'Une carte refaite devient une v2 et l’ancienne se replie. Une question ou un renommage n’en a pas.' },
         },
-        thanks: 'Merci à JbPons.',
       },
     },
     actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', liveSessions: 'Ouvrir le réglage', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions' },
