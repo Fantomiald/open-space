@@ -115,8 +115,16 @@ const groupOf = (bundleId: string): ComputerReason | null =>
 const holds = (area: Bounds, point: Point) =>
   point.x >= area.x && point.x < area.x + area.width && point.y >= area.y && point.y < area.y + area.height;
 export const overlap = (a: Bounds, b: Bounds) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-/** Below the menu bar and off the Dock: an icon up there is not a window on screen. */
-const inSight = (reading: Reading, window: ScreenWindow) => reading.usable.some((area) => overlap(area, window.bounds));
+/** macOS's menu bar, one a screen. */
+const isMenuBar = ({ bundleId, owner, layer }: ScreenWindow) => !bundleId && owner === 'Window Server' && layer === 24;
+const within = (area: Bounds, bounds: Bounds) => bounds.x >= area.x && bounds.y >= area.y
+  && bounds.x + bounds.width <= area.x + area.width && bounds.y + bounds.height <= area.y + area.height;
+/**
+ * Off the menu bars and the Dock: an icon up there is not a window on screen. The usable areas are not enough to tell:
+ * that of a second screen holds its menu bar.
+ */
+const inSight = (reading: Reading, window: ScreenWindow) => reading.usable.some((area) => overlap(area, window.bounds))
+  && !reading.windows.some((each) => isMenuBar(each) && within(each.bounds, window.bounds));
 
 type Running = ComputerApp & { pid: number };
 const running = (window: ScreenWindow): Running => ({ pid: window.pid, bundleId: window.bundleId, name: window.owner });

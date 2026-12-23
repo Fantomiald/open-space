@@ -160,8 +160,11 @@ describe('apps that ask at each action, agreed or not', () => {
   });
 });
 
-/** The windows of a real Mac with two screens (macOS 27.2), front to back: the menu bars, the Dock, two apps, the widgets. */
-const SCREENS = [{ x: 0, y: 39, width: 1800, height: 1130 }, { x: 1800, y: 30, width: 1920, height: 1018 }];
+/**
+ * The windows of a real Mac with two screens (macOS 27.2), front to back: the menu bars, the Dock, two apps, the widgets.
+ * macOS counts the menu bar of the second screen in its usable area.
+ */
+const SCREENS = [{ x: 0, y: 39, width: 1800, height: 1130 }, { x: 1800, y: 0, width: 1920, height: 1018 }];
 const realMac = (...above: ScreenWindow[]): Reading => reading(EDIT, {
   usable: SCREENS,
   windows: [
@@ -223,6 +226,17 @@ describe('a panel over the app in front, which may take the keys without coming 
       [app('io.github.fantomiald.open-space', 'Atrium'), { layer: 3 }],
     ];
     for (const [of, over] of harmless) assert.deepEqual(verdict(type, realMac(windowOf(of, 30, { bounds: OVER_EDIT, ...over }))), ALLOW, of.name || 'unnamed');
+  });
+
+  it('tells an icon in the menu bar of any screen from what hangs below the bar', () => {
+    const icon = (y: number, height: number) => ({ layer: 25, bounds: { x: 3000, y, width: 30, height } });
+    const spotlight = app('com.apple.Spotlight', 'Spotlight');
+    for (const each of [LAUNCHER, app('com.apple.controlcenter', 'Control Center'), spotlight]) {
+      assert.deepEqual(verdict(type, realMac(windowOf(each, 30, icon(0, 30)))), ALLOW, each.name);
+    }
+    assert.deepEqual(verdict(type, realMac(windowOf(LAUNCHER, 30, icon(30, 300)))), floating(LAUNCHER));
+    assert.deepEqual(verdict(type, realMac(windowOf(LAUNCHER, 30, icon(0, 300)))), floating(LAUNCHER));
+    assert.deepEqual(verdict(type, realMac(windowOf(spotlight, 30, icon(10, 60)))), refuse('systemWindow'));
   });
 
   it('types with a panel of the app in front itself', () => {
