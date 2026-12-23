@@ -97,7 +97,7 @@ async function computer(over: Partial<ComputersDeps> = {}, wrap = (driver: Compu
      */
     goneOn: async (call: Promise<ComputerOutcome>, request: ComputerRequest, id = 'a') => {
       const outcome = await call;
-      return ok(outcome.done === 'waiting' ? await mac.act(id, request) : outcome);
+      return ok(outcome.done === 'waiting' && outcome.for === 'card' ? await mac.act(id, request) : outcome);
     },
   };
   await mac.turnOn('a');
