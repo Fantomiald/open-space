@@ -8,6 +8,8 @@ import { formatClock } from '../lib/format.ts';
 import { drivesBrowser } from '../state/browser.ts';
 import { buildFeed, publishedPages } from '../state/feed.ts';
 import { BrowserView } from './BrowserView.tsx';
+import { SimulatorView } from './SimulatorView.tsx';
+import { useHasSimulator } from './useSimulator.ts';
 import { GitPanel } from './GitPanel.tsx';
 import { LineCounts } from './LineCounts.tsx';
 import { PagesView } from './PagesView.tsx';
@@ -19,7 +21,7 @@ import { addressedParts, failedMember, koTakenBy, postOutcome, runProgress, runS
 import { AgentMark } from './AgentMark.tsx';
 import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
-import { BranchIcon, DiffIcon, GlobeIcon, CheckIcon, TurnLeftIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, SendUpIcon, PersonIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
+import { BranchIcon, DiffIcon, GlobeIcon, CheckIcon, TurnLeftIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, PhoneIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, SendUpIcon, PersonIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Modal } from './Modal.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -44,13 +46,13 @@ import { useRoomy, useSplitShare } from './useRoomy.ts';
 import { useCan } from './useCan.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { useDismiss } from './useDismiss.ts';
-import { useAttachments } from './useAttachments.ts';
+import { type Attachments, useAttachments } from './useAttachments.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { Fibre } from './Fibre.tsx';
 
 const NO_POSTS: readonly TeamPost[] = [];
 const NO_EVENTS: readonly LoggedEvent[] = [];
-const SIDE_VIEWS = ['flow', 'changes', 'browser', 'pages'] as const;
+const SIDE_VIEWS = ['flow', 'changes', 'browser', 'simulator', 'pages'] as const;
 type SideView = (typeof SIDE_VIEWS)[number];
 
 export interface Person {
@@ -184,6 +186,12 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const pages = useMemo(() => publishedPages(feed.items), [feed]);
   const driving = useMemo(() => !!sessions[leadId] && isRunning(sessions[leadId]) && drivesBrowser(feed.items), [feed, sessions, leadId]);
   const browserAvailable = useSessions((s) => s.browserAvailable);
+  const simulates = useHasSimulator(sessions[leadId]);
+  const attachments = useAttachments();
+  const [asked, setAsked] = useState<{ text: string } | null>(null);
+  const takeAsked = useCallback(() => setAsked(null), []);
+  const writes = useCan('teamSay') && !run?.ended;
+  const touching = useSessions((s) => !!s.simulators[leadId]?.act);
   useEffect(() => { if (live && turns !== undefined) useSessions.getState().send({ t: 'changes', sessionId: leadId }); }, [live, turns, leadId]);
   if (!session || !run) return null;
   const lead = sessions[leadId] ?? session;
@@ -205,6 +213,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const sideView: SideView = (SIDE_VIEWS as readonly string[]).includes(view) ? view as SideView : 'flow';
   const sideContent = sideView === 'changes' ? <GitPanel session={lead} />
     : sideView === 'browser' ? <BrowserView session={lead} />
+    : sideView === 'simulator' && simulates ? <SimulatorView session={lead} {...(writes ? { onCapture: (file: File) => attachments.add([file]), onAsk: (text: string) => setAsked({ text }) } : {})} />
     : sideView === 'pages' ? <PagesView session={lead} pages={pages} />
     : <RunFlowView sessionId={sessionId} />;
   const tags = run.tags ?? [];
@@ -224,7 +233,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const bottom = (
     <>
       <Requests run={run} people={people} sessions={sessions} from={sessionId} />
-      <GroupComposer run={run} people={people} sessions={sessions} />
+      <GroupComposer run={run} people={people} sessions={sessions} attachments={attachments} asked={asked} onAsked={takeAsked} />
     </>
   );
   return (
@@ -285,6 +294,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
                 {sideTab('flow', t.session.feed.flowTab, <PipelineIcon />)}
                 {sideTab('changes', t.focus.tabs.changes, <DiffIcon />, changes?.files.length ?? 0)}
                 {browserAvailable && sideTab('browser', t.focus.tabs.browser, <GlobeIcon />, 0, driving)}
+                {simulates && sideTab('simulator', t.focus.tabs.simulator, <PhoneIcon />, 0, touching)}
                 {(pages.length > 0 || !!window.openSpaceDesktop) && sideTab('pages', t.focus.tabs.pages, <PagesIcon />, pages.length)}
               </div>
             </div>
@@ -800,12 +810,11 @@ function GoCard({ run, person, people, face }: { run: TeamRun; person: Person; p
   );
 }
 
-function GroupComposer({ run, people, sessions }: { run: TeamRun; people: Person[]; sessions: Readonly<Record<string, SessionInfo>> }) {
+function GroupComposer({ run, people, sessions, attachments, asked, onAsked }: { run: TeamRun; people: Person[]; sessions: Readonly<Record<string, SessionInfo>>; attachments: Attachments; /** a text put in the field from the panel beside, each time another one */ asked: { text: string } | null; onAsked: () => void }) {
   const send = useSessions((s) => s.send);
   const reopenTeamRun = useSessions((s) => s.reopenTeamRun);
   const writes = useCan('teamSay'), reopens = useCan('reopenTeamRun');
   const [text, setText] = useState('');
-  const attachments = useAttachments();
   const field = useRef<HTMLTextAreaElement>(null);
   const words = t.teams.salon;
   const composer = t.composer.composer;
@@ -813,6 +822,12 @@ function GroupComposer({ run, people, sessions }: { run: TeamRun; people: Person
     const own = person.sessionId ? sessions[person.sessionId] : undefined;
     return own ? [{ name: person.name, session: { ...own, name: person.name, title: person.name, tags: [] }, detail: person.job }] : [];
   }), [people, sessions]);
+  useEffect(() => {
+    if (!asked) return;
+    setText((typed) => (typed.trim() ? `${typed.trimEnd()}\n\n${asked.text}` : asked.text));
+    field.current?.focus();
+    onAsked();
+  }, [asked, onAsked]);
   const ready = text.trim() !== '' && !attachments.preparing;
   const submit = () => {
     const body = text.trim();

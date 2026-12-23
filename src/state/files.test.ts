@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { EMPTY_EXPLORER, fileAfter, fileKind, movePaths, previewOf, previewUrl, treeRows, type OpenFile } from './files.ts';
+import { EMPTY_EXPLORER, fileAfter, fileKind, movePaths, previewOf, previewUrl, treeRows, useFiles, type OpenFile } from './files.ts';
 
 const opened = (over: Partial<OpenFile> = {}): OpenFile => ({ path: 'a.ts', text: 'one', version: 'v1', draft: null, conflict: null, loaded: 1, saving: false, loading: false, ...over });
 
@@ -9,6 +9,23 @@ describe('the file explorer', () => {
     const explorer = { ...EMPTY_EXPLORER, folders: { '': [{ name: 'src', folder: true }, { name: 'a.ts', folder: false }], src: [{ name: 'b.ts', folder: false }], lib: [] }, expanded: ['src'] };
     assert.deepEqual(treeRows(explorer).map((row) => `${row.depth}:${row.path}`), ['0:src', '1:src/b.ts', '0:a.ts']);
     assert.deepEqual(treeRows({ ...explorer, expanded: [] }).map((row) => row.path), ['src', 'a.ts']);
+  });
+
+  it('opens a file at a line, asked again too, and never over changes not saved', () => {
+    const { openAt } = useFiles.getState(), shown = () => useFiles.getState().explorers.s9;
+    assert.equal(openAt('s9', 'src/a.swift', 24), true);
+    assert.equal(openAt('s9', 'src/a.swift', 24), true);
+    const first = shown().goTo;
+    assert.deepEqual([shown().file?.path, first?.path, first?.line], ['src/a.swift', 'src/a.swift', 24]);
+    useFiles.getState().lineShown('s9');
+    assert.equal(shown().goTo, undefined, 'a file read again later does not go back to it');
+    assert.equal(openAt('s9', 'src/a.swift', 24), true);
+    assert.notEqual(shown().goTo?.asked, first?.asked);
+    useFiles.setState({ explorers: { s9: { ...shown(), file: opened({ path: 'src/a.swift', draft: 'typed' }) } } });
+    assert.equal(openAt('s9', 'src/b.swift', 1), false);
+    assert.equal(shown().file?.draft, 'typed');
+    assert.equal(openAt('s9', 'src/a.swift', 30), true, 'the one being changed itself');
+    assert.equal(shown().file?.draft, 'typed');
   });
 
   it('tells a file’s kind from its name', () => {

@@ -305,7 +305,7 @@ export function Stack() {
             data-compact={compact(id)} data-carried={drag?.id === id || undefined} data-resizing={resizing?.id === id || undefined} style={variables(id)}
             onPointerDownCapture={id === LAUNCHER ? undefined : (event) => {
               if (isFloating(id)) raiseWindow(id);
-              if (movable && event.altKey) start(id, event);
+              if (movable && event.altKey && !(event.target as Element).closest('.cp-sim__stage')) start(id, event);
             }}
           >
             {id === LAUNCHER ? <Launcher onClose={closeLauncher} /> : <WindowCompactContext value={compact(id)}><Detail sessionId={id} /></WindowCompactContext>}

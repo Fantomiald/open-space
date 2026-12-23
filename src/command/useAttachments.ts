@@ -24,7 +24,7 @@ const fileOf = (file: File, id: number) => uploadFile(file).then((uploadId): Att
 const hasFiles = (event: DragEvent) => [...event.dataTransfer.types].includes('Files');
 
 /** Sends a file to the server (POST /upload, with the page's cookie); its upload id. */
-async function uploadFile(file: File): Promise<string> {
+export async function uploadFile(file: File): Promise<string> {
   const response = await fetch(`/upload?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file, credentials: 'same-origin' });
   if (!response.ok) throw new Error(String(response.status));
   return ((await response.json()) as { id: string }).id;

@@ -19,6 +19,16 @@ files:
   - "!node_modules/node-pty/lib/**/*.{map,test.js}"
   - "node_modules/node-pty/prebuilds/${platform}-${arch}/**/*"
   - "!node_modules/node-pty/prebuilds/**/*.pdb"
+  # the iOS simulators (server/simulator-host.ts), on the Mac only (see win.files): serve-sim's middleware, its native
+  # module (arm64) and the ws it asks for. Here and not under mac.files, where nothing of node_modules is taken
+  - node_modules/serve-sim/package.json
+  - node_modules/serve-sim/dist/middleware.js
+  - node_modules/serve-sim/dist/native/**/*
+  - node_modules/serve-sim/dist/simduo/**/*
+  - node_modules/ws/package.json
+  - node_modules/ws/wrapper.mjs
+  - node_modules/ws/index.js
+  - node_modules/ws/lib/**/*
 # N-API prebuilds (the same binary for every Electron): nothing to compile, and nothing from the machine that builds
 npmRebuild: false
 asarUnpack:
@@ -35,6 +45,11 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
 mac:
+  asarUnpack:
+    - node_modules/node-pty/prebuilds/**/*
+    - out/codex-acp.mjs
+    - node_modules/serve-sim/dist/native/**/*
+    - node_modules/serve-sim/dist/simduo/**/*
   category: public.app-category.developer-tools
   target:
     - target: dmg
@@ -51,6 +66,9 @@ mac:
 dmg:
   artifactName: Atrium-${version}-${arch}.${ext}
 win:
+  files:
+    - "!node_modules/serve-sim/**/*"
+    - "!node_modules/ws/**/*"
   asarUnpack:
     - node_modules/node-pty/prebuilds/**/*
     - node_modules/node-pty/lib/worker/**/*

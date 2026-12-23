@@ -23,7 +23,7 @@ export const focus: Dictionary['focus'] = {
   panelClose: 'Close the right panel',
   remoteOn: 'Remote Control',
   back: 'Back to the sessions',
-  tabs: { thread: 'Thread', changes: 'Git', files: 'Files', browser: 'Browser', pages: 'Pages', agents: 'Agents', flow: 'Progress' },
+  tabs: { thread: 'Thread', changes: 'Git', files: 'Files', browser: 'Browser', simulator: 'Simulator', pages: 'Pages', agents: 'Agents', flow: 'Progress' },
   panelTabs: 'Work panel',
   agentsOpen: (name) => `Open ${name}’s thread`,
   toFinish: 'To finish',

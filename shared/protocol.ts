@@ -18,6 +18,9 @@ import type { TeamInput, TeamsState, TeamTag } from './teams.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
 import type { MessengerInput } from './messengers.ts';
 import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
+import type { AppLog, InstalledApp, SimulatorApp, SimulatorAppAction } from './simulator-app.ts';
+import type { SimulatorSettings, SimulatorSettingsAction } from './simulator-settings.ts';
+import type { ScreenElement, SimulatorAction, SimulatorDevice, SimulatorInput, SimulatorState, AndroidSupport, SimulatorSupport } from './simulator.ts';
 import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
@@ -1285,6 +1288,15 @@ export type ClientMessage =
   | { t: 'browser'; sessionId: string; lane: number; action: BrowserAction }
   /** a click, a scroll or a key of the user over the picture of the session's browser */
   | { t: 'browserInput'; sessionId: string; lane: number; input: BrowserInput }
+  /** the session's iOS simulator (shared/simulator.ts): a device started, stopped, its buttons, the devices to pick from */
+  /** `sessionId`: a session, or one of the devices beside its own (simulatorId); `all`: every device of the session */
+  | { t: 'simulator'; sessionId: string; action: SimulatorAction; all?: true }
+  /** a touch, a scroll, a key or text of the user over the picture of the session's simulator */
+  | { t: 'simulatorInput'; sessionId: string; input: SimulatorInput; all?: true }
+  /** the app of the session's folder on its simulator (shared/simulator-app.ts): launched, reloaded, its log, the apps installed */
+  | { t: 'simulatorApp'; sessionId: string; action: SimulatorAppAction }
+  /** how the session's simulator is set to test an app (shared/simulator-settings.ts) */
+  | { t: 'simulatorSettings'; sessionId: string; action: SimulatorSettingsAction }
   /** the session's use of the Mac's apps, and the yes or no to a card asking for one: from the computer only */
   | { t: 'computer'; sessionId: string; action: ComputerCommand }
   | { t: 'computerAnswer'; sessionId: string; cardId: string; answer: ComputerAnswer }
@@ -1317,7 +1329,7 @@ export type ClientMessage =
   | { t: 'terminalClose'; terminalId: string };
 
 export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** by sessionId (shared/computer.ts) */ computers?: Record<string, ComputerState>; computerSupport?: ComputerSupport; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; simulators?: Record<string, SimulatorState>; simulatorApps?: Record<string, SimulatorApp>; simulatorSupport?: SimulatorSupport; androidSupport?: AndroidSupport; iosFolders?: string[]; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** by sessionId (shared/computer.ts) */ computers?: Record<string, ComputerState>; computerSupport?: ComputerSupport; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
   | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[] }
   /** the questions Claude's usage limit asks now (server/limit-question.ts), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
@@ -1429,6 +1441,24 @@ export type ServerMessage =
   | { t: 'logEntry'; entry: LogEntry }
   /** a session's browser changed tabs or address; null once it is closed */
   | { t: 'browser'; sessionId: string; lane: number; browser: BrowserState | null }
+  /** a session's simulator changed; null once it has none */
+  | { t: 'simulator'; sessionId: string; simulator: SimulatorState | null }
+  /** the devices to pick from, to the page that asked */
+  | { t: 'simulatorDevices'; devices: SimulatorDevice[] }
+  /** what is on the screen of a session's simulator, to the page that asked; null when iOS does not tell */
+  | { t: 'simulatorElements'; sessionId: string; udid: string; elements: ScreenElement[] | null }
+  | { t: 'simulatorSupport'; support: SimulatorSupport }
+  | { t: 'androidSupport'; support: AndroidSupport }
+  /** the app of a session's folder as it builds and runs; null once the session is over */
+  | { t: 'simulatorApp'; sessionId: string; app: SimulatorApp | null }
+  /** the settings of its device, after each change and each time they are asked */
+  | { t: 'simulatorSettings'; sessionId: string; settings: SimulatorSettings }
+  /** lines of its log, one sent again when its level is known better; `cleared`: they replace those the page has */
+  | { t: 'simulatorLog'; sessionId: string; entries: AppLog[]; cleared: boolean }
+  /** the apps on the session's device, to the page that asked */
+  | { t: 'installedApps'; sessionId: string; apps: InstalledApp[] }
+  /** the sessions' folders that hold an iOS app: the Simulator tab shows there */
+  | { t: 'iosFolders'; folders: string[] }
   /** where a session stands with the Mac's apps; null once it has nothing to show */
   | { t: 'computer'; sessionId: string; computer: ComputerState | null }
   /** the apps of the Mac agreed to for good: to the pages of this computer */

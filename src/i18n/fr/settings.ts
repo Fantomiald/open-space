@@ -302,7 +302,7 @@ export const settings = {
       computerApps: { title: 'Apps toujours autorisées', hint: 'L’agent s’en sert sans te demander, dans les sessions où tu actives les apps du Mac.', none: 'Aucune', remove: 'Retirer', removeLabel: (name: string): string => `Retirer ${name}` },
       keptSites: { title: 'Sites gardés connectés', hint: 'Le navigateur partagé y reste connecté, sous-domaines compris. Un site par ligne, Google et YouTube le sont déjà.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Mini-fenêtre automatique', hint: 'Le navigateur d’un testeur s’ouvre en mini-fenêtre quand tu quittes la vue Navigateur.' },
-      agentCursor: { title: 'Curseur de l’agent', hint: 'Quand un agent travaille dans un navigateur, son curseur et un liseré à sa couleur montrent où il agit.' },
+      agentCursor: { title: 'Curseur de l’agent', hint: 'Quand un agent travaille dans un navigateur ou un simulateur, son curseur et un liseré à sa couleur montrent où il agit.' },
       roots: { title: 'Dossiers autorisés', hint: 'Coche ceux où tu ranges tes projets.' },
       defaultFolder: { title: 'Dossier par défaut', hint: 'Maj+N lance une session dedans.' },
       automata: { title: 'Tes automates', hint: 'Leurs déclencheurs (heure fixe, webhook) et leurs derniers lancements.', action: 'Ouvrir les automates' },
