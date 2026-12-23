@@ -952,7 +952,7 @@ describe('the open-space MCP server', () => {
     const triggerId = JSON.parse(trigger).id as string;
     assert.equal((await tool(api, 'configure_mod', { id: 'nope', name: 'x' })).isError, true);
     assert.equal((await tool(api, 'configure_mod', { id: 'couts' })).isError, true, 'nothing given');
-    assert.equal((await tool(api, 'configure_mod', { id: 'couts', icon: 'rocket' })).isError, true);
+    assert.equal((await tool(api, 'configure_mod', { id: 'couts', icon: 'unicorn' })).isError, true);
     assert.equal((await tool(api, 'configure_mod', { id: 'couts', refresh: 42 })).isError, true);
     assert.equal((await tool(api, 'configure_mod', { id: 'couts', refreshTrigger: '916f9cd5fbc90b8c' })).isError, true, 'a trigger there is');
     assert.equal((await tool(api, 'configure_mod', { id: 'couts', env: [{ name: 'A', value: '1' }] })).isError, true, 'no variables from here');

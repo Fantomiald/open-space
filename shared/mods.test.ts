@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { hasNewData, installedFrom, isModId, MOD_SIZE, modIdFor, modPageUrl, readCatalogMod, readManifest } from './mods.ts';
+import { hasNewData, installedFrom, isModId, MOD_ICONS, MOD_SIZE, modIdFor, modPageUrl, readCatalogMod, readManifest } from './mods.ts';
 
 describe('mods', () => {
   it('names a mod by a folder name that cannot leave the mods folder', () => {
@@ -10,7 +11,7 @@ describe('mods', () => {
 
   it('reads a manifest half written, or wrong, as a mod that still shows', () => {
     assert.deepEqual(readManifest(null, 'ventes'), { name: 'ventes', description: '', icon: 'puzzle', logo: null, width: MOD_SIZE.width.initial, height: MOD_SIZE.height.initial, draft: false, refresh: 0, env: [], trigger: null, pipeline: null, refreshTrigger: null, catalog: null, connection: null });
-    const read = readManifest({ name: '  Mes   apps ', description: 'x'.repeat(500), icon: 'rocket', width: 5000, height: 10, draft: true }, 'apps');
+    const read = readManifest({ name: '  Mes   apps ', description: 'x'.repeat(500), icon: 'unicorn', width: 5000, height: 10, draft: true }, 'apps');
     assert.equal(read.name, 'Mes apps');
     assert.equal(read.description.length, 120);
     assert.equal(read.icon, 'puzzle', 'an icon it does not know');
@@ -18,6 +19,12 @@ describe('mods', () => {
     assert.equal(read.height, MOD_SIZE.height.min);
     assert.equal(read.draft, true);
     assert.equal(readManifest({ icon: 'chart', width: '300' }, 'x').width, MOD_SIZE.width.initial, 'a size as text is not a size');
+  });
+
+  it('names each icon once, and the guide of the mods lists them all', () => {
+    assert.equal(new Set(MOD_ICONS).size, MOD_ICONS.length);
+    const guide = readFileSync(new URL('../public/mod-kit/GUIDE.md', import.meta.url), 'utf8');
+    assert.deepEqual(/`icon` \(un parmi `([^`]+)`\)/.exec(guide)?.[1].split(' '), [...MOD_ICONS]);
   });
 
   it('takes as a logo a shipped one or a PNG of the mod’s folder', () => {
