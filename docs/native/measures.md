@@ -1,6 +1,6 @@
 # The measures on the three screens
 
-React, GPUI and Rune with the same made up data and the same scenario ([how each side is driven](bench.md)), then today's server on Node and on Bun. Apple M4 Pro, macOS 27, 22 and 23 Dec 2026. Every figure here was taken (tried), none was read elsewhere. The tables are made from the files in [docs/measures](../docs/measures) by `table.ts`, which a test holds them to.
+React, GPUI and Rune with the same made up data and the same scenario (how each side is driven is in the bench note, in commit `21df56f7`, not in this tree), then today's server on Node and on Bun. Apple M4 Pro, macOS 27, 22 and 23 Dec 2026. Every figure here was taken (tried), none was read elsewhere. The raw figures and the script that made the tables from them are in commit `21df56f7`, not in this tree.
 
 ## In short
 
@@ -76,7 +76,7 @@ In the first series, "GPUI, rendered" had a 357 ms pause and a typing p95 of 70.
 
 ## Against the GPUI report
 
-The React figures of the three runs are all within 25 % of those of [the GPUI report](../gpui/docs/REPORT.md). Not so for GPUI:
+The React figures of the three runs are all within 25 % of those of the GPUI report. Not so for GPUI:
 
 | Figure | Report | Three runs | Taken again | Why |
 | --- | --- | --- | --- | --- |
@@ -120,7 +120,7 @@ MB of 1,000,000 bytes. `size.ts` adds up files: the React column is the Mac app 
 | **Total** | 314.5 | 157.9 | 177 | 180.9 | 200 | 198.5 |
 
 - The fonts a native program uses are inside it or in the system. The line counts the font files of the phone page.
-- The terminal library is node-pty. Bun has its own, inside its program. Neither prototype has a terminal emulator that would ship: the size of one is not in any column.
+- The terminal library is node-pty. Bun has its own, inside its program. Neither window has a terminal emulator that would ship: the size of one is not in any column.
 - Phones keep the React page in every column but the last, where the page is the Rune web build, raw ([what it costs to download](phone.md)).
 - A mod is drawn by the system's web view in the native programs: nothing ships for it.
 
@@ -150,23 +150,4 @@ No screen was changed for these measures: the scripts and programs were already 
 
 ## Again
 
-```sh
-npm ci && npm run build
-node prototype/gpui/bench/compare.ts --minutes 1 --runs 3 --json prototype/docs/measures/runs-1min.json
-node prototype/gpui/bench/compare.ts --minutes 10 --runs 1 --json prototype/docs/measures/run-10min.json
-node prototype/gpui/bench/compare.ts --only gpui --runs 1 --json prototype/docs/measures/retake-gpui.json
-(cd prototype/server/bun && npm ci && npm run build)
-node prototype/server/measure.ts --server node --server bun --json prototype/docs/measures/server.json
-```
-
-For the sizes, build what ships and give `size.ts` the two programs, stripped. The Rune program built without `tooling` must never be started: it would open a window.
-
-```sh
-npm run app:build && npx electron-builder --mac dir --arm64 -c.mac.identity=- -c.mac.entitlements=desktop/build/entitlements.adhoc.plist -c.mac.entitlementsInherit=desktop/build/entitlements.adhoc.plist
-prototype/web/build.sh
-(cd prototype/gpui && cargo build --release && cp target/release/atrium-gpui /tmp/gpui-ship && strip /tmp/gpui-ship)
-(cd prototype/rune && cargo build --release && mv target/release/atrium-rune /tmp/rune-ship && strip /tmp/rune-ship)
-node prototype/docs/measures/size.ts /tmp/gpui-ship /tmp/rune-ship
-node prototype/docs/measures/table.ts
-node --test 'prototype/docs/measures/*.test.ts'
-```
+The bench, the size script, the GPUI window and the web build these figures need are in commit `21df56f7`, not in this tree.

@@ -2,14 +2,14 @@
 
 Tried on macOS (Apple silicon), Rust 1.100.1, Rune at `42a2073936bd98a4bc24c3029bb7245ebdb3808e`, wry 0.57.4. "Tried" means run here; "read" means taken from the documentation or the source.
 
-The demo mod of the throwaway server is shown in the right panel: a `WKWebView` made by wry inside a `native_view` of Rune, fed by the kit stand-in of `prototype/core`, under a header with a menu (reload the mod, hide or show it). No menu or dialog of Rune was ever seen above a page on a screen: see the checks at the end.
+The demo mod of the throwaway server is shown in the right panel: a `WKWebView` made by wry inside a `native_view` of Rune, fed by the kit stand-in of `native/core`, under a header with a menu (reload the mod, hide or show it). No menu or dialog of Rune was ever seen above a page on a screen: see the checks at the end.
 
 ## Run
 
 ```sh
-cd prototype/rune && cargo test
-# against node prototype/gpui/bench/serve.ts, which prints the pair link
-ATRIUM_PAIR='<the pair link>' ATRIUM_MOD_PROOF=/tmp/mod cargo run --example mod_hidden
+cd native && cargo test --workspace
+# against node native/tools/serve.ts, which prints the pair link
+ATRIUM_PAIR='<the pair link>' ATRIUM_MOD_PROOF=/tmp/mod cargo run -p atrium-rune --example mod_hidden
 ```
 
 The second command makes a window that is never shown (and quits if one is), drives the real page and writes what it saw, with its picture in `mod.png`. Its last line asks for the mod to be removed: move `mods/demo` out of the server's `office` folder within 20 seconds, or it ends with an error there.
@@ -24,7 +24,7 @@ The second command makes a window that is never shown (and quits if one is), dri
 | Corrections after it built | 2 that matter: a hidden window never draws, so the holder of the page never entered it; in a shown window a new page would have waited for unrelated news (read) | not measured |
 | Lines | 412 in `modview.rs` and 251 of tests, 201 to drive the real page, 28 to start the hidden window | not measured |
 
-**GPUI** (read, `prototype/gpui/docs/REPORT.md`): a mod is shown, themed, fed with the sessions, and counts a scripted click and key, but the web view is laid over the window, so menus, dialogs and tooltips go under it and it is not clipped when scrolled. The fork `gpui-fast` fixes that on macOS and Linux, not on Windows, at the price of a second engine. Rune does this itself.
+**GPUI** (read, the GPUI report, in commit `21df56f7`, not in this tree): a mod is shown, themed, fed with the sessions, and counts a scripted click and key, but the web view is laid over the window, so menus, dialogs and tooltips go under it and it is not clipped when scrolled. The fork `gpui-fast` fixes that on macOS and Linux, not on Windows, at the price of a second engine. Rune does this itself.
 
 ## What Rune gave
 
@@ -41,7 +41,7 @@ The second command makes a window that is never shown (and quits if one is), dri
 - Closing the menu on a click in the page: Rune hears nothing of it (read), so the page tells a mouse button going down (tried with a scripted event, not with a mouse).
 - A line when no page comes: wry reports a load that ends, not one that fails, so after 10 seconds without one the panel says so (tried with a closed port).
 - A line when the process that draws the page dies, and the reload that brings it back (tried by ending that process).
-- Telling the page its theme and sessions, as in the GPUI prototype, from the frame's `poll`.
+- Telling the page its theme and sessions, as in the GPUI window, from the frame's `poll`.
 
 ## What is tried
 
@@ -62,8 +62,8 @@ The hidden window is not quite a shown one: Rune draws no frame there (tried: th
 ## What is missing
 
 - The menu's shadow falls under the page where it overlaps it: only its rectangle, with its corners, is given up (read).
-- Only the first mod, and of the kit only theme, sessions and size, as in the GPUI prototype.
-- A frame from another site inside a mod stays empty (the limit written in `prototype/core`).
+- Only the first mod, and of the kit only theme, sessions and size, as in the GPUI window.
+- A frame from another site inside a mod stays empty (the limit written in `native/core`).
 - The mod in a browser build is not written: the panel says it cannot be shown. Rune gives a `<div>` there where a frame could go (read, `rune-shell/src/native_view/mod.rs`, `attach_element`).
 - The `wasm32` build still passes (tried).
 
@@ -77,7 +77,7 @@ Rune files are under `crates/rune-shell/src/native_view/`, wry files under `src/
 
 ## Checks for a person, on a lit screen
 
-Start a shown window against the throwaway server: `ATRIUM_PAIR='<the pair link>' cargo run --manifest-path prototype/rune/Cargo.toml`.
+Start a shown window against the throwaway server: `ATRIUM_PAIR='<the pair link>' cargo run --manifest-path native/Cargo.toml -p atrium-rune`.
 
 1. The mod is in the right panel, under its name, and follows the window when it is resized.
 2. With the window left alone on a quiet server, add or change a mod, then reload it from the menu: each time the page appears without moving the mouse or typing.

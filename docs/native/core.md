@@ -4,7 +4,7 @@ Measured on macOS (Apple silicon), Rust 1.100.1, Rune at `42a2073936bd98a4bc24c3
 
 ## What moved
 
-`prototype/core` holds the connection, the state, the order and words of the session list, the drafts and what the message box sends, and the script that stands in for the page around a mod. Its 43 tests run without any interface library. The GPUI window uses it and draws the same picture as before, pixel for pixel, against the same server (tried).
+`native/core` holds the connection, the state, the order and words of the session list, the drafts and what the message box sends, and the script that stands in for the page around a mod. Its 43 tests run without any interface library. The GPUI window uses it and draws the same picture as before, pixel for pixel, against the same server (tried).
 
 ## The two toolkits, for this piece
 

@@ -1,6 +1,6 @@
 # A long selection and a search in the conversation
 
-`prototype/rune/src/feed.rs` and `prototype/core/src/search.rs`. Not built in GPUI. Measured on macOS (Apple silicon), Rune at the revision pinned in `Cargo.toml`, 22 Dec 2026. "Tried" means run here; "read" means taken from the source. No Rune window was opened on a screen.
+`native/app/src/feed.rs` and `native/core/src/search.rs`. Not built in GPUI. Measured on macOS (Apple silicon), Rune at the revision pinned in `Cargo.toml`, 22 Dec 2026. "Tried" means run here; "read" means taken from the source. No Rune window was opened on a screen.
 
 ## In Rune
 
@@ -25,7 +25,7 @@ In the window: Cmd+F (Ctrl+F elsewhere, read) or the Search button, every match 
 
 - The folding and the matching, in the core, so that they are those of the page (`shared/search.ts`): capitals and accents ignored, no two matches over each other. Rune has a folding of its own (read, not used): there an accent in the query asks for the accent.
 - The texts each kind of row shows, so that what is counted is what is marked.
-- The bar. Rune's kit has one (`FindBar`), behind a feature this prototype does not turn on (read).
+- The bar. Rune's kit has one (`FindBar`), behind a feature this window does not turn on (read).
 
 ## What is missing or differs
 

@@ -1,5 +1,7 @@
 # A native interface in Rust: the toolkit and the plan of the move
 
+The code now lives in [native/](../native/README.md).
+
 **The choice is [Rune](https://github.com/anomalyco/rune).** Nothing rules it out: typing with accents and a mod with a menu above it work, tried by hand on a real screen, a selection past the screen works in tests without one, it freezes less and holds less memory than today's React screen, and what it costs to keep up, the weakest point, can be carried with a pinned revision.
 **Stays a web view:** mods, the claude.ai pages beside a session, and the HTML pages and PDF files a session sends or saves.
 **Phones keep the React page:** Rune should not replace it today, so there will be two interfaces to maintain.
@@ -11,17 +13,17 @@ Set before the figures: Rune is chosen unless something rules it out, and then i
 
 | Condition | What was found | How | Rules Rune out |
 | --- | --- | --- | --- |
-| Typing with accents | é, dead keys and compositions are kept whole and sent, in [tests of the message box](../prototype/notes/rune-list-composer.md) and in a [phone sized browser](../prototype/notes/phone.md). By hand, accents and the dead key ^ then e work in the message box of the window (macOS 27.2.1). A Japanese keyboard was not tried. | tried, by hand too | no |
-| A mod with a menu above it | The real page [runs in a hidden window](../prototype/notes/mods.md). The menu takes its rectangle out of the page, and a click in it reaches the menu. By hand, the menu over the mod is whole and clickable on screen (macOS 27.2.1). Windows and Linux were not tried. | tried, by hand too | no |
-| A selection past the screen | A drag [scrolls and copies the whole of it](../prototype/notes/selection-search.md), with no code of ours, up to 10,000 rows or 4 MiB (read). | tried | no |
+| Typing with accents | é, dead keys and compositions are kept whole and sent, in [tests of the message box](native/list.md) and in a [phone sized browser](native/phone.md). By hand, accents and the dead key ^ then e work in the message box of the window (macOS 27.2.1). A Japanese keyboard was not tried. | tried, by hand too | no |
+| A mod with a menu above it | The real page [runs in a hidden window](native/mods.md). The menu takes its rectangle out of the page, and a click in it reaches the menu. By hand, the menu over the mod is whole and clickable on screen (macOS 27.2.1). Windows and Linux were not tried. | tried, by hand too | no |
+| A selection past the screen | A drag [scrolls and copies the whole of it](native/selection.md), with no code of ours, up to 10,000 rows or 4 MiB (read). | tried | no |
 | Upkeep and licence | MIT. No release, two people write 96 % of it, breaking changes are frequent. See [living with it](#living-with-it). | read, and an old revision built | no |
 | Freezes and memory against the React screen | Longest pause 12.9 ms against 63.8, memory after 10 minutes 104 MiB against 804. See [the measures](#the-measures). | tried, without a window | no |
 
-What GPUI would give instead: releases on crates.io, but a mod's web view covers its menus and dialogs unless a second engine is used, more of the desktop features are [left to build](../prototype/notes/desktop.md#count), and a selection is lost when one end scrolls out of view ([its report](../prototype/gpui/docs/REPORT.md)).
+What GPUI would give instead: releases on crates.io, but a mod's web view covers its menus and dialogs unless a second engine is used, more of the desktop features are [left to build](native/desktop.md#count), and a selection is lost when one end scrolls out of view (its report, in commit `21df56f7`, not in this tree).
 
 ## What Rune covers
 
-Made from the notes of the prototypes and from Rune's documentation and widgets ([rune-kit](https://github.com/anomalyco/rune/tree/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-kit-core/src)). **exists**: the widgets are there, our code uses them. **partial**: part of it is there, the rest is real work or an unknown. **to build**: the central piece is not there. **web view**: shown by the system's web view.
+Made from the notes of the two windows tried and from Rune's documentation and widgets ([rune-kit](https://github.com/anomalyco/rune/tree/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-kit-core/src)). **exists**: the widgets are there, our code uses them. **partial**: part of it is there, the rest is real work or an unknown. **to build**: the central piece is not there. **web view**: shown by the system's web view.
 
 Of the 23 groups of screens: 12 exist, 8 partial, 1 to build, 2 stay a web view. Most "exists" are read only.
 
@@ -61,13 +63,13 @@ Of the 23 groups of screens: 12 exist, 8 partial, 1 to build, 2 stay a web view.
 | Desktop: links, files, folders (16, 20, 21) | partial | read | A PDF is shown as page pictures, without a viewer. |
 | Desktop: spell check and microphone (23, 24) | exists | read | Both exist. |
 
-The desktop numbers are those of [the note on Electron](../prototype/notes/desktop.md), where each has its cell per system. Screens of work not yet on the default branch (computer use, remote machines) are not counted.
+The desktop numbers are those of [the note on Electron](native/desktop.md), where each has its cell per system. Screens of work not yet on the default branch (computer use, remote machines) are not counted.
 
-**Phones.** Rune should not take the place of the React page: 23.4 MB to download against 2.8 before compression, the list after 40 s against 5 on a slow network, and a screen reader gets less ([the note](../prototype/notes/phone.md)). This does not rule it out for the desktop.
+**Phones.** Rune should not take the place of the React page: 23.4 MB to download against 2.8 before compression, the list after 40 s against 5 on a slow network, and a screen reader gets less ([the note](native/phone.md)). This does not rule it out for the desktop.
 
 ## The measures
 
-React, GPUI and Rune with the same made up data and scenario, on one Mac ([all figures, and how](../prototype/notes/measures.md)).
+React, GPUI and Rune with the same made up data and scenario, on one Mac ([all figures, and how](native/measures.md)).
 
 | | React | GPUI | Rune |
 | --- | --- | --- | --- |
@@ -83,7 +85,7 @@ The Rune figures are taken without a window, so without the memory of its surfac
 
 ## Living with it
 
-From [the note on upkeep](../prototype/notes/upkeep.md), 22 December 2026.
+From [the note on upkeep](native/upkeep.md), 22 December 2026.
 
 | | Rune | GPUI with GPUI Kit |
 | --- | --- | --- |
@@ -97,15 +99,15 @@ From [the note on upkeep](../prototype/notes/upkeep.md), 22 December 2026.
 The oldest revision of Rune's two months still builds (tried on one example), so a pinned revision goes on working. It gets no fix: a fix means moving forward with everything in between. That is acceptable if:
 
 - the revision is pinned, and moved on purpose, in a change of its own;
-- what is not drawing (connection, state, words) stays in a crate without any interface library, as in [prototype/core](../prototype/core), so that changing toolkit costs the screens only;
-- a fault of Rune is reproduced in a test before it is worked around. One crash was met ([a scroll view moved in the tree](../prototype/notes/rune-conversation.md)), worked around and not reported;
+- what is not drawing (connection, state, words) stays in a crate without any interface library, as in [native/core](../native/core), so that changing toolkit costs the screens only;
+- a fault of Rune is reproduced in a test before it is worked around. One crash was met ([a scroll view moved in the tree](native/conversation.md)), worked around and not reported;
 - Rune's third party notices ship with the app.
 
 Look again if a pinned revision has a fault with no way around it, or if the project stops while such a fix is needed.
 
 ## Building with each
 
-Only one piece was built in both at the same time, and not on equal terms: the Rune window was new and empty, the GPUI one existed and moved onto the shared core ([the note](../prototype/notes/core.md#the-two-toolkits-for-this-piece)).
+Only one piece was built in both at the same time, and not on equal terms: the Rune window was new and empty, the GPUI one existed and moved onto the shared core ([the note](native/core.md#the-two-toolkits-for-this-piece)).
 
 | The shared start | Rune | GPUI |
 | --- | --- | --- |
@@ -113,24 +115,24 @@ Only one piece was built in both at the same time, and not on equal terms: the R
 | Failed builds | 1 | 1 |
 | Corrections after it built | 2 | 0 |
 
-For the other pieces only Rune has figures. GPUI's list, message box, conversation and bench were written earlier and not timed, and its mod is the one of the earlier prototype.
+For the other pieces only Rune has figures. GPUI's list, message box, conversation and bench were written earlier and not timed, and its mod is the one of an earlier try.
 
 | Piece, in Rune | Minutes to working, after minutes of reading | Failed builds | Corrections after it built |
 | --- | --- | --- | --- |
-| [Session list and message box](../prototype/notes/rune-list-composer.md) | 4, after 8 | 1 | 4 |
-| [Conversation](../prototype/notes/rune-conversation.md) | 55, about 20 of them reading | 2 | 4 |
-| [Mod with a menu](../prototype/notes/mods.md) | 12, after 5 | 3 | 2 that matter |
-| [Selection and search](../prototype/notes/selection-search.md) | 20, reading included | 1 | 1 |
-| [Bench](../prototype/notes/bench.md) | 4, after 6 | 1 | 2 |
-| [Web build](../prototype/notes/phone.md#the-work) | 10, after 5 | none in Rust | 4 |
+| [Session list and message box](native/list.md) | 4, after 8 | 1 | 4 |
+| [Conversation](native/conversation.md) | 55, about 20 of them reading | 2 | 4 |
+| [Mod with a menu](native/mods.md) | 12, after 5 | 3 | 2 that matter |
+| [Selection and search](native/selection.md) | 20, reading included | 1 | 1 |
+| Bench | 4, after 6 | 1 | 2 |
+| [Web build](native/phone.md#the-work) | 10, after 5 | none in Rust | 4 |
 
 Failed builds do not count tests written before the code.
 
-**Tests without a window: both can.** Each has tests that press keys and clicks and read the accessibility tree without opening a window. For a picture of the whole screen, Rune needs no window server at all, while the GPUI prototype draws a hidden window.
+**Tests without a window: both can.** Each has tests that press keys and clicks and read the accessibility tree without opening a window. For a picture of the whole screen, Rune needs no window server at all, while the GPUI window draws a hidden window.
 
 ## The server
 
-**Straight to Rust, with no step through Bun.** Bun runs today's server and packs it as one program, but what ships is 18 MiB bigger than with Node (145.3 against 127.1) and 28 MiB bigger to download. It holds about 25 to 31 MiB less memory when idle (the note and [the later measures](../prototype/notes/measures.md#the-server-on-node-and-on-bun)), with the same delay, and needs four changes, its terminal library among them ([the note](../prototype/notes/server-bun.md)). The work would be thrown away once the server is in Rust. A server in Rust was not built or measured.
+**Straight to Rust, with no step through Bun.** Bun runs today's server and packs it as one program, but what ships is 18 MiB bigger than with Node (145.3 against 127.1) and 28 MiB bigger to download. It holds about 25 to 31 MiB less memory when idle (the note and [the later measures](native/measures.md#the-server-on-node-and-on-bun)), with the same delay, and needs four changes, its terminal library among them. The work would be thrown away once the server is in Rust. A server in Rust was not built or measured.
 
 **The Codex adapter and Playwright need Node either way.** Under Bun the packed program can pose as Node (tried for the adapter's first request and Playwright's server; `npx` is not there). A server in Rust has no Node of its own: it has to use the one on the computer, or fetch one when the user turns such a feature on. Neither was tried. With that server, no Node ships in the install.
 
@@ -138,7 +140,7 @@ Failed builds do not count tests written before the code.
 
 ## The plan of the move
 
-One branch and one pull request for the whole interface. The new code lives in `native/`: `native/core` (from `prototype/core`, without any interface library) and `native/app` (from `prototype/rune`).
+One branch and one pull request for the whole interface. The new code lives in `native/`: `native/core` (without any interface library) and `native/app` (the Rune window).
 
 - **Side by side.** The native window is one more client of the same server. The Electron app and the page stay as they are on the branch until the last steps, and users see no change before the switch.
 - **At the same time.** What is in one table below can be built at once: no two rows share a file. A step starts when the one before it is in, except the desktop, which runs beside the screens. Within a row, each part takes its own files.
@@ -147,18 +149,18 @@ One branch and one pull request for the whole interface. The new code lives in `
 
 ### First: what was not tried
 
-The four pieces that could bring a bad surprise, in the prototype, at once.
+The four pieces that could bring a bad surprise, in the window as it is, at once.
 
 | Piece | Size | Files |
 | --- | --- | --- |
-| Graph canvas: pan, zoom, cards, links, handles | L | `prototype/rune/src/parts/graph.rs`, `prototype/core/src/graph.rs` |
-| Terminal on an emulator: colours, resize, selection, paste | L | `prototype/rune/src/parts/terminal.rs`, `prototype/core/src/terminal.rs` |
-| Live browser picture, clicks and keys sent back | M | `prototype/rune/src/parts/picture.rs`, `prototype/core/src/picture.rs` |
-| Diff matching what the page shows | M | `prototype/rune/src/parts/diff.rs`, `prototype/core/src/diff.rs` |
+| Graph canvas: pan, zoom, cards, links, handles | L | `native/app/src/parts/graph.rs`, `native/core/src/graph.rs` |
+| Terminal on an emulator: colours, resize, selection, paste | L | `native/app/src/parts/terminal.rs`, `native/core/src/terminal.rs` |
+| Live browser picture, clicks and keys sent back | M | `native/app/src/parts/picture.rs`, `native/core/src/picture.rs` |
+| Diff matching what the page shows | M | `native/app/src/parts/diff.rs`, `native/core/src/diff.rs` |
 
 ### The frame, alone
 
-It moves the prototypes into `native/`, declares every library and creates every file named below, empty, so that the later parts never touch a shared one.
+It takes the code of `native/`, declares every library and creates every file named below, empty, so that the later parts never touch a shared one.
 
 | Piece | Size | Files |
 | --- | --- | --- |
@@ -272,7 +274,7 @@ In all: 72 parts (3 S, 23 M, 46 L), about 54 hours of building. The last step co
 Accents with a French keyboard's dead key and the menu over a mod, whole and clickable, were tried by hand on one Mac and work. Left to try:
 
 1. A Japanese keyboard in the message box.
-2. The rest of [the checks on a mod](../prototype/notes/mods.md#checks-for-a-person-on-a-lit-screen): the page following a resize, closing the menu, typing in the mod.
+2. The rest of [the checks on a mod](native/mods.md#checks-for-a-person-on-a-lit-screen): the page following a resize, closing the menu, typing in the mod.
 3. A selection dragged past the screen with a trackpad.
 4. Pauses and memory of a real window, on the same scenario.
 5. VoiceOver through the list, a conversation and the message box.
@@ -280,4 +282,4 @@ Accents with a French keyboard's dead key and the menu over a mod, whole and cli
 7. The keys sealed by the Electron app opened by a native one, with a made up key.
 8. On a Windows computer: a mod with its menu, and the update from the installed app.
 
-Nothing needs a real phone for this choice, since phones keep the React page. To look at Rune on phones again, start from [this list](../prototype/notes/phone.md#for-a-real-iphone-to-confirm).
+Nothing needs a real phone for this choice, since phones keep the React page. To look at Rune on phones again, start from [this list](native/phone.md#for-a-real-iphone-to-confirm).

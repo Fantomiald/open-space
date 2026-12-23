@@ -1,6 +1,6 @@
 # The conversation in Rune
 
-`prototype/rune/src/feed.rs`, against `prototype/gpui/src/feed.rs`. Measured on macOS (Apple silicon), Rune at the revision pinned in `Cargo.toml`, 22 Dec 2026. "Tried" means run here; "read" means taken from the source. No Rune window was opened on a screen.
+`native/app/src/feed.rs`, against the GPUI window's `feed.rs` (in commit `21df56f7`, not in this tree). Measured on macOS (Apple silicon), Rune at the revision pinned in `Cargo.toml`, 22 Dec 2026. "Tried" means run here; "read" means taken from the source. No Rune window was opened on a screen.
 
 ## The two toolkits, for this piece
 

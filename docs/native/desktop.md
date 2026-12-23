@@ -1,7 +1,7 @@
 # What Atrium takes from Electron, and what Rune and GPUI give instead
 
 State of 22 December 2026. Versions looked at: Atrium 2.7.1 (Electron 44.5.1, electron-updater 6.8.9), Rune at
-`24276e4` on `dev`, GPUI 0.3.0 with GPUI Kit 1.1.0 (the versions of the GPUI prototype), wry 0.57.4.
+`24276e4` on `dev`, GPUI 0.3.0 with GPUI Kit 1.1.0 (the versions of the GPUI window), wry 0.57.4.
 
 **How to read a cell.** **exists**: the toolkit does it, our code only calls it. **partial**: part of it, or with a
 limit that is written there. **to build**: nothing in the toolkit, to be written or taken from another library.
