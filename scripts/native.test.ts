@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,9 +76,31 @@ test('an unknown step is refused', (t) => {
 // where macOS and Linux keep it: not whatever the PATH finds first
 const GIT = '/usr/bin/git';
 
+// what the build reads. Not everything ignored: the Finder's .DS_Store, an editor's swap file or a log is nobody's module
+const SOURCES = ['rs', 'toml', 'ts', 'sh', 'svg', 'png', 'jpg', 'wgsl'].map((kind) => `*.${kind}`);
+
+/** Runs git in `cwd`, whatever repository a hook that runs these tests points to. */
+function git(cwd: string, ...args: string[]): string {
+  const result = spawnSync(GIT, args, { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+}
+
+function ignoredSources(folder: string): string {
+  return git(folder, 'ls-files', '--others', '--ignored', '--exclude-standard', '--', ...SOURCES, ':!target');
+}
+
 test('git leaves no source of native/ out: an ignored module builds here and nowhere else', unix, () => {
-  const native = fileURLToPath(new URL('../native', import.meta.url));
-  const ignored = spawnSync(GIT, ['ls-files', '--others', '--ignored', '--exclude-standard', '--', '.', ':!target'], { cwd: native, encoding: 'utf8' });
-  assert.equal(ignored.status, 0, ignored.stderr);
-  assert.equal(ignored.stdout, '');
+  assert.equal(ignoredSources(fileURLToPath(new URL('../native', import.meta.url))), '');
+});
+
+test('an ignored module is named, the files a system or an editor leaves are not', unix, (t) => {
+  const folder = folderWith(t);
+  git(folder, 'init', '--quiet');
+  copyFileSync(new URL('../.gitignore', import.meta.url), path.join(folder, '.gitignore'));
+  for (const inside of ['app/logs', 'target/debug']) mkdirSync(path.join(folder, inside), { recursive: true });
+  for (const file of ['.DS_Store', 'app/.DS_Store', 'app/.lib.rs.swp', 'app/lib.rs~', 'run.log', 'target/debug/built.rs', 'app/logs/mod.rs']) {
+    writeFileSync(path.join(folder, file), '');
+  }
+  assert.equal(ignoredSources(folder), 'app/logs/mod.rs\n');
 });
