@@ -805,9 +805,3 @@ mod of_an_api_account {
 
 // not carried: takes a scope per key, keys of the vault handed over, and the settings’ changes, nothing else
 // because: checking what a page sends is web/messages/, to be carried there
-
-// not carried: is the main checkout for a worktree, the top of the repository inside it, the folder itself outside git
-// because: the project of a folder is git/worktrees/ (projectOf), to be carried there
-
-// not carried: is never another repository named by a hand-written pointer without git’s link back
-// because: the project of a folder is git/worktrees/ (projectOf), to be carried there
