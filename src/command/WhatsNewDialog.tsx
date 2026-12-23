@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, ClockIcon, CloseIcon, CrewIcon, ExternalLinkIcon, PinIcon, WebhookIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, ExternalLinkIcon, ImageIcon, RefreshIcon, TerminalIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -15,12 +15,12 @@ type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accoun
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '2.7': {
+  '2.8': {
     items: [
-      { id: 'live', icon: CrewIcon, action: 'liveSessions' },
-      { id: 'kept', icon: PinIcon },
-      { id: 'webhooks', icon: WebhookIcon, action: 'automata' },
-      { id: 'wakes', icon: ClockIcon },
+      { id: 'card', icon: ImageIcon },
+      { id: 'checks', icon: TerminalIcon },
+      { id: 'compare', icon: ColumnsIcon },
+      { id: 'versions', icon: RefreshIcon },
     ],
   },
 };

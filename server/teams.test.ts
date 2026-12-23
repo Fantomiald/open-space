@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import type { PullRequestLink, SessionInfo } from '../shared/protocol.ts';
+import type { PullRequestLink, ResultInfo, SessionInfo } from '../shared/protocol.ts';
 import type { LibraryAgent } from '../shared/agents.ts';
 import { DEFAULT_TEAM, heldByKo, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, nextSteps, parseTeamInput, taggedNames, unknownTags, type TeamInput, type TeamMember } from '../shared/teams.ts';
 import { parseClientMessage } from './messages.ts';
@@ -282,6 +282,25 @@ describe('teams', () => {
     assert.equal(post.from, 'm2');
     assert.equal(post.text, 'The new banner');
     assert.equal(post.files?.[0]?.title, 'banner.png');
+  });
+
+  it('shows an agent\'s result card in the thread, one without a picture too, and keeps it after a restart', async () => {
+    const file = path.join(mkdtempSync(path.join(base, 'office-')), 'teams.json');
+    const { teams } = setup({}, {}, file);
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const run = await teams.launch(saved.team.id, '');
+    assert.ok('teamId' in run);
+    const lines = Array.from({ length: 60 }, (_, index) => `line ${index}`);
+    const result: ResultInfo = { title: 'VAT', labels: [], checks: [{ command: 'npm test', label: 'Tests', status: 'passed', fixed: true, output: { lines, total: 90, end: ['# pass 48'], tests: { passed: 48, failed: 0 } } }] };
+    await teams.filesSent('s3', 'VAT', [], result);
+    const kept = { ...result, checks: [{ ...result.checks[0], output: { lines: lines.slice(0, 8), total: 90, end: ['# pass 48'], tests: { passed: 48, failed: 0 } } }] };
+    const post = teams.run(run.id)!.feed!.at(-1)!;
+    assert.equal(post.from, 'm2');
+    assert.deepEqual(post.result, kept);
+    const again = setup({}, {}, file).teams;
+    await again.load();
+    assert.deepEqual(again.run(run.id)!.feed!.findLast((each) => each.result)?.result, kept);
   });
 
   it('keeps the lead quiet unless it answers the user or sums up', async () => {

@@ -11,15 +11,14 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.7': {
-        title: 'More sessions at once',
+      '2.8': {
+        title: 'The result, in one card',
         items: {
-          live: { title: 'Pick your limit', text: 'From 3 to 40 live sessions at the same time. The setting shows the places taken and warns when it is heavy for your computer.' },
-          kept: { title: 'Always a place for you', text: '2 places are kept for the sessions you open. Automatons and pipelines wait their turn.' },
-          webhooks: { title: 'Webhooks side by side', text: 'Choose how many runs a webhook starts at once, from 1 to 20. Further calls wait.' },
-          wakes: { title: 'Everyone wakes in turn', text: 'A sleeping agent waits for a place to wake up, then reads what it received.' },
+          card: { title: 'Before and after at a glance', text: 'When an agent finishes a visible change, it shows its captures side by side. A choice to make? It shows one per option.' },
+          checks: { title: 'Tests that really passed', text: 'For a bug or an API, the card shows the checks. Atrium reads their results itself, and a click opens the output.' },
+          compare: { title: 'Lay two pictures over each other', text: 'Open a picture and slide: handy to compare a mockup with its result.' },
+          versions: { title: 'Only when it helps', text: 'A card made again becomes a v2 and the older one folds. A question or a renaming has none.' },
         },
-        thanks: 'Thanks to JbPons.',
       },
     },
     actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', liveSessions: 'Open the setting', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines', connections: 'Open connections' },

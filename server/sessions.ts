@@ -26,7 +26,7 @@ import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
 import { displayName, isNumberedName } from '../shared/session-names.ts';
 import type { AgentTurn } from '../shared/agent-usage.ts';
-import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, ResultInfo, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import { awaitsResult, RESULT_TRIES, type ResultWriter } from './turn-result.ts';
@@ -104,7 +104,7 @@ export interface SessionManagerDeps {
   home?: string;
   /** a session now waits for the user (see Session's deps) */
   onAttention?: SessionDeps['onAttention'];
-  onFiles?: (sessionId: string, caption: string, files: SentFile[]) => void;
+  onFiles?: (sessionId: string, caption: string, files: SentFile[], result?: ResultInfo) => void;
   onSubagentLeft?: (sessionId: string, type: string) => void;
   /** a turn ended (after the manager's own work on it) */
   onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
@@ -931,7 +931,7 @@ export class SessionManager {
       bundlePage: (page, files) => bundlePage(attachmentsFolder(this.deps.config.dataDir), page, files),
       onAttention: (kind, session) => this.deps.onAttention?.(kind, session),
       onSubagentLeft: (type) => this.deps.onSubagentLeft?.(info.id, type),
-      onFiles: (caption, files) => this.deps.onFiles?.(info.id, caption, files),
+      onFiles: (caption, files, result) => this.deps.onFiles?.(info.id, caption, files, result),
       sharedBrowser: () => this.hasSharedBrowser(info.id),
       chrome: () => !!this.launchedBrowsers.get(info.id)?.chrome,
       ...(this.deps.secrets ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),

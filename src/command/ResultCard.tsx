@@ -56,7 +56,7 @@ function Check({ check }: { check: ResultCheck }) {
   const row = <><Shape />{check.label ? <span className="cp-result__check-name" title={check.command}>{check.label}</span> : <code title={check.command}>{check.command}</code>}{check.fixed && <span className="cp-result__fixed">{words.fixed}</span>}<span className="cp-result__note">{tests}</span></>;
   if (!output?.lines.length) return <li data-status={status}><div className="cp-result__check">{row}</div></li>;
   const hidden = output.total - output.lines.length - (output.end?.length ?? 0);
-  const written = output.end && hidden > 0 ? [...output.lines, `… ${words.more(hidden)}`, ...output.end] : output.lines;
+  const written = output.end ? [...output.lines, ...(hidden > 0 ? [`… ${words.more(hidden)}`] : []), ...output.end] : output.lines;
   return (
     <li data-status={status}>
       <button type="button" className="cp-result__check" aria-expanded={open} onClick={() => setOpen(!open)}>{row}<ChevronDownIcon /></button>
@@ -65,24 +65,24 @@ function Check({ check }: { check: ResultCheck }) {
   );
 }
 
-export function ResultCard({ item, sessionId, onView }: { item: FeedItem & { kind: 'files' } & { result: ResultInfo }; sessionId: string; onView: OnView }) {
+export function ResultItem({ item, sessionId, onView }: { item: FeedItem & { kind: 'files' } & { result: ResultInfo }; sessionId: string; onView: OnView }) {
+  return <li className="cp-feed__item" data-kind="result"><ResultCard files={item.files} result={item.result} version={item.version} replaced={item.replaced} sessionId={sessionId} onView={onView} /></li>;
+}
+
+export function ResultCard({ files, result, sessionId, version = 1, replaced, onView }: { files: readonly SentFile[]; result: ResultInfo; sessionId: string; version?: number; replaced?: boolean; onView: OnView }) {
   const words = t.session.feed.result;
-  const { result, files, version = 1, replaced } = item;
   const [open, setOpen] = useState(false);
   const failed = result.checks.some((check) => check.status === 'failed');
   const Shape = files.length ? ImageIcon : failed ? FailedIcon : TerminalIcon;
   const heading = <><Shape /><span className="cp-result__title" title={result.title}>{result.title}</span>{(version > 1 || replaced) && <span className="cp-result__version">v{version}</span>}</>;
   if (replaced && !open) {
     return (
-      <li className="cp-feed__item" data-kind="result">
         <button type="button" className="cp-result cp-result__old" aria-expanded={false} onClick={() => setOpen(true)}>{heading}<span className="cp-result__note">{words.replaced}</span><ChevronDownIcon /></button>
-      </li>
     );
   }
   const first = files.findIndex(isVisual);
   const gallery = files.flatMap((file, index) => (isVisual(file) ? [viewedOf(sessionId, file, result.labels[index] || file.title)] : []));
   return (
-    <li className="cp-feed__item" data-kind="result">
       <section className="cp-result" data-text={!files.length || undefined} aria-label={result.title}>
         <header className="cp-result__head">
           {heading}
@@ -91,6 +91,5 @@ export function ResultCard({ item, sessionId, onView }: { item: FeedItem & { kin
         {files.length > 0 && <ResultStrip files={files} labels={result.labels} sessionId={sessionId} onView={onView} />}
         {result.checks.length > 0 && <ul className="cp-result__checks" aria-label={words.checks}>{result.checks.map((check) => <Check key={check.command} check={check} />)}</ul>}
       </section>
-    </li>
   );
 }

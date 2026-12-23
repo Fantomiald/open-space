@@ -1,5 +1,15 @@
 # Versions
 
+## 2.8.0
+
+- Quand un agent finit un changement, il te montre le résultat dans une carte: les captures d'avant et d'après côte à côte, ou une par option quand tu dois choisir.
+- Sans écran (un bug, une API, une base), la carte montre ce qui a été vérifié. Les tests réussis sont comptés, et un clic ouvre ce que la commande a vraiment écrit.
+- Ces résultats sont lus par Atrium dans les commandes de la session, pas écrits par l'agent. La carte dit aussi quand un test échouait avant, quand il a raté, ou quand des fichiers ont changé depuis.
+- Clique sur une image pour la voir en grand et passer à la suivante avec les flèches. Deux images de même forme se superposent, pratique pour comparer une maquette et son rendu.
+- Une carte refaite devient une v2, et l'ancienne se replie. Une question ou un simple renommage n'en a pas.
+- Dans un pipeline, la carte de chaque agent s'affiche aussi dans la conversation du groupe, sous son nom.
+- Plusieurs images envoyées ensemble par un agent s'affichent dans une seule liste qui défile.
+
 ## 2.7.1
 
 - Codex, Gemini, Kimi ou un autre agent ACP: le menu du modèle montre ses propres réglages. Effort, mode rapide et le reste, selon ce que l'agent propose pour ton compte et ton modèle.

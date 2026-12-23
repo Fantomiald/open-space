@@ -1,6 +1,6 @@
 import path from 'node:path';
-import type { OfficeEvent, ResultCheck, ToolOutput } from '../shared/protocol.ts';
-import { asJson, asString } from './json.ts';
+import type { OfficeEvent, ResultCheck, ResultInfo, ToolOutput } from '../shared/protocol.ts';
+import { asArray, asJson, asNumber, asString } from './json.ts';
 import { SHOWN_EXTENSIONS, VIDEO_EXTENSIONS } from './attachments.ts';
 
 export const MAX_RESULT_ITEMS = 8;
@@ -80,4 +80,42 @@ export class CommandLog {
     const failedBefore = this.done.some((each) => !each.ok && isAlone(each.command, command));
     return { command, status: last.edits < this.edits ? 'stale' : 'passed', ...output, ...(failedBefore ? { fixed: true as const } : {}) };
   }
+}
+
+const ROOM_START = 8;
+const ROOM_END = 12;
+
+/** A card as a pipeline's room keeps it: the outputs cut to their start and their end, the whole ones stay in the agent's session. */
+export function shortResult(result: ResultInfo): ResultInfo {
+  return {
+    ...result,
+    checks: result.checks.map((check) => {
+      if (!check.output || check.output.lines.length <= ROOM_START + ROOM_END) return check;
+      const { lines, end, ...output } = check.output;
+      return { ...check, output: { ...output, lines: lines.slice(0, ROOM_START), end: (end ?? lines).slice(-ROOM_END) } };
+    }),
+  };
+}
+
+const STATUSES: readonly ResultCheck['status'][] = ['passed', 'failed', 'stale', 'unseen'];
+const texts = (value: unknown) => asArray(value).filter((each): each is string => typeof each === 'string');
+
+/** A card read back from a file; null when it is not one. */
+export function storedResult(value: unknown): ResultInfo | null {
+  const stored = asJson(value);
+  const title = asString(stored.title);
+  if (!title) return null;
+  const checks = asArray(stored.checks).map(asJson).flatMap((check): ResultCheck[] => {
+    const status = STATUSES.find((known) => known === check.status);
+    if (!status || !asString(check.command)) return [];
+    const output = asJson(check.output);
+    const tests = asJson(output.tests);
+    const lines = texts(output.lines);
+    const end = texts(output.end);
+    return [{
+      command: asString(check.command), status, ...(asString(check.label) ? { label: asString(check.label) } : {}), ...(check.fixed === true ? { fixed: true as const } : {}),
+      ...(lines.length ? { output: { lines, total: asNumber(output.total) || lines.length, ...(end.length ? { end } : {}), ...(typeof tests.passed === 'number' ? { tests: { passed: tests.passed, failed: asNumber(tests.failed) } } : {}) } } : {}),
+    }];
+  });
+  return { title, labels: texts(stored.labels), checks };
 }
