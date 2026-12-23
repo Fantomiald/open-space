@@ -24,6 +24,17 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      # the server in server-rs/: one version on the three systems, so that a new lint does not turn a run red by itself
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            server-rs/target
+          key: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server-rs/Cargo.lock') }}
+          restore-keys: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm run lint
