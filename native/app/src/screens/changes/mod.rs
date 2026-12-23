@@ -4,24 +4,24 @@
 use std::collections::{HashMap, HashSet};
 
 use atrium_core::Part;
-use atrium_core::state::Change;
-use atrium_core::state::thread::diff::{Changes, Comments, FileChange, LineComment, LineSide, Status, changes_message, line_key, row_target, rows, session_path};
+use atrium_core::state::thread::diff::{Changes as Answer, Comments, FileChange, LineComment, LineSide, Status, changes_message, line_key, row_target, rows, session_path};
+use atrium_core::state::{Change, desk, store};
 use rune::tok::{self, type_};
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, auto_grow, col, row, text, text_input};
 use rune_kit::Kit;
 use rune_kit::diff::{Annotation, DiffLabel, DiffState, DiffView, FileDiff, FileStatus, LineRange, LineRef, Side, parse};
 use serde_json::json;
 
-use crate::{Atrium, Place};
+use crate::{Atrium, Panel, Place};
 
 /// Past this many files they start closed, as on the page.
 const OPEN_AT_MOST: usize = 3;
 
 #[derive(Default)]
-pub struct Diff {
+pub struct Changes {
     view: DiffState,
     /// of the session shown: none until the server answered
-    changes: Option<Changes>,
+    changes: Option<Answer>,
     /// the session whose changes were asked and have not come yet
     asked: Option<String>,
     /// the keys of the lines the changes hold
@@ -61,7 +61,7 @@ fn ask(app: &mut Atrium) {
     let Some(session) = app.state.opened().map(str::to_owned) else { return };
     // not sent when the server is not there: asked again when it is back
     app.outbox.send(&json!({ "t": "changes", "sessionId": session }));
-    app.diff.asked = Some(session);
+    app.changes.asked = Some(session);
 }
 
 /// The keys of the lines of a file's diff, with the side and number of each.
@@ -70,20 +70,20 @@ fn targets(file: &FileChange) -> impl Iterator<Item = (String, LineSide, u32)> {
 }
 
 fn comments_on<'a>(app: &'a Atrium, path: &'a str) -> impl Iterator<Item = &'a LineComment> {
-    app.diff.comments.of(app.state.opened().unwrap_or_default()).iter().filter(move |comment| comment.path == path)
+    app.changes.comments.of(app.state.opened().unwrap_or_default()).iter().filter(move |comment| comment.path == path)
 }
 
 /// Puts the answer on screen. What was open or closed stays so.
-fn show(app: &mut Atrium, changes: Changes) {
-    let closed: HashMap<String, bool> = app.diff.view.files().iter().enumerate().map(|(index, file)| (file.path().to_owned(), app.diff.view.collapsed(index))).collect();
+fn show(app: &mut Atrium, changes: Answer) {
+    let closed: HashMap<String, bool> = app.changes.view.files().iter().enumerate().map(|(index, file)| (file.path().to_owned(), app.changes.view.collapsed(index))).collect();
     let lines: HashSet<String> = changes.files.iter().flat_map(targets).map(|(key, ..)| key).collect();
     // the line of the field has left the diff: what was typed is kept
-    if app.diff.editing.as_ref().is_some_and(|editing| app.diff.lines.contains(&editing.target.key()) && !lines.contains(&editing.target.key())) {
+    if app.changes.editing.as_ref().is_some_and(|editing| app.changes.lines.contains(&editing.target.key()) && !lines.contains(&editing.target.key())) {
         close_field(app);
     }
     let many = changes.files.len() > OPEN_AT_MOST;
     let collapsed: Vec<bool> = changes.files.iter().map(|file| closed.get(&file.path).copied().unwrap_or_else(|| many && comments_on(app, &file.path).next().is_none())).collect();
-    let diff = &mut app.diff;
+    let diff = &mut app.changes;
     diff.view.set_files(changes.files.iter().map(file_diff).collect());
     for (index, closed) in collapsed.into_iter().enumerate() {
         diff.view.set_collapsed(index, closed);
@@ -110,9 +110,9 @@ fn line_side(side: Side) -> LineSide {
 
 /// Puts under their lines the comments, the field, and under a cut diff that it is cut.
 fn annotate(app: &mut Atrium) {
-    let Some(changes) = &app.diff.changes else { return };
-    let editing = app.diff.editing.as_ref().map(|editing| editing.target.key());
-    let commented: HashSet<String> = app.diff.comments.of(app.state.opened().unwrap_or_default()).iter().map(LineComment::key).collect();
+    let Some(changes) = &app.changes.changes else { return };
+    let editing = app.changes.editing.as_ref().map(|editing| editing.target.key());
+    let commented: HashSet<String> = app.changes.comments.of(app.state.opened().unwrap_or_default()).iter().map(LineComment::key).collect();
     let mut notes = Vec::new();
     for (index, file) in changes.files.iter().enumerate() {
         let mut last = None;
@@ -127,23 +127,23 @@ fn annotate(app: &mut Atrium) {
             notes.push(Annotation::new(index, at, format!("cut-{index}")));
         }
     }
-    app.diff.view.set_annotations(notes);
+    app.changes.view.set_annotations(notes);
 }
 
 /// The field closes on its own: what was typed is kept.
 fn close_field(app: &mut Atrium) {
-    app.diff.comments.keep_draft();
-    app.diff.editing = None;
+    app.changes.comments.keep_draft();
+    app.changes.editing = None;
 }
 
 /// Opens the field of a line, with what its comment says.
 fn open_field(app: &mut Atrium, mut target: LineComment, tx: &mut Tx) {
     let key = target.key();
-    if app.diff.editing.as_ref().is_none_or(|editing| editing.target.key() != key) {
+    if app.changes.editing.as_ref().is_none_or(|editing| editing.target.key() != key) {
         close_field(app);
         target.text = comments_on(app, &target.path).find(|comment| comment.key() == key).map(|comment| comment.text.clone()).unwrap_or_default();
         let edit = TextEdit::new(target.text.clone());
-        app.diff.editing = Some(Editing { target, edit });
+        app.changes.editing = Some(Editing { target, edit });
         annotate(app);
     }
     tx.focus("comment", false);
@@ -151,7 +151,7 @@ fn open_field(app: &mut Atrium, mut target: LineComment, tx: &mut Tx) {
 
 /// The "+" of a line, or Enter on it: the last of the lines it stands for.
 fn comment_on(app: &mut Atrium, lines: LineRange, tx: &mut Tx) {
-    let Some(file) = app.diff.changes.as_ref().and_then(|changes| changes.files.get(lines.file)) else { return };
+    let Some(file) = app.changes.changes.as_ref().and_then(|changes| changes.files.get(lines.file)) else { return };
     let at = (line_side(lines.end.side), lines.end.line);
     let Some(code) = rows(&file.patch).into_iter().find(|row| row_target(row) == Some(at)).map(|row| row.text) else { return };
     let target = LineComment { path: file.path.clone(), side: at.0, line: at.1, code, text: String::new() };
@@ -160,35 +160,35 @@ fn comment_on(app: &mut Atrium, lines: LineRange, tx: &mut Tx) {
 
 fn typed(app: &mut Atrium, _: &mut Tx) {
     let Some(session) = app.state.opened() else { return };
-    if let Some(editing) = &app.diff.editing {
-        app.diff.comments.type_in(session, LineComment { text: editing.edit.text.clone(), ..editing.target.clone() });
+    if let Some(editing) = &app.changes.editing {
+        app.changes.comments.type_in(session, LineComment { text: editing.edit.text.clone(), ..editing.target.clone() });
     }
 }
 
 /// Keeps what the field says: nothing, and the line has no comment.
 fn keep(app: &mut Atrium) {
-    let (Some(session), Some(editing)) = (app.state.opened(), app.diff.editing.take()) else { return };
-    app.diff.comments.drop_draft();
-    app.diff.comments.put(session, LineComment { text: editing.edit.text.to_string(), ..editing.target });
+    let (Some(session), Some(editing)) = (app.state.opened(), app.changes.editing.take()) else { return };
+    app.changes.comments.drop_draft();
+    app.changes.comments.put(session, LineComment { text: editing.edit.text.to_string(), ..editing.target });
     annotate(app);
 }
 
 fn cancel(app: &mut Atrium) {
-    app.diff.comments.drop_draft();
-    app.diff.editing = None;
+    app.changes.comments.drop_draft();
+    app.changes.editing = None;
     annotate(app);
 }
 
 fn remove(app: &mut Atrium, key: &str) {
     let Some(session) = app.state.opened() else { return };
-    app.diff.comments.remove(session, key);
+    app.changes.comments.remove(session, key);
     annotate(app);
 }
 
 /// Enter keeps the comment (Shift+Enter makes a line), Escape gives it up.
 fn field_key(app: &mut Atrium, event: &KeyEvent, _: &mut Tx) -> bool {
     // during a composition, Enter and Escape are its own
-    if app.diff.editing.as_ref().is_none_or(|editing| editing.edit.preedit().is_some()) {
+    if app.changes.editing.as_ref().is_none_or(|editing| editing.edit.preedit().is_some()) {
         return false;
     }
     match event.key {
@@ -235,7 +235,7 @@ fn counts(added: u64, removed: u64) -> String {
 fn header(app: &Atrium, index: usize, closed: bool, dark: bool) -> El {
     let t = tok::theme(dark);
     let kit = Kit::neutral(dark);
-    let Some(file) = app.diff.changes.as_ref().and_then(|changes| changes.files.get(index)) else { return row() };
+    let Some(file) = app.changes.changes.as_ref().and_then(|changes| changes.files.get(index)) else { return row() };
     let (folder, name) = shown_path(&file.path, cwd(app));
     let (letter, status) = status_words(file.status);
     let counted = file.status != Status::Outside && !file.binary;
@@ -271,11 +271,11 @@ fn header(app: &Atrium, index: usize, closed: bool, dark: bool) -> El {
         // held at the top while its lines scroll under it
         .fill(kit.c.layer_01)
         .on_press(move |app: &mut Atrium, tx: &mut Tx| {
-            let closed = app.diff.view.collapsed(index);
-            app.diff.view.set_collapsed(index, !closed);
+            let closed = app.changes.view.collapsed(index);
+            app.changes.view.set_collapsed(index, !closed);
             if !closed {
                 // pressed on the header held at the top: the view goes back to the file it closed
-                app.diff.view.scroll_to_file(index, tx);
+                app.changes.view.scroll_to_file(index, tx);
             }
         })
         .child(small(if closed { "▸" } else { "▾" }.into()).color(t.text_secondary))
@@ -300,7 +300,7 @@ fn note(words: impl Into<String>, dark: bool) -> El {
 
 /// A file with no line to show: why.
 fn no_lines(app: &Atrium, index: usize, dark: bool) -> El {
-    let Some(file) = app.diff.changes.as_ref().and_then(|changes| changes.files.get(index)) else { return row() };
+    let Some(file) = app.changes.changes.as_ref().and_then(|changes| changes.files.get(index)) else { return row() };
     let why = match file.status {
         Status::Outside => "Not in a git repository: no diff to show.",
         _ if file.binary => "Binary file.",
@@ -347,14 +347,14 @@ fn card(app: &Atrium, target: &LineComment, place: String, dark: bool) -> El {
         .child(small(format!("{place} · pending")).color(t.text_secondary))
         .child(row().grow(1.0));
     let mut card = col().key(format!("card-{key}")).w_full().px(12.0).py(8.0).gap(6.0).fill(t.separator);
-    if let Some(editing) = app.diff.editing.as_ref().filter(|editing| editing.target.key() == key) {
+    if let Some(editing) = app.changes.editing.as_ref().filter(|editing| editing.target.key() == key) {
         let label = format!("Comment on {}", line_label(target.side, target.line));
         let field = text_input(&editing.edit, type_::BODY)
             .key("comment")
             .label(label)
             .placeholder("What the session should look at here…", t.text_secondary)
             .w_full()
-            .on_edit_opt(|app: &mut Atrium| app.diff.editing.as_mut().map(|editing| &mut editing.edit))
+            .on_edit_opt(|app: &mut Atrium| app.changes.editing.as_mut().map(|editing| &mut editing.edit))
             .on_input_change(typed);
         let buttons =
             row()
@@ -381,14 +381,14 @@ fn card(app: &Atrium, target: &LineComment, place: String, dark: bool) -> El {
 
 /// What is under a line: its comment or field, or that the diff stops there.
 fn annotation(app: &Atrium, note_: &Annotation, dark: bool) -> El {
-    let Some(file) = app.diff.changes.as_ref().and_then(|changes| changes.files.get(note_.file)) else { return col() };
+    let Some(file) = app.changes.changes.as_ref().and_then(|changes| changes.files.get(note_.file)) else { return col() };
     if note_.id.starts_with("cut") {
         return note("The rest of the diff is cut: too long.", dark);
     }
     let (on, line) = (line_side(note_.at.side), note_.at.line);
     let target = LineComment { path: file.path.clone(), side: on, line, code: String::new(), text: String::new() };
     // the line as it reads now, unless the card only shows what is kept
-    let code = app.diff.editing.as_ref().filter(|editing| editing.target.key() == target.key()).map(|editing| editing.target.code.clone());
+    let code = app.changes.editing.as_ref().filter(|editing| editing.target.key() == target.key()).map(|editing| editing.target.code.clone());
     let kept = comments_on(app, &file.path).find(|comment| comment.key() == target.key()).map(|comment| comment.code.clone());
     card(app, &LineComment { code: code.or(kept).unwrap_or_default(), ..target }, line_label(on, line), dark)
 }
@@ -397,8 +397,8 @@ fn annotation(app: &Atrium, note_: &Annotation, dark: bool) -> El {
 fn left(app: &Atrium, dark: bool) -> El {
     let t = tok::theme(dark);
     let mut list = col().key("left-cards").w_full().px(12.0).gap(8.0);
-    let comments = app.diff.comments.of(app.state.opened().unwrap_or_default());
-    let gone: Vec<&LineComment> = comments.iter().filter(|comment| app.diff.changes.is_some() && !app.diff.lines.contains(&comment.key())).collect();
+    let comments = app.changes.comments.of(app.state.opened().unwrap_or_default());
+    let gone: Vec<&LineComment> = comments.iter().filter(|comment| app.changes.changes.is_some() && !app.changes.lines.contains(&comment.key())).collect();
     if !gone.is_empty() {
         list = list.child(text("Comments on lines no longer in the diff").key("left-title").font(type_::LABEL).color(t.text_secondary).wrap());
     }
@@ -412,9 +412,9 @@ fn left(app: &Atrium, dark: bool) -> El {
 /// The line above the files: how much changed, and reading it again.
 fn summary(app: &Atrium, dark: bool) -> El {
     let t = tok::theme(dark);
-    let (shown, said) = match &app.diff.changes {
+    let (shown, said) = match &app.changes.changes {
         // nothing is being worked out while the server does not answer
-        _ if app.diff.asked.is_some() && !app.state.gone() => ("Working out the changes…".to_owned(), "Working out the changes…".to_owned()),
+        _ if app.changes.asked.is_some() && !app.state.gone() => ("Working out the changes…".to_owned(), "Working out the changes…".to_owned()),
         Some(changes) if !changes.files.is_empty() => {
             let files = if changes.files.len() == 1 { "1 file".to_owned() } else { format!("{} files", changes.files.len()) };
             (format!("{files} · +{} −{}", changes.added, changes.removed), format!("{files} · {}", counts(changes.added, changes.removed)))
@@ -445,7 +445,7 @@ fn summary(app: &Atrium, dark: bool) -> El {
 fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let dark = cx.system_dark();
     let area = col().key("body").w_full().grow(1.0).min_h(0.0);
-    let empty = match &app.diff.changes {
+    let empty = match &app.changes.changes {
         _ if app.state.opened().is_none() => Some("No session."),
         None => Some(""),
         Some(changes) if changes.files.is_empty() && changes.touched == 0 => Some("No file written yet. Only files written with its edit tools are tracked."),
@@ -455,7 +455,7 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     if let Some(why) = empty {
         return area.child(if why.is_empty() { col() } else { note(why, dark) });
     }
-    let view = DiffView::new(|app: &Atrium| &app.diff.view, |app: &mut Atrium| &mut app.diff.view)
+    let view = DiffView::new(|app: &Atrium| &app.changes.view, |app: &mut Atrium| &mut app.changes.view)
         .key("diff-files")
         .focusable(true)
         .scroll_bar(true)
@@ -475,7 +475,7 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 /// What is said under the files: what is not shown, and why.
 fn footer(app: &Atrium, dark: bool) -> El {
     let mut footer = col().key("footer").w_full();
-    let Some(changes) = app.diff.changes.as_ref().filter(|changes| !changes.files.is_empty()) else { return footer };
+    let Some(changes) = app.changes.changes.as_ref().filter(|changes| !changes.files.is_empty()) else { return footer };
     let settled = changes.touched.saturating_sub(changes.files.len() as u64);
     if settled > 0 {
         footer = footer.child(note(
@@ -490,8 +490,36 @@ fn footer(app: &Atrium, dark: bool) -> El {
     footer.child(note("Only files written with its edit tools are tracked, not those changed by a command.", dark))
 }
 
-impl Place for Diff {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+impl Place for Changes {
+    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+        if app.part != Some(Part::Diff) {
+            return;
+        }
+        match change {
+            Change::Desk(desk::Change::Shown) => {
+                // another session: the comments stay with theirs
+                close_field(app);
+                let comments = std::mem::take(&mut app.changes.comments);
+                app.changes = Changes { comments, ..Changes::default() };
+                ask(app);
+            }
+            // the server is back: what it last said may be old
+            Change::Store(store::Change::Server) if !app.state.gone() => ask(app),
+            _ => {}
+        }
+    }
+
+    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
+        match changes_message(message) {
+            Some((session, changes)) if app.part == Some(Part::Diff) && app.state.opened() == Some(&session) => show(app, changes),
+            _ => {}
+        }
+    }
+}
+
+impl Panel for Changes {
+    // ponytail: one diff at a time, the focused session's; a map by session when two are read side by side
+    fn of(app: &Atrium, _: &str, cx: &mut Cx<Atrium>) -> El {
         let dark = cx.system_dark();
         // the same elements around the files whatever there is to say: a list that moved in the tree would be a new one
         col()
@@ -506,31 +534,16 @@ impl Place for Diff {
             .child(left(app, dark))
             .child(footer(app, dark))
     }
+}
 
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
-        if app.part != Some(Part::Diff) {
-            return;
-        }
-        match change {
-            Change::Opened => {
-                // another session: the comments stay with theirs
-                close_field(app);
-                let comments = std::mem::take(&mut app.diff.comments);
-                app.diff = Diff { comments, ..Diff::default() };
-                ask(app);
-            }
-            // the server is back: what it last said may be old
-            Change::Server if !app.state.gone() => ask(app),
-            _ => {}
-        }
-    }
+/// The short diff of one edit, as the conversation and a permission question show it.
+pub fn short(_: &Atrium, _path: &str, _before: &str, _after: &str, _: &mut Cx<Atrium>) -> El {
+    col()
+}
 
-    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
-        match changes_message(message) {
-            Some((session, changes)) if app.part == Some(Part::Diff) && app.state.opened() == Some(&session) => show(app, changes),
-            _ => {}
-        }
-    }
+/// Lines added and removed, in two colours.
+pub fn line_counts(_added: u64, _removed: u64, _: &mut Cx<Atrium>) -> El {
+    col()
 }
 
 #[cfg(test)]
@@ -539,7 +552,7 @@ mod tests {
     use crate::{Atrium, app};
     use atrium_core::Part;
     use atrium_core::net::link::{self, Link, News};
-    use atrium_core::state;
+    use atrium_core::protocol;
     use atrium_core::state::thread::diff::{Kind, changes_message, rows};
     use futures::channel::mpsc::unbounded;
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
@@ -563,7 +576,7 @@ mod tests {
     }
 
     fn said(rt: &mut Window, message: Value) {
-        hears(rt, News::Message(Box::new(state::parse(&message.to_string()).expect("a message"))));
+        hears(rt, News::Message(Box::new(protocol::parse(&message.to_string()).expect("a message"))));
     }
 
     fn hello(rt: &mut Window) {
@@ -617,11 +630,11 @@ mod tests {
     #[test]
     fn it_says_the_changes_are_being_worked_out_until_the_server_answers() {
         let mut rt = window();
-        assert_eq!(rt.state.diff.asked.as_deref(), Some("a"));
+        assert_eq!(rt.state.changes.asked.as_deref(), Some("a"));
         says(&mut rt, "Working out the changes…");
         answer(&mut rt, vec![billing()]);
         silent(&mut rt, "Working out the changes…");
-        assert_eq!(rt.state.diff.asked, None);
+        assert_eq!(rt.state.changes.asked, None);
     }
 
     #[test]
@@ -702,9 +715,9 @@ mod tests {
         hears(&mut rt, News::Gone);
         says(&mut rt, "The Atrium server is gone. Trying again.");
         silent(&mut rt, "Working out the changes…");
-        rt.state.diff.asked = None;
+        rt.state.changes.asked = None;
         hello(&mut rt);
-        assert_eq!(rt.state.diff.asked.as_deref(), Some("a"));
+        assert_eq!(rt.state.changes.asked.as_deref(), Some("a"));
         says(&mut rt, "Working out the changes…");
     }
 
@@ -768,7 +781,7 @@ mod tests {
     }
 
     fn pending(rt: &Window) -> Vec<(u32, &str)> {
-        rt.state.diff.comments.of("a").iter().map(|comment| (comment.line, comment.text.as_str())).collect()
+        rt.state.changes.comments.of("a").iter().map(|comment| (comment.line, comment.text.as_str())).collect()
     }
 
     #[test]
@@ -784,7 +797,7 @@ mod tests {
         says(&mut rt, "why?");
         says(&mut rt, "billing.ts, modified, 1 lines added, 1 removed, 1 comment");
         assert_eq!(pending(&rt), [(3, "why?")]);
-        assert_eq!(rt.state.diff.comments.of("a")[0].code, "  sum += item.price;");
+        assert_eq!(rt.state.changes.comments.of("a")[0].code, "  sum += item.price;");
 
         click(&mut rt, "edit");
         type_(&mut rt, " really");

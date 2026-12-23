@@ -3,8 +3,8 @@
 
 use std::borrow::Cow;
 
-use atrium_core::state::Change;
 use atrium_core::state::list::{Row, Tone, rows};
+use atrium_core::state::{Change, desk, store};
 use rune::tok::{self, type_};
 use rune::{Color, Cx, El, Key, KeyEvent, Mods, Tx, col, el, row, text};
 use rune_kit::headless::listbox::{aria_listbox, aria_option};
@@ -15,7 +15,7 @@ use crate::{Atrium, Place};
 const ROW: f32 = 44.0;
 
 #[derive(Default)]
-pub struct List {
+pub struct Sessions {
     rows: Vec<Row>,
     /// the session the keyboard is on, followed when the list moves
     cursor: Option<String>,
@@ -23,7 +23,7 @@ pub struct List {
     focused: bool,
 }
 
-impl List {
+impl Sessions {
     fn at(&self) -> Option<usize> {
         self.rows.iter().position(|row| Some(&row.id) == self.cursor.as_ref())
     }
@@ -43,11 +43,11 @@ fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     match event.key {
-        Key::Down => app.list.step(1, tx),
-        Key::Up => app.list.step(-1, tx),
+        Key::Down => app.sessions.step(1, tx),
+        Key::Up => app.sessions.step(-1, tx),
         Key::Enter => {
-            if let Some(id) = app.list.cursor.clone() {
-                app.open(&id, tx);
+            if let Some(id) = app.sessions.cursor.clone() {
+                app.show(&id, tx);
             }
         }
         _ => return false,
@@ -55,16 +55,16 @@ fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-impl Place for List {
+impl Place for Sessions {
     fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         let t = tok::theme(cx.system_dark());
-        let list = &app.list;
+        let list = &app.sessions;
         let rows = col().w_full().growth(rune::GrowthSpec::default()).virtual_rows(
             list.rows.len(),
             ROW,
-            |app: &Atrium, index| Cow::Borrowed(app.list.rows[index].id.as_str()),
+            |app: &Atrium, index| Cow::Borrowed(app.sessions.rows[index].id.as_str()),
             move |app: &Atrium, index| {
-                let (list, row_) = (&app.list, &app.list.rows[index]);
+                let (list, row_) = (&app.sessions, &app.sessions.rows[index]);
                 let id = row_.id.clone();
                 let under = list.cursor.as_ref() == Some(&row_.id);
                 let dot = match row_.tone {
@@ -83,8 +83,8 @@ impl Place for List {
                 let line = row().w_full().h(ROW).px(12.0).gap(8.0).items_center().child(el().w(8.0).h(8.0).radius(4.0).fill(dot)).child(words);
                 let line = if under { line.fill(t.separator) } else { line };
                 let line = line.on_press(move |app: &mut Atrium, tx: &mut Tx| {
-                    app.list.cursor = Some(id.clone());
-                    app.open(&id, tx);
+                    app.sessions.cursor = Some(id.clone());
+                    app.show(&id, tx);
                 });
                 aria_option(line, Some(&row_.label()), under, under, false, Some((index + 1, list.rows.len())))
             },
@@ -95,93 +95,28 @@ impl Place for List {
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         let opened = match change {
-            Change::Opened => app.state.opened().map(str::to_owned),
-            Change::Sessions | Change::Session(_) => None,
+            Change::Desk(desk::Change::Shown) => app.state.opened().map(str::to_owned),
+            Change::Store(store::Change::Sessions | store::Change::Session(_)) => None,
             _ => return,
         };
-        app.list.rows = rows(app.state.sessions());
+        app.sessions.rows = rows(app.state.sessions());
         if let Some(id) = opened {
             tx.scroll_into_view(&id);
-            app.list.cursor = Some(id);
+            app.sessions.cursor = Some(id);
         }
         // the arrows work before anything is clicked
-        if !app.list.focused && !app.list.rows.is_empty() {
-            app.list.focused = true;
+        if !app.sessions.focused && !app.sessions.rows.is_empty() {
+            app.sessions.focused = true;
             tx.focus_when_shown("list", false);
         }
     }
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use crate::{Atrium, app};
-    use atrium_core::net::link::{Link, News, Outbox};
-    use atrium_core::state;
-    use futures::channel::mpsc::unbounded;
-    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+mod tests {
+    use crate::testing::{Window, nowhere};
+    use rune::Key;
     use serde_json::{Value, json};
-
-    /// The whole window on news the test gives, with `outbox` as its way out.
-    pub(crate) struct Window {
-        pub rt: Runtime<Atrium>,
-    }
-
-    impl Window {
-        pub(crate) fn new(outbox: Outbox) -> Self {
-            let (_, news) = unbounded();
-            let mut rt = app(Atrium::new(outbox, news, None, None)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
-            rt.frame(0.0);
-            Self { rt }
-        }
-
-        /// The server says `message`, then is gone; returns once the window has drawn both.
-        ///
-        /// Given to the window directly: through the news thread, a second call found the server already gone and
-        /// could return before its message had arrived.
-        pub(crate) fn hears(&mut self, message: &Value) {
-            let message = state::parse(&message.to_string()).expect("a message");
-            self.rt.update(|app, tx| {
-                app.hear(News::Message(Box::new(message)), tx);
-                app.hear(News::Gone, tx);
-            });
-            self.frame();
-        }
-
-        pub(crate) fn frame(&mut self) {
-            self.rt.frame(1.0 / 60.0);
-            self.rt.settle_all();
-            self.rt.frame(1.0 / 60.0);
-        }
-
-        pub(crate) fn key(&mut self, key: Key, shift: bool) {
-            self.rt.key(KeyEvent { key, mods: Mods { shift, ..Mods::default() } });
-            self.frame();
-        }
-
-        /// The names the accessibility tree gives to what has `role`.
-        pub(crate) fn names(&self, role: &str) -> Vec<String> {
-            fn walk(node: &Value, role: &str, names: &mut Vec<String>) {
-                if node["role"] == role {
-                    names.push(node["name"].as_str().unwrap_or_default().to_owned());
-                }
-                for child in node["children"].as_array().into_iter().flatten() {
-                    walk(child, role, names);
-                }
-            }
-            let mut names = vec![];
-            walk(&serde_json::from_str(&self.rt.accessibility_json().to_string()).expect("a tree"), role, &mut names);
-            names
-        }
-
-        pub(crate) fn opened(&self) -> Option<&str> {
-            self.rt.state.state.opened()
-        }
-    }
-
-    /// An outbox with no server behind it.
-    pub(crate) fn nowhere() -> (Outbox, futures::channel::mpsc::UnboundedReceiver<News>) {
-        atrium_core::net::link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"))
-    }
 
     /// A session that waits, all of it read, with what `more` says instead.
     fn session(id: &str, since: u64, more: Value) -> Value {

@@ -524,6 +524,21 @@ impl Place for Graph {
     }
 }
 
+/// The editor of one pipeline, on its page.
+pub fn editor(_: &Atrium, _team: &str, _: &mut Cx<Atrium>) -> El {
+    col()
+}
+
+/// The canvas showing a run.
+pub fn run(_: &Atrium, _run: &str, _: &mut Cx<Atrium>) -> El {
+    col()
+}
+
+/// A menu of models with `picked` shown; `pick` is told the one chosen.
+pub fn model_select(_: &Atrium, _picked: &str, _pick: fn(&mut Atrium, &str, &mut Tx), _: &mut Cx<Atrium>) -> El {
+    col()
+}
+
 /// The page's state colours.
 fn tone(tone: Tone) -> Color {
     Color::srgb(match tone {

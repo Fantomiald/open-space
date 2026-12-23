@@ -1,8 +1,12 @@
 //! What is not drawing: the wire to the server, what the server said, and the logic of each place. No user
 //! interface here.
 
+pub mod help;
 pub mod net;
+pub mod protocol;
+pub mod rules;
 pub mod state;
+pub mod words;
 
 /// A piece of the interface that can be shown alone, with `--part <name>`.
 #[derive(Debug, Clone, Copy, PartialEq)]

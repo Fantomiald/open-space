@@ -36,7 +36,7 @@ pub struct Proof {
 
 /// Once a frame: true when something shown was changed.
 pub fn step(app: &mut Atrium) -> bool {
-    if app.modview.proof.is_none() {
+    if app.mod_windows.proof.is_none() {
         let (Some(folder), Some(wake)) = (std::env::var_os("ATRIUM_MOD_PROOF"), app.waker.clone()) else { return false };
         // frames go on while nothing happens
         std::thread::spawn(move || {
@@ -45,22 +45,22 @@ pub fn step(app: &mut Atrium) -> bool {
                 wake();
             }
         });
-        app.modview.proof = Some(Proof { folder: folder.into(), step: 0, since: Instant::now() });
+        app.mod_windows.proof = Some(Proof { folder: folder.into(), step: 0, since: Instant::now() });
     }
     never_shown();
-    if let Some(page) = &app.modview.page
+    if let Some(page) = &app.mod_windows.page
         && !page.slot.in_window()
     {
         attach(&page.slot);
     }
-    let Some(mut proof) = app.modview.proof.take() else { return false };
+    let Some(mut proof) = app.mod_windows.proof.take() else { return false };
     let waited = proof.since.elapsed();
     let done = waited >= Duration::from_secs(1) && run(app, &proof, waited);
     if done {
         proof.step += 1;
         proof.since = Instant::now();
     }
-    app.modview.proof = Some(proof);
+    app.mod_windows.proof = Some(proof);
     done
 }
 
@@ -104,15 +104,15 @@ fn wait(late: bool, why: &str) -> bool {
 /// Does the step at hand: false while it still waits for something.
 fn run(app: &mut Atrium, proof: &Proof, waited: Duration) -> bool {
     let late = waited > Duration::from_secs(20);
-    let asked = app.modview.page.as_ref().is_some_and(|page| page.web.is_some() && page.ready && page.watching);
+    let asked = app.mod_windows.page.as_ref().is_some_and(|page| page.web.is_some() && page.ready && page.watching);
     // the last step: the mod is removed by whoever runs this
     if proof.step == LAST {
-        if app.modview.page.is_none() {
+        if app.mod_windows.page.is_none() {
             end("the mod removed: no page, the panel says \"No mod\"", 0);
         }
         return wait(late, "the mod was never removed");
     }
-    let Some(page) = &app.modview.page else { return wait(late, "no mod was told") };
+    let Some(page) = &app.mod_windows.page else { return wait(late, "no mod was told") };
     let web = page.web.as_ref().map(|web| &web.view);
     let say = |words: &'static str| move |value: String| println!("{words}: {value}");
     match proof.step {
@@ -129,10 +129,10 @@ fn run(app: &mut Atrium, proof: &Proof, waited: Duration) -> bool {
                 snapshot(web, proof.folder.join("mod.png"));
             }
             println!("the page loaded: {}", page.loaded);
-            app.modview.menu = true;
+            app.mod_windows.menu = true;
         }
         4 => script(web, PRESS, |_| {}),
-        5 => println!("the menu after a press in the page: {}", if app.modview.menu { "open" } else { "closed" }),
+        5 => println!("the menu after a press in the page: {}", if app.mod_windows.menu { "open" } else { "closed" }),
         6 => {
             let Some(web) = web else { return false };
             // SAFETY: a private getter of a live WKWebView, in a debug proof only
@@ -145,9 +145,9 @@ fn run(app: &mut Atrium, proof: &Proof, waited: Duration) -> bool {
         }
         7 => {
             // first the line, then the menu's reload, then the new page asks again
-            if let Some(trouble) = app.modview.trouble.clone() {
+            if let Some(trouble) = app.mod_windows.trouble.clone() {
                 println!("the panel says: {trouble}");
-                app.modview.follow(&app.state, true);
+                app.mod_windows.follow(&app.state, true);
                 return false;
             }
             if !asked {
@@ -157,14 +157,14 @@ fn run(app: &mut Atrium, proof: &Proof, waited: Duration) -> bool {
         }
         8 => {
             // a page nothing serves: the port is closed
-            app.modview.page = Some(Page { name: page.name.clone(), url: "http://127.0.0.1:1/mods/none/".to_owned(), ..Page::default() });
+            app.mod_windows.page = Some(Page { name: page.name.clone(), url: "http://127.0.0.1:1/mods/none/".to_owned(), ..Page::default() });
         }
         9 => {
             if !page.stuck(Instant::now()) {
                 return wait(waited > PATIENCE * 2, "a page nothing serves: no line");
             }
             println!("a page nothing serves: the panel says it is not loading");
-            app.modview.follow(&app.state, true);
+            app.mod_windows.follow(&app.state, true);
         }
         _ => {
             if !asked {

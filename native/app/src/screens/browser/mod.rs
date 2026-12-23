@@ -13,13 +13,13 @@ use rune::{Cx, Drag, El, Ime, Key, KeyEvent, Mods, Phase, PhysicalInput, Pixels,
 use rune_kit::{Button, ButtonVariant, Kit};
 use serde_json::{Value, json};
 
-use crate::{Atrium, Place};
+use crate::{Atrium, Panel, Place};
 
 /// The element that shows the picture and takes what the user does.
 const SCREEN: &str = "screen";
 
 #[derive(Default)]
-pub struct Picture {
+pub struct Browser {
     /// the picture of the Mac apps is looked at instead of the browser's
     computer: bool,
     live: Option<Live>,
@@ -49,7 +49,7 @@ enum Status {
     Ended(String),
 }
 
-impl Picture {
+impl Browser {
     /// The pixels and the size of the picture, for the tests and the measures.
     pub fn size(&self) -> (u32, u32) {
         self.live.as_ref().map_or((0, 0), |live| live.pixels.size())
@@ -66,7 +66,7 @@ impl Picture {
 
 /// Sends what the user did to the browser watched: nothing for the Mac apps, and nothing kept for later.
 fn send(app: &Atrium, input: impl IntoIterator<Item = Value>) {
-    let Some(live) = &app.picture.live else { return };
+    let Some(live) = &app.browser.live else { return };
     for one in input {
         if let Some(message) = live.source.input(one) {
             app.outbox.send(&message);
@@ -75,7 +75,7 @@ fn send(app: &Atrium, input: impl IntoIterator<Item = Value>) {
 }
 
 fn let_go(app: &mut Atrium) {
-    let held = app.picture.hands.let_go();
+    let held = app.browser.hands.let_go();
     send(app, held);
 }
 
@@ -83,14 +83,14 @@ fn let_go(app: &mut Atrium) {
 fn follow(app: &mut Atrium, again: bool) {
     let wanted = app.state.opened().filter(|_| app.part == Some(Part::Picture)).map(|session| {
         let session = session.to_owned();
-        if app.picture.computer { Source::Computer { session } } else { Source::Browser { session, lane: 0 } }
+        if app.browser.computer { Source::Computer { session } } else { Source::Browser { session, lane: 0 } }
     });
-    if !again && wanted.as_ref() == app.picture.live.as_ref().map(|live| &live.source) {
+    if !again && wanted.as_ref() == app.browser.live.as_ref().map(|live| &live.source) {
         return;
     }
     let_go(app);
-    app.picture.live = None;
-    app.picture.said = Status::Waiting;
+    app.browser.live = None;
+    app.browser.said = Status::Waiting;
     let (Some(source), Some(link)) = (wanted, app.link.clone()) else { return };
     let pixels = Pixels::new();
     let heard: Arc<Mutex<Option<Status>>> = Arc::default();
@@ -112,7 +112,7 @@ fn follow(app: &mut Atrium, again: bool) {
         }
         spare
     });
-    app.picture.live = Some(Live { source, pixels, heard, _watch: watch });
+    app.browser.live = Some(Live { source, pixels, heard, _watch: watch });
 }
 
 /// The key as a browser names it (KeyboardEvent.key and .code); None for one a page has no use for. The code is the one
@@ -169,7 +169,7 @@ fn key_down(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let Some((name, code)) = named(&event.key) else { return false };
     let code = tx.physical_key().and_then(rune::dom_code).unwrap_or(&code);
-    let input = app.picture.hands.key_down(&name, code, modifiers(event.mods));
+    let input = app.browser.hands.key_down(&name, code, modifiers(event.mods));
     send(app, [input]);
     true
 }
@@ -179,7 +179,7 @@ fn key_down(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 fn physical(app: &mut Atrium, event: &PhysicalInput, _: &mut Tx) -> bool {
     let PhysicalInput::Key { key, mods, pressed: false, .. } = event else { return false };
     let Some(code) = rune::dom_code(*key) else { return false };
-    let input = app.picture.hands.key_up("", code, modifiers(*mods));
+    let input = app.browser.hands.key_up("", code, modifiers(*mods));
     let taken = input.is_some();
     send(app, input);
     taken
@@ -188,14 +188,14 @@ fn physical(app: &mut Atrium, event: &PhysicalInput, _: &mut Tx) -> bool {
 /// The release of a key Rune gives no physical code for.
 fn key_up(app: &mut Atrium, event: &KeyEvent, _: &mut Tx) -> bool {
     let Some((name, code)) = named(&event.key) else { return false };
-    let input = app.picture.hands.key_up(&name, &code, modifiers(event.mods));
+    let input = app.browser.hands.key_up(&name, &code, modifiers(event.mods));
     let taken = input.is_some();
     send(app, input);
     taken
 }
 
 fn drag(app: &mut Atrium, drag: &mut Drag, tx: &mut Tx) {
-    let stage = app.picture.stage((drag.w, drag.h));
+    let stage = app.browser.stage((drag.w, drag.h));
     let at = (f64::from(drag.x), f64::from(drag.y));
     let held = modifiers(tx.mods());
     let input = match drag.phase {
@@ -206,40 +206,50 @@ fn drag(app: &mut Atrium, drag: &mut Drag, tx: &mut Tx) {
                 PointerButton::Middle => Pressed::Middle,
                 _ => Pressed::Left,
             };
-            app.picture.hands.press(&stage, at, button, drag.clicks, held)
+            app.browser.hands.press(&stage, at, button, drag.clicks, held)
         }
         Phase::Move => {
-            let now = app.picture.now();
-            app.picture.hands.drag(&stage, at, held, now)
+            let now = app.browser.now();
+            app.browser.hands.drag(&stage, at, held, now)
         }
-        Phase::Up => app.picture.hands.release(&stage, at, drag.clicks, held),
+        Phase::Up => app.browser.hands.release(&stage, at, drag.clicks, held),
     };
     send(app, input);
 }
 
 fn hover(app: &mut Atrium, pointer: PointerEvent, tx: &mut Tx) {
-    let stage = app.picture.stage((pointer.w, pointer.h));
-    let now = app.picture.now();
-    let input = app.picture.hands.hover(&stage, (f64::from(pointer.x), f64::from(pointer.y)), modifiers(tx.mods()), now);
+    let stage = app.browser.stage((pointer.w, pointer.h));
+    let now = app.browser.now();
+    let input = app.browser.hands.hover(&stage, (f64::from(pointer.x), f64::from(pointer.y)), modifiers(tx.mods()), now);
     send(app, input);
     // nothing of the window changes
     tx.live_only();
 }
 
 fn wheel(app: &mut Atrium, wheel: WheelEvent, _: &mut Tx) -> bool {
-    let stage = Stage { area: app.picture.area, picture: app.picture.size() };
+    let stage = Stage { area: app.browser.area, picture: app.browser.size() };
     // Rune says where the content goes, a browser where the page scrolls to
     let delta = (0.0 - f64::from(wheel.dx), 0.0 - f64::from(wheel.dy));
     if delta != (0.0, 0.0) {
-        send(app, app.picture.hands.wheel(&stage, (f64::from(wheel.x), f64::from(wheel.y)), delta));
+        send(app, app.browser.hands.wheel(&stage, (f64::from(wheel.x), f64::from(wheel.y)), delta));
     }
     true
 }
 
-impl Picture {
+impl Place for Browser {
+    fn changed(app: &mut Atrium, _: &Change, _: &mut Tx) {
+        follow(app, false);
+    }
+
+    fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
+        let Some(status) = app.browser.live.as_ref().and_then(|live| live.heard.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()) else { return false };
+        app.browser.said = status;
+        true
+    }
+
     /// What a dead key or an input method composed (`App::on_ime`).
-    pub fn ime(app: &mut Atrium, ime: &Ime, _: &mut Tx) -> bool {
-        if !app.picture.focused {
+    fn ime(app: &mut Atrium, ime: &Ime, _: &mut Tx) -> bool {
+        if !app.browser.focused {
             return false;
         }
         if let Ime::Commit(words) = ime
@@ -251,16 +261,19 @@ impl Picture {
     }
 
     /// The clipboard, pasted while the page has the keyboard (the window's root hears it).
-    pub fn paste(app: &mut Atrium, words: &str, _: &mut Tx) {
-        if app.picture.focused && !words.is_empty() {
-            send(app, [json!({ "kind": "text", "text": words })]);
+    fn paste(app: &mut Atrium, words: &str, _: &mut Tx) -> bool {
+        if app.part != Some(Part::Picture) || !app.browser.focused || words.is_empty() {
+            return false;
         }
+        send(app, [json!({ "kind": "text", "text": words })]);
+        true
     }
 }
 
-impl Place for Picture {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-        let me = &app.picture;
+impl Panel for Browser {
+    // ponytail: one picture at a time, the focused session's; a map by session when two are watched side by side
+    fn of(app: &Atrium, _: &str, cx: &mut Cx<Atrium>) -> El {
+        let me = &app.browser;
         let dark = cx.system_dark();
         let t = tok::theme(dark);
         let kit = Kit::neutral(dark);
@@ -268,7 +281,7 @@ impl Place for Picture {
             let shown = me.computer == computer;
             Button::new(words).variant(if shown { ButtonVariant::Neutral } else { ButtonVariant::Ghost }).build(&kit).key(key).role("tab").a11y_selected(shown).on_press(
                 move |app: &mut Atrium, _: &mut Tx| {
-                    app.picture.computer = computer;
+                    app.browser.computer = computer;
                     follow(app, false);
                 },
             )
@@ -290,7 +303,7 @@ impl Place for Picture {
         let mut body = col().w_full().grow(1.0).min_h(0.0);
         if let Some(live) = &me.live {
             let screen = el().key(SCREEN).w_full().grow(1.0).min_h(0.0).pixels_fit(&live.pixels, SurfaceFit::Fit).on_layout(|app: &mut Atrium, [_, _, width, height]| {
-                app.picture.area = (f64::from(width), f64::from(height));
+                app.browser.area = (f64::from(width), f64::from(height));
             });
             let screen = match live.source {
                 Source::Computer { .. } => screen.role("image").label("The app the session's agent uses"),
@@ -307,7 +320,7 @@ impl Place for Picture {
                         .on_key_up(key_up)
                         .on_physical_input(physical)
                         .on_focus_change(|app: &mut Atrium, focused, _: &mut Tx| {
-                            app.picture.focused = focused;
+                            app.browser.focused = focused;
                             if !focused {
                                 let_go(app);
                             }
@@ -319,16 +332,6 @@ impl Place for Picture {
             body = body.child(screen);
         }
         col().key("picture").role("region").label("Picture").w_full().grow(1.0).min_h(0.0).padding(12.0).gap(8.0).child(header).child(body)
-    }
-
-    fn changed(app: &mut Atrium, _: &Change, _: &mut Tx) {
-        follow(app, false);
-    }
-
-    fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
-        let Some(status) = app.picture.live.as_ref().and_then(|live| live.heard.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()) else { return false };
-        app.picture.said = status;
-        true
     }
 }
 
@@ -453,7 +456,7 @@ mod tests {
         let (request, view) = asked.unwrap();
         assert_eq!(request, "GET /browser/a/view?lane=0 HTTP/1.0");
         view.send(picture(PNG)).unwrap();
-        until(&mut rt, "the picture", |rt, tree| rt.state.picture.size() == (2, 1) && !tree.contains("Waiting for the picture"));
+        until(&mut rt, "the picture", |rt, tree| rt.state.browser.size() == (2, 1) && !tree.contains("Waiting for the picture"));
         rt.frame(1.0 / 60.0);
         let [x, y, w, h] = rt.presented("screen").expect("the screen").0;
         let height = w / 2.0;
@@ -789,7 +792,7 @@ for(let bit=0;bit<42;bit++){g.fillStyle=Math.floor(now/2**bit)%2?'#000':'#fff';g
         let (atrium, _) = real();
         let mut rt = app_of(atrium).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);
-        until(&mut rt, "the first picture", |rt, _| rt.state.picture.size().0 > 0);
+        until(&mut rt, "the first picture", |rt, _| rt.state.browser.size().0 > 0);
         navigate(&rt.state, &address);
         let heard = |rt: &mut Runtime<Atrium>, want: &str| {
             let end = Instant::now() + Duration::from_secs(20);
@@ -804,7 +807,7 @@ for(let bit=0;bit<42;bit++){g.fillStyle=Math.floor(now/2**bit)%2?'#000':'#fff';g
             }
         };
         heard(&mut rt, "loaded");
-        until(&mut rt, "a picture of the page", |rt, tree| rt.state.picture.size() == (1920, 1080) && !tree.contains("Waiting"));
+        until(&mut rt, "a picture of the page", |rt, tree| rt.state.browser.size() == (1920, 1080) && !tree.contains("Waiting"));
         let [x, y, w, h] = rt.presented("screen").unwrap().0;
         let scale = (w / 1920.0).min(h / 1080.0);
         let at = |px: f32, py: f32| (x + (w - 1920.0 * scale) / 2.0 + px * scale, y + (h - 1080.0 * scale) / 2.0 + py * scale);

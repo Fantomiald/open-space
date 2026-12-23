@@ -1,1 +1,3 @@
+//! The wire to the server: the connection, and what goes over HTTP.
+
 pub mod link;

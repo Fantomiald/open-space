@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 
-use crate::state::Session;
+use crate::protocol::Session;
 
 /// What the kit asks that is answered here. The rest (quota, costs, pipeline, env, store, refresh, a trigger or a
 /// pipeline to start, escape) is ignored.
@@ -182,7 +182,7 @@ pub fn sessions_data(sessions: &[Session]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::{Ask, answer, asked, base, leaving, model_name, sessions_data, sessions_for_mods, stays, theme};
-    use crate::state::Session;
+    use crate::protocol::Session;
     use serde_json::{Value, json};
 
     const URL: &str = "http://demo.localhost:5001/mods/k3y/demo/";

@@ -6,13 +6,13 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use atrium_core::Part;
-use atrium_core::state::Change;
 use atrium_core::state::workspace::terminal::{self as engine, Backlog, Cursor, Engine, Line, Mods, Palette, Pick, Pointer, Said, Shape, Tab, Underline, chunks, said};
+use atrium_core::state::{Change, store};
 use rune::tok::{self, Family, TextStyle, type_};
 use rune::{Color, Cx, Drag, El, GridRow, Ime, ImePurpose, Key, KeyEvent, Phase, PointerEvent, Span, TextDecoration, Tx, WheelEvent, col, el, grid, row, text};
 use serde_json::json;
 
-use crate::{Atrium, Place};
+use crate::{Atrium, Panel, Place};
 
 /// The height of a row, and the size of the text in it.
 const LINE: f32 = 17.0;
@@ -177,27 +177,6 @@ fn typed(app: &mut Atrium, data: &str) {
 fn paste(app: &mut Atrium, text: &str) {
     let marked = app.terminal.engine.paste(text);
     typed(app, &marked);
-}
-
-/// Text pasted by the system's menu, or another way than the keyboard's chord.
-pub fn pasted(app: &mut Atrium, text: &str, _: &mut Tx) {
-    paste(app, text);
-}
-
-/// What an input method composes: dead keys, CJK, the emoji picker, dictation.
-pub fn ime(app: &mut Atrium, ime: &Ime, _: &mut Tx) -> bool {
-    if !shown(app) || !app.terminal.focused {
-        return false;
-    }
-    match ime {
-        Ime::Preedit(composing, ..) => app.terminal.composing.clone_from(composing),
-        Ime::Commit(text) => {
-            app.terminal.composing.clear();
-            typed(app, text);
-        }
-        _ => app.terminal.composing.clear(),
-    }
-    true
 }
 
 fn open(app: &mut Atrium) {
@@ -633,7 +612,98 @@ fn status(app: &Atrium) -> Option<String> {
 }
 
 impl Place for Terminal {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+        if matches!(change, Change::Store(store::Change::Server)) && app.state.gone() {
+            app.terminal.lost = true;
+            app.terminal.tabs = None;
+            // asked for and never answered: looked for again once the server is back
+            if matches!(app.terminal.shell, Shell::Opening(..) | Shell::Unanswered(_)) {
+                app.terminal.shell = Shell::Waiting;
+            }
+        }
+    }
+
+    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
+        if shown(app)
+            && let Some(message) = said(message)
+        {
+            hear(app, message);
+        }
+    }
+
+    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+        if !shown(app) {
+            return false;
+        }
+        if !std::mem::replace(&mut app.terminal.asked_focus, true) {
+            tx.focus_when_shown(SCREEN, false);
+        }
+        let mut changed = false;
+        let asked = palette(app.terminal.drawn.borrow().look.0);
+        let mut left = PER_FRAME;
+        while left > 0
+            && let Some(piece) = app.terminal.output.take(left)
+        {
+            left = left.saturating_sub(piece.len());
+            let answers = app.terminal.engine.feed(&piece, asked);
+            send(app, &answers);
+            changed = true;
+        }
+        if app.terminal.output.waiting() > 0 {
+            tx.wake_after(Duration::ZERO);
+        }
+        if let Some(until) = app.terminal.engine.held_until() {
+            let wait = until.saturating_duration_since(Instant::now());
+            if wait.is_zero() {
+                app.terminal.engine.show_held();
+                changed = true;
+            } else {
+                tx.wake_after(wait);
+            }
+        }
+        match &mut app.terminal.shell {
+            Shell::Opening(_, since @ None) => {
+                *since = Some(now);
+                tx.wake_after(Duration::from_secs_f64(PATIENCE));
+            }
+            Shell::Opening(request, Some(since)) if now - *since >= PATIENCE => {
+                app.terminal.shell = Shell::Unanswered(std::mem::take(request));
+                changed = true;
+            }
+            _ => {}
+        }
+        changed
+    }
+
+    /// What an input method composes: dead keys, CJK, the emoji picker, dictation.
+    fn ime(app: &mut Atrium, ime: &Ime, _: &mut Tx) -> bool {
+        if !shown(app) || !app.terminal.focused {
+            return false;
+        }
+        match ime {
+            Ime::Preedit(composing, ..) => app.terminal.composing.clone_from(composing),
+            Ime::Commit(text) => {
+                app.terminal.composing.clear();
+                typed(app, text);
+            }
+            _ => app.terminal.composing.clear(),
+        }
+        true
+    }
+
+    /// A paste the shell takes as typed.
+    fn paste(app: &mut Atrium, text: &str, _: &mut Tx) -> bool {
+        if !shown(app) {
+            return false;
+        }
+        paste(app, text);
+        true
+    }
+}
+
+impl Panel for Terminal {
+    // ponytail: one shell at a time, the focused session's; a map by session when two are read side by side
+    fn of(app: &Atrium, _: &str, cx: &mut Cx<Atrium>) -> El {
         let dark = cx.system_dark();
         let t = tok::theme(dark);
         let palette = palette(dark);
@@ -696,69 +766,6 @@ impl Place for Terminal {
         // keyed: the screen is the same element, with the keyboard, whether or not something is said over it
         all.child(col().key("terminal-body").w_full().grow(1.0).min_h(0.0).padding(PADDING).child(screen))
     }
-
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
-        if matches!(change, Change::Server) && app.state.gone() {
-            app.terminal.lost = true;
-            app.terminal.tabs = None;
-            // asked for and never answered: looked for again once the server is back
-            if matches!(app.terminal.shell, Shell::Opening(..) | Shell::Unanswered(_)) {
-                app.terminal.shell = Shell::Waiting;
-            }
-        }
-    }
-
-    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
-        if shown(app)
-            && let Some(message) = said(message)
-        {
-            hear(app, message);
-        }
-    }
-
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
-        if !shown(app) {
-            return false;
-        }
-        if !std::mem::replace(&mut app.terminal.asked_focus, true) {
-            tx.focus_when_shown(SCREEN, false);
-        }
-        let mut changed = false;
-        let asked = palette(app.terminal.drawn.borrow().look.0);
-        let mut left = PER_FRAME;
-        while left > 0
-            && let Some(piece) = app.terminal.output.take(left)
-        {
-            left = left.saturating_sub(piece.len());
-            let answers = app.terminal.engine.feed(&piece, asked);
-            send(app, &answers);
-            changed = true;
-        }
-        if app.terminal.output.waiting() > 0 {
-            tx.wake_after(Duration::ZERO);
-        }
-        if let Some(until) = app.terminal.engine.held_until() {
-            let wait = until.saturating_duration_since(Instant::now());
-            if wait.is_zero() {
-                app.terminal.engine.show_held();
-                changed = true;
-            } else {
-                tx.wake_after(wait);
-            }
-        }
-        match &mut app.terminal.shell {
-            Shell::Opening(_, since @ None) => {
-                *since = Some(now);
-                tx.wake_after(Duration::from_secs_f64(PATIENCE));
-            }
-            Shell::Opening(request, Some(since)) if now - *since >= PATIENCE => {
-                app.terminal.shell = Shell::Unanswered(std::mem::take(request));
-                changed = true;
-            }
-            _ => {}
-        }
-        changed
-    }
 }
 
 /// What an input method composes, underlined at the cursor, not sent yet.
@@ -776,7 +783,7 @@ mod tests {
     use super::LINE;
     use atrium_core::Part;
     use atrium_core::net::link::{News, Outbox};
-    use atrium_core::state;
+    use atrium_core::protocol;
     use atrium_core::state::workspace::terminal::BACKLOG;
     use futures::channel::mpsc::unbounded;
     use rune::{Env, Ime, Key, KeyEvent, Mods, PhysicalInput, Runtime, WheelEvent};
@@ -804,8 +811,8 @@ mod tests {
         /// The server says `message`.
         fn hears(&mut self, message: Value) {
             let text = message.to_string();
-            let news = match state::parse(&text) {
-                Some(state::Message::Unknown) | None => News::Other(text),
+            let news = match protocol::parse(&text) {
+                Some(protocol::Message::Unknown) | None => News::Other(text),
                 Some(message) => News::Message(Box::new(message)),
             };
             self.rt.update(|app, tx| app.hear(news, tx));
@@ -941,7 +948,7 @@ mod tests {
         let (outbox, _, sent) = Outbox::kept();
         let (_, news) = unbounded();
         let mut rt = app(Atrium::new(outbox, news, None, Some(Part::Terminal))).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
-        let message = News::Message(Box::new(state::parse(&hello().to_string()).expect("a message")));
+        let message = News::Message(Box::new(protocol::parse(&hello().to_string()).expect("a message")));
         rt.update(|app, tx| {
             app.hear(message, tx);
             app.hear(News::Other(tabs(json!([])).to_string()), tx);

@@ -1,12 +1,21 @@
 //! The list of sessions: the ones the browser page lists, in its order (src/state/list-groups.ts), in one flat list.
 //! What waits for the user comes first, then who works, then the others, the latest first; what rests is left out.
 
+use super::Effects;
+use crate::protocol::{Message, Session};
+use serde_json::Value;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use serde_json::Value;
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {}
 
-use crate::state::Session;
+#[derive(Default)]
+pub struct List;
+
+impl List {
+    pub fn hear(&mut self, _: &Message, _: &mut Effects) {}
+}
 
 /// The colour of a row's dot.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -200,7 +209,7 @@ pub fn rows(sessions: &[Session]) -> Vec<Row> {
 #[cfg(test)]
 mod tests {
     use super::{Row, Tone, rows};
-    use crate::state::Session;
+    use crate::protocol::Session;
     use serde_json::{Value, json};
 
     /// A session that waits, all of it read, with what `more` says instead.

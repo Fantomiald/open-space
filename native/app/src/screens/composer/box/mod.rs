@@ -1,85 +1,144 @@
-//! The message box. Enter sends, Shift+Enter breaks the line, and each session has its own draft.
+//! The message box of each session. Enter sends, Shift+Enter breaks the line, and each session has its own draft.
 
-use atrium_core::state::Change;
-use atrium_core::state::thread::composer::{Drafts, TOO_LONG, Typed, typed};
+use std::collections::HashMap;
+
+use atrium_core::state::thread::composer::{TOO_LONG, Typed, typed};
+use atrium_core::state::{Change, desk};
 use rune::tok::{self, type_};
-use rune::{Cx, El, TextEdit, Tx, auto_grow, col, text, text_input};
+use rune::{Cx, El, TextEdit, Tx, auto_grow, col, el, text, text_input};
 
-use crate::{Atrium, Place};
+use crate::{Atrium, Panel, Place};
 
 /// Said above the box when there is no server to send to.
 const NOT_SENT: &str = "Not sent: the server is not there.";
 const REMOVED: &str = "That session was removed, with the text not sent.";
 
-pub struct Composer {
-    /// the text being typed, for the session shown
+#[derive(Default)]
+pub struct MessageBox {
+    /// by the id of the session, or of whatever else is being written to; "" while no session is shown
+    drafts: HashMap<String, Draft>,
+    /// the sessions that had a box on screen at the last change
+    shown: Vec<String>,
+}
+
+#[derive(Default)]
+struct Draft {
+    /// the text, with its undo
     edit: TextEdit,
-    /// the boxes of the other sessions, each with its text and its undo
-    drafts: Drafts<TextEdit>,
     /// a line above the box: why what was typed did not go
     note: Option<&'static str>,
 }
 
-impl Default for Composer {
-    fn default() -> Self {
-        Self { edit: TextEdit::default(), drafts: Drafts::new(None), note: None }
+impl MessageBox {
+    /// The text in the box of `id`.
+    pub fn text(&self, id: &str) -> &str {
+        self.drafts.get(id).map_or("", |draft| &draft.edit.text)
+    }
+
+    /// Empties the box of `id`: what it held was sent.
+    pub fn clear(&mut self, id: &str) {
+        if let Some(draft) = self.drafts.get_mut(id) {
+            draft.edit.clear();
+            draft.note = None;
+        }
+    }
+
+    fn draft(&mut self, id: &str) -> &mut Draft {
+        self.drafts.entry(id.to_owned()).or_default()
     }
 }
 
-impl Composer {
-    /// The text in the box.
-    pub fn text(&self) -> &str {
-        &self.edit.text
+/// A field for a message with this id's draft, that does `submit` on Enter: the box of a conversation, and where a
+/// session is started or a run is spoken to.
+pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx: &mut Cx<Atrium>) -> El {
+    let t = tok::theme(cx.system_dark());
+    let empty = TextEdit::default();
+    let draft = app.message_box.drafts.get(id);
+    let (edited, changed, sent) = (id.to_owned(), id.to_owned(), id.to_owned());
+    let field = text_input(draft.map_or(&empty, |draft| &draft.edit), type_::BODY)
+        .key("message")
+        .label("Message")
+        .w_full()
+        .on_edit(move |app: &mut Atrium| &mut app.message_box.draft(&edited).edit)
+        .on_input_change(move |app: &mut Atrium, _| app.message_box.draft(&changed).note = None)
+        .on_submit(move |app: &mut Atrium, tx: &mut Tx| submit(app, &sent, tx));
+    let mut view = col().key("composer").w_full().padding(8.0).gap(4.0);
+    if let Some(note) = draft.and_then(|draft| draft.note) {
+        view = view.child(col().role("status").label(note).child(text(note).font(type_::LABEL).color(t.text_secondary).a11y_hidden()));
     }
+    view.child(col().w_full().padding(8.0).radius(8.0).fill(t.separator).child(auto_grow(field, 1, 8)))
 }
 
-fn send(app: &mut Atrium, _: &mut Tx) {
-    let Some(session) = app.composer.drafts.session() else { return };
-    app.composer.note = match typed(session, app.composer.text()) {
+/// Where what is dragged over a box can be dropped.
+pub fn drop_overlay(_: &Atrium, _id: &str, _: &mut Cx<Atrium>) -> El {
+    el()
+}
+
+/// One of Atrium's own commands, typed in the palette; false when it is not one.
+pub fn run_own_command(_: &mut Atrium, _command: &str, _: &mut Tx) -> bool {
+    false
+}
+
+fn send(app: &mut Atrium, session: &str, _: &mut Tx) {
+    if session.is_empty() {
+        return;
+    }
+    let note = match typed(session, app.message_box.text(session)) {
         Typed::Nothing => return,
         Typed::TooLong => Some(TOO_LONG),
         // ponytail: a message queued as the connection drops is lost (the link keeps nothing); an answer from the server if that shows
         Typed::Send(message) if app.outbox.send(&message) => {
-            app.composer.edit.clear();
+            app.message_box.clear(session);
             None
         }
         Typed::Send(_) => Some(NOT_SENT),
     };
+    app.message_box.draft(session).note = note;
 }
 
-impl Place for Composer {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-        let t = tok::theme(cx.system_dark());
-        let field = text_input(&app.composer.edit, type_::BODY)
-            .key("message")
-            .label("Message")
-            .w_full()
-            .on_edit(|app: &mut Atrium| &mut app.composer.edit)
-            .on_input_change(|app: &mut Atrium, _| app.composer.note = None)
-            .on_submit(send);
-        let mut view = col().key("composer").w_full().padding(8.0).gap(4.0);
-        if let Some(note) = app.composer.note {
-            view = view.child(col().role("status").label(note).child(text(note).font(type_::LABEL).color(t.text_secondary).a11y_hidden()));
-        }
-        view.child(col().w_full().padding(8.0).radius(8.0).fill(t.separator).child(auto_grow(field, 1, 8)))
-    }
-
+impl Place for MessageBox {
     fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
-        let composer = &mut app.composer;
-        if *change != Change::Opened {
+        if *change != Change::Desk(desk::Change::Shown) {
             return;
         }
-        // no conversation is shown only when the one that was is gone
-        let lost = app.state.opened().is_none() && !composer.edit.text.trim().is_empty();
-        if composer.drafts.follow(app.state.opened(), &mut composer.edit, TextEdit::default) {
-            composer.note = lost.then_some(REMOVED);
+        let shown = app.state.desk.shown().to_vec();
+        let boxes = &mut app.message_box;
+        // what was typed while there was no session is for the first one
+        if let Some(first) = app.state.opened()
+            && !boxes.drafts.contains_key(first)
+            && let Some(early) = boxes.drafts.remove("")
+        {
+            boxes.drafts.insert(first.to_owned(), early);
         }
+        let mut lost = false;
+        for left in std::mem::replace(&mut boxes.shown, shown.clone()) {
+            if shown.contains(&left) {
+                continue;
+            }
+            if app.state.sessions().iter().any(|session| session.id == left) {
+                // left for another: it comes back without what was said above it
+                if let Some(draft) = boxes.drafts.get_mut(&left) {
+                    draft.note = None;
+                }
+            } else {
+                lost |= boxes.drafts.remove(&left).is_some_and(|draft| !draft.edit.text.trim().is_empty());
+            }
+        }
+        if lost {
+            boxes.draft(app.state.opened().unwrap_or_default()).note = Some(REMOVED);
+        }
+    }
+}
+
+impl Panel for MessageBox {
+    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+        field(app, id, send, cx)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::screens::sessions::tests::{Window, nowhere};
+    use crate::testing::{Window, nowhere};
     use atrium_core::net::link::{self, Link, News, Outbox};
     use futures::channel::mpsc::UnboundedReceiver;
     use rune::{Ime, Key};
@@ -245,7 +304,8 @@ mod tests {
     }
 
     fn text(window: &Window) -> String {
-        window.rt.state.composer.text().to_owned()
+        let app = &window.rt.state;
+        app.message_box.text(app.state.opened().unwrap_or_default()).to_owned()
     }
 
     fn one(session: &str, text: &str) -> Vec<(String, String)> {

@@ -4,8 +4,9 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
+use atrium_core::protocol::Session;
 use atrium_core::state::workspace::modview::{Ask, answer, asked, sessions_data, theme};
-use atrium_core::state::{Change, Session, State};
+use atrium_core::state::{Change, State, store};
 use rune::tok::{self, type_};
 use rune::{Cx, El, NativeView, PresentedOutcome, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, Placement, Popover};
@@ -19,7 +20,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const PRESSED: &str = r#"{"openSpace":"pressed"}"#;
 
 #[derive(Default)]
-pub struct ModView {
+pub struct ModWindows {
     page: Option<Page>,
     menu: bool,
     hidden: bool,
@@ -105,7 +106,7 @@ impl Page {
     }
 }
 
-impl ModView {
+impl ModWindows {
     /// The web view needs its holder in the window, and Rune puts it there once the frame is drawn, after its `poll`,
     /// waking nobody: asks to be told when that frame is on screen.
     fn await_holder(&mut self, tx: &mut Tx) {
@@ -115,7 +116,7 @@ impl ModView {
         }
         page.awaited = true;
         tx.after_presented(|app: &mut Atrium, outcome, _| {
-            let Some(page) = &mut app.modview.page else { return };
+            let Some(page) = &mut app.mod_windows.page else { return };
             if page.presented(outcome != PresentedOutcome::Discarded, page.slot.in_window())
                 && let Some(wake) = &app.waker
             {
@@ -145,9 +146,29 @@ impl ModView {
     }
 }
 
-impl Place for ModView {
+/// The window of one mod.
+pub fn window(_: &Atrium, _id: &str, _: &mut Cx<Atrium>) -> El {
+    el()
+}
+
+/// The button of the mods, in the header.
+pub fn button(_: &Atrium, _: &mut Cx<Atrium>) -> El {
+    el()
+}
+
+/// The settings of one mod.
+pub fn settings(_: &Atrium, _id: &str, _: &mut Cx<Atrium>) -> El {
+    el()
+}
+
+/// The menu of what can be done with one mod.
+pub fn actions(_: &Atrium, _id: &str, _: &mut Cx<Atrium>) -> El {
+    el()
+}
+
+impl Place for ModWindows {
     fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-        let me = &app.modview;
+        let me = &app.mod_windows;
         let dark = cx.system_dark();
         // the page is told from `poll`, which ran before this frame
         if me.dark.replace(dark) != dark
@@ -172,20 +193,20 @@ impl Place for ModView {
                     .label("Mod menu")
                     .gap(2.0)
                     .child(item("mod-reload", "Reload the mod").on_press(|app: &mut Atrium, tx: &mut Tx| {
-                        app.modview.menu = false;
-                        app.modview.follow(&app.state, true);
-                        app.modview.await_holder(tx);
+                        app.mod_windows.menu = false;
+                        app.mod_windows.follow(&app.state, true);
+                        app.mod_windows.await_holder(tx);
                     }))
                     .child(item("mod-hide", if me.hidden { "Show the mod" } else { "Hide the mod" }).on_press(|app: &mut Atrium, tx: &mut Tx| {
-                        app.modview.menu = false;
-                        app.modview.hidden = !app.modview.hidden;
+                        app.mod_windows.menu = false;
+                        app.mod_windows.hidden = !app.mod_windows.hidden;
                         // a page hidden before it was made may have asked about a frame that did not hold it
-                        if let Some(page) = &mut app.modview.page {
+                        if let Some(page) = &mut app.mod_windows.page {
                             page.awaited = false;
                         }
-                        app.modview.await_holder(tx);
+                        app.mod_windows.await_holder(tx);
                     }));
-                let button = Button::new("Menu").build(&kit).on_press(|app: &mut Atrium, _: &mut Tx| app.modview.menu = !app.modview.menu);
+                let button = Button::new("Menu").build(&kit).on_press(|app: &mut Atrium, _: &mut Tx| app.mod_windows.menu = !app.mod_windows.menu);
                 // no scrim and no focus trap: a modal would hide the whole page instead of cutting the menu out of it
                 let menu = Popover::new("mod-menu")
                     .trigger(button)
@@ -194,7 +215,7 @@ impl Place for ModView {
                     .padding(4.0)
                     .non_blocking_dismiss(true)
                     .close_on_escape(true)
-                    .on_close(|app: &mut Atrium| app.modview.menu = false)
+                    .on_close(|app: &mut Atrium| app.mod_windows.menu = false)
                     .child(items)
                     .build(&kit, &mut overlays);
                 header = header.child(col().grow(1.0).min_w(0.0).child(text(page.name.clone()).font(type_::LABEL).color(t.text_secondary))).child(menu);
@@ -223,9 +244,9 @@ impl Place for ModView {
 
     fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
         match change {
-            Change::Mods => app.modview.follow(&app.state, false),
-            Change::Sessions | Change::Session(_) => {
-                if let Some(page) = &mut app.modview.page {
+            Change::Store(store::Change::Mods) => app.mod_windows.follow(&app.state, false),
+            Change::Store(store::Change::Sessions | store::Change::Session(_)) => {
+                if let Some(page) = &mut app.mod_windows.page {
                     page.sessions_changed();
                 }
             }
@@ -234,11 +255,15 @@ impl Place for ModView {
     }
 
     fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+        // the page lives in the main window
+        if tx.window_key().is_some_and(|key| key != crate::MAIN) {
+            return false;
+        }
         #[cfg(all(target_os = "macos", debug_assertions))]
         let driven = proof::step(app);
         #[cfg(not(all(target_os = "macos", debug_assertions)))]
         let driven = false;
-        let me = &mut app.modview;
+        let me = &mut app.mod_windows;
         let Some(page) = &mut me.page else { return driven };
         let mut changed = driven;
         if page.web.is_none() && me.trouble.is_none() && page.slot.in_window() {
@@ -387,14 +412,14 @@ mod tests {
 
     use atrium_core::Part;
     use atrium_core::net::link::{self, Link, News};
-    use atrium_core::state::{self, Session};
+    use atrium_core::protocol::{self, Session};
     use futures::channel::mpsc::{UnboundedSender, unbounded};
     use rune::native_view::cutout::ClipMask;
     use rune::native_view::draw::AppliedState;
     use rune::{Env, Runtime};
     use serde_json::{Value, json};
 
-    use super::{ModView, PATIENCE, Page};
+    use super::{ModWindows, PATIENCE, Page};
     use crate::{Atrium, app};
 
     fn window() -> (Runtime<Atrium>, UnboundedSender<News>) {
@@ -410,7 +435,7 @@ mod tests {
     }
 
     fn tell(send: &UnboundedSender<News>, value: Value) {
-        send.unbounded_send(News::Message(Box::new(state::parse(&value.to_string()).expect("a message")))).unwrap();
+        send.unbounded_send(News::Message(Box::new(protocol::parse(&value.to_string()).expect("a message")))).unwrap();
     }
 
     /// Frames until `done`: news comes from a thread of its own.
@@ -499,7 +524,7 @@ mod tests {
     #[test]
     fn a_press_in_the_page_closes_the_menu() {
         // Rune hears nothing of a click that lands in the page
-        let mut view = ModView { page: Some(Page::default()), menu: true, ..ModView::default() };
+        let mut view = ModWindows { page: Some(Page::default()), menu: true, ..ModWindows::default() };
         view.said(r#"{"openSpace":"ready"}"#);
         assert!(view.menu);
         view.said(r#"{"openSpace":"pressed"}"#);
@@ -519,7 +544,7 @@ mod tests {
     }
 
     fn asked_for_its_holder(rt: &Runtime<Atrium>) -> bool {
-        rt.state.modview.page.as_ref().is_some_and(|page| page.awaited)
+        rt.state.mod_windows.page.as_ref().is_some_and(|page| page.awaited)
     }
 
     #[test]
@@ -533,7 +558,7 @@ mod tests {
         press(&mut rt, "mod-menu-trigger");
         press(&mut rt, "mod-hide");
         tell(&send, json!({ "t": "mods", "mods": mods(2) }));
-        until(&mut rt, "the new version", |rt| rt.state.modview.page.as_ref().is_some_and(|page| page.version == 2));
+        until(&mut rt, "the new version", |rt| rt.state.mod_windows.page.as_ref().is_some_and(|page| page.version == 2));
         settle(&mut rt);
         assert!(!asked_for_its_holder(&rt), "a hidden page has no holder to wait for");
         press(&mut rt, "mod-menu-trigger");

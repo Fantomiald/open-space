@@ -3,6 +3,7 @@
 use std::process::ExitCode;
 
 use atrium_core::Part;
+use atrium_rune::desktop::{background, old_data, server, window};
 use atrium_rune::{Atrium, app};
 
 const USAGE: &str = "usage: ATRIUM_PAIR=<pair link> atrium-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>]";
@@ -48,10 +49,13 @@ fn headless_flags(args: &Args) -> Vec<String> {
 }
 
 fn main() -> ExitCode {
-    use atrium_core::net::link::{self, Link};
+    use atrium_core::net::link;
 
     let tooling = cfg!(any(debug_assertions, feature = "tooling"));
-    let started = args(std::env::args().skip(1), tooling).and_then(|args| Ok((args, Link::pair()?)));
+    let started = args(std::env::args().skip(1), tooling).and_then(|args| {
+        old_data::carry_over();
+        Ok((args, server::link()?))
+    });
     let (args, link) = match started {
         Ok(started) => started,
         Err(why) => {
@@ -59,10 +63,14 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if background::already_running() {
+        return ExitCode::SUCCESS;
+    }
     let (outbox, news) = link::start(link.clone());
     let atrium = app(Atrium::new(outbox, news, Some(link), args.part));
     // never the process's own arguments: the ones above are all it takes
-    atrium.args(headless_flags(&args)).run();
+    window::setup(background::setup(atrium)).args(headless_flags(&args)).run();
+    server::stop();
     ExitCode::SUCCESS
 }
 

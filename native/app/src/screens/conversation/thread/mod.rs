@@ -1,13 +1,16 @@
-//! The conversation: a list that follows its end, with the Markdown of the rows in view, and the search over it.
+//! The conversation of each session shown: a list that follows its end, with the Markdown of the rows in view, and the search over it.
 
 use atrium_core::state::thread::search::{Found, Search};
-use atrium_core::state::{Change, Row};
+use std::collections::HashMap;
+
+use atrium_core::state::{Change, Row, desk, store, thread};
 use rune::tok::{self, type_};
 use rune::{Color, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, TextHighlight, Tx, col, row, text, text_input};
 use rune_kit::markdown::{Block, Dialect, Highlight, Rendered, parse_cached_with};
 use rune_kit::{Kit, Markdown, MarkdownStyle, scroll_bar};
 
-use crate::{Atrium, Place};
+use crate::screens::window::out;
+use crate::{Atrium, Panel, Place};
 
 /// Quotes and lists nested deeper than this are shown as written: each level takes room from the next, and a few
 /// dozen leave none for the words.
@@ -18,7 +21,14 @@ const GUESS: f32 = 120.0;
 const DANGER: u32 = 0xff6b6b;
 
 #[derive(Default)]
-pub struct Feed {
+pub struct Thread {
+    /// by session
+    views: HashMap<String, View>,
+}
+
+/// Where one conversation is read.
+#[derive(Default)]
+struct View {
     /// scrolled away from the end: the button back to it is shown
     away: bool,
     /// how many rows there were at the last change
@@ -35,27 +45,94 @@ struct Find {
 }
 
 /// The key of the list of one conversation: each has its own, which opens at its end.
-fn list(app: &Atrium) -> String {
-    format!("feed-{}", app.state.opened().unwrap_or_default())
+fn list(session: &str) -> String {
+    format!("feed-{session}")
 }
 
-impl Place for Feed {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+impl Thread {
+    fn find(&self, session: &str) -> Option<&Find> {
+        self.views.get(session)?.find.as_ref()
+    }
+
+    fn find_mut(&mut self, session: &str) -> Option<&mut Find> {
+        self.views.get_mut(session)?.find.as_mut()
+    }
+
+    fn close_find(&mut self, session: &str) {
+        if let Some(view) = self.views.get_mut(session) {
+            view.find = None;
+        }
+    }
+}
+
+/// How many rows a conversation draws: the message being written is one more.
+fn count(app: &Atrium, session: &str) -> usize {
+    app.state.rows(session).len() + usize::from(app.state.writing(session).is_some())
+}
+
+impl Place for Thread {
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        match change {
+            // the search is of the conversation left behind: it closes with it
+            Change::Desk(desk::Change::Shown) => app.thread.views.retain(|id, _| app.state.desk.shown().contains(id)),
+            Change::Thread(thread::Change::Rows(id, from)) => {
+                // asked before reading: the new message may hold the first match
+                let looking = app.thread.find(id).is_some_and(|find| find.search.current().is_some());
+                reread(app, id, *from);
+                // a message of the user's own brings the view back down, as the page does, unless a match is
+                // being looked at
+                let rows = app.state.rows(id);
+                let view = app.thread.views.entry(id.clone()).or_default();
+                let sent = rows.len() > view.rows && matches!(rows.last(), Some(Row::User(_)));
+                view.rows = rows.len();
+                if sent && !looking {
+                    tx.scroll_to_bottom(list(id));
+                }
+            }
+            Change::Store(store::Change::Writing(id)) => reread(app, id, app.state.rows(id).len()),
+            _ => {}
+        }
+    }
+
+    /// The search shortcut, and Escape to close its bar, for the conversation that has the keyboard.
+    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if app.part.is_some() {
+            return false;
+        }
+        let Some(id) = out::session_of(tx.window_key()).or(app.state.opened()).map(str::to_owned) else { return false };
+        match event.key {
+            Key::Command('f') => open(app, &id, tx),
+            Key::Escape if app.thread.find(&id).is_some() => app.thread.close_find(&id),
+            _ => return false,
+        }
+        true
+    }
+}
+
+impl Panel for Thread {
+    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
         let dark = cx.system_dark();
-        let count = app.state.rows().len() + usize::from(app.state.writing().is_some());
+        let (session, bottom) = (id.to_owned(), id.to_owned());
         let rows = col().key("rows").w_full().px(12.0).py(12.0).gap(12.0).selection_group(true).growth(GrowthSpec::default()).virtual_rows(
-            count,
+            count(app, id),
             GUESS,
             |_: &Atrium, i| format!("row-{i}").into(),
-            move |app: &Atrium, i| said(app, i, dark),
+            move |app: &Atrium, i| said(app, &session, i, dark),
         );
-        let viewport = col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::stick_bottom()).on_at_bottom(|app: &mut Atrium, at| app.feed.away = !at).child(rows);
-        let area = scroll_bar(&Kit::neutral(dark), "conversation", &list(app), viewport).role("region").label("Conversation").w_full().grow(1.0).min_h(0.0);
+        let viewport = col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec::stick_bottom())
+            .on_at_bottom(move |app: &mut Atrium, at| app.thread.views.entry(bottom.clone()).or_default().away = !at)
+            .child(rows);
+        let area = scroll_bar(&Kit::neutral(dark), "conversation", &list(id), viewport).role("region").label("Conversation").w_full().grow(1.0).min_h(0.0);
         // the same elements around the list whether the button is there or not: a list that moved in the
         // tree would be a new one, which opens at its end
-        let mut all = col().key("feed").w_full().grow(1.0).min_h(0.0).child(bar(app, dark)).child(area);
-        if app.feed.away {
+        let mut all = col().key("feed").w_full().grow(1.0).min_h(0.0).child(bar(app, id, dark)).child(area);
+        if app.thread.views.get(id).is_some_and(|view| view.away) {
             let t = tok::theme(dark);
+            let session = id.to_owned();
             let latest = row()
                 .key("latest")
                 .role("button")
@@ -65,34 +142,22 @@ impl Place for Feed {
                 .py(6.0)
                 .radius(14.0)
                 .fill(t.separator)
-                .on_press(|app: &mut Atrium, tx: &mut Tx| tx.scroll_to_bottom(list(app)))
+                .on_press(move |_: &mut Atrium, tx: &mut Tx| tx.scroll_to_bottom(list(&session)))
                 .child(text("Latest ↓").font(type_::LABEL).color(t.text_secondary));
             all = all.child(row().w_full().justify_center().py(4.0).child(latest));
         }
         all
     }
+}
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
-        match change {
-            // the search is of the conversation left behind: it closes with it
-            Change::Opened => app.feed = Feed::default(),
-            Change::Rows(from) => {
-                // asked before reading: the new message may hold the first match
-                let looking = app.feed.find.as_ref().is_some_and(|find| find.search.current().is_some());
-                reread(app, *from);
-                // a message of the user's own brings the view back down, as the page does, unless a match is
-                // being looked at
-                let rows = app.state.rows();
-                let sent = rows.len() > app.feed.rows && matches!(rows.last(), Some(Row::User(_)));
-                app.feed.rows = rows.len();
-                if sent && !looking {
-                    tx.scroll_to_bottom(list(app));
-                }
-            }
-            Change::Writing => reread(app, app.state.rows().len()),
-            _ => {}
-        }
-    }
+/// A file a session sent, shown in its conversation and in the room of a run.
+pub fn sent_file(_: &Atrium, _session: &str, _path: &str, _: &mut Cx<Atrium>) -> El {
+    col()
+}
+
+/// The thread of one of a session's own agents.
+pub fn agent(_: &Atrium, _session: &str, _agent: &str, _: &mut Cx<Atrium>) -> El {
+    col()
 }
 
 fn dialect() -> Dialect {
@@ -140,7 +205,7 @@ fn error(message: &str) -> String {
 
 /// The texts row `index` shows, in the order they are read: what is searched. A block of Markdown keeps its place,
 /// empty when it shows no text, since it is by its place that a match is marked.
-fn shown(app: &Atrium, index: usize) -> Vec<String> {
+fn shown(app: &Atrium, session: &str, index: usize) -> Vec<String> {
     let markdown = |source: &str| {
         if too_deep(source) {
             return vec![source.to_owned()];
@@ -150,84 +215,71 @@ fn shown(app: &Atrium, index: usize) -> Vec<String> {
         diagrams(&blocks, &mut drawn);
         Rendered::new_with(source, dialect()).texts().map(|text| if drawn.contains(&text) { String::new() } else { text.to_owned() }).collect()
     };
-    match app.state.rows().get(index) {
+    match app.state.rows(session).get(index) {
         Some(Row::User(said)) => vec![said.clone()],
         Some(Row::Say(said)) => markdown(said),
         Some(Row::Actions { count, failed, tool, detail, .. }) => vec![command(tool, detail), counts(*count, *failed)],
         Some(Row::Error(message)) => vec![error(message)],
-        None => app.state.writing().map(markdown).unwrap_or_default(),
+        None => app.state.writing(session).map(markdown).unwrap_or_default(),
     }
 }
 
 /// Brings the search up to date: the rows from `from` on changed.
-fn reread(app: &mut Atrium, from: usize) {
-    let Some(read) = app.feed.find.as_ref().map(|find| find.shown.len()) else { return };
-    let count = app.state.rows().len() + usize::from(app.state.writing().is_some());
+fn reread(app: &mut Atrium, session: &str, from: usize) {
+    let Some(read) = app.thread.find(session).map(|find| find.shown.len()) else { return };
+    let count = count(app, session);
     let from = from.min(count).min(read);
-    let fresh: Vec<_> = (from..count).map(|index| shown(app, index)).collect();
-    if let Some(find) = &mut app.feed.find {
+    let fresh: Vec<_> = (from..count).map(|index| shown(app, session, index)).collect();
+    if let Some(find) = app.thread.find_mut(session) {
         find.shown.truncate(from);
         find.shown.extend(fresh);
         find.search.read(from, &find.shown);
     }
 }
 
-/// Keys the whole window listens to: the search shortcut, and Escape to close its bar.
-pub fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if app.part.is_some() {
-        return false;
-    }
-    match event.key {
-        Key::Command('f') => open(app, tx),
-        Key::Escape if app.feed.find.is_some() => app.feed.find = None,
-        _ => return false,
-    }
-    true
-}
-
 /// Opens the bar, or goes back to it: the words already there are selected, to be typed over.
-fn open(app: &mut Atrium, tx: &mut Tx) {
-    if app.feed.find.is_none() {
-        app.feed.find = Some(Find { edit: TextEdit::default(), search: Search::default(), shown: vec![] });
-        reread(app, 0);
+fn open(app: &mut Atrium, session: &str, tx: &mut Tx) {
+    if app.thread.find(session).is_none() {
+        app.thread.views.entry(session.to_owned()).or_default().find = Some(Find { edit: TextEdit::default(), search: Search::default(), shown: vec![] });
+        reread(app, session, 0);
     }
-    if let Some(find) = &mut app.feed.find {
+    if let Some(find) = app.thread.find_mut(session) {
         let end = find.edit.text.len();
         find.edit.set_selection(0, end);
     }
-    tx.focus("query", false);
+    tx.focus_in(format!("s-{session}"), "query", false);
 }
 
 /// Brings the match in view to the middle of the conversation, building its row if it is far away.
-fn reveal(app: &Atrium, tx: &mut Tx) {
-    if let Some(found) = app.feed.find.as_ref().and_then(|find| find.search.current()) {
-        tx.scroll_center_in(list(app), format!("row-{}/found", found.row));
+fn reveal(app: &Atrium, session: &str, tx: &mut Tx) {
+    if let Some(found) = app.thread.find(session).and_then(|find| find.search.current()) {
+        tx.scroll_center_in(list(session), format!("row-{}/found", found.row));
     }
 }
 
-fn typed(app: &mut Atrium, tx: &mut Tx) {
-    if let Some(find) = &mut app.feed.find {
+fn typed(app: &mut Atrium, session: &str, tx: &mut Tx) {
+    if let Some(find) = app.thread.find_mut(session) {
         find.search.seek(&find.edit.text, &find.shown);
     }
-    reveal(app, tx);
+    reveal(app, session, tx);
 }
 
-fn step(app: &mut Atrium, forward: bool, tx: &mut Tx) {
-    if let Some(find) = &mut app.feed.find {
+fn step(app: &mut Atrium, session: &str, forward: bool, tx: &mut Tx) {
+    if let Some(find) = app.thread.find_mut(session) {
         find.search.step(forward);
     }
-    reveal(app, tx);
+    reveal(app, session, tx);
 }
 
 /// Enter and Shift+Enter in the field go to the next match and the previous one, Escape closes the bar.
-fn field_key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn field_key(app: &mut Atrium, session: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     // during a composition, Enter and Escape are its own
-    if app.feed.find.as_ref().is_none_or(|find| find.edit.preedit().is_some()) {
+    if app.thread.find(session).is_none_or(|find| find.edit.preedit().is_some()) {
         return false;
     }
     match event.key {
-        Key::Enter => step(app, !event.mods.shift, tx),
-        Key::Escape => app.feed.find = None,
+        Key::Enter => step(app, session, !event.mods.shift, tx),
+        Key::Escape => app.thread.close_find(session),
         _ => return false,
     }
     true
@@ -248,31 +300,35 @@ fn button(key: &'static str, label: &'static str, words: &'static str, dark: boo
 }
 
 /// The search bar, or the button that opens it: the same height, so that nothing under it moves.
-fn bar(app: &Atrium, dark: bool) -> El {
+fn bar(app: &Atrium, session: &str, dark: bool) -> El {
     let t = tok::theme(dark);
     let line = row().key("find").w_full().h(40.0).px(12.0).gap(8.0).items_center().justify_end();
-    let Some(find) = &app.feed.find else {
-        return line.child(button("open-search", "Search the conversation", "Search", dark, open));
+    // each handler keeps its own copy of the session
+    let of = || session.to_owned();
+    let Some(find) = app.thread.find(session) else {
+        let id = of();
+        return line.child(button("open-search", "Search the conversation", "Search", dark, move |app, tx| open(app, &id, tx)));
     };
     let count = match find.search.position() {
         Some((at, all)) => format!("{at} of {all}"),
         None if find.edit.text.trim().is_empty() => String::new(),
         None => "No results".to_owned(),
     };
+    let (edited, changed, keys, previous, next, close) = (of(), of(), of(), of(), of(), of());
     let field = text_input(&find.edit, type_::BODY)
         .key("query")
         .label("Search the conversation")
         .w_full()
         .single_line()
-        .on_edit_opt(|app: &mut Atrium| app.feed.find.as_mut().map(|find| &mut find.edit))
-        .on_input_change(typed);
+        .on_edit_opt(move |app: &mut Atrium| app.thread.find_mut(&edited).map(|find| &mut find.edit))
+        .on_input_change(move |app, tx| typed(app, &changed, tx));
     line.role("search")
         .label("Search the conversation")
-        .child(col().grow(1.0).min_w(0.0).px(8.0).py(4.0).radius(8.0).fill(t.separator).on_key_preview(field_key).child(field))
+        .child(col().grow(1.0).min_w(0.0).px(8.0).py(4.0).radius(8.0).fill(t.separator).on_key_preview(move |app, event, tx| field_key(app, &keys, event, tx)).child(field))
         .child(col().key("found-status").role("status").label(count.clone()).child(text(count).key("found-count").font(type_::LABEL).color(t.text_secondary).a11y_hidden()))
-        .child(button("found-previous", "Previous result", "↑", dark, |app, tx| step(app, false, tx)))
-        .child(button("found-next", "Next result", "↓", dark, |app, tx| step(app, true, tx)))
-        .child(button("found-close", "Close the search", "✕", dark, |app, _| app.feed.find = None))
+        .child(button("found-previous", "Previous result", "↑", dark, move |app, tx| step(app, &previous, false, tx)))
+        .child(button("found-next", "Next result", "↓", dark, move |app, tx| step(app, &next, true, tx)))
+        .child(button("found-close", "Close the search", "✕", dark, move |app, _| app.thread.close_find(&close)))
 }
 
 /// What to mark in one row.
@@ -317,12 +373,12 @@ impl Marks<'_> {
 }
 
 /// A row, told as one to a screen reader. The one after the last is the message being written.
-fn said(app: &Atrium, index: usize, dark: bool) -> El {
+fn said(app: &Atrium, session: &str, index: usize, dark: bool) -> El {
     let t = tok::theme(dark);
     let article = |label: String| row().role("article").label(label).w_full();
-    let search = app.feed.find.as_ref().map(|find| &find.search);
+    let search = app.thread.find(session).map(|find| &find.search);
     let marks = Marks { found: search.map_or(&[], |search| search.in_row(index)), current: search.and_then(Search::current) };
-    match app.state.rows().get(index) {
+    match app.state.rows(session).get(index) {
         Some(Row::User(said)) => {
             let bubble = col().key(format!("said-{index}")).min_w(0.0).shrink().px(12.0).py(8.0).radius(10.0).fill(t.separator).child(marks.on(
                 0,
@@ -352,7 +408,7 @@ fn said(app: &Atrium, index: usize, dark: bool) -> El {
                 dark,
             )))
         }
-        None => match app.state.writing() {
+        None => match app.state.writing(session) {
             Some(now) => article("Answer being written".into()).child(markdown(index, now, true, &marks, dark)),
             None => col(),
         },
@@ -400,7 +456,7 @@ fn markdown(index: usize, source: &str, writing: bool, marks: &Marks, dark: bool
 mod tests {
     use crate::{Atrium, app};
     use atrium_core::net::link::{self, Link, News};
-    use atrium_core::state;
+    use atrium_core::protocol;
     use futures::channel::mpsc::unbounded;
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
     use serde_json::{Value, json};
@@ -445,7 +501,7 @@ mod tests {
 
     /// What the window does with a message of the server.
     fn server(rt: &mut Window, message: Value) {
-        let news = News::Message(Box::new(state::parse(&message.to_string()).expect("a message")));
+        let news = News::Message(Box::new(protocol::parse(&message.to_string()).expect("a message")));
         rt.update(|app, tx| app.hear(news, tx));
         draw(rt);
     }
@@ -607,7 +663,7 @@ mod tests {
     fn another_conversation_is_shown_from_its_end() {
         let mut rt = window(long(40));
         wheel(&mut rt, 900.0);
-        rt.update(|app, tx| app.open("b", tx));
+        rt.update(|app, tx| app.show("b", tx));
         draw(&mut rt);
         assert!(!drawn(&rt, "row-0"), "nothing of the one left behind");
         server(&mut rt, log("b", long(40)));
@@ -908,7 +964,7 @@ mod tests {
         tap(&mut rt, "message");
         find_in(&mut rt, "hello");
         assert_eq!(count(&rt), "1 of 1");
-        assert_eq!(rt.state.composer.text(), "");
+        assert_eq!(rt.state.message_box.text("a"), "");
         press(&mut rt, Key::Escape, Mods::default());
         assert!(!drawn(&rt, "query") && marks(&rt).is_empty());
         // and again, over the words already there, which the next letter replaces
@@ -922,7 +978,7 @@ mod tests {
     fn another_conversation_is_not_searched_with_the_words_of_the_last() {
         let mut rt = window(vec![say("needle")]);
         find_in(&mut rt, "needle");
-        rt.update(|app, tx| app.open("b", tx));
+        rt.update(|app, tx| app.show("b", tx));
         draw(&mut rt);
         assert!(!drawn(&rt, "query") && marks(&rt).is_empty());
         server(&mut rt, log("b", vec![say("needle")]));
@@ -1000,7 +1056,7 @@ mod tests {
         let mut rt = window(events);
         hold_past_the_edge(&mut rt, 3, 20);
         server(&mut rt, json!({ "t": "forgotten", "sessionId": "a" }));
-        rt.update(|app, tx| app.open("b", tx));
+        rt.update(|app, tx| app.show("b", tx));
         server(&mut rt, log("b", long(40)));
         assert_eq!(rt.scroll_at_bottom("feed-b"), Some(true), "nothing scrolls the next one");
         let [left, _, right, bottom] = bounds(&rt, "conversation");

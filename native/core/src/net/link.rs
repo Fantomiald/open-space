@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::state::Message;
+use crate::protocol::Message;
 
 pub use socket::start;
 
@@ -61,13 +61,6 @@ impl Outbox {
         let up = Arc::new(AtomicBool::new(true));
         (Self { queue, up: up.clone() }, up, sent)
     }
-
-    /// Asks for the log the state says is missing: the session, after which seq (`Effects::ask`).
-    pub fn ask(&self, missing: Option<(String, u64)>) {
-        if let Some((session, after)) = missing {
-            self.send(&json!({ "t": "log", "sessionId": session, "after": after }));
-        }
-    }
 }
 
 impl Link {
@@ -112,7 +105,7 @@ mod socket {
     use tungstenite::{Error, WebSocket};
 
     use super::{Link, News, Outbox, Trouble};
-    use crate::state::{self, Message};
+    use crate::protocol::{self, Message};
 
     const TIMEOUT: Duration = Duration::from_secs(5);
     /// How long a read waits before what is to be sent is looked at.
@@ -232,7 +225,7 @@ mod socket {
             }
             match socket.read() {
                 Ok(tungstenite::Message::Text(text)) => {
-                    let one = match state::parse(&text) {
+                    let one = match protocol::parse(&text) {
                         Some(Message::Unknown) | None => News::Other(text.to_string()),
                         Some(message) => News::Message(Box::new(message)),
                     };
@@ -255,7 +248,7 @@ mod socket {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::Message;
+    use crate::protocol::Message;
     use futures::channel::mpsc::UnboundedReceiver;
     use serde_json::Value;
     use std::io::{Read, Write};
@@ -373,7 +366,7 @@ mod tests {
         assert!(!outbox.send(&serde_json::json!({ "t": "lost" })));
         assert!(matches!(next(&mut news), News::Other(_)));
         assert_eq!(forgotten(next(&mut news)), "round2");
-        outbox.ask(Some(("a".into(), 2)));
+        assert!(outbox.send(&serde_json::json!({ "t": "log", "sessionId": "a", "after": 2 })));
         let sent: Vec<Value> = server.join().unwrap().iter().map(|text| serde_json::from_str(text).unwrap()).collect();
         assert_eq!(sent, [serde_json::json!({ "t": "log", "after": 1 }), serde_json::json!({ "t": "log", "sessionId": "a", "after": 2 })]);
     }
