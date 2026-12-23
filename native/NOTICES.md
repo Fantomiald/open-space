@@ -23,7 +23,7 @@ The libraries `native/` asks for, and their licences. What each of them brings i
 
 ## Fonts
 
-In `app/assets/fonts`, unchanged, under the SIL Open Font License 1.1 (the `-OFL.txt` beside each).
+In `app/assets/fonts`, unchanged, under the SIL Open Font License 1.1 (`OFL.txt` beside them, with who owns each).
 
 | Font | From |
 | --- | --- |

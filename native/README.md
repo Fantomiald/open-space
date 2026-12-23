@@ -69,7 +69,7 @@ A screen is a folder of `app/src/screens/`, and it is written without touching a
 - `app.look.theme.colors` has every colour of the style shown, each with the token it stands for (`colors.rs`). `theme.raised`, `overlay`, `glass` and `menu` are lists of shadows, `theme.terminal` is what a terminal takes. Never a colour written in a screen, nor `rune::tok::theme`, which knows only light and dark.
 - `theme::sizes` has the text styles, spaces, radii, heights, icon sizes and `ease(seconds)`. `app.look.choice().thread_text()` is what conversations are written in, `theme::tags` the colours of tags.
 - `app.look.choose(Choice::read(preferences), tx)` changes the style, the conversation font and the motion, in every window in the same frame. The page has no setting for the density or the size of text: like its zoom, `look.zoom_by(steps)` makes everything larger, and the system's own text size counts.
-- The fonts are in the program, whole, from [Google Fonts](https://github.com/google/fonts) (`assets/fonts`, each with its licence). Code is in JetBrains Mono on every system, where the page takes the system's.
+- The fonts are in the program, whole, from [Google Fonts](https://github.com/google/fonts) (`assets/fonts`, with their licence). Code is in JetBrains Mono on every system, where the page takes the system's.
 
 A picture of all of it in one style, with no window (macOS), from `native/`:
 

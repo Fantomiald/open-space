@@ -691,10 +691,10 @@ fn less_motion_is_asked_for_in_the_settings() {
 
 #[test]
 fn every_font_has_its_licence_beside_it() {
-    for file in ["Geist", "JetBrainsMono", "Inter", "PlusJakartaSans", "Kalam"] {
-        let licence = read(&format!("native/app/assets/fonts/{file}-OFL.txt"));
-        assert!(licence.starts_with("Copyright") && licence.contains("SIL Open Font License, Version 1.1"), "{file}");
-    }
+    let licence = read("native/app/assets/fonts/OFL.txt");
+    let (owners, terms) = licence.split_once("\n\n").expect("the owners, then the licence");
+    assert_eq!(owners.lines().filter(|line| line.starts_with("Copyright")).count(), sizes::FONTS.len());
+    assert!(terms.contains("SIL OPEN FONT LICENSE Version 1.1"));
 }
 
 #[test]
