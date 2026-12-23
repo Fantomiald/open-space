@@ -221,12 +221,6 @@ fn connection(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     if warning { line.fill(Color::srgb(0xffb866)).child(words.color(Color::srgb(0x040406))) } else { line.child(words.color(t.text_secondary)) }
 }
 
-/// A place that is not written yet: its name, where it will be.
-pub(crate) fn nothing(key: &'static str, label: &'static str, cx: &mut Cx<Atrium>) -> El {
-    let t = tok::theme(cx.system_dark());
-    col().key(key).role("region").label(label).w_full().padding(12.0).child(text(format!("{label}: nothing yet")).font(type_::BODY).color(t.text_secondary))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Atrium, app};
