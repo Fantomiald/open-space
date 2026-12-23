@@ -1,5 +1,7 @@
 //! server/push.test.ts, apns.test.ts, glance.test.ts and notifier.test.ts.
 
+mod apns;
+mod http2;
 mod web;
 
 use shared::types::{AttentionKind, PermissionPrompt, SessionInfo};
@@ -36,3 +38,20 @@ fn merge(into: &mut serde_json::Value, changes: serde_json::Value) {
 }
 
 pub const PERMISSION: AttentionKind = AttentionKind::Permission;
+
+/// Runs what starts tasks of its own.
+pub async fn local<T>(test: impl Future<Output = T>) -> T {
+    tokio::task::LocalSet::new().run_until(test).await
+}
+
+/// What a script of Node prints, with `args`.
+pub fn node(script: &str, args: &[&str]) -> Vec<u8> {
+    let done = std::process::Command::new("node")
+        .args(["--input-type=module", "-e", script])
+        .args(args)
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    done.stdout
+}

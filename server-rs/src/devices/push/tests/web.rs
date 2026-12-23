@@ -5,7 +5,7 @@ use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 use shared::types::{AttentionKind, PushDetail, PushPayload, Secret};
 
-use super::{PERMISSION, permission, question, session};
+use super::{PERMISSION, node, permission, question, session};
 use crate::devices::push::web::*;
 
 /// RFC 8291 §5 and Appendix A: the receiver's keys, the sender's private key, the salt, and the message they make.
@@ -124,15 +124,9 @@ fn reads_the_keys_the_old_server_wrote() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("push-vapid.json");
     let script = "const { readOrCreateVapidKeys } = await import('./server/push.ts'); console.log(readOrCreateVapidKeys(process.argv[1]).publicKey)";
-    let node = std::process::Command::new("node")
-        .args(["--input-type=module", "-e", script])
-        .arg(&file)
-        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
-        .output()
-        .unwrap();
-    assert!(node.status.success(), "{}", String::from_utf8_lossy(&node.stderr));
+    let printed = node(script, &[file.to_str().unwrap()]);
     let written = std::fs::read_to_string(&file).unwrap();
-    assert_eq!(read_or_create_vapid_keys(&file).unwrap().public_key, String::from_utf8(node.stdout).unwrap().trim());
+    assert_eq!(read_or_create_vapid_keys(&file).unwrap().public_key, String::from_utf8(printed).unwrap().trim());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), written, "read, not replaced");
 }
 
@@ -287,9 +281,8 @@ fn may_be_read_by_node() {
         process.stdout.write(plain.subarray(0, -1));
     ";
     let encode = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-    let node = std::process::Command::new("node").args(["--input-type=module", "-e", script, &encode(&message), UA_PRIVATE, AUTH]).output().unwrap();
-    assert!(node.status.success(), "{}", String::from_utf8_lossy(&node.stderr));
-    assert_eq!(serde_json::from_slice::<PushPayload>(&node.stdout).unwrap(), payload);
+    let printed = node(script, &[&encode(&message), UA_PRIVATE, AUTH]);
+    assert_eq!(serde_json::from_slice::<PushPayload>(&printed).unwrap(), payload);
 }
 
 /// nobody while a page of this computer is in front and was touched in the last 2 minutes
