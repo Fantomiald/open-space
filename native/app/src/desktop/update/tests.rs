@@ -328,6 +328,17 @@ fn a_build_with_no_version_never_looks_and_says_so_when_asked() {
 }
 
 #[test]
+fn an_answer_that_comes_before_the_request_returns_is_kept() {
+    let news = Shared::default();
+    ask(&news, || {
+        assert_eq!(*news.lock().unwrap(), Some(News::Checking));
+        *news.lock().unwrap() = Some(News::UpToDate);
+        true
+    });
+    assert_eq!(*news.lock().unwrap(), Some(News::UpToDate));
+}
+
+#[test]
 fn installing_quits_only_once_a_version_is_ready() {
     let (outbox, _, _sent) = atrium_core::net::link::Outbox::kept();
     let mut window = crate::testing::Window::new(outbox);

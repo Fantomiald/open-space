@@ -109,14 +109,25 @@ pub fn told(app: &Atrium) -> Option<Value> {
 
 /// Looks now, as the settings ask; [`told`] says what came of it.
 pub fn check(app: &mut Atrium) {
-    if matches!(app.updater.news(), Some(News::Checking | News::Downloading { .. } | News::Ready { .. })) {
-        return;
-    }
-    let asked = app.updater.ask.as_ref().is_some_and(|ask| ask.send(()).is_ok());
-    let news = if asked { News::Checking } else { News::Failed("dev build".into()) };
-    *app.updater.news.lock().unwrap_or_else(PoisonError::into_inner) = Some(news);
+    ask(&app.updater.news, || app.updater.ask.as_ref().is_some_and(|ask| ask.send(()).is_ok()));
     if let Some(waker) = &app.waker {
         waker();
+    }
+}
+
+/// `send` asks the thread that looks: false in a build that has none.
+fn ask(news: &Shared, send: impl FnOnce() -> bool) {
+    {
+        // read and written under one lock: what the thread says meanwhile is not lost
+        let mut news = news.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(*news, Some(News::Checking | News::Downloading { .. } | News::Ready { .. })) {
+            return;
+        }
+        // before the request leaves: its answer can come before `send` returns
+        *news = Some(News::Checking);
+    }
+    if !send() {
+        *news.lock().unwrap_or_else(PoisonError::into_inner) = Some(News::Failed("dev build".into()));
     }
 }
 
