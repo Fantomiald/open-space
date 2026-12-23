@@ -138,14 +138,13 @@ fn link_to(target: &Path, link: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
 
-/// A junction for a folder, which needs no right, unlike a link. A file gets a link, and without the right to make one a
-/// copy, taken again at the next launch only if missing.
+/// A junction for a folder, which needs no right, unlike a link. A link for a file.
 #[cfg(windows)]
 fn link_to(target: &Path, link: &Path) -> io::Result<()> {
     use std::os::windows::process::CommandExt;
 
     if !target.is_dir() {
-        return std::os::windows::fs::symlink_file(target, link).or_else(|_| fs::copy(target, link).map(drop));
+        return std::os::windows::fs::symlink_file(target, link);
     }
     // std makes no junction. The paths go through variables, so that cmd reads no `&` nor `%` of theirs as its own.
     let done = std::process::Command::new("cmd")
@@ -383,7 +382,9 @@ impl Accounts {
             if OWN_ENTRIES.iter().any(|own| name == *own) || link.symlink_metadata().is_ok() {
                 continue;
             }
-            link_to(&entry.path(), &link)?;
+            let target = entry.path();
+            // where a file link cannot be made (Windows without the right to): a copy, taken again only if missing
+            link_to(&target, &link).or_else(|error| if target.is_dir() { Err(error) } else { fs::copy(&target, &link).map(drop) })?;
         }
         let global_file = dir.join(".claude.json");
         let own = read_object(&global_file);
