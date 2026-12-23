@@ -10,7 +10,7 @@ import { limitWindowName, liveLimits } from '../state/agent-usage.ts';
 import { useNow } from '../lib/useNow.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { LineCounts } from './Changes.tsx';
+import { LineCounts } from './LineCounts.tsx';
 import { PanelFrame } from './PanelFrame.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { useDismiss } from './useDismiss.ts';

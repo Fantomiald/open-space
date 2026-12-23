@@ -31,7 +31,19 @@ export function modPageUrl(url: string, page: { protocol: string; hostname: stri
 }
 /** what a mod's page puts in the launcher's field (the kit's OpenSpace.draftSession) */
 export const MAX_SESSION_DRAFT = 4000;
-export const isModStoreName = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
+/** The outside services a mod may work with once the user connected it (ModConnect.tsx), with keys given to the mod. */
+export const MOD_SERVICES = ['jira', 'linear', 'sentry'] as const;
+export type ModService = (typeof MOD_SERVICES)[number];
+/** The services a mod also reaches with a connection of the Tools page, no key to paste, and the name of that tool (shared/tools.ts). */
+const SERVICE_TOOLS: Partial<Record<ModService, string>> = { sentry: 'sentry' };
+export const toolOfMod = ({ connection }: { connection: ModService | null }) => (connection ? SERVICE_TOOLS[connection] : undefined);
+/** The largest call a mod's page may make through the server (the kit's OpenSpace.call), in bytes of JSON. */
+export const MAX_MOD_CALL = 128 * 1024;
+/** What names an operation of a service the server speaks to (server/mod-jira.ts), or a call waiting for its answer. */
+export const isModCallName = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
+/** What the server answers a mod's call: what the operation gives, or why not (`disconnected`: nobody is connected, or the service refuses who asks). */
+export type ModAnswer = { ok: true; value: unknown } | { ok: false; reason: 'disconnected' | 'failed'; message: string };
+export const isModStoreName =(value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
 export const MAX_MOD_ENV_LABEL = 80;
 
 /** A mod's folder name: what names it everywhere (its address, its place on the screen). */
@@ -63,6 +75,8 @@ export interface ModManifest {
   refreshTrigger: string | null;
   /** the mod of the catalogue it was installed from, and at which version; null for a mod of the user's own */
   catalog: ModOrigin | null;
+  /** the service its page works with, which the user connects it to; null for none */
+  connection: ModService | null;
 }
 
 export interface ModOrigin { id: string; version: number }
@@ -71,16 +85,20 @@ export interface ModOrigin { id: string; version: number }
  * A mod Open Space ships (public/mod-catalog/<id>: a page, and a mod.json whose name and description are given per
  * language): installed, it is a copy in the user's mods, which remembers where it came from.
  */
-export interface CatalogMod extends Pick<ModManifest, 'icon' | 'width' | 'height' | 'refresh'> {
+export interface CatalogMod extends Pick<ModManifest, 'icon' | 'width' | 'height' | 'refresh' | 'connection'> {
   id: string;
   /** goes up when its page changes: an installed copy of an older one may be updated */
   version: number;
   name: Record<Language, string>;
   description: Record<Language, string>;
+  env: (Omit<ModEnvNeed, 'label'> & { label: Record<Language, string> })[];
 }
 
-/** A variable a mod asks for: its name, and what it is for in the user's words (where to find it). */
-export interface ModEnvNeed { name: string; label: string }
+/**
+ * A variable a mod asks for: its name, and what it is for in the user's words. `url`: the page where it is made;
+ * `example`: what one looks like; `plain`: not a secret (an address, an email), typed in clear.
+ */
+export interface ModEnvNeed { name: string; label: string; url?: string; example?: string; plain?: true }
 
 export interface ModInfo extends ModManifest {
   id: string;
@@ -95,6 +113,10 @@ export interface ModInfo extends ModManifest {
   dataAt: number | null;
   /** the names of the variables the user gave it (their values stay on the server until its page asks) */
   envSet: string[];
+  /** the connection of the Tools page the user gave it, by id; null: none, it works with its keys if it has them */
+  uses: string | null;
+  /** it has what its service asks for: a connection, or every variable */
+  connected: boolean;
 }
 
 /** What the settings change in a mod: written in its mod.json, but `env`, kept by Open Space (a value of '' keeps the one given before). */
@@ -113,6 +135,22 @@ function originOf(raw: unknown): ModOrigin | null {
   return isModId(id) && known ? { id, version: known } : null;
 }
 
+const MAX_MOD_ENV_EXAMPLE = 60;
+const HTTPS_URL = /^https:\/\/[^\s"<>]{1,300}$/;
+
+function envNeeds(raw: unknown): Record<string, unknown>[] {
+  const needs = (Array.isArray(raw) ? raw : []).map(asRecord).filter((need) => typeof need.name === 'string' && isSecretName(need.name));
+  return needs.filter((need, index) => needs.findIndex((each) => each.name === need.name) === index).slice(0, MAX_MOD_ENV);
+}
+
+function needOf(need: Record<string, unknown>): Omit<ModEnvNeed, 'label'> {
+  const example = text(need.example, MAX_MOD_ENV_EXAMPLE);
+  return {
+    name: String(need.name), ...(typeof need.url === 'string' && HTTPS_URL.test(need.url) ? { url: need.url } : {}),
+    ...(example ? { example } : {}), ...(need.plain === true ? { plain: true as const } : {}),
+  };
+}
+
 const triggerId = (value: unknown) => (typeof value === 'string' && TRIGGER_ID.test(value) ? value : null);
 
 /** A manifest as written in mod.json, whatever is missing or wrong replaced: a mod half written still shows. */
@@ -126,14 +164,12 @@ export function readManifest(raw: unknown, id: string): ModManifest {
     height: within(given.height, MOD_SIZE.height),
     draft: given.draft === true,
     refresh: MOD_REFRESH.find((each) => each === given.refresh) ?? 0,
-    env: Array.isArray(given.env) ? given.env.flatMap((raw): ModEnvNeed[] => {
-      const need = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-      return typeof need.name === 'string' && isSecretName(need.name) ? [{ name: need.name, label: text(need.label, MAX_MOD_ENV_LABEL) }] : [];
-    }).filter((need, index, all) => all.findIndex((each) => each.name === need.name) === index).slice(0, MAX_MOD_ENV) : [],
+    env: envNeeds(given.env).map((need) => ({ ...needOf(need), label: text(need.label, MAX_MOD_ENV_LABEL) })),
     trigger: triggerId(given.trigger),
     pipeline: typeof given.pipeline === 'string' && TEAM_ID.test(given.pipeline) ? given.pipeline : null,
     refreshTrigger: triggerId(given.refreshTrigger),
     catalog: originOf(given.catalog),
+    connection: MOD_SERVICES.find((service) => service === given.connection) ?? null,
   };
 }
 
@@ -145,8 +181,12 @@ export function readCatalogMod(raw: unknown, id: string): CatalogMod | null {
   const name = Object.fromEntries(LANGUAGES.map((language) => [language, text(names[language], MAX_MOD_NAME)])) as Record<Language, string>;
   const description = Object.fromEntries(LANGUAGES.map((language) => [language, text(descriptions[language], MAX_MOD_DESCRIPTION)])) as Record<Language, string>;
   if (!isModId(id) || !version || LANGUAGES.some((language) => !name[language])) return null;
-  const { icon, width, height, refresh } = readManifest(given, id);
-  return { id, version, icon, width, height, refresh, name, description };
+  const { icon, width, height, refresh, connection } = readManifest(given, id);
+  const env = envNeeds(given.env).map((need) => {
+    const labels = asRecord(need.label);
+    return { ...needOf(need), label: Object.fromEntries(LANGUAGES.map((language) => [language, text(labels[language], MAX_MOD_ENV_LABEL)])) as Record<Language, string> };
+  });
+  return { id, version, icon, width, height, refresh, connection, name, description, env };
 }
 
 /** The mod installed from an entry of the catalogue, if any. */

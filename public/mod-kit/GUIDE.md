@@ -94,7 +94,8 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 - `<os-split back="Tous les tickets"><div>la liste</div><os-detail></os-detail></os-split>` : la liste à gauche, l'élément choisi à droite. Remplis le détail avec `detail.show(…éléments)` et marque le choix avec `split.setAttribute('open', '')`. Sous 704 px, le détail prend la place de la liste avec un bouton de retour (événement `close`). Côte à côte, chaque côté défile seul : mets `os-split` seul dans le mod, rien au-dessus, et n'ajoute pas de zone qui défile dedans. Montre toujours un élément au départ pour ne pas laisser un panneau vide, sans poser `open`.
 - `<os-clamp lines="5"><p>…</p></os-clamp>` : un texte long (description, avis) coupé après quelques lignes, avec « Voir plus » s'il en reste. À prendre dès qu'un texte peut cacher ce qui le suit. `open` le déplie, l'événement `toggle` dit s'il est ouvert.
 - `.os-actions` : une rangée de boutons ; `.os-push` envoie un élément à droite.
-- `<os-section title="Par app" action="30 jours">…</os-section>` : un titre discret au-dessus d'un bloc.
+- `<os-section title="Par app" action="30 jours">…</os-section>` : un titre discret au-dessus d'un bloc ; dans un `<os-detail>`, il ressort et un filet sépare les blocs.
+- `.os-heading` : l'en-tête d'un `<os-detail>`. Sur la première ligne d'où vient l'élément et, à droite, un bouton icône vers l'outil (`external-link`, avec `title` et `aria-label`) ; dessous le `<h2>`, puis son état.
 - `<os-row>…</os-row>` : des blocs côte à côte quand il y a la place, l'un sous l'autre sinon.
 
 ### Chiffres
@@ -164,6 +165,7 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 - `OpenSpace.runTrigger()` : lance le déclencheur nommé dans `trigger` de `mod.json`. Atrium demande d'abord à l'utilisateur de confirmer ; sans `trigger`, il ne se passe rien. Ne l'appelle que sur un clic.
 - `OpenSpace.launchPipeline('PROJ-1371')` : lance le pipeline nommé dans `pipeline` de `mod.json` sur cette tâche. Atrium montre la tâche à l'utilisateur et lui demande de confirmer. Le run arrive ensuite dans `watch('pipeline')`. Ne l'appelle que sur un clic.
 - `OpenSpace.draftSession('Corrige le bug du panier…')` : ouvre une nouvelle session d'Atrium avec ce texte déjà écrit dans son champ. Rien ne part : l'utilisateur choisit le dossier et envoie lui-même. 4 000 caractères au plus. Ne l'appelle que sur un clic.
+- `OpenSpace.watch('connection', …)`, `OpenSpace.connect()`, `OpenSpace.call(opération, arguments)` : un mod branché sur un service (voir « Un service à connecter »).
 - `OpenSpace.onRefresh(() => …)` : appelé quand la fenêtre rafraîchit le mod (son bouton ↻, ou le rythme `refresh`). Sans lui, la fenêtre recharge la page entière. Recharge tes données dedans, sans effacer ce qui est affiché avant d'avoir la réponse. Renvoie une promesse (une fonction `async`) : le bouton ↻ tourne jusqu'à ce qu'elle se termine. `onRefresh` renvoie de quoi arrêter.
 - `OpenSpace.store` : ce que le mod enregistre (une liste cochée, des réglages), gardé par Atrium dans son dossier (`.store/`, à ne pas écrire toi-même) et retrouvé à la réouverture. `await OpenSpace.store.get('nom')` (null si rien), `OpenSpace.store.set('nom', valeur)` (JSON, 256 Ko au plus, nom en lettres, chiffres, `-` et `_`), `OpenSpace.store.watch('nom', (valeur) => …)` pour suivre les autres fenêtres du même mod (renvoie de quoi arrêter). Préfère-le à `localStorage` : celui-ci reste dans un seul navigateur et repart à zéro si l'adresse du mod change.
 - `OpenSpace.format` : `number`, `compact` (1,3 k), `money(v, 'USD')`, `percent(0.62)`, `ago(date)`, `duration(minutes)`, `date(date)`.
@@ -171,6 +173,15 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 - `OpenSpace.h(tag, attributs, ...enfants)` : crée un élément.
 - `OpenSpace.ready` : une promesse tenue une fois le thème appliqué. L'événement `os:theme` (sur `window`) part à chaque changement de thème : utile seulement si tu dessines dans un `<canvas>`, le reste suit tout seul.
 - Pour des données qui changent sans Atrium (un fichier de `data/`, une API), relis-les dans `OpenSpace.onRefresh` et donne un `refresh` à `mod.json`, plutôt qu'un `setInterval` à toi : l'utilisateur garde la main sur le rythme.
+
+## Un service à connecter
+
+Pour un mod qui travaille avec Jira, Linear ou Sentry, mets `"connection": "jira"` (ou `linear`, `sentry`) dans `mod.json`, et dans `env` les clés qu'il lui faut. Une clé peut dire où on la crée (`url`), à quoi elle ressemble (`example`), et qu'elle n'est pas secrète (`plain`, pour une adresse).
+
+- `<os-connect>` : l'écran qui propose de se connecter. Il se cache seul une fois connecté. Pose son attribut `refused` quand le service refuse la clé.
+- `OpenSpace.watch('connection', ({ connected, problem }) => …)` : rappelé à chaque changement, une clé redonnée comprise. Charge tes données quand `connected` est vrai.
+- `OpenSpace.connect()` : ouvre la fenêtre d'Atrium qui connecte. Ne l'appelle que sur un clic.
+- Jira ne parle pas à une page : `await OpenSpace.call('tickets')` passe par Atrium, qui ne connaît que des opérations nommées (`server/mod-jira.ts`). Une erreur porte `reason` : `disconnected` ou `failed`. Pour Sentry, `watch('connection')` donne aussi `through` : `account` quand l'utilisateur a choisi un de ses comptes de la page Outils (tout passe par `OpenSpace.call`, opérations dans `server/mod-sentry.ts`), `keys` quand il a collé une clé. Avec une clé, Linear et Sentry s'appellent en `fetch` depuis la page, avec les clés d'`OpenSpace.env()`.
 
 ## Exemple complet
 

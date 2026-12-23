@@ -42,6 +42,12 @@
       Promise.allSettled(runs).then(() => say({ kind: 'refreshed' }));
     }
     if (message.openSpace === 'store') heardStored(message.name, message.value ?? null);
+    if (message.openSpace === 'answer') {
+      const { answer } = message, asked = calls.get(message.call);
+      calls.delete(message.call);
+      if (answer.ok) asked?.resolve(answer.value);
+      else asked?.reject(Object.assign(new Error(answer.message), { reason: answer.reason }));
+    }
   });
   // alone in a tab (opened by hand, or a test): the classic look, and no data
   if (!host) themed();
@@ -79,6 +85,21 @@
   const runTrigger = () => say({ kind: 'run-trigger' });
   /** Launches the pipeline named in the mod's mod.json ("pipeline") on `task`, once the user confirmed it in Open Space; watch('pipeline') then follows it. */
   const launchPipeline = (task) => say({ kind: 'launch-pipeline', task: String(task) });
+  /** Opens Open Space's dialog that connects the mod to the service named in its mod.json ("connection"); watch('connection') then says it. */
+  const connect = () => say({ kind: 'connect' });
+  // the calls waiting for their answer, by number
+  const calls = new Map();
+  let called = 0;
+  /**
+   * Asks the mod's service for `operation` through Open Space (Jira, and Sentry when `through` is 'account'). Rejects with an Error whose `reason` is
+   * 'disconnected' (nobody is connected, or the service refuses the key) or 'failed'.
+   */
+  const call = (operation, args = {}) => new Promise((resolve, reject) => {
+    if (!host) { reject(Object.assign(new Error('Open Space'), { reason: 'disconnected' })); return; }
+    const id = String(++called);
+    calls.set(id, { resolve, reject });
+    say({ kind: 'call', call: id, operation, args });
+  });
   /** Opens Open Space's new session with `text` written in its field: the user picks the folder and sends it, or not. */
   const draftSession = (text) => say({ kind: 'draft-session', text: String(text) });
   // what the page saves, kept by Open Space in the mod's folder (in memory alone outside Open Space)
@@ -578,6 +599,32 @@
   });
   notice('os-empty');
   notice('os-error');
+  // <os-connect>: what to do before the mod's service answers, with the button that opens Open Space's dialog; hidden
+  // once connected. `refused`: the service no longer takes the key, set by the page when a call says so
+  const SERVICES = { jira: 'Jira', linear: 'Linear', sentry: 'Sentry' };
+  const CONNECT_WORDS = {
+    fr: { title: (service) => `Connecte ${service}`, connect: 'Quelques secondes, et tout s\'affiche ici.', refused: (service) => `${service} refuse la connexion: elle a expiré ou n'a pas les droits.`, computer: 'Ce mod se consulte depuis l\'ordinateur.', action: 'Connecter', again: 'Reconnecter' },
+    en: { title: (service) => `Connect ${service}`, connect: 'A few seconds, and everything shows up here.', refused: (service) => `${service} refuses the connection: it has expired or lacks the rights.`, computer: 'This mod is read from the computer.', action: 'Connect', again: 'Reconnect' },
+  };
+  define('os-connect', { attributes: ['refused'] }, class extends Part {
+    #connection = null;
+    #stop = null;
+    connectedCallback() {
+      super.connectedCallback();
+      this.#stop ??= watch('connection', (connection) => { this.#connection = connection; this.redraw(); });
+    }
+    disconnectedCallback() { super.disconnectedCallback(); this.#stop?.(); this.#stop = null; }
+    draw() {
+      const known = this.#connection, refused = this.hasAttribute('refused');
+      this.hidden = !!known?.connected && !refused;
+      if (!known) { this.fill(h('os-loading', { rows: 4 })); return; }
+      const words = CONNECT_WORDS[language.startsWith('fr') ? 'fr' : 'en'], service = SERVICES[known.service] ?? '';
+      const here = known.problem !== 'computer';
+      const button = here && h('button', { class: 'os-button', type: 'button', 'data-variant': 'primary' }, icon('link'), refused ? words.again : words.action);
+      if (button) button.addEventListener('click', connect);
+      this.fill(h('span', { class: 'os-empty__icon', 'aria-hidden': 'true' }, icon('link')), h('span', { class: 'os-empty__title' }, words.title(service)), h('span', {}, refused ? words.refused(service) : words[known.problem] ?? words.connect), button);
+    }
+  });
   define('os-loading', { attributes: ['rows', 'block'] }, class extends Part {
     draw() {
       this.setAttribute('aria-busy', 'true');
@@ -769,7 +816,7 @@
     }
   });
 
-  window.OpenSpace = { ready, watch, data, env, onRefresh, runTrigger, launchPipeline, draftSession, store, json, format, h, icon, get language() { return language; } };
+  window.OpenSpace = { ready, watch, data, env, onRefresh, runTrigger, launchPipeline, draftSession, connect, call, store, json, format, h, icon, get language() { return language; } };
   const contentHeight = () => {
     const body = document.body;
     // what the content covers, nested parts included (a wrapper in display: contents has no box of its own)

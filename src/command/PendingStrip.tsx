@@ -24,7 +24,7 @@ export function PendingStrip({ session }: { session: SessionInfo }) {
   if ((!items.length && !git) || session.state !== 'wait' || isWorking(session)) return null;
   const words = t.session.pending;
   return (
-    <section className="cp-pending" aria-label={words.title} data-folded={folded}>
+    <section className="cp-pending" aria-label={words.title} data-folded={folded} data-git-only={!items.length || undefined}>
       <div className="cp-pending__head">
         <button type="button" className="cp-pending__title" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
           <ChevronDownIcon />{words.title}<span className="cp-pending__count">{items.length + (git ? 1 : 0)}</span>

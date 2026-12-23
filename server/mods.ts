@@ -9,7 +9,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import type { Language } from '../shared/i18n.ts';
-import { hasNewData, installedFrom, isModId, MOD_DATA_FOLDER, modIdFor, readCatalogMod, readManifest, type CatalogMod, type ModInfo, type ModSettings } from '../shared/mods.ts';
+import { hasNewData, isModId, MAX_MOD_NAME, MOD_DATA_FOLDER, modIdFor, readCatalogMod, readManifest, toolOfMod, type CatalogMod, type ModInfo, type ModSettings } from '../shared/mods.ts';
 import { asJson } from './json.ts';
 import { resolveInside } from './paths.ts';
 import { pruneShelf, type KeyShelf } from './vault.ts';
@@ -70,7 +70,9 @@ export interface ModsOptions {
   seenFile: string;
   /** the variables given to each mod, by mod id: in the vault (server/vault.ts), else OFFICE_DIR/mods-env.json (server/key-file.ts) */
   keys: KeyShelf;
-  /** OFFICE_DIR/mods-trashed.json: the mods put in the Trash, whose variables stay until the Trash is emptied */
+  /** the connection of the Tools page the user gave a mod (server/connections.ts) */
+  uses?: (id: string) => string | null;
+  /** OFFICE_DIR/mods-trashed.json:the mods put in the Trash, whose variables stay until the Trash is emptied */
   trashFile: string;
   /** the Trash folder, given by the tests */
   trash?: string;
@@ -185,7 +187,7 @@ export class Mods {
   }
 
   /** Tells the pages when the list is not what they last got. */
-  private announce() {
+  announce() {
     const mods = this.list();
     const now = JSON.stringify(mods);
     if (now === this.last) return;
@@ -207,12 +209,17 @@ export class Mods {
       let raw: unknown = null;
       try { raw = JSON.parse(readFileSync(manifest, 'utf8')); } catch { /* being written */ }
       const dataAt = changedAt(path.join(own, MOD_DATA_FOLDER));
+      const read = readManifest(raw, id);
+      const envSet = this.options.keys.names(id);
+      const uses = toolOfMod(read) ? this.options.uses?.(id) ?? null : null;
       mods.push({
-        ...readManifest(raw, id), id, folder: own, url: modUrl(secret, id, this.options.port),
+        ...read, id, folder: own, url: modUrl(secret, id, this.options.port),
         version: changedAt(own) ?? 0,
         unread: hasNewData(dataAt, this.seen[id]),
         dataAt,
-        envSet: this.options.keys.names(id),
+        envSet,
+        uses,
+        connected: read.connection !== null && (uses !== null || read.env.every((need) => envSet.includes(need.name))),
       });
     }
     return mods.sort((a, b) => a.name.localeCompare(b.name));
@@ -244,39 +251,47 @@ export class Mods {
     });
   }
 
-  /** The files of a catalogue's mod, its mod.json aside: the installed copy has one of its own. */
+  /** The files of a catalogue's mod but its mod.json, which the installed copy has one of its own, and the pictures of it the Mods page shows. */
   private copyPage(entry: CatalogMod, own: string) {
     const source = resolveInside(this.options.catalogDir ?? '', entry.id);
     if (!source) throw new Error(`mod ${entry.id} is not in the catalogue`);
-    cpSync(source, own, { recursive: true, filter: (file) => file !== path.join(source, 'mod.json') });
+    cpSync(source, own, { recursive: true, filter: (file) => file !== path.join(source, 'mod.json') && !/^preview\.\w+\.webp$/.test(path.basename(file)) });
+  }
+
+  /** What a catalogue's mod says of its service, written in the installed copy's mod.json. */
+  private connectionOf({ connection, env }: CatalogMod, language: Language) {
+    return { ...(connection ? { connection } : {}), ...(env.length ? { env: env.map((need) => ({ ...need, label: need.label[language] })) } : {}) };
   }
 
   /**
    * Installs a mod of the catalogue: a copy of its page in a folder of the user's mods, named and described in
-   * `language`. The one already installed from it when there is one; null when the catalogue has no such mod.
+   * `language`. The one already installed from it when there is one, unless `another` is asked for (a second company's
+   * Sentry), whose name ends with `called` when it has one; null when the catalogue has no such mod.
    */
-  install(id: string, language: Language): ModInfo | null {
+  install(id: string, language: Language, another?: { called: string }): ModInfo | null {
     const entry = this.catalog().find((each) => each.id === id);
     if (!entry) return null;
-    const installed = installedFrom(this.list(), entry);
-    if (installed) return installed;
+    const copies = this.list().filter((mod) => mod.catalog?.id === entry.id);
+    if (copies.length && !another) return copies[0];
     const { folder } = this.options;
-    const own = path.join(folder, modIdFor(entry.id.replaceAll('-', ' '), new Set(readdirSync(folder))));
+    const made = modIdFor(entry.id.replaceAll('-', ' '), new Set(readdirSync(folder)));
+    const name = copies.length ? `${entry.name[language]} ${another?.called || copies.length + 1}`.slice(0, MAX_MOD_NAME) : entry.name[language];
+    const own = path.join(folder, made);
     mkdirSync(own, { mode: 0o700 });
     this.copyPage(entry, own);
     const { icon, width, height, refresh, version } = entry;
-    writeFileSync(path.join(own, 'mod.json'), `${JSON.stringify({ name: entry.name[language], description: entry.description[language], icon, width, height, refresh, draft: false, catalog: { id: entry.id, version } }, null, 2)}\n`);
+    writeFileSync(path.join(own, 'mod.json'), `${JSON.stringify({ name, description: entry.description[language], icon, width, height, refresh, draft: false, ...this.connectionOf(entry, language), catalog: { id: entry.id, version } }, null, 2)}\n`);
     this.announce();
-    const made = installedFrom(this.list(), entry);
-    if (made) this.writeAddress(made);
-    return made ?? null;
+    const mod = this.list().find((each) => each.id === made);
+    if (mod) this.writeAddress(mod);
+    return mod ?? null;
   }
 
   /**
    * Brings a mod installed from the catalogue to the catalogue's version: its page is replaced, what it saved and what
    * the user set (name, icon, pace, variables) stay. False when there is nothing newer.
    */
-  update(id: string): boolean {
+  update(id: string, language: Language): boolean {
     const mod = this.list().find((each) => each.id === id);
     const entry = this.catalog().find((each) => each.id === mod?.catalog?.id);
     if (!mod?.catalog || !entry || entry.version <= mod.catalog.version) return false;
@@ -284,7 +299,7 @@ export class Mods {
     const manifest = path.join(mod.folder, 'mod.json');
     let raw: Record<string, unknown> = {};
     try { raw = asJson(JSON.parse(readFileSync(manifest, 'utf8'))); } catch { /* rewritten whole */ }
-    writeFileSync(manifest, `${JSON.stringify({ ...raw, catalog: { id: entry.id, version: entry.version } }, null, 2)}\n`);
+    writeFileSync(manifest, `${JSON.stringify({ ...raw, ...this.connectionOf(entry, language), catalog: { id: entry.id, version: entry.version } }, null, 2)}\n`);
     this.announce();
     return true;
   }
@@ -350,6 +365,22 @@ export class Mods {
     const before = keys.names(id);
     for (const name of before) if (!settings.env.some((each) => each.name === name)) keys.drop(id, name);
     keys.set(id, settings.env.filter(({ value }) => value));
+    this.announce();
+  }
+
+  /** The user connects a mod to its service: keeps the variables given among those it asks for. */
+  connect(id: string, given: readonly { name: string; value: string }[]) {
+    const mod = this.list().find((each) => each.id === id);
+    if (!mod?.connection) return;
+    this.options.keys.set(id, given.filter(({ name, value }) => value && mod.env.some((need) => need.name === name)));
+    this.announce();
+  }
+
+  /** Ends it: the variables its service asked for are forgotten, the others stay. */
+  disconnect(id: string) {
+    const mod = this.list().find((each) => each.id === id);
+    if (!mod?.connection) return;
+    for (const { name } of mod.env) if (mod.envSet.includes(name)) this.options.keys.drop(id, name);
     this.announce();
   }
 

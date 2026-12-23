@@ -6,7 +6,7 @@
   "refresh": 300,
   "name": { "fr": "Coûts", "en": "Costs" },
   "description": {
-    "fr": "Ce que coûtent tes sessions, les limites de ton abonnement et ton budget du mois",
-    "en": "What your sessions cost, your plan's limits and your budget for the month"
+    "fr": "Ce que coûtent tes sessions, tes limites et ton budget du mois",
+    "en": "What your sessions cost, your limits and your monthly budget"
   }
 }

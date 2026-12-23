@@ -286,7 +286,7 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
               {item.files.map((file) => <UploadedFileView key={file.id} file={file} onView={onView} />)}
             </div>
           )}
-          {item.text && <Prose className="cp-feed__text" text={item.text} />}
+          {item.text && <Prose className="cp-feed__text" text={item.text} paths />}
         </li>
       );
     case 'assistant':

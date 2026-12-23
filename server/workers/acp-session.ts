@@ -236,6 +236,7 @@ class AcpProcess implements ProcessHandle {
     const mcpServers: McpServer[] = [
       ...(this.launch.openSpaceMcpUrl ? [{ type: 'http' as const, name: OPEN_SPACE_MCP, url: this.launch.openSpaceMcpUrl, headers: [] }] : []),
       ...acpMcpServers(this.launch.mcpConfig, this.serverEnv),
+      ...acpMcpServers(this.launch.toolsMcp, {}),
     ];
     try {
       const session = await this.agent.open({ mcpServers, systemPrompt: this.launch.systemPrompt, checkAuth: false, ...(this.launch.conversation ? { load: this.launch.conversation } : {}) });

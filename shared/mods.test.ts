@@ -9,7 +9,7 @@ describe('mods', () => {
   });
 
   it('reads a manifest half written, or wrong, as a mod that still shows', () => {
-    assert.deepEqual(readManifest(null, 'ventes'), { name: 'ventes', description: '', icon: 'puzzle', width: MOD_SIZE.width.initial, height: MOD_SIZE.height.initial, draft: false, refresh: 0, env: [], trigger: null, pipeline: null, refreshTrigger: null, catalog: null });
+    assert.deepEqual(readManifest(null, 'ventes'), { name: 'ventes', description: '', icon: 'puzzle', width: MOD_SIZE.width.initial, height: MOD_SIZE.height.initial, draft: false, refresh: 0, env: [], trigger: null, pipeline: null, refreshTrigger: null, catalog: null, connection: null });
     const read = readManifest({ name: '  Mes   apps ', description: 'x'.repeat(500), icon: 'rocket', width: 5000, height: 10, draft: true }, 'apps');
     assert.equal(read.name, 'Mes apps');
     assert.equal(read.description.length, 120);
@@ -44,7 +44,7 @@ describe('mods', () => {
     assert.deepEqual(readManifest({ catalog: { id: 'kanban', version: 2 } }, 'x').catalog, { id: 'kanban', version: 2 });
     for (const wrong of [null, 'kanban', { id: '../x', version: 1 }, { id: 'kanban' }, { id: 'kanban', version: 0 }, { id: 'kanban', version: 1.5 }]) assert.equal(readManifest({ catalog: wrong }, 'x').catalog, null, JSON.stringify(wrong));
     const entry = readCatalogMod({ version: 3, icon: 'list', width: 900, height: 600, refresh: 300, name: { fr: 'Tâches', en: 'Tasks' }, description: { fr: 'Par état', en: 'By state' } }, 'kanban');
-    assert.deepEqual(entry, { id: 'kanban', version: 3, icon: 'list', width: 900, height: 600, refresh: 300, name: { fr: 'Tâches', en: 'Tasks' }, description: { fr: 'Par état', en: 'By state' } });
+    assert.deepEqual(entry, { id: 'kanban', version: 3, icon: 'list', width: 900, height: 600, refresh: 300, connection: null, name: { fr: 'Tâches', en: 'Tasks' }, description: { fr: 'Par état', en: 'By state' }, env: [] });
     assert.equal(readCatalogMod({ version: 1, name: { fr: 'Tâches' } }, 'kanban'), null, 'a name missing in a language');
     assert.equal(readCatalogMod({ name: { fr: 'Tâches', en: 'Tasks' } }, 'kanban'), null, 'no version');
     assert.equal(readCatalogMod({ version: 1, name: { fr: 'Tâches', en: 'Tasks' } }, '../kanban'), null, 'not a folder name');

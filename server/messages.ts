@@ -4,19 +4,21 @@ import { isAccountColor } from '../shared/account-colors.ts';
 import { apiKeyFor, MAX_KEY, parseAccountApi } from '../shared/api-accounts.ts';
 import { MESSENGER_ID, parseMessengerInput } from '../shared/messengers.ts';
 import { RUN_ID } from '../shared/automata.ts';
-import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
+import { isOwnServer, MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
 import { MAX_TEAM_TASK, MEMBER_ID, parseTeamInput, TEAM_ID } from '../shared/teams.ts';
 import { AGENT_ID, parseAgent } from '../shared/agents.ts';
 import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type SessionOptions } from '../shared/protocol.ts';
+import { gitRoot, parseGitAction, parseGitRange, parsePrAction } from './git-messages.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
 import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
 import { isEntryName } from './files.ts';
 import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type SecretEntry } from '../shared/secrets.ts';
 import { MAX_TAG, storedTags } from '../shared/tags.ts';
-import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
+import { isModCallName, isModId, isModStoreName, MAX_MOD_CALL, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
+import { cleanLabel, isConnectionId, isServerName, serverUrl, TOOLS } from '../shared/tools.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
 import { asArray, asJson, asNumber, isJson } from './json.ts';
@@ -40,6 +42,8 @@ const boundedString = (value: unknown, max: number): string | null => (typeof va
 const INSPECT_VIEWS: ReadonlySet<InspectView> = new Set(['mcp', 'context', 'usage']);
 const MCP_ACTIONS: ReadonlySet<McpAction> = new Set(['reconnect', 'enable', 'disable', 'authenticate']);
 const identifier = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : null);
+/** An MCP server of the user's own: never Open Space's nor a browser's, which nothing here replaces or removes. */
+const userServer = (value: unknown): value is string => isServerName(value) && !isOwnServer(value);
 const MAX_NOTE_QUERY = 200;
 /** What follows an "@" in the message field: a path from the session's folder, as long as the explorer takes one. */
 const MAX_PATH_QUERY = 1024;
@@ -289,6 +293,24 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'preferences': return { t: 'preferences', preferences: parsePreferences(raw.preferences) };
     case 'suggestRoots': return { t: 'suggestRoots' };
     case 'forges': return { t: 'forges' };
+    case 'tools': return { t: 'tools', ...(raw.again === true ? { again: true as const } : {}), ...(raw.list === true ? { list: true as const } : {}) };
+    case 'addTool': {
+      const tool = TOOLS.find((each) => each.url && each.id === raw.tool);
+      if (!tool || (raw.account !== undefined && (typeof raw.account !== 'string' || !ACCOUNT_ID.test(raw.account)))) return null;
+      return { t: 'addTool', tool: tool.id, ...(raw.account !== undefined ? { account: raw.account as string } : {}) };
+    }
+    case 'addServer': {
+      const url = serverUrl(raw.url);
+      return userServer(raw.name) && url ? { t: 'addServer', name: raw.name, url } : null;
+    }
+    case 'connection':
+      return isConnectionId(raw.id) && (raw.do === 'login' || raw.do === 'cancel' || raw.do === 'remove') ? { t: 'connection', id: raw.id, do: raw.do } : null;
+    case 'nameConnection': return isConnectionId(raw.id) && typeof raw.label === 'string' ? { t: 'nameConnection', id: raw.id, label: cleanLabel(raw.label) } : null;
+    case 'removeServer': return userServer(raw.name) ? { t: 'removeServer', name: raw.name } : null;
+    case 'serverLogin':
+    case 'serverLoginCancel':
+    case 'serverLogout':
+      return userServer(raw.name) && typeof raw.account === 'string' && ACCOUNT_ID.test(raw.account) ? { t: raw.t, name: raw.name, account: raw.account } : null;
     case 'checkSetup': return { t: 'checkSetup' };
     case 'testNotification': return { t: 'testNotification' };
     case 'onboard': {
@@ -388,6 +410,24 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'restartOutdated': return { t: 'restartOutdated' };
     case 'restartApp': return { t: 'restartApp' };
     case 'checkApp': return { t: 'checkApp' };
+    case 'git': return sessionId ? { t: 'git', sessionId } : null;
+    case 'gitFiles': {
+      const root = gitRoot(raw.root), range = parseGitRange(raw.range);
+      return sessionId && root && range ? { t: 'gitFiles', sessionId, root, range } : null;
+    }
+    case 'gitAct': {
+      const id = identifier(raw.id), action = parseGitAction(raw.action);
+      return sessionId && id && action ? { t: 'gitAct', sessionId, id, action } : null;
+    }
+    case 'pr': case 'prFiles': {
+      const url = boundedString(raw.url, 2000);
+      if (!sessionId || !url) return null;
+      return raw.t === 'pr' ? { t: 'pr', sessionId, url, ...(raw.known === true ? { known: true as const } : {}) } : { t: 'prFiles', sessionId, url };
+    }
+    case 'prAct': {
+      const id = identifier(raw.id), url = boundedString(raw.url, 2000), action = parsePrAction(raw.action);
+      return sessionId && id && url && action ? { t: 'prAct', sessionId, url, id, action } : null;
+    }
     case 'changes': return sessionId ? { t: 'changes', sessionId } : null;
     case 'listFolder': {
       const folder = relativePath(raw.folder);
@@ -576,10 +616,20 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const text = boundedString(raw.text, MAX_MOD_REQUEST)?.trim();
       return text ? { t: 'createMod', text, ...(raw.background === true ? { background: true as const } : {}) } : null;
     }
-    case 'installMod': return isModId(raw.entry) ? { t: 'installMod', entry: raw.entry } : null;
+    case 'installMod': return isModId(raw.entry) ? { t: 'installMod', entry: raw.entry, ...(raw.another === true ? { another: true as const } : {}) } : null;
     case 'updateMod': return isModId(raw.id) ? { t: 'updateMod', id: raw.id } : null;
     case 'deleteMod': return isModId(raw.id) ? { t: 'deleteMod', id: raw.id } : null;
     case 'modSeen': return isModId(raw.id) ? { t: 'modSeen', id: raw.id } : null;
+    case 'connectMod': {
+      if (raw.connection !== undefined) return isModId(raw.id) && isConnectionId(raw.connection) ? { t: 'connectMod', id: raw.id, connection: raw.connection } : null;
+      const env = parseModEnv(raw.env);
+      return isModId(raw.id) && env ? { t: 'connectMod', id: raw.id, env } : null;
+    }
+    case 'disconnectMod': return isModId(raw.id) ? { t: 'disconnectMod', id: raw.id } : null;
+    case 'modCall': {
+      if (!isModId(raw.id) || !isModCallName(raw.call) || !isModCallName(raw.operation) || !isJson(raw.args)) return null;
+      return JSON.stringify(raw.args).length <= MAX_MOD_CALL ? { t: 'modCall', id: raw.id, call: raw.call, operation: raw.operation, args: raw.args } : null;
+    }
     case 'modEnv': return isModId(raw.id) ? { t: 'modEnv', id: raw.id } : null;
     case 'modStoreGet': return isModId(raw.id) && isModStoreName(raw.name) ? { t: 'modStoreGet', id: raw.id, name: raw.name } : null;
     case 'modStoreSet': {
@@ -681,16 +731,21 @@ function parseBrowserInput(value: unknown): BrowserInput | null {
 }
 
 /** A mod's settings: a name, a known icon and pace, a trigger's id or null for its refresh button, and distinct variables (a value of '' keeps the one given before). */
+/** The variables given to a mod, each name once; null when one is not a variable. */
+function parseModEnv(raw: unknown): { name: string; value: string }[] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_MOD_ENV) return null;
+  const entries = raw.flatMap((entry) => (isJson(entry) && typeof entry.name === 'string' && isSecretName(entry.name) && typeof entry.value === 'string' && entry.value.length <= MAX_SECRET_LENGTH ? [{ name: entry.name, value: entry.value }] : []));
+  return entries.length === raw.length && new Set(entries.map((entry) => entry.name)).size === entries.length ? entries : null;
+}
+
 function parseModSettings(raw: unknown): ModSettings | null {
   if (!isJson(raw)) return null;
   const name = boundedString(raw.name, MAX_MOD_NAME)?.trim(), description = boundedString(raw.description, MAX_MOD_DESCRIPTION)?.trim();
   const icon = MOD_ICONS.find((each) => each === raw.icon), refresh = MOD_REFRESH.find((each) => each === raw.refresh);
-  const env = Array.isArray(raw.env) && raw.env.length <= MAX_MOD_ENV ? raw.env.map((entry) =>
-    isJson(entry) && typeof entry.name === 'string' && isSecretName(entry.name) && typeof entry.value === 'string' && entry.value.length <= MAX_SECRET_LENGTH ? { name: entry.name, value: entry.value } : null) : null;
+  const env = parseModEnv(raw.env);
   const refreshTrigger = raw.refreshTrigger === null ? null : typeof raw.refreshTrigger === 'string' && TRIGGER_ID.test(raw.refreshTrigger) ? raw.refreshTrigger : undefined;
-  if (!name || description === undefined || !icon || refresh === undefined || refreshTrigger === undefined || !env || env.some((entry) => !entry)) return null;
-  const entries = env as { name: string; value: string }[];
-  return new Set(entries.map((entry) => entry.name)).size === entries.length ? { name, description, icon, refresh, refreshTrigger, env: entries } : null;
+  if (!name || description === undefined || !icon || refresh === undefined || refreshTrigger === undefined || !env) return null;
+  return { name, description, icon, refresh, refreshTrigger, env };
 }
 
 /** A key given in the box: a variable name and a value, never trimmed (a token is taken as pasted). */

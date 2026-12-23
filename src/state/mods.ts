@@ -102,7 +102,7 @@ export function heardModStore(id: string, name: string, value: unknown) {
 }
 
 /** What a mod may ask Open Space for (OpenSpace.watch in the kit). */
-export const MOD_DATA = ['sessions', 'quota', 'costs', 'pipeline'] as const;
+export const MOD_DATA = ['sessions', 'quota', 'costs', 'pipeline', 'connection'] as const;
 export type ModData = (typeof MOD_DATA)[number];
 export const isModData = (name: unknown): name is ModData => MOD_DATA.some((each) => each === name);
 

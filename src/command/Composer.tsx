@@ -15,6 +15,7 @@ import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CacheBand } from './CacheBand.tsx';
 import { ContextMeter } from './ClaudeViews.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
+import { useNamedTools } from './useNamedTools.ts';
 import { Dictation, DictationNote, useDictation } from './Dictation.tsx';
 import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
@@ -51,6 +52,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const stacked = use(WindowCompactContext);
   const phone = usePhone();
   const people = useMentionable(session.id);
+  const namedTools = useNamedTools(session.account ?? MAIN_ACCOUNT, session.provider ?? null);
   const suggesting = useSessions((s) => s.preferences.promptSuggestions) && providerCan(session.provider, 'suggestions');
   const stopped = session.state === 'closed' || session.state === 'done' || session.state === 'error';
   const busy = session.state === 'starting' || session.state === 'work' || session.state === 'perm';
@@ -113,7 +115,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const field = (
     <CommandField
       id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
-      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} paths={{ sessionId: session.id }}
+      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} tools={namedTools} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
   );

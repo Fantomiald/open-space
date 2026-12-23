@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Activity, lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { providerCan, type SessionInfo } from '../../shared/protocol.ts';
 import { LEAD } from '../../shared/teams.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -17,7 +17,10 @@ import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
 import { SessionPin } from './SessionFace.tsx';
 import { ResizeHandle } from './ResizeHandle.tsx';
-import { ChangesView, LineCounts } from './Changes.tsx';
+import { useGit } from '../state/git.ts';
+import { GitCode } from './GitCode.tsx';
+import { GitPanel, useGitCount, useGitState } from './GitPanel.tsx';
+import { LineCounts } from './LineCounts.tsx';
 import { ContextView, McpView, UsageView } from './ClaudeViews.tsx';
 import { Composer } from './Composer.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
@@ -200,6 +203,10 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     if (shared && beside) showPage(sessionId, shared.url);
   }, [shared, loaded, beside, sessionId, showPage]);
   const splitter = useSplitShare();
+  const gitCount = useGitCount(session);
+  const openCode = useGit((s) => s.open[sessionId]);
+  const gitMoved = useGit((s) => s.stale[sessionId]);
+  useGitState(session, beside);
   // what it changed, asked again at the end of each of its turns and when a sub-agent comes or goes
   const turns = session?.turns, helpers = session?.subagents.length, isolated = !!session?.worktree;
   const branches = useCan('branch'), keys = useCan('secrets');
@@ -207,7 +214,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     if (live && turns !== undefined) send({ t: 'changes', sessionId });
     // a branch may change outside its turns too (a commit from the terminal): looked at again when the window opens
     if (live && isolated && branches) send({ t: 'branch', sessionId, action: 'refresh' });
-  }, [sessionId, live, turns, helpers, isolated, branches, send]);
+  }, [sessionId, live, turns, helpers, isolated, branches, gitMoved, send]);
   const openBranches = useSessions((s) => s.openBranches);
   const [editing, setEditing] = useState<'name' | null>(null);
   const { leave, dialog } = useLeaving(hide);
@@ -245,7 +252,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     : panelView === 'pages' ? <PagesView session={session} pages={pages} />
     : panelView === 'files' ? <FilesView session={session} />
     : panelView === 'agents' ? <AgentsPanel agents={agents} onOpen={(agentId) => { setAgent(agentId); if (!split) back(); }} />
-    : <ChangesView session={session} changes={changes} onRefresh={() => send({ t: 'changes', sessionId: session.id })} />;
+    : <GitPanel session={session} center={split} />;
   const planLabel = t.session.detail.plan(feed.plan.filter((item) => item.status === 'completed').length, feed.plan.length);
   const asidePanel = <CodeRunContext value={session.id}><AsidePanel session={session} /></CodeRunContext>;
   const bottom = (
@@ -256,7 +263,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       <Composer key={session.id} session={session} attachments={attachments} />
     </>
   );
-  const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
+  const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={gitCount ?? changes?.files.length ?? 0} />;
   const working = (isWorking(session) && !isPaused(session)) || undefined;
   const headItems = (close: () => void) => (
             <SessionHeadItems close={close} session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
@@ -345,14 +352,17 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         <div ref={splitter.box} className="cp-detail__split" style={splitter.style}>
           <div className="cp-detail__thread">
             {agent && <button type="button" className="cp-button cp-detail__agent-back" data-variant="quiet" onClick={() => setAgent(null)}><BackIcon />{t.focus.tabs.thread}</button>}
+            {openCode && <GitCode session={session} open={openCode} />}
+            <Activity mode={openCode ? 'hidden' : 'visible'}>
             <CodeRunContext value={session.id}>
               <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={displayName(session)} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
             </CodeRunContext>
+            </Activity>
             {asidePanel}
             {bottom}
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
-            <WorkTabs view={panelView} pages={pages.length} driving={driving} agents={agents} flow={team} changes={changes?.files.length ?? 0} onClose={closePanel} />
+            <WorkTabs view={panelView} pages={pages.length} driving={driving} agents={agents} flow={team} changes={gitCount ?? changes?.files.length ?? 0} onClose={closePanel} />
             {sideContent}
           </section>
           <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={splitter.onMove} onEnd={splitter.onEnd} onReset={splitter.onReset} />

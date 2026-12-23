@@ -23,7 +23,7 @@ import { keepOpenSessions, NO_SECTIONS, renameTagSections, sectionTags } from '.
 import { isSavedTag, renamedSavedTags } from '../shared/tags.ts';
 import { imageOrder, isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import { countsAtEnd, isFreeApi, KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
-import { Accounts } from './accounts.ts';
+import { Accounts, mainConfig } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
 import { createTagger } from './auto-tag.ts';
@@ -75,6 +75,11 @@ import { attachmentsFolder, saveAttachment } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
 import { createTranscriber } from './voice.ts';
+import { commitFiles, commitsSince, dropCommits, headOf, inTurn, pushBranch, runGit } from './git.ts';
+import { GitPanel } from './git-panel.ts';
+import { askHaiku, haikuArgs, readHaikuAnswer } from './haiku.ts';
+import { Pilots } from './pilot.ts';
+import { GithubPullRequests } from './pull-request.ts';
 import { Forges, PULL_REQUEST_POLL_MS, PullRequests, runCli } from './forges.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText, tellDesk } from './notifier.ts';
@@ -92,12 +97,19 @@ import { Teams } from './teams.ts';
 import { ModelMemory } from './worker-models.ts';
 import { Seats, SeatTimeout } from './seats.ts';
 import { KeyFile } from './key-file.ts';
-import { ACCOUNT_KEY, migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
+import { ACCOUNT_KEY, migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf, type ShelfKind } from './vault.ts';
 import { projectOf } from './worktrees.ts';
 import { hookChoices } from './hook-choices.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
 import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, type RunTune, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
+import { callService } from './mod-services.ts';
+import { toolOfMod } from '../shared/mods.ts';
+import { ToolCalls } from './tool-calls.ts';
+import { Connections } from './connections.ts';
+import { relay, relayKey } from './tool-relay.ts';
+import { Tools } from './tools.ts';
+import { agentRunner, connectionFor, deniedServers, forgetHidden, forgetUses, leaveConnection, namedTools, serversOf, TOOLS, type ToolRunner, type ToolsState } from '../shared/tools.ts';
 import { modKey, Mods, modsFolder } from './mods.ts';
 import { appCipher, appPort, vaultPlace } from './app-port.ts';
 import { installFilter } from './playwright-filter.ts';
@@ -125,13 +137,13 @@ const CONNECTION_CHECK_MS = 30_000;
 const WORKER_CHECK_MS = 5 * 60_000;
 
 /** Each place a key of Open Space lives, set as soon as it is made: Settings > Logs masks their values from the first line on. */
-const keyStores: { secret?: string; vault?: Vault | null; secretStore?: SecretStore; externalKey?: ExternalKey; triggerKeys?: KeyShelf; modKeys?: KeyShelf; accountKeys?: KeyShelf; messengers?: Messengers } = {};
+const keyStores: { secret?: string; vault?: Vault | null; secretStore?: SecretStore; externalKey?: ExternalKey; triggerKeys?: KeyShelf; modKeys?: KeyShelf; accountKeys?: KeyShelf; toolKeys?: KeyShelf; messengers?: Messengers } = {};
 /** The values of a shelf's keys, every owner's. */
 const shelfValues = (shelf?: KeyShelf) => (shelf ? Object.keys(shelf.all()).flatMap((owner) => shelf.entries(owner).map((entry) => entry.value)) : []);
 /** Every key at hand now: the server's own, the MCP's, those given to the sessions, the vault's, the triggers', the mods' and the chat bots'. */
 const knownSecrets = (): string[] => [
   keyStores.secret ?? '', keyStores.externalKey?.current ?? '', ...(keyStores.secretStore?.values() ?? keyStores.vault?.values() ?? []),
-  ...shelfValues(keyStores.triggerKeys), ...shelfValues(keyStores.modKeys), ...shelfValues(keyStores.accountKeys), ...(keyStores.messengers?.tokens() ?? []),
+  ...shelfValues(keyStores.triggerKeys), ...shelfValues(keyStores.modKeys), ...shelfValues(keyStores.accountKeys), ...shelfValues(keyStores.toolKeys), ...(keyStores.messengers?.tokens() ?? []),
 ];
 /** set while a line goes to the pages: a failure there must not come back as one more line to send */
 let pushingLog = false;
@@ -301,7 +313,7 @@ const secretStore = new SecretStore((sessionId) => sessions.secretsChanged(sessi
 keyStores.secretStore = secretStore;
 setInterval(() => secretStore.sweep(), 60_000).unref();
 /** Where the keys of each trigger or each mod live: the vault, once the file they were in is moved there; else that file. */
-async function keyShelf(kind: 'trigger' | 'mod' | 'account', file: string): Promise<KeyShelf> {
+async function keyShelf(kind: ShelfKind, file: string): Promise<KeyShelf> {
   const own = new KeyFile(path.join(config.dataDir, file));
   if (!vault) return own;
   try {
@@ -411,12 +423,52 @@ async function signAccount(id: string, action: 'login' | 'logout') {
   await pinFirstEmail(id);
   broadcastAccounts();
 }
+/** the tools Open Space is signed in to itself, for every agent (the Tools page); their tokens in the vault, else in a file */
+const toolKeys = await keyShelf('tool', 'tool-keys.json');
+keyStores.toolKeys = toolKeys;
+const connections = new Connections({
+  file: path.join(config.dataDir, 'connections.json'), keys: toolKeys, redirect: `http://${HOST}:${config.port}/relay/callback`, openBrowser: openWebPage, log,
+  changed: () => tellTools(),
+  removed: (gone) => {
+    const { toolUses } = settings.preferences;
+    const runners = [MAIN_ACCOUNT, ...accounts.list().map((each) => each.id), ...agentsReady().map(agentRunner)];
+    void applyPreferences({ toolUses: gone.last ? forgetUses(toolUses, gone) : leaveConnection(toolUses, runners, gone) });
+    mods.announce();
+  },
+  taken: (name) => tools.state().servers.some((server) => server.name === name),
+});
+pruneShelf(toolKeys, (id) => connections.has(id));
+const toolsState = (): ToolsState => ({ ...tools.state(), connected: connections.tools() });
+function tellTools() { broadcast({ t: 'tools', state: toolsState() }); }
+/** the connection a session of `runner` uses of each tool, by the tool's name */
+const connectionsOf = (runner: ToolRunner) => connections.tools().flatMap((tool) => {
+  const used = connectionFor(tool, settings.preferences.toolUses, runner);
+  return used ? [{ name: tool.name, id: used.id }] : [];
+});
+/** whether a session may reach a connection now: its tool not turned off since for the account or agent it is on */
+function reachesTool(sessionId: string, connection: string): boolean {
+  const session = sessions.list().find((each) => each.id === sessionId), name = connections.nameOf(connection);
+  if (!session || session.untrusted || !name) return false;
+  return connectionsOf(session.provider ? agentRunner(session.provider) : session.account ?? MAIN_ACCOUNT).some((used) => used.name === name);
+}
+/** the MCP servers the user's Claude Code has (the Tools page), removed and signed in to by Claude Code itself */
+const tools = new Tools({
+  claude: () => claude?.path,
+  env: accountEnv,
+  accounts: () => [MAIN_ACCOUNT, ...accounts.list().map((each) => each.id)],
+  file: mainConfig(process.env).globalFile,
+  folder: path.join(config.dataDir, 'empty'),
+  changed: () => tellTools(),
+  removed: (name) => { if (settings.preferences.hiddenServers) void applyPreferences({ hiddenServers: forgetHidden(settings.preferences.hiddenServers, { server: name }) }); },
+});
 /** the integrated terminal's shells (server/terminal.ts): the environment Claude Code gets, so no key of the shell that started the bridge */
 const terminals = new TerminalManager({ environment: buildClaudeEnvironment(process.env, config.passthrough), kind: () => settings.preferences.terminal, broadcast, log });
 await terminals.init();
 
 let teamsLater: Teams | undefined;
 let tagRuleRunner: TagRuleRunner | undefined;
+let gitPanel: GitPanel | undefined;
+let pilots: Pilots | undefined;
 let pipelineRuns: () => readonly TeamRun[] = () => [];
 /** the agents found and signed in, once they are looked for (below) */
 let agentsReady = (): WorkerCli[] => [];
@@ -448,6 +500,9 @@ const sessions = new SessionManager({
   agentOff: (cli) => !agentOn(cli, settings.preferences),
   onLimitQuestion: (question, words) => pushLimitQuestion(question, words),
   defaultAccount,
+  hiddenServers: (id) => deniedServers(toolsState(), id, settings.preferences.hiddenServers),
+  toolServers: (sessionId, runner) => Object.fromEntries(connectionsOf(runner).map(({ name, id }) => [name, `http://${HOST}:${config.port}/relay/${sessionId}/${id}/${relayKey(secret, sessionId, id)}`])),
+  tools: (runner, claude) => namedTools(serversOf(toolsState(), runner, claude, { uses: settings.preferences.toolUses, hidden: settings.preferences.hiddenServers }), !!settings.preferences.forges?.github),
   onAccountQuota: () => broadcastAccounts(),
   ...(claude ? claudeRunners(claude) : { spawnProcess: null }),
   autoTag: () => settings.preferences.autoTag,
@@ -494,6 +549,8 @@ const sessions = new SessionManager({
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
   onTurnEnd: (sessionId, how) => {
     void teamsLater?.turnEnded(sessionId, how);
+    gitPanel?.turnEnded(sessionId);
+    pilots?.turnEnded(sessionId, how).catch((error: unknown) => log('pull request pilot', error));
     refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
   },
   onRestedAlone: (sessionId) => { browsers.stopSession(sessionId).catch((error: unknown) => log('cannot stop the browser of a session at rest', error)); },
@@ -717,7 +774,71 @@ const pullRequests = new PullRequests({
   notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
   log,
   followsAll: () => usesPullRequests(settings.preferences.tagRules),
+  driven: (sessionId, url) => pilots?.isAuto(sessionId, url) ?? false,
+  drive: async (sessionId, url) => { await pilots?.drive(sessionId, url); },
 });
+/** The Git panel (server/git-panel.ts) and the pull requests' pilots (server/pilot.ts). */
+const github = new GithubPullRequests((command, args) => { if (!forges.isOn('github')) throw new Error(st.forges.off('github')); return runCli(command, args); });
+const infoOf = (sessionId: string) => sessions.list().find((session) => session.id === sessionId);
+const gitStale = (sessionId: string) => broadcast({ t: 'gitStale', sessionId });
+const panel = new GitPanel({
+  sessions: () => sessions.list(),
+  written: (sessionId) => sessions.written(sessionId),
+  allows: (folder) => sessions.allows(folder),
+  instruct: (sessionId, prompt, shown) => sessions.ask(sessionId, prompt, shown),
+  nameOf: (session) => (!session.titleDraft && session.title) || session.name,
+  reaches: (host) => forges.isOn('github') && (host === 'github.com' || forges.status.some((status) => status.forge === 'github' && status.accounts.some((account) => account.host === host))),
+  github,
+  link: (sessionId, url) => pullRequests.link(sessionId, { url }, false),
+  write: async (system, message) => {
+    if (!claude) return null;
+    const output = await askHaiku(claude, buildClaudeEnvironment(process.env, config.passthrough), haikuArgs(system, message));
+    return output === null ? null : readHaikuAnswer(output);
+  },
+  stale: gitStale,
+  log,
+});
+const showPilot = (sessionId: string, url: string) => { const detail = pilots?.known(sessionId, url); if (detail && pilots) broadcast({ t: 'pr', sessionId, url, detail, pilot: pilots.of(sessionId, url) }); };
+const pilotsOn = new Pilots({
+  file: path.join(config.dataDir, 'pilots.json'),
+  github,
+  git: {
+    head: headOf,
+    holds: async (root, sha) => (await runGit(root, ['merge-base', '--is-ancestor', sha, 'HEAD'])).code === 0,
+    commits: commitsSince,
+    leftovers: (sessionId, root) => panel.leftovers(sessionId, root),
+    commit: (root, message, files) => inTurn(root, () => commitFiles(root, message, files)),
+    push: (root, branch) => inTurn(root, () => pushBranch(root, branch)),
+    drop: (root, to) => inTurn(root, () => dropCommits(root, to)),
+  },
+  link: (sessionId, url) => infoOf(sessionId)?.pullRequests?.find((link) => link.url === url),
+  place: (sessionId, link) => panel.place(sessionId, link),
+  ask: (sessionId, prompt, shown) => sessions.ask(sessionId, prompt, shown),
+  busy: (sessionId) => sessions.busyNow(sessionId),
+  spent: (sessionId) => sessions.spent(sessionId),
+  hold: (sessionId, on) => sessions.holdPushes(sessionId, on),
+  changed: showPilot,
+  notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
+  refresh: (sessionId, url) => {
+    pullRequests.refresh(sessionId, url).then(() => pilotsOn.read(sessionId, url)).then(() => showPilot(sessionId, url)).catch((error: unknown) => log(`pull request ${url}: cannot read it`, error));
+    gitStale(sessionId);
+  },
+  log,
+});
+gitPanel = panel;
+pilots = pilotsOn;
+await pilotsOn.load(new Set(sessions.list().map((session) => session.id)));
+/** What is known of a pull request is shown again without a read for this long. */
+const PR_FRESH_MS = 20_000;
+async function prMessage(sessionId: string, url: string, known: boolean): Promise<ServerMessage> {
+  try {
+    const before = pilotsOn.known(sessionId, url);
+    const detail = known && before && Date.now() - before.readAt < PR_FRESH_MS ? before : await pilotsOn.read(sessionId, url);
+    return { t: 'pr', sessionId, url, detail, pilot: pilotsOn.of(sessionId, url) };
+  } catch (error) {
+    return { t: 'pr', sessionId, url, pilot: pilotsOn.of(sessionId, url), error: error instanceof Error ? error.message : String(error) };
+  }
+}
 const forgesMessage = (): ServerMessage => ({ t: 'forges', forges: forges.status });
 /** Reads the forges' CLIs again and tells every page. */
 async function detectForges() {
@@ -1289,6 +1410,8 @@ const mcpApi: OpenSpaceApi = {
   notify: (botId, sessionId, text) => messengers.notify(botId, sessionId, text),
   follow: (botId, sessionId, mode) => messengers.setFollow(botId, sessionId, mode),
   linkPullRequest: (sessionId, asked, watch) => pullRequests.link(sessionId, asked, watch),
+  reportPoints: (sessionId, url, points) => pilotsOn.report(sessionId, url, points),
+  reportReview: async (sessionId, url, points) => (url ? pilotsOn.reportReview(sessionId, url, points) : panel.report(sessionId, points)),
   watchPullRequest: (sessionId, url, watched) => pullRequests.setWatched(sessionId, url, watched),
   workers,
   teams: () => teams.list(),
@@ -1401,8 +1524,23 @@ prepareSounds(config.dataDir, log);
 const MOD_KIT = path.join(DEV ? path.join(ROOT, 'public') : DIST, 'mod-kit');
 const modKeys = await keyShelf('mod', 'mods-env.json');
 keyStores.modKeys = modKeys;
-const mods = new Mods({ folder: modsFolder(config.dataDir), kitDir: MOD_KIT, catalogDir: path.join(path.dirname(MOD_KIT), 'mod-catalog'), seenFile: path.join(config.dataDir, 'mods-seen.json'), keys: modKeys, trashFile: path.join(config.dataDir, 'mods-trashed.json'), secret, port: config.modsPort, onChange: (list) => broadcast({ t: 'mods', mods: list }), log });
+const mods = new Mods({ folder: modsFolder(config.dataDir), kitDir: MOD_KIT, catalogDir: path.join(path.dirname(MOD_KIT), 'mod-catalog'), seenFile: path.join(config.dataDir, 'mods-seen.json'), keys: modKeys, trashFile: path.join(config.dataDir, 'mods-trashed.json'), uses: (id) => connections.usedByMod(id), secret, port: config.modsPort, onChange: (list) => {
+  // none at all: the folder may only be out of reach
+  if (list.length) connections.keepMods(new Set(list.map((each) => each.id)));
+  broadcast({ t: 'mods', mods: list });
+}, log });
 await mods.prepare();
+const toolCalls = new ToolCalls(connections);
+/** Installs a mod of the catalogue, with the connection of its tool when it can only mean one: the user picks among several. */
+function installMod(id: string, another: boolean) {
+  const entry = mods.catalog().find((each) => each.id === id), tool = entry && toolOfMod(entry);
+  const copies = mods.list().filter((each) => each.catalog?.id === id).map((each) => each.id);
+  const free = tool ? connections.onlyFree(tool, copies) : null;
+  const made = mods.install(id, settings.preferences.language ?? 'fr', another ? { called: free?.label ?? '' } : undefined);
+  if (!made || !tool || !free || copies.includes(made.id)) return;
+  connections.giveMod(made.id, tool, free.id);
+  mods.announce();
+}
 await dropClosedFromSections();
 // a key of the vault changed: the sessions it was handed to, Settings > Keys, the triggers' and the mods' names
 if (vault) writeVaultOwners(VAULT_OWNERS, vault);
@@ -1477,6 +1615,12 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
     const picked = hookChoices(trigger, body, accountsList(), (team, choices) => teams.checkChoices(team, choices));
     if ('refused' in picked) return picked;
     return (await triggers.fire(trigger.id, 'webhook', body, {}, picked.choices)).outcome;
+  },
+  tools: {
+    known: reachesTool,
+    key: (sessionId, connection) => relayKey(secret, sessionId, connection),
+    relay: (connection, request, res) => relay(connections, connection, request, res),
+    answer: (answer) => connections.answer(answer),
   },
   mcp: {
     key: (sessionId) => sessionMcpKey(secret, sessionId),
@@ -1629,6 +1773,7 @@ function filesRoot(sessionId: string): string {
 /** `fromDevice`: sent by a linked phone without full access, already let through by its scope (device-scope.ts). */
 async function handle(message: ClientMessage, send: (message: ServerMessage) => void, terminalListener: TerminalListener, fromDevice = false) {
   const closed = closedTo(fromDevice);
+  const toolFailed = (error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) });
   switch (message.t) {
     case 'create': {
       const asked = fromDevice ? deviceSession(message.options, (account) => !!accounts.apiOf(account), !!claude) : message.options;
@@ -1690,6 +1835,24 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'dismissSuggestedTag': sessions.dismissSuggestedTag(message.sessionId); break;
     case 'renameTag': await renameTag(message.from, message.to); break;
     case 'forges': await detectForges(); break;
+    // none is waited for: Claude Code takes a second to answer, a sign-in minutes
+    case 'tools': if (message.list) tellTools(); else void Promise.all([tools.refresh(message.again), connections.refresh(message.again)]).catch(toolFailed); break;
+    case 'addTool': {
+      const { tool, account: first } = message;
+      if (!TOOLS.find((each) => each.id === tool)?.claudeOnly) { connections.add({ tool }); break; }
+      void tools.add({ tool }).then((name) => (first === undefined ? undefined : tools.login(name, first))).catch(toolFailed);
+      break;
+    }
+    case 'addServer': connections.add({ name: message.name, url: message.url }); break;
+    case 'connection':
+      if (message.do === 'cancel') connections.cancel(message.id);
+      else void (message.do === 'login' ? connections.login(message.id) : connections.remove(message.id)).catch(toolFailed);
+      break;
+    case 'nameConnection': connections.name(message.id, message.label); break;
+    case 'removeServer': void Promise.all([connections.removeTool(message.name), tools.remove(message.name)]).catch(toolFailed); break;
+    case 'serverLogin': void tools.login(message.name, message.account).catch(toolFailed); break;
+    case 'serverLoginCancel': tools.cancel(message.name, message.account); break;
+    case 'serverLogout': void tools.logout(message.name, message.account).catch(toolFailed); break;
     case 'checkSetup': {
       await Promise.all([refreshClaude().then(() => checkAccount()), refreshAgents(), detectForges()]);
       const git = await runCli('git', ['--version']);
@@ -1701,7 +1864,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
     case 'wake': sessions.callBack(message.sessionId); break;
     case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
-    case 'forget': await sessions.forget(message.sessionId, message.branch); await browsers.forget(message.sessionId); break;
+    case 'forget': pilotsOn.forget(message.sessionId); panel.forget(message.sessionId); await sessions.forget(message.sessionId, message.branch); await browsers.forget(message.sessionId); break;
     case 'browser':
       if (sessions.list().some((session) => session.id === message.sessionId)) await browsers.act(browserId(message.sessionId, message.lane), message.action).catch((error: unknown) => log('browser', error));
       break;
@@ -1814,6 +1977,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       await accounts.remove(message.id);
       accountStates.delete(message.id);
       sessions.accountRemoved(message.id);
+      await applyPreferences({ hiddenServers: forgetHidden(settings.preferences.hiddenServers, { account: message.id }), toolUses: forgetUses(settings.preferences.toolUses, { runner: message.id }) });
       if (settings.preferences.defaultAccount === message.id) await applyPreferences({ defaultAccount: MAIN_ACCOUNT });
       if (settings.preferences.providerFallbackOrder.includes(accountRelay(message.id))) await applyPreferences({ providerFallbackOrder: settings.preferences.providerFallbackOrder.filter((each) => each !== accountRelay(message.id)) });
       broadcastAccounts();
@@ -1823,6 +1987,31 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'restartOutdated': if (installedClaude) sessions.releaseOutdated(installedClaude); break;
     case 'restartApp': if (appUpdate?.state === 'ready') appPort?.postMessage({ t: 'restart' }); break;
     case 'checkApp': if (appUpdate?.state !== 'downloading' && appUpdate?.state !== 'ready') appPort?.postMessage({ t: 'check' }); break;
+    case 'git': send({ t: 'git', sessionId: message.sessionId, state: await panel.state(message.sessionId) }); break;
+    case 'gitFiles': send({ t: 'gitFiles', sessionId: message.sessionId, root: message.root, range: message.range, files: await panel.files(message.sessionId, message.root, message.range) }); break;
+    case 'gitAct':
+      send({ t: 'gitDone', id: message.id, outcome: await panel.act(message.sessionId, message.action) });
+      if (message.action.kind !== 'suggest') gitStale(message.sessionId);
+      break;
+    case 'pr': send(await prMessage(message.sessionId, message.url, message.known === true)); break;
+    case 'prFiles': {
+      const link = infoOf(message.sessionId)?.pullRequests?.find((each) => each.url === message.url);
+      try {
+        send({ t: 'prFiles', sessionId: message.sessionId, url: message.url, files: link ? await github.files(link) : [] });
+      } catch (error) {
+        send({ t: 'prFiles', sessionId: message.sessionId, url: message.url, files: [], error: error instanceof Error ? error.message : String(error) });
+      }
+      break;
+    }
+    case 'prAct':
+      try {
+        await pilotsOn.act(message.sessionId, message.url, message.action);
+        send({ t: 'gitDone', id: message.id, outcome: { ok: true } });
+      } catch (error) {
+        send({ t: 'gitDone', id: message.id, outcome: { ok: false, why: error instanceof Error ? error.message : String(error) } });
+        showPilot(message.sessionId, message.url);
+      }
+      break;
     case 'changes': send({ t: 'changes', sessionId: message.sessionId, changes: await sessions.changes(message.sessionId) }); break;
     case 'listFolder': send({ t: 'folder', sessionId: message.sessionId, folder: message.folder, entries: await listFolder(filesRoot(message.sessionId), message.folder, closed) }); break;
     case 'revealFile': revealFile(filesRoot(message.sessionId), message.path, closed); break;
@@ -1906,11 +2095,24 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       send({ t: 'modCreated', id: mod.id, sessionId });
       break;
     }
-    case 'installMod': mods.install(message.entry, settings.preferences.language ?? 'fr'); break;
-    case 'updateMod': mods.update(message.id); break;
-    case 'deleteMod': await mods.remove(message.id); break;
+    case 'installMod': installMod(message.entry, message.another === true); break;
+    case 'updateMod': mods.update(message.id, settings.preferences.language ?? 'fr'); break;
+    case 'deleteMod': await mods.remove(message.id); connections.takeFromMod(message.id); break;
     case 'modSeen': await mods.markSeen(message.id); break;
     case 'configureMod': await mods.configure(message.id, message.settings); break;
+    case 'connectMod': {
+      const mod = mods.list().find((each) => each.id === message.id), tool = mod && toolOfMod(mod);
+      if (!('connection' in message)) { connections.takeFromMod(message.id); mods.connect(message.id, message.env); }
+      else if (tool) connections.giveMod(message.id, tool, message.connection);
+      mods.announce();
+      break;
+    }
+    case 'disconnectMod': connections.takeFromMod(message.id); mods.disconnect(message.id); mods.announce(); break;
+    // not waited for: a slow service never holds the page's other messages
+    case 'modCall':
+      void callService(mods.list().find((mod) => mod.id === message.id), message.operation, message.args, { envOf: (id) => mods.envOf(id), tools: toolCalls })
+        .then((answer) => send({ t: 'modAnswer', call: message.call, answer }));
+      break;
     case 'modEnv':
       send({ t: 'modEnv', id: message.id, env: mods.envOf(message.id) });
       vault?.touchOwner({ kind: 'mod', id: message.id }, mods.list().find((mod) => mod.id === message.id)?.name ?? message.id);
@@ -2224,6 +2426,8 @@ async function shutdown() {
   messengers.stop();
   messengerAgent?.stop();
   mods.stop();
+  tools.stop();
+  connections.stop();
   // the scripts and what they started go before Atrium does
   await scripts.stopAll();
   await sessions.shutdown();

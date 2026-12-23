@@ -16,7 +16,7 @@ import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { ActionMenu } from './ModWindows.tsx';
 import { useRailPin } from './RailMods.tsx';
 import { Modal } from './Modal.tsx';
-import { ModSettingsView } from './ModsPanel.tsx';
+import { ModSettingsView } from './ModSettings.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useModPage } from './useModPage.tsx';
 import { INTERACTIVE } from './useWindowDrag.ts';
@@ -57,8 +57,8 @@ export function Dashboards() {
   const mods = useSessions((s) => s.mods);
   const madeHere = useSessions((s) => s.madeHere);
   const unread = unreadMods(mods);
-  const settingsOf = useSessions((s) => (s.modsOpen && s.modSettings ? s.mods?.find((mod) => mod.id === s.modSettings) : undefined));
-  const { openModsPanel, placedHere } = useSessions.getState();
+  const settingsOf = useSessions((s) => s.mods?.find((mod) => mod.id === s.modSettings));
+  const { openModSettings, openAddons, placedHere } = useSessions.getState();
 
   const save = (next: Dashboard[]) => { setPending(next); setPreferences({ dashboards: next }); };
   const choose = (id: string) => { setChosen(id); writePreference('dashboard', id); setRenaming(false); };
@@ -95,7 +95,7 @@ export function Dashboards() {
     ...(canCreate ? [{ label: words.create, icon: <PlusIcon />, run: create }] : []),
     ...(shown ? [
       { label: words.rename, icon: <PencilIcon />, run: () => setRenaming(true) },
-      { label: words.allMods, icon: <ModsIcon />, run: () => openModsPanel(true), apart: true },
+      { label: words.allMods, icon: <ModsIcon />, run: () => openAddons('mods'), apart: true },
       { label: words.remove, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true },
     ] : []),
   ];
@@ -141,7 +141,7 @@ export function Dashboards() {
 
       {settingsOf && (
         <aside className="cp-dashboards__drawer">
-          <ModSettingsView key={settingsOf.id} mod={settingsOf} drawer onClose={() => openModsPanel(false)} />
+          <ModSettingsView key={settingsOf.id} mod={settingsOf} onClose={() => openModSettings(null)} />
         </aside>
       )}
 
@@ -205,7 +205,7 @@ function NewMod({ open, onOpen: setOpen }: { open: boolean; onOpen: (open: boole
   if (!creates) return null;
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (request.trim() && useSessions.getState().createMod(request.trim(), true)) { setRequest(''); setOpen(false); }
+    if (request.trim() && useSessions.getState().createMod(request.trim())) { setRequest(''); setOpen(false); }
   };
   return (
     <div className="cp-dashboards__new" ref={box}>

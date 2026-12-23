@@ -4,7 +4,7 @@ import { t } from '../i18n/index.ts';
 import { isModShown, modOpening, MOD_OPENINGS, openModAs, toggleMod } from '../state/mod-opening.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { CheckIcon, ColumnsIcon, MaximizeIcon, MOD_ICONS, PencilIcon, PinIcon, PipIcon, PopOutIcon, SettingsIcon, UnpinIcon } from './Icons.tsx';
+import { CheckIcon, ColumnsIcon, MaximizeIcon, MOD_ICONS, PencilIcon, PinIcon, PipIcon, PlusIcon, PopOutIcon, SettingsIcon, UnpinIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { usePhone } from '../lib/phone.ts';
 import { useCan, useCanSet } from './useCan.ts';
@@ -31,7 +31,8 @@ export function useModItems(mod: ModInfo): MenuItem[] {
   const phone = usePhone();
   const configures = useCan('configureMod');
   const pin = useRailPin(mod.id);
-  const { popOut, openModSettings, editMod } = useSessions.getState();
+  const installs = useCan('installMod');
+  const { popOut, openModSettings, editMod, installAnother } = useSessions.getState();
   return [
     ...MOD_OPENINGS.map((how) => {
       const Icon = how === usual ? CheckIcon : OPENING_ICONS[how];
@@ -43,6 +44,7 @@ export function useModItems(mod: ModInfo): MenuItem[] {
       { label: t.mods.settings, icon: <SettingsIcon />, run: () => openModSettings(mod.id), apart: true },
       { label: t.mods.settingsView.editWithAgent, icon: <PencilIcon />, run: () => editMod(mod.id) },
     ] : []),
+    ...(installs && mod.catalog && mod.connection ? [{ label: t.mods.catalog.another, title: t.mods.catalog.anotherTitle(t.mods.connect.services[mod.connection]), icon: <PlusIcon />, run: () => installAnother(mod.catalog!.id), apart: true }] : []),
   ];
 }
 

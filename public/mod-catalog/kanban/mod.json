@@ -6,7 +6,7 @@
   "refresh": 0,
   "name": { "fr": "Kanban", "en": "Kanban" },
   "description": {
-    "fr": "Tes tâches par état, avec étiquettes, échéances et sous-tâches, à glisser d'une colonne à l'autre",
-    "en": "Your tasks by status, with labels, due dates and subtasks, dragged from one column to the next"
+    "fr": "Tes tâches par état, avec étiquettes, échéances et sous-tâches",
+    "en": "Your tasks by status, with labels, due dates and subtasks"
   }
 }

@@ -669,6 +669,16 @@ describe('markdown', () => {
     assert.match(html, /<em>ok<\/em> <span class="cp-mention"><span class="cp-at">@<\/span>Ana Lou<\/span> voit <a href="https:\/\/a.example\/x\?y=1" target="_blank"/);
     assert.ok(!html.includes('@</span>lou'), 'not an email');
   });
+
+  it('shows the tools with their logo, and the files of a message the user wrote', () => {
+    const tools = new Map([['linear', 'linear'], ['mine', 'server']]);
+    const html = mdToHtml('vois @linear, @mine et @docs/un_nom_long.md, lou@docs/a.md', [], undefined, { tools, paths: true });
+    assert.match(html, /data-is="tool" style="--mention: #7c86f0"><span class="cp-at"><span class="cp-tool-mark" data-mono="true" style='--mark: url\("\/tools\/linear\.svg"\)'><\/span>@<\/span>linear<\/span>,/);
+    assert.ok(html.includes('/tools/server.svg'));
+    assert.match(html, /data-is="file" style="[^"]*">.*@<\/span>docs\/un_nom_long\.md<\/span>, lou/);
+    assert.equal(html.match(/data-is="file"/g)?.length, 1, 'not inside a word');
+    assert.ok(!mdToHtml('@a.ts @linear').includes('data-is'), 'only when asked');
+  });
 });
 
 describe('side questions', () => {

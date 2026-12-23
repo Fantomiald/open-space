@@ -6,8 +6,8 @@ import { stateGroups, userQueue } from '../state/status.ts';
 import { seatedRuns } from '../state/automata.ts';
 import { notHidden } from '../state/teams.ts';
 import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
-import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, BrandMark } from './Icons.tsx';
-import { ModsButton } from './ModsPanel.tsx';
+import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, McpIcon, ModsIcon, BrandMark } from './Icons.tsx';
+import { modsNews } from '../state/mods-news.ts';
 import { RailMods } from './RailMods.tsx';
 import { RailShortcuts, useRailMenu } from './RailShortcuts.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
@@ -16,6 +16,7 @@ import { isPaused, isWorking, sessionsSignal, type SessionsSignal } from '../sta
 import { useShortcutText } from './useShortcut.ts';
 import { Fibre } from './Fibre.tsx';
 import { isDevice, isLimited } from '../state/scope.ts';
+import { useCan } from './useCan.ts';
 import { usePhone } from '../lib/phone.ts';
 
 export function Header() {
@@ -24,6 +25,10 @@ export function Header() {
   const openAutomata = useSessions((s) => s.openAutomata);
   const teamsOpen = useSessions((s) => s.teamsOpen);
   const openTeams = useSessions((s) => s.openTeams);
+  const addons = useSessions((s) => s.addons);
+  const openAddons = useSessions((s) => s.openAddons);
+  const managesTools = useCan('addTool');
+  const modsUnread = useSessions(modsNews);
   const recapOpen = useSessions((s) => s.recapOpen);
   const openRecap = useSessions((s) => s.openRecap);
   const setView = useSessions((s) => s.setView);
@@ -50,7 +55,7 @@ export function Header() {
   const words = t.common.header;
   const modPage = useSessions((s) => s.modPage);
   const { railTriggers, railMenu } = useRailMenu();
-  const sessionsShown = !modPage && view === 'focus' && !automataOpen && !teamsOpen && !recapOpen;
+  const sessionsShown = !modPage && view === 'focus' && !automataOpen && !teamsOpen && !addons && !recapOpen;
   return (
     <>
       <header className="cp-header" data-rail data-tooltip-side="right" {...railTriggers}>
@@ -68,6 +73,10 @@ export function Header() {
             {modsShown && (
               <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
             )}
+            {modsShown && (
+              <Tab label={words.mods} title={modsUnread ? t.mods.news : undefined} pressed={addons === 'mods'} news={modsUnread} onClick={() => openAddons('mods')}><ModsIcon /></Tab>
+            )}
+            {managesTools && <Tab label={words.tools} pressed={addons === 'tools'} onClick={() => openAddons('tools')}><McpIcon /></Tab>}
           </nav>
           <RailMods />
           <RailShortcuts />
@@ -88,7 +97,6 @@ function HeaderTools() {
   const settingsOpen = useSessions((s) => s.settingsOpen);
   const outdated = useSessions(selectOutdatedCount);
   const appReady = useSessions((s) => s.appUpdate?.state === 'ready');
-  const modsShown = useSessions((s) => !isLimited(s.scope) || !!s.mods?.length);
   const paletteKeys = useShortcutText('search');
   const settingsKeys = useShortcutText('settings');
   const words = t.common.header;
@@ -102,7 +110,6 @@ function HeaderTools() {
       {!severalAccounts && <QuotaMeter quota={quota} />}
       <AccountSwitcher />
       <PhoneAccessAlert />
-      {modsShown && <ModsButton />}
       <Tooltip text={appReady ? words.settingsAppUpdate : outdated ? words.settingsUpdate : words.settingsTitle(settingsKeys)}>
         <button
           type="button" className="cp-icon-button cp-header__settings" data-alert={appReady || outdated > 0} aria-pressed={settingsOpen} onClick={() => openSettings(!settingsOpen)}

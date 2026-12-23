@@ -14,6 +14,7 @@ import { BranchName } from './BranchCard.tsx';
 import { Switch } from './Switch.tsx';
 import { AddMenu, AttachmentStrip, DropOverlay } from './Attachments.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
+import { useNamedTools } from './useNamedTools.ts';
 import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useShortcutText } from './useShortcut.ts';
@@ -73,6 +74,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const agentModel = agentPick?.provider === provider ? agentPick.model : '';
   const setAgentModel = (model: string) => setAgentPick({ provider, model });
   const onAgent = provider !== 'claude';
+  const namedTools = useNamedTools(account ?? defaultAccount, provider === 'claude' ? null : provider);
   const chooseProvider = (next: WorkerCli | 'claude') => { setChosenProvider(next); setAgentPick(null); if (next !== 'claude') setResumeId(null); };
   // the settings arrive with the server's hello, maybe after the launcher showed
   useEffect(() => { setModel(preferences.model); setEffort(preferences.effort || undefined); setPermissionMode(preferences.permissionMode); }, [preferences.model, preferences.effort, preferences.permissionMode]);
@@ -259,7 +261,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
           <CommandField
             provider={provider}
             ref={field} id="launcher-field" label={words.fieldLabel} value={text} onChange={setText} onSubmit={() => { if (message || attachments.items.length || resuming) start(); }}
-            onPaste={attachments.onPaste} people={mentionable} paths={{ cwd }}
+            onPaste={attachments.onPaste} people={mentionable} tools={namedTools} paths={{ cwd }}
             placeholder={resuming ? words.placeholderResume : words.placeholder}
           />
           {shown && (

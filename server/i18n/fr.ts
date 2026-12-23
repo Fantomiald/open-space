@@ -1,3 +1,4 @@
+import { gitFr } from './git.ts';
 import type { AsideExchange, Forge } from '../../shared/protocol.ts';
 import type { TriggerAuthor } from '../../shared/triggers.ts';
 
@@ -73,6 +74,8 @@ export const fr = {
     /** another session named by "@" in the user's message */
     mentionPipeline: (mention: string, pipeline: string, lead: string, address: string) => `@${mention}: le pipeline « ${pipeline} » d’Atrium, mené par sa session « ${lead} ». Pour lui écrire: SendMessage avec to: "${address}", son chef transmet à ses agents.`,
     mention: (mention: string, name: string, folder: string, address: string, tagged: boolean) => `@${mention}: la session « ${name} » d’Atrium${!tagged ? '' : `, taguée « ${mention} »`} (dossier ${folder}). Pour lui écrire: SendMessage avec to: "${address}".`,
+    mentionTool: (mention: string, server: string, claude: boolean) => `@${mention}: le serveur MCP « ${server} » de cette session. Sers-toi de ses outils${claude ? ` (mcp__${server}__…)` : ''}. S’ils n’y sont pas, dis à l’utilisateur de le connecter dans la page Outils, puis de relancer la session.`,
+    mentionGithub: (mention: string) => `@${mention}: passe par la commande \`gh\`.`,
     mentionAsleep: (mention: string, name: string) => `@${mention}: la session « ${name} » d’Atrium dort, et trop de sessions travaillent pour la réveiller: un SendMessage ne lui parviendrait pas.`,
     attached: (paths: readonly string[]) => (paths.length === 1 ? `Fichier joint: ${paths[0]}` : `Fichiers joints :\n${paths.map((file) => `- ${file}`).join('\n')}`),
     rename: (name: string) => `(Note d'Atrium: tu t'appelles désormais « ${name} ». Garde ce nom.)\n\n`,
@@ -326,7 +329,27 @@ export const fr = {
     tooBig: 'Cette note est trop longue pour le tableau (1 Mo au plus).',
     taken: (name: string) => `Une note s’appelle déjà ${name}.`,
   },
+  tools: {
+    unknown: 'Cet outil n’est pas dans le catalogue d’Atrium.',
+    taken: (name: string) => `Un serveur s’appelle déjà ${name}. Choisis un autre nom.`,
+    failed: 'Claude Code n’a pas pu faire ce changement.',
+    tooMany: 'Trop de connexions: retires-en une d’abord.',
+    signedOut: (name: string) => `Atrium n’est plus connecté à ${name}. Dis à l’utilisateur de s’y reconnecter dans la page Outils.`,
+    unreachable: (name: string) => `${name} ne répond pas à Atrium. Réessaie dans un moment.`,
+    back: {
+      done: { title: 'C’est connecté', text: 'Tu peux fermer cet onglet et revenir dans Atrium.' },
+      refused: { title: 'La connexion n’a pas abouti', text: 'Reviens dans Atrium pour réessayer.' },
+      unknown: { title: 'Cette connexion n’attend plus', text: 'Relance-la depuis Atrium, page Outils.' },
+    },
+  },
   mods: {
+    services: {
+      disconnected: 'Ce mod n’est pas connecté.',
+      unknown: (operation: string) => `Atrium ne connaît pas l’opération « ${operation} ».`,
+      unreachable: 'Le service n’a pas répondu.',
+      said: (service: string, words: string) => `${service} répond: ${words}`,
+      sentryReads: 'Cette connexion peut seulement lire Sentry. Reconnecte-la en cochant « Triage Issues » chez Sentry.',
+    },
     request: (text: string) => `Fabrique ce mod, en suivant le CLAUDE.md du dossier parent: ${text}`,
     change: (text: string) => `Change ce mod, en suivant le CLAUDE.md du dossier parent: ${text}`,
     mcp: {
@@ -725,6 +748,7 @@ export const fr = {
     full: (max: number) => `Déjà ${max} règles: supprimes-en une d’abord.`,
     noStatus: 'Pas de groupe Statut de PR: crée-le avec set_status_rules.',
   },
+  git: gitFr,
   forges: {
     names: { github: 'GitHub', gitea: 'Forgejo / Gitea' } as Record<Forge, string>,
     off: (forge: Forge) => `${fr.forges.names[forge]} est désactivé dans les réglages d’Atrium: demande à l’utilisateur de l’activer.`,

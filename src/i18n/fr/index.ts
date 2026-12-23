@@ -5,6 +5,7 @@ import { branches } from './branches.ts';
 import { common } from './common.ts';
 import { composer } from './composer.ts';
 import { mods } from './mods.ts';
+import { addons } from './addons.ts';
 import { search } from './search.ts';
 import { usage } from './usage.ts';
 import { session } from './session.ts';
@@ -12,7 +13,8 @@ import { settings } from './settings.ts';
 import { showcase } from './showcase.ts';
 import { teams } from './teams.ts';
 import { focus } from './focus.ts';
+import { git } from './git.ts';
 import { onboarding } from './onboarding.ts';
 import { recap } from './recap.ts';
 
-export const fr = { common, session, composer, settings, board, mods, automata, search, usage, branches, showcase, teams, focus, onboarding, recap };
+export const fr = { common, session, composer, settings, board, mods, addons, automata, search, usage, branches, showcase, teams, focus, git, onboarding, recap };

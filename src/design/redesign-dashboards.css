@@ -58,10 +58,9 @@
 :root[data-motion='reduced'] .cp-dashboards__drawer { animation: none; }
 @media (prefers-reduced-motion: reduce) { .cp-dashboards__drawer { animation: none; } }
 
-.cp-mod-form { flex: 1; min-width: 0; min-height: 0; max-height: calc(100dvh - 2 * var(--gutter)); display: flex; flex-direction: column; }
-.cp-mod-form[data-drawer] { max-height: none; }
-.cp-mod-form__head { flex: none; display: flex; align-items: center; gap: var(--space-3); min-height: 3.75rem; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); border-bottom: var(--border-width) solid var(--color-border); }
-.cp-mod-form__head h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--text-lg); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cp-mod-form { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.cp-mod-form__head { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: 3rem; padding: 0 0.625rem 0 1rem; border-bottom: var(--border-width) solid var(--tint-2); background: var(--float-head); }
+.cp-mod-form__head h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--text-sm); font-weight: var(--weight-semibold); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cp-mod-form__badge {
   flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--radius-md);
   border: var(--border-width) solid var(--color-border); background: var(--color-surface-sunken); color: var(--color-text);

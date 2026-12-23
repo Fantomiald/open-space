@@ -1,6 +1,7 @@
 // The contract between the browser and the bridge (the Node server driving Claude Code).
 // Everything goes through one JSON WebSocket. Erasable syntax only: Node reads this file as is
 // (no compilation step), and so does Vite.
+import type { GitAction, GitFile, GitOutcome, GitRange, GitState, PrAction, PrDetail, PrPilot } from './git.ts';
 import type { RailShortcut } from './rail.ts';
 import type { Absence } from './absence.ts';
 import type { AccountColor } from './account-colors.ts';
@@ -21,7 +22,8 @@ import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
 import type { ShortcutAction } from './shortcuts.ts';
-import type { CatalogMod, ModInfo, ModSettings } from './mods.ts';
+import type { HiddenServers, ToolsState, ToolUses } from './tools.ts';
+import type { CatalogMod, ModAnswer, ModInfo, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
 import type { CostReport } from './usage.ts';
 import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
@@ -818,6 +820,10 @@ export interface Preferences extends WorkerPreferences {
   tagRules?: TagRules;
   railMods?: string[];
   railShortcuts?: RailShortcut[];
+  /** the user's MCP servers each account's sessions start without (Tools page); absent: every account sees them all */
+  hiddenServers?: HiddenServers;
+  /** the connection each account or agent uses of each tool (Tools page); absent: the first one */
+  toolUses?: ToolUses;
   automataPaused: boolean;
   runPermissionMinutes: number;
   /** when an agent hits its usage limit, the sessions it stopped go on with another one, and back, without asking */
@@ -1025,6 +1031,18 @@ export type ClientMessage =
   | { t: 'suggestRoots' }
   /** reads the forges' CLIs again (answered with `forges`) */
   | { t: 'forges' }
+  /** the Tools page is opened: reads the MCP servers and how each stands (server/tools.ts, answered with `tools`); `again`: even those just read; `list`: only which servers there are, for "@" to name them */
+  | { t: 'tools'; again?: true; list?: true }
+  /** signs in to a tool of the catalogue (shared/tools.ts), or to the user's own server by its address: a new connection each time (server/connections.ts); a `claudeOnly` tool is added to Claude Code instead, which signs `account` in */
+  | { t: 'addTool'; tool: string; account?: string }
+  | { t: 'addServer'; name: string; url: string }
+  /** opens the browser again for a connection, stops waiting for it, or signs it out and forgets it */
+  | { t: 'connection'; id: string; do: 'login' | 'cancel' | 'remove' }
+  | { t: 'nameConnection'; id: string; label: string }
+  /** signs out of a tool everywhere and removes it */
+  | { t: 'removeServer'; name: string }
+  /** signs an account in to a server (the browser opens), stops waiting for it, or signs it out */
+  | { t: 'serverLogin' | 'serverLoginCancel' | 'serverLogout'; name: string; account: string }
   | { t: 'checkSetup' }
   | { t: 'testNotification' }
   /** stops watching a session's pull request (`unlink`: also takes it off the session) */
@@ -1096,6 +1114,14 @@ export type ClientMessage =
   | { t: 'checkApp' }
   /** what a session changed in its files */
   | { t: 'changes'; sessionId: string }
+  /** the Git panel (shared/git.ts): the session's repositories, the files of a range, an action (`id` comes back in gitDone) */
+  | { t: 'git'; sessionId: string }
+  | { t: 'gitFiles'; sessionId: string; root: string; range: GitRange }
+  | { t: 'gitAct'; sessionId: string; id: string; action: GitAction }
+  /** a linked pull request read in detail now (`known`: what is known is enough if recent), its files, an action on it or its pilot */
+  | { t: 'pr'; sessionId: string; url: string; known?: true }
+  | { t: 'prFiles'; sessionId: string; url: string }
+  | { t: 'prAct'; sessionId: string; url: string; id: string; action: PrAction }
   /** the explorer of a session's folder: a folder listed ('' : the session's folder), a file read or saved, a file or a folder made, renamed or deleted */
   | { t: 'listFolder'; sessionId: string; folder: string }
   | { t: 'readFile'; sessionId: string; path: string }
@@ -1145,8 +1171,8 @@ export type ClientMessage =
   | { t: 'searchNotes'; query: string }
   /** a new mod (shared/mods.ts): its folder is made, and a session starts there with what the user asks it to be */
   | { t: 'createMod'; text: string; background?: true }
-  /** installs a mod of the catalogue (shared/mods.ts CatalogMod): a copy in the user's mods */
-  | { t: 'installMod'; entry: string }
+  /** installs a mod of the catalogue (shared/mods.ts CatalogMod): a copy in the user's mods; `another`: one more, for another account */
+  | { t: 'installMod'; entry: string; another?: true }
   /** brings a mod installed from the catalogue to the catalogue's version: its page is replaced, its data and settings stay */
   | { t: 'updateMod'; id: string }
   /** puts a mod's folder in the Trash */
@@ -1155,6 +1181,14 @@ export type ClientMessage =
   | { t: 'modSeen'; id: string }
   /** what the user set in a mod's settings */
   | { t: 'configureMod'; id: string; settings: ModSettings }
+  /** the user connects a mod to its service: it may read and act there, with the variables it asked for */
+  | { t: 'connectMod'; id: string; env: { name: string; value: string }[] }
+  /** the same, with a connection of the Tools page instead */
+  | { t: 'connectMod'; id: string; connection: string }
+  /** ends it, and forgets the variables it asked for */
+  | { t: 'disconnectMod'; id: string }
+  /** an operation a mod's page asks of its service through the server (answered with `modAnswer`, under the same `call`) */
+  | { t: 'modCall'; id: string; call: string; operation: string; args: Record<string, unknown> }
   /** the variables the user gave a mod, which its page asks for (answered with `modEnv`) */
   | { t: 'modEnv'; id: string }
   /** a value a mod's page saved (answered with `modStore`) */
@@ -1260,6 +1294,8 @@ export type ServerMessage =
   | { t: 'setup'; git: string | null }
   /** what the forges' CLIs say (on connect and after `forges`) */
   | { t: 'forges'; forges: ForgeStatus[] }
+  /** the user's MCP servers, once the Tools page asked, then at every change */
+  | { t: 'tools'; state: ToolsState }
   | { t: 'terminals'; choices: TerminalChoice[] }
   /** every tab of the integrated terminal, sent on connect and whenever one opens, ends or closes; `available` false: no pseudo-terminal on this computer (node-pty did not load) */
   | { t: 'terminalTabs'; available: boolean; tabs: TerminalTab[] }
@@ -1297,6 +1333,13 @@ export type ServerMessage =
   /** where the Mac app is with a new Open Space (only when the bridge runs inside it) */
   | { t: 'appUpdate'; update: AppUpdate }
   | { t: 'changes'; sessionId: string; changes: SessionChanges }
+  | { t: 'git'; sessionId: string; state: GitState }
+  /** something changed in the session's repositories: a page that shows them asks again */
+  | { t: 'gitStale'; sessionId: string }
+  | { t: 'gitFiles'; sessionId: string; root: string; range: GitRange; files: GitFile[] }
+  | { t: 'gitDone'; id: string; outcome: GitOutcome }
+  | { t: 'pr'; sessionId: string; url: string; detail?: PrDetail; pilot: PrPilot; error?: string }
+  | { t: 'prFiles'; sessionId: string; url: string; files: GitFile[]; error?: string }
   /** a folder of a session's explorer; `entries` null: it is not there any more */
   | { t: 'folder'; sessionId: string; folder: string; entries: FileEntry[] | null }
   /** a file of a session's explorer: read, saved, or not saved because it changed on the disk since (as it is now) */
@@ -1329,6 +1372,8 @@ export type ServerMessage =
   /** the answer to 'findPaths': the best paths for `query`, at most MAX_PATH_MATCHES */
   | { t: 'paths'; id: number; query: string; paths: PathEntry[] }
   | { t: 'costs'; report: CostReport }
+  /** what a mod's service answered its page (`modCall`) */
+  | { t: 'modAnswer'; call: string; answer: ModAnswer }
   /** the user's mods, whenever one is made, changed or removed */
   | { t: 'mods'; mods: ModInfo[] }
   /** the mod just made for the user's request, and the session writing it */

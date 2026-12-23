@@ -8,7 +8,8 @@ import { formatClock } from '../lib/format.ts';
 import { drivesBrowser } from '../state/browser.ts';
 import { buildFeed, publishedPages } from '../state/feed.ts';
 import { BrowserView } from './BrowserView.tsx';
-import { ChangesView, LineCounts } from './Changes.tsx';
+import { GitPanel } from './GitPanel.tsx';
+import { LineCounts } from './LineCounts.tsx';
 import { PagesView } from './PagesView.tsx';
 import { ChipLine } from './SessionTabs.tsx';
 import { isRunning, stateLabel } from '../state/labels.ts';
@@ -200,7 +201,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const flow = view === 'flow';
   const split = roomy;
   const sideView: SideView = (SIDE_VIEWS as readonly string[]).includes(view) ? view as SideView : 'flow';
-  const sideContent = sideView === 'changes' ? <ChangesView session={lead} changes={changes} onRefresh={() => send({ t: 'changes', sessionId: lead.id })} />
+  const sideContent = sideView === 'changes' ? <GitPanel session={lead} />
     : sideView === 'browser' ? <BrowserView session={lead} />
     : sideView === 'pages' ? <PagesView session={lead} pages={pages} />
     : <RunFlowView sessionId={sessionId} />;
