@@ -9,7 +9,7 @@ use atrium_core::Part;
 use atrium_core::picture::{Button as Pressed, Hands, Seen, Source, Stage, Watch, watch};
 use atrium_core::state::Change;
 use rune::tok::{self, type_};
-use rune::{Cx, Drag, El, Ime, Key, KeyEvent, Mods, Phase, Pixels, PointerButton, PointerEvent, SurfaceFit, Tx, WheelEvent, col, el, row, text};
+use rune::{Cx, Drag, El, Ime, Key, KeyEvent, Mods, Phase, PhysicalInput, Pixels, PointerButton, PointerEvent, SurfaceFit, Tx, WheelEvent, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit};
 use serde_json::{Value, json};
 
@@ -115,8 +115,8 @@ fn follow(app: &mut Atrium, again: bool) {
     app.picture.live = Some(Live { source, pixels, heard, _watch: watch });
 }
 
-/// The key as a browser names it (KeyboardEvent.key and .code); None for one a page has no use for.
-// ponytail: the code is the US one of the letter or the digit, empty for the rest; Rune gives no physical key here
+/// The key as a browser names it (KeyboardEvent.key and .code); None for one a page has no use for. The code is the one
+/// of a US keyboard, empty for what is neither a letter nor a digit: it counts only when Rune gives no physical key.
 fn named(key: &Key) -> Option<(String, String)> {
     let typed = |text: String| {
         let mut letters = text.chars();
@@ -163,16 +163,29 @@ fn kept_by_app(event: &KeyEvent) -> bool {
     event.mods.cmd && matches!(event.key, Key::Command('q' | 'w' | 'h' | 'm' | 'v'))
 }
 
-fn key_down(app: &mut Atrium, event: &KeyEvent, _: &mut Tx) -> bool {
+fn key_down(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     if kept_by_app(event) {
         return false;
     }
     let Some((name, code)) = named(&event.key) else { return false };
-    let input = app.picture.hands.key_down(&name, &code, modifiers(event.mods));
+    let code = tx.physical_key().and_then(rune::dom_code).unwrap_or(&code);
+    let input = app.picture.hands.key_down(&name, code, modifiers(event.mods));
     send(app, [input]);
     true
 }
 
+/// The release of a physical key. `on_key_up` alone would miss some: a key let go after shift can come up as a dead one,
+/// which has no name.
+fn physical(app: &mut Atrium, event: &PhysicalInput, _: &mut Tx) -> bool {
+    let PhysicalInput::Key { key, mods, pressed: false, .. } = event else { return false };
+    let Some(code) = rune::dom_code(*key) else { return false };
+    let input = app.picture.hands.key_up("", code, modifiers(*mods));
+    let taken = input.is_some();
+    send(app, input);
+    taken
+}
+
+/// The release of a key Rune gives no physical code for.
 fn key_up(app: &mut Atrium, event: &KeyEvent, _: &mut Tx) -> bool {
     let Some((name, code)) = named(&event.key) else { return false };
     let input = app.picture.hands.key_up(&name, &code, modifiers(event.mods));
@@ -292,6 +305,7 @@ impl Place for Picture {
                         .on_wheel(wheel)
                         .on_key(key_down)
                         .on_key_up(key_up)
+                        .on_physical_input(physical)
                         .on_focus_change(|app: &mut Atrium, focused, _: &mut Tx| {
                             app.picture.focused = focused;
                             if !focused {
@@ -328,7 +342,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use atrium_core::link::{self, Link};
-    use rune::{Env, Ime, Key, KeyEvent, Mods, PointerButton, Runtime};
+    use rune::{Env, Ime, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, PointerButton, Runtime};
     use serde_json::{Value, json};
 
     /// 2 × 1: a red pixel, a blue one.
@@ -603,6 +617,29 @@ mod tests {
     }
 
     #[test]
+    fn a_shifted_key_is_let_go_even_when_shift_went_up_first() {
+        let mut it = shown();
+        let (x, y) = it.middle;
+        it.click(x, y);
+        it.sent();
+        let shift = Mods { shift: true, ..Mods::NONE };
+        let release = |code| PhysicalInput::Key { key: code, mods: Mods::NONE, pressed: false, repeat: false, text: None, consumed_mods: Mods::NONE };
+        // a US keyboard: ! comes back up as 1
+        it.rt.key_with(KeyEvent { key: Key::Text("!".into()), mods: shift }, PhysicalKeyCode::Digit1, Some('1'));
+        it.rt.frame(1.0 / 60.0);
+        it.rt.physical_key_input(release(PhysicalKeyCode::Digit1), key(Key::Text("1".into())), Some('1'));
+        assert_eq!(briefs(it.sent()), ["keyDown ! Digit1 8", "keyUp ! Digit1 0"]);
+        // a German one: ° comes back up as a dead ^, which has no name
+        it.rt.key_with(KeyEvent { key: Key::Text("°".into()), mods: shift }, PhysicalKeyCode::Backquote, None);
+        it.rt.frame(1.0 / 60.0);
+        it.rt.physical_input(release(PhysicalKeyCode::Backquote));
+        assert_eq!(briefs(it.sent()), ["keyDown ° Backquote 8", "keyUp ° Backquote 0"]);
+        // one that was not pressed over the picture
+        it.rt.physical_input(release(PhysicalKeyCode::KeyE));
+        assert!(briefs(it.sent()).is_empty());
+    }
+
+    #[test]
     fn the_apps_own_shortcuts_stay_with_the_app() {
         let mut it = shown();
         let (x, y) = it.middle;
@@ -686,6 +723,7 @@ button{left:100px;top:100px;width:600px;height:200px;font-size:60px}input{left:1
 <script>const say=w=>fetch('/said?'+encodeURIComponent(w)),b=document.getElementById('b'),i=document.getElementById('i'),d=document.getElementById('d');let n=0,from=null;
 b.onclick=e=>say('click '+(++n)+' detail '+e.detail);b.ondblclick=()=>say('double');b.oncontextmenu=e=>{e.preventDefault();say('context')};
 i.oninput=()=>say('value '+i.value);i.onkeydown=e=>{if(e.key==='Enter')say('enter '+i.value)};
+i.onkeyup=e=>{if(e.key==='!')say('up '+e.code)};
 d.onmousedown=e=>from=e.clientX;document.onmouseup=e=>{if(from!==null)say('dragged '+Math.round((e.clientX-from)/10)*10);from=null};
 addEventListener('scrollend',()=>say('scrolled '+(scrollY>0)));say('loaded')</script>"#;
         // a page that redraws at every frame, with the time it was drawn in black and white blocks at the top
@@ -804,8 +842,11 @@ for(let bit=0;bit<42;bit++){g.fillStyle=Math.floor(now/2**bit)%2?'#000':'#fff';g
         heard(&mut rt, "value é");
         rt.ime(Ime::Commit("ê".into()));
         heard(&mut rt, "value éê");
-        tap(&mut rt, Key::Text("!".into()));
+        // shift goes up first, and the key comes back up as 1
+        rt.key_with(KeyEvent { key: Key::Text("!".into()), mods: Mods { shift: true, ..Mods::NONE } }, PhysicalKeyCode::Digit1, Some('1'));
         heard(&mut rt, "value éê!");
+        rt.physical_input(PhysicalInput::Key { key: PhysicalKeyCode::Digit1, mods: Mods::NONE, pressed: false, repeat: false, text: None, consumed_mods: Mods::NONE });
+        heard(&mut rt, "up Digit1");
         tap(&mut rt, Key::Backspace);
         heard(&mut rt, "value éê");
         rt.paste(" and more");

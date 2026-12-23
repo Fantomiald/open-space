@@ -21,6 +21,7 @@ At a load average of 30, one run had a single drawing of 79 ms: the test fails a
 
 - `Pixels`: a picture replaced from any thread and drawn by the next frame, without the view being built again, in the same buffers.
 - `on_drag` with the click count, so that a double click is one; `pointer_buttons` for the right and middle buttons; `on_wheel`.
+- `Tx::physical_key` and `on_physical_input`: the code of the key itself, so one pressed with shift is let go whatever it is called once shift is up (`!` then `1`, `°` then a dead `^`).
 - `ime_cursor` and `App::on_ime`: dead keys and compositions for an element that is not a text field.
 - A headless runtime to press, drag, scroll and compose in tests, and a stepper on the GPU for the figures and pictures.
 
@@ -36,7 +37,6 @@ At a load average of 30, one run had a single drawing of 79 ms: the test fails a
 ## What is missing or not tried
 
 - Not built: the address bar, the tabs, the screen formats, the testers' browsers (the session's own only), the agent's cursor and outline, the zoom by pinch, and the page's cursor shape.
-- A key has no physical code from Rune: the code sent is the US one of the letter or digit, and empty for the rest.
 - The Mac apps picture was tried against the fake Mac of the tests, not a real one. Its "password field" note is not shown: the server's messages about it are not read.
 - A server that stops answering without closing leaves the last picture without a word, as the page does.
 - A dead key, a Japanese keyboard, the system clipboard, VoiceOver and a window on screen were not tried: composition and paste were given to the headless runtime.

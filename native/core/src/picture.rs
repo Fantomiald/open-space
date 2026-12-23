@@ -405,11 +405,12 @@ impl Hands {
         key("keyDown", name, code, modifiers)
     }
 
-    /// None for a key that was not pressed over the picture.
+    /// None for a key that was not pressed over the picture. It goes up under the name it went down with, which shift
+    /// may have changed since: a page that remembers the keys held finds it again.
     pub fn key_up(&mut self, name: &str, code: &str, modifiers: u8) -> Option<Value> {
         let held = self.held(name, code)?;
-        self.keys.remove(held);
-        Some(key("keyUp", name, code, modifiers))
+        let (name, code) = self.keys.remove(held);
+        Some(key("keyUp", &name, &code, modifiers))
     }
 
     /// Releases what is held: the user left, and the page must not stay with a button or a key down.
@@ -734,8 +735,8 @@ mod tests {
         let key = |kind: &str, key: &str, code: &str, modifiers: u8| json!({ "kind": "key", "type": kind, "key": key, "code": code, "modifiers": modifiers });
         let mut hands = Hands::default();
         assert_eq!(hands.key_down("A", "KeyA", 8), key("keyDown", "A", "KeyA", 8));
-        // shift let go first: the letter comes back up as another one
-        assert_eq!(hands.key_up("a", "KeyA", 0), Some(key("keyUp", "a", "KeyA", 0)));
+        // shift let go first: the key would come back up as another one, and the page keeps the one it was given
+        assert_eq!(hands.key_up("a", "KeyA", 0), Some(key("keyUp", "A", "KeyA", 0)));
         assert_eq!(hands.key_up("a", "KeyA", 0), None);
         assert_eq!(hands.key_up("e", "KeyE", 0), None, "the letter that ended a dead key was never pressed");
         // two keys without a code are two keys
