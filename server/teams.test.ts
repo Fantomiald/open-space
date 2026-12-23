@@ -1407,6 +1407,43 @@ describe('teams talking after their part', () => {
     assert.ok(teams.run(run.id)!.feed!.some((post) => post.kind === 'say' && post.from === 'm1' && post.text?.includes('nothing reads its collection')));
   });
 
+  it('hands on the tags of an answer given after its part, to those that had finished too', async () => {
+    const { teams, run, sent, said } = await launched(input({ members: [member('m1', 'Dev'), member('m2', 'Review', { after: ['m1'] }), member('m3', 'QA', { after: ['m2'] })] }));
+    for (const id of ['s2', 's3', 's4']) { said.set(id, 'Done'); await teams.turnEnded(id, 'done'); }
+    await teams.userSays(run.id, '@Dev closer to the mockup please');
+    sent.length = 0;
+    said.set('s2', 'Redone. @Review can you read it? @QA the pages still run');
+    await teams.turnEnded('s2', 'done');
+    assert.deepEqual(sent.map((each) => each.sessionId).sort(), ['s3', 's4']);
+    assert.deepEqual(teams.run(run.id)!.feed!.at(-1)?.members, ['m2', 'm3']);
+    said.set('s3', 'Fine by me.');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.feed!.at(-1)?.text, 'Fine by me.');
+  });
+
+  it('hands on the tags of an answer that ends its part, once each', async () => {
+    const { teams, run, sent, said } = await launched(input({ members: [member('m1', 'Dev'), member('m2', 'Review', { after: ['m1'] }), member('m3', 'QA')] }));
+    said.set('s3', 'Done');
+    await teams.turnEnded('s3', 'done');
+    await teams.userSays(run.id, '@Dev closer to the mockup please');
+    sent.length = 0;
+    said.set('s2', 'Redone. @QA have a look');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(sent.filter((each) => each.sessionId === 's3').length, 1);
+  });
+
+  it('stops two agents that keep tagging each other in their answers', async () => {
+    const { teams, run, sent, said } = await launched(input({ members: [member('m1', 'Dev'), member('m2', 'QA')] }));
+    for (const id of ['s2', 's3']) { said.set(id, 'Done'); await teams.turnEnded(id, 'done'); }
+    await teams.userSays(run.id, '@Dev thank QA');
+    sent.length = 0;
+    said.set('s2', 'Thanks @QA');
+    said.set('s3', 'Thanks @Dev');
+    for (let turn = 0; turn < MAX_CHATTER + 10; turn++) await teams.turnEnded(turn % 2 ? 's3' : 's2', 'done');
+    assert.equal(sent.filter((each) => each.sessionId !== 's1').length, MAX_CHATTER);
+    assert.equal(sent.filter((each) => each.sessionId === 's1').length, 1, 'the lead hears it once');
+  });
+
   it('sends a KO that tags the agent taking it back only once, with its whole words', async () => {
     const { teams, sent, said } = await launched(input({ members: [member('m1', 'Dev', { afterKo: ['m2'] }), member('m2', 'QA', { after: ['m1'] })] }));
     await teams.turnEnded('s2', 'done');
