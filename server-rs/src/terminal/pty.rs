@@ -67,7 +67,7 @@ impl Ptys for NativePtys {
 
         let (tell, heard) = mpsc::channel(ON_THE_WAY);
         let (input, typed) = threads::channel::<String>();
-        // ponytail: a program that outlives its shell and reads nothing keeps this thread until it ends
+        // a program that outlives its shell and reads nothing keeps this thread until it ends
         thread::spawn(move || {
             for data in typed {
                 if writer.write_all(data.as_bytes()).is_err() {
