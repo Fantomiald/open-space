@@ -1853,6 +1853,7 @@ dependencies = [
  "base64",
  "fancy-regex",
  "jiff 1.1.1",
+ "ring",
  "serde",
  "serde_json",
  "unicode-normalization",

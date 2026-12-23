@@ -1,0 +1,116 @@
+//! shared/messengers.ts: a chat app (Telegram for now) where the user follows and drives Atrium from the phone. A bot the
+//! user made sends what the sessions wait for, what they finished and the files they send; the user answers, writes to a
+//! session, or asks in plain words a small agent that drives Atrium.
+
+use serde_json::Value;
+
+use super::js;
+use super::providers::once;
+use crate::types::{MessengerError, MessengerInput, MessengerKind, Secret, SoonMessenger};
+
+pub const MESSENGER_KINDS: [MessengerKind; 1] = [MessengerKind::Telegram];
+/// The chat apps that can come next: they reach Atrium without a public address (an outgoing connection), like Telegram.
+pub const SOON_MESSENGERS: [SoonMessenger; 2] = [SoonMessenger::Slack, SoonMessenger::Discord];
+
+pub const MAX_MESSENGERS: usize = 10;
+pub const MAX_MESSENGER_NAME: usize = 40;
+/// The agent's model by default: quick and cheap, enough to understand a request and call Atrium's tools.
+pub const MESSENGER_MODEL: &str = "haiku";
+/// The models its agent switches to when asked (set_model).
+pub const MESSENGER_MODELS: [&str; 3] = ["haiku", "sonnet", "opus"];
+
+/// `^[a-z0-9]{8,32}$`
+pub fn is_messenger_id(id: &str) -> bool {
+    (8..=32).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+}
+
+/// The token @BotFather gives: the bot's number, a colon, then its secret. `^\\d{5,16}:[\\w-]{30,80}$`
+pub fn is_telegram_token(token: &str) -> bool {
+    token.split_once(':').is_some_and(|(bot, secret)| {
+        (5..=16).contains(&bot.len()) && bot.bytes().all(|byte| byte.is_ascii_digit()) && (30..=80).contains(&secret.len()) && secret.bytes().all(is_word)
+    })
+}
+
+/// `^[\\w.[\\]-]{0,80}$`
+fn is_model_name(model: &str) -> bool {
+    model.len() <= 80 && model.bytes().all(|byte| is_word(byte) || b".[]".contains(&byte))
+}
+
+/// A bot's input from the page; `adding`: a token is then required.
+pub fn parse_messenger_input(raw: &Value, adding: bool) -> Result<MessengerInput, MessengerError> {
+    if !raw.is_object() {
+        return Err(MessengerError::Token);
+    }
+    let typed = |key| raw.get(key).and_then(Value::as_str).map(js::trim);
+    // a bot without a name is called after its app
+    let name = js::cut(typed("name").unwrap_or_default(), MAX_MESSENGER_NAME);
+    let token = typed("token").filter(|token| !token.is_empty());
+    if (adding || token.is_some()) && !token.is_some_and(is_telegram_token) {
+        return Err(MessengerError::Token);
+    }
+    let model = typed("model").unwrap_or_default();
+    if !is_model_name(model) {
+        return Err(MessengerError::Model);
+    }
+    let on = |key| raw.get(key) == Some(&Value::Bool(true));
+    Ok(MessengerInput {
+        name: if name.is_empty() { "Telegram".to_owned() } else { name },
+        token: token.map(|token| Secret::from(token.to_owned())),
+        all_sessions: on("allSessions"),
+        mark_relayed: Some(on("markRelayed")),
+        model: model.to_owned(),
+    })
+}
+
+/// The bots a trigger names, as given: known ids only, without doubles.
+pub fn parse_messenger_ids(raw: &Value) -> Option<Vec<String>> {
+    let given = raw.as_array().filter(|ids| ids.len() <= MAX_MESSENGERS)?;
+    let ids: Option<Vec<String>> = given.iter().map(|id| id.as_str().filter(|id| is_messenger_id(id)).map(str::to_owned)).collect();
+    ids.map(once)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::types::MessengerError;
+
+    fn token() -> String {
+        format!("123456:{}", "a".repeat(35))
+    }
+
+    fn parse(raw: Value, adding: bool) -> Result<Value, MessengerError> {
+        parse_messenger_input(&raw, adding).map(|input| {
+            let token = input.token.as_ref().map(|token| token.expose().to_owned());
+            let mut read = serde_json::to_value(&input).expect("JSON");
+            read["token"] = json!(token);
+            read
+        })
+    }
+
+    #[test]
+    fn reads_a_bot_as_the_page_sends_it() {
+        assert_eq!(
+            parse(json!({ "name": "  ", "token": format!(" {} ", token()), "allSessions": true, "model": " opus[1m] " }), true),
+            Ok(json!({ "name": "Telegram", "token": token(), "allSessions": true, "markRelayed": false, "model": "opus[1m]" }))
+        );
+        assert_eq!(parse(json!({ "name": "x".repeat(50) }), false).map(|read| read["name"].as_str().map(str::len)), Ok(Some(40)));
+        assert_eq!(parse(json!({}), true), Err(MessengerError::Token));
+        assert_eq!(parse(json!({ "token": "123:short" }), false), Err(MessengerError::Token));
+        assert_eq!(parse(json!([]), false), Err(MessengerError::Token));
+        assert_eq!(parse(json!({ "token": token(), "model": "no spaces" }), true), Err(MessengerError::Model));
+    }
+
+    #[test]
+    fn takes_the_known_shape_of_a_bot_id_once() {
+        assert_eq!(parse_messenger_ids(&json!(["abcd1234", "abcd1234", "zzzz9999"])), Some(vec!["abcd1234".to_owned(), "zzzz9999".to_owned()]));
+        for refused in [json!(["short"]), json!([1]), json!("abcd1234"), json!(vec!["abcd1234"; 11])] {
+            assert_eq!(parse_messenger_ids(&refused), None, "{refused}");
+        }
+    }
+}
