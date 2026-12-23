@@ -63,19 +63,21 @@ fn main() -> ExitCode {
 
     let tooling = cfg!(any(debug_assertions, feature = "tooling"));
     let started = args(std::env::args().skip(1), tooling).and_then(|args| {
+        // before anything is read or started: a second Atrium leaves it all to the first one
+        if background::already_running() {
+            return Ok(None);
+        }
         old_data::carry_over();
-        Ok((args, server::link()?))
+        Ok(Some((args, server::link()?)))
     });
     let (args, link) = match started {
-        Ok(started) => started,
+        Ok(Some(started)) => started,
+        Ok(None) => return ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("{why}");
             return ExitCode::FAILURE;
         }
     };
-    if background::already_running() {
-        return ExitCode::SUCCESS;
-    }
     let (outbox, news) = link::start(link.clone());
     let atrium = app(Atrium::new(outbox, news, Some(link), args.part));
     // never the process's own arguments: the ones above are all it takes

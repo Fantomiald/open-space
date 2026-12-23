@@ -119,7 +119,7 @@ fn a_folder_made_by_the_installed_app_gives_every_value_back_and_is_not_touched(
     assert_eq!(all(&folder.old()), before);
     // the copy of the database that was read is gone
     let names: Vec<_> = all(&folder.new_app()).into_keys().map(|path| path.file_name().unwrap().to_owned()).collect();
-    assert_eq!(names, ["out-windows.json", "preferences.json", "window.json"]);
+    assert_eq!(names, ["carry.lock", "out-windows.json", "preferences.json", "window.json"]);
 }
 
 #[test]
@@ -234,6 +234,28 @@ fn preferences_that_cannot_be_read_are_left_alone() {
     let line = folder.carry().expect("a line");
     assert!(line.contains("preferences") && !line.contains('\n'), "{line}");
     assert!(folder.new_app().join("preferences.json/inside").exists());
+}
+
+#[test]
+fn starts_at_the_same_moment_carry_every_value() {
+    for _ in 0..20 {
+        let folder = Folder::installed();
+        let lines: Vec<_> = std::thread::scope(|scope| {
+            let starts: Vec<_> = (0..4).map(|_| scope.spawn(|| folder.carry())).collect();
+            starts.into_iter().map(|start| start.join().unwrap()).collect()
+        });
+        assert_eq!(lines, [None, None, None, None]);
+        assert_eq!(folder.kept(), written());
+        assert!(folder.done());
+    }
+}
+
+#[test]
+fn a_new_folder_that_cannot_be_made_is_said() {
+    let folder = Folder::installed();
+    fs::write(folder.new_app(), "a file where the folder goes").unwrap();
+    let line = folder.carry().expect("a line");
+    assert!(line.contains("Atrium") && !line.contains('\n'), "{line}");
 }
 
 #[test]

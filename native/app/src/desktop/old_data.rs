@@ -9,7 +9,7 @@
 //! next start, and then only fills in what this app does not hold yet.
 
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -24,6 +24,8 @@ const OLD: &str = "open-space";
 const NEW: &str = "Atrium";
 const FILES: [&str; 2] = ["window.json", "out-windows.json"];
 const DATABASE: &str = "Local Storage/leveldb";
+/// Held by the start that is carrying, in this app's folder.
+const TURN: &str = "carry.lock";
 /// The preference that says everything was carried.
 const DONE: &str = "carried";
 /// The last bytes of a LevelDB table.
@@ -96,6 +98,11 @@ fn say(line: &str) {
 
 /// Copies what `old` holds into `new`. The line for the log, when there is something to say.
 fn carry(old: &Path, new: &Path, port: u16) -> Option<String> {
+    // before anything is read: a second start waits here, then finds what the first one did
+    let _turn = match turn(new) {
+        Ok(turn) => turn,
+        Err(error) => return Some(format!("previous app's data not carried over, {} cannot be written: {error}", new.display())),
+    };
     let (mut preferences, problem) = Preferences::open(new);
     let mut told = Vec::new();
     match problem {
@@ -153,6 +160,15 @@ fn carry(old: &Path, new: &Path, port: u16) -> Option<String> {
     (!told.is_empty()).then(|| format!("previous app's data: {}", told.join("; ")).replace('\n', " "))
 }
 
+/// Its own turn among the starts of this moment: they share the work files and the preferences. It ends with the file
+/// returned, or with the process.
+fn turn(new: &Path) -> io::Result<File> {
+    fs::create_dir_all(new)?;
+    let file = OpenOptions::new().append(true).create(true).open(new.join(TURN))?;
+    file.lock()?;
+    Ok(file)
+}
+
 /// Whether there is a value under `key`, a null one included.
 fn holds(preferences: &Preferences, key: &str) -> bool {
     preferences.read(key, Value::Null) != Value::Null || preferences.read(key, Value::Bool(true)) != Value::Bool(true)
@@ -168,9 +184,6 @@ fn copy_json(from: &Path, to: &Path) -> io::Result<()> {
         read => read?,
     };
     serde_json::from_slice::<Value>(&bytes)?;
-    if let Some(folder) = to.parent() {
-        fs::create_dir_all(folder)?;
-    }
     // whole or not at all: a half written one would be taken for this app's own at the next start
     let next = to.with_extension("json.next");
     fs::write(&next, bytes)?;
