@@ -41,6 +41,8 @@ const KILL_DELAY: Duration = Duration::from_secs(3);
 const STDERR_TAIL: usize = 1000;
 /// how long the reason it is gone is waited for
 pub(super) const EXIT_WAIT: Duration = Duration::from_secs(1);
+/// how long what it wrote last is waited for once it ended: well within EXIT_WAIT, or the reason comes too late
+const DRAIN_WAIT: Duration = Duration::from_millis(500);
 
 /// A text with each of these values written as `***`, the longest first.
 pub fn masked(text: &str, values: &[String]) -> String {
@@ -149,7 +151,7 @@ pub fn spawn_transport(file: &str, args: &[String], cwd: &Path, env: &Environmen
                         }
                     };
                     // what it wrote last may still be in the pipe, and a program it started may hold it for ever
-                    drained = drained || timeout(EXIT_WAIT, &mut drain).await.is_ok();
+                    drained = drained || timeout(DRAIN_WAIT, &mut drain).await.is_ok();
                     (status, drained)
                 };
                 let tail = said.tail(&secrets);

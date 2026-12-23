@@ -344,6 +344,19 @@ async fn a_real_agent_process_that_dies_at_once_ends_the_run_with_what_it_wrote(
     .await;
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn says_why_even_when_a_program_the_agent_started_holds_its_stderr() {
+    run(async {
+        // it reads what it is asked, says why it cannot, and leaves a program of its own behind
+        let args = ["-c".to_owned(), "read asked; echo 'no licence' >&2; sleep 30 >/dev/null & exit 2".to_owned()];
+        let transport = spawn_transport("/bin/sh", &args, Path::new("."), &environment::current(), &[]);
+        let agent = agent(transport, ".", &Rc::default());
+        assert_eq!(agent.open(OpenOptions::default()).await.map(|_| ()), Err(AcpError::Gone("no licence".into())));
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_close_ends_what_waits_and_nothing_more_is_heard() {
     run(async {
