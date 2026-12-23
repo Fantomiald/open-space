@@ -10,7 +10,7 @@ The canvas of `src/command/TeamFlow.tsx` on Rune's node graph, at the pinned rev
 | Cards | drawn by us (`node_view`), moved with the pointer at any zoom, snapped to the grid of 20, several at once (Cmd+A or a box drawn with Shift, then a drag) |
 | Links | the page's own curve through `set_edge_router`, dashes and colours per link, hit testing on the curve |
 | Keys and screen readers | every card, dot and link is a stop with a name; arrows move the selected card, `[` and `]` change card, Delete removes, a link is made from dot to dot with Enter |
-| Speed | a pan over 40 cards, drawn on the GPU without a window (release, Apple Silicon, 2400 x 1600): 95th frame under 7 ms, worst about 12 ms |
+| Speed | a pan over 40 cards, drawn on the GPU without a window (release, Apple Silicon, 2400 x 1600): 95th percentile between 5 and 8 ms; a rare frame over 16 ms (25 ms at worst) when the computer was busy building |
 
 ## What is missing, and what was done about it
 
