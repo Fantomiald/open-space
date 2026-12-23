@@ -113,6 +113,8 @@ pub struct Held {
     pub arrived: RefCell<Vec<Value>>,
     pub connections: Cell<usize>,
     clients: RefCell<Vec<crate::web::http::Client>>,
+    /// which connection shows which terminal
+    attached: RefCell<Vec<(String, crate::web::http::Client)>>,
     once: RefCell<Rc<Once>>,
     boot: Cell<u32>,
     speaks: RefCell<Option<(String, Vec<String>)>>,
@@ -132,7 +134,7 @@ pub struct StandIn {
     relay: Rc<Relay>,
     port: u16,
     listening: Vec<AbortHandle>,
-    _folder: tempfile::TempDir,
+    folder: tempfile::TempDir,
 }
 
 /// What this computer's side connects with, in place of TLS to the machine's name; `dialled` counts.
@@ -190,6 +192,7 @@ fn welcome(devices: Rc<Devices>, held: Rc<Held>, connection: Connection) {
                 let Some(message) = message.filter(computer_may) else { return };
                 match message {
                     ClientMessage::Send { text, .. } => held.applied.borrow_mut().push(text),
+                    ClientMessage::TerminalAttach { terminal_id } => held.attached.borrow_mut().push((terminal_id, client.clone())),
                     ClientMessage::UnlinkMe => {
                         let _ = devices.revoke(&device_id);
                         client.terminate();
@@ -263,6 +266,9 @@ impl StandIn {
         options.devices = Some(Rc::new(Linked(devices.clone())));
         let (linked, kept) = (devices.clone(), held.clone());
         options.on_connection = Box::new(move |connection| welcome(linked.clone(), kept.clone(), connection));
+        let shown = folder.path().to_owned();
+        // every session works in the machine's folder
+        options.session_file = Some(Box::new(move |_, relative, _| Some(shown.join(relative)).filter(|file| file.is_file())));
         let server = spawn_local(Server::new(options).serve(web, Door::Main)).abort_handle();
         let relay = Rc::new(Relay { swallow: Cell::default(), lumping: Cell::default(), trickle: Cell::default(), relayed: RefCell::default() });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -275,7 +281,19 @@ impl StandIn {
             }
         })
         .abort_handle();
-        Self { devices, held, relay, port, listening: vec![server, relaying], _folder: folder }
+        Self { devices, held, relay, port, listening: vec![server, relaying], folder }
+    }
+
+    /// Where its pictures, uploads and session files are.
+    pub fn folder(&self) -> &std::path::Path {
+        self.folder.path()
+    }
+
+    /// Output of a terminal, to who shows it.
+    pub fn print(&self, terminal_id: &str, data: &str) {
+        for (_, client) in self.held.attached.borrow().iter().filter(|(shown, _)| shown == terminal_id) {
+            client.send(json!({ "t": "terminalOutput", "terminalId": terminal_id, "data": data }).to_string());
+        }
     }
 
     pub fn dial(&self) -> Plain {

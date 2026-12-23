@@ -5,7 +5,7 @@ mod machines;
 mod messages;
 mod shapes;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use connection::{LinkOptions, MachineLink, Timing};
 pub use machines::{Answer, Dial, Machine, Machines, PairOptions, PrivateKey, Tls, post};
