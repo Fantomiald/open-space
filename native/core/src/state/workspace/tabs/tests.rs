@@ -260,11 +260,27 @@ fn says_nothing_when_nothing_waited() {
 }
 
 #[test]
-fn what_was_asked_before_a_connection_was_lost_is_forgotten() {
+fn a_command_waiting_when_the_connection_is_lost_is_dropped_and_said() {
+    // one waiting for a tab asked for, one for a tab whose view has not taken it yet
+    for listed_tab in [false, true] {
+        let mut state = connected();
+        if listed_tab {
+            listed(&mut state, json!([told("t1", "here")]), None, true);
+        }
+        click(&mut state, |tabs, store, effects| tabs.run("here", paste("rm -r build", true), store, effects));
+        let effects = state.lost();
+        assert!(book(&state).opening.is_empty() && book(&state).pastes.is_empty());
+        assert_eq!(notices(&effects), [Notice::NotConnected], "{listed_tab}");
+    }
+}
+
+#[test]
+fn a_tab_asked_for_with_no_command_is_forgotten_quietly() {
     let mut state = connected();
-    click(&mut state, |tabs, store, effects| tabs.open_tab("here", Some(paste("ls", true)), store, effects));
-    state.lost();
+    click(&mut state, |tabs, store, effects| tabs.open_tab("here", None, store, effects));
+    let effects = state.lost();
     assert!(book(&state).opening.is_empty());
+    assert_eq!(notices(&effects), []);
 }
 
 #[test]

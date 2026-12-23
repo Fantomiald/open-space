@@ -130,11 +130,12 @@ impl Workspace {
             return;
         }
         self.files.unsave(store, effects);
-        if connection != self.connection {
-            self.tabs.forget_asked(effects);
-        }
+        // the machines first: what waited for theirs is said by their name
         let lost: Vec<String> = self.reached.difference(&reached).cloned().collect();
         self.tabs.drop_waiting(&lost, store, effects);
+        if connection != self.connection {
+            self.tabs.forget_asked(store, effects);
+        }
         self.connection = connection;
         self.reached = reached;
     }

@@ -175,20 +175,25 @@ impl Tabs {
                 }
                 effects.changed(Change::Terminals);
             }
-            // a session removed takes its panel with it
-            Message::Forgotten { session_id } => {
-                self.shown.remove(session_id);
-                self.book.opening.retain(|_, asked| asked.session_id != *session_id);
-            }
             _ => {}
         }
     }
 
-    /// A connection lost or made again: the answers to what was asked before will not come.
-    pub(super) fn forget_asked(&mut self, effects: &mut Effects) {
-        if !self.book.opening.is_empty() {
-            self.book.opening.clear();
-            effects.changed(Change::Terminals);
+    /// A connection lost or made again: the answers to what was asked before will not come. Lost, a command still
+    /// waiting for its tab is dropped and said: it would run by itself once the server is back.
+    pub(super) fn forget_asked(&mut self, store: &Store, effects: &mut Effects) {
+        let lost = store.connection() != Connection::Live;
+        let unsaid = lost && (!self.book.pastes.is_empty() || self.book.opening.values().any(|asked| asked.paste.is_some()));
+        if self.book.opening.is_empty() && !unsaid {
+            return;
+        }
+        self.book.opening.clear();
+        if lost {
+            self.book.pastes.clear();
+        }
+        effects.changed(Change::Terminals);
+        if unsaid {
+            effects.changed(Change::Notice(Notice::NotConnected));
         }
     }
 

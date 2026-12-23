@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
 use super::{Change, reach_of, send};
-use crate::net::files::preview;
+/// Where a file of a session's folder is got to preview it (http.ts, /files/); `loaded` asks it again once changed.
+pub use crate::net::files::preview as preview_url;
 use crate::protocol::{ClientMessage, FileAction, FileEntry, FileOutcome, Message, SessionFile};
 use crate::rules::machines::machine_of;
 use crate::state::Effects;
@@ -154,11 +155,6 @@ pub fn preview_of(name: &str) -> Option<Preview> {
         "mp3" | "wav" | "m4a" | "aac" | "ogg" | "flac" => Preview::Audio,
         _ => return None,
     })
-}
-
-/// Where a file of a session's folder is got to preview it (http.ts, /files/); `loaded` asks it again once changed.
-pub fn preview_url(session: &str, path: &str, loaded: u64) -> String {
-    preview(session, path, loaded)
 }
 
 /// A path moved or gone: what pointed at it or inside it follows (`to`) or is dropped.
