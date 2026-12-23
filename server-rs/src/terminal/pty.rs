@@ -503,8 +503,10 @@ mod tests {
             let folder = tempfile::tempdir().unwrap();
             let marker = folder.path().join("let-go");
             // what is left writes a second later: that fails once no one holds the other end
-            let (_pty, seen) = start(&format!("trap '' HUP; sh -c \"sleep 1; echo late 2>/dev/null || : >'{}'\" & exit 0", marker.display()));
+            let (pty, seen) = start(&format!("trap '' HUP; sh -c \"sleep 1; echo late 2>/dev/null || : >'{}'\" & exit 0", marker.display()));
             seen.ends().await;
+            // as the tabs do with a shell that ended
+            drop(pty);
             for _ in 0..300 {
                 if marker.exists() {
                     return;
