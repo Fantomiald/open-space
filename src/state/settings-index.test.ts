@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { deviceScope } from '../../server/device-scope.ts';
 import { SETTINGS_SECTIONS } from './sessions.ts';
-import { ROWS, rowShown, sectionsShown, typedNumber } from './settings-index.ts';
+import { ROWS, rowShown, sectionsShown, settingEntries, typedNumber } from './settings-index.ts';
 
 describe('the settings a linked phone shows', () => {
   it('are General, Appearance (its window style and thread font), Usage and About only, whatever the computer allows it', () => {
@@ -15,6 +15,12 @@ describe('the settings a linked phone shows', () => {
     assert.deepEqual(sectionsShown(full, SETTINGS_SECTIONS), sectionsShown(null, SETTINGS_SECTIONS));
     assert.equal(rowShown(full, 'pushPhone'), true);
     assert.equal(rowShown(null, 'pushPhone'), false);
+  });
+});
+
+describe('the Devices section', () => {
+  it('is found by the words of another computer to drive', () => {
+    assert.ok(settingEntries(null).some((entry) => entry.section === 'devices' && /ssh|server|vps/i.test(entry.words)));
   });
 });
 

@@ -9,6 +9,8 @@ import { useSessions } from '../state/sessions.ts';
 import { agentName } from '../state/agent-name.ts';
 import { can, isLimited } from '../state/scope.ts';
 import { LAUNCHER_DRAFT, readDraft, writeDraft } from '../state/drafts.ts';
+import { awaySince, homeOf, onComputer, placeOf, projectFolder, startState, type Machine } from '../state/machines.ts';
+import { readPreference, writePreference } from '../lib/preferences.ts';
 import { isolationOffer, occupants } from '../state/worktrees.ts';
 import { BranchName } from './BranchCard.tsx';
 import { Switch } from './Switch.tsx';
@@ -24,7 +26,7 @@ import { sessionTagHues } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
 import { Snippet } from './Snippet.tsx';
 import { AUTO, type Who, WhoPicker } from './PersonPicker.tsx';
-import { TuneMenu } from './TuneMenu.tsx';
+import { TuneMachine, TuneMenu } from './TuneMenu.tsx';
 import { ResumeSkeleton } from './Skeleton.tsx';
 import { Fibre } from './Fibre.tsx';
 import { SPLIT_HOME, useMedia, WIDE_LAYOUT } from '../lib/media.ts';
@@ -32,8 +34,16 @@ import { SPLIT_HOME, useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 const RESUME_SHOWN = 6;
 
 export function Launcher({ onClose, replacing }: { onClose?: () => void; replacing?: string }) {
-  const roots = useSessions((s) => s.roots);
-  const directories = useSessions((s) => s.directories);
+  // the computer the session will run on, remembered: this one, or a machine linked to it (one unlinked since: this one)
+  const machines = useSessions((s) => s.machines);
+  const [picked, setPicked] = useState(() => readPreference('launch-machine', ''));
+  const chosen = machines[picked];
+  const machine = chosen?.id;
+  const away = chosen && startState(chosen) ? chosen : undefined;
+  const reachable = !away;
+  // its folders, settings, agents and Claude Code, never this computer's in their place
+  const roots = useSessions((s) => homeOf(s, { machine }).roots);
+  const directories = useSessions((s) => homeOf(s, { machine }).directories);
   const found = useSessions((s) => s.conversations);
   const draft = useSessions((s) => s.newSession);
   const openNewSession = useSessions((s) => s.openNewSession);
@@ -46,16 +56,21 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const agents = useSessions((s) => s.agents);
   const scope = useSessions((s) => s.scope);
   const allTeams = useSessions((s) => s.teams.teams);
-  const teams = useMemo(() => (can(scope, 'launchTeam') ? allTeams : []), [allTeams, scope]);
-  const recent = useMemo(() => [...new Set(Object.values(sessions).sort((a, b) => b.createdAt - a.createdAt).map((session) => session.cwd))], [sessions]);
-  const mentionable = useMentionable();
+  // pipelines and the crew are this computer's
+  const teams = useMemo(() => (!machine && can(scope, 'launchTeam') ? allTeams : []), [allTeams, scope, machine]);
+  const recent = useMemo(() => [...new Set(onComputer(Object.values(sessions), machine).sort((a, b) => b.createdAt - a.createdAt).map((session) => session.cwd))], [sessions, machine]);
+  const mentionable = useMentionable(undefined, machine);
   const [asked, setAsked] = useState<Who>(AUTO);
   const team = asked.kind === 'pipeline' ? teams.find((each) => each.id === asked.id) : undefined;
-  const agent = asked.kind === 'agent' ? agents.find((each) => each.id === asked.id) : undefined;
+  const agent = !machine && asked.kind === 'agent' ? agents.find((each) => each.id === asked.id) : undefined;
   const who: Who = team || agent ? asked : AUTO;
 
-  const [folder, setFolder] = useState('');
-  const preferences = useSessions((s) => s.preferences);
+  // a folder typed or picked is one of the computer it was picked on
+  const [folderPick, setFolderPick] = useState<{ machine?: string; path: string }>({ path: '' });
+  const folder = folderPick.machine === machine ? folderPick.path : '';
+  const setFolder = (path: string) => setFolderPick({ machine, path });
+  const local = useSessions((s) => s.preferences);
+  const preferences = useSessions((s) => homeOf(s, { machine }).preferences) ?? local;
   const [model, setModel] = useState(preferences.model);
   const [effort, setEffort] = useState<Effort | undefined>(preferences.effort || undefined);
   const [ultracode, setUltracode] = useState(false);
@@ -64,8 +79,8 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(preferences.permissionMode);
   const defaultAccount = useDefaultAccount();
   const [account, setAccount] = useState<string | null>(null);
-  const workerStatus = useSessions((s) => s.workerStatus);
-  const claudeFound = useSessions((s) => s.claude?.found !== false);
+  const workerStatus = useSessions((s) => homeOf(s, { machine }).workerStatus);
+  const claudeFound = useSessions((s) => homeOf(s, { machine }).claude?.found !== false);
   const limited = useSessions((s) => isLimited(s.scope));
   const readyAgents = limited ? [] : agentClis(preferences).filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences));
   const startsOn = newSessionProvider(preferences, readyAgents, claudeFound);
@@ -75,10 +90,10 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const agentModel = agentPick?.provider === provider ? agentPick.model : '';
   const setAgentModel = (model: string) => setAgentPick({ provider, model });
   const onAgent = provider !== 'claude';
-  const namedTools = useNamedTools(account ?? defaultAccount, provider === 'claude' ? null : provider);
+  const namedTools = useNamedTools(account ?? defaultAccount, provider === 'claude' ? null : provider, machine);
   const chooseProvider = (next: WorkerCli | 'claude') => { setChosenProvider(next); setAgentPick(null); if (next !== 'claude') setResumeId(null); };
   // the settings arrive with the server's hello, maybe after the launcher showed
-  useEffect(() => { setModel(preferences.model); setEffort(preferences.effort || undefined); setPermissionMode(preferences.permissionMode); }, [preferences.model, preferences.effort, preferences.permissionMode]);
+  useEffect(() => { setModel(preferences.model); setEffort(preferences.effort || undefined); setPermissionMode(preferences.permissionMode); }, [machine, preferences.model, preferences.effort, preferences.permissionMode]);
   // kept while a session is open in its place: going back finds it again
   const [text, setTyped] = useState(() => readDraft(LAUNCHER_DRAFT));
   const setText = useCallback((value: string) => { writeDraft(LAUNCHER_DRAFT, value); setTyped(value); }, []);
@@ -89,55 +104,66 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const wanted = query.trim();
   const field = useRef<HTMLTextAreaElement>(null);
   const resumeBox = useResumeHeight();
-  const attachments = useAttachments('launcher');
+  const attachments = useAttachments('launcher', machine);
   // a project picked in the header is where a new session goes, while it is one the sessions may work in
   const { project } = useProjects();
-  const startFolder = defaultFolder(roots, project || preferences.defaultFolder);
+  const startFolder = defaultFolder(roots, projectFolder(project, machine) || preferences.defaultFolder);
   const cwd = team ? team.cwd : folder.trim() || startFolder;
-  const conversations = found && found.cwd === cwd && found.query === wanted ? found.list : null;
+  /** the folder as the page keys it: the same path on two computers is two folders */
+  const place = placeOf(machine, cwd);
+  const conversations = found && found.cwd === place && found.query === wanted ? found.list : null;
   const wide = useMedia(WIDE_LAYOUT);
   const split = useMedia(SPLIT_HOME);
   const folded = !wide && !onClose && !split;
   const [expanded, setExpanded] = useState(false);
 
   // the folder's repository, asked for once the user stops typing it: whether to offer a branch of its own
-  const repo = useSessions((s) => s.folderRepos[cwd]);
+  const repo = useSessions((s) => s.folderRepos[place]);
   const openBranches = useSessions((s) => s.openBranches);
   useEffect(() => {
-    if (!cwd || !live) return;
-    const timer = window.setTimeout(() => send({ t: 'folderInfo', cwd }), 250);
+    if (!cwd || !live || !reachable) return;
+    const timer = window.setTimeout(() => send({ t: 'folderInfo', cwd, machine }), 250);
     return () => window.clearTimeout(timer);
-  }, [cwd, live, send]);
-  const taken = useMemo(() => (repo ? occupants(Object.values(sessions), repo) : []), [repo, sessions]);
+  }, [cwd, machine, reachable, live, send]);
+  const taken = useMemo(() => (repo ? occupants(onComputer(Object.values(sessions), machine), repo) : []), [repo, sessions, machine]);
   const offer = isolationOffer(preferences.isolate, repo, taken.length);
   const [isolateChoice, setIsolateChoice] = useState<{ cwd: string; isolated: boolean } | null>(null);
   const [base, setBase] = useState<{ cwd: string; branch: string } | null>(null);
   const [choosingBase, setChoosingBase] = useState(false);
   const resuming = resumeId !== null;
   const canIsolate = !resuming && !team && !!repo?.branch;
-  const isolated = canIsolate && (isolateChoice?.cwd === cwd ? isolateChoice.isolated : offer.checked);
-  const startBase = base?.cwd === cwd && repo?.branches.includes(base.branch) ? base.branch : repo?.branch ?? '';
-  const chooseIsolated = (next: boolean) => setIsolateChoice({ cwd, isolated: next });
+  const isolated = canIsolate && (isolateChoice?.cwd === place ? isolateChoice.isolated : offer.checked);
+  const startBase = base?.cwd === place && repo?.branches.includes(base.branch) ? base.branch : repo?.branch ?? '';
+  const chooseIsolated = (next: boolean) => setIsolateChoice({ cwd: place, isolated: next });
 
-  useEffect(() => { if (live) send({ t: 'directories' }); }, [live, send]);
+  // `roots` is new at each word of a machine back from away, which forgot the folders it had listed
+  useEffect(() => { if (live && reachable) send({ t: 'directories', machine }); }, [machine, reachable, roots, live, send]);
+
+  const chooseMachine = useCallback((id: string) => {
+    writePreference('launch-machine', id);
+    setPicked(id);
+    setResumeId(null); setAsked(AUTO); setChosenProvider(null); setAgentPick(null); setAgentChoices({}); setQuery(''); setAllShown(false);
+  }, []);
 
   // a request for a new session (N, the palette, the room) lands here: the field takes the focus and the command asked for
   useEffect(() => {
     if (!draft) return;
-    if (draft.resumeIn || draft.folder) setFolder(draft.resumeIn || draft.folder || '');
+    const path = draft.resumeIn || draft.folder;
+    if ((path || draft.machine) && draft.machine !== machine) chooseMachine(draft.machine ?? '');
+    if (path) setFolderPick({ machine: draft.machine, path });
     if (draft.command) setText(draft.command);
     if (folded) setExpanded(true);
     field.current?.focus();
     openNewSession(null);
-  }, [draft, folded, openNewSession, setText]);
+  }, [draft, folded, machine, openNewSession, setText, chooseMachine]);
 
   // the folder's conversations, asked for once the user stops typing it or the words to find
   useEffect(() => {
-    if (!cwd || !live || team || !providerCan(provider, 'resumeList')) return;
+    if (!cwd || !live || !reachable || team || !providerCan(provider, 'resumeList')) return;
     setResumeId(null);
-    const timer = window.setTimeout(() => send({ t: 'conversations', cwd, ...(wanted ? { query: wanted } : {}) }), 250);
+    const timer = window.setTimeout(() => send({ t: 'conversations', cwd, machine, ...(wanted ? { query: wanted } : {}) }), 250);
     return () => window.clearTimeout(timer);
-  }, [cwd, wanted, live, send, team, provider]);
+  }, [cwd, machine, reachable, wanted, live, send, team, provider]);
 
   const tune = (change: TuneChange) => {
     if (change.model !== undefined) (onAgent ? setAgentModel : setModel)(change.model);
@@ -149,7 +175,10 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   };
 
   const message = text.trim();
-  const ready = team ? message !== '' : !attachments.preparing && (message !== '' || attachments.items.length > 0 || resuming);
+  // asked of the machine and not there yet: what was typed stays, and is not asked twice
+  const waiting = useSessions((s) => !!machine && s.machineStart?.machine === machine);
+  const ready = !waiting && (team ? message !== '' : !attachments.preparing && (message !== '' || attachments.items.length > 0 || resuming));
+  const why = away ? whyAway(away) : '';
   const chooseWho = (next: Who) => {
     setAsked(next);
     const chosen = next.kind === 'agent' ? agents.find((each) => each.id === next.id) : undefined;
@@ -158,15 +187,26 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   };
   const done = () => { setText(''); attachments.clear(); setResumeId(null); setAsked(AUTO); setExpanded(false); };
   const start = () => {
-    if (!ready || !cwd) return;
+    if (!ready) return;
+    if (away) { useSessions.getState().toast('error', why); return; }
+    if (!cwd) return;
     if (team) { if (!live) return; if (launchTeam(team.id, message)) done(); return; }
     const images = attachments.uploads;
     const files = attachments.files;
     const isolate = isolated ? { isolate: startBase && startBase !== repo?.branch ? { base: startBase } : {} } : {};
     const name = agent ? { agent: agent.id } : {};
     // the text and the pictures stay when they could not leave (too long, not connected)
-    if (!createSession({ cwd, model, ...(effort && providerCan(provider, 'effort') ? { effort } : {}), ...(ultracode && providerCan(provider, 'ultracode') ? { ultracode } : {}), ...(fastMode && providerCan(provider, 'fastMode') ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...isolate, account: account ?? defaultAccount, ...(!resuming ? { provider, ...(onAgent && agentModel ? { providerModel: agentModel } : {}), ...(provider !== 'claude' && agentChoices[provider] ? { providerOptions: agentChoices[provider] } : {}) } : {}) })) return;
-    done();
+    if (!createSession({ cwd, model, ...(effort && providerCan(provider, 'effort') ? { effort } : {}), ...(ultracode && providerCan(provider, 'ultracode') ? { ultracode } : {}), ...(fastMode && providerCan(provider, 'fastMode') ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...isolate, ...(machine ? {} : { account: account ?? defaultAccount }), ...(!resuming ? { provider, ...(onAgent && agentModel ? { providerModel: agentModel } : {}), ...(provider !== 'claude' && agentChoices[provider] ? { providerOptions: agentChoices[provider] } : {}) } : {}) }, machine, machine ? clearSent() : undefined)) return;
+    if (!machine) done();
+  };
+  /** For a machine, once the session shows there: takes away what left with it, and nothing written or attached since. */
+  const clearSent = () => {
+    const sent = attachments.items.map((item) => item.id);
+    return () => {
+      if (readDraft(LAUNCHER_DRAFT) === text) setText('');
+      attachments.drop(sent);
+      setResumeId(null); setAsked(AUTO); setExpanded(false);
+    };
   };
 
   const words = t.composer.launcher;
@@ -201,11 +241,29 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     </Tooltip>
   );
 
+  const computers = Object.values(machines);
+  let note = why;
+  if (waiting && chosen) note = away ? words.startingAway(chosen.name) : words.startingOn(chosen.name);
   const folderMenu = (
-    <FolderMenu
-      directories={directories} recent={recent} value={team ? team.cwd : folder} startFolder={team ? team.cwd : startFolder} quickKeys={quickKeys}
-      onChange={setFolder} disabled={!!team} title={team ? words.pipelineFolder : undefined}
-    />
+    <>
+      {computers.length > 0 && (
+        <span className="cp-chip cp-launcher__machine" data-select data-away={away ? true : undefined}>
+          <select aria-label={words.computer} title={why || undefined} value={machine ?? ''} onChange={(e) => chooseMachine(e.target.value)}>
+            <option value="">{words.thisComputer}</option>
+            {computers.map((each) => (
+              <option key={each.id} value={each.id} disabled={each.state !== 'online' && each.id !== machine}>
+                {each.state === 'online' ? each.name : `${each.name} (${words.machineOption[each.state]})`}
+              </option>
+            ))}
+          </select>
+        </span>
+      )}
+      {/* none to show for a machine not heard from */}
+      {(!machine || cwd) && <FolderMenu
+        key={machine ?? ''} directories={directories} recent={recent} value={team ? team.cwd : folder} startFolder={team ? team.cwd : startFolder} quickKeys={machine ? '' : quickKeys} local={!machine}
+        onChange={setFolder} disabled={!!team || !!away} title={team ? words.pipelineFolder : why || undefined}
+      />}
+    </>
   );
   const sectionChip = section && (
     <button type="button" className="cp-launcher__section" title={words.leaveSection} aria-label={`${words.inSection(section.name)}, ${words.leaveSection}`} onClick={() => useSessions.setState({ newSessionSection: null })}>
@@ -223,7 +281,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
                   <> {branchWords.startsOn(null)} <BranchName name={preview} />{branchWords.from}{' '}
                     {choosingBase ? (
                       <span className="cp-chip" data-select>
-                        <select aria-label={branchWords.base} value={startBase} autoFocus onChange={(e) => { setBase({ cwd, branch: e.target.value }); setChoosingBase(false); }} onBlur={() => setChoosingBase(false)}>
+                        <select aria-label={branchWords.base} value={startBase} autoFocus onChange={(e) => { setBase({ cwd: place, branch: e.target.value }); setChoosingBase(false); }} onBlur={() => setChoosingBase(false)}>
                           {repo.branches.map((branch) => <option key={branch} value={branch}>{branch}</option>)}
                         </select>
                       </span>
@@ -263,26 +321,27 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
           <CommandField
             provider={provider}
             ref={field} id="launcher-field" label={words.fieldLabel} value={text} onChange={setText} onSubmit={() => { if (message || attachments.items.length || resuming) start(); }}
-            onPaste={attachments.onPaste} people={mentionable} tools={namedTools} paths={{ cwd }}
+            onPaste={attachments.onPaste} people={mentionable} tools={namedTools} paths={{ cwd, machine }}
             placeholder={resuming ? words.placeholderResume : words.placeholder}
           />
           {shown && (
             <div className="cp-launcher__options">
               {!team && <AddMenu attachments={attachments} onCommands={() => insert('/')} onMention={() => insert('@')} />}
               {folded ? folderMenu : <span className="cp-launcher__where-inline">{folderMenu}</span>}
-              {(agents.length > 0 || teams.length > 0) && <WhoPicker agents={agents} teams={teams} chosen={who} onChoose={chooseWho} />}
+              {!machine && (agents.length > 0 || teams.length > 0) && <WhoPicker agents={agents} teams={teams} chosen={who} onChoose={chooseWho} />}
               {!team && (
-                <TuneMenu
+                <TuneMachine value={machine}><TuneMenu
                   tuning={onAgent ? { model: agentModel, permissionMode, chosen: agentChoices[provider] } : { model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune}
-                  isolation={canIsolate && !(repo && (offer.shown || isolated)) ? { isolated, onChange: chooseIsolated } : undefined} account={{ id: account ?? defaultAccount, onChange: setAccount }}
+                  isolation={canIsolate && !(repo && (offer.shown || isolated)) ? { isolated, onChange: chooseIsolated } : undefined} account={machine ? undefined : { id: account ?? defaultAccount, onChange: setAccount }}
                   provider={resuming || limited ? undefined : { value: provider, onChange: chooseProvider }}
-                />
+                /></TuneMachine>
               )}
               {sendButton}
             </div>
           )}
           {folded && !expanded && sendButton}
         </div>
+        {note && <p className="cp-launcher__away" role="status">{note}</p>}
         {folded && !expanded && <button type="button" className="cp-launcher__fab" aria-label={words.label} onClick={() => field.current?.focus()}><PlusIcon /></button>}
 
         {!folded && (
@@ -293,18 +352,18 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
               {sectionChip}
             </div>
             {shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
-            <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort}</p>
+            {!machine && <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort}</p>}
           </div>
         )}
         {folded && shown && sectionChip}
         {folded && shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
         {shown && tidy && (
           <p className="cp-launcher__tidy">
-            <CleanIcon />{branchWords.tidy(repo.merged, folderName(repo.root))} <button type="button" className="cp-link" onClick={() => openBranches(cwd)}>{branchWords.tidyAction}</button>
+            <CleanIcon />{branchWords.tidy(repo.merged, folderName(repo.root))} <button type="button" className="cp-link" onClick={() => openBranches(cwd, machine)}>{branchWords.tidyAction}</button>
           </p>
         )}
 
-        {shown && !team && providerCan(provider, 'resumeList') && (
+        {shown && !team && !away && providerCan(provider, 'resumeList') && (
           <section ref={resumeBox.list} className="cp-resume" aria-label={words.conversationsOf(homeRelative(cwd))}>
             <div className="cp-resume__head">
               <h3>{words.resume}</h3>
@@ -342,7 +401,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
             )}
           </section>
         )}
-        {shown && !team && !providerCan(provider, 'resumeList') && (
+        {shown && !team && !away && !providerCan(provider, 'resumeList') && (
           <section ref={resumeBox.note} className="cp-resume" data-agent aria-label={words.resume}>
             <div className="cp-resume__head"><h3>{words.resume}</h3></div>
             <p className="cp-resume__status cp-muted">{words.resumeOnAgent(agentName(provider, preferences))}</p>
@@ -351,6 +410,14 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       </form>
     </aside>
   );
+}
+
+/** Why no session can start on a machine for now. */
+function whyAway(machine: Machine): string {
+  const words = t.composer.launcher;
+  const state = startState(machine) ?? 'connecting';
+  if (state === 'offline') return words.offline(machine.name, awaySince(machine) ?? '');
+  return words[state](machine.name);
 }
 
 /**

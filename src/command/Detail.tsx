@@ -12,6 +12,7 @@ import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { displayName, attentionKind, isPaused, isWorking } from '../state/queue.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { useTerminals } from '../state/terminals.ts';
+import { machineOf, windowAsks } from '../state/machines.ts';
 import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
@@ -55,6 +56,7 @@ import { useMenuBelow } from './useMenuBelow.ts';
 import { TagEditor } from './TagEditor.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
 import { FibreLine } from './Fibre.tsx';
+import { MachineAwayLine, MachineBadge, useReach } from './MachineBadge.tsx';
 
 const NO_EVENTS: never[] = [];
 const COMPACT_CHIPS = '(max-width: 84.5rem)';
@@ -62,9 +64,10 @@ const isSideView = (view: PanelView, team: boolean) => view === 'changes' || vie
 
 const TerminalDrawer = lazy(() => import('./TerminalPanel.tsx').then((module) => ({ default: module.TerminalDrawer })));
 
-/** The session's integrated terminal, while its panel is open (src/state/terminals.ts) and the server has one. */
+/** The session's integrated terminal, while its panel is open (src/state/terminals.ts) and its computer has one. */
 function TerminalSlot({ sessionId }: { sessionId: string }) {
-  const shown = useTerminals((s) => s.shown[sessionId] === true && s.available);
+  // a machine has its own terminal, whatever this computer's server can do
+  const shown = useTerminals((s) => s.shown[sessionId] === true && (s.available || machineOf(sessionId) !== null));
   return shown ? <Suspense fallback={null}><TerminalDrawer sessionId={sessionId} /></Suspense> : null;
 }
 
@@ -169,7 +172,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const openSearch = useSessions((s) => s.openSearch);
   const seen = useSessions((s) => s.seen);
   const feed = useMemo(() => buildFeed(events), [events]);
-  const pages = useMemo(() => publishedPages(feed.items), [feed]);
+  const pages = useMemo(() => publishedPages(feed.items, sessionId), [feed, sessionId]);
   const agents = useMemo(() => feed.items.filter((item): item is Subagent => item.kind === 'subagent'), [feed]);
   // its agent is at work in its browser: the chip says so, and the view shows who drives
   const running = !!session && isRunning(session);
@@ -220,11 +223,14 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   // what it changed, asked again at the end of each of its turns and when a sub-agent comes or goes
   const turns = session?.turns, helpers = session?.subagents.length, isolated = !!session?.worktree;
   const branches = useCan('branch'), keys = useCan('secrets');
+  // a machine's is asked once it has spoken to this page, and again after each cut
+  const reach = useReach(session?.machine);
+  // a branch may change outside its turns too (a commit from the terminal): looked at again when the window opens;
+  // `helpers` asks again when a sub-agent comes or goes
   useEffect(() => {
-    if (live && turns !== undefined) send({ t: 'changes', sessionId });
-    // a branch may change outside its turns too (a commit from the terminal): looked at again when the window opens
-    if (live && isolated && branches) send({ t: 'branch', sessionId, action: 'refresh' });
-  }, [sessionId, live, turns, helpers, isolated, branches, gitMoved, send]);
+    if (!live) return;
+    for (const message of windowAsks(sessionId, { reach, turns, branch: isolated && branches })) send(message);
+  }, [sessionId, live, reach, turns, helpers, isolated, branches, gitMoved, send]);
   const openBranches = useSessions((s) => s.openBranches);
   const [editing, setEditing] = useState<'name' | null>(null);
   const { leave, dialog } = useLeaving(hide);
@@ -270,6 +276,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const asidePanel = <CodeRunContext value={session.id}><AsidePanel session={session} /></CodeRunContext>;
   const bottom = (
     <>
+      <MachineAwayLine session={session} />
       {first && (first.secrets ? <SecretPrompt key={first.requestId} sessionId={session.id} prompt={first} />
         : first.questions ? <QuestionPrompt key={first.requestId} sessionId={session.id} prompt={first} session={session} />
         : <PermissionPrompt key={first.requestId} sessionId={session.id} prompt={first} more={others.length} session={session} />)}
@@ -314,6 +321,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
               {session.untrusted && <span className="cp-detail__untrusted" role="img" aria-label={t.session.detail.untrusted} title={t.session.detail.untrustedTitle}><ShieldOffIcon /></span>}
             </h2>
           )}
+          <MachineBadge session={session} since={false} />
           <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} suggested={session.suggestedTag} onDropSuggested={() => send({ t: 'dismissSuggestedTag', sessionId: session.id })} /></span>
           <ChipLine compact={several || narrowScreen}>
             {[
@@ -327,7 +335,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
                 </button>
               ) : null,
               session.worktree ? (
-                <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd)}>
+                <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd, session.machine)}>
                   <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
                 </button>
               ) : null,

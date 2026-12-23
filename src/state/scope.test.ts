@@ -44,3 +44,16 @@ describe('what the page may ask of the server', () => {
     assert.deepEqual(changedSettings(null, draft, after), { reduceMotion: true });
   });
 });
+
+describe('on a session of a machine', () => {
+  const machine: DeviceScope = { messages: ['send', 'shell'], preferences: [] };
+
+  it('only what both the page and the machine allow', () => {
+    assert.equal(can(null, 'shell', machine), true);
+    assert.equal(can(null, 'saveKey', machine), false);
+    assert.equal(can(phone, 'send', machine), true);
+    assert.equal(can(phone, 'shell', machine), false, 'the phone’s own scope applies first');
+    assert.equal(can({ ...phone, full: true }, 'saveKey', machine), false);
+    assert.equal(can(phone, 'writeFile', null), false, 'a session of this computer: the page’s scope alone');
+  });
+});

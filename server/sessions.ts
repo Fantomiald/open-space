@@ -1481,6 +1481,8 @@ export class SessionManager {
         throw error;
       }
     }
+    // only once its first message is taken: the page that asked reads its id as « started » and lets go of what was typed
+    if (options.ref) session.askedBy(options.ref);
     // Remote Control needs the process, which waits for the worktree; there is none on another agent
     const remote = () => (info.provider ? undefined : started.remote ? this.remoteOn(session) : this.remoteByDefault(session));
     if (kept && repo) void this.reviveWorktree(info.id, repo, kept.branch, kept.note.base).then(remote);

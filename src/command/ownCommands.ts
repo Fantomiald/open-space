@@ -30,7 +30,7 @@ export function runOwnCommand(name: OwnName, argument: string, session: SessionI
     // "/login" starts the login at once, "/logout" asks first: both on the account's row, where it shows how it goes
     case 'login': s.openSettings(true, 'accounts'); s.claudeLogin(); return true;
     case 'logout': s.openSettings(true, 'accounts'); return true;
-    case 'resume': s.openNewSession({ resumeIn: session?.cwd ?? '' }); return true;
+    case 'resume': s.openNewSession({ resumeIn: session?.cwd ?? '', machine: session?.machine }); return true;
   }
   if (!session || !id) return false;
   switch (name) {

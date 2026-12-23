@@ -465,6 +465,14 @@ function SalonTabs({ flow }: { flow: boolean }) {
   );
 }
 
+/** What an agent sent with a message of the room: several pictures side by side, else each file on its own. */
+function PostFiles({ post, onView }: { post: TeamPost; onView: (image: Viewed) => void }) {
+  const files = post.files ?? [];
+  if (!files.length) return null;
+  if (files.length > 1 && files.every(isVisual)) return <div className="cp-result" data-plain="true"><ResultStrip files={files} labels={[]} sessionId="" onView={onView} /></div>;
+  return <div className="cp-feed__files">{files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={post.text ?? ''} onView={onView} />)}</div>;
+}
+
 export function RunFlowView({ sessionId, upright = true }: { sessionId: string; upright?: boolean }) {
   const tag = useSessions((s) => s.sessions[sessionId]?.team);
   const run = useSessions((s) => s.teams.runs.find((each) => each.id === tag?.runId));
@@ -649,9 +657,8 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                     )}
                     {script && <ScriptPost run={run} post={post} />}
                     {!script && post.text && !post.result && addressedParts(post.kind === 'sentBack' ? `@${personOf(post.members?.[0])?.name ?? ''} ${post.text}` : post.text, mentions).map((part) => <LongText key={part} text={part} names={mentions} />)}
-                    {post.result ? <ResultCard files={post.files ?? []} result={post.result} {...cards.get(post)} onView={setViewing} />
-                      : post.files && post.files.length > 1 && post.files.every(isVisual) ? <div className="cp-result" data-plain="true"><ResultStrip files={post.files} labels={[]} onView={setViewing} /></div>
-                      : post.files?.length ? <div className="cp-feed__files">{post.files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={post.text ?? ''} onView={setViewing} />)}</div> : null}
+                    {post.result ? <ResultCard files={post.files ?? []} result={post.result} sessionId="" {...cards.get(post)} onView={setViewing} />
+                      : <PostFiles post={post} onView={setViewing} />}
                   </div>
                 </li>
               );

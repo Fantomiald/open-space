@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { boardOf, checksState, stageOf, type GitAction, type GitFile, type GitOutcome, type GitRange, type GitRepo, type GitState, type PrAction, type PrDetail, type PrPilot, type PrStage, type PrThread } from '../../shared/git.ts';
+import { machineOf } from '../../shared/machines.ts';
 import type { ClientMessage, PullRequestLink, ServerMessage } from '../../shared/protocol.ts';
 
 export type GitTab = 'changes' | 'pr';
@@ -18,7 +19,7 @@ export const pathKey = (root: string, path: string) => (root ? `${root}/${path}`
 
 let transport: (message: ClientMessage) => boolean = () => false;
 export const setGitTransport = (send: (message: ClientMessage) => boolean) => { transport = send; };
-const waiting = new Map<string, (outcome: GitOutcome) => void>();
+const waiting = new Map<string, { machine: string | null; resolve: (outcome: GitOutcome) => void }>();
 let last = 0;
 
 interface GitStore {
@@ -46,9 +47,9 @@ interface GitStore {
   receive: (message: ServerMessage) => void;
 }
 
-const ask = (send: (id: string) => ClientMessage, offline: string): Promise<GitOutcome> => new Promise((resolve) => {
+const ask = (sessionId: string, send: (id: string) => ClientMessage, offline: string): Promise<GitOutcome> => new Promise((resolve) => {
   const id = `g${Date.now().toString(36)}-${++last}`;
-  waiting.set(id, resolve);
+  waiting.set(id, { machine: machineOf(sessionId), resolve });
   if (transport(send(id))) return;
   waiting.delete(id);
   resolve({ ok: false, why: offline });
@@ -57,10 +58,12 @@ const ask = (send: (id: string) => ClientMessage, offline: string): Promise<GitO
 let offlineText = () => '';
 export const setOfflineText = (text: () => string) => { offlineText = text; };
 
-/** A connection lost: what was asked is not known to have been done. */
-export function dropWaiting() {
-  for (const resolve of waiting.values()) resolve({ ok: false, why: offlineText() });
-  waiting.clear();
+/** A connection lost, to this computer or to one `machine`: what was asked is not known to have been done. */
+export function dropWaiting(machine?: string) {
+  for (const [id, asked] of waiting) if (machine === undefined || asked.machine === machine) {
+    waiting.delete(id);
+    asked.resolve({ ok: false, why: offlineText() });
+  }
 }
 
 export const useGit = create<GitStore>((set, get) => ({
@@ -71,8 +74,8 @@ export const useGit = create<GitStore>((set, get) => ({
     transport(source.kind === 'pr' ? { t: 'prFiles', sessionId, url: source.url } : { t: 'gitFiles', sessionId, root, range: source });
   },
   readPr: (sessionId, url, known = false) => { transport({ t: 'pr', sessionId, url, ...(known ? { known: true as const } : {}) }); },
-  act: (sessionId, action) => ask((id) => ({ t: 'gitAct', sessionId, id, action }), offlineText()),
-  actPr: (sessionId, url, action) => ask((id) => ({ t: 'prAct', sessionId, url, id, action }), offlineText()),
+  act: (sessionId, action) => ask(sessionId, (id) => ({ t: 'gitAct', sessionId, id, action }), offlineText()),
+  actPr: (sessionId, url, action) => ask(sessionId, (id) => ({ t: 'prAct', sessionId, url, id, action }), offlineText()),
   show: (sessionId, view) => set((s) => ({ views: { ...s.views, [sessionId]: { ...VIEW, ...s.views[sessionId], ...view } } })),
   openFile: (sessionId, file) => set((s) => {
     const { [sessionId]: _closed, ...others } = s.open;
@@ -98,7 +101,14 @@ export const useGit = create<GitStore>((set, get) => ({
         set((s) => ({ prs: { ...s.prs, [key]: { detail: message.detail ?? before?.detail, pilot: message.pilot, ...(message.error ? { error: message.error } : {}) } } }));
         break;
       }
-      case 'gitDone': waiting.get(message.id)?.(message.outcome); waiting.delete(message.id); break;
+      case 'gitDone': {
+        const asked = waiting.get(message.id);
+        // an answer counts from the computer asked only
+        if (!asked || asked.machine !== (message.machine ?? null)) break;
+        waiting.delete(message.id);
+        asked.resolve(message.outcome);
+        break;
+      }
       default:
     }
   },

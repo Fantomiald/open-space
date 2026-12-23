@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { SessionInfo } from '../../shared/protocol.ts';
 import { filterCounts, launchablePipelines, searchResults } from './search.ts';
 
 const pipelines = [{ id: 'a', name: 'Release', agents: 3 }, { id: 'b', name: 'Ticket', agents: 4 }];
@@ -39,4 +40,14 @@ test('the request is only what looks like one: a name alone or a short search le
   assert.equal(request(' release ', 'pipeline'), '');
   assert.equal(request('release ajoute le mail'), 'ajoute le mail');
   assert.equal(request('gift card email'), 'gift card email');
+});
+
+test('the sessions of a machine are found by its name', () => {
+  const session = (id: string, machine?: string) => ({ id, name: id, cwd: '/work/app', stateSince: 0, lastMessage: '', command: '', ...(machine ? { machine } : {}) }) as SessionInfo;
+  const sessions = [session('here'), session('abcd1234_s1', 'abcd1234')];
+  const found = (query: string, machines?: Record<string, { name: string }>) => searchResults({ ...empty, sessions, machines, query, filter: 'session' })
+    .flatMap((group) => group.results).map((result) => (result.kind === 'session' ? result.session.id : ''));
+  assert.deepEqual(found('studio', { abcd1234: { name: 'Studio' } }), ['abcd1234_s1']);
+  assert.deepEqual(found('studio app', { abcd1234: { name: 'Studio' } }), ['abcd1234_s1']);
+  assert.deepEqual(found('studio'), []);
 });

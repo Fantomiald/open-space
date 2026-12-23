@@ -30,4 +30,8 @@ export const focus = {
   checks: { passing: 'CI verte', failing: 'CI rouge', pending: 'CI en cours' } as Readonly<Record<string, string>>,
   fileStatus: { modified: 'modifié', added: 'nouveau', deleted: 'supprimé', outside: 'hors dossier' } as Readonly<Record<string, string>>,
   tabBar: 'Navigation',
+  machineAway: (name: string) => `${name} n’est pas connectée : ce qui est affiché date d’avant la coupure.`,
+  machineTyping: (name: string) => `${name} n’est pas connectée : rien de ce qui est tapé n’est envoyé.`,
+  machineNoChrome: (name: string) => `Pas de Chrome trouvé sur ${name} : le navigateur ne peut pas s’y ouvrir.`,
+  machineDropped: (name: string) => `${name} s’est déconnectée : ce qui attendait son terminal est abandonné.`,
 };

@@ -749,7 +749,7 @@ export const fr = {
     firstConnection: (name: string) => `${name} s’est connecté pour la première fois.`,
     revoked: (name: string) => `${name} n’est plus relié.`,
     revokedAll: (count: number) => (count === 1 ? 'L’appareil relié ne l’est plus.' : `Les ${count} appareils reliés ne le sont plus.`),
-    forbidden: 'Pas autorisé depuis un téléphone.',
+    forbidden: 'Pas autorisé depuis un appareil lié.',
     /** the phone's access went down by itself (server/index.ts accessChanged), per reason (shared/access.ts AccessWait) */
     accessLost: {
       starting: 'Accès téléphone coupé: Tailscale ne répond pas encore.',
@@ -760,10 +760,25 @@ export const fr = {
       failed: 'Accès téléphone coupé: Tailscale ne sert plus l’adresse du téléphone.',
     },
     accessBack: 'Accès téléphone rétabli.',
-    noAccess: 'Cet accès n’est pas prêt: règle-le d’abord dans Réglages > Appareils, étape 1. Le code mène à son adresse.',
+    noAccess: 'Cet accès n’est pas prêt: règle-le d’abord dans Réglages > Appareils. Le code mène à son adresse.',
     full: (max: number) => `Déjà ${max} appareils reliés: révoque-en un d’abord.`,
   },
   /** the pull requests linked to the sessions, read through gh and gt (server/forges.ts) */
+  /** the other computers running Atrium that this one drives (server/machines.ts) */
+  machines: {
+    address: 'Ce n’est pas l’adresse d’une machine: colle celle qu’elle a affichée (https://nom.ts.net/computer#…).',
+    full: 'Une machine au plus: retire d’abord celle qui est reliée.',
+    closed: 'Aucune liaison n’est en attente à cette adresse: refais un lien sur la machine.',
+    refused: 'La machine a refusé la liaison.',
+    expired: 'Le lien a expiré: refais-en un sur la machine.',
+    cancelled: 'La machine a annulé la liaison: refais un lien sur la machine.',
+    noRoom: 'Cette machine n’a plus de place pour un appareil: retires-en un là-bas.',
+    unreachable: (address: string) => `Impossible de joindre ${address}: vérifie que Tailscale est allumé ici et là-bas.`,
+    notArrived: (name: string) => `Ce que tu viens d’envoyer à ${name} n’est peut-être pas arrivé.`,
+    offline: (name: string) => `${name} n’est pas connectée : rien n’a été envoyé.`,
+    notThere: (name: string) => `Impossible sur ${name}.`,
+    gone: 'Cette machine n’est plus liée.',
+  },
   tagRules: {
     invalid: 'Une règle a besoin d’au moins une condition et une action valides (when, then). Conditions: { kind: "repo", repos: [chemins] }, { kind: "text", text, fields: ["title", "branch", "message"] }, { kind: "pr", state, target }, { kind: "run", state }. Actions: { kind: "add" | "remove" | "section", value }.',
     unknown: (id: string, ids: readonly string[]) => `Aucune règle « ${id} ». Règles: ${ids.join(', ') || 'aucune'} (list_tag_rules).`,

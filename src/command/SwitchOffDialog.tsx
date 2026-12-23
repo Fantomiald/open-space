@@ -18,12 +18,13 @@ export function SwitchOffDialog({ session, onClose }: { session: SessionInfo; on
   const closeOpen = useSessions((s) => s.closeOpen);
   const worktree = session.worktree;
   // a phone without the branches keeps the branch: merging or throwing it away is the desktop's (server/device-scope.ts)
-  const branches = useCan('branch');
+  const branches = useCan('branch', session);
   if (!worktree) return null;
   const words = t.branches.switchOff;
   const status = worktree.status;
   const switchOff = (branch: 'merge' | 'keep' | 'discard') => {
-    send({ t: 'forget', sessionId: session.id, branch });
+    // not sent (nothing connected there): the question stays, the session too
+    if (!send({ t: 'forget', sessionId: session.id, branch })) return;
     onClose();
     // merging first: the session stays open until it is merged, to follow it
     if (branch !== 'merge') closeOpen(session.id);

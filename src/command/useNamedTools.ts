@@ -10,7 +10,10 @@ export interface MentionableTool extends NamedTool { detail: string; shownLogo: 
 
 export const namedLogo = ({ name, server, tool, logo }: NamedTool, chosen: ToolLogos | undefined) => logoOf({ name: server ?? name, tool, logo }, chosen) ?? 'server';
 
-export function useNamedTools(account: string, agent: WorkerCli | null): readonly MentionableTool[] {
+const NONE: readonly MentionableTool[] = [];
+
+/** `machine`: a session of another computer, whose tools this one does not know: none is offered. */
+export function useNamedTools(account: string, agent: WorkerCli | null, machine?: string): readonly MentionableTool[] {
   const tools = useSessions((s) => s.tools);
   const uses = useSessions((s) => s.preferences.toolUses);
   const github = useSessions((s) => !!s.preferences.forges?.github);
@@ -23,6 +26,7 @@ export function useNamedTools(account: string, agent: WorkerCli | null): readonl
     if (live && unknown && can(scope, 'tools')) send({ t: 'tools', list: true });
   }, [live, unknown]);
   return useMemo(() => {
+    if (machine) return NONE;
     const runner = agent ? agentRunner(agent) : account;
     return namedTools(tools ? serversOf(tools, runner, !agent, { uses, hidden }) : [], github).map((named) => {
       const connected = tools?.connected.find((each) => each.name === named.server);
@@ -33,5 +37,5 @@ export function useNamedTools(account: string, agent: WorkerCli | null): readonl
       const line = (tool?.mentions?.find((each) => each.name === named.name) ?? tool)?.line[language] ?? (server?.kind === 'local' ? words.ownLocal : words.ownRemote);
       return { ...named, shownLogo: namedLogo(named, logos), detail: status === 'signedOut' ? `${line} · ${words.states.signedOut}` : line };
     });
-  }, [tools, uses, github, hidden, logos, account, agent]);
+  }, [tools, uses, github, hidden, logos, account, agent, machine]);
 }

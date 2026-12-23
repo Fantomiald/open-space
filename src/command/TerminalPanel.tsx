@@ -6,9 +6,11 @@ import { TERMINAL_FONT_SIZE, TERMINAL_MIN_CONTRAST, terminalFont, terminalTheme 
 import type { ShellFamily } from '../../shared/terminal.ts';
 import { t } from '../i18n/index.ts';
 import { oneLine } from '../lib/shell-code.ts';
+import { machineOf } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
 import { chunkInput, isTerminalShortcut, noteSize, onOutput, openingFor, TERMINAL_HEIGHT, tabsOf, useTerminals } from '../state/terminals.ts';
 import { ChevronDownIcon, CloseIcon, PlusIcon } from './Icons.tsx';
+import { AwayNote, useReach } from './MachineBadge.tsx';
 
 /**
  * A paste waits for the tab's replay (which clears the screen), then for the shell to have been quiet this long (its
@@ -35,6 +37,8 @@ function TerminalView({ terminalId, visible, ended, shell }: { terminalId: strin
   /** `replayed`: since it was last attached, at which the replay clears it (a paste made before would be wiped) */
   const view = useRef<{ term: Terminal; replayed: number | null; lastOutput: number } | null>(null);
   const connected = useSessions((s) => s.connection === 'live');
+  // a tab of a machine: its output stops with the link, and it is attached again once the machine is back
+  const reach = useReach(machineOf(terminalId));
   const paste = useTerminals((s) => s.pastes[terminalId]);
 
   useEffect(() => {
@@ -103,14 +107,14 @@ function TerminalView({ terminalId, visible, ended, shell }: { terminalId: strin
 
   // attached while connected: a new connection attaches again, and the replay puts the screen back
   useEffect(() => {
-    if (!connected) return;
+    if (!connected || reach === null) return;
     // a replay is coming: what is to be pasted waits for it
     if (view.current) view.current.replayed = null;
     send({ t: 'terminalAttach', terminalId });
     return () => { if (live()) send({ t: 'terminalDetach', terminalId }); };
-  }, [connected, terminalId]);
+  }, [connected, reach, terminalId]);
 
-  useEffect(() => { if (view.current) view.current.term.options.disableStdin = ended; }, [ended]);
+  useEffect(() => { if (view.current) view.current.term.options.disableStdin = ended || reach === null; }, [ended, reach]);
   useEffect(() => { if (visible) view.current?.term.focus(); }, [visible]);
 
   // a code block's command: pasted as the user would, once the shell is ready, then Enter if it is to run
@@ -214,6 +218,7 @@ export function TerminalDrawer({ sessionId }: { sessionId: string }) {
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.newTab} title={words.newTab} onClick={() => openTab(sessionId)}><PlusIcon /></button>
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.hide} title={words.hide} onClick={() => show(sessionId, false)}><ChevronDownIcon /></button>
       </header>
+      <AwayNote machine={machineOf(sessionId)} words={t.focus.machineTyping} className="cp-terminal__note" />
       <div className="cp-terminal__body">
         {tabs.map((tab) => <TerminalView key={tab.id} terminalId={tab.id} visible={tab.id === active} ended={tab.exitCode !== undefined} shell={tab.shell} />)}
         {!tabs.length && <p className="cp-terminal__note">{words.opening}</p>}

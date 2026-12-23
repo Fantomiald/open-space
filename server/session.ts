@@ -273,6 +273,11 @@ export class Session {
   }
 
   get id() { return this.info.id; }
+  /** The id a page gave the request that made it (SessionOptions.ref), told back from now on. */
+  askedBy(ref: string) {
+    this.info.ref = ref;
+    this.publish();
+  }
   /** what the vault needs to know of it, read without a snapshot (server/secrets.ts KeyPlace) */
   get keyPlace() { return { name: this.info.name, cwd: this.info.cwd, project: this.info.project, trigger: !!this.info.trigger, untrusted: !!this.info.untrusted, spawned: !!this.info.spawned }; }
   get alive() { return !!this.process?.alive; }

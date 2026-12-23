@@ -17,7 +17,7 @@ type Made = Pick<ModInfo, 'draft' | 'folder' | 'description' | 'making'>;
 export function makingOf(mod: Made, sessions: readonly SessionInfo[], now: number): Making | null {
   const { making } = mod;
   if (!mod.draft || !making) return null;
-  const session = sessions.filter((each) => each.cwd === mod.folder).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+  const session = sessions.filter((each) => !each.machine && each.cwd === mod.folder).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
   const step = making.written ? 2 : mod.description ? 1 : 0;
   if (!session) return now - making.at < STARTING_MS ? { step, state: 'working', session } : null;
   if (session.state === 'perm') return { step, state: 'asking', session };

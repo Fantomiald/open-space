@@ -227,7 +227,7 @@ export function App() {
       const digit = /^Digit([1-9])$/.exec(e.code);
       if (digit && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && !isTyping(target) && !dialogOpen()) {
         const project = projectsOf(Object.values(state.sessions), state.seen, state.teams.runs)[Number(digit[1]) - 1];
-        if (project) { e.preventDefault(); state.openNewSession({ folder: project.folder }); }
+        if (project) { e.preventDefault(); state.openNewSession({ folder: project.path, ...(project.machine ? { machine: project.machine } : {}) }); }
         return;
       }
     };

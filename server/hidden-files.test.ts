@@ -23,7 +23,7 @@ describe('Atrium’s own folder, out of the sessions’ reach', () => {
 
   it('hides every entry of OFFICE_DIR, those written later included, but the folders sessions read', () => {
     const hidden = hiddenPaths(office);
-    for (const file of ['secret', 'apns.json', 'triggers.json', 'accounts/a1/.credentials.json', 'logs/s1.jsonl', 'old.json.before-reorg', 'mcp-key', 'devices.json']) {
+    for (const file of ['secret', 'apns.json', 'triggers.json', 'accounts/a1/.credentials.json', 'logs/s1.jsonl', 'old.json.before-reorg', 'mcp-key', 'devices.json', 'machines.json']) {
       assert.equal(isHiddenPath(path.join(office, file), hidden), true, file);
     }
     for (const file of ['uploads/photo.png', 'mods/ventes/index.html', 'attachments/a.png', '../project/README.md']) {
@@ -73,7 +73,7 @@ describe('Atrium’s own folder, out of the sessions’ reach', () => {
     const keys = keyPaths(office);
     const touches = (command: string) => touchesKeyFile({ kind: 'execute', rawInput: { command } }, keys, '/work', home);
     for (const command of ['~/.open-space/bin/os-secret ask NAME', 'cat ~/.open-space/sessions.json', 'tail ~/.open-space/logs/s1.jsonl', 'ls ~/.open-space']) assert.equal(touches(command), false, command);
-    for (const file of ['secret', 'mcp-key', 'settings.json', 'settings.json.corrupt-1', 'apns.json', 'triggers.json', 'vault-keys.json', 'accounts/a1/.credentials.json', 'accounts/a1/.claude.json.backup']) assert.equal(touches(`cat ~/.open-space/${file}`), true, file);
+    for (const file of ['secret', 'mcp-key', 'settings.json', 'settings.json.corrupt-1', 'apns.json', 'triggers.json', 'vault-keys.json', 'machines.json', 'machines.json.corrupt-1', 'accounts/a1/.credentials.json', 'accounts/a1/.claude.json.backup']) assert.equal(touches(`cat ~/.open-space/${file}`), true, file);
   });
 
   it('shows the computer’s explorer OFFICE_DIR without its keys, and a device none of it', async () => {

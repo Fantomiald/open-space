@@ -1,0 +1,6 @@
+#!/bin/sh
+# The machine's Tailscale, stood in for: signed in, its name, and port 443 handed to Atrium (box.ts does the handing).
+case "$1 $2" in
+  "status --json") echo '{"BackendState":"Running","Self":{"DNSName":"box.example.ts.net.","UserID":1},"User":{"1":{"LoginName":"dev@example.com"}}}' ;;
+  "serve status") echo '{"Web":{"box.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:4848"}}}}}' ;;
+esac

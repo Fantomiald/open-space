@@ -21,11 +21,12 @@ import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendU
 import { PendingStrip } from './PendingStrip.tsx';
 import { useCan } from './useCan.ts';
 import { runOwnCommand } from './ownCommands.ts';
-import { TuneMenu } from './TuneMenu.tsx';
+import { TuneMachine, TuneMenu } from './TuneMenu.tsx';
 import type { Attachments } from './useAttachments.ts';
 import { WindowCompactContext } from './useWindowDrag.ts';
 import { usePhone } from '../lib/phone.ts';
 import { agentName } from '../state/agent-name.ts';
+import { homeOf } from '../state/machines.ts';
 import { ProviderLogo } from './AgentBadge.tsx';
 import { useRelays } from './useRelays.ts';
 import { SignInButton } from './AccountAction.tsx';
@@ -46,6 +47,17 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
     writeDraft(session.id, value);
     return value;
   });
+  const returned = useSessions((s) => s.returned[session.id]);
+  const takeBack = useSessions((s) => s.takeBack);
+  useEffect(() => {
+    if (!returned) return;
+    takeBack(session.id);
+    setTyped((current) => {
+      const value = current.trim() ? `${returned}\n${current}` : returned;
+      writeDraft(session.id, value);
+      return value;
+    });
+  }, [returned, session.id, takeBack]);
   const sendText = useSessions((s) => s.sendText);
   const send = useSessions((s) => s.send);
   const openPalette = useSessions((s) => s.openPalette);
@@ -54,7 +66,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const stacked = use(WindowCompactContext);
   const phone = usePhone();
   const people = useMentionable(session.id);
-  const namedTools = useNamedTools(session.account ?? MAIN_ACCOUNT, session.provider ?? null);
+  const namedTools = useNamedTools(session.account ?? MAIN_ACCOUNT, session.provider ?? null, session.machine);
   const suggesting = useSessions((s) => s.preferences.promptSuggestions) && providerCan(session.provider, 'suggestions');
   const stopped = session.state === 'closed' || session.state === 'done' || session.state === 'error';
   const busy = session.state === 'starting' || session.state === 'work' || session.state === 'perm';
@@ -70,8 +82,8 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
 
   // "!command": run in the session's folder at once, without Claude, like Claude Code's bash mode
   // a linked phone has no shell of the computer's (server/device-scope.ts): "!" is then only text
-  const shells = useCan('shell');
-  const inspects = useCan('inspect');
+  const shells = useCan('shell', session);
+  const inspects = useCan('inspect', session);
   const shellCommand = shells && text.startsWith('!') ? text.slice(1).trim() : null;
   const ready = shellCommand !== null ? shellCommand !== '' : (text.trim() !== '' || attachments.items.length > 0) && !attachments.preparing;
   const submit = () => {
@@ -142,7 +154,9 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
     <div className="cp-composer__tools" data-dictating={dictation.phase !== 'idle' || undefined}>
       <AddMenu attachments={attachments} onCommands={() => openPalette(true, '/')} onMention={mention} />
       <Dictation dictation={dictation} />
-      <TuneMenu tuning={session.provider ? { ...session, model: session.providerModels?.[session.provider] ?? '', chosen: session.providerOptions?.[session.provider] } : session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={displayName(session)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={{ value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true, ...(session.untrusted ? { blocked: t.composer.tune.providerUntrusted } : {}) }} />
+      <TuneMachine value={session.machine}>
+        <TuneMenu tuning={session.provider ? { ...session, model: session.providerModels?.[session.provider] ?? '', chosen: session.providerOptions?.[session.provider] } : session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={displayName(session)} account={session.machine ? undefined : { id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={{ value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true, ...(session.untrusted ? { blocked: t.composer.tune.providerUntrusted } : {}) }} />
+      </TuneMachine>
       {inspects && session.context?.max ? <ContextMeter sessionId={session.id} context={session.context} /> : null}
     </div>
   );
@@ -211,7 +225,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
 /** A usage limit paused the session: whose, until when, and the ways not to wait: the first agent that can take over, or trying again. */
 function PauseBanner({ session, until }: { session: SessionInfo; until: number }) {
   const send = useSessions((s) => s.send);
-  const preferences = useSessions((s) => s.preferences);
+  const preferences = useSessions((s) => homeOf(s, session).preferences ?? s.preferences);
   const words = t.composer.composer;
   const now = useNow(60_000);
   const [relay] = useRelays([session]);
@@ -232,12 +246,14 @@ function PauseBanner({ session, until }: { session: SessionInfo; until: number }
 }
 
 function SignedOutBanner({ session }: { session: SessionInfo }) {
-  const account = useSessions((s) => s.accounts.find((each) => each.id === (session.account ?? MAIN_ACCOUNT)));
+  const account = useSessions((s) => (session.machine ? undefined : s.accounts.find((each) => each.id === (session.account ?? MAIN_ACCOUNT))));
+  const machine = useSessions((s) => (session.machine ? (s.machines[session.machine]?.name ?? session.machine) : null));
   const words = t.composer.composer;
+  const elsewhere = machine === null ? words.signedOutElsewhere : words.signedOutThere(machine);
   return (
     <div className="cp-compact-hint" data-level="paused" role="status">
       <AlertIcon />
-      <span>{account ? words.signedOut(accountName(account)) : words.signedOutElsewhere}</span>
+      <span>{account ? words.signedOut(accountName(account)) : elsewhere}</span>
       {account && needsSignIn(account) && <SignInButton account={account} small />}
     </div>
   );
@@ -246,7 +262,7 @@ function SignedOutBanner({ session }: { session: SessionInfo }) {
 /** A switch of agent asked during a turn waits for its end: says so, and lets the user keep the current agent instead. */
 function PendingSwitchBanner({ session, to }: { session: SessionInfo; to: WorkerCli | 'claude' }) {
   const send = useSessions((s) => s.send);
-  const agents = useSessions((s) => s.preferences.agents);
+  const agents = useSessions((s) => homeOf(s, session).preferences?.agents);
   const words = t.composer.composer;
   return (
     <div className="cp-compact-hint" data-level="provider" role="status">
@@ -262,7 +278,7 @@ function PendingSwitchBanner({ session, to }: { session: SessionInfo; to: Worker
 /** A usage limit made the session leave its agent: says until when, then offers to go back or stay. */
 function OriginBanner({ session, origin }: { session: SessionInfo; origin: NonNullable<SessionInfo['limitOrigin']> }) {
   const send = useSessions((s) => s.send);
-  const preferences = useSessions((s) => s.preferences);
+  const preferences = useSessions((s) => homeOf(s, session).preferences ?? s.preferences);
   const words = t.composer.composer;
   const now = useNow(60_000);
   const here = session.provider ?? 'claude';

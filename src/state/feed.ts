@@ -2,6 +2,7 @@
 import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
 import type { BranchNews, FileDiff, GeneratedPicture, ImageFailure, LoggedEvent, PlanItem, ResultInfo, SentFile, SessionInfo, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
+import { fileUrl, machineOf } from './machines.ts';
 import { resultVersions } from './result-versions.ts';
 
 export interface DrawnPicture { file: SentFile; generated: GeneratedPicture }
@@ -217,9 +218,10 @@ const showsResult = (item: FeedItem & { kind: 'tool' }) => /^mcp__.+__show_resul
 export interface PublishedPage { url: string; title: string; copy: string | null }
 
 /** Where Open Space serves its own copy of a published page, with its pictures and files when it has them (servePage in server/http.ts). */
-export function pageCopy(item: { bundle: string | null; stored: string | null }): string | null {
-  if (item.bundle) return `/pages/${item.bundle.split('.')[0]}/`;
-  return item.stored ? `/attachments/${item.stored}` : null;
+export function pageCopy(item: { bundle: string | null; stored: string | null }, sessionId = ''): string | null {
+  // a machine's page is the single copy it stored: this computer has none of its files under /pages/
+  if (item.bundle && !machineOf(sessionId)) return `/pages/${item.bundle.split('.')[0]}/`;
+  return item.stored ? fileUrl(sessionId, `/attachments/${item.stored}`) : null;
 }
 
 const CLAUDE_PAGE_LINK = /https:\/\/claude\.ai\/(?:code\/)?(?:artifact|public\/artifacts)\/[\w-]{1,100}/g;
@@ -231,13 +233,13 @@ export const claudePageLinks = (text: string): string[] => [...new Set(text.matc
  * The pages the session published on claude.ai, and those a message of the conversation links to (untitled), the
  * latest first: a page published again keeps its place at the top with its new title.
  */
-export function publishedPages(items: readonly FeedItem[]): PublishedPage[] {
+export function publishedPages(items: readonly FeedItem[], sessionId = ''): PublishedPage[] {
   const pages = new Map<string, PublishedPage>();
   for (const item of items) {
     if (item.kind === 'artifact') {
       const before = pages.get(item.url);
       pages.delete(item.url);
-      pages.set(item.url, { url: item.url, title: item.title || before?.title || '', copy: pageCopy(item) ?? before?.copy ?? null });
+      pages.set(item.url, { url: item.url, title: item.title || before?.title || '', copy: pageCopy(item, sessionId) ?? before?.copy ?? null });
     } else if (item.kind === 'user' || item.kind === 'assistant') {
       for (const url of claudePageLinks(item.text)) if (!pages.has(url)) pages.set(url, { url, title: '', copy: null });
     }

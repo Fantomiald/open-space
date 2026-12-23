@@ -15,6 +15,7 @@ import { Submenu } from './Submenu.tsx';
 import { SwitchOffDialog } from './SwitchOffDialog.tsx';
 import { useCan, useCanSet } from './useCan.ts';
 import { agentName } from '../state/agent-name.ts';
+import { homeOf } from '../state/machines.ts';
 
 export type Leaving = 'rest' | 'off';
 
@@ -46,7 +47,11 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
   const phone = usePhone();
   const files = useCanSet('listSections');
   const rules = useCanSet('tagRules');
-  const remotes = useCan('remoteControl'), remoteBlocked = !providerCan(session.provider, 'remote') && !session.remote, terminal = useCan('openTerminal'), opens = useCan('openIn');
+  // a session of a machine: its folder and its Remote Control are over there
+  const here = !session.machine;
+  const remotes = useCan('remoteControl') && here, remoteBlocked = !providerCan(session.provider, 'remote') && !session.remote;
+  // a machine's terminal is the built-in one, never a window of this computer
+  const terminal = useCan(here ? 'openTerminal' : 'terminalOpen', session), opens = useCan('openIn') && here;
   const words = t.session.detail;
   const asleep = session.resting === true || session.state === 'closed';
   const pinned = isPinned(sections, session);
@@ -124,9 +129,9 @@ function BlockedItem({ icon, label }: { icon: ReactNode; label: string }) {
 /** `leave` puts the session to rest or switches it off, after `dialog` asked when it would lose something. `onLeft`: its window goes. */
 export function useLeaving(onLeft: (sessionId: string) => void) {
   const send = useSessions((s) => s.send);
-  const preferences = useSessions((s) => s.preferences);
   const [asked, setAsked] = useState<{ id: string; leaving: Leaving } | null>(null);
   const session = useSessions((s) => (asked ? s.sessions[asked.id] : undefined));
+  const preferences = useSessions((s) => homeOf(s, session).preferences ?? s.preferences);
   const close = () => setAsked(null);
   const rest = (id: string) => { send({ t: 'rest', sessionId: id }); onLeft(id); };
   const leave = (target: SessionInfo, leaving: Leaving) => {

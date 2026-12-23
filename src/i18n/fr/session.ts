@@ -4,6 +4,12 @@ const tokenCount = (count: number, locale: string) => new Intl.NumberFormat(loca
 
 export const session = {
   files: (count: number) => plural(count, 'fichier', 'fichiers'),
+  machine: {
+    on: (name: string) => `Sur ${name}`,
+    offline: 'hors ligne',
+    offlineSince: (when: string) => `hors ligne depuis ${when}`,
+    away: (name: string) => `${name} est hors ligne : la session continue là-bas, la conversation se rattrape à son retour.`,
+  },
   detail: {
     resizeSplit: 'Redimensionner (double-clic: moitié-moitié)',
     label: (name: string) => `Session ${name}`,
