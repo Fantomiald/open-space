@@ -25,7 +25,8 @@ function fakeMac(on: string[] = []) {
   const inputs: string[] = [];
   const extra: { udid: string; name: string }[] = [];
   const answers: Partial<Record<string, Ran>> = {};
-  const device = (udid: string, name: string) => ({ udid, name, state: booted.has(udid) ? 'Booted' : 'Shutdown', deviceTypeIdentifier: type(name) });
+  const bootedAt: Partial<Record<string, string>> = {};
+  const device = (udid: string, name: string) => ({ udid, name, lastBootedAt: bootedAt[udid], state: booted.has(udid) ? 'Booted' : 'Shutdown', deviceTypeIdentifier: type(name) });
   const list = () => JSON.stringify({ devices: {
     'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [device(PLUS, 'iPhone 17 Pro')],
     'com.apple.CoreSimulator.SimRuntime.watchOS-12-0': [device('W', 'Apple Watch')],
@@ -48,7 +49,7 @@ function fakeMac(on: string[] = []) {
     if (verb === 'create') { extra.push({ udid: MADE, name: udid }); return ok(`${MADE}\n`); }
     return ok();
   };
-  return { run, asked, inputs, booted, answers, slow, made: extra };
+  return { run, asked, inputs, booted, bootedAt, answers, slow, made: extra };
 }
 
 /** The process that shows the devices: their size, and what is sent to them. */
@@ -215,6 +216,46 @@ describe('a session’s simulator', () => {
     shown.crash();
     assert.equal(simulators.states().s1.failure?.reason, 'picture');
     await simulators.stop('s1');
+  });
+
+  it('leaves on a device the user turned off, then on again', async () => {
+    const { simulators, mac, saved } = await setup();
+    await simulators.start('s1', PRO);
+    mac.booted.delete(PRO);
+    await simulators.lookForOff();
+    mac.booted.add(PRO);
+    await simulators.stop('s1');
+    assert.ok(mac.booted.has(PRO));
+    assert.deepEqual(saved().owned, []);
+  });
+
+  it('leaves on a device started again between two looks', async () => {
+    const { simulators, mac } = await setup();
+    await simulators.start('s1', PRO);
+    mac.bootedAt[PRO] = '2026-12-23T10:00:00Z';
+    await simulators.lookForOff();
+    mac.bootedAt[PRO] = '2026-12-23T10:09:00Z';
+    await simulators.lookForOff();
+    assert.equal(simulators.states().s1.owned, false);
+    await simulators.stop('s1');
+    assert.ok(mac.booted.has(PRO));
+  });
+
+  it('remembers a device that would not shut down', async () => {
+    const { simulators, mac, saved } = await setup();
+    await simulators.start('s1', PRO);
+    mac.answers.shutdown = { code: 1, stdout: Buffer.alloc(0), stderr: 'busy' };
+    await simulators.stop('s1');
+    assert.deepEqual(saved().owned.map((each) => each.udid), [PRO]);
+  });
+
+  it('starts nothing for a session stopped while its device was looked for', async () => {
+    const { simulators, mac } = await setup();
+    mac.slow.list = 20;
+    const asked = assert.rejects(simulators.ensure('s1'), /stopped/);
+    await simulators.stop('s1');
+    await asked;
+    assert.deepEqual([...mac.booted], []);
   });
 
   it('shuts down at start what a crash left on, not what an earlier start of the computer did', async () => {
@@ -646,11 +687,25 @@ describe('what is done in it', () => {
     await simulators.input('s1', { kind: 'text', text: 'a' });
     await settle(() => shown.sent.length === 2);
     assert.deepEqual(shown.sent.splice(0).map(({ body }) => [body.type, body.usage]), [['down', 4], ['up', 4]]);
-    await simulators.input('s1', { kind: 'text', text: 'été' });
+    await simulators.input('s1', { kind: 'text', text: '👍' });
     await settle(() => shown.sent.length === 4);
-    assert.deepEqual(mac.inputs, ['été']);
-    assert.ok(mac.asked.some((each) => each.startsWith(`xcrun devicectl device pasteboard copy --device ${PRO}`)));
+    assert.deepEqual(mac.inputs, ['👍']);
+    assert.ok(mac.asked.includes(`xcrun simctl pbcopy ${PRO}`));
     assert.deepEqual(shown.sent.map(({ body }) => [body.type, body.usage]), [['down', 0xe3], ['down', 0x19], ['up', 0x19], ['up', 0xe3]]);
+    await simulators.stop('s1');
+  });
+
+  it('types with the keys of the keyboard the device has', async () => {
+    const { simulators, shown, mac } = await setup();
+    mac.answers.spawn = ok('(\n    "fr_FR@sw=AZERTY-French;hw=Automatic;ml=2",\n    "en_US@sw=QWERTY;hw=Automatic"\n)\n');
+    await simulators.start('s1', PRO);
+    await simulators.input('s1', { kind: 'text', text: 'azé' });
+    await settle(() => shown.sent.length === 6);
+    assert.deepEqual(shown.sent.splice(0).map(({ body }) => body.usage), [0x14, 0x14, 0x1a, 0x1a, 0x1f, 0x1f]);
+    await simulators.input('s1', { kind: 'shortcut', letter: 'a' });
+    await settle(() => shown.sent.length === 4);
+    assert.deepEqual(shown.sent.map(({ body }) => body.usage), [0xe3, 0x14, 0x14, 0xe3]);
+    assert.deepEqual(mac.inputs, []);
     await simulators.stop('s1');
   });
 

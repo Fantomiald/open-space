@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { uprightDelta, uprightPoint, type SimulatorDevice } from '../../shared/simulator.ts';
-import { deviceGroups, keyInput, missingFor, proposedDevice, screenFraction } from './simulator.ts';
+import { pinches } from '../lib/platform.ts';
+import { deviceGroups, keyInput, typedChange, missingFor, proposedDevice, screenFraction } from './simulator.ts';
 
 const device = (name: string, more: Partial<SimulatorDevice> = {}): SimulatorDevice => ({ udid: name, name, version: 'iOS 27.3', family: 'iphone', booted: false, sessionId: null, last: false, ...more });
 
@@ -41,7 +42,7 @@ describe('the user’s hand on the screen', () => {
   });
 
   it('sends keys by name, text as it reads, and leaves ⌘V to the paste', () => {
-    const key = (name: string, held = {}) => keyInput({ key: name, metaKey: false, ctrlKey: false, shiftKey: false, ...held });
+    const key = (name: string, held = {}) => keyInput({ key: name, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...held }, true);
     assert.deepEqual(key('Enter'), { kind: 'key', key: 'Enter' });
     assert.deepEqual(key('Tab'), { kind: 'key', key: 'Tab' });
     assert.deepEqual(key('é'), { kind: 'text', text: 'é' });
@@ -70,4 +71,25 @@ describe('the devices of both systems', () => {
     const names = (platform?: 'ios' | 'android') => deviceGroups(all, '', platform).flatMap((group) => group.devices.map((each) => each.name));
     assert.deepEqual([names(), names('ios'), names('android')], [['iPhone 18', 'Vide', 'Pixel'], ['iPhone 18'], ['Vide', 'Pixel']]);
   });
+});
+
+it('says what a phone’s keyboard changed in its field', () => {
+  assert.deepEqual(typedChange('', 'é'), { erased: 0, typed: 'é' });
+  assert.deepEqual(typedChange('bonjou', 'bonjour'), { erased: 0, typed: 'r' });
+  assert.deepEqual(typedChange('teh', 'the '), { erased: 2, typed: 'he ' });
+  assert.deepEqual(typedChange('ok👍', 'ok'), { erased: 1, typed: '' });
+});
+
+it('takes Ctrl for its shortcuts on Windows and Linux, and leaves AltGr its signs', () => {
+  const key = (name: string, held = {}) => keyInput({ key: name, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...held }, false);
+  assert.deepEqual(key('a', { ctrlKey: true }), { kind: 'shortcut', letter: 'a' });
+  assert.equal(key('v', { ctrlKey: true }), null, 'comes as a paste');
+  assert.equal(key('a', { metaKey: true }), null);
+  assert.deepEqual(key('@', { ctrlKey: true, altKey: true }), { kind: 'text', text: '@' });
+  assert.equal(key('a', { ctrlKey: true, altKey: true }), null);
+});
+
+it('pinches with Option on a Mac, with Ctrl elsewhere', () => {
+  const option = { altKey: true, ctrlKey: false }, control = { altKey: false, ctrlKey: true };
+  assert.deepEqual([pinches(option, true), pinches(control, true), pinches(option, false), pinches(control, false)], [true, false, false, true]);
 });

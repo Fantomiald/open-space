@@ -20,7 +20,7 @@ import { appPort, hostEnvironment } from './app-port.ts';
 import { asArray, asJson, asString } from './json.ts';
 
 type Json = Record<string, unknown>;
-import { type KeyEvent, namedEvents, shortcutEvents, textEvents } from './simulator-keys.ts';
+import { type KeyEvent, layoutOf, namedEvents, shortcutEvents, textEvents } from './simulator-keys.ts';
 
 const COMMAND_MS = 30_000;
 const BOOT_MS = 180_000;
@@ -28,6 +28,8 @@ const HOST_MS = 20_000;
 const PICTURE_MS = 20_000;
 /** how often the devices shown are checked to be still on (closed from Xcode, say) */
 const WATCH_MS = 10_000;
+const UTF8 = 'en_US.UTF-8';
+const KEYBOARD_MS = 3000;
 const ACT_MS = 4_000;
 const KEY_GAP_MS = 12;
 const SWIPE_STEP_MS = 16;
@@ -123,7 +125,7 @@ export function simulatorHost(script: string, light = false): SimulatorHost {
   };
 }
 
-type Listed = Omit<SimulatorDevice, 'sessionId' | 'last'> & { type: string; runtime: string };
+type Listed = Omit<SimulatorDevice, 'sessionId' | 'last'> & { type: string; runtime: string; bootedAt: string };
 
 /** The iPhones and iPads of `simctl list devices available -j`, the newest iOS first, then as Xcode lists them, iPhones first. */
 export function parseDevices(json: string): Listed[] {
@@ -136,7 +138,7 @@ export function parseDevices(json: string): Listed[] {
       return asArray(devices).map(asJson).filter((device) => asString(device.udid)).map((device) => ({
         rank, udid: asString(device.udid), name: asString(device.name), version: `iOS ${version[1]}.${version[2]}`,
         family: /iPad/.test(`${asString(device.deviceTypeIdentifier)} ${asString(device.name)}`) ? 'ipad' as const : 'iphone' as const,
-        booted: asString(device.state) === 'Booted', type: asString(device.deviceTypeIdentifier), runtime,
+        booted: asString(device.state) === 'Booted', bootedAt: asString(device.lastBootedAt), type: asString(device.deviceTypeIdentifier), runtime,
       }));
     })
     .sort((a, b) => b.rank - a.rank || Number(a.family === 'ipad') - Number(b.family === 'ipad'))
@@ -156,6 +158,8 @@ interface Live {
   queue: Promise<void>;
   /** text typed and not sent yet, so that a burst of it goes at once */
   typed: string;
+  bootedAt?: string;
+  keyboard?: { name: Promise<string>; at: number };
   acting?: NodeJS.Timeout;
   /** the film under way, then the last one: each in a folder of its own */
   film: Filming | null;
@@ -250,6 +254,7 @@ export class Simulators {
   private readonly live = new Map<string, Live>();
   /** what each session was last asked, a start or a stop: an older start still under way gives up */
   private readonly turns = new Map<string, number>();
+  private readonly stops = new Map<string, number>();
   /** the devices going down, which `simctl` still lists as on */
   private readonly goingOff = new Map<string, Promise<void>>();
   /** the places beside a session's own that a device is on its way to */
@@ -286,7 +291,9 @@ export class Simulators {
   async init() {
     if (await this.check() !== 'ready') return;
     const started = this.now() - os.uptime() * 1000;
-    const left = this.saved.owned.filter((each) => each.at > started);
+    const recent = this.saved.owned.filter((each) => each.at > started);
+    const all = recent.length ? await this.list().catch(() => []) : [];
+    const left = recent.filter(({ udid, at }) => !(Date.parse(all.find((each) => each.udid === udid)?.bootedAt ?? '') > at));
     this.save({ owned: [] });
     await this.clearFilms();
     await Promise.all(left.map(({ udid }) => this.turnOff(udid)));
@@ -308,7 +315,7 @@ export class Simulators {
   async devices(): Promise<SimulatorDevice[]> {
     const all = await this.list();
     const holders = new Map([...this.live].map(([sessionId, live]) => [live.state.udid, sessionId]));
-    return all.map(({ type: _type, runtime: _runtime, ...device }) => ({
+    return all.map(({ type: _type, runtime: _runtime, bootedAt: _bootedAt, ...device }) => ({
       ...device, booted: device.booted && !this.goingOff.has(device.udid), sessionId: holders.has(device.udid) ? sessionOfSimulator(holders.get(device.udid)!) : null, last: device.udid === this.saved.last,
     }));
   }
@@ -373,6 +380,7 @@ export class Simulators {
         if (![...this.live.values()].some((each) => each.state.udid === udid)) await this.turnOff(udid);
         return;
       }
+      this.save({ owned: this.saved.owned.map((each) => (each.udid === udid ? { udid, at: this.now() } : each)) });
       if (failed) { this.fail(sessionId, live, failed.reason, failed.detail); return; }
       this.change(sessionId, live, { step: 'picture' });
     }
@@ -390,8 +398,10 @@ export class Simulators {
   async ensure(sessionId: string): Promise<string> {
     const shown = this.live.get(sessionId)?.state;
     if (shown?.phase !== 'live') {
+      const stops = this.stops.get(sessionId);
       const free = (await this.devices()).filter((device) => !device.booted && (!device.sessionId || device.sessionId === sessionId));
       const device = shown ? { udid: shown.udid } : free.find((each) => each.last) ?? free.find((each) => each.family === 'iphone') ?? free[0];
+      if (this.stops.get(sessionId) !== stops) throw new Error('the simulator was stopped');
       if (!device) throw new Error('no device to start');
       await this.start(sessionId, device.udid);
       // a start asked just before by someone else: the same one is waited for
@@ -435,6 +445,7 @@ export class Simulators {
   /** `quietly`: another device takes its place at once, whose state says so. */
   async stopOne(sessionId: string, quietly = false) {
     this.nextTurn(sessionId);
+    this.stops.set(sessionId, (this.stops.get(sessionId) ?? 0) + 1);
     const live = this.live.get(sessionId);
     if (!live) return;
     this.release(sessionId, live, false);
@@ -473,9 +484,11 @@ export class Simulators {
   }
 
   private turnOff(udid: string): Promise<void> {
-    const off: Promise<void> = this.simctl('shutdown', udid).then(() => {
+    const off: Promise<void> = this.simctl('shutdown', udid).then(async ({ code, stderr }) => {
+      const stillOn = code !== 0 && await this.list().then((all) => all.some((each) => each.udid === udid && each.booted), () => true);
       if (this.goingOff.get(udid) !== off) return;
       this.goingOff.delete(udid);
+      if (stillOn) { this.deps.log(`cannot shut the simulator ${udid} down`, stderr); return; }
       if (![...this.live.values()].some((each) => each.state.udid === udid)) this.save({ owned: this.saved.owned.filter((each) => each.udid !== udid) });
     });
     this.goingOff.set(udid, off);
@@ -568,7 +581,7 @@ export class Simulators {
         return;
       }
       case 'key': return this.next(live, () => this.press(live, namedEvents(input.key)));
-      case 'shortcut': return this.next(live, () => this.press(live, shortcutEvents(input.letter)));
+      case 'shortcut': return this.next(live, () => this.shortcut(live, input.letter));
       case 'text': return this.type(live, input.text);
     }
   }
@@ -854,7 +867,6 @@ export class Simulators {
     this.sendTo(live, TOUCH, { type, ...uprightPoint(orientation, x, y), ...edge });
   }
 
-  /** Text goes as keys, or through the clipboard when a US keyboard has not its characters; what comes meanwhile waits and goes at once. */
   private type(live: Live, text: string): Promise<void> {
     const waiting = live.typed !== '';
     live.typed += text;
@@ -862,12 +874,30 @@ export class Simulators {
     return this.next(live, async () => {
       const all = live.typed;
       live.typed = '';
-      const events = textEvents(all);
-      if (events) { await this.press(live, events); return; }
-      const copied = await this.deps.run('/usr/bin/xcrun', ['devicectl', 'device', 'pasteboard', 'copy', '--device', live.state.udid, '--timeout', '10', '--quiet'], { input: all, timeout: 15_000 });
-      if (copied.code) throw new Error(copied.stderr || 'the text could not be pasted');
-      await this.press(live, shortcutEvents('v'));
+      const layout = layoutOf(await this.keyboard(live)), events = layout && textEvents(all, layout);
+      await (events ? this.press(live, events) : this.paste(live, all));
     });
+  }
+
+  private async paste(live: Live, text: string) {
+    const copied = await this.deps.run('/usr/bin/xcrun', ['simctl', 'pbcopy', live.state.udid], { input: text, timeout: 15_000, env: { ...process.env, LANG: UTF8, LC_ALL: UTF8 } });
+    if (copied.code) throw new Error(copied.stderr || 'the text could not be pasted');
+    await this.shortcut(live, 'v');
+  }
+
+  private async shortcut(live: Live, letter: string) {
+    await this.press(live, shortcutEvents(letter, layoutOf(await this.keyboard(live)) ?? undefined));
+  }
+
+  private keyboard(live: Live): Promise<string> {
+    const read = () => this.simctl('spawn', live.state.udid, 'defaults', 'read', 'com.apple.keyboard.preferences', 'KeyboardsCurrentAndNext').then(({ code, stdout }) => (code ? '' : /"([^"]+)"/.exec(stdout.toString())?.[1] ?? ''));
+    if (!live.keyboard) live.keyboard = { name: read(), at: this.now() };
+    else if (this.now() - live.keyboard.at > KEYBOARD_MS) {
+      const { name } = live.keyboard, next = read();
+      live.keyboard = { name, at: this.now() };
+      void next.then(() => { if (live.keyboard) live.keyboard.name = next; });
+    }
+    return live.keyboard.name;
   }
 
   private async press(live: Live, events: readonly KeyEvent[]) {
@@ -989,12 +1019,22 @@ export class Simulators {
 
   /** The live devices that are no longer on, shut down from Xcode or by a command, say so. */
   async lookForOff() {
-    const before = [...this.live].filter(([, live]) => live.state.phase === 'live');
+    const before = [...this.live].filter(([, live]) => live.state.phase === 'live' || (live.state.owned && live.state.failure?.reason === 'picture'));
     const all = await this.list().catch(() => null);
     if (!all) return;
     for (const [sessionId, live] of before) {
-      if (this.live.get(sessionId) === live && live.state.phase === 'live' && !all.some((each) => each.udid === live.state.udid && each.booted)) this.fail(sessionId, live, 'off', '');
+      if (this.live.get(sessionId) !== live || live.state.phase === 'starting') continue;
+      const device = all.find((each) => each.udid === live.state.udid && each.booted);
+      if (device) live.bootedAt ??= device.bootedAt;
+      if (!device || device.bootedAt !== live.bootedAt) this.disown(sessionId, live);
+      if (!device && live.state.phase === 'live') this.fail(sessionId, live, 'off', '');
     }
+  }
+
+  private disown(sessionId: string, live: Live) {
+    if (!live.state.owned) return;
+    this.save({ owned: this.saved.owned.filter((each) => each.udid !== live.state.udid) });
+    this.change(sessionId, live, { owned: false });
   }
 
   private close(live: Live) {

@@ -1352,7 +1352,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   dismissPip: () => {
     const { pip, pipDismissed } = get();
-    if (pip) set({ pipDismissed: [...pipDismissed.filter((id) => id !== pip.sessionId), pip.sessionId] });
+    if (pip && pip.lane !== SIMULATOR_LANE) set({ pipDismissed: [...pipDismissed.filter((id) => id !== pip.sessionId), pip.sessionId] });
     get().closePip();
   },
 

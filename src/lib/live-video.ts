@@ -62,7 +62,7 @@ function halved(picture: CanvasImageSource, width: number, height: number, wante
 }
 
 /** Draws the video at `address` on a canvas until what it returns is called; `onFail` once it cannot be shown here, `onLate` when the server finds this page too slow for it. */
-export function playLive(canvas: HTMLCanvasElement, address: string, onFail: () => void, onLate?: () => void): () => void {
+export function playLive(canvas: HTMLCanvasElement, address: string, onFail: () => void, onLate?: () => void, prove?: () => Promise<string>): () => void {
   let over = false, failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stop = () => {};
@@ -90,10 +90,15 @@ export function playLive(canvas: HTMLCanvasElement, address: string, onFail: () 
     stop();
     if (over) return;
     if (++failures > MAX_FAILURES) { over = true; onFail(); return; }
-    timer = setTimeout(start, AGAIN_MS);
+    timer = setTimeout(begin, AGAIN_MS);
   };
-  const start = () => {
+  const begin = () => {
+    if (!prove) { start(); return; }
+    void prove().then((proof) => { if (!over) start(proof); }, () => again());
+  };
+  const start = (proof?: string) => {
     const url = new URL(address, location.href);
+    if (proof) url.searchParams.set('proof', proof);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     const stream = new WebSocket(url), take = envelopeReader();
     stream.binaryType = 'arraybuffer';
@@ -138,7 +143,7 @@ export function playLive(canvas: HTMLCanvasElement, address: string, onFail: () 
     };
     stream.onclose = (event) => { if (current && event?.code === TOO_LATE_CODE && onLate) onLate(); else failed(); };
   };
-  start();
+  begin();
   return () => {
     over = true;
     clearTimeout(timer);

@@ -429,6 +429,7 @@ export const session = {
     captureName: 'Capture du simulateur',
     captureFailed: 'La capture du simulateur a échoué.',
     pip: 'Mini-fenêtre',
+    keyboard: 'Clavier',
     off: 'Éteindre le simulateur',
     elsewhereTitle: { floating: 'Dans la mini-fenêtre', out: 'Dans sa propre fenêtre' },
     elsewhereText: { floating: 'L’écran du simulateur flotte au-dessus d’Atrium.', out: 'L’écran du simulateur est sorti d’Atrium. Ferme sa fenêtre pour le revoir ici.' },
@@ -436,6 +437,7 @@ export const session = {
     putBack: 'Remettre ici',
     release: 'Quitter le simulateur (il reste allumé)',
     app: {
+      hints: { stop: 'Arrêter le lancement', reload: 'Relire le code, sans compiler', again: 'Compiler et relancer', launch: 'Compiler et ouvrir l’app' },
       ready: (name: string) => `${name} est prête à être lancée`,
       readyText: (device: string) => `Atrium allume ${device}, compile l’app, l’installe et l’ouvre.`,
       untrusted: 'Compiler une app exécute le code de son dossier, et tu n’as pas approuvé celui-ci: lance-la depuis ton éditeur.',
@@ -550,7 +552,7 @@ export const session = {
       fold: 'Position de l’appareil',
       folds: { closed: 'Fermé', book: 'À moitié ouvert', open: 'Ouvert à plat' },
       buttons: { lock: 'Verrouiller', appSwitcher: 'Apps ouvertes', volumeUp: 'Monter le son', volumeDown: 'Baisser le son' },
-      pinch: 'Pour pincer, garde la touche Option enfoncée et fais glisser: un second doigt suit le tien en miroir.',
+      pinch: 'Pincer', drag: 'glisser',
     },
     elements: {
       hide: 'Masquer les éléments', title: 'Éléments de l’écran',

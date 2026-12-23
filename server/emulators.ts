@@ -129,6 +129,7 @@ export class Emulators {
   private readonly pause: (ms: number) => Promise<void>;
   private readonly live = new Map<string, Live>();
   private readonly turns = new Map<string, number>();
+  private readonly stops = new Map<string, number>();
   private readonly joining = new Set<string>();
   private readonly goingOff = new Map<string, Promise<void>>();
   private readonly films: string;
@@ -264,8 +265,10 @@ export class Emulators {
   async ensure(sessionId: string): Promise<string> {
     const shown = this.live.get(sessionId)?.state;
     if (shown?.phase !== 'live') {
+      const stops = this.stops.get(sessionId);
       const free = (await this.devices()).filter((device) => !device.broken && !device.booted && (!device.sessionId || device.sessionId === sessionId));
       const device = shown ? { udid: shown.udid } : free.find((each) => each.last) ?? free.find((each) => each.family === 'iphone') ?? free[0];
+      if (this.stops.get(sessionId) !== stops) throw new Error('the emulator was stopped');
       if (!device) throw new Error('no device to start');
       await this.start(sessionId, device.udid);
       for (let waited = 0; this.live.get(sessionId)?.state.phase === 'starting' && waited < BOOT_MS; waited += 250) await this.pause(250);
@@ -302,6 +305,7 @@ export class Emulators {
   /** `quietly`: another device takes its place at once, whose state says so. */
   async stopOne(sessionId: string, quietly = false) {
     this.nextTurn(sessionId);
+    this.stops.set(sessionId, (this.stops.get(sessionId) ?? 0) + 1);
     const live = this.live.get(sessionId);
     if (!live) return;
     this.release(sessionId, live, false);
@@ -338,8 +342,8 @@ export class Emulators {
   /** Down, and gone from `adb`'s list: started again before that, it would be refused. */
   private turnOff({ avd, serial, process }: Live): Promise<void> {
     const off: Promise<void> = (async () => {
-      if (serial) await this.adb(serial, ['emu', 'kill']);
-      else process?.kill();
+      if (!serial) process?.kill();
+      else if ((await this.running()).some((each) => each.serial === serial && each.avd === avd)) await this.adb(serial, ['emu', 'kill']);
       const late = new Promise<void>((resolve) => { setTimeout(resolve, OFF_MS).unref(); });
       await Promise.race([process?.ended, late]);
       for (let waited = 0; waited < OFF_MS && (await this.running()).some((each) => each.avd === avd); waited += 500) await this.pause(500);
@@ -673,10 +677,14 @@ export class Emulators {
     if (!running) return;
     for (const [sessionId, live] of [...this.live]) {
       if (live.state.phase !== 'live') continue;
-      const gone = !running.some((each) => each.serial === live.serial), before = live.missed;
+      const gone = !running.some((each) => each.serial === live.serial && each.avd === live.avd), before = live.missed;
       live.missed = gone;
       // once may be `adb` starting again
-      if (gone && before) this.fail(sessionId, live, 'off', '');
+      if (gone && before) {
+        this.save({ owned: this.saved.owned.filter((each) => each !== live.avd) });
+        this.change(sessionId, live, { owned: false });
+        this.fail(sessionId, live, 'off', '');
+      }
       else if (gone) continue;
       else if (live.viewers.size) await this.follow(sessionId, live).catch(() => {});
     }

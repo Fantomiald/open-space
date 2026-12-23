@@ -2,9 +2,11 @@ import { type ChangeEvent, type FormEvent, type ReactNode, useCallback, useEffec
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { sessionOfSimulator, SIMULATOR_BUTTONS, SIMULATOR_FOLDS, type SimulatorButton, type SimulatorState } from '../../shared/simulator.ts';
 import { ALL_PERMISSIONS, ANSWERS, CITIES, type City, isRoute, MAX_MEDIA, openableUrl, placeOf, pushPayload, ROUTES, type SimulatorSettings, type SimulatorSettingsAction, TEXT_SIZES } from '../../shared/simulator-settings.ts';
+import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
+import { PINCH_KEY } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AppearanceIcon, BackIcon, BellIcon, CheckIcon, ChevronDownIcon, CloseIcon, ContrastIcon, ImageIcon, LinkIcon, LockIcon, MoreIcon, OpenAppsIcon, PermissionIcon, PipIcon, PlaceIcon, PlusIcon, PowerIcon, QuieterIcon, RemoveIcon, RotateDeviceIcon, SoundIcon, TextSizeIcon } from './Icons.tsx';
+import { AppearanceIcon, BackIcon, BellIcon, CheckIcon, ChevronDownIcon, CloseIcon, ContrastIcon, FilmIcon, ImageIcon, LinkIcon, LockIcon, MoreIcon, OpenAppsIcon, PermissionIcon, PinchIcon, PipIcon, PlaceIcon, PlusIcon, PowerIcon, QuieterIcon, RemoveIcon, RotateDeviceIcon, SoundIcon, TextSizeIcon } from './Icons.tsx';
 import { Segmented } from './Segmented.tsx';
 import { chosenApp, focusOn, Tool, useKeptFocus } from './SimulatorApp.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
@@ -289,7 +291,7 @@ export function NotificationForm({ session, onClose }: { session: SessionInfo; o
 const BUTTON_ICONS: Record<SimulatorButton, ReactNode> = { lock: <LockIcon />, appSwitcher: <OpenAppsIcon />, volumeUp: <SoundIcon muted={false} />, volumeDown: <QuieterIcon /> };
 
 /** What the bar has no room for: the device's other buttons, how to pinch, and turning it off. */
-export function MoreButtons({ session, off, together, onAdd, onPip }: { session: SessionInfo; off: string; together: boolean; onAdd?: () => void; onPip?: () => void }) {
+export function MoreButtons({ id, session, off, together, onAdd, onPip }: { id: string; session: SessionInfo; off: string; together: boolean; onAdd?: () => void; onPip?: () => void }) {
   const words = t.session.simulator.settings;
   const send = useSessions((s) => s.send);
   const [open, setOpen] = useState(false);
@@ -304,13 +306,16 @@ export function MoreButtons({ session, off, together, onAdd, onPip }: { session:
   useMenuBelow(open, button, menu);
   const fold = useSessions((s) => s.simulators[session.id]?.fold);
   const android = useSessions((s) => !!s.simulators[session.id]?.platform);
+  const film = useSessions((s) => s.simulators[session.id]?.film);
   const press = (kind: SimulatorButton | 'stop', stays = false) => { send({ t: 'simulator', sessionId: session.id, action: { kind }, ...(together && kind !== 'stop' ? { all: true } : {}) }); if (!stays) close(); };
   return (
     <div ref={box} className="cp-sim__more">
-      <button ref={button} type="button" className="cp-icon-button" data-size="small" aria-haspopup="menu" aria-expanded={open} aria-label={words.more} title={words.more} onClick={() => setOpen(!open)}><MoreIcon /></button>
+      <Tooltip text={words.more}><button ref={button} id={id} type="button" className="cp-icon-button" data-size="small" aria-haspopup="menu" aria-expanded={open} aria-label={words.more} onClick={() => setOpen(!open)}><MoreIcon /></button></Tooltip>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
-          {android && <button type="button" role="menuitem" className="cp-sim__narrow-item" onClick={() => { send({ t: 'simulator', sessionId: session.id, action: { kind: 'rotate' }, ...(together ? { all: true } : {}) }); close(); }}><RotateDeviceIcon />{t.session.simulator.rotate}</button>}
+          <button type="button" role="menuitem" onClick={() => { send({ t: 'simulator', sessionId: session.id, action: { kind: 'rotate' }, ...(together ? { all: true } : {}) }); close(); }}><RotateDeviceIcon />{t.session.simulator.rotate}</button>
+          {!film && <button type="button" role="menuitem" onClick={() => { send({ t: 'simulator', sessionId: session.id, action: { kind: 'film' } }); close(); }}><FilmIcon />{t.session.simulator.film.start}</button>}
+          {onPip && <button type="button" role="menuitem" onClick={() => { close(); onPip(); }}><PipIcon />{t.session.simulator.pip}</button>}
           {SIMULATOR_BUTTONS.map((kind) => <button key={kind} type="button" role="menuitem" className={android && kind === 'appSwitcher' ? 'cp-sim__narrow-item' : undefined} onClick={() => press(kind, kind === 'volumeUp' || kind === 'volumeDown')}>{BUTTON_ICONS[kind]}{words.buttons[kind]}</button>)}
           {fold && (
             <>
@@ -322,9 +327,8 @@ export function MoreButtons({ session, off, together, onAdd, onPip }: { session:
             </>
           )}
           {onAdd && <button type="button" role="menuitem" onClick={() => { close(); onAdd(); }}><PlusIcon />{t.session.simulator.several.add}</button>}
-          {onPip && <button type="button" role="menuitem" className="cp-sim__narrow-item" onClick={() => { close(); onPip(); }}><PipIcon />{t.session.simulator.pip}</button>}
           <button type="button" role="menuitem" onClick={() => press('stop')}><PowerIcon />{off}</button>
-          <p className="cp-sim__hint">{words.pinch}</p>
+          <p className="cp-sim__pinch"><PinchIcon />{words.pinch}<span><kbd className="cp-kbd">{PINCH_KEY}</kbd>{words.drag}</span></p>
         </div>
       )}
     </div>

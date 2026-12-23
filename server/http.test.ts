@@ -128,7 +128,7 @@ before(async () => {
   hooksPort = await freePort();
   modsPort = await freePort();
   const created = createWebServer({
-    simulators: { watch: async (id, res) => { res.writeHead(200).end(`live ${id}`); }, stream: async (id, socket) => { socket.send(`video ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); }, film: (id) => (id === 's1' ? filmed : null), drop: async (upload, name, bytes) => { droppedFiles.push(`${upload} ${name} ${bytes}`); return name !== 'refused'; } },
+    simulators: { follow: () => () => {}, watch: async (id, res) => { res.writeHead(200).end(`live ${id}`); }, stream: async (id, socket) => { socket.send(`video ${id}`); }, capture: async (id) => { if (id !== 's1') throw new Error('none'); return Buffer.from('png'); }, film: (id) => (id === 's1' ? filmed : null), drop: async (upload, name, bytes) => { droppedFiles.push(`${upload} ${name} ${bytes}`); return name !== 'refused'; } },
     policy: loopbackPolicy([port], SECRET), distDir, soundsDir: path.join(base, 'sounds'), attachmentsDir: path.join(base, 'attachments'), uploadsDir: path.join(base, 'uploads'), dev: false, devPort: 5174,
     onConnection: () => { connections++; }, log: () => {},
     transcribe: async (bytes, locale) => {
@@ -520,6 +520,8 @@ describe('a phone linked under the Tailscale name', () => {
     return `${nonce}.${Buffer.from(await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, new TextEncoder().encode(nonce))).toString('base64url')}`;
   };
 
+  const watchers = new Map<string, () => void>();
+
   before(async () => {
     phoneBase = mkdtempSync(path.join(os.tmpdir(), 'office-phone-'));
     mkdirSync(path.join(phoneBase, 'dist'));
@@ -534,7 +536,7 @@ describe('a phone linked under the Tailscale name', () => {
       policy, distDir: path.join(phoneBase, 'dist'), soundsDir: phoneBase, attachmentsDir: phoneBase, uploadsDir: phoneBase, dev: false, devPort: 5174, onConnection: () => {}, log: () => {},
       sessionFile: (sessionId, relative, fromDevice) => { explorers.push(fromDevice); return sessionId === 's1' ? resolveInside(path.join(phoneBase, 'dist'), relative) : null; },
       devicePermissions: () => permissions,
-      simulators: { watch: async () => {}, stream: async () => {}, capture: async () => Buffer.from('png'), film: () => filmed, drop: async () => false },
+      simulators: { follow: (deviceId, cut) => { watchers.set(deviceId, cut); return () => { watchers.delete(deviceId); }; }, watch: async () => {}, stream: async (id, socket) => { socket.send(`video ${id}`); }, capture: async () => Buffer.from('png'), film: () => filmed, drop: async () => false },
       mcp: { key: (sessionId) => `key-of-${sessionId}`, known: (sessionId) => sessionId === 's1', external: () => 'k'.repeat(43), messenger: () => null, handle: async (caller) => ({ status: 200, json: { caller } }) },
       devices: {
         authenticate: (value, via) => devices.authenticate(value, via)?.id ?? null, challenge: (id) => devices.challenge(id), proofValid: (id, given) => devices.proofValid(id, given),
@@ -596,6 +598,20 @@ describe('a phone linked under the Tailscale name', () => {
     const fresh = await proof();
     assert.equal(await socket(cookie, fresh), 'open');
     assert.equal(await socket(cookie, fresh), 'rejected');
+  });
+
+  it('shows a simulator to a linked device with a fresh proof only, until it is unlinked', async () => {
+    const watch = async (query: string) => {
+      const viewer = new WebSocket(`ws://127.0.0.1:${phonePort}/simulator/s1/live${query}`, { headers: { Host: NAME, Origin: ORIGIN, Cookie: cookie } });
+      return new Promise<WebSocket | null>((resolve) => { viewer.once('open', () => resolve(viewer)); viewer.once('error', () => resolve(null)); });
+    };
+    assert.equal(await watch(''), null);
+    const viewer = await watch(`?proof=${encodeURIComponent(await proof())}`);
+    assert.ok(viewer);
+    const closed = new Promise((resolve) => { viewer.once('close', resolve); });
+    assert.equal(watchers.size, 1);
+    for (const cut of watchers.values()) cut();
+    await closed;
   });
 
   it('shows a session’s files to a linked phone only while the desktop lets phones read them', async () => {

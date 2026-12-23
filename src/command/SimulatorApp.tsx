@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { sessionOfSimulator } from '../../shared/simulator.ts';
 import { type AppLog, type FoundApp, type InstalledApp, reloadsCode, type SimulatorApp, type SimulatorAppAction } from '../../shared/simulator-app.ts';
+import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { clockTime } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -64,8 +65,8 @@ export function useKeptFocus(box: RefObject<HTMLElement | null>, what: string) {
   useLayoutEffect(() => { if (held.current && document.activeElement === document.body) box.current?.querySelector('button')?.focus(); }, [box, what]);
 }
 
-export function Tool({ id, label, icon, on, danger, autoFocus, onClick }: { id?: string; label: string; icon: ReactNode; on?: boolean; danger?: boolean; autoFocus?: boolean; onClick: () => void }) {
-  return <button type="button" id={id} autoFocus={autoFocus} data-tone={danger ? 'danger' : undefined} className="cp-icon-button" data-size="small" aria-label={label} title={label} aria-pressed={on} onClick={onClick}>{icon}</button>;
+export function Tool({ id, className = '', label, icon, on, danger, disabled, autoFocus, onClick }: { id?: string; className?: string; label: string; icon: ReactNode; on?: boolean; danger?: boolean; disabled?: boolean; autoFocus?: boolean; onClick: () => void }) {
+  return <Tooltip text={label}><button type="button" id={id} autoFocus={autoFocus} data-tone={danger ? 'danger' : undefined} className={`cp-icon-button ${className}`.trim()} data-size="small" aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick}>{icon}</button></Tooltip>;
 }
 
 /** The bar of the app: which one, what it is doing, and its buttons. */
@@ -84,15 +85,15 @@ export function AppBar({ session, app, logOpen, onLog, onApps, trouble }: {
       <AppMenu session={session} app={app} />
       <AppStatus id={statusButton(session.id)} app={app} trouble={trouble} />
       <div ref={tools} className="cp-sim__tools">
-        {phase === 'launching' ? <button key="stop" type="button" className="cp-button" onClick={() => act({ kind: 'stop' })}><SquareStopIcon /><span>{words.stop}</span></button>
+        {phase === 'launching' ? <Tooltip key="stop" text={words.hints.stop}><button type="button" className="cp-button" onClick={() => act({ kind: 'stop' })}><SquareStopIcon /><span>{words.stop}</span></button></Tooltip>
           : phase === 'running' ? (
             <>
-              <button key="reload" type="button" className="cp-button" onClick={() => act({ kind: 'reload' })}><RefreshIcon /><span>{reloads ? words.reload : words.again}</span></button>
+              <Tooltip key="reload" text={reloads ? words.hints.reload : words.hints.again}><button type="button" className="cp-button" onClick={() => act({ kind: 'reload' })}><RefreshIcon /><span>{reloads ? words.reload : words.again}</span></button></Tooltip>
               <Tool label={words.stopApp} icon={<SquareStopIcon />} onClick={() => act({ kind: 'stop' })} />
             </>
           )
-          : phase === 'crashed' || phase === 'failed' ? <button key="again" type="button" className="cp-button" onClick={() => act({ kind: 'launch' })}><RefreshIcon /><span>{words.again}</span></button>
-          : <button key="launch" type="button" className="cp-button" data-variant="primary" onClick={() => act({ kind: 'launch' })}><PlayIcon /><span>{words.launchShort}</span></button>}
+          : phase === 'crashed' || phase === 'failed' ? <Tooltip key="again" text={words.hints.again}><button type="button" className="cp-button" onClick={() => act({ kind: 'launch' })}><RefreshIcon /><span>{words.again}</span></button></Tooltip>
+          : <Tooltip key="launch" text={words.hints.launch}><button type="button" className="cp-button" data-variant="primary" onClick={() => act({ kind: 'launch' })}><PlayIcon /><span>{words.launchShort}</span></button></Tooltip>}
         <span className="cp-sim__rule" aria-hidden="true" />
         {onApps && <Tool label={words.apps} icon={<TidyIcon />} onClick={onApps} />}
         <Tool id={logButton(session.id)} label={logOpen ? words.closeLog : words.openLog} icon={<LogsIcon />} on={logOpen} onClick={onLog} />
@@ -107,9 +108,9 @@ function AppStatus({ id, app, trouble }: { id: string; app: SimulatorApp; troubl
   if (app.phase === 'failed' || app.phase === 'crashed') {
     const label = app.phase === 'crashed' ? words.phases.crashed : app.errors.length ? words.errors(app.errors.length) : words.failed;
     return (
-      <button id={id} type="button" className="cp-sim__status" data-trouble="" aria-expanded={trouble.shown} title={trouble.shown ? words.hideErrors : words.showErrors} onClick={trouble.toggle}>
+      <Tooltip text={trouble.shown ? words.hideErrors : words.showErrors}><button id={id} type="button" className="cp-sim__status" data-trouble="" aria-expanded={trouble.shown} onClick={trouble.toggle}>
         <AlertIcon /><strong>{label}</strong>{app.phase === 'failed' && <span>{words.after(words.elapsed(Math.round(app.took / 1000)))}</span>}
-      </button>
+      </button></Tooltip>
     );
   }
   return <span className="cp-sim__status" data-on={app.phase === 'running'}><span className="cp-sim__led" /><span>{words.phases[app.phase]}</span></span>;
@@ -150,9 +151,9 @@ function AppMenu({ session, app }: { session: SessionInfo; app: SimulatorApp }) 
   ];
   return (
     <div ref={box} className="cp-sim__chooser">
-      <button ref={button} type="button" className="cp-sim__picked" aria-haspopup="dialog" aria-expanded={open} title={words.options} disabled={app.phase === 'launching'} onClick={() => setOpen((shown) => !shown)}>
+      <Tooltip text={words.options}><button ref={button} type="button" className="cp-sim__picked" aria-haspopup="dialog" aria-expanded={open} disabled={app.phase === 'launching'} onClick={() => setOpen((shown) => !shown)}>
         <strong>{chosen?.name}</strong><ChevronDownIcon />
-      </button>
+      </button></Tooltip>
       {open && (
         <div ref={menu} className="cp-detail__menu cp-sim__menu" popover="manual" role="dialog" aria-label={words.options}>
           <h3 id={`${titles}-app`}>{words.toLaunch}</h3>

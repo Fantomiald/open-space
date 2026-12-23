@@ -7,8 +7,8 @@ import { appModules } from './android-apps.ts';
 import { asJson, asString } from './json.ts';
 
 const MAX_DEPTH = 3;
-const MAX_FOLDERS = 200;
-const MAX_APPS = 30;
+const MAX_FOLDERS = 1000;
+const MAX_APPS = 60;
 const MAX_FILE = 20 * 1024 * 1024;
 const SKIPPED = new Set(['node_modules', 'Pods', 'DerivedData', 'build', 'dist', 'out', 'vendor', 'target']);
 

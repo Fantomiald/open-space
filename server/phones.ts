@@ -43,6 +43,13 @@ export class Phones {
 
   /** The device takes the place of the session's, the other kind's included: only that one goes, those beside stay. */
   async start(sessionId: string, udid: string) {
+    const engine = this.taking(udid), other = engine === this.ios ? this.android : this.ios;
+    if (other.has(sessionId)) {
+      const device = (await engine.devices()).find((each) => each.udid === udid);
+      if (!device || device.broken) throw new Error('unknown device');
+      if (device.sessionId) throw new Error('this device is used by another session');
+      if (!other.has(sessionId)) return;
+    }
     await this.instead(sessionId, this.taking(udid), (engine) => engine.start(sessionId, udid));
   }
 

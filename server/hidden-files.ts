@@ -18,7 +18,7 @@ const ACCOUNT_KEY_FILES: readonly string[] = ['accounts/*/.credentials.json*', '
 
 /** What Atrium writes in OFFICE_DIR at any time, hidden before it exists: a session started earlier must not reach it either. A `*` stands for any part of one name. */
 const WRITTEN: readonly string[] = [
-  ...KEY_FILES, ...ACCOUNT_KEY_FILES, 'browsers/', 'logs/', 'messenger-agent/', 'bin/', 'simulators.json',
+  ...KEY_FILES, ...ACCOUNT_KEY_FILES, 'browsers/', 'logs/', 'messenger-agent/', 'bin/', 'simulators.json', 'emulators.json', 'simulator-apps.json', 'simulators-films/', 'emulators-films/',
 ];
 
 /** The entries of a folder, a folder's name ending with "/"; none when it cannot be read. */

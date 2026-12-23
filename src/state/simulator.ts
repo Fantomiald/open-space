@@ -1,5 +1,6 @@
 // The devices a session's simulator is picked from (SimulatorView). Pure functions.
 import type { AppKind } from '../../shared/simulator-app.ts';
+import { IS_MAC } from '../lib/platform.ts';
 import { type AndroidSupport, SIMULATOR_KEYS, type SimulatorDevice, type SimulatorInput, type SimulatorSupport } from '../../shared/simulator.ts';
 
 export type PhonePlatform = 'ios' | 'android';
@@ -39,13 +40,21 @@ export function screenFraction(box: { left: number; top: number; width: number; 
 }
 
 /** What a key pressed over the screen sends, or null: Shift+Tab leaves the screen, as nothing else does from the keyboard, and ⌘V comes as a paste, with the text of the computer's clipboard. */
-export function keyInput(event: { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }): SimulatorInput | null {
-  if (event.ctrlKey || (event.shiftKey && event.key === 'Tab')) return null;
+export function keyInput(event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }, mac = IS_MAC): SimulatorInput | null {
+  if ((mac ? event.ctrlKey : event.metaKey) || (event.shiftKey && event.key === 'Tab')) return null;
   const letter = event.key.toLowerCase();
-  if (event.metaKey) return /^[a-z]$/.test(letter) && letter !== 'v' ? { kind: 'shortcut', letter } : null;
+  const typesSign = !mac && event.ctrlKey && event.altKey && [...event.key].length === 1 && !/^[a-z0-9]$/i.test(event.key);
+  if ((event.metaKey || event.ctrlKey) && !typesSign) return !event.altKey && /^[a-z]$/.test(letter) && letter !== 'v' ? { kind: 'shortcut', letter } : null;
   const key = SIMULATOR_KEYS.find((each) => each === event.key);
   if (key) return { kind: 'key', key };
   return [...event.key].length === 1 ? { kind: 'text', text: event.key } : null;
+}
+
+export function typedChange(before: string, after: string): { erased: number; typed: string } {
+  const old = [...before], now = [...after];
+  let same = 0;
+  while (same < old.length && old[same] === now[same]) same++;
+  return { erased: old.length - same, typed: now.slice(same).join('') };
 }
 
 /** "0:14", "12:05": how long a film runs. */

@@ -15,6 +15,7 @@ function engine(told: (string | null)[]) {
   const each = {
     support: 'ready', refuses: false,
     has: (id: string) => live.has(id), holding: (id: string) => live.has(id),
+    devices: async () => [IPHONE, PIXEL].map((udid) => ({ udid, sessionId: null })),
     states: () => Object.fromEntries([...live].map(([id, udid]) => [id, { udid } as SimulatorState])),
     start: async (id: string, udid: string) => {
       const mine = turn(id);

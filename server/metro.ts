@@ -17,9 +17,10 @@ export const real = (folder: string) => { try { return realpathSync(folder); } c
 /** Whose code a port serves: a folder, '' for a Metro that does not say, null for anything else. */
 export function metroAt(port: number): Promise<string | null> {
   return new Promise((resolve) => {
-    const request = http.get({ host: '127.0.0.1', port, path: '/status', timeout: ANSWER_MS }, (answer) => {
+    const request = http.get({ host: '127.0.0.1', port, path: '/status' }, (answer) => {
       let text = '';
       answer.setEncoding('utf8').on('data', (chunk: string) => { text += chunk; if (text.length > 1000) request.destroy(); });
+      answer.on('close', () => resolve(null));
       answer.on('end', () => {
         const root = answer.headers['x-react-native-project-root'];
         let folder = typeof root === 'string' ? root : '';
@@ -27,8 +28,9 @@ export function metroAt(port: number): Promise<string | null> {
         resolve(text.includes('packager-status:running') ? folder : null);
       });
     });
-    request.on('timeout', () => request.destroy());
+    const late = setTimeout(() => request.destroy(), ANSWER_MS);
     request.on('error', () => resolve(null));
+    request.on('close', () => { clearTimeout(late); resolve(null); });
   });
 }
 
@@ -59,7 +61,7 @@ export function packageBin(root: string, name: string): string | null {
   for (let folder = path.resolve(root); ; folder = path.dirname(folder)) {
     const file = path.join(folder, 'node_modules', '.bin', process.platform === 'win32' ? `${name}.cmd` : name);
     if (existsSync(file)) return file;
-    if (path.dirname(folder) === folder) return null;
+    if (path.dirname(folder) === folder || existsSync(path.join(folder, '.git'))) return null;
   }
 }
 

@@ -118,6 +118,7 @@ export interface WebServerOptions {
   };
   /** the sessions' iOS simulators (see simulators.ts): the live picture, and one of it for the user's message */
   simulators?: {
+    follow: (deviceId: string, cut: () => void) => () => void;
     watch: (sessionId: string, res: http.ServerResponse) => Promise<void>;
     /** the live screen as a video */
     stream: (sessionId: string, socket: WebSocket, quality?: PictureQuality) => Promise<void>;
@@ -387,7 +388,12 @@ export function createWebServer(options: WebServerOptions) {
     if (!options.simulators || req.method !== 'GET' || !matched) { res.writeHead(404).end(); return; }
     if (!authorised(req)) { res.writeHead(401).end(); return; }
     const [, sessionId, kind] = matched;
-    if (kind === 'view') { await options.simulators.watch(sessionId, res); return; }
+    if (kind === 'view') {
+      const viewer = principalOfRequest(req);
+      if (viewer?.kind === 'device') res.on('close', options.simulators.follow(viewer.deviceId, () => { res.destroy(); }));
+      await options.simulators.watch(sessionId, res);
+      return;
+    }
     if (kind === 'film') {
       const film = options.simulators.film(sessionId);
       if (!film || (principalOfRequest(req)?.kind !== 'master' && !options.devicePermissions?.().full)) { res.writeHead(404).end(); return; }
@@ -873,14 +879,16 @@ export function createWebServer(options: WebServerOptions) {
       return;
     }
     const watched = /^\/simulator\/([\w-]{1,100}(?:\.\d)?)\/live$/.exec(url?.pathname ?? '');
-    if (watched && options.simulators && checkUpgrade(policy, req, deviceOf).decision === 'ok') {
-      const { simulators } = options;
-      relays.handleUpgrade(req, socket, head, (viewer) => { simulators.stream(watched[1], viewer, PICTURE_QUALITIES.find((each) => each === url?.searchParams.get('quality'))).catch((error: unknown) => { log('cannot show the simulator', error); viewer.close(); }); });
+    const proves = (who: Principal | null) => who?.kind !== 'device' || !!options.devices?.proofValid(who.deviceId, url?.searchParams.get('proof') ?? null);
+    const watcher = watched && options.simulators ? checkUpgrade(policy, req, deviceOf) : null;
+    if (watched && options.simulators && watcher?.decision === 'ok' && proves(watcher.caller)) {
+      const { simulators } = options, { caller } = watcher;
+      relays.handleUpgrade(req, socket, head, (viewer) => { if (caller?.kind === 'device') viewer.on('close', simulators.follow(caller.deviceId, () => { viewer.terminate(); })); simulators.stream(watched[1], viewer, PICTURE_QUALITIES.find((each) => each === url?.searchParams.get('quality'))).catch((error: unknown) => { log('cannot show the simulator', error); viewer.close(); }); });
       return;
     }
     const { decision, caller } = url?.pathname === '/ws' ? checkUpgrade(policy, req, deviceOf) : { decision: 'bad-host', caller: null };
     // a device's cookie is not enough: the nonce it was just given, signed by the key its browser keeps (devices.ts)
-    const proved = caller?.kind !== 'device' || !!options.devices?.proofValid(caller.deviceId, url?.searchParams.get('proof') ?? null);
+    const proved = proves(caller);
     if (decision !== 'ok' || !caller || !proved) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();

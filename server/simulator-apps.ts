@@ -5,7 +5,7 @@
 // session held without its folder's settings (server/trust.ts), and with an environment of its own. Everything started for a
 // session (the build, Metro, the log) is in process groups of its own, gone with its simulator.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +15,7 @@ import { appModules, builtApk, closeAndroid, devClientLink, gradleCommand, gradl
 import type { Adb } from './android-settings.ts';
 import { type BuiltApp, buildErrors, builtApp, compiledFile, installedApps, logPredicate, metroLine, printedLine, runningApps, type Said, schemeFor, schemesOf, systemLine } from './ios-build.ts';
 import { findApps, type IosApp, projectIn, usesSwiftPackages, xcodeArguments } from './ios-apps.ts';
+import { asJson, asString, type Json } from './json.ts';
 import { signalTree } from './process-tree.ts';
 import { binCommand, freePort, metroAt, metroCommand, packageBin, real, reloadApps, runningMetro } from './metro.ts';
 import type { SimulatorState } from '../shared/simulator.ts';
@@ -39,15 +40,17 @@ const SAME_LINE_MS = 4000;
 /** an Android app gone this soon after an error fell by it */
 const FELL_MS = 5000;
 const LANGUAGE = 'en_US.UTF-8';
+const MAX_CHOICES = 200;
 
 export interface Started { child: ChildProcess; stop(): void; done: Promise<number | null> }
-export type Start = (program: string, args: readonly string[], options: { cwd?: string; onLine: (line: string) => void }) => Started;
+export type Start = (program: string, args: readonly string[], options: { cwd?: string; node?: string | null; onLine: (line: string) => void }) => Started;
 
 /** Runs a program in a process group of its own, its lines given as they come. */
 export function starter(environment: NodeJS.ProcessEnv): Start {
-  return (program, args, { cwd, onLine }) => {
+  return (program, args, { cwd, node, onLine }) => {
+    const search = node ? { PATH: [node, environment.PATH].filter(Boolean).join(path.delimiter) } : {};
     // CocoaPods refuses to run without a UTF-8 language, which an app opened from the Dock has not
-    const child = spawn(program, args, { cwd, env: { ...environment, LANG: environment.LANG?.includes('UTF-8') ? environment.LANG : LANGUAGE }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
+    const child = spawn(program, args, { cwd, env: { ...environment, ...search, LANG: environment.LANG?.includes('UTF-8') ? environment.LANG : LANGUAGE }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
     for (const stream of [child.stdout, child.stderr]) {
       let rest = '';
       stream?.setEncoding('utf8').on('data', (text: string) => {
@@ -84,6 +87,7 @@ interface Session {
   port: number | null;
   /** the device the launch is for */
   udid: string | null;
+  node: string | null;
   /** the app open: its process, and the log of its system */
   open: { app: BuiltApp; script: boolean; expo: boolean; id: string; configuration: AppConfiguration; process: Started; log: Started } | null;
   beside: Map<string, Beside>;
@@ -98,7 +102,11 @@ interface Session {
   again: boolean;
 }
 
+type Choice = Partial<Pick<SimulatorApp, 'chosen' | 'configuration' | 'relaunch'>>;
+
 export interface SimulatorAppsDeps {
+  file?: string;
+  nodeFor?: (root: string) => Promise<string | null>;
   run: Run;
   start: Start;
   /** the session's folder, null for one that may not run its code (not trusted, over, unknown) */
@@ -149,10 +157,13 @@ export class SimulatorApps {
   private readonly metros = new Map<string, Metro>();
   /** the last build of each native project: the next one in the same folder waits for it */
   private readonly builds = new Map<string, Promise<unknown>>();
+  private readonly podsTried = new Map<string, string>();
+  private readonly choices: Map<string, Choice>;
 
   constructor(deps: SimulatorAppsDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
+    this.choices = readChoices(deps.file);
   }
 
   states(): Record<string, SimulatorApp> {
@@ -188,16 +199,17 @@ export class SimulatorApps {
       this.change(sessionId, known, { apps, chosen: apps.some((app) => app.id === known.state.chosen) ? known.state.chosen : apps[0]?.id ?? null });
       return known.state;
     }
+    const kept = this.choices.get(sessionId);
     const session: Session = {
-      folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, beside: new Map(), logs: [], waiting: [], warnings: [], number: 0, mark: '', again: false,
-      state: { apps, chosen: apps[0]?.id ?? null, configuration: 'Debug', bundleId: null, relaunch: false, outdated: false, phase: 'idle', step: null, file: '', since: this.now(), took: 0, failure: null, errors: [], output: '', metro: null, beside: {}, warned: 0, failed: 0 },
+      node: null, folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, beside: new Map(), logs: [], waiting: [], warnings: [], number: 0, mark: '', again: false,
+      state: { apps, chosen: apps.find((app) => app.id === kept?.chosen)?.id ?? apps[0]?.id ?? null, configuration: kept?.configuration ?? 'Debug', bundleId: null, relaunch: kept?.relaunch ?? false, outdated: false, phase: 'idle', step: null, file: '', since: this.now(), took: 0, failure: null, errors: [], output: '', metro: null, beside: {}, warned: 0, failed: 0 },
     };
     this.sessions.set(sessionId, session);
     this.deps.onState(sessionId, session.state);
     return session.state;
   }
 
-  private choose(sessionId: string, { app, configuration, relaunch }: Extract<SimulatorAppAction, { kind: 'choose' }>) {
+  choose(sessionId: string, { app, configuration, relaunch }: Omit<Extract<SimulatorAppAction, { kind: 'choose' }>, 'kind'>) {
     const session = this.sessions.get(sessionId);
     if (!session) return;
     this.change(sessionId, session, {
@@ -205,6 +217,15 @@ export class SimulatorApps {
       ...(configuration ? { configuration } : {}), ...(relaunch === undefined ? {} : { relaunch }),
     });
     this.change(sessionId, session, { outdated: !!session.open && !this.isOpen(session) });
+    this.keepChoice(sessionId, session);
+  }
+
+  private keepChoice(sessionId: string, { state: { chosen, configuration, relaunch } }: Session) {
+    if (!this.deps.file) return;
+    this.choices.delete(sessionId);
+    this.choices.set(sessionId, { chosen, configuration, relaunch });
+    const kept = [...this.choices].slice(-MAX_CHOICES);
+    try { writeFileSync(this.deps.file, JSON.stringify(Object.fromEntries(kept)), { mode: 0o600 }); } catch (error) { this.deps.log('cannot write the apps chosen down', error); }
   }
 
   /** Whether the app open is the one chosen, in the version chosen. */
@@ -233,9 +254,10 @@ export class SimulatorApps {
       const udid = await this.deps.device(sessionId, neededBy(app)).catch((error: unknown) => { throw new LaunchError('device', error instanceof Error ? error.message : String(error)); });
       session.udid = udid;
       const current = () => session.turn === turn;
+      session.node = isScript(app) ? await this.deps.nodeFor?.(app.root).catch(() => null) ?? null : null;
       const android = isAndroid(udid), native = android ? androidFolder(app) : app.native;
       if (isScript(app)) await this.alone(native, () => (android ? this.prepareAndroid(session, app, step) : this.prepare(session, app, step)));
-      session.mark = await this.deps.mark(session.folder).catch(() => '');
+      session.mark = await this.deps.mark(codeFolder(session)).catch(() => '');
       const reloads = reloadsCode(app, session.state.configuration);
       if (reloads) {
         step('metro');
@@ -292,7 +314,7 @@ export class SimulatorApps {
     if (!command) throw new LaunchError('tool', 'gradlew');
     if (!current()) throw new CalledOff();
     let output = '', printed = '', shown = 0;
-    const process = this.deps.start(command[0], command[1], { cwd: native, onLine: (line) => {
+    const process = this.deps.start(command[0], command[1], { cwd: native, node: session.node, onLine: (line) => {
       output = `${output}${line}\n`.slice(-MAX_OUTPUT);
       if (printed.length < MAX_SOURCE && /error|^e: /i.test(line)) printed += `${line}\n`;
       const file = gradleTask(line);
@@ -372,9 +394,13 @@ export class SimulatorApps {
         step('pods');
         await this.work(session, 'packages', packageBin(app.root, 'react-native')!, ['spm', 'update'], app.root);
       }
-    } else if (existsSync(podfile) && (lock('Podfile.lock') === null || lock('Podfile.lock') !== lock('Pods/Manifest.lock'))) {
-      step('pods');
-      await this.work(session, 'pods', 'pod', ['install'], app.native);
+    } else if (existsSync(podfile)) {
+      const locked = lock('Podfile.lock'), missing = missingPods(app.root, locked ?? '').join(' ');
+      if (locked === null || locked !== lock('Pods/Manifest.lock') || (missing && this.podsTried.get(app.native) !== missing)) {
+        step('pods');
+        await this.work(session, 'pods', 'pod', ['install'], app.native);
+        this.podsTried.set(app.native, missing);
+      }
     }
     app.target = projectIn(app.native)?.targets[0] ?? '';
   }
@@ -394,7 +420,7 @@ export class SimulatorApps {
       const taken = () => new Set([...this.metros.values()].map((each) => each.port));
       const port = await freePort(taken());
       if (!current()) throw new CalledOff();
-      metro = this.metros.get(root) ?? (taken().has(port) ? undefined : this.startMetro(app, root, port));
+      metro = this.metros.get(root) ?? (taken().has(port) ? undefined : this.startMetro(app, root, port, session.node));
     }
     metro.users.add(sessionId);
     session.metro = metro;
@@ -410,12 +436,12 @@ export class SimulatorApps {
     this.change(sessionId, session, { metro: 'ours' });
   }
 
-  private startMetro(app: IosApp, root: string, port: number): Metro {
+  private startMetro(app: IosApp, root: string, port: number, node: string | null): Metro {
     const command = metroCommand(app, port);
     if (!command) throw new LaunchError('modules');
     const users = new Set<string>();
     const each = (tell: (sessionId: string, session: Session) => void) => { for (const id of users) { const session = this.sessions.get(id); if (session) tell(id, session); } };
-    const process = this.deps.start(command[0], command[1], { cwd: app.root, onLine: (line) => {
+    const process = this.deps.start(command[0], command[1], { cwd: app.root, node, onLine: (line) => {
       metro.said = `${metro.said}${line}\n`.slice(-MAX_OUTPUT);
       const heard = metroLine(line);
       if (heard) each((id, session) => this.hearMetro(id, session, heard));
@@ -448,7 +474,7 @@ export class SimulatorApps {
       if (!current()) throw new CalledOff();
       const bundle = path.join(results, 'build.xcresult');
       let output = '', shown = 0;
-      const process = this.deps.start(XCODEBUILD, [...what, '-resultBundlePath', bundle, 'ENABLE_ONLY_ACTIVE_RESOURCES=NO', 'build'], { cwd: app.native, onLine: (line) => {
+      const process = this.deps.start(XCODEBUILD, [...what, '-resultBundlePath', bundle, 'ENABLE_ONLY_ACTIVE_RESOURCES=NO', 'build'], { cwd: app.native, node: session.node, onLine: (line) => {
         output = `${output}${line}\n`.slice(-MAX_OUTPUT);
         const file = compiledFile(line);
         if (!file || !current() || this.now() - shown < LOG_EVERY_MS) return;
@@ -623,7 +649,7 @@ export class SimulatorApps {
     if (session.state.phase === 'launching') { session.again = true; return; }
     if (!['running', 'crashed', 'failed'].includes(session.state.phase)) return;
     const { turn, mark } = session;
-    const now = await this.deps.mark(session.folder).catch(() => mark);
+    const now = await this.deps.mark(codeFolder(session)).catch(() => mark);
     if (now === mark || session.turn !== turn || session.state.phase === 'stopped' || !this.deps.liveDevice(sessionId)) return;
     session.mark = now;
     await this.reload(sessionId);
@@ -714,7 +740,7 @@ export class SimulatorApps {
 
   private async work(session: Session, step: AppFailure, program: string, args: readonly string[], cwd: string) {
     let output = '';
-    const process = this.deps.start(program, args, { cwd, onLine: (line) => { output = `${output}${line}\n`.slice(-MAX_OUTPUT); } });
+    const process = this.deps.start(program, args, { cwd, node: session.node, onLine: (line) => { output = `${output}${line}\n`.slice(-MAX_OUTPUT); } });
     session.work = process;
     const timer = setTimeout(() => process.stop(), PREPARE_MS);
     const code = await process.done;
@@ -785,6 +811,35 @@ export class SimulatorApps {
     session.state = { ...session.state, ...changes };
     this.deps.onState(sessionId, session.state);
   }
+}
+
+function readChoices(file: string | undefined): Map<string, Choice> {
+  if (!file) return new Map();
+  try {
+    return new Map(Object.entries(asJson(JSON.parse(readFileSync(file, 'utf8')))).map(([id, raw]) => {
+      const { chosen, configuration, relaunch } = asJson(raw);
+      return [id, { chosen: asString(chosen) || null, configuration: configuration === 'Release' ? 'Release' : 'Debug', relaunch: relaunch === true }];
+    }));
+  } catch { return new Map(); }
+}
+
+function codeFolder({ folder, found, state }: Session): string {
+  const app = found.find((each) => each.id === state.chosen);
+  if (!app) return folder;
+  for (let at = app.root; at !== folder && at.startsWith(folder); at = path.dirname(at)) if (existsSync(path.join(at, '.git'))) return at;
+  for (let at = folder; ; at = path.dirname(at)) {
+    if (existsSync(path.join(at, '.git'))) return folder;
+    if (path.dirname(at) === at) return app.root;
+  }
+}
+
+function missingPods(root: string, locked: string): string[] {
+  let manifest: Json;
+  try { manifest = asJson(JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))); } catch { return []; }
+  return Object.keys(asJson(manifest.dependencies)).filter((name) => {
+    if (new RegExp(`node_modules/${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[/"\\s]|$)`, 'm').test(locked)) return false;
+    return ['', 'ios'].some((place) => { try { return readdirSync(path.join(root, 'node_modules', name, place)).some((file) => file.endsWith('.podspec')); } catch { return false; } });
+  }).sort();
 }
 
 /** A folder as given and by its real path: Xcode names files by either. */

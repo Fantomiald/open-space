@@ -417,6 +417,7 @@ export const session: Dictionary['session'] = {
     captureName: 'Simulator screenshot',
     captureFailed: 'The simulator’s screenshot failed.',
     pip: 'Mini window',
+    keyboard: 'Keyboard',
     off: 'Turn the simulator off',
     elsewhereTitle: { floating: 'In the mini window', out: 'In its own window' },
     elsewhereText: { floating: 'The simulator’s screen floats over Atrium.', out: 'The simulator’s screen is out of Atrium. Close its window to see it here again.' },
@@ -424,6 +425,7 @@ export const session: Dictionary['session'] = {
     putBack: 'Put it back here',
     release: 'Leave the simulator (it stays on)',
     app: {
+      hints: { stop: 'Stop the launch', reload: 'Read the code again, no build', again: 'Build and run again', launch: 'Build and open the app' },
       ready: (name: string) => `${name} is ready to run`,
       readyText: (device: string) => `Atrium starts ${device}, builds the app, installs it and opens it.`,
       untrusted: 'Building an app runs the code of its folder, and you have not approved this one: run it from your editor.',
@@ -538,7 +540,7 @@ export const session: Dictionary['session'] = {
       fold: 'Device position',
       folds: { closed: 'Closed', book: 'Half open', open: 'Open flat' },
       buttons: { lock: 'Lock', appSwitcher: 'Open apps', volumeUp: 'Volume up', volumeDown: 'Volume down' },
-      pinch: 'To pinch, hold the Option key and drag: a second finger mirrors yours.',
+      pinch: 'Pinch', drag: 'drag',
     },
     elements: {
       hide: 'Hide the elements', title: 'Elements on the screen',

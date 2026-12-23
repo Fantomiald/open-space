@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import type { ScreenElement, SimulatorAction, SimulatorState } from '../../shared/simulator.ts';
+import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { formatSize } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -133,7 +134,7 @@ export function FilmCard({ session, video, onPlay, onAttach }: { session: Sessio
   };
   return (
     <section className="cp-sim__film" aria-label={words.title}>
-      <button type="button" id={playButton(session.id)} aria-label={words.play} title={words.play} onClick={onPlay}><PlayIcon /></button>
+      <Tooltip text={words.play}><button type="button" id={playButton(session.id)} aria-label={words.play} onClick={onPlay}><PlayIcon /></button></Tooltip>
       <p>{words.title}<small>{filmTime(video.ms)} · {formatSize(video.size)}</small></p>
       {onAttach && <button type="button" className="cp-button" data-variant="primary" disabled={attaching} onClick={() => { void attach(); }}><PaperclipIcon />{words.attach}</button>}
       <a className="cp-button" href={address(session.id, video)} download={`${words.name}.mp4`}><DownloadIcon />{words.save}</a>

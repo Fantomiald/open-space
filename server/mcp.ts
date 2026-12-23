@@ -245,6 +245,7 @@ const GENERATE_IMAGE = 'generate_image';
 const SIMULATOR = 'simulator';
 /** apart from the simulator's touches: it runs the project's code, so allowing one never allows the other */
 const SIMULATOR_APP = 'simulator_app';
+const SIMULATOR_APP_STATE = 'simulator_app_state';
 const SIMULATOR_SETTINGS = 'simulator_settings';
 const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session', 'list_pipelines', 'launch_pipeline']);
 
@@ -579,16 +580,29 @@ export const TOOLS: Tool[] = [
   },
   {
     name: SIMULATOR_APP, for: ['session'], needs: 'simulator',
-    description: 'Runs the app of your folder on your session\'s simulator or Android emulator, rather than xcodebuild, simctl, Gradle and adb by hand. An Expo or React Native app runs on the device the session has, iOS or Android. "launch" builds it, installs it and opens it, with the device and Metro started if need be: it answers once the app runs, or with the compiler\'s errors. "reload" reads its JavaScript again, or builds a native app again. "log" gives what the app printed since its launch, "state" how it runs, "close" ends it.',
+    description: 'Runs the app of your folder on your session\'s simulator or Android emulator, rather than xcodebuild, simctl, Gradle and adb by hand. An Expo or React Native app runs on the device the session has, iOS or Android. "launch" builds it, installs it and opens it, with the device and Metro started if need be: it answers once the app runs, or with the compiler\'s errors. "reload" reads its JavaScript again, or builds a native app again. "close" ends it. simulator_app_state tells how it runs, what it printed, and the apps of your folder: when there are several, give app.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['launch', 'reload', 'close', 'log', 'state'] },
-        level: { type: 'string', enum: ['info', 'warn', 'error'], description: 'For log: the least serious lines wanted (default info)' },
+        action: { type: 'string', enum: ['launch', 'reload', 'close'] },
+        app: { type: 'string', description: 'For launch, when your folder has several apps: the name or id of the one wanted, as simulator_app_state gives them' },
       },
       required: ['action'],
     },
     annotations: writeOut,
+  },
+  {
+    name: SIMULATOR_APP_STATE, for: ['session'], needs: 'simulator',
+    description: 'Reads the app simulator_app launched, without running anything: "state" tells how it runs and the apps of your folder, "log" what it printed since its launch.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['state', 'log'] },
+        level: { type: 'string', enum: ['info', 'warn', 'error'], description: 'For log: the least serious lines wanted (default info)' },
+      },
+      required: ['action'],
+    },
+    annotations: read,
   },
   {
     name: SIMULATOR_SETTINGS, for: ['session'], needs: 'simulator',
@@ -1020,7 +1034,7 @@ async function saveRules(api: OpenSpaceApi, rules: TagRules, actions: readonly R
 const text = (value: unknown) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
 const failure = (message: string) => ({ ...text(message), isError: true });
 
-type SimulatorAppUse = Pick<SimulatorApps, 'look' | 'launch' | 'reload' | 'stop' | 'logs' | 'states'>;
+type SimulatorAppUse = Pick<SimulatorApps, 'look' | 'choose' | 'launch' | 'reload' | 'stop' | 'logs' | 'states'>;
 type SimulatorUse = Pick<Phones, 'states' | 'devices' | 'start' | 'startBeside' | 'stop' | 'touch' | 'swipe' | 'write' | 'button' | 'foldAndWait' | 'look' | 'agentSize' | 'listElements' | 'touchElement' | 'settle'>;
 const MAX_TOUCH_MS = 5000;
 /** from how long a touch of an element is a long press */
@@ -1034,8 +1048,8 @@ const MAX_TOLD_LOGS = 200;
 function toldApp(app: SimulatorApp, asked = false): Json {
   const chosen = app.apps.find((each) => each.id === app.chosen);
   const told = {
-    app: chosen?.name, kind: chosen?.kind, configuration: app.configuration, state: app.phase, ...(app.step ? { step: app.step } : {}),
-    ...(app.warned || app.failed ? { log: `${app.failed} errors, ${app.warned} warnings: action "log"` } : {}),
+    app: chosen?.name, ...(app.apps.length > 1 ? { apps: app.apps.map(({ id, name }) => ({ id, name })) } : {}), kind: chosen?.kind, configuration: app.configuration, state: app.phase, ...(app.step ? { step: app.step } : {}),
+    ...(app.warned || app.failed ? { log: `${app.failed} errors, ${app.warned} warnings: simulator_app_state, action "log"` } : {}),
     ...(Object.keys(app.beside).length ? { otherDevices: app.beside } : {}),
     ...(app.failure ? { failed: app.failure } : {}), ...(app.errors.length ? { errors: app.errors } : app.output ? { output: app.output } : {}),
   };
@@ -1048,7 +1062,14 @@ async function runAppTool({ apps }: OpenSpaceApi['simulators'], sessionId: strin
   switch (args.action) {
     case 'launch': case 'reload': {
       if (planning) return failure(words.planning);
-      if (!apps.look(sessionId)?.chosen) return failure(words.noApp);
+      const found = apps.look(sessionId);
+      if (!found?.chosen) return failure(words.noApp);
+      const asked = asString(args.app).trim().toLowerCase();
+      if (asked && args.action === 'launch') {
+        const named = found.apps.filter(({ id, name }) => [id, name].some((each) => each.toLowerCase() === asked));
+        if (named.length !== 1) return failure(words.whichApp(found.apps.map(({ id, name }) => `${name} (${id})`)));
+        apps.choose(sessionId, { app: named[0].id });
+      }
       let timer: NodeJS.Timeout | undefined;
       const long = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), LAUNCH_MS); });
       const app = await Promise.race([apps[args.action](sessionId), long]).finally(() => clearTimeout(timer));
@@ -1059,13 +1080,20 @@ async function runAppTool({ apps }: OpenSpaceApi['simulators'], sessionId: strin
       apps.stop(sessionId);
       return text('closed');
     }
+    default: return failure(words.unknownAppAction);
+  }
+}
+
+function readAppTool({ apps }: OpenSpaceApi['simulators'], sessionId: string, args: Json): Json {
+  const words = st.simulator;
+  switch (args.action) {
     case 'state': { const app = apps.states()[sessionId] ?? apps.look(sessionId); return app ? toldApp(app, true) : failure(words.noApp); }
     case 'log': {
       const least = LOG_LEVELS.indexOf(args.level as LogLevel);
       const lines = apps.logs(sessionId).filter((entry) => LOG_LEVELS.indexOf(entry.level) >= least).slice(-MAX_TOLD_LOGS);
-      return text(lines.length ? lines.map((entry) => `${new Date(entry.at).toLocaleTimeString('en-GB')} ${entry.level} ${entry.text}`).join('\n') : words.noLog);
+      return text(lines.length ? `${words.logIsData}\n\n${lines.map((entry) => `${new Date(entry.at).toLocaleTimeString('en-GB')} ${entry.level} ${entry.text}`).join('\n')}` : words.noLog);
     }
-    default: return failure(words.unknownAppAction);
+    default: return failure(words.unknownStateAction);
   }
 }
 
@@ -1401,6 +1429,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     }
     case SIMULATOR_SETTINGS: return 'session' in caller ? runSettingsTool(api.simulators, caller.session, args, calling?.permissionMode === 'plan') : failure(st.triggers.mcp.unknownTool(name));
     case SIMULATOR_APP: return 'session' in caller ? runAppTool(api.simulators, caller.session, args, calling?.permissionMode === 'plan') : failure(st.triggers.mcp.unknownTool(name));
+    case SIMULATOR_APP_STATE: return 'session' in caller ? readAppTool(api.simulators, caller.session, args) : failure(st.triggers.mcp.unknownTool(name));
     case SIMULATOR: return 'session' in caller ? runSimulatorTool(api.simulators, caller.session, args, calling?.permissionMode === 'plan') : failure(st.triggers.mcp.unknownTool(name));
     case DELEGATE: case 'list_workers': case 'stop_worker': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));

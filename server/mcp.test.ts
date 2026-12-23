@@ -65,7 +65,7 @@ function fakeApps(broken = false) {
     return app;
   };
   const apps: OpenSpaceApi['simulators']['apps'] = {
-    look: () => app, launch: start('launch'), reload: start('reload'), stop: () => { asked.push('stop'); }, states: () => ({ s1: app }),
+    look: () => app, choose: (_id, { app: id }) => { asked.push(`choose ${id}`); }, launch: start('launch'), reload: start('reload'), stop: () => { asked.push('stop'); }, states: () => ({ s1: app }),
     logs: () => [{ n: 1, at: 0, level: 'info', text: 'ready' }, { n: 2, at: 0, level: 'error', text: 'no rando' }],
   };
   return { apps, asked };
@@ -273,7 +273,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 28, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers, its simulator and generate_image included');
+    assert.equal(external.length, TOOLS.length - 29, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers, its simulator and generate_image included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -2126,6 +2126,7 @@ describe('scripts over MCP', () => {
 describe('the simulator tool', () => {
   const drive = (api: OpenSpaceApi, args: Record<string, unknown>, caller: Caller = S1) => callTool(api, caller, 'simulator', args) as Promise<{ isError?: boolean; content: { type: string; text?: string; data?: string }[] }>;
   const run = (api: OpenSpaceApi, args: Record<string, unknown>) => callTool(api, S1, 'simulator_app', args) as ReturnType<typeof drive>;
+  const read = (api: OpenSpaceApi, args: Record<string, unknown>) => callTool(api, S1, 'simulator_app_state', args) as ReturnType<typeof drive>;
   const withSimulator = () => {
     const { use, asked } = fakeSimulator();
     return { api: { ...fakeApi().api, simulators: { offeredTo: (id: string) => id === 's1', use, apps: fakeApps().apps, settings: fakeSettings().settings } } satisfies OpenSpaceApi, asked };
@@ -2136,15 +2137,20 @@ describe('the simulator tool', () => {
     const good = fakeApps(), ran = await run(at(good.apps), { action: 'launch' });
     assert.ok(!ran.isError);
     assert.match(ran.content[0].text!, /"state": "running"/);
-    assert.match((await run(at(good.apps), { action: 'log' })).content[0].text!, /info ready\n.*error no rando/);
-    assert.doesNotMatch((await run(at(good.apps), { action: 'log', level: 'error' })).content[0].text!, /ready/);
+    assert.match((await read(at(good.apps), { action: 'log' })).content[0].text!, /info ready\n.*error no rando/);
+    assert.doesNotMatch((await read(at(good.apps), { action: 'log', level: 'error' })).content[0].text!, /ready/);
     const failed = await run(at(fakeApps(true).apps), { action: 'launch' });
     assert.equal(failed.isError, true);
     assert.match(failed.content[0].text!, /Cannot find x/);
     await run(at(good.apps), { action: 'close' });
     assert.equal((await run(at(good.apps), { action: 'exec' })).isError, true);
     assert.equal((await drive(at(good.apps), { action: 'launch' })).isError, true, 'the touches’ tool runs no code');
+    for (const action of ['log', 'state']) assert.equal((await run(at(good.apps), { action })).isError, true, 'what runs code does not read');
+    for (const action of ['launch', 'reload', 'close']) assert.equal((await read(at(good.apps), { action })).isError, true, 'what reads runs no code');
     assert.deepEqual(good.asked, ['launch', 'stop']);
+    assert.equal((await run(at(good.apps), { action: 'launch', app: 'Other' })).isError, true);
+    await run(at(good.apps), { action: 'launch', app: 'randos' });
+    assert.deepEqual(good.asked.slice(2), ['choose .:expo', 'launch']);
   });
 
   it('sets the device for a test, all at once, and nothing when one value is wrong', async () => {
@@ -2171,8 +2177,9 @@ describe('the simulator tool', () => {
   it('is given to the sessions with an iOS app only', async () => {
     assert.ok(!toolsFor(S1).some((each) => each.name.startsWith('simulator')));
     const given = toolsFor(S1, [], false, [], true).filter((each) => each.name.startsWith('simulator'));
-    assert.equal(given.length, 3);
-    for (const each of given) assert.equal((each.annotations as { openWorldHint: boolean }).openWorldHint, true, `${each.name} may reach the web`);
+    assert.deepEqual(given.map((each) => each.name), ['simulator', 'simulator_app', 'simulator_app_state', 'simulator_settings']);
+    assert.equal((given[2].annotations as { readOnlyHint: boolean }).readOnlyHint, true);
+    for (const each of given.filter(({ name }) => name !== 'simulator_app_state')) assert.equal((each.annotations as { openWorldHint: boolean }).openWorldHint, true, `${each.name} may reach the web`);
     for (const caller of [EXTERNAL, BOT]) assert.ok(!toolsFor(caller, [], false, [], true).some((each) => each.name.startsWith('simulator')));
     const { api } = withSimulator();
     assert.equal((await drive(api, { action: 'devices' }, EXTERNAL)).isError, true);
@@ -2197,7 +2204,7 @@ describe('the simulator tool', () => {
     for (const args of [{ action: 'start' }, { action: 'stop' }, { action: 'touch', x: 1, y: 1 }, { action: 'type', text: 'a' }, { action: 'home' }]) assert.equal((await drive(planning, args)).isError, true, args.action);
     for (const action of ['devices', 'screenshot', 'elements', 'wait']) assert.ok(!(await drive(planning, { action })).isError, action);
     for (const action of ['launch', 'reload', 'close']) assert.equal((await run(planning, { action })).isError, true, action);
-    for (const action of ['log', 'state']) assert.ok(!(await run(planning, { action })).isError, action);
+    for (const action of ['log', 'state']) assert.ok(!(await read(planning, { action })).isError, action);
     assert.deepEqual(asked, []);
   });
 

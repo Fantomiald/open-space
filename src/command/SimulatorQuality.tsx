@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { PICTURE_QUALITIES } from '../../shared/simulator.ts';
+import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { playsLive } from '../lib/live-video.ts';
 import { usePictureQuality } from '../state/picture-quality.ts';
@@ -28,7 +29,7 @@ export function QualityButton() {
   if (!linked || !playsLive) return null;
   return (
     <div ref={box} className="cp-sim__more">
-      <button ref={button} type="button" className="cp-icon-button" data-size="small" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}><GaugeIcon /></button>
+      <Tooltip text={label}><button ref={button} type="button" className="cp-icon-button" data-size="small" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen(!open)}><GaugeIcon /></button></Tooltip>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.title}>
           {PICTURE_QUALITIES.map((each) => (

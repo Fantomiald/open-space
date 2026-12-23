@@ -170,6 +170,7 @@ export const RefreshIcon = icon(RotateCw);
 /* The search palette and the settings: one icon per kind of result, per section and per row. */
 export const CostIcon = icon(CircleDollarSign);
 export const KeyboardIcon = icon(Keyboard);
+export const PinchIcon = icon(Shrink);
 export const NotesIcon = icon(NotebookPen);
 export const MessageIcon = icon(MessageSquareText);
 export const ChartIcon = icon(ChartColumn);

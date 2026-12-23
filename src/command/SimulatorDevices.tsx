@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { SimulatorApp } from '../../shared/simulator-app.ts';
+import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { CloseIcon, PlusIcon } from './Icons.tsx';
@@ -17,7 +18,7 @@ export function SeveralBar({ count, drives, together, onTogether, onAdd }: { cou
       {drives && (
         <div className="cp-sim__tools">
           <Segmented label={words.gestures} value={together ? 'together' : 'apart'} onChange={(value) => onTogether(value === 'together')} items={[{ key: 'apart', label: words.apart }, { key: 'together', label: words.together }]} />
-          {onAdd && <button type="button" className="cp-button" aria-label={words.add} title={words.add} onClick={onAdd}><PlusIcon /><span>{words.addShort}</span></button>}
+          {onAdd && <Tooltip text={words.add}><button type="button" className="cp-button" aria-label={words.add} onClick={onAdd}><PlusIcon /><span>{words.addShort}</span></button></Tooltip>}
         </div>
       )}
     </header>

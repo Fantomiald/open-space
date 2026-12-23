@@ -67,6 +67,16 @@ function engine(root: string | null, { code = 0, errors = [] as object[], hold =
 const until = async (what: () => boolean) => { for (let turn = 0; turn < 200 && !what(); turn++) await new Promise((resolve) => setTimeout(resolve, 10)); assert.ok(what()); };
 
 describe('an app launched on the simulator', () => {
+  it('stays the one chosen after a restart', () => {
+    const root = folder({ 'a/Randos.xcodeproj/project.pbxproj': TARGET, 'b/Randos.xcodeproj/project.pbxproj': TARGET });
+    const file = path.join(base, 'choices.json');
+    const before = new SimulatorApps({ ...engine(root).deps, file });
+    before.look('s1');
+    before.choose('s1', { app: 'b:Randos', configuration: 'Release', relaunch: true });
+    const { chosen, configuration, relaunch } = new SimulatorApps({ ...engine(root).deps, file }).look('s1')!;
+    assert.deepEqual([chosen, configuration, relaunch], ['b:Randos', 'Release', true]);
+  });
+
   it('is built, installed and opened on the session’s device', async () => {
     const { apps, ran, started, state } = engine(xcodeApp());
     assert.equal((await apps.launch('s1')).phase, 'running');
@@ -325,4 +335,11 @@ describe('Metro', { skip: process.platform === 'win32' }, () => {
     rmSync(path.join(root, 'node_modules'), { recursive: true });
     assert.equal((await apps.launch('s1')).failure, 'modules');
   });
+});
+
+it('does not wait for ever for a server that starts an answer and never ends it', async () => {
+  const server = http.createServer((_req, res) => { res.writeHead(200); res.write('packager'); });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  after(() => { server.closeAllConnections(); server.close(); });
+  assert.equal(await metroAt((server.address() as AddressInfo).port), null);
 });

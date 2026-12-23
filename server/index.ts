@@ -123,6 +123,7 @@ import { IosProjects } from './ios-projects.ts';
 import { DroppedApps } from './dropped-apps.ts';
 import { SimulatorSettingsControl } from './simulator-settings.ts';
 import { SimulatorApps, starter } from './simulator-apps.ts';
+import { nodeFolder } from './project-node.ts';
 import { sourceMark } from './source-mark.ts';
 import { androidHome } from './android-sdk.ts';
 import { Emulators } from './emulators.ts';
@@ -321,6 +322,7 @@ const liveSimulator = (id: string) => { const shown = simulators.states()[id]; r
 /** what a build of a project may read: never the server's own environment */
 const codeEnvironment = { ...androidHome(process.env), ...withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough)), EXPO_NO_TELEMETRY: '1' };
 const simulatorApps: SimulatorApps = new SimulatorApps({
+  file: path.join(config.dataDir, 'simulator-apps.json'), nodeFor: (root) => nodeFolder(root, runIn(codeEnvironment)),
   run: runIn(codeEnvironment), start: starter(codeEnvironment),
   folderOf: (sessionId) => (sessions.list().some((session) => session.id === sessionId && !isOver(session)) ? sessions.codeFolder(sessionId) : null),
   device: (sessionId, kind) => simulators.ensure(sessionId, kind),
@@ -1359,7 +1361,13 @@ function deviceNews(text: string) {
   if (settings.notifications) notifyText(st.devices.title, text, log);
 }
 /** Cuts the WebSockets of devices just unlinked: at once, without waiting for them to say goodbye. */
+const screenWatchers = new Map<() => void, string>();
+function watchScreen(deviceId: string, cut: () => void): () => void {
+  screenWatchers.set(cut, deviceId);
+  return () => { screenWatchers.delete(cut); };
+}
 function disconnectDevices(ids: readonly string[]) {
+  for (const [cut, deviceId] of [...screenWatchers]) if (ids.includes(deviceId)) cut();
   for (const [client, caller] of clients) {
     if (caller.kind !== 'device' || !ids.includes(caller.deviceId)) continue;
     clients.delete(client);
@@ -1759,7 +1767,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
   browser: { watch: (sessionId, lane, res) => browsers.watch(browserId(sessionId, lane), res), version: (sessionId, lane) => browsers.version(sessionId, lane), key: (sessionId) => browserKey(secret, sessionId), known: (sessionId) => sessions.list().some((session) => session.id === sessionId),
     socket: (sessionId, lane) => browsers.socket(sessionId, lane), connect: (client, upstream, sessionId, lane) => browsers.connect(client, upstream, browserId(sessionId, lane)),
     shared: { key: sharedKey, version: () => browsers.sharedVersion(), socket: () => browsers.sharedSocket(), connect: (client, upstream, owner) => browsers.relay(client, upstream, owner) } },
-  simulators: { watch: (sessionId, res) => simulators.watch(sessionId, res), stream: (sessionId, socket, quality) => simulators.stream(sessionId, socket, quality), capture: (sessionId) => simulators.capture(sessionId), film: (sessionId) => simulators.film(sessionId), drop: (upload, name, bytes) => droppedApps.add(upload, name, bytes) },
+  simulators: { follow: watchScreen, watch: (sessionId, res) => simulators.watch(sessionId, res), stream: (sessionId, socket, quality) => simulators.stream(sessionId, socket, quality), capture: (sessionId) => simulators.capture(sessionId), film: (sessionId) => simulators.film(sessionId), drop: (upload, name, bytes) => droppedApps.add(upload, name, bytes) },
   mods: { kitDir: MOD_KIT, port: config.modsPort, key: (id) => modKey(secret, id), file: (id, relative) => mods.file(id, relative) },
   secrets: {
     key: (sessionId) => secretsKey(secret, sessionId),
