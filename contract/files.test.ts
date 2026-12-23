@@ -223,6 +223,16 @@ test('a branch thrown away goes with its worktree, the base untouched', LIMIT, a
   assert.ok(!existsSync(path.join(server.work, 'work.txt')));
 });
 
+test('a session switched off throwing its branch away takes it with it', LIMIT, async (t) => {
+  const { server, page, id, worktree, branches } = await isolated(t);
+  const main = git(server, server.work, 'rev-parse', 'main');
+  const from = page.send({ t: 'forget', sessionId: id, branch: 'discard' });
+  await page.wait('forgotten', { sessionId: id }, from);
+  assert.ok(!existsSync(worktree.root));
+  assert.deepEqual(branches(), ['main']);
+  assert.equal(git(server, server.work, 'rev-parse', 'main'), main);
+});
+
 test('a session switched off keeping its branch leaves the work committed on it', LIMIT, async (t) => {
   const { server, page, id, worktree, branches } = await isolated(t);
   const from = page.send({ t: 'forget', sessionId: id, branch: 'keep' });
