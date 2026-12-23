@@ -6,7 +6,7 @@ Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyc
 | --- | --- |
 | `core` | the connection to the server, what it said, and the logic of each place, without any interface library |
 | `app` | the window |
-| `tools/serve.ts` | a throwaway server with made up data and a demo mod |
+| `tools/serve.ts` | a throwaway server with made up data, a demo mod and changed files in its first conversation |
 
 It has the list of sessions, one conversation in Markdown with selection and search (Cmd+F), the message box and one mod with a menu above it. A line at the top says when the server is not there. Tried on macOS only.
 
@@ -24,7 +24,7 @@ It runs against a throwaway Atrium, never against the one you work in (port 4848
 
 ```sh
 npm ci && npm run build
-node native/tools/serve.ts        # prints a pair link; Ctrl+C removes everything
+node native/tools/serve.ts        # prints a pair link; Ctrl+C removes everything (--every-change: every kind of file)
 ```
 
 In another terminal, to get a picture and the accessibility tree without any window (macOS):
@@ -38,6 +38,6 @@ ATRIUM_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree.j
 | `--shot <file.png>` | a picture of the window, without the mod's web view |
 | `--tree <file.json>` | its elements and accessibility tree |
 | `--after <seconds>` | how long the server has to speak first (3) |
-| `--part <name>` | one piece alone: `graph`, `terminal`, `picture` or `diff` (all empty for now) |
+| `--part <name>` | one piece alone: `graph`, `terminal`, `picture` or `diff` ([written](../docs/native/diff.md), the others empty) |
 
 `headless.sh` builds a release with Rune's headless tools and runs it in a sandbox that cannot reach the window server. Use it rather than `cargo run`, which opens a window: a release build without those tools ignores Rune's headless flags, which is why the program refuses `--shot` and `--tree` there.

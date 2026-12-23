@@ -21,13 +21,13 @@ export const WHY = 'A call that fails is tried again after a longer wait each ti
 export function seedChanges(root: string, cwd: string, session: string, everyKind: boolean) {
   const repository = path.join(cwd, 'shop');
   mkdirSync(repository, { recursive: true });
-  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Sample', '-c', 'user.email=sample@example.com', ...args], { cwd: repository, env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }, stdio: 'pipe' });
+  const git = (...args: string[]) => execFileSync('/usr/bin/git', ['-c', 'user.name=Sample', '-c', 'user.email=sample@example.com', ...args], { cwd: repository, env: { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }, stdio: 'pipe' });
   const written: string[] = [];
   const write = (file: string, content: string | Uint8Array) => {
     writeFileSync(path.resolve(repository, file), content);
     written.push(path.resolve(repository, file));
   };
-  const table = (word: string) => `${Array.from({ length: 5000 }, (_, i) => `INSERT INTO lines VALUES (${i}, '${word} ${i}');`).join('\n')}\n`;
+  const table = (word: string) => Array.from({ length: 5000 }, (_, i) => `INSERT INTO lines VALUES (${i}, '${word} ${i}');\n`).join('');
 
   git('init', '-q');
   writeFileSync(path.join(repository, 'billing.ts'), billing('sum += item.price;', 0.19));

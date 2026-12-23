@@ -268,6 +268,8 @@ fn header(app: &Atrium, index: usize, closed: bool, dark: bool) -> El {
         .px(10.0)
         .gap(8.0)
         .items_center()
+        // held at the top while its lines scroll under it
+        .fill(kit.c.layer_01)
         .on_press(move |app: &mut Atrium, tx: &mut Tx| {
             let closed = app.diff.view.collapsed(index);
             app.diff.view.set_collapsed(index, !closed);
@@ -816,6 +818,25 @@ mod tests {
         type_(&mut rt, "no");
         click(&mut rt, "cancel");
         assert_eq!(pending(&rt), [(3, "one\ntwo")]);
+    }
+
+    /// With the pointer: the line hovered, then its "+".
+    #[test]
+    fn the_plus_of_a_line_opens_its_field_ready_to_type() {
+        let mut rt = window();
+        answer(&mut rt, vec![billing()]);
+        let [left, top, _, bottom] = place(&mut rt, "removed line 3:");
+        rt.pointer_move(left + 300.0, (top + bottom) / 2.0);
+        draw(&mut rt);
+        // after the line numbers, where the "+" shows
+        rt.pointer_down(left + 83.0, (top + bottom) / 2.0);
+        rt.frame(0.08);
+        rt.pointer_up(left + 83.0, (top + bottom) / 2.0);
+        draw(&mut rt);
+        says(&mut rt, "Comment on old line 3");
+        type_(&mut rt, "by hand");
+        press(&mut rt, Key::Enter, false);
+        assert_eq!(pending(&rt), [(3, "by hand")]);
     }
 
     #[test]
