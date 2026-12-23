@@ -1,7 +1,5 @@
 {
   "src/command/Attachments.tsx: AttachButton": "Déjà orphelin sur main au 21/12/2026 (Atrium 2.2.5) : à supprimer ou à brancher.",
-  "src/command/Icons.tsx: FoldListIcon": "Déjà orphelin sur main au 21/12/2026 (Atrium 2.2.5) : à supprimer ou à brancher.",
-  "src/command/Icons.tsx: UnfoldListIcon": "Déjà orphelin sur main au 21/12/2026 (Atrium 2.2.5) : à supprimer ou à brancher.",
   "src/command/Marquee.tsx: Marquee": "Déjà orphelin sur main au 21/12/2026 (Atrium 2.2.5) : à supprimer ou à brancher.",
   "src/command/PreferenceFields.tsx: HabitsFields": "Déjà orphelin sur main au 21/12/2026 (Atrium 2.2.5) : à supprimer ou à brancher.",
   "src/command/PreferenceFields.tsx: LanguagePicker": "Déjà orphelin sur main au 21/12/2026 (Atrium 2.2.5) : à supprimer ou à brancher.",

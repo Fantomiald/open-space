@@ -41,6 +41,8 @@ import { isTyping } from './lib/typing.ts';
 import { stopOnEscape } from './command/stopOnEscape.ts';
 import { focusSession } from './command/focusSession.ts';
 import { dashboardsClosed } from './state/dashboards-shown.ts';
+import { useMedia, WIDE_LAYOUT } from './lib/media.ts';
+import { insetTitleBar } from './lib/title-bar.ts';
 import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, tabbed, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
 import { tabTitle } from './state/queue.ts';
@@ -83,6 +85,8 @@ export function App() {
     const sessionId = barSession(s.computers);
     return sessionId && !seesComputer(s, sessionId) ? sessionId : null;
   });
+  const wide = useMedia(WIDE_LAYOUT);
+  const listHidden = useSessions((s) => s.listHidden) && insetTitleBar && wide && !covered;
   usePageStyle();
   usePresence();
   useCacheAlerts();
@@ -264,10 +268,10 @@ export function App() {
       <Notices />
       {computerBar && <ComputerBar sessionId={computerBar} />}
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
-      <main className="cp-main" data-detail={view !== 'dashboards' && !page && selectedId !== null} data-view={view} data-page={page ? 'automata' : undefined}>
+      <main className="cp-main" data-detail={view !== 'dashboards' && !page && selectedId !== null} data-view={view} data-page={page ? 'automata' : undefined} data-list-hidden={listHidden || undefined}>
         <div className="cp-main__content">
           {recapPage ? <RecapPage /> : teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : addonsPage ? <AddonsPage key={addonsPage} page={addonsPage} /> : view === 'dashboards' ? <Dashboards /> : null}
-          <Activity mode={covered ? 'hidden' : 'visible'}><SessionList /></Activity>
+          <Activity mode={covered || listHidden ? 'hidden' : 'visible'}><SessionList /></Activity>
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
         {openIds.length || docked ? <Activity mode={covered ? 'hidden' : 'visible'}><Stack /></Activity> : covered ? null : <><Launcher /><ClosedTabs /></>}

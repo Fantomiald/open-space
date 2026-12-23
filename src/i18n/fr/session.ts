@@ -812,6 +812,8 @@ export const session = {
     removeSection: 'Supprimer la section',
     heldByTag: (section: string) => `Cette session reste dans « ${section} »: son tag l’y range. Retire ce tag pour la déplacer.`,
     showAgents: 'Afficher les sous-agents',
+    hideList: 'Masquer la liste des sessions',
+    showList: 'Afficher la liste des sessions',
     resize: 'Redimensionner (double-clic: largeur par défaut)',
     waitingCount: (count: number) => (count > 1 ? `${count} sessions t’attendent` : 'Une session t’attend'),
     collapse: (group: string) => `Replier ou déplier: ${group}`,

@@ -797,6 +797,8 @@ export const session: Dictionary['session'] = {
     removeSection: 'Delete section',
     heldByTag: (section: string) => `This session stays in “${section}”: its tag files it there. Remove the tag to move it.`,
     showAgents: 'Show sub-agents',
+    hideList: 'Hide the session list',
+    showList: 'Show the session list',
     resize: 'Resize (double-click: default width)',
     waitingCount: (count: number) => (count > 1 ? `${count} sessions wait for you` : 'One session waits for you'),
     collapse: (group: string) => `Fold or unfold: ${group}`,

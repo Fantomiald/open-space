@@ -366,6 +366,8 @@ export interface CommandPostState {
   newSessionSection: string | null;
   /** the section whose name is being written in the list */
   namingSection: string | null;
+  listHidden: boolean;
+  hideList: (hidden: boolean) => void;
   /** focus mode: the launcher shown as one more window beside the open sessions, rather than in their place */
   launcherOpen: boolean;
   toasts: Toast[];
@@ -1161,6 +1163,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   newSession: null,
   newSessionSection: null,
   namingSection: null,
+  listHidden: readPreference<boolean>('listHidden', false),
+  hideList: (hidden) => { writePreference('listHidden', hidden); set({ listHidden: hidden }); },
   launcherOpen: false,
   toasts: [],
   shownToasts: [],

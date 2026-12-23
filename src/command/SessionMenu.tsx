@@ -66,6 +66,7 @@ export function SessionMenuItems({ session, close, onRename, onLeave, inList = f
     if (next === sections) return;
     fileSession(next, session, id);
     useSessions.setState({ namingSection: id });
+    useSessions.getState().hideList(false);
   };
   const line = <hr className="cp-list__menu-line" />;
   return (
