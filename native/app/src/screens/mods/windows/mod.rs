@@ -167,9 +167,9 @@ pub fn actions(_: &Atrium, _id: &str, _: &mut Cx<Atrium>) -> El {
 }
 
 impl Place for ModWindows {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Atrium, _: &mut Cx<Atrium>) -> El {
         let me = &app.mod_windows;
-        let dark = cx.system_dark();
+        let dark = !app.look.theme.light;
         // the page is told from `poll`, which ran before this frame
         if me.dark.replace(dark) != dark
             && let Some(wake) = &app.waker

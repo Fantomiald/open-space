@@ -272,9 +272,9 @@ impl Place for Browser {
 
 impl Panel for Browser {
     // ponytail: one picture at a time, the focused session's; a map by session when two are watched side by side
-    fn of(app: &Atrium, _: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Atrium, _: &str, _: &mut Cx<Atrium>) -> El {
         let me = &app.browser;
-        let dark = cx.system_dark();
+        let dark = !app.look.theme.light;
         let t = tok::theme(dark);
         let kit = Kit::neutral(dark);
         let source = |key: &str, words: &str, computer: bool| {

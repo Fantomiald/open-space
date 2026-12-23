@@ -11,7 +11,7 @@ pub struct Stack;
 
 impl Place for Stack {
     fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-        let t = tok::theme(cx.system_dark());
+        let t = tok::theme(!app.look.theme.light);
         let shown = app.state.desk.shown();
         let mut stack = row().grow(1.0).min_w(0.0).h_full();
         // with no session shown, an empty one keeps its place

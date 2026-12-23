@@ -480,8 +480,8 @@ impl Graph {
 }
 
 impl Place for Graph {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-        view(&app.graph, cx)
+    fn view(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+        view(&app.graph, !app.look.theme.light)
     }
 
     fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
@@ -582,8 +582,8 @@ fn wait_pill(to: &str, words: &str, sideways: bool) -> El {
         .child(text(words.to_owned()).font(type_::LABEL).color(tone(Tone::Ask)).max_lines(2).unselectable())
 }
 
-fn button(key: String, label: &str, pressed: bool, cx: &mut Cx<Atrium>, on_press: impl Fn(&mut Graph, &mut Tx) + 'static) -> El {
-    let t = tok::theme(cx.system_dark());
+fn button(key: String, label: &str, pressed: bool, dark: bool, on_press: impl Fn(&mut Graph, &mut Tx) + 'static) -> El {
+    let t = tok::theme(dark);
     let line =
         row().key(key).role("button").label(label.to_owned()).focusable(true).press_on_return().px(10.0).py(4.0).radius(6.0).border(1.0, t.separator).cursor(Cursor::Pointer);
     let line = if pressed { line.fill(t.hover).a11y_selected(true) } else { line.fill(t.card) };
@@ -592,19 +592,19 @@ fn button(key: String, label: &str, pressed: bool, cx: &mut Cx<Atrium>, on_press
 }
 
 /// The pipelines, and the runs of the one shown.
-fn bar(graph: &Graph, cx: &mut Cx<Atrium>) -> El {
+fn bar(graph: &Graph, dark: bool) -> El {
     let mut bar = row().w_full().px(8.0).py(6.0).gap(6.0);
     for team in &graph.server.teams {
         let id = team.id.clone();
-        bar = bar.child(button(format!("team:{id}"), &team.name, graph.team.as_ref() == Some(&team.id), cx, move |graph, tx| graph.show(Some(id.clone()), None, tx)));
+        bar = bar.child(button(format!("team:{id}"), &team.name, graph.team.as_ref() == Some(&team.id), dark, move |graph, tx| graph.show(Some(id.clone()), None, tx)));
     }
     bar = bar.child(el().grow(1.0));
     let Some(team) = graph.team.clone() else { return bar };
     let own = team.clone();
-    bar = bar.child(button("edit".into(), "Edit", graph.run.is_none(), cx, move |graph, tx| graph.show(Some(own.clone()), None, tx)));
+    bar = bar.child(button("edit".into(), "Edit", graph.run.is_none(), dark, move |graph, tx| graph.show(Some(own.clone()), None, tx)));
     for (index, run) in graph.server.runs.iter().filter(|run| run.team_id == team && !run.ended).enumerate() {
         let (id, team) = (run.id.clone(), team.clone());
-        bar = bar.child(button(format!("run:{id}"), &format!("Run {}", index + 1), graph.run.as_ref() == Some(&run.id), cx, move |graph, tx| {
+        bar = bar.child(button(format!("run:{id}"), &format!("Run {}", index + 1), graph.run.as_ref() == Some(&run.id), dark, move |graph, tx| {
             graph.show(Some(team.clone()), Some(id.clone()), tx)
         }));
     }
@@ -712,8 +712,8 @@ fn wire(graph: &Graph, size: [f32; 2], color: Color) -> Option<El> {
     Some(canvas(Shape::new().stroke_with(points, false, 1.5, LineCap::Round, color)).key("wire").absolute(0.0, 0.0).size(size[0], size[1]).inert().a11y_hidden())
 }
 
-fn view(graph: &Graph, cx: &mut Cx<Atrium>) -> El {
-    let t = tok::theme(cx.system_dark());
+fn view(graph: &Graph, dark: bool) -> El {
+    let t = tok::theme(dark);
     let all = col().key("graph").role("region").label("Graph").w_full().grow(1.0).min_h(0.0);
     if graph.team.is_none() {
         let words = if graph.told { "No pipeline yet" } else { "Waiting for the pipelines" };
@@ -725,7 +725,7 @@ fn view(graph: &Graph, cx: &mut Cx<Atrium>) -> El {
     let sideways = team.as_ref().is_some_and(|team| graph.sideways(team));
     let edit = graph.run.is_none();
 
-    let mut look = if cx.system_dark() { NodeGraphLook::dark() } else { NodeGraphLook::light() };
+    let mut look = if dark { NodeGraphLook::dark() } else { NodeGraphLook::light() };
     look.pane_fill = t.bg;
     look.grid = t.separator;
     look.edge = t.text_secondary.alpha(0.7);
@@ -802,10 +802,10 @@ fn view(graph: &Graph, cx: &mut Cx<Atrium>) -> El {
         .key("tools")
         .absolute(size[0] - 216.0, size[1] - 44.0)
         .gap(4.0)
-        .child(button("zoom-out".into(), "Zoom out", false, cx, |graph, tx| graph.zoom(1.0 / 1.2, tx)))
-        .child(button("zoom-in".into(), "Zoom in", false, cx, |graph, tx| graph.zoom(1.2, tx)))
-        .child(button("fit".into(), "Fit", false, cx, Graph::frame));
-    all.child(bar(graph, cx)).child(pane.child(tools))
+        .child(button("zoom-out".into(), "Zoom out", false, dark, |graph, tx| graph.zoom(1.0 / 1.2, tx)))
+        .child(button("zoom-in".into(), "Zoom in", false, dark, |graph, tx| graph.zoom(1.2, tx)))
+        .child(button("fit".into(), "Fit", false, dark, Graph::frame));
+    all.child(bar(graph, dark)).child(pane.child(tools))
 }
 
 #[cfg(test)]

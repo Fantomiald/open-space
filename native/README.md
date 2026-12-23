@@ -62,6 +62,21 @@ A screen is a folder of `app/src/screens/`, and it is written without touching a
 - The words, colours, sizes and behaviour are those of the page ([docs/DESIGN.md](../docs/DESIGN.md)). Every control has a name and a role in the accessibility tree and works from the keyboard.
 - Tests are headless, in the screen's folder. `testing.rs` has the whole window on news the test gives; `tools/serve.ts` is a real server with made up data.
 
+## Colours, sizes and fonts
+
+`app/src/theme` is the look of the page, worked out as the page does. A test reads `src/design/tokens.css` and runs `src/design/themes.ts`: a token added or changed there fails until it is here too (Node is needed for it).
+
+- `app.look.theme.colors` has every colour of the style shown, each with the token it stands for (`colors.rs`). `theme.raised`, `overlay`, `glass` and `menu` are lists of shadows, `theme.terminal` is what a terminal takes. Never a colour written in a screen, nor `rune::tok::theme`, which knows only light and dark.
+- `theme::sizes` has the text styles, spaces, radii, heights, icon sizes and `ease(seconds)`. `app.look.choice().thread_text()` is what conversations are written in, `theme::tags` the colours of tags.
+- `app.look.choose(Choice::read(preferences), tx)` changes the style, the conversation font and the motion, in every window in the same frame. The page has no setting for the density or the size of text: like its zoom, `look.zoom_by(steps)` makes everything larger, and the system's own text size counts.
+- The fonts are in the program, whole, from [Google Fonts](https://github.com/google/fonts) (`assets/fonts`, each with its licence). Code is in JetBrains Mono on every system, where the page takes the system's.
+
+A picture of all of it in one style, with no window (macOS), from `native/`:
+
+```sh
+cargo build --example theme_plate && sandbox-exec -f no-window.sb target/debug/examples/theme_plate nord plate.png
+```
+
 ## How a piece of state is written
 
 A piece is a folder of `core/src/state/`: a struct with `hear(&Message, &mut Effects)`.

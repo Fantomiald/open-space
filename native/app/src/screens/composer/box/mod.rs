@@ -50,8 +50,8 @@ impl MessageBox {
 
 /// A field for a message with this id's draft, that does `submit` on Enter: the box of a conversation, and where a
 /// session is started or a run is spoken to.
-pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx: &mut Cx<Atrium>) -> El {
-    let t = tok::theme(cx.system_dark());
+pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), _: &mut Cx<Atrium>) -> El {
+    let t = tok::theme(!app.look.theme.light);
     let empty = TextEdit::default();
     let draft = app.message_box.drafts.get(id);
     let (edited, changed, sent) = (id.to_owned(), id.to_owned(), id.to_owned());

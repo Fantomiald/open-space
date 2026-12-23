@@ -18,7 +18,7 @@ pub struct Root;
 
 impl Place for Root {
     fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-        let t = tok::theme(cx.system_dark());
+        let t = tok::theme(!app.look.theme.light);
         let session = app.state.opened().unwrap_or_default();
         let body = match app.part {
             Some(Part::Graph) => Graph::view(app, cx),
@@ -35,13 +35,13 @@ impl Place for Root {
                 .child(el().w(1.0).h_full().fill(t.separator))
                 .child(col().w(320.0).h_full().child(ModWindows::view(app, cx))),
         };
-        col().w_full().h_full().child(connection(app, cx)).child(body)
+        col().w_full().h_full().child(connection(app)).child(body)
     }
 }
 
 /// The line at the top: whether the server is there.
-fn connection(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    let t = tok::theme(cx.system_dark());
+fn connection(app: &Atrium) -> El {
+    let t = tok::theme(!app.look.theme.light);
     let (words, warning) = if app.state.gone() {
         ("The Atrium server is gone. Trying again.", true)
     } else if app.connected {

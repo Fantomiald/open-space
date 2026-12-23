@@ -110,8 +110,8 @@ impl Place for Thread {
 }
 
 impl Panel for Thread {
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
-        let dark = cx.system_dark();
+    fn of(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
+        let dark = !app.look.theme.light;
         let (session, bottom) = (id.to_owned(), id.to_owned());
         let rows = col().key("rows").w_full().px(12.0).py(12.0).gap(12.0).selection_group(true).growth(GrowthSpec::default()).virtual_rows(
             count(app, id),

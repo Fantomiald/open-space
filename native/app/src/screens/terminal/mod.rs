@@ -703,8 +703,8 @@ impl Place for Terminal {
 
 impl Panel for Terminal {
     // ponytail: one shell at a time, the focused session's; a map by session when two are read side by side
-    fn of(app: &Atrium, _: &str, cx: &mut Cx<Atrium>) -> El {
-        let dark = cx.system_dark();
+    fn of(app: &Atrium, _: &str, _: &mut Cx<Atrium>) -> El {
+        let dark = !app.look.theme.light;
         let t = tok::theme(dark);
         let palette = palette(dark);
         let terminal = &app.terminal;
@@ -789,6 +789,7 @@ mod tests {
     use rune::{Env, Ime, Key, KeyEvent, Mods, PhysicalInput, Runtime, WheelEvent};
     use serde_json::{Value, json};
 
+    use crate::theme::Choice;
     use crate::{Atrium, app};
 
     struct Window {
@@ -1190,8 +1191,9 @@ mod tests {
     fn a_program_that_asks_for_the_background_gets_the_one_on_screen() {
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let rt = app(Atrium::new(outbox, news, None, Some(Part::Terminal))).headless_runtime((1200., 800.), Env { system_dark: false, scale: 1.0 });
+        let rt = app(Atrium::new(outbox, news, None, Some(Part::Terminal))).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
         let mut window = Window { rt, sent, up };
+        window.rt.update(|app, tx| app.look.choose(Choice::read(&json!({ "windowStyle": "light" })), tx));
         window.frame();
         window.hears(hello());
         window.hears(tabs(json!([tab("t1")])));

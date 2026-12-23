@@ -56,8 +56,8 @@ fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 impl Place for Sessions {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-        let t = tok::theme(cx.system_dark());
+    fn view(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+        let t = tok::theme(!app.look.theme.light);
         let list = &app.sessions;
         let rows = col().w_full().growth(rune::GrowthSpec::default()).virtual_rows(
             list.rows.len(),

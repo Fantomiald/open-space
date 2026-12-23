@@ -23,7 +23,6 @@ use atrium_core::Part;
 use atrium_core::net::link::{Link, News, Outbox};
 use atrium_core::state::{Change, Effects, State};
 use futures::channel::mpsc::UnboundedReceiver;
-use rune::tok;
 use rune::{App, AppSpec, Cx, El, Ime, KeyEvent, SharedWindowSpec, Tx, Waker, col, el};
 
 use crate::screens::window::{out::Out, root::Root};
@@ -116,6 +115,7 @@ macro_rules! places {
 }
 
 places! {
+    look: theme::Look,
     shortcuts: keys::Shortcuts,
     access: access::Access,
     menus: screens::menus::Menus,
@@ -231,7 +231,9 @@ pub fn app(atrium: Atrium) -> App<Atrium> {
     spec.setup = Some(setup);
     spec.poll = Some(poll);
     spec.on_key = Some(key);
-    spec.with_state(atrium).on_ime(composed)
+    spec.fonts = theme::sizes::FONTS;
+    spec.families = theme::sizes::FAMILIES;
+    theme::dressed(atrium, |atrium| spec.with_state(atrium).on_ime(composed))
 }
 
 /// Another window on the same state: `window::out` draws it from its key.
@@ -292,18 +294,20 @@ fn pasted(app: &mut Atrium, words: &str, tx: &mut Tx) {
 }
 
 fn main_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    frame(Root::view(app, cx), app, cx)
+    frame(Root::view, app, cx)
 }
 
 fn out_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    frame(Out::view(app, cx), app, cx)
+    frame(Out::view, app, cx)
 }
 
 /// What every window has around what it shows: the paste no field took, and what is drawn over it.
-fn frame(body: El, app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    let t = tok::theme(cx.system_dark());
+fn frame(view: fn(&Atrium, &mut Cx<Atrium>) -> El, app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    // first: the view reads its size and its motion
+    theme::dress(app, cx);
+    let body = view(app, cx);
     // a paste with no text field focused is heard by the root only
-    let mut window = col().w_full().h_full().fill(t.bg).on_paste(pasted).child(body);
+    let mut window = col().w_full().h_full().fill(app.look.theme.colors.floor).on_paste(pasted).child(body);
     for place in PLACES {
         if let Some(over) = (place.overlay)(app, cx) {
             window = window.child(over);

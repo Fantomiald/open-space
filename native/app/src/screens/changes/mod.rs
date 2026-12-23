@@ -442,8 +442,8 @@ fn summary(app: &Atrium, dark: bool) -> El {
 }
 
 /// The files and their lines, or why there are none.
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    let dark = cx.system_dark();
+fn body(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+    let dark = !app.look.theme.light;
     let area = col().key("body").w_full().grow(1.0).min_h(0.0);
     let empty = match &app.changes.changes {
         _ if app.state.opened().is_none() => Some("No session."),
@@ -520,7 +520,7 @@ impl Place for Changes {
 impl Panel for Changes {
     // ponytail: one diff at a time, the focused session's; a map by session when two are read side by side
     fn of(app: &Atrium, _: &str, cx: &mut Cx<Atrium>) -> El {
-        let dark = cx.system_dark();
+        let dark = !app.look.theme.light;
         // the same elements around the files whatever there is to say: a list that moved in the tree would be a new one
         col()
             .key("diff")
