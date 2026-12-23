@@ -17,6 +17,7 @@ after(() => { for (const close of closing) close(); rmSync(base, { recursive: tr
 const said = (stdout: string | Buffer = '', code = 0): Ran => ({ code, stdout: Buffer.from(stdout), stderr: '' });
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]);
 const PIXEL = 'avd:Pixel', OTHER = 'avd:Other', EMPTY = 'avd:Empty';
+const MISSING = 'system-images;android-35;default;arm64-v8a';
 const settle = async (until: () => boolean) => { for (let tries = 0; tries < 200 && !until(); tries++) await new Promise((resolve) => setTimeout(resolve, 5)); };
 
 /** A computer with an SDK, three emulators (one without its system image), and an `adb` that answers for those on. */
@@ -27,7 +28,7 @@ async function setup({ on = [] as string[], control = true, sdk = true, boots = 
   write(path.join(root, 'images', `android-${api}`, 'system.img'));
   for (const id of ['Pixel', 'Other', 'Empty']) {
     write(path.join(avds, `${id}.ini`), `path=${path.join(avds, `${id}.avd`)}\n`);
-    write(path.join(avds, `${id}.avd`, 'config.ini'), `avd.ini.displayname=${id} 7\nimage.sysdir.1=${id === 'Empty' ? 'gone/android-35/' : `images/android-${api}/`}\nhw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\n`);
+    write(path.join(avds, `${id}.avd`, 'config.ini'), `avd.ini.displayname=${id} 7\nimage.sysdir.1=${id === 'Empty' ? 'system-images/android-35/default/arm64-v8a/' : `images/android-${api}/`}\nhw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\n`);
   }
   const running = new Map(on.map((avd, index) => [avd, `emulator-${5580 + index * 2}`]));
   const asked: string[] = [], launched: string[] = [], killed: string[] = [], sent: Buffer[] = [], turned: number[] = [], pasted: string[] = [];
@@ -70,9 +71,9 @@ async function setup({ on = [] as string[], control = true, sdk = true, boots = 
 describe('the Android emulators of this computer', () => {
   it('are listed with their Android, and without their image told not to start', async () => {
     const { emulators } = await setup({ on: ['Other'] });
-    assert.deepEqual((await emulators.devices()).map(({ udid, name, version, booted, broken }) => [udid, name, version, booted, !!broken]), [[OTHER, 'Other 7', 'Android 16', true, false], [PIXEL, 'Pixel 7', 'Android 16', false, false], [EMPTY, 'Empty 7', 'Android 15', false, true]]);
+    assert.deepEqual((await emulators.devices()).map(({ udid, name, version, booted, broken }) => [udid, name, version, booted, broken]), [[OTHER, 'Other 7', 'Android 16', true, undefined], [PIXEL, 'Pixel 7', 'Android 16', false, undefined], [EMPTY, 'Empty 7', 'Android 15', false, MISSING]]);
     await emulators.start('s1', EMPTY);
-    assert.equal(emulators.states().s1.failure?.reason, 'boot');
+    assert.deepEqual(emulators.states().s1.failure, { reason: 'boot', detail: `system image missing: ${MISSING}` });
   });
 
   it('are none without the SDK, and `adb` is never started for nothing', async () => {

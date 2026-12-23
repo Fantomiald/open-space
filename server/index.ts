@@ -398,7 +398,7 @@ const liveSimulator = (id: string) => { const shown = simulators.states()[id]; r
 /** what a build of a project may read: never the server's own environment */
 const codeEnvironment = { ...androidHome(process.env), ...withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough)), EXPO_NO_TELEMETRY: '1' };
 const simulatorApps: SimulatorApps = new SimulatorApps({
-  file: path.join(config.dataDir, 'simulator-apps.json'), nodeFor: (root) => nodeFolder(root, runIn(codeEnvironment)),
+  file: path.join(config.dataDir, 'simulator-apps.json'), timesFile: path.join(config.dataDir, 'simulator-launches.json'), nodeFor: (root) => nodeFolder(root, runIn(codeEnvironment)),
   run: runIn(codeEnvironment), start: starter(codeEnvironment),
   folderOf: (sessionId) => (sessions.list().some((session) => session.id === sessionId && !isOver(session)) ? sessions.codeFolder(sessionId) : null),
   device: (sessionId, kind) => simulators.ensure(sessionId, kind),

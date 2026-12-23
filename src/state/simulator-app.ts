@@ -20,6 +20,16 @@ export function shownLogs(entries: readonly AppLog[], filter: LogFilter, query: 
   return entries.filter((entry) => (filter === 'all' || entry.level === filter) && entry.text.toLowerCase().includes(wanted));
 }
 
+const TEN_SECONDS = 10;
+const HALF_MINUTE = 30;
+
+/** The time left as an estimate deserves, in seconds: to the half minute, to ten seconds under a minute, and counted down over the last ten. */
+export function roundLeft(ms: number): number {
+  const seconds = ms / 1000;
+  if (seconds <= TEN_SECONDS) return Math.max(1, Math.ceil(seconds));
+  return seconds < 55 ? Math.ceil(seconds / TEN_SECONDS) * TEN_SECONDS : Math.max(2, Math.round(seconds / HALF_MINUTE)) * HALF_MINUTE;
+}
+
 const MAX_TOLD = 10;
 const MAX_TEXT = 4000;
 

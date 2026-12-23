@@ -23,7 +23,7 @@ describe('Atrium’s own folder, out of the sessions’ reach', () => {
 
   it('hides every entry of OFFICE_DIR, those written later included, but the folders sessions read', () => {
     const hidden = hiddenPaths(office);
-    for (const file of ['secret', 'apns.json', 'triggers.json', 'accounts/a1/.credentials.json', 'logs/s1.jsonl', 'old.json.before-reorg', 'mcp-key', 'devices.json', 'machines.json']) {
+    for (const file of ['secret', 'apns.json', 'triggers.json', 'accounts/a1/.credentials.json', 'logs/s1.jsonl', 'old.json.before-reorg', 'mcp-key', 'devices.json', 'machines.json', 'simulator-launches.json']) {
       assert.equal(isHiddenPath(path.join(office, file), hidden), true, file);
     }
     for (const file of ['uploads/photo.png', 'mods/ventes/index.html', 'attachments/a.png', '../project/README.md']) {

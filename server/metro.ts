@@ -14,10 +14,10 @@ const ANSWER_MS = 1500;
 
 export const real = (folder: string) => { try { return realpathSync(folder); } catch { return path.resolve(folder); } };
 
-/** Whose code a port serves: a folder, '' for a Metro that does not say, null for anything else. */
+/** Whose code a port serves: a folder, '' for a Metro that does not say, null for anything else. Asked on a connection of its own: one kept from a Metro since closed would hide the next one on its port. */
 export function metroAt(port: number): Promise<string | null> {
   return new Promise((resolve) => {
-    const request = http.get({ host: '127.0.0.1', port, path: '/status' }, (answer) => {
+    const request = http.get({ host: '127.0.0.1', port, path: '/status', agent: false }, (answer) => {
       let text = '';
       answer.setEncoding('utf8').on('data', (chunk: string) => { text += chunk; if (text.length > 1000) request.destroy(); });
       answer.on('close', () => resolve(null));

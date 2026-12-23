@@ -65,7 +65,7 @@ function fakeApps(broken = false) {
     return app;
   };
   const apps: OpenSpaceApi['simulators']['apps'] = {
-    look: () => app, choose: (_id, { app: id }) => { asked.push(`choose ${id}`); }, launch: start('launch'), reload: start('reload'), stop: () => { asked.push('stop'); }, states: () => ({ s1: app }),
+    look: () => app, choose: (_id, { app: id }) => { asked.push(`choose ${id}`); }, launch: start('launch'), reload: start('reload'), ended: async () => {}, stop: () => { asked.push('stop'); }, states: () => ({ s1: app }),
     logs: () => [{ n: 1, at: 0, level: 'info', text: 'ready' }, { n: 2, at: 0, level: 'error', text: 'no rando' }],
   };
   return { apps, asked };
@@ -2314,6 +2314,66 @@ describe('the simulator tool', () => {
     assert.deepEqual(good.asked.slice(2), ['choose .:expo', 'launch']);
   });
 
+  it('answers in the time a client waits, and lets the build go on', async (context) => {
+    const { api } = withSimulator(), { apps } = fakeApps(), building = { ...apps.states().s1, phase: 'launching', step: 'compile' } as SimulatorApp;
+    let end = () => {};
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    const long = { ...api, simulators: { ...api.simulators, apps: { ...apps, look: () => building, states: () => ({ s1: building }), launch: () => new Promise<SimulatorApp>(() => {}), ended: () => ended } } } satisfies OpenSpaceApi;
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const launch = run(long, { action: 'launch' }), waited = read(long, { action: 'wait' });
+    context.mock.timers.tick(50_000);
+    for (const told of await Promise.all([launch, waited])) {
+      assert.ok(!told.isError);
+      assert.equal(told.content[0].text, st.simulator.stillBuilding);
+    }
+    const over = read(long, { action: 'wait' });
+    end();
+    assert.match((await over).content[0].text!, /"state": "launching"/);
+  });
+
+  it('leaves what changed on the screen to the answer that is still awaited', async (context) => {
+    const { api } = withSimulator(), { apps } = fakeApps(), running = { ...apps.states().s1, phase: 'running' } as SimulatorApp;
+    let end = () => {}, settled = 0;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    const use = { ...api.simulators.use, settle: async () => { settled += 1; return settled === 1 ? 'screen: Welcome' : 'screen: nothing changed'; } };
+    const long = { ...api, simulators: { ...api.simulators, use, apps: { ...apps, look: () => running, states: () => ({ s1: running }), launch: () => ended.then(() => running), ended: () => ended } } } satisfies OpenSpaceApi;
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const late = [run(long, { action: 'launch' }), read(long, { action: 'wait' }), read(long, { action: 'wait' })];
+    context.mock.timers.tick(50_000);
+    for (const told of await Promise.all(late)) assert.equal(told.content[0].text, st.simulator.stillBuilding);
+    const awaited = read(long, { action: 'wait' });
+    end();
+    assert.match((await awaited).content[0].text!, /screen: Welcome$/);
+    assert.equal(settled, 1);
+  });
+
+  it('says what is on the screen once the app runs, as data, and nothing of it when it does not', async () => {
+    const at = (apps: OpenSpaceApi['simulators']['apps']) => ({ ...withSimulator().api, simulators: { ...withSimulator().api.simulators, apps } }) satisfies OpenSpaceApi;
+    for (const action of ['launch', 'reload']) {
+      const told = (await run(at(fakeApps().apps), { action })).content[0].text!;
+      assert.match(told, /"running".*screen: stable$/s);
+      assert.ok(told.endsWith(`${st.simulator.screenIsData}\nscreen: stable`), action);
+    }
+    assert.doesNotMatch((await run(at(fakeApps(true).apps), { action: 'launch' })).content[0].text!, /screen/);
+  });
+
+  it('does not pass an app it did not launch off as closed', async () => {
+    const { api } = withSimulator(), { apps } = fakeApps(), idle = apps.states().s1;
+    const told = async (phase: SimulatorApp['phase']) => (await read({ ...api, simulators: { ...api.simulators, apps: { ...apps, states: () => ({ s1: { ...idle, phase } }) } } }, { action: 'state' })).content[0].text!;
+    for (const phase of ['idle', 'stopped'] as const) assert.ok((await told(phase)).includes(st.simulator.onlyLaunchedHere), phase);
+    assert.ok(!(await told('running')).includes(st.simulator.onlyLaunchedHere));
+  });
+
+  it('says how far a launch is, and makes up no time left', async () => {
+    const { api } = withSimulator(), { apps } = fakeApps(), idle = apps.states().s1;
+    const at = (more: Partial<SimulatorApp>) => ({ ...api, simulators: { ...api.simulators, apps: { ...apps, states: () => ({ s1: { ...idle, phase: 'launching', step: 'compile', since: Date.now() - 60_000, ...more } as SimulatorApp }) } } }) satisfies OpenSpaceApi;
+    const told = async (more: Partial<SimulatorApp>) => JSON.parse((await read(at(more), { action: 'state' })).content[0].text!) as Record<string, unknown>;
+    const known = await told({ built: 12, usual: { ms: 90_000, built: 40, whole: false } });
+    assert.deepEqual([known.elapsedSeconds, known.filesCompiled, known.usuallySeconds, known.aboutSecondsLeft], [60, 12, 90, 30]);
+    const first = await told({ usual: null });
+    assert.deepEqual([first.elapsedSeconds, first.usuallySeconds, first.aboutSecondsLeft], [60, undefined, undefined]);
+  });
+
   it('sets the device for a test, all at once, and nothing when one value is wrong', async () => {
     const { api } = withSimulator(), { settings, set } = fakeSettings();
     const at = { ...api, simulators: { ...api.simulators, settings } } satisfies OpenSpaceApi;
@@ -2345,6 +2405,13 @@ describe('the simulator tool', () => {
     const { api } = withSimulator();
     assert.equal((await drive(api, { action: 'devices' }, EXTERNAL)).isError, true);
     assert.equal((await drive({ ...api, simulators: { ...api.simulators, offeredTo: () => false } }, { action: 'devices' })).isError, true);
+  });
+
+  it('says which system image a device lacks', async () => {
+    const { api } = withSimulator(), image = 'system-images;android-37.1;google_apis_playstore_ps16k;arm64-v8a';
+    const devices = async () => [{ udid: 'avd:Pixel_7', name: 'Pixel 7', version: 'Android 17', platform: 'android' as const, family: 'iphone' as const, broken: image, booted: false, sessionId: null, last: false }];
+    const told = await drive({ ...api, simulators: { ...api.simulators, use: { ...api.simulators.use, devices } } }, { action: 'devices' });
+    assert.ok(told.content[0].text!.includes(image));
   });
 
   it('starts the last device used by default, never another session’s', async () => {

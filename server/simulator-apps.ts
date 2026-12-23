@@ -11,9 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { type AppConfiguration, type AppFailure, type BesideState, type AppLog, type AppStep, BUNDLE_ID, type InstalledApp, type LogLevel, MAX_APP_LOGS, reloadsCode, type SimulatorApp, type SimulatorAppAction } from '../shared/simulator-app.ts';
 import { isAndroid } from '../shared/simulator.ts';
-import { appModules, builtApk, closeAndroid, devClientLink, gradleCommand, gradleErrors, gradleTask, installAndroid, installedAndroid, logcatLine, openAndroid, openLink, processOf, reachMetro, uninstallAndroid } from './android-apps.ts';
+import { appModules, builtApk, closeAndroid, devClientLink, gradleCommand, gradleErrors, gradleTask, installAndroid, installedAndroid, logcatLine, openAndroid, openLink, processOf, reachMetro, startsCodeOnAndroid, uninstallAndroid } from './android-apps.ts';
 import type { Adb } from './android-settings.ts';
-import { type BuiltApp, buildErrors, builtApp, compiledFile, installedApps, logPredicate, metroLine, printedLine, runningApps, type Said, schemeFor, schemesOf, systemLine } from './ios-build.ts';
+import { type BuiltApp, buildErrors, builtApp, compiledFile, installedApps, logPredicate, metroLine, printedLine, runningApps, type Said, schemeFor, schemesOf, startsCode, systemLine } from './ios-build.ts';
+import { LaunchTimes } from './launch-times.ts';
 import { findApps, type IosApp, projectIn, usesSwiftPackages, xcodeArguments } from './ios-apps.ts';
 import { asJson, asString, type Json } from './json.ts';
 import { signalTree } from './process-tree.ts';
@@ -37,6 +38,8 @@ const MAX_OUTPUT = 6000;
 const MAX_SOURCE = 5 * 1024 * 1024;
 /** how far apart Metro and the system's log may tell the same line, whichever comes first */
 const SAME_LINE_MS = 4000;
+/** how long an app's code is waited for to start, before the app is told as it is */
+const CODE_MS = 15_000;
 /** an Android app gone this soon after an error fell by it */
 const FELL_MS = 5000;
 const LANGUAGE = 'en_US.UTF-8';
@@ -96,7 +99,14 @@ interface Session {
   /** warnings Metro told before the system's log did, until when each is waited for */
   warnings: { text: string; until: number }[];
   sending?: NodeJS.Timeout;
+  /** the app's code asked for, over once it starts or cannot (`onCode`): until then its screen is empty */
+  code: Promise<void>;
+  onCode?: () => void;
+  /** told once no launch is under way */
+  onEnd: (() => void)[];
   number: number;
+  /** the launch under way, as its duration is kept: which app, whether it builds the whole of it, and how long its device took to start, in ms, left out of what is kept */
+  timed: { app: string; whole: boolean; device: number };
   /** its files when the app was last launched, and whether a turn ended while it was */
   mark: string;
   again: boolean;
@@ -106,6 +116,8 @@ type Choice = Partial<Pick<SimulatorApp, 'chosen' | 'configuration' | 'relaunch'
 
 export interface SimulatorAppsDeps {
   file?: string;
+  /** where the durations of the launches are kept */
+  timesFile?: string;
   nodeFor?: (root: string) => Promise<string | null>;
   run: Run;
   start: Start;
@@ -159,11 +171,13 @@ export class SimulatorApps {
   private readonly builds = new Map<string, Promise<unknown>>();
   private readonly podsTried = new Map<string, string>();
   private readonly choices: Map<string, Choice>;
+  private readonly times: LaunchTimes;
 
   constructor(deps: SimulatorAppsDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
     this.choices = readChoices(deps.file);
+    this.times = new LaunchTimes(deps.timesFile);
   }
 
   states(): Record<string, SimulatorApp> {
@@ -201,7 +215,7 @@ export class SimulatorApps {
     }
     const kept = this.choices.get(sessionId);
     const session: Session = {
-      node: null, folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, beside: new Map(), logs: [], waiting: [], warnings: [], number: 0, mark: '', again: false,
+      node: null, folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, beside: new Map(), logs: [], waiting: [], warnings: [], code: Promise.resolve(), onEnd: [], number: 0, timed: { app: '', whole: false, device: 0 }, mark: '', again: false,
       state: { apps, chosen: apps.find((app) => app.id === kept?.chosen)?.id ?? apps[0]?.id ?? null, configuration: kept?.configuration ?? 'Debug', bundleId: null, relaunch: kept?.relaunch ?? false, outdated: false, phase: 'idle', step: null, file: '', since: this.now(), took: 0, failure: null, errors: [], output: '', metro: null, beside: {}, warned: 0, failed: 0 },
     };
     this.sessions.set(sessionId, session);
@@ -244,18 +258,22 @@ export class SimulatorApps {
     const turn = ++session.turn;
     const step = (next: AppStep) => {
       if (session.turn !== turn) throw new CalledOff();
+      if (next === 'project' || next === 'pods') this.expect(sessionId, session, { whole: true });
       this.change(sessionId, session, { step: next, file: '' });
     };
     this.wipe(sessionId, session);
-    this.change(sessionId, session, { phase: 'launching', step: 'device', file: '', since: this.now(), failure: null, errors: [], output: '', outdated: false, warned: 0, failed: 0 });
+    this.change(sessionId, session, { phase: 'launching', step: 'device', file: '', since: this.now(), built: 0, usual: null, failure: null, errors: [], output: '', outdated: false, warned: 0, failed: 0 });
     try {
       await session.ending;
       step('device');
       const udid = await this.deps.device(sessionId, neededBy(app)).catch((error: unknown) => { throw new LaunchError('device', error instanceof Error ? error.message : String(error)); });
       session.udid = udid;
+      const device = this.now() - session.state.since;
       const current = () => session.turn === turn;
       session.node = isScript(app) ? await this.deps.nodeFor?.(app.root).catch(() => null) ?? null : null;
       const android = isAndroid(udid), native = android ? androidFolder(app) : app.native;
+      const timed = [native, app.target || app.id, session.state.configuration].join('\n');
+      this.expect(sessionId, session, { app: timed, whole: !this.times.knows(timed), device });
       if (isScript(app)) await this.alone(native, () => (android ? this.prepareAndroid(session, app, step) : this.prepare(session, app, step)));
       session.mark = await this.deps.mark(codeFolder(session)).catch(() => '');
       const reloads = reloadsCode(app, session.state.configuration);
@@ -273,11 +291,16 @@ export class SimulatorApps {
       this.change(sessionId, session, { bundleId: built.bundleId });
       await this.installOn(udid, built.path);
       step('open');
+      if (reloads) this.expectCode(session);
       if (reloads && !android) await this.deps.run(XCRUN, ['simctl', 'spawn', udid, 'defaults', 'write', built.bundleId, 'RCT_jsLocation', `localhost:${session.port}`]);
       if (android) await this.openOnAndroid(sessionId, session, app, udid, built, configuration, reloads, current);
       else await this.open(sessionId, session, app, udid, built, configuration, reloads, current);
-      if (current() && session.state.phase === 'launching') this.change(sessionId, session, { phase: 'running', step: null, since: this.now() });
+      if (current() && session.state.phase === 'launching') {
+        this.keepTime(session);
+        this.change(sessionId, session, { phase: 'running', step: null, since: this.now() });
+      }
       if (current()) for (const each of this.deps.beside(sessionId)) void this.openBeside(sessionId, each);
+      await session.code;
     } catch (error) {
       if (error instanceof CalledOff || session.turn !== turn) return session.state;
       const failure = error instanceof LaunchError ? error.failure : session.state.step ?? 'tool';
@@ -286,6 +309,38 @@ export class SimulatorApps {
     }
     if (session.again) void this.turnEnded(sessionId).catch((error: unknown) => this.deps.log('cannot launch the app again', error));
     return session.state;
+  }
+
+  private expectCode(session: Session) {
+    session.onCode?.();
+    session.code = new Promise((resolve) => {
+      const timer = setTimeout(resolve, CODE_MS);
+      session.onCode = () => { clearTimeout(timer); resolve(); };
+    });
+  }
+
+  /** What the launch under way is, known better as it goes: how long it should take follows. */
+  private expect(sessionId: string, session: Session, known: Partial<Session['timed']>) {
+    session.timed = { ...session.timed, ...known };
+    this.change(sessionId, session, { usual: this.usual(session, session.state.built ?? 0) });
+  }
+
+  /** A past launch like the one under way, as long as it would be with the start of this one's device. */
+  private usual({ timed: { app, whole, device } }: Session, built: number) {
+    const past = this.times.usual(app, whole, built);
+    return past && { ...past, ms: past.ms + device };
+  }
+
+  private keepTime({ timed: { app, whole, device }, state }: Session) {
+    try { this.times.add(app, { ms: this.now() - state.since - device, built: state.built ?? 0, whole }); } catch (error) { this.deps.log('cannot write down how long the launch took', error); }
+  }
+
+  /** A file (a task, for Gradle) more is compiled: told to the pages at their pace. */
+  private compiled(sessionId: string, session: Session, file: string, last: { at: number; count: number }) {
+    last.count++;
+    if (this.now() - last.at < LOG_EVERY_MS) return;
+    last.at = this.now();
+    this.change(sessionId, session, { file, built: last.count, usual: this.usual(session, last.count) });
   }
 
   private adb(udid: string): Adb {
@@ -313,14 +368,13 @@ export class SimulatorApps {
     const command = gradleCommand(native, module, configuration, isScript(app) ? abi : null);
     if (!command) throw new LaunchError('tool', 'gradlew');
     if (!current()) throw new CalledOff();
-    let output = '', printed = '', shown = 0;
+    let output = '', printed = '';
+    const last = { at: 0, count: 0 };
     const process = this.deps.start(command[0], command[1], { cwd: native, node: session.node, onLine: (line) => {
       output = `${output}${line}\n`.slice(-MAX_OUTPUT);
       if (printed.length < MAX_SOURCE && /error|^e: /i.test(line)) printed += `${line}\n`;
       const file = gradleTask(line);
-      if (!file || !current() || this.now() - shown < LOG_EVERY_MS) return;
-      shown = this.now();
-      this.change(sessionId, session, { file });
+      if (file && current()) this.compiled(sessionId, session, file, last);
     } });
     session.work = process;
     const timer = setTimeout(() => process.stop(), BUILD_MS);
@@ -328,6 +382,7 @@ export class SimulatorApps {
     clearTimeout(timer);
     if (session.work === process) session.work = null;
     if (!current()) throw new CalledOff();
+    this.change(sessionId, session, { built: last.count });
     if (code !== 0) {
       this.change(sessionId, session, { errors: gradleErrors(printed, folderNames(session.folder), (file) => readSource(session.folder, file)) });
       throw new LaunchError('build', output);
@@ -353,13 +408,18 @@ export class SimulatorApps {
       this.change(sessionId, session, { phase: 'crashed', step: null, since: this.now(), output: fell.map((each) => each.text).join('\n').slice(0, MAX_OUTPUT) });
       return;
     }
-    const log = this.deps.followAdb!(udid, ['logcat', '-v', 'tag', `--pid=${pid}`], (line) => { const said = logcatLine(line, script); if (said) this.say(sessionId, session, said); });
+    const log = this.deps.followAdb!(udid, ['logcat', '-v', 'tag', `--pid=${pid}`], (line) => {
+      if (startsCodeOnAndroid(line)) session.onCode?.();
+      const said = logcatLine(line, script);
+      if (said) this.say(sessionId, session, said);
+    });
     const process = this.whileOpen(udid, built.bundleId, pid);
     const open = { app: built, script: reloads, expo: app.kind === 'expo', id: app.id, configuration, process, log };
     session.open = open;
     void process.done.then(() => {
       if (session.open !== open) return;
       session.open = null;
+      session.onCode?.();
       log.stop();
       const fell = session.logs.filter((entry) => entry.level === 'error' && this.now() - entry.at < FELL_MS).map((entry) => entry.text);
       this.change(sessionId, session, { phase: fell.length ? 'crashed' : 'stopped', step: null, since: this.now(), outdated: false, output: fell.join('\n').slice(-MAX_OUTPUT) });
@@ -473,13 +533,12 @@ export class SimulatorApps {
     try {
       if (!current()) throw new CalledOff();
       const bundle = path.join(results, 'build.xcresult');
-      let output = '', shown = 0;
+      let output = '';
+      const last = { at: 0, count: 0 };
       const process = this.deps.start(XCODEBUILD, [...what, '-resultBundlePath', bundle, 'ENABLE_ONLY_ACTIVE_RESOURCES=NO', 'build'], { cwd: app.native, node: session.node, onLine: (line) => {
         output = `${output}${line}\n`.slice(-MAX_OUTPUT);
         const file = compiledFile(line);
-        if (!file || !current() || this.now() - shown < LOG_EVERY_MS) return;
-        shown = this.now();
-        this.change(sessionId, session, { file });
+        if (file && current()) this.compiled(sessionId, session, file, last);
       } });
       session.work = process;
       const timer = setTimeout(() => process.stop(), BUILD_MS);
@@ -487,6 +546,7 @@ export class SimulatorApps {
       clearTimeout(timer);
       if (session.work === process) session.work = null;
       if (!current()) throw new CalledOff();
+      this.change(sessionId, session, { built: last.count });
       if (code !== 0) {
         const read = await this.deps.run(XCRUN, ['xcresulttool', 'get', 'build-results', '--path', bundle, '--compact'], { timeout: SETTINGS_MS });
         let errors: SimulatorApp['errors'] = [];
@@ -510,6 +570,7 @@ export class SimulatorApps {
     const listening = new Promise<void>((resolve) => { listens = resolve; });
     const log = this.deps.start(XCRUN, ['simctl', 'spawn', udid, 'log', 'stream', '--style', 'ndjson', '--level', 'info', '--predicate', logPredicate(built.executable, script)], { onLine: (line) => {
       if (line.startsWith('Filtering the log data')) listens();
+      if (startsCode(line)) session.onCode?.();
       const said = systemLine(line);
       if (said) this.say(sessionId, session, said);
     } });
@@ -528,6 +589,7 @@ export class SimulatorApps {
     void process.done.then(async (code) => {
       if (session.open !== open) return;
       session.open = null;
+      session.onCode?.();
       log.stop();
       const crashed = code !== 0 || session.logs.some((entry) => entry.level === 'error' && this.now() - entry.at < 3000);
       this.change(sessionId, session, { phase: crashed ? 'crashed' : 'stopped', step: null, since: this.now(), outdated: false, output: crashed ? printed : '' });
@@ -611,8 +673,18 @@ export class SimulatorApps {
   async reload(sessionId: string): Promise<SimulatorApp> {
     const session = this.sessions.get(sessionId);
     const app = session?.found.find((each) => each.id === session.state.chosen);
-    if (session?.open && this.isOpen(session) && session.port !== null && reloadsCode(app, session.state.configuration) && await reloadApps(session.port)) return session.state;
-    return this.launch(sessionId);
+    if (!session?.open || !this.isOpen(session) || session.port === null || !reloadsCode(app, session.state.configuration)) return this.launch(sessionId);
+    this.expectCode(session);
+    if (!await reloadApps(session.port)) return this.launch(sessionId);
+    await session.code;
+    return session.state;
+  }
+
+  /** Resolves once no launch is under way in the session, nor the code of its app about to start. */
+  async ended(sessionId: string): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session?.state.phase === 'launching') await new Promise<void>((resolve) => { session.onEnd.push(resolve); });
+    await session?.code;
   }
 
   /** The launch under way is called off, or the app closed; Metro stays for the next launch. */
@@ -634,7 +706,7 @@ export class SimulatorApps {
     this.release(sessionId, session);
     session.port = null;
     session.udid = null;
-    if (!forget) { this.change(sessionId, session, { metro: null, bundleId: null }); return; }
+    if (!forget) { this.change(sessionId, session, { metro: null, bundleId: null, ...(session.state.phase === 'stopped' ? { phase: 'idle' } : {}) }); return; }
     clearTimeout(session.sending);
     this.sessions.delete(sessionId);
     this.deps.onState(sessionId, null);
@@ -730,6 +802,7 @@ export class SimulatorApps {
 
   private close(session: Session) {
     this.closeBeside(session);
+    session.onCode?.();
     const { open } = session;
     if (!open) return;
     session.open = null;
@@ -754,11 +827,11 @@ export class SimulatorApps {
     if (done.code) throw new LaunchError(step, done.stderr);
   }
 
-  /** Metro knows a warning from a plain line, which the system's log does not; and it alone tells code that does not read. */
+  /** Metro knows a warning from a plain line, one line at a time, which the system's log does not; and it alone tells code that does not read. */
   private hearMetro(sessionId: string, session: Session, { level, text, broken }: Said & { broken?: boolean }) {
-    if (broken) { this.say(sessionId, session, { level, text }); return; }
+    if (broken) { session.onCode?.(); this.say(sessionId, session, { level, text }); return; }
     if (level !== 'warn') return;
-    const entry = session.logs.findLast((each) => each.level === 'info' && each.text === text && this.now() - each.at < SAME_LINE_MS);
+    const entry = session.logs.findLast((each) => each.level === 'info' && firstLine(each.text) === firstLine(text) && this.now() - each.at < SAME_LINE_MS);
     if (!entry) {
       session.warnings = [...session.warnings.filter((each) => each.until > this.now()), { text, until: this.now() + SAME_LINE_MS }].slice(-MAX_BATCH);
       return;
@@ -769,7 +842,7 @@ export class SimulatorApps {
   }
 
   private say(sessionId: string, session: Session, { level: told, text }: Said) {
-    const known = told === 'info' ? session.warnings.findIndex((each) => each.text === text && each.until > this.now()) : -1;
+    const known = told === 'info' ? session.warnings.findIndex((each) => firstLine(each.text) === firstLine(text) && each.until > this.now()) : -1;
     if (known >= 0) session.warnings.splice(known, 1);
     const level = known >= 0 ? 'warn' : told;
     const entry: AppLog = { n: ++session.number, at: this.now(), level, text };
@@ -810,8 +883,13 @@ export class SimulatorApps {
     if (this.sessions.get(sessionId) !== session) return;
     session.state = { ...session.state, ...changes };
     this.deps.onState(sessionId, session.state);
+    if (session.state.phase === 'crashed' || session.state.phase === 'failed') session.onCode?.();
+    if (session.state.phase !== 'launching') for (const tell of session.onEnd.splice(0)) tell();
   }
 }
+
+/** What a text of the console has in common with what Metro prints of it: Metro's lines come one by one. */
+const firstLine = (text: string) => text.split('\n', 1)[0].trim();
 
 function readChoices(file: string | undefined): Map<string, Choice> {
   if (!file) return new Map();

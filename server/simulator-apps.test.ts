@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import type { AppLog } from '../shared/simulator-app.ts';
+import { WebSocketServer } from 'ws';
+import type { AppLog, PastLaunch } from '../shared/simulator-app.ts';
 import { freePort, metroAt, runningMetro } from './metro.ts';
 import { SimulatorApps, type SimulatorAppsDeps, type Started } from './simulator-apps.ts';
 
@@ -25,10 +26,12 @@ function folder(files: Record<string, string>) {
 }
 const xcodeApp = () => folder({ 'Randos.xcodeproj/project.pbxproj': TARGET });
 
+const CODE_STARTS = '{"eventMessage":"Running \\"main\\" with {}","subsystem":"com.facebook.react.log"}';
+
 interface Fake { what: string; args: readonly string[]; stopped: boolean; say: (line: string) => void; end: (code: number) => void }
 
 /** The engine with no Xcode: what it starts is held until the test ends it; a build ends by itself with `code`. */
-function engine(root: string | null, { code = 0, errors = [] as object[], hold = false } = {}) {
+function engine(root: string | null, { code = 0, errors = [] as object[], hold = false, codeStarts = true } = {}) {
   const started: Fake[] = [], ran: string[] = [], logs: AppLog[] = [];
   let mark = 'a', udid: string | null = UDID;
   const beside: string[] = [];
@@ -47,7 +50,7 @@ function engine(root: string | null, { code = 0, errors = [] as object[], hold =
       const fake: Fake = { what, args, stopped: false, say: onLine, end: (value) => { fake.stopped = true; end(value); } };
       started.push(fake);
       if (what === 'build' && !hold) end(code);
-      if (what === 'app') setTimeout(() => onLine('com.exemple.randos: 4242'), 0);
+      if (what === 'app') setTimeout(() => { onLine('com.exemple.randos: 4242'); if (codeStarts) for (const each of started) if (each.what === 'log' && !each.stopped) each.say(CODE_STARTS); }, 0);
       if (what === 'log') setTimeout(() => onLine('Filtering the log data using "process"'), 0);
       return { child: {} as Started['child'], done, stop: () => { fake.stopped = true; end(143); } };
     },
@@ -203,6 +206,82 @@ describe('an app on the devices beside', () => {
   });
 });
 
+it('tells when a launch is over, however it ends, and at once when there is none', async () => {
+  const { apps, running, state } = engine(xcodeApp(), { hold: true });
+  await apps.ended('s1');
+  const launch = apps.launch('s1');
+  await until(() => running('build').length === 1);
+  let over = false;
+  const ended = apps.ended('s1').then(() => { over = true; });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(over, false);
+  running('build')[0].end(0);
+  await Promise.all([launch, ended]);
+  assert.equal(state().phase, 'running');
+  const again = apps.launch('s1');
+  await until(() => running('build').length === 1);
+  const stopped = apps.ended('s1');
+  apps.stop('s1');
+  await Promise.all([again, stopped]);
+  assert.equal(state().phase, 'stopped');
+});
+
+it('expects a launch to take as long as the last one like it', async () => {
+  const { deps, running } = engine(xcodeApp(), { hold: true });
+  let now = 1_000_000;
+  deps.now = () => now;
+  const timed = new SimulatorApps(deps);
+  after(() => timed.shutdown());
+  const usual = () => timed.states().s1.usual;
+  const launch = async (files: number, ms: number) => {
+    const done = timed.launch('s1');
+    await until(() => running('build').length === 1);
+    for (let at = 0; at < files; at++) { now += 1000; running('build')[0].say(`CompileC /b/o.o /src/f${at}.m normal arm64 objective-c com.apple`); }
+    const expected = usual();
+    now = timed.states().s1.since + ms;
+    running('build')[0].end(0);
+    await done;
+    return expected;
+  };
+  assert.equal(await launch(3, 200_000), null, 'nothing is known of the first one');
+  assert.equal(timed.states().s1.built, 3);
+  assert.equal(await launch(1, 20_000), null, 'the first one built the whole app');
+  assert.deepEqual(await launch(1, 25_000), { ms: 20_000, built: 1, whole: false });
+});
+
+it('keeps no time of a launch that failed', async () => {
+  const timesFile = path.join(base, 'failed.json'), kept = async (code: number) => {
+    const apps = new SimulatorApps({ ...engine(xcodeApp(), { code }).deps, timesFile });
+    after(() => apps.shutdown());
+    return (await apps.launch('s1')).phase;
+  };
+  assert.deepEqual([await kept(65), existsSync(timesFile)], ['failed', false]);
+  assert.deepEqual([await kept(0), existsSync(timesFile)], ['running', true]);
+});
+
+it('leaves the start of the device out of the time kept, and adds it to the one expected', async () => {
+  const { deps } = engine(xcodeApp());
+  let now = 1_000_000, boot = 60_000;
+  Object.assign(deps, { now: () => now, device: async () => { now += boot; return UDID; }, timesFile: path.join(base, 'boot.json') });
+  const run = deps.run;
+  deps.run = async (program, args, options) => { if (args.includes('install')) now += 20_000; return run(program, args, options); };
+  const apps = new SimulatorApps(deps);
+  after(() => apps.shutdown());
+  await apps.launch('s1');
+  boot = 5000;
+  assert.equal((await apps.launch('s1')).usual?.ms, 25_000);
+});
+
+it('expects nothing of a version from another one', async () => {
+  const { apps, state } = engine(xcodeApp());
+  await apps.launch('s1');
+  await apps.launch('s1');
+  assert.ok(state().usual);
+  await apps.act('s1', { kind: 'choose', configuration: 'Release' });
+  await apps.launch('s1');
+  assert.equal(state().usual, null);
+});
+
 describe('what changes under a launch', () => {
   const two = () => folder({ 'Randos.xcodeproj/project.pbxproj': TARGET + TARGET.replace('Randos', 'Admin') });
 
@@ -226,7 +305,16 @@ describe('what changes under a launch', () => {
     apps.deviceChanged('s1', { udid: UDID, phase: 'live' });
     assert.equal(state().phase, 'running');
     apps.deviceChanged('s1', { udid: 'BBBBBBBB-0000-0000-0000-000000000000', phase: 'starting' });
-    assert.deepEqual([state().phase, running('app').length], ['stopped', 0]);
+    assert.deepEqual([state().phase, running('app').length], ['idle', 0]);
+  });
+
+  it('is not said stopped on a device it was never launched on', async () => {
+    const { apps, state } = engine(xcodeApp());
+    await apps.launch('s1');
+    apps.stop('s1');
+    assert.equal(state().phase, 'stopped');
+    apps.deviceChanged('s1', { udid: 'BBBBBBBB-0000-0000-0000-000000000000', phase: 'live' });
+    assert.equal(state().phase, 'idle');
   });
 
   it('takes what a turn changed while it was building', async () => {
@@ -302,6 +390,123 @@ describe('Metro', { skip: process.platform === 'win32' }, () => {
     assert.notEqual(await metroAt(port), null);
   });
 
+  it('serves the code of an app told as launched once it runs it, or closed', async () => {
+    const root = expoApp();
+    await served(root);
+    const { apps, running, state } = engine(root, { codeStarts: false });
+    const launch = async () => {
+      let told = false;
+      const launched = apps.launch('s1').then(() => { told = true; });
+      await until(() => state()?.phase === 'running');
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      assert.equal(told, false, 'its screen is still empty');
+      return launched;
+    };
+    const first = launch();
+    await until(() => state()?.phase === 'running');
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    running('log')[0].say(CODE_STARTS);
+    await first;
+    const second = launch();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => state().phase === 'running');
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    apps.stop('s1');
+    await second;
+  });
+
+  it('is not waited for more than 15 s', async (context) => {
+    const root = expoApp(), wait = globalThis.setTimeout, moment = () => new Promise((resolve) => { wait(resolve, 5); });
+    await served(root);
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const { apps, state } = engine(root, { codeStarts: false });
+    let told = false;
+    void apps.launch('s1').then(() => { told = true; });
+    for (let turn = 0; turn < 400 && state()?.phase !== 'running'; turn++) { await moment(); context.mock.timers.tick(1); }
+    context.mock.timers.tick(14_000);
+    await moment();
+    assert.deepEqual([state().phase, told], ['running', false]);
+    context.mock.timers.tick(1000);
+    await moment();
+    assert.equal(told, true);
+  });
+
+  it('of ours that cannot read the code lets the launch end', async () => {
+    const root = expoApp(), { apps, deps, started, state } = engine(root, { codeStarts: false }), start = deps.start;
+    deps.start = (program, args, options) => {
+      const at = args.indexOf('--port');
+      if (at >= 0) {
+        const server = http.createServer((_req, res) => { res.setHeader('X-React-Native-Project-Root', encodeURI(root)); res.end('packager-status:running'); }).listen(Number(args[at + 1]), '127.0.0.1');
+        after(() => server.close());
+      }
+      return start(program, args, options);
+    };
+    const launched = apps.launch('s1'), from = Date.now();
+    await until(() => state()?.phase === 'running');
+    started.find((each) => each.what === 'expo')!.say('iOS Bundling failed 120ms index.js');
+    await launched;
+    assert.ok(Date.now() - from < 10_000);
+  });
+
+  it('is not waited for by an app that falls at its opening on Android, or that does not open', async () => {
+    const apk = 'android/app/build/outputs/apk/debug';
+    const root = folder({
+      'package.json': '{"dependencies":{"expo":"57"}}', 'app.json': '{"expo":{"name":"Carnet"}}', 'node_modules/.bin/expo': '', 'android/gradlew': '', 'android/gradlew.bat': '', 'android/settings.gradle': '', 'android/app/build.gradle': 'plugins { id("com.android.application") }',
+      [`${apk}/output-metadata.json`]: JSON.stringify({ applicationId: 'com.exemple.carnet', variantName: 'debug', elements: [{ outputFile: 'a.apk' }] }), [`${apk}/a.apk`]: '',
+    });
+    await served(root);
+    for (const [opens, phase] of [[true, 'crashed'], [false, 'failed']] as const) {
+      const { deps } = engine(root), start = deps.start;
+      deps.device = async () => 'avd:Pixel_7';
+      deps.start = (program, args, options) => { const fake = start(program, args, options); if (args.some((each) => each.includes(':app:assembleDebug'))) fake.stop(); return { ...fake, done: Promise.resolve(0) }; };
+      deps.adb = () => async (args) => {
+        const asked = args.join(' ');
+        const said = asked.startsWith('install') ? 'Success' : asked.includes('resolve-activity') ? 'com.exemple.carnet/.MainActivity' : asked.includes('logcat') ? 'E/AndroidRuntime: java.lang.IllegalStateException: carte' : asked.includes('am start') && !opens ? 'Error: Activity not started' : '';
+        return { code: 0, stdout: Buffer.from(said), stderr: '' };
+      };
+      const apps = new SimulatorApps(deps);
+      after(() => apps.shutdown());
+      const from = Date.now();
+      await apps.launch('s1');
+      await apps.ended('s1');
+      assert.equal(apps.states().s1.phase, phase);
+      assert.ok(Date.now() - from < 10_000, phase);
+    }
+  });
+
+  it('comes after libraries to install, which the whole app is then built with', async () => {
+    const root = expoApp(), native = path.join(root, 'ios'), timesFile = path.join(base, 'pods.json');
+    await served(root);
+    const whole: PastLaunch = { ms: 280_000, built: 300, whole: true }, short: PastLaunch = { ms: 20_000, built: 2, whole: false };
+    writeFileSync(timesFile, JSON.stringify({ [[native, 'Randos', 'Debug'].join('\n')]: [whole, short], [[native, '.:expo', 'Debug'].join('\n')]: [whole, short] }));
+    const { deps, running } = engine(root), apps = new SimulatorApps({ ...deps, timesFile });
+    after(() => apps.shutdown());
+    assert.deepEqual((await apps.launch('s1')).usual, short);
+    writeFileSync(path.join(native, 'Podfile'), '');
+    const again = apps.launch('s1');
+    await until(() => running('pod').length === 1);
+    assert.deepEqual(apps.states().s1.usual, whole);
+    running('pod')[0].end(0);
+    await again;
+  });
+
+  it('is asked for the code again, told once the app runs it', async () => {
+    const root = expoApp(), { server } = await served(root), sockets = new WebSocketServer({ server });
+    const asked: string[] = [];
+    sockets.on('connection', (socket) => socket.on('message', (data) => asked.push(String(data))));
+    after(() => sockets.close());
+    const { apps, started, running } = engine(root);
+    await apps.launch('s1');
+    let told = false;
+    const reload = apps.reload('s1').then(() => { told = true; });
+    await until(() => asked.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(told, false, 'the screen is still black');
+    running('log')[0].say(CODE_STARTS);
+    await reload;
+    assert.equal(started.filter((each) => each.what === 'build').length, 1);
+  });
+
   it('of ours serves both sessions of a folder, and ends with the last', async () => {
     const root = expoApp(), { apps, deps, started, state } = engine(root);
     const servers: http.Server[] = [];
@@ -324,6 +529,37 @@ describe('Metro', { skip: process.platform === 'win32' }, () => {
     apps.leave('s2', true);
     assert.equal(metros()[0].stopped, true);
     servers[0].close();
+  });
+
+  it('gives its level to a warning of several lines, whichever of the two logs tells it first', async () => {
+    const root = expoApp(), { apps, deps, started, running, state } = engine(root), start = deps.start;
+    deps.start = (program, args, options) => {
+      const at = args.indexOf('--port');
+      if (at >= 0) {
+        const server = http.createServer((_req, res) => { res.setHeader('X-React-Native-Project-Root', encodeURI(root)); res.end('packager-status:running'); }).listen(Number(args[at + 1]), '127.0.0.1');
+        after(() => server.close());
+      }
+      return start(program, args, options);
+    };
+    await apps.launch('s1');
+    const metro = started.find((each) => each.what === 'expo')!, system = running('log')[0];
+    const cycle = (name: string) => JSON.stringify({ eventMessage: `Require cycle: ${name}\n\nRequire cycles are allowed.`, messageType: 'Info', subsystem: 'com.facebook.react.log' });
+    system.say(cycle('a.ts'));
+    for (const line of [' WARN  Require cycle: a.ts', '', 'Require cycles are allowed.', ' WARN  Require cycle: b.ts']) metro.say(line);
+    system.say(cycle('b.ts'));
+    system.say(cycle('c.ts'));
+    assert.deepEqual(apps.logs('s1').map(({ level }) => level), ['warn', 'warn', 'info']);
+    assert.equal(state().warned, 2);
+  });
+
+  it('is seen on the port of one just closed', async () => {
+    const first = await served(xcodeApp()), root = expoApp();
+    assert.notEqual(await metroAt(first.port), null);
+    await new Promise((resolve) => { first.server.close(resolve); first.server.closeAllConnections(); });
+    const next = http.createServer((_req, res) => { res.setHeader('X-React-Native-Project-Root', encodeURI(root)); res.end('packager-status:running'); });
+    await new Promise<void>((resolve) => { next.listen(first.port, '127.0.0.1', resolve); });
+    after(() => next.close());
+    assert.equal(await metroAt(first.port), root);
   });
 
   it('is asked for nothing in Release, and packages must be installed', async () => {

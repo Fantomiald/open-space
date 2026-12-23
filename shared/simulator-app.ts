@@ -19,6 +19,9 @@ export type AppFailure = 'build' | 'modules' | 'packages' | 'tool' | AppStep;
 /** `failed`: it could not be installed, or opened */
 export type BesideState = 'installing' | 'running' | 'stopped' | 'crashed' | 'failed';
 
+/** A launch that went through: how long it took, how many files it compiled (tasks, for Gradle), and whether it built the whole app rather than what had changed. */
+export interface PastLaunch { ms: number; built: number; whole: boolean }
+
 export interface SimulatorApp {
   apps: FoundApp[];
   /** the one the button launches, null when the folder has none */
@@ -30,11 +33,16 @@ export interface SimulatorApp {
   relaunch: boolean;
   /** the app open is not the one chosen, or not in this version: only a launch shows the choice */
   outdated: boolean;
+  /** of the app launched from Atrium, on the device shown: one opened another way is not seen, so `idle` and `stopped` do not say that none runs */
   phase: 'idle' | 'launching' | 'running' | 'stopped' | 'crashed' | 'failed';
   step: AppStep | null;
   /** the file being compiled, '' between two */
   file: string;
   since: number;
+  /** the files compiled since the launch (tasks, for Gradle); none from an older Atrium */
+  built?: number;
+  /** a past launch like the one under way, null when none is known */
+  usual?: PastLaunch | null;
   /** how long the launch that failed ran, in ms */
   took: number;
   failure: AppFailure | null;
@@ -71,3 +79,20 @@ export const APP_UPLOAD = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const MAX_APP_LOGS = 1000;
 /** Whether the code reloads without a build: a JavaScript app in Debug. */
 export const reloadsCode = (app: FoundApp | undefined, configuration: AppConfiguration) => !!app && app.kind !== 'xcode' && app.kind !== 'gradle' && configuration === 'Debug';
+
+/** The steps a launch may go through, in their order; some are skipped when there is nothing to do. */
+export function launchSteps(app: FoundApp | undefined, configuration: AppConfiguration, android: boolean): AppStep[] {
+  const script = app?.kind === 'expo' || app?.kind === 'react-native';
+  return ['device', ...(script ? ['project' as const, ...(android ? [] : ['pods' as const])] : []), ...(reloadsCode(app, configuration) ? ['metro' as const] : []), 'compile', 'install', 'open'];
+}
+
+/** An estimate never says the launch is over: the launch does. */
+const NEARLY = 0.97;
+
+/** How far a launch is, from a past one like it: `left` in ms and `share` from 0 to 1, null when nothing tells; `late`: longer than that one. */
+export function launchProgress({ since, usual }: Pick<SimulatorApp, 'since' | 'usual'>, now: number): { elapsed: number; left: number | null; share: number | null; late: boolean } {
+  const elapsed = Math.max(0, now - since);
+  if (!usual || usual.ms <= 0) return { elapsed, left: null, share: null, late: false };
+  const late = elapsed > usual.ms;
+  return { elapsed, left: late ? null : usual.ms - elapsed, share: Math.min(NEARLY, elapsed / usual.ms), late };
+}

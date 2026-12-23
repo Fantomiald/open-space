@@ -54,7 +54,7 @@ describe('the user’s hand on the screen', () => {
 describe('the devices of both systems', () => {
   const device = (name: string, more: Partial<SimulatorDevice> = {}): SimulatorDevice => ({ udid: name, name, version: 'iOS 27.3', family: 'iphone', booted: false, sessionId: null, last: false, ...more });
   const android = { platform: 'android', version: 'Android 16' } as const;
-  const all = [device('iPhone 18', { last: true }), device('Vide', { ...android, broken: true }), device('Pixel', android)];
+  const all = [device('iPhone 18', { last: true }), device('Vide', { ...android, broken: 'system-images;android-36;default;arm64-v8a' }), device('Pixel', android)];
 
   it('are proposed for the app that runs on them, one that cannot start never is', () => {
     assert.deepEqual([undefined, 'xcode', 'gradle', 'expo'].map((kind) => proposedDevice(all, kind as AppKind)?.name), ['iPhone 18', 'iPhone 18', 'Pixel', 'iPhone 18']);

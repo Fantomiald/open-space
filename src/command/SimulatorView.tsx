@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import type { SimulatorApp } from '../../shared/simulator-app.ts';
 import { MAX_SIMULATORS, type ScreenElement, SIMULATOR_LANE, placeOfSimulator, sessionOfSimulator, simulatorsOf, type SimulatorAction, type SimulatorDevice, type SimulatorInput, type SimulatorState } from '../../shared/simulator.ts';
@@ -281,6 +281,7 @@ function NoSimulator({ session, app, onStart, onChoose }: { session: SessionInfo
 function DevicePicker({ session, beside, onPick, onBack }: { session: SessionInfo; beside?: boolean; onPick: (device: SimulatorDevice, kind: 'start' | 'copy') => void; onBack: () => void }) {
   const devices = useDevices(session.id);
   const sessions = useSessions((s) => s.sessions);
+  const hints = useId();
   const [query, setQuery] = useState('');
   const [platform, setPlatform] = useState<PhonePlatform | 'all'>('all');
   const ios = useSessions((s) => s.simulatorSupport === 'ready');
@@ -323,11 +324,12 @@ function DevicePicker({ session, beside, onPick, onBack }: { session: SessionInf
                     const [state, copies] = [noteOf(device), taken && !device.platform];
                     return (
                       <li key={device.udid}>
-                        <button type="button" className="cp-sim__device" disabled={taken || device.broken} onClick={() => onPick(device, 'start')}>
+                        <button type="button" className="cp-sim__device" disabled={taken || !!device.broken} aria-describedby={device.broken && `${hints}-${device.udid}`} onClick={() => onPick(device, 'start')}>
                           {device.family === 'ipad' ? <TabletIcon /> : <PhoneIcon />}
                           <span className="cp-sim__name" title={device.name}>{device.name}{!group.version && <small>{device.version}</small>}</span>
-                          <span className="cp-sim__state" data-on={device.booted || !!device.sessionId} title={device.broken ? words.brokenHint : state}><span>{state}</span></span>
+                          <span className="cp-sim__state" data-on={device.booted || !!device.sessionId} title={state}><span>{state}</span></span>
                         </button>
+                        {device.broken && <p id={`${hints}-${device.udid}`} className="cp-sim__lacking">{words.brokenHint} <code>{device.broken}</code></p>}
                         {copies && <button type="button" className="cp-button" data-size="small" onClick={() => onPick(device, 'copy')}><CopyIcon />{words.copy}</button>}
                       </li>
                     );

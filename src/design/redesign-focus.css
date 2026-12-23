@@ -1410,6 +1410,9 @@ button.cp-sim__picked:hover { background: var(--tint-2); }
 .cp-sim__devices ul { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
 .cp-sim__devices li { display: flex; align-items: center; gap: 0.25rem; }
 .cp-sim__devices li > .cp-button { flex: none; }
+.cp-sim__devices li:has(> .cp-sim__lacking) { flex-wrap: wrap; }
+.cp-sim__lacking { flex: 1 0 100%; min-width: 0; margin: 0; padding: 0 0.625rem 0.5rem 2.25rem; font-size: var(--text-2xs); color: var(--color-text-muted); }
+.cp-sim__lacking > code { display: block; font-family: var(--font-mono); overflow-wrap: anywhere; color: var(--color-text); user-select: text; }
 .cp-sim__device { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; padding: 0 0.625rem; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; font-size: var(--text-xs); color: var(--color-text); }
 .cp-sim__device:hover:not(:disabled) { background: var(--tint-1); }
 .cp-sim__device.cp-sim__device:disabled { opacity: 1; cursor: default; }
@@ -1445,7 +1448,7 @@ button.cp-sim__picked:hover { background: var(--tint-2); }
 .cp-sim :is(.cp-sim__log, .cp-sim__sheet, .cp-sim__installed) .cp-icon-button { flex: none; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-sm); }
 .cp-sim :is(.cp-sim__log, .cp-sim__sheet, .cp-sim__installed) .cp-icon-button .cp-icon { width: 0.875rem; height: 0.875rem; }
 .cp-sim .cp-sim__tools > .cp-icon-button[aria-pressed='true'] { background: var(--tint-2); color: var(--color-text); }
-.cp-sim__chooser { flex: 0 1 auto; min-width: 3rem; display: flex; }
+.cp-sim__chooser { flex: 0 100000 auto; min-width: 3rem; display: flex; }
 .cp-sim__chooser > .cp-sim__picked { max-width: 100%; }
 .cp-sim__rule { width: 1px; height: 1rem; margin: 0 0.25rem; background: var(--tint-3); }
 @container (max-width: 26rem) {
@@ -1453,10 +1456,24 @@ button.cp-sim__picked:hover { background: var(--tint-2); }
   .cp-sim__app .cp-sim__tools > .cp-button { width: 1.75rem; padding: 0; }
   .cp-sim__app .cp-sim__tools > .cp-button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
-.cp-sim__status { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 0.375rem; height: 1.75rem; padding: 0 0.25rem; border: 0; border-radius: var(--radius-sm); background: none; font-size: var(--text-xs); text-align: left; white-space: nowrap; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.cp-sim__status { flex: 1 1 auto; min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 0.375rem; height: 1.75rem; padding: 0 0.25rem; border: 0; border-radius: var(--radius-sm); background: none; font-size: var(--text-xs); text-align: left; white-space: nowrap; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .cp-sim__status > :is(strong, span:not(.cp-icon, .cp-sim__led)) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cp-sim__status > strong { font-weight: var(--weight-regular); color: var(--color-text); }
-.cp-sim__status > .cp-sim__time { flex: none; }
+.cp-sim__status:not([data-trouble]) > strong, .cp-sim__status > .cp-sim__time { flex: none; }
+.cp-sim__left-short { display: none; }
+.cp-sim__app { position: relative; }
+.cp-sim__progress { position: absolute; inset: auto 0 -1px; height: 2px; overflow: hidden; background: var(--tint-2); }
+.cp-sim__progress > span { position: absolute; inset: 0; overflow: hidden; transform-origin: left; background: var(--tone-work); }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion='reduced']) .cp-sim__progress > span { transition: transform 1s linear; } }
+@container (max-width: 34rem) { .cp-sim__status > .cp-sim__built { display: none; } }
+@container (max-width: 30rem) {
+  .cp-sim__left, .cp-sim__status > .cp-sim__may-run { display: none; }
+  .cp-sim__left-short { display: inline; }
+}
+@container (max-width: 26rem) {
+  .cp-sim__chooser { min-width: 2rem; }
+  .cp-sim__chooser > .cp-sim__picked:disabled > .cp-icon { display: none; }
+}
 .cp-sim__status > .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; color: var(--tone-work); }
 .cp-sim__status[data-trouble] > .cp-icon { color: var(--tone-error); }
 button.cp-sim__status { flex: 0 1 auto; }

@@ -48,8 +48,8 @@ export interface SimulatorDevice {
   platform?: 'android';
   /** a phone's shape, or a tablet's */
   family: 'iphone' | 'ipad';
-  /** it cannot start: its system image is gone */
-  broken?: true;
+  /** it cannot start: the system image to install, gone or not whole */
+  broken?: string;
   booted: boolean;
   /** the session it belongs to, when one holds it */
   sessionId: string | null;
