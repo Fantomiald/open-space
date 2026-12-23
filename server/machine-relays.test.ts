@@ -10,8 +10,8 @@ import { st } from './i18n/index.ts';
 import { MachineRelays, type PageRelay } from './machine-relays.ts';
 import { Machines } from './machines.ts';
 
-/** a silent link is dead after 120 ms here, 20 s for real */
-const TIMING = { pingMs: 30, deadMs: 120, minRetryMs: 5, maxRetryMs: 40 };
+/** a silent link is dead after a second here, 20 s for real: less, and a busy computer looks like a dead one */
+const TIMING = { pingMs: 30, deadMs: 1000, minRetryMs: 5, maxRetryMs: 40 };
 
 let folder: string, id: string;
 let machine: StandIn;
