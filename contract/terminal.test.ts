@@ -36,7 +36,7 @@ async function tab(page: Page, sessionId: string) {
 const written = (page: Page, terminalId: string, from: number) =>
   page.messages.slice(from).flatMap((message) => (message.t === 'terminalOutput' && message.terminalId === terminalId ? [message.data] : [])).join('');
 
-/** Types a command, and gives what of the shell's answer matches `expected`. */
+/** Types a command, and gives what of the shell's answer matches `expected`: its prompt may come before it on the line. */
 function run(page: Page, terminalId: string, command: string, expected: RegExp) {
   const from = page.send({ t: 'terminalInput', terminalId, data: `${command}\n` });
   return until(`${command}: ${expected}`, 20, () => expected.exec(written(page, terminalId, from)));
@@ -67,36 +67,36 @@ test('a tab runs the shell in the session’s folder and takes what is typed', L
   const terminalId = await tab(page, id);
   const [shell] = await tabs(page, from, (list) => list.length === 1);
   assert.deepEqual(shell, { id: terminalId, sessionId: id, title: 'sh', shell: 'posix' });
-  await run(page, terminalId, 'echo $((6*7))', /^42\r$/m);
-  const [, folder] = await run(page, terminalId, 'pwd', /^(\/.*)\r$/m);
+  await run(page, terminalId, 'echo $((6*7))', /42\r$/m);
+  const [, folder] = await run(page, terminalId, 'pwd', /(\/[^\s$]*)\r$/m);
   assert.equal(server.stable(folder), '<root>/work/app');
 });
 
 test('a resized tab tells its shell the new size', LIMIT, async (t) => {
   const { page, id } = await opened(t);
   const terminalId = await tab(page, id);
-  await run(page, terminalId, 'stty size', /^24 80\r$/m);
+  await run(page, terminalId, 'stty size', /24 80\r$/m);
   page.send({ t: 'terminalResize', terminalId, cols: 100, rows: 30 });
-  await run(page, terminalId, 'stty size', /^30 100\r$/m);
+  await run(page, terminalId, 'stty size', /30 100\r$/m);
 });
 
 test('a page that attaches later gets what was written, then what follows, until it detaches', LIMIT, async (t) => {
   const { server, page, id } = await opened(t);
   const terminalId = await tab(page, id);
-  await run(page, terminalId, 'echo $((6*7))', /^42\r$/m);
+  await run(page, terminalId, 'echo $((6*7))', /42\r$/m);
 
   const second = await server.connect();
   assert.deepEqual((await second.wait('terminalTabs')).tabs.map((each) => each.id), [terminalId]);
   let from = second.send({ t: 'terminalAttach', terminalId });
   const replay = await second.wait('terminalOutput', { terminalId, replay: true }, from);
-  assert.match(replay.data, /^42\r$/m);
+  assert.match(replay.data, /42\r$/m);
 
   // a message answered after it: the detach is done before the next command is typed
   from = page.send({ t: 'terminalDetach', terminalId });
   page.send({ t: 'log', sessionId: id, after: 0 });
   await page.wait('log', { sessionId: id }, from);
   const deaf = page.messages.length;
-  await run(second, terminalId, 'echo $((8*8))', /^64\r$/m);
+  await run(second, terminalId, 'echo $((8*8))', /64\r$/m);
   assert.equal(written(page, terminalId, deaf), '');
 });
 
@@ -111,7 +111,7 @@ test('a shell that ends leaves its tab with its exit code', LIMIT, async (t) => 
 test('a closed tab is gone and its shell is stopped', LIMIT, async (t) => {
   const { page, id } = await opened(t);
   const terminalId = await tab(page, id);
-  const pid = Number((await run(page, terminalId, 'echo pid=$$', /^pid=(\d+)\r$/m))[1]);
+  const pid = Number((await run(page, terminalId, 'echo pid=$$', /pid=(\d+)\r$/m))[1]);
   assert.ok(alive(pid));
   const from = page.send({ t: 'terminalClose', terminalId });
   assert.deepEqual(await tabs(page, from, (list) => list.length === 0), []);
