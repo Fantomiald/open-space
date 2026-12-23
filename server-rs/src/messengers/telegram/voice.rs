@@ -191,4 +191,43 @@ mod tests {
         assert!(lines.next().unwrap().starts_with("drwx------"), "{seen}");
         assert!(lines.next().unwrap().starts_with("-rw-------"), "{seen}");
     }
+
+    /// Waits for the tool to say its pid, then gives it.
+    async fn started(pid: &Path) -> i32 {
+        loop {
+            if let Some(pid) = std::fs::read_to_string(pid).ok().and_then(|said| said.trim().parse().ok()) {
+                return pid;
+            }
+            tokio::task::yield_now().await;
+        }
+    }
+
+    async fn ends(pid: i32) {
+        // SAFETY: signal 0 only asks whether the process is there
+        while unsafe { libc::kill(pid, 0) } == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn kills_a_tool_that_takes_too_long_or_whose_transcription_is_given_up() {
+        let base = tempfile::tempdir().unwrap();
+        let pid = base.path().join("pid");
+        let ffmpeg = script(base.path(), "ffmpeg", &format!("echo $$ > {}; exec sleep 600", pid.display()));
+        let transcribe = create_transcriber(move |_| Some(ffmpeg.clone()));
+        let (said, child) = tokio::join!(transcribe(b"ogg".to_vec(), "fr-FR".into()), async {
+            let child = started(&pid).await;
+            tokio::time::pause();
+            child
+        });
+        assert_eq!(said, Err(VoiceError::Failed("ffmpeg: took too long".to_owned())));
+        tokio::time::resume();
+        tokio::time::timeout(Duration::from_secs(10), ends(child)).await.expect("still running after its time");
+        std::fs::remove_file(&pid).unwrap();
+        let child = tokio::select! {
+            said = transcribe(b"ogg".to_vec(), "fr-FR".into()) => panic!("heard: {said:?}"),
+            child = started(&pid) => child,
+        };
+        tokio::time::timeout(Duration::from_secs(10), ends(child)).await.expect("still running once given up");
+    }
 }
