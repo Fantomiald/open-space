@@ -2,6 +2,7 @@
 import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
 import type { BranchNews, FileDiff, GeneratedPicture, ImageFailure, LoggedEvent, PlanItem, ResultInfo, SentFile, SessionInfo, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
+import { resultVersions } from './result-versions.ts';
 
 export interface DrawnPicture { file: SentFile; generated: GeneratedPicture }
 export interface ImageRun { by: WorkerCli; drawing: boolean; failures: ImageFailure[]; pictures: DrawnPicture[] }
@@ -41,7 +42,6 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
   /** the calls a permission request waits for or was refused for: their permission line says it, their own line is left out */
   const asking = new Set<string>();
   const shells = new Map<string, FeedItem & { kind: 'shell' }>();
-  const results = new Map<string, FeedItem & { kind: 'files' }>();
   let plan: PlanItem[] = [];
   /** where the running turn's items start: a message from another session is told at the end of the turn it started */
   let turnStart = 0;
@@ -137,17 +137,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'files': {
         const run = ev.generated?.run ? subagents.get(ev.generated.run)?.image : undefined;
         if (run && ev.generated) for (const file of ev.files) run.pictures.push({ file, generated: ev.generated });
-        else {
-          const item: FeedItem & { kind: 'files' } = { id: seq, kind: 'files', at, author: author(ev.who), agent: agent(ev.who), caption: ev.caption ?? '', files: ev.files, ...(ev.generated ? { generated: ev.generated } : {}) };
-          if (ev.result) {
-            const subject = ev.result.title.toLowerCase();
-            const before = results.get(subject);
-            if (before) before.replaced = true;
-            Object.assign(item, { result: ev.result, version: (before?.version ?? 0) + 1 });
-            results.set(subject, item);
-          }
-          items.push(item);
-        }
+        else items.push({ id: seq, kind: 'files', at, author: author(ev.who), agent: agent(ev.who), caption: ev.caption ?? '', files: ev.files, ...(ev.generated ? { generated: ev.generated } : {}), ...(ev.result ? { result: ev.result } : {}) });
         break;
       }
       case 'artifact': items.push({ id: seq, kind: 'artifact', at, author: author(ev.who), agent: agent(ev.who), title: ev.title, url: ev.url, stored: ev.stored, bundle: ev.bundle ?? null }); break;
@@ -165,7 +155,6 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'compact': items.push({ id: seq, kind: 'notice', at, text: t.session.feed.compacted(ev.auto, ev.before, ev.after, ev.idle === true) }); break;
       case 'cleared':
         items.length = 0;
-        results.clear();
         plan = [];
         turnStart = 0;
         items.push({ id: seq, kind: 'notice', at, text: t.session.feed.cleared });
@@ -178,6 +167,8 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         break;
     }
   }
+  const cards = items.filter((item): item is FeedItem & { kind: 'files' } => item.kind === 'files' && !!item.result);
+  for (const [item, version] of resultVersions(cards, (card) => card.result?.title ?? '')) Object.assign(item, version);
   return { items, plan };
 }
 

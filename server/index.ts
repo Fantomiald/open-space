@@ -488,7 +488,7 @@ const sessions = new SessionManager({
   // ...and before its worktree is removed, once that is safe: a shell standing in the folder would keep Windows from removing it
   beforeWorktreeRemoval: (sessionId) => terminals.closeSession(sessionId),
   log,
-  onFiles: (sessionId, caption, files) => { void teams.filesSent(sessionId, caption, files); },
+  onFiles: (sessionId, caption, files, result) => { void teams.filesSent(sessionId, caption, files, result); },
   onAttention: (kind, session) => {
     if (settings.notifications && !pageInFront()) notify(session, kind, log);
     pushAttention(kind, session);

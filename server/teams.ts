@@ -2,12 +2,13 @@
 // starts the lead's session, then each agent whose conditions are met; when an agent's turn ends, it is done: the lead
 // is told what it said, and the agents waiting for it start, given its last words. An agent that waits for the user's go
 // is ready once the others it waits for are done, and starts when the user (or the lead) says so.
+import { shortResult, storedResult } from './result-card.ts';
 import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { isLanguage, type Language } from '../shared/i18n.ts';
 import { MAX_SCRIPT_OUTPUT, type ScriptOutcome } from '../shared/scripts.ts';
 import { parseTagsByHand, renamedTags, renamedTagsByHand, storedTags, tagsByHand } from '../shared/tags.ts';
-import { ACCOUNT_ID, isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo, type WorkerCli } from '../shared/protocol.ts';
+import { ACCOUNT_ID, isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type ResultInfo, type SentFile, type SessionInfo, type WorkerCli } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isDownstream, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
   membersWithout, parseTeamInput, POST_KINDS, repoMatches, scriptsToPass, startsAtLaunch, STUCK_STEPS, TEAM_ID, taggedNames, unknownTags, waitsForUser,
@@ -217,9 +218,10 @@ function parseStored(raw: unknown): TeamsState {
       if (!kind) return [];
       const members = asArray(post.members).filter((each): each is string => typeof each === 'string');
       const files = asArray(post.files).flatMap(sentFileOf).slice(0, MAX_POST_FILES);
+      const result = storedResult(post.result);
       return [{
         id: asNumber(post.id), at: asNumber(post.at), kind, ...(asString(post.from) ? { from: asString(post.from) } : {}),
-        ...(asString(post.text) ? { text: asString(post.text).slice(0, MAX_POST) } : {}), ...(members.length ? { members } : {}), ...(files.length ? { files } : {}),
+        ...(asString(post.text) ? { text: asString(post.text).slice(0, MAX_POST) } : {}), ...(members.length ? { members } : {}), ...(files.length ? { files } : {}), ...(result ? { result } : {}),
       }];
     }).slice(ended ? -KEPT_ENDED_POSTS : -KEPT_POSTS);
     const crew = parseCrew(entry.crew);
@@ -718,11 +720,11 @@ export class Teams {
     await this.store();
   }
 
-  /** What a member sent the user (its SendUserFile): shown in the room too, under its name, sent to nobody. */
-  async filesSent(sessionId: string, caption: string, files: SentFile[]) {
+  /** What a member sent the user (its SendUserFile, or a result card): shown in the room too, under its name, sent to nobody. */
+  async filesSent(sessionId: string, caption: string, files: SentFile[], result?: ResultInfo) {
     const found = this.runOf(sessionId);
-    if (!found || found.run.ended || !files.length) return;
-    this.post(found.run, { kind: 'message', from: found.member, ...(caption.trim() ? { text: defused(caption.trim()).slice(0, MAX_POST) } : {}), files: files.slice(0, MAX_POST_FILES) });
+    if (!found || found.run.ended || !(files.length || result)) return;
+    this.post(found.run, { kind: 'message', from: found.member, ...(caption.trim() ? { text: defused(caption.trim()).slice(0, MAX_POST) } : {}), files: files.slice(0, MAX_POST_FILES), ...(result ? { result: shortResult(result) } : {}) });
     await this.store();
   }
 
