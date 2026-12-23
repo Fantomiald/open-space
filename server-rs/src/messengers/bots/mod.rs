@@ -126,8 +126,6 @@ pub struct Messengers {
     state: RefCell<State>,
 }
 
-// some of it is only read by what tells the bots the news and answers their buttons
-#[allow(dead_code)]
 #[derive(Default)]
 struct State {
     bots: Vec<Stored>,
@@ -290,7 +288,6 @@ struct Shown {
 type ShownRef = Rc<RefCell<Shown>>;
 
 /// What a button stands for. `offered`: the data of a permission's buttons, the only presses it takes.
-#[allow(dead_code)] // read by what answers the buttons
 struct Choice {
     bot_id: String,
     session_id: String,
@@ -319,20 +316,17 @@ struct GoAsk {
     shown: ShownRef,
 }
 
-#[allow(dead_code)] // read by what tells the bots the news
 struct Seen {
     seq: f64,
     busy: bool,
     state: SessionState,
 }
 
-#[allow(dead_code)] // read by what tells the bots the news
 struct Awaited {
     after: f64,
     started: bool,
 }
 
-#[allow(dead_code)] // read by what tells the bots the news
 struct Scripted {
     run_id: String,
     bot_id: String,

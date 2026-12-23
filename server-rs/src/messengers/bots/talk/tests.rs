@@ -18,27 +18,6 @@ fn jd(extra: Value) -> shared::types::SessionInfo {
     session("s1", "JD", extra)
 }
 
-/// Words of no two alike, so that a lost or doubled one shows.
-fn long(length: usize, word: &str) -> String {
-    let words: Vec<String> = (0..length / 4).map(|index| format!("{word}{index}")).collect();
-    text::slice(&words.join(" "), 0, Some(length as i64))
-}
-
-/// The messages without their numbers, put together.
-fn joined(messages: &[String]) -> String {
-    messages.iter().map(|message| numbered(message).map_or(message.as_str(), |(_, rest)| rest)).collect()
-}
-
-/// "2/3" and what follows, for a numbered message.
-fn numbered(message: &str) -> Option<(&str, &str)> {
-    let (number, rest) = message.split_once('\n')?;
-    number.split_once('/').filter(|(at, of)| at.parse::<u32>().is_ok() && of.parse::<u32>().is_ok()).map(|_| (number, rest))
-}
-
-fn numbers(messages: &[String]) -> Vec<String> {
-    messages.iter().map(|message| message.split('\n').next().unwrap_or_default().to_owned()).collect()
-}
-
 // ── names, buttons, mentions ────────────────────────────────────────────────
 
 /// matches what is typed on a phone to a name

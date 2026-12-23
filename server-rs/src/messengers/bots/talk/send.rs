@@ -311,7 +311,6 @@ impl Messengers {
     }
 
     /// What a session waits for, sent to a chat under `key` (`bot|session|request`).
-    #[allow(dead_code)] // called by what tells the bots the news
     pub(in crate::messengers::bots) async fn send_wait(self: &Rc<Self>, bot_id: &str, session: &SessionInfo, wait: &PermissionPrompt, key: &str) -> Result<(), TelegramError> {
         let choice = choice_id();
         let whole = self.host.whole_request(&session.id, &wait.request_id);

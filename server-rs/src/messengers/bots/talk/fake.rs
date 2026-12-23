@@ -2,7 +2,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     path::PathBuf,
     rc::Rc,
     time::Duration,
@@ -13,12 +13,13 @@ use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 use shared::{
     automation::triggers::default_trigger,
-    types::{LoggedEvent, MessengerInput, PermissionDecision, SecretEntry, SessionInfo, Trigger, TriggerInput, TriggerRun},
+    types::{LimitChoice, LimitQuestion, LoggedEvent, MessengerInput, PermissionDecision, SecretEntry, SessionInfo, Trigger, TriggerInput, TriggerRun},
 };
-use tokio::{task::LocalSet, time::Instant};
+use tokio::{sync::Notify, task::LocalSet, time::Instant};
 
 use crate::{
-    base::json,
+    base::{json, text},
+    claude::stream::diffs::WholeRequest,
     messengers::{
         bots::{BotsHost, Messengers},
         telegram::{Request, Response, Telegram, Wire, voice::VoiceError},
@@ -41,6 +42,27 @@ pub async fn until(mut check: impl FnMut() -> bool) {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert!(check(), "never happened");
+}
+
+/// Words of no two alike, so that a lost or doubled one shows.
+pub fn long(length: usize, word: &str) -> String {
+    let words: Vec<String> = (0..length / 4).map(|index| format!("{word}{index}")).collect();
+    text::slice(&words.join(" "), 0, Some(length as i64))
+}
+
+/// The messages without their numbers, put together.
+pub fn joined(messages: &[String]) -> String {
+    messages.iter().map(|message| numbered(message).map_or(message.as_str(), |(_, rest)| rest)).collect()
+}
+
+/// "2/3" and what follows, for a numbered message.
+fn numbered(message: &str) -> Option<(&str, &str)> {
+    let (number, rest) = message.split_once('\n')?;
+    number.split_once('/').filter(|(at, of)| at.parse::<u32>().is_ok() && of.parse::<u32>().is_ok()).map(|_| (number, rest))
+}
+
+pub fn numbers(messages: &[String]) -> Vec<String> {
+    messages.iter().map(|message| message.split('\n').next().unwrap_or_default().to_owned()).collect()
 }
 
 /// One call to Telegram, as the tests read it.
@@ -68,6 +90,8 @@ pub struct Fake {
     pub down: Cell<Option<i64>>,
     /// getUpdates answers something that is no list
     pub garbled: Cell<bool>,
+    /// the chat that blocked its bot: its messages are refused with a 403
+    pub blocked: Cell<Option<i64>>,
     pub polls: Cell<usize>,
     update_id: Cell<i64>,
     message_id: Cell<i64>,
@@ -103,7 +127,11 @@ impl Fake {
         let refused = self.failing.borrow().contains(&method) || self.refuse.get().is_some_and(|refuse| refuse(text));
         let id = self.next_id();
         let chat = body["chat_id"].as_i64().unwrap_or(42);
-        self.calls.borrow_mut().push(Call { method: method.to_owned(), body, id, at: Instant::now(), refused });
+        let blocked = self.blocked.get() == Some(chat) && method == "sendMessage";
+        self.calls.borrow_mut().push(Call { method: method.to_owned(), body, id, at: Instant::now(), refused: refused || blocked });
+        if blocked {
+            return answered(json!({ "ok": false, "error_code": 403, "description": "Forbidden: bot was blocked by the user" }));
+        }
         if refused {
             return answered(json!({ "ok": false, "error_code": 400, "description": "Bad Request: refused" }));
         }
@@ -237,6 +265,14 @@ pub struct Host {
     pub now: Cell<f64>,
     pub heard: RefCell<Heard>,
     pub changes: Cell<usize>,
+    /// what a session said last
+    pub words: RefCell<String>,
+    pub quiet: RefCell<HashSet<String>>,
+    pub user: RefCell<String>,
+    pub whole: RefCell<Option<WholeRequest>>,
+    pub limits: RefCell<Vec<LimitQuestion>>,
+    /// while set, the agent answers and a voice message is heard only once told to
+    pub hold: RefCell<Option<Rc<Notify>>>,
 }
 
 impl Default for Host {
@@ -257,6 +293,12 @@ impl Default for Host {
             now: Cell::new(1_796_195_100_000.0),
             heard: RefCell::new(Ok(String::new())),
             changes: Cell::new(0),
+            words: RefCell::new("All good.".to_owned()),
+            quiet: RefCell::default(),
+            user: RefCell::default(),
+            whole: RefCell::default(),
+            limits: RefCell::default(),
+            hold: RefCell::default(),
         }
     }
 }
@@ -264,6 +306,17 @@ impl Default for Host {
 impl Host {
     fn did(&self, what: String) {
         self.done.borrow_mut().push(what);
+    }
+
+    /// `answer`, once what holds it lets it go.
+    fn later<T: 'static>(&self, answer: T) -> LocalBoxFuture<'static, T> {
+        let hold = self.hold.borrow().clone();
+        Box::pin(async move {
+            if let Some(hold) = hold {
+                hold.notified().await;
+            }
+            answer
+        })
     }
 }
 
@@ -293,7 +346,29 @@ impl BotsHost for Host {
         self.events.borrow().iter().filter(|event| event.seq.0 > after).cloned().collect()
     }
     fn last_words(&self, _session_id: &str) -> String {
-        "All good.".to_owned()
+        self.words.borrow().clone()
+    }
+    fn quiet(&self, session_id: &str) -> bool {
+        self.quiet.borrow().contains(session_id)
+    }
+    fn user(&self) -> String {
+        self.user.borrow().clone()
+    }
+    fn whole_request(&self, _session_id: &str, _request_id: &str) -> Option<WholeRequest> {
+        self.whole.borrow().clone()
+    }
+    fn limit_questions(&self) -> Vec<LimitQuestion> {
+        self.limits.borrow().clone()
+    }
+    fn limit_words(&self, question: &LimitQuestion) -> Option<(String, String)> {
+        Some(("Claude reached its limit".to_owned(), format!("{} sessions stopped. Go on with Codex?", question.sessions.len())))
+    }
+    fn limit_options(&self, _question: &LimitQuestion) -> Vec<(String, LimitChoice)> {
+        vec![("Codex".to_owned(), "codex".to_owned()), ("Wait".to_owned(), "wait".to_owned())]
+    }
+    fn limit_answer(&self, question_id: &str, choice: &str) -> bool {
+        self.did(format!("limit {question_id} {choice}"));
+        true
     }
     fn triggers(&self) -> Vec<Trigger> {
         self.triggers.borrow().clone()
@@ -346,7 +421,7 @@ impl BotsHost for Host {
         self.asked.borrow_mut().push((model, text.clone(), conversation.clone()));
         let answer = self.answer.borrow().as_ref().map_or_else(|| "ok".to_owned(), |answer| answer(&text));
         let conversation = conversation.unwrap_or_else(|| format!("c{}", self.asked.borrow().len()));
-        Box::pin(std::future::ready((answer, Some(conversation))))
+        self.later((answer, Some(conversation)))
     }
     fn give_secrets(&self, session_id: &str, request_id: &str, entries: &[SecretEntry]) -> Result<Vec<String>, String> {
         let entries: Vec<(String, String)> = entries.iter().map(|entry| (entry.name.clone(), entry.value.expose().to_owned())).collect();
@@ -378,7 +453,7 @@ impl BotsHost for Host {
     }
     fn transcribe(&self, _bytes: Vec<u8>, locale: String) -> LocalBoxFuture<'static, Heard> {
         let heard = self.heard.borrow().clone().map(|said| said.replace("{locale}", &locale));
-        Box::pin(std::future::ready(heard))
+        self.later(heard)
     }
 }
 

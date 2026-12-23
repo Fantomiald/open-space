@@ -5,7 +5,7 @@ mod send;
 mod words;
 
 #[cfg(test)]
-mod fake;
+pub(super) mod fake;
 #[cfg(test)]
 mod tests;
 
@@ -31,7 +31,8 @@ use tokio::{sync::oneshot, task::spawn_local, time::sleep};
 
 pub use words::{Button, COMMANDS, Draft, MAX_LABEL, match_by_name, mentions, question_keyboard, question_text, wait_message};
 
-use self::{send::Failed, words::is_bot_command};
+pub(super) use self::send::Failed;
+use self::words::is_bot_command;
 use super::{Awaited, BotsHost, Capped, Choice, GoAsk, Messengers, Scripted, Shown, ShownRef, State, Stored, Turns};
 use crate::{
     base::{
@@ -56,7 +57,6 @@ const MAX_CONTEXT_FOLDERS: usize = 80;
 const MAX_QUOTE: i64 = 1500;
 
 /// Whether a chat follows a session, and what of it: its ends when `done`; muted, not its files.
-#[allow(dead_code)] // read by what tells the bots the news
 pub(super) struct Follow {
     pub done: bool,
     pub muted: bool,
@@ -420,7 +420,7 @@ impl Messengers {
         Ok(())
     }
 
-    fn linked_bots(&self) -> Vec<(String, i64)> {
+    pub(super) fn linked_bots(&self) -> Vec<(String, i64)> {
         self.state.borrow().bots.iter().filter_map(|bot| Some((bot.id.clone(), bot.chat_id?))).collect()
     }
 
