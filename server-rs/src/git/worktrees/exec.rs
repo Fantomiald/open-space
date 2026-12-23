@@ -45,7 +45,12 @@ pub async fn exec(mut command: Command, input: Option<&str>, limit: Duration, ma
         child.wait().await
     })
     .await;
-    let code = if let Ok(Ok(status)) = ended {
+    let exited = match ended {
+        Ok(done) => done.ok(),
+        // past the limit, a program that had ended was only held by what it left running with its pipes (a hook's)
+        Err(_) => child.try_wait().ok().flatten(),
+    };
+    let code = if let Some(status) = exited {
         status.code().unwrap_or(1)
     } else {
         stop(&mut child).await;
@@ -101,6 +106,17 @@ mod tests {
         assert_eq!((ran.code, ran.stderr.as_str()), (1, "said\n"));
         assert!(started.elapsed() < Duration::from_secs(5));
         assert_eq!(read(&folder.path.join("left")), "bye\n");
+    }
+
+    /// a program that ended keeps its own code, whatever it left running with the pipes open
+    #[tokio::test]
+    async fn a_program_that_ended_keeps_its_code_when_the_pipes_stay_open() {
+        let folder = scratch();
+        let limit = Duration::from_millis(500);
+        let done = exec(shell("echo made; sleep 5 &", &folder.path), None, limit, 1024).await;
+        assert_eq!((done.code, done.stdout.as_str()), (0, "made\n"));
+        let failed = exec(shell("sleep 5 & exit 3", &folder.path), None, limit, 1024).await;
+        assert_eq!(failed.code, 3);
     }
 
     /// a program that will not end is killed

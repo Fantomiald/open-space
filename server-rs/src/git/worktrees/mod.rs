@@ -870,20 +870,27 @@ pub async fn move_conversation(from_cwd: &str, to_cwd: &str, ids: &[&str], home:
     apart(move || move_transcripts(&from, &to, &ids)).await
 }
 
-/// `fs.cp` with `force: false`: what is already there stays.
+/// `fs.cp` with `force: false`: what is already there stays. It fails where the two cannot both be kept (a folder on one
+/// side only, a link where a file is), so that the source is not removed.
 fn copy_missing(source: &Path, target: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(source)?.is_dir() {
-        fs::create_dir_all(target)?;
-        for entry in fs::read_dir(source)? {
-            let entry = entry?;
-            copy_missing(&entry.path(), &target.join(entry.file_name()))?;
+    let found = fs::symlink_metadata(source)?;
+    if let Ok(there) = fs::symlink_metadata(target) {
+        if there.is_dir() != found.is_dir() || (found.is_symlink() && !there.is_symlink()) {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("something else is already at {}", target.display())));
         }
-        return Ok(());
+        if !found.is_dir() {
+            return Ok(());
+        }
     }
-    if fs::symlink_metadata(target).is_ok() {
-        return Ok(());
+    if !found.is_dir() {
+        return copy_tree(source, target);
     }
-    copy_tree(source, target)
+    fs::create_dir_all(target)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        copy_missing(&entry.path(), &target.join(entry.file_name()))?;
+    }
+    Ok(())
 }
 
 fn move_transcripts(from: &Path, to: &Path, ids: &[String]) -> io::Result<()> {

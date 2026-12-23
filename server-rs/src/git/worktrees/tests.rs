@@ -563,6 +563,37 @@ async fn transcripts_that_cannot_be_copied_stay() {
     assert_eq!(read(&from.join(ID).join("agent.jsonl")), "from\n");
 }
 
+/// a name that is a file on one side and a folder on the other stops the move, and the source stays
+#[tokio::test]
+async fn transcripts_that_clash_with_a_folder_stay() {
+    const ID: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    let scratch = scratch();
+    let home = scratch.path.join("home");
+    let (from, to) = (project_folder("/a", &home), project_folder("/b", &home));
+    write(&from.join(ID).join("agent"), "only copy\n");
+    fs::create_dir_all(to.join(ID).join("agent")).unwrap();
+    assert!(move_conversation("/a", "/b", &[ID], &home).await.is_err());
+    assert_eq!(read(&from.join(ID).join("agent")), "only copy\n");
+    // nor is a folder poured through a link to another one
+    #[cfg(unix)]
+    {
+        let (from, to) = (project_folder("/c", &home), project_folder("/d", &home));
+        write(&from.join(ID).join("agent"), "only copy\n");
+        fs::create_dir_all(scratch.path.join("elsewhere")).unwrap();
+        fs::create_dir_all(&to).unwrap();
+        std::os::unix::fs::symlink(scratch.path.join("elsewhere"), to.join(ID)).unwrap();
+        assert!(move_conversation("/c", "/d", &[ID], &home).await.is_err());
+        assert_eq!(read(&from.join(ID).join("agent")), "only copy\n");
+        // nor a link where a file is
+        let (from, to) = (project_folder("/e", &home), project_folder("/f", &home));
+        fs::create_dir_all(from.join(ID)).unwrap();
+        std::os::unix::fs::symlink("agent", from.join(ID).join("link")).unwrap();
+        write(&to.join(ID).join("link"), "a file\n");
+        assert!(move_conversation("/e", "/f", &[ID], &home).await.is_err());
+        assert!(from.join(ID).join("link").is_symlink());
+    }
+}
+
 /// the plain copy keeps a link as it is written, writes over nothing, and refuses what is not a file
 #[cfg(unix)]
 #[test]
