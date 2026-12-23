@@ -35,6 +35,18 @@ what users' data goes through.
 - Its bots make the server call Telegram: a proxy of the test refuses every call that leaves (`NODE_USE_ENV_PROXY`,
   `HTTPS_PROXY`), so a server under test must honour them. With a Node older than 22.21 these tests are skipped.
 
+## The MCP tools
+
+`mcp.test.ts` compares each caller's list of tools and each tool's answers with the files of `mcp/`, and fails on a tool
+without both a call that works and one that is refused. When the server changes what it says on purpose:
+
+```bash
+ATRIUM_CONTRACT_RECORD=1 node --test contract/mcp.test.ts   # writes mcp/*.json again: read the diff
+```
+
+It needs `npm run build` (a mod starts from the kit of the build), `openssl` and Node 22.21 or later: the server is
+given a Telegram of its own behind a proxy named in its environment, with a `gh` and an OpenCode first on its `PATH`.
+
 ## Writing one
 
 ```ts

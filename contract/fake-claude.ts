@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A stand-in for claude -p: it does what the message asks for, and says back what reached it, so that a test sees both
-// sides of the server. The messages it knows: "ask permission", "ask question", "keep writing", "your pid"; any other is
+// sides of the server. The messages it knows: "ask permission", "ask question", "keep writing", "your pid", "your servers"; any other is
 // repeated. Its environment is the one the server gives Claude Code: nothing of the test reaches it but its messages.
 import { randomUUID } from 'node:crypto';
 import readline from 'node:readline';
@@ -58,6 +58,7 @@ function turn(text: string) {
     out({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, parent_tool_use_id: null });
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Still writing' } }, parent_tool_use_id: null });
   } else if (text.includes('your pid')) say(`pid ${process.pid}`);
+  else if (text.includes('your servers')) say(args.find((each) => each.includes('"open-space"')) ?? 'no open-space server');
   else say(`${resumed ? 'resumed' : 'new'} conversation, you said: ${text}`);
 }
 

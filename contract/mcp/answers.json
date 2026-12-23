@@ -1,0 +1,1497 @@
+{
+ "short list": {
+  "find_tools: refused": [
+   "Give the names of the tools to add, in names."
+  ],
+  "switch_browser: refused, not for this agent": [
+   "Unknown tool: switch_browser"
+  ]
+ },
+ "sessions": {
+  "create_session: good": [
+   {
+    "indented": {
+     "id": "<beta>",
+     "name": "Beta",
+     "cwd": "<root>/work/app",
+     "provider": "claude",
+     "model": "default",
+     "permissionMode": "auto",
+     "account": "main",
+     "tags": [
+      "contract"
+     ]
+    }
+   }
+  ],
+  "create_session: refused": [
+   "There is no section yet. Ask the user before making \"Nowhere\" (create: true)."
+  ],
+  "list_sessions: good, whole": [
+   {
+    "indented": [
+     {
+      "id": "<alpha>",
+      "name": "Alpha",
+      "cwd": "<root>/work/app",
+      "state": "wait",
+      "since": "<time>",
+      "remote": false,
+      "account": "main",
+      "model": "claude-haiku-5-5",
+      "waitsFor": [],
+      "lastWords": "new conversation, you said: hello"
+     },
+     {
+      "id": "<beta>",
+      "name": "Beta",
+      "cwd": "<root>/work/app",
+      "state": "wait",
+      "since": "<time>",
+      "remote": false,
+      "account": "main",
+      "model": "claude-haiku-5-5",
+      "waitsFor": [],
+      "lastWords": "new conversation, you said: first"
+     },
+     {
+      "id": "<gamma>",
+      "name": "Gamma",
+      "cwd": "<root>/work/app",
+      "state": "wait",
+      "since": "<time>",
+      "remote": false,
+      "account": "main",
+      "waitsFor": [],
+      "lastWords": ""
+     }
+    ]
+   }
+  ],
+  "list_sessions: good, one row": [
+   [
+    {
+     "id": "<beta>",
+     "name": "Beta",
+     "state": "wait",
+     "cwd": "<root>/work/app"
+    }
+   ],
+   "1 of 3 shown. Left out: since when, trigger, account, agent, model, what they wait for in detail and what they said last. ids: [\"<id or name>\"] gives those whole; name, cwd or state filter."
+  ],
+  "list_sessions: refused": [
+   "Not found: nobody. Call list_sessions without ids to see them all."
+  ],
+  "send_message: good": [
+   "sent"
+  ],
+  "send_message: refused": [
+   "The message is empty."
+  ],
+  "list_sessions: good, one that waits": [
+   {
+    "indented": [
+     {
+      "id": "<beta>",
+      "name": "Beta",
+      "cwd": "<root>/work/app",
+      "state": "perm",
+      "since": "<time>",
+      "remote": false,
+      "account": "main",
+      "model": "claude-haiku-5-5",
+      "waitsFor": [
+       {
+        "requestId": "<request>",
+        "kind": "permission",
+        "tool": "Bash",
+        "detail": "echo hello",
+        "canAlways": true,
+        "cause": "The agent asks for your approval without saying why."
+       }
+      ],
+      "lastWords": "new conversation, you said: again"
+     }
+    ]
+   }
+  ],
+  "answer_permission: refused": [
+   "This request no longer waits for an answer."
+  ],
+  "answer_permission: good": [
+   "allow"
+  ],
+  "stop_session: good": [
+   "stopped: the session keeps its place among the live ones (rest_session frees it)"
+  ],
+  "stop_session: refused": [
+   "No session nobody."
+  ],
+  "set_remote: good": [
+   "on"
+  ],
+  "set_remote: refused": [
+   "enabled must be true or false."
+  ],
+  "tune_session: good": [
+   {
+    "indented": {
+     "id": "<beta>",
+     "effort": "low"
+    }
+   }
+  ],
+  "tune_session: refused": [
+   "A session only changes those it started itself with create_session."
+  ],
+  "duplicate_session: good": [
+   {
+    "indented": {
+     "id": "<copy>",
+     "name": "<copy name>"
+    }
+   }
+  ],
+  "duplicate_session: refused": [
+   "A session only changes those it started itself with create_session."
+  ],
+  "switch_account: good": [
+   "switching to dev@example.com: the next message starts on it"
+  ],
+  "switch_account: refused": [
+   "No such account \"nobody\". Accounts: dev@example.com"
+  ],
+  "rename_session: good": [
+   "renamed"
+  ],
+  "rename_session: refused": [
+   "Give a name."
+  ],
+  "tag_session: good": [
+   {
+    "indented": {
+     "tags": [
+      "draft"
+     ]
+    }
+   }
+  ],
+  "tag_session: refused": [
+   "Your session has no such tag. Its tags: draft."
+  ],
+  "rename_tag: good": [
+   {
+    "indented": {
+     "renamed": {
+      "from": "contract",
+      "to": "pact"
+     }
+    }
+   }
+  ],
+  "rename_tag: refused": [
+   "Give `from` and `to`, two different tags."
+  ],
+  "set_pending: good": [
+   "saved"
+  ],
+  "set_pending: refused": [
+   "Give `items`, an array of short lines (an empty array clears the list)."
+  ],
+  "set_pending: refused, not for this caller": [
+   "Unknown tool: set_pending"
+  ],
+  "rest_session: good": [
+   "resting"
+  ],
+  "rest_session: refused": [
+   "A session only puts to sleep those it started itself with create_session."
+  ],
+  "keep_signed_in: good": [
+   "Done: the shared browser keeps the sign-ins to example.com and its subdomains."
+  ],
+  "keep_signed_in: refused": [
+   "Not a site: give its host name, such as example.com."
+  ],
+  "switch_browser: good, the one it has": [
+   "Your session already has this browser: go on."
+  ],
+  "switch_browser: refused": [
+   "Unknown browser: \"chrome\" or \"shared\"."
+  ],
+  "switch_browser: good, to Chrome when none is named": [
+   "Done. End your turn now, without doing anything else: Atrium relaunches your session with that browser and sends you a message to go on."
+  ]
+ },
+ "settings": {
+  "move_to_section: good": [
+   {
+    "indented": {
+     "movedTo": "Later",
+     "sections": [
+      "Later"
+     ]
+    }
+   }
+  ],
+  "move_to_section: refused": [
+   "No section is named \"Nowhere\". The sections: Later. Call again with the one the user meant, or ask them; create: true only if they want a new one."
+  ],
+  "list_section: good": [
+   {
+    "indented": {
+     "section": "Later",
+     "entries": [
+      {
+       "id": "<alpha>",
+       "kind": "session",
+       "name": "Alpha",
+       "state": "wait"
+      }
+     ]
+    }
+   }
+  ],
+  "list_section: refused": [
+   "No section is named \"Nowhere\". The sections: Later. Call again with the one the user meant, or ask them; create: true only if they want a new one."
+  ],
+  "manage_section: good": [
+   {
+    "indented": {
+     "sections": [
+      "Soon"
+     ]
+    }
+   }
+  ],
+  "manage_section: refused": [
+   "Give rename, delete or move."
+  ],
+  "pin_session: good": [
+   "pinned"
+  ],
+  "pin_session: refused": [
+   "enabled must be true or false."
+  ],
+  "save_tag_rule: good": [
+   {
+    "indented": {
+     "id": "<rule>",
+     "on": true,
+     "when": [
+      {
+       "kind": "text",
+       "text": "PROJ-",
+       "fields": [
+        "title"
+       ]
+      }
+     ],
+     "actions": [
+      {
+       "kind": "add",
+       "value": "project"
+      }
+     ]
+    }
+   }
+  ],
+  "save_tag_rule: refused": [
+   "A rule needs at least one valid condition and one valid action (when, then). Conditions: { kind: \"repo\", repos: [paths] }, { kind: \"text\", text, fields: [\"title\", \"branch\", \"message\"] }, { kind: \"pr\", state, target }, { kind: \"run\", state }. Actions: { kind: \"add\" | \"remove\" | \"section\", value }."
+  ],
+  "set_status_rules: good": [
+   {
+    "indented": {
+     "on": true,
+     "repos": [],
+     "rows": [
+      {
+       "id": "<status 0>",
+       "on": true,
+       "when": [
+        {
+         "kind": "pr",
+         "state": "open",
+         "target": "main"
+        }
+       ],
+       "actions": [
+        {
+         "kind": "add",
+         "value": "To MEP"
+        },
+        {
+         "kind": "section",
+         "value": "To MEP"
+        }
+       ]
+      },
+      {
+       "id": "<status 1>",
+       "on": true,
+       "when": [
+        {
+         "kind": "pr",
+         "state": "open",
+         "target": "staging"
+        }
+       ],
+       "actions": [
+        {
+         "kind": "add",
+         "value": "To staging"
+        },
+        {
+         "kind": "section",
+         "value": "To staging"
+        }
+       ]
+      },
+      {
+       "id": "<status 2>",
+       "on": true,
+       "when": [
+        {
+         "kind": "pr",
+         "state": "merged",
+         "target": "any"
+        }
+       ],
+       "actions": [
+        {
+         "kind": "add",
+         "value": "Done"
+        },
+        {
+         "kind": "section",
+         "value": "Done"
+        }
+       ]
+      },
+      {
+       "id": "<status 3>",
+       "on": true,
+       "when": [
+        {
+         "kind": "pr",
+         "state": "none",
+         "target": "any"
+        }
+       ],
+       "actions": [
+        {
+         "kind": "add",
+         "value": "In progress"
+        },
+        {
+         "kind": "section",
+         "value": "In progress"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "set_status_rules: refused": [
+   "Unknown tool: set_status_rules"
+  ],
+  "move_tag_rule: good": [
+   {
+    "indented": [
+     "<rule>"
+    ]
+   }
+  ],
+  "move_tag_rule: refused": [
+   "No rule “none”. Rules: <status 0>, <status 1>, <status 2>, <status 3>, <rule> (list_tag_rules)."
+  ],
+  "list_tag_rules: good": [
+   {
+    "indented": {
+     "rules": [
+      {
+       "id": "<rule>",
+       "on": true,
+       "when": [
+        {
+         "kind": "text",
+         "text": "PROJ-",
+         "fields": [
+          "title"
+         ]
+        }
+       ],
+       "actions": [
+        {
+         "kind": "add",
+         "value": "project"
+        }
+       ]
+      }
+     ],
+     "status": {
+      "on": true,
+      "repos": [],
+      "rows": [
+       {
+        "id": "<status 0>",
+        "on": true,
+        "when": [
+         {
+          "kind": "pr",
+          "state": "open",
+          "target": "main"
+         }
+        ],
+        "actions": [
+         {
+          "kind": "add",
+          "value": "To MEP"
+         },
+         {
+          "kind": "section",
+          "value": "To MEP"
+         }
+        ]
+       },
+       {
+        "id": "<status 1>",
+        "on": true,
+        "when": [
+         {
+          "kind": "pr",
+          "state": "open",
+          "target": "staging"
+         }
+        ],
+        "actions": [
+         {
+          "kind": "add",
+          "value": "To staging"
+         },
+         {
+          "kind": "section",
+          "value": "To staging"
+         }
+        ]
+       },
+       {
+        "id": "<status 2>",
+        "on": true,
+        "when": [
+         {
+          "kind": "pr",
+          "state": "merged",
+          "target": "any"
+         }
+        ],
+        "actions": [
+         {
+          "kind": "add",
+          "value": "Done"
+         },
+         {
+          "kind": "section",
+          "value": "Done"
+         }
+        ]
+       },
+       {
+        "id": "<status 3>",
+        "on": true,
+        "when": [
+         {
+          "kind": "pr",
+          "state": "none",
+          "target": "any"
+         }
+        ],
+        "actions": [
+         {
+          "kind": "add",
+          "value": "In progress"
+         },
+         {
+          "kind": "section",
+          "value": "In progress"
+         }
+        ]
+       }
+      ]
+     },
+     "repos": [],
+     "tags": [
+      "project",
+      "To MEP",
+      "To staging",
+      "Done",
+      "In progress"
+     ],
+     "sections": [
+      "Soon"
+     ]
+    }
+   }
+  ],
+  "list_tag_rules: refused": [
+   "Unknown tool: list_tag_rules"
+  ],
+  "delete_tag_rule: good": [
+   "deleted"
+  ],
+  "delete_tag_rule: refused": [
+   "No rule “none”. Rules: <status 0>, <status 1>, <status 2>, <status 3> (list_tag_rules)."
+  ],
+  "get_settings: good": [
+   {
+    "indented": {
+     "language": "en",
+     "notifications": false,
+     "autoTag": false,
+     "autoTagRule": "",
+     "savedTags": [
+      {
+       "name": "project",
+       "hint": ""
+      },
+      {
+       "name": "To MEP",
+       "hint": ""
+      },
+      {
+       "name": "To staging",
+       "hint": ""
+      },
+      {
+       "name": "Done",
+       "hint": ""
+      },
+      {
+       "name": "In progress",
+       "hint": ""
+      }
+     ],
+     "autoTagFallback": "suggest",
+     "sectionsByTag": true,
+     "pipelineNews": true,
+     "absenceRecap": true,
+     "remoteByDefault": false,
+     "model": "",
+     "effort": "",
+     "idleCompact": 0,
+     "timeFormat": "auto",
+     "timestamps": false,
+     "turnDuration": true,
+     "detailedActions": false,
+     "reduceMotion": false,
+     "windowStyle": "classic",
+     "threadFont": "ui",
+     "terminalThread": false,
+     "aquarium": true,
+     "copyOnSelect": false,
+     "autoPip": true,
+     "agentCursor": true,
+     "defaultAccount": "",
+     "accountFallback": true,
+     "automataAccount": "",
+     "automataPaused": false,
+     "tagRules": {
+      "rules": [],
+      "status": {
+       "on": true,
+       "repos": [],
+       "rows": [
+        {
+         "id": "<status 0>",
+         "on": true,
+         "when": [
+          {
+           "kind": "pr",
+           "state": "open",
+           "target": "main"
+          }
+         ],
+         "actions": [
+          {
+           "kind": "add",
+           "value": "To MEP"
+          },
+          {
+           "kind": "section",
+           "value": "To MEP"
+          }
+         ]
+        },
+        {
+         "id": "<status 1>",
+         "on": true,
+         "when": [
+          {
+           "kind": "pr",
+           "state": "open",
+           "target": "staging"
+          }
+         ],
+         "actions": [
+          {
+           "kind": "add",
+           "value": "To staging"
+          },
+          {
+           "kind": "section",
+           "value": "To staging"
+          }
+         ]
+        },
+        {
+         "id": "<status 2>",
+         "on": true,
+         "when": [
+          {
+           "kind": "pr",
+           "state": "merged",
+           "target": "any"
+          }
+         ],
+         "actions": [
+          {
+           "kind": "add",
+           "value": "Done"
+          },
+          {
+           "kind": "section",
+           "value": "Done"
+          }
+         ]
+        },
+        {
+         "id": "<status 3>",
+         "on": true,
+         "when": [
+          {
+           "kind": "pr",
+           "state": "none",
+           "target": "any"
+          }
+         ],
+         "actions": [
+          {
+           "kind": "add",
+           "value": "In progress"
+          },
+          {
+           "kind": "section",
+           "value": "In progress"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "maxLive": 20,
+     "places": {
+      "max": 20,
+      "forRuns": 18,
+      "live": 0,
+      "setBy": "settings"
+     }
+    }
+   }
+  ],
+  "get_settings: refused": [
+   "Unknown tool: get_settings"
+  ],
+  "update_settings: good": [
+   {
+    "indented": {
+     "timestamps": true,
+     "maxLive": 12,
+     "places": {
+      "max": 12,
+      "forRuns": 10,
+      "live": 0,
+      "setBy": "settings"
+     }
+    }
+   }
+  ],
+  "update_settings: refused": [
+   "The setting \"roots\" cannot be changed from here."
+  ],
+  "create_mod: good": [
+   {
+    "indented": {
+     "id": "show-the-builds",
+     "folder": "<root>/office/mods/show-the-builds",
+     "next": "Write the mod yourself in `folder`, following `guide` (the CLAUDE.md of the mods folder): mod.json, index.html, then draft: false. Its address, to test it in your browser, is in `.address` there. If you cannot write in that folder, ask the user to allow it.",
+     "guide": "<guide>"
+    }
+   }
+  ],
+  "create_mod: refused": [
+   "Say what the mod should show or change."
+  ],
+  "list_mods: good": [
+   {
+    "indented": [
+     {
+      "id": "show-the-builds",
+      "name": "show-the-builds",
+      "description": "",
+      "icon": "puzzle",
+      "folder": "<root>/office/mods/show-the-builds",
+      "draft": true
+     },
+     {
+      "id": "show-the-costs",
+      "name": "show-the-costs",
+      "description": "",
+      "icon": "puzzle",
+      "folder": "<root>/office/mods/show-the-costs",
+      "draft": true
+     }
+    ]
+   }
+  ],
+  "list_mods: refused": [
+   "Unknown tool: list_mods"
+  ],
+  "configure_mod: good": [
+   {
+    "indented": {
+     "id": "show-the-costs",
+     "name": "Costs",
+     "icon": "chart",
+     "refresh": 60,
+     "refreshTrigger": null
+    }
+   }
+  ],
+  "configure_mod: refused": [
+   "No such mod. The mods: show-the-costs, show-the-builds."
+  ],
+  "update_mod: good": [
+   {
+    "indented": {
+     "sessionId": "<mod session>"
+    }
+   }
+  ],
+  "update_mod: refused": [
+   "No such mod. The mods: show-the-costs, show-the-builds."
+  ],
+  "save_dashboard: good": [
+   {
+    "indented": {
+     "id": "<dashboard>",
+     "name": "Today",
+     "tiles": [
+      {
+       "mod": "show-the-costs",
+       "x": 0,
+       "y": 0,
+       "w": 6,
+       "h": 9
+      }
+     ]
+    }
+   }
+  ],
+  "save_dashboard: refused": [
+   "These mods do not exist: none. The mods: show-the-costs, show-the-builds."
+  ],
+  "list_dashboards: good": [
+   {
+    "indented": [
+     {
+      "id": "<dashboard>",
+      "name": "Today",
+      "tiles": [
+       {
+        "mod": "show-the-costs",
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 9,
+        "name": "Costs"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "list_dashboards: refused": [
+   "Unknown tool: list_dashboards"
+  ],
+  "delete_dashboard: good": [
+   "deleted"
+  ],
+  "delete_dashboard: refused": [
+   "No dashboard with this id. No dashboard yet."
+  ],
+  "delete_mod: good": [
+   "deleted"
+  ],
+  "delete_mod: refused": [
+   "No such mod. The mods: show-the-builds."
+  ]
+ },
+ "triggers": {
+  "create_trigger: good": [
+   {
+    "indented": {
+     "name": "Morning",
+     "cwd": "<root>/work/app",
+     "prompt": "look around",
+     "kind": "cron",
+     "cron": "0 8 * * 1-5",
+     "enabled": true,
+     "role": "",
+     "model": "",
+     "effort": "",
+     "permissionMode": "auto",
+     "remote": true,
+     "browser": "",
+     "account": "",
+     "allowedTools": [],
+     "mayStart": [],
+     "launchChoices": false,
+     "team": "",
+     "messengers": [],
+     "notifyDone": true,
+     "maxCost": 0,
+     "maxMinutes": 0,
+     "catchUp": false,
+     "once": false,
+     "spawned": "close",
+     "restrict": {
+      "plugins": [],
+      "mcpServers": [],
+      "claudeMd": [],
+      "skills": [],
+      "autoMemoryOff": false
+     },
+     "id": "<morning>",
+     "createdAt": "<time>",
+     "lastRuns": []
+    }
+   }
+  ],
+  "create_trigger: refused": [
+   "The schedule is not a 5-field cron expression."
+  ],
+  "update_trigger: good": [
+   {
+    "id": "<morning>",
+    "name": "Morning",
+    "changed": {
+     "cron": "0 9 * * *"
+    }
+   }
+  ],
+  "update_trigger: refused": [
+   "What a trigger does without asking is set in Atrium, not from a session."
+  ],
+  "list_triggers: good, whole": [
+   {
+    "indented": [
+     {
+      "name": "Morning",
+      "cwd": "<root>/work/app",
+      "prompt": "look around",
+      "kind": "cron",
+      "cron": "0 9 * * *",
+      "enabled": true,
+      "role": "",
+      "model": "",
+      "effort": "",
+      "permissionMode": "auto",
+      "remote": true,
+      "browser": "",
+      "account": "",
+      "allowedTools": [],
+      "mayStart": [],
+      "launchChoices": false,
+      "team": "",
+      "messengers": [],
+      "notifyDone": true,
+      "maxCost": 0,
+      "maxMinutes": 0,
+      "catchUp": false,
+      "once": false,
+      "spawned": "close",
+      "restrict": {
+       "plugins": [],
+       "mcpServers": [],
+       "claudeMd": [],
+       "skills": [],
+       "autoMemoryOff": false
+      },
+      "id": "<morning>",
+      "createdAt": "<time>",
+      "lastRuns": []
+     }
+    ]
+   }
+  ],
+  "list_triggers: good, one row each": [
+   [
+    {
+     "id": "<morning>",
+     "name": "Morning",
+     "enabled": true,
+     "kind": "cron",
+     "cron": "0 9 * * *"
+    }
+   ],
+   "1 of 1 shown. Left out: prompt, cwd, rules, restrict, last runs and the other settings. ids: [\"<id or name>\"] gives those whole; name, cwd or enabled filter."
+  ],
+  "list_triggers: refused": [
+   "Not found: nothing. Call list_triggers without ids to see them all."
+  ],
+  "run_trigger: good": [
+   {
+    "indented": {
+     "id": "<run>",
+     "triggerId": "<morning>",
+     "at": "<time>",
+     "source": "agent",
+     "outcome": "started",
+     "sessionId": "<run session>"
+    }
+   }
+  ],
+  "run_trigger: refused": [
+   "This trigger no longer exists."
+  ],
+  "finish_run: refused": [
+   "Only an automaton's run ends this way: a session opened by hand is closed in Atrium."
+  ],
+  "finish_run: good": [
+   "The session will close at the end of this turn, and the bots will not be told it finished."
+  ],
+  "run_trigger: refused, with rights of its own": [
+   "\"Widened\" has rights the user gave (allowedTools rules, their Chrome, keys, their CLAUDE.md left out, another agent) or a freer permission mode than your session's: with_approval starts it, or creates its trigger, once the user says yes."
+  ],
+  "with_approval: good": [
+   {
+    "indented": {
+     "id": "<approved run>",
+     "triggerId": "<widened>",
+     "at": "<time>",
+     "source": "agent",
+     "outcome": "started",
+     "sessionId": "<approved session>"
+    }
+   }
+  ],
+  "with_approval: refused": [
+   "with_approval takes tool (run_trigger, launch_pipeline or create_trigger), arguments (that tool's own) and name, the exact name of the trigger or pipeline those arguments are for."
+  ],
+  "delete_trigger: good": [
+   "deleted: the user is told and can restore it from the Automatons panel"
+  ],
+  "delete_trigger: refused": [
+   "This trigger no longer exists."
+  ],
+  "list_accounts: good": [
+   {
+    "indented": [
+     {
+      "id": "main",
+      "name": "main",
+      "email": "dev@example.com",
+      "plan": "",
+      "signedIn": true,
+      "default": true,
+      "fiveHourUsage": null,
+      "weekUsage": null
+     },
+     {
+      "kind": "agent",
+      "id": "codex",
+      "name": "Codex",
+      "ready": false,
+      "why": "Codex is turned off in Settings > Accounts: turn “Use Codex” back on to start a session on it."
+     },
+     {
+      "kind": "agent",
+      "id": "gemini",
+      "name": "Gemini",
+      "ready": false,
+      "why": "Gemini is turned off in Settings > Accounts: turn “Use Gemini” back on to start a session on it."
+     },
+     {
+      "kind": "agent",
+      "id": "kimi",
+      "name": "Kimi",
+      "ready": false,
+      "why": "Kimi is turned off in Settings > Accounts: turn “Use Kimi” back on to start a session on it."
+     },
+     {
+      "kind": "agent",
+      "id": "opencode",
+      "name": "OpenCode",
+      "ready": true,
+      "defaultModel": null,
+      "models": []
+     }
+    ]
+   }
+  ],
+  "list_roles: good": [
+   {
+    "indented": [
+     {
+      "name": "reviewer",
+      "description": "Reads a change",
+      "model": ""
+     }
+    ]
+   }
+  ],
+  "list_roles: refused": [
+   "Unknown tool: list_roles"
+  ],
+  "create_agent: good": [
+   {
+    "indented": {
+     "id": "<ada>",
+     "name": "Ada",
+     "role": "Designer",
+     "model": "",
+     "skills": [],
+     "preset": false
+    }
+   }
+  ],
+  "create_agent: refused": [
+   "Give a name or a role."
+  ],
+  "list_agents: good": [
+   {
+    "indented": [
+     {
+      "id": "developer",
+      "name": "Developer",
+      "role": "Developer",
+      "model": "",
+      "skills": [],
+      "preset": true
+     },
+     {
+      "id": "code-reviewer",
+      "name": "Code reviewer",
+      "role": "Code reviewer",
+      "model": "",
+      "skills": [],
+      "preset": true
+     },
+     {
+      "id": "qa-tester",
+      "name": "QA tester",
+      "role": "QA tester",
+      "model": "",
+      "skills": [],
+      "preset": true
+     },
+     {
+      "id": "designer",
+      "name": "Designer",
+      "role": "Designer",
+      "model": "",
+      "skills": [],
+      "preset": true
+     },
+     {
+      "id": "copywriter",
+      "name": "Copywriter",
+      "role": "Copywriter",
+      "model": "",
+      "skills": [],
+      "preset": true
+     },
+     {
+      "id": "seo",
+      "name": "Search & discovery",
+      "role": "Search & discovery",
+      "model": "",
+      "skills": [],
+      "preset": true
+     },
+     {
+      "id": "marketing",
+      "name": "Marketing",
+      "role": "Marketing",
+      "model": "",
+      "skills": [],
+      "preset": true
+     },
+     {
+      "id": "research",
+      "name": "Research",
+      "role": "Research",
+      "model": "",
+      "skills": [],
+      "preset": true
+     },
+     {
+      "id": "<ada>",
+      "name": "Ada",
+      "role": "Designer",
+      "model": "",
+      "skills": [],
+      "preset": false
+     }
+    ]
+   }
+  ],
+  "list_agents: refused": [
+   "Unknown tool: list_agents"
+  ]
+ },
+ "pipelines": {
+  "create_pipeline: good": [
+   {
+    "indented": {
+     "id": "<build>",
+     "name": "Build",
+     "note": "",
+     "cwd": "<root>/work/app",
+     "permissionMode": "auto",
+     "account": "",
+     "spawned": "keep",
+     "lead": {
+      "name": "Lena",
+      "prompt": "Lead.",
+      "model": "",
+      "effort": ""
+     },
+     "members": [
+      {
+       "name": "Dev",
+       "job": "",
+       "command": "",
+       "prompt": "Build it.",
+       "model": "",
+       "effort": "",
+       "finish": "verdict",
+       "after": []
+      },
+      {
+       "name": "Quinn",
+       "job": "",
+       "command": "",
+       "prompt": "Test it.",
+       "model": "",
+       "effort": "",
+       "finish": "verdict",
+       "after": [],
+       "wait": {
+        "kind": "lead"
+       }
+      }
+     ],
+     "lastRun": null
+    }
+   }
+  ],
+  "create_pipeline: refused": [
+   "The pipeline needs a lead (a name)."
+  ],
+  "update_pipeline: good": [
+   {
+    "id": "<build>",
+    "name": "Build",
+    "changed": {
+     "note": "made up"
+    }
+   }
+  ],
+  "update_pipeline: refused": [
+   "Unknown pipeline."
+  ],
+  "list_pipelines: good": [
+   [
+    {
+     "id": "<build>",
+     "name": "Build",
+     "note": "made up",
+     "cwd": "<root>/work/app",
+     "permissionMode": "auto",
+     "account": "",
+     "spawned": "keep",
+     "lead": {
+      "name": "Lena",
+      "prompt": "Lead.",
+      "model": "",
+      "effort": ""
+     },
+     "members": [
+      {
+       "name": "Dev",
+       "job": "",
+       "command": "",
+       "prompt": "Build it.",
+       "model": "",
+       "effort": "",
+       "finish": "verdict",
+       "after": []
+      },
+      {
+       "name": "Quinn",
+       "job": "",
+       "command": "",
+       "prompt": "Test it.",
+       "model": "",
+       "effort": "",
+       "finish": "verdict",
+       "after": [],
+       "wait": {
+        "kind": "lead"
+       }
+      }
+     ],
+     "lastRun": null
+    }
+   ]
+  ],
+  "list_pipelines: refused": [
+   "Not found: nothing. Call list_pipelines without ids to see them all."
+  ],
+  "launch_pipeline: good": [
+   {
+    "indented": {
+     "runId": "<pipeline run>",
+     "leadSessionId": "<lena>"
+    }
+   }
+  ],
+  "launch_pipeline: refused": [
+   "Unknown pipeline."
+  ],
+  "pipeline_status: good": [
+   {
+    "indented": {
+     "team": "Build",
+     "task": "the contract",
+     "lead": {
+      "name": "Lena",
+      "sessionId": "<lena>"
+     },
+     "agents": [
+      {
+       "name": "Dev",
+       "job": "",
+       "step": "started",
+       "waitsFor": [],
+       "waitsForUser": false,
+       "finishesOnVerdict": true,
+       "onKo": "halt",
+       "sessionId": "<dev>"
+      },
+      {
+       "name": "Quinn",
+       "job": "",
+       "step": "ready",
+       "waitsFor": [],
+       "waitsForUser": false,
+       "wait": "a signal from Lena (start_pipeline_agent)",
+       "finishesOnVerdict": true,
+       "onKo": "halt",
+       "sessionId": null
+      }
+     ]
+    }
+   }
+  ],
+  "pipeline_status: refused": [
+   "This session is part of no pipeline launched."
+  ],
+  "pipeline_say: good": [
+   "posted"
+  ],
+  "pipeline_say: refused": [
+   "The message is empty."
+  ],
+  "pipeline_rename: good": [
+   {
+    "indented": {
+     "name": "Build of the contract"
+    }
+   }
+  ],
+  "pipeline_rename: refused": [
+   "Only the pipeline lead renames it."
+  ],
+  "pipeline_tag: good": [
+   {
+    "indented": {
+     "tags": [
+      "contract"
+     ]
+    }
+   }
+  ],
+  "pipeline_tag: refused": [
+   "This session is part of no pipeline launched."
+  ],
+  "start_pipeline_agent: refused": [
+   "Only the pipeline lead wakes an agent."
+  ],
+  "start_pipeline_agent: good": [
+   "started"
+  ],
+  "pipeline_send_back: refused": [
+   "This agent is not done: talk to them with pipeline_say."
+  ],
+  "pipeline_verdict: good": [
+   "ok"
+  ],
+  "pipeline_verdict: refused": [
+   "The lead gives no verdict: only the agents do, for their part."
+  ],
+  "pipeline_send_back: good": [
+   "sent back to Dev"
+  ],
+  "pipeline_run: good": [
+   {
+    "indented": {
+     "runId": "<pipeline run>",
+     "done": "stop"
+    }
+   }
+  ],
+  "pipeline_run: refused": [
+   "action is stop, halt, continue or reopen."
+  ]
+ },
+ "bot": {
+  "follow_session: good": [
+   "mute"
+  ],
+  "follow_session: refused": [
+   "mode must be follow, unfollow or mute."
+  ],
+  "set_model: good": [
+   "sonnet from the next message on"
+  ],
+  "set_model: refused": [
+   "Unknown model: \"haiku\", \"sonnet\" or \"opus\"."
+  ],
+  "notify: good": [
+   "sent: their reply comes back to you as a message"
+  ],
+  "notify: refused": [
+   "The message is empty."
+  ],
+  "notify: good, from another program": [
+   "sent"
+  ],
+  "send_file: good": [
+   "sent"
+  ],
+  "send_file: refused": [
+   "This file is not in Atrium's folders."
+  ]
+ },
+ "pull requests and agents": {
+  "link_pull_request: good": [
+   {
+    "indented": {
+     "forge": "github",
+     "host": "github.com",
+     "repo": "acme/app",
+     "number": 7,
+     "url": "https://github.com/acme/app/pull/7",
+     "title": "Add a button",
+     "state": "open",
+     "checks": "success",
+     "review": "none",
+     "base": "main",
+     "head": "feat/button",
+     "headSha": "a1b2c3d4",
+     "watched": true,
+     "checkedAt": "<time>"
+    }
+   }
+  ],
+  "link_pull_request: refused": [
+   "This is not the address of a pull request (…/OWNER/REPO/pull/N on GitHub, …/pulls/N on Gitea)."
+  ],
+  "unwatch_pull_request: good": [
+   "Not watched any more."
+  ],
+  "unwatch_pull_request: refused": [
+   "This PR is not linked to your session."
+  ],
+  "watch_pull_request: good": [
+   {
+    "indented": {
+     "forge": "github",
+     "host": "github.com",
+     "repo": "acme/app",
+     "number": 7,
+     "url": "https://github.com/acme/app/pull/7",
+     "title": "Add a button",
+     "state": "open",
+     "checks": "success",
+     "review": "none",
+     "base": "main",
+     "head": "feat/button",
+     "headSha": "a1b2c3d4",
+     "watched": true,
+     "checkedAt": "<time>"
+    }
+   }
+  ],
+  "watch_pull_request: refused": [
+   "This is not the address of a pull request (…/OWNER/REPO/pull/N on GitHub, …/pulls/N on Gitea)."
+  ],
+  "delegate: good": [
+   {
+    "indented": {
+     "id": "<worker>",
+     "name": "OpenCode"
+    }
+   }
+  ],
+  "delegate: refused": [
+   "Codex is not available (not found, or turned off in the settings)"
+  ],
+  "list_workers: good": [
+   {
+    "indented": [
+     {
+      "id": "<worker>",
+      "name": "OpenCode",
+      "worker": "opencode",
+      "kind": "task",
+      "since": "<time>"
+     }
+    ]
+   }
+  ],
+  "list_workers: refused": [
+   "Unknown tool: list_workers"
+  ],
+  "stop_worker: good": [
+   "stopped"
+  ],
+  "stop_worker: refused": [
+   "No external agent “none” works for this session (list_workers)."
+  ],
+  "generate_image: good": [
+   {
+    "indented": {
+     "id": "<painter>",
+     "name": "OpenCode"
+    }
+   }
+  ],
+  "generate_image: refused": [
+   "prompt is empty"
+  ]
+ }
+}

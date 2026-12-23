@@ -1,0 +1,501 @@
+{
+ "tools": [
+  {
+   "name": "list_triggers",
+   "description": "Lists Atrium triggers (scheduled or webhook-started sessions), one short row each. To read one (prompt, rules, restrict, latest runs), call it with ids: [\"its name\"]. mayStart: the ids of the triggers its runs may start with run_trigger.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Ids or exact names, any case: those, whole"
+     },
+     "name": {
+      "type": "string",
+      "description": "Part of the name"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "That absolute folder or below"
+     },
+     "enabled": {
+      "type": "boolean",
+      "description": "Turned on or off"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "run_trigger",
+   "description": "Starts a trigger's run now (a new session); never a trigger turned off. A run: only one its trigger lists in mayStart. needsApproval: see with_approval. A webhook trigger with atOnce runs at work queues it; a cron one still at work skips it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string",
+      "description": "Model alias or name for this run only (optional; the trigger's otherwise)"
+     },
+     "effort": {
+      "type": "string",
+      "enum": [
+       "",
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "description": "Effort for this run only (optional; the trigger's otherwise)"
+     },
+     "provider": {
+      "type": "string",
+      "description": "Agent for this run only (\"claude\": Claude Code). Only the external program sets it, never a session"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "create_session",
+   "description": "Starts a new Atrium session in a project folder with a first message. Tell the user the answer's `notes`: what differs from what was asked. From a session, its permission mode never goes above the caller's own (plan, manual, acceptEdits, auto).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "cwd": {
+      "type": "string",
+      "description": "Absolute project folder, inside the folders Atrium allows (default: the calling session's folder)"
+     },
+     "prompt": {
+      "type": "string",
+      "description": "First message"
+     },
+     "name": {
+      "type": "string",
+      "description": "Crew member or name (optional)"
+     },
+     "model": {
+      "type": "string",
+      "description": "Model alias or name (list_accounts); the default when left out or not offered"
+     },
+     "permissionMode": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "acceptEdits",
+       "manual",
+       "plan"
+      ]
+     },
+     "role": {
+      "type": "string",
+      "description": "Claude Code role (.claude/agents/<role>.md) the run uses as --agent (optional)"
+     },
+     "remote": {
+      "type": "boolean",
+      "description": "Remote Control on, to follow and answer it from the Claude app (default false)"
+     },
+     "account": {
+      "type": "string",
+      "description": "The Claude account it runs on: its name, email or id (list_accounts); the default account when left out"
+     },
+     "section": {
+      "type": "string",
+      "description": "One of the user's sections of the session list, by name like move_to_section (never made here); the new session is filed in it"
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Tags put on it, one or two words each (5 at most)"
+     },
+     "effort": {
+      "type": "string",
+      "enum": [
+       "",
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "description": "How hard its runs think, given as --effort; \"\" for the effort of the user's Claude Code settings, else the model's own (the default)"
+     },
+     "isolate": {
+      "type": "boolean",
+      "description": "true: on a branch of its own, in a worktree of the folder's repository"
+     },
+     "resumeId": {
+      "type": "string",
+      "description": "A Claude Code conversation of the folder to go on with, instead of a new one"
+     },
+     "provider": {
+      "type": "string",
+      "description": "The agent it runs on, by id or name: claude (default), codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts. One not ready (list_accounts) is refused. Not from a run, pipeline or chat"
+     }
+    },
+    "required": [
+     "prompt"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_accounts",
+   "description": "Lists the Claude accounts Atrium sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage. Then the other agents for create_session (kind \"agent\"): ready or why not, models.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "switch_account",
+   "description": "Moves a session to another Claude account: its process restarts on it at its next message, the conversation goes on. A session: itself or one it started.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string",
+      "description": "The session; from a session, your own when left out"
+     },
+     "account": {
+      "type": "string",
+      "description": "Its name, email or id (list_accounts)"
+     }
+    },
+    "required": [
+     "account"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_sessions",
+   "description": "Lists the Atrium sessions, one short row each: state (work, perm = waits for an answer, wait = turn done) and the kinds they wait for; `address`, when given, replaces `name` in SendMessage \"to\". To read one (what it said last, what it waits for and its requestId), call it with ids: [\"its name\"]. Poll it to relay permissions.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Ids or exact names, any case: those, whole"
+     },
+     "name": {
+      "type": "string",
+      "description": "Part of the name"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "That absolute folder or below"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "starting",
+       "work",
+       "perm",
+       "wait",
+       "done",
+       "error"
+      ]
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "send_message",
+   "description": "Sends a message to a session, as if typed in Atrium (it waits for the end of a turn under way).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sessionId",
+     "text"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "stop_session",
+   "description": "Interrupts what a session is doing (like Stop in Atrium); it stays open and keeps its process, so its place among the live sessions too (rest_session frees it).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sessionId"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "rest_session",
+   "description": "Puts a session to rest (like Rest in Atrium): its process and browser stop, freeing its place; a turn under way is cut short. Its conversation stays, and its next message wakes it up. From a session, only one it started with create_session, once done with your task.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sessionId"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "set_remote",
+   "description": "Turns Remote Control on or off for a session, to follow and answer it from the Claude app of the phone.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "enabled": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "sessionId",
+     "enabled"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "send_file",
+   "description": "Sends a file to the user's chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Atrium allows or a file a session sent. For a one-off \"send me this on Telegram\"; never make a trigger for it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string"
+     },
+     "caption": {
+      "type": "string"
+     },
+     "bot": {
+      "type": "string",
+      "description": "From a session: the bot, by name or @username (the user's bots, Connections page in Atrium); optional when there is only one; with several and none given by the user, ask them which"
+     }
+    },
+    "required": [
+     "path"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "follow_session",
+   "description": "How the chat hears of a session: follow (everything, its ends included), mute (only what it waits for), unfollow (nothing).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sessionId": {
+      "type": "string"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "follow",
+       "unfollow",
+       "mute"
+      ]
+     }
+    },
+    "required": [
+     "sessionId",
+     "mode"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "set_model",
+   "description": "Changes the model you answer with, when the user asks for it: haiku (quick), sonnet or opus (the most capable). It applies from the user's next message on; this conversation goes on.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "model": {
+      "type": "string",
+      "enum": [
+       "haiku",
+       "sonnet",
+       "opus"
+      ]
+     }
+    },
+    "required": [
+     "model"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_pipelines",
+   "description": "Lists the Atrium pipelines: a lead and agents prepared ahead, launched together on one task. Each agent starts at launch, after the agents it waits for (all or any), on a KO of another (afterKo), and after its wait (the user's go, a pull request event, a delay, the lead). One short row each. To read one (lead, agents, their prompts and waits), call it with ids: [\"its name\"].",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Ids or exact names, any case: those, whole"
+     },
+     "name": {
+      "type": "string",
+      "description": "Part of the name"
+     },
+     "cwd": {
+      "type": "string",
+      "description": "That absolute folder or below"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "launch_pipeline",
+   "description": "Launches a pipeline on a task now: its lead, then each agent at its time, on one Claude account unless a member picks its own. needsApproval: see with_approval.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "task": {
+      "type": "string",
+      "description": "What the pipeline works on"
+     },
+     "account": {
+      "type": "string",
+      "description": "The Claude account of this run: its name, email or id (list_accounts), \"main\" for the main one; the pipeline's own when left out"
+     },
+     "members": {
+      "type": "array",
+      "description": "This run's own model, effort or account for some of them, by first name (the pipeline stays as it is)",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "First name of the lead or an agent"
+        },
+        "model": {
+         "type": "string"
+        },
+        "effort": {
+         "type": "string",
+         "enum": [
+          "",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+         ]
+        },
+        "account": {
+         "type": "string",
+         "description": "Its own Claude account, as the run's account"
+        }
+       },
+       "required": [
+        "name"
+       ]
+      }
+     }
+    },
+    "required": [
+     "id",
+     "task"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  }
+ ]
+}
