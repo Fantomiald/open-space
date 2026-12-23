@@ -60,15 +60,16 @@ fn a_session_shown_again_beside_is_only_focused() {
 }
 
 #[test]
-fn a_session_no_longer_shown_lets_go_of_its_log() {
+fn a_session_no_longer_shown_keeps_its_log_for_a_while() {
     let mut state = two();
     state.close("b");
-    assert_eq!((state.opened(), state.rows("b").len(), state.rows("a").len()), (Some("a"), 0, 1));
-    assert_eq!(state.show_beside("b").send, [ask("b", 0)]);
+    assert_eq!((state.opened(), state.rows("b").len(), state.rows("a").len()), (Some("a"), 1, 1));
+    // it is still held: going back to it asks for nothing
+    assert_eq!(state.show_beside("b").send, Vec::<Value>::new());
     // shown in the place of the focused one
     assert_eq!(state.show("c").send, [ask("c", 0)]);
     assert_eq!(state.desk.shown(), ["a", "c"]);
-    assert!(state.rows("b").is_empty());
+    assert_eq!(state.rows("b").len(), 1);
 }
 
 #[test]

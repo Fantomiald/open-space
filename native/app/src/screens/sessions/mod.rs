@@ -96,7 +96,7 @@ impl Place for Sessions {
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         let opened = match change {
             Change::Desk(desk::Change::Shown) => app.state.opened().map(str::to_owned),
-            Change::Store(store::Change::Sessions | store::Change::Session(_)) => None,
+            Change::Store(store::Change::Sessions | store::Change::Session(_) | store::Change::Preferences) => None,
             _ => return,
         };
         app.sessions.rows = rows(app.state.sessions());

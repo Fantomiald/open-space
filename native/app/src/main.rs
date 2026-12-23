@@ -87,6 +87,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // the system's language until the settings say another
+    atrium_core::words::follow(None);
     let (outbox, news) = link::start(link.clone());
     let atrium = app(Atrium::new(outbox, news, Some(link), args.part));
     // never the process's own arguments: the ones above are all it takes

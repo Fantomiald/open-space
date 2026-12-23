@@ -2,6 +2,7 @@
 //! something shown calls a function here, and the screen concerned draws from it.
 
 use super::Effects;
+use super::store::Store;
 use crate::protocol::{Message, Session};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -72,24 +73,29 @@ impl Desk {
         effects.changed(Change::Shown);
     }
 
-    pub fn hear(&mut self, message: &Message, effects: &mut Effects) {
+    pub fn hear(&mut self, message: &Message, store: &Store, effects: &mut Effects) {
         match message {
-            Message::Hello { sessions, .. } => self.hello(sessions, effects),
+            Message::Hello { sessions, .. } => self.hello(sessions, store, effects),
             Message::Forgotten { session_id } => self.close(session_id, effects),
+            Message::Machine { .. } | Message::Machines { .. } => self.close_gone(store, effects),
             _ => {}
         }
     }
 
     /// The first words of a server: what was removed while it was gone is closed, and a window that shows nothing
     /// shows the first session that is not at rest.
-    fn hello(&mut self, sessions: &[Session], effects: &mut Effects) {
+    fn hello(&mut self, sessions: &[Session], store: &Store, effects: &mut Effects) {
         if self.shown.is_empty() {
             if let Some(first) = sessions.iter().find(|session| !session.resting) {
                 self.show(&first.id, effects);
             }
             return;
         }
-        let gone: Vec<String> = self.shown.iter().filter(|id| !sessions.iter().any(|session| &session.id == *id)).cloned().collect();
+        self.close_gone(store, effects);
+    }
+
+    fn close_gone(&mut self, store: &Store, effects: &mut Effects) {
+        let gone: Vec<String> = self.shown.iter().filter(|id| !store.holds(id)).cloned().collect();
         for id in gone {
             self.close(&id, effects);
         }

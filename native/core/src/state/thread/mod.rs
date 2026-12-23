@@ -36,8 +36,8 @@ pub enum Change {
 #[derive(Default)]
 struct Thread {
     rows: Vec<Row>,
-    /// how many events of the log are in the rows
-    read: usize,
+    /// up to which event of the log the rows were made
+    read: u64,
 }
 
 #[derive(Default)]
@@ -68,8 +68,8 @@ impl Threads {
 impl Thread {
     /// The first row the new events of `log` added or changed.
     fn read(&mut self, log: &Log) -> Option<usize> {
-        let new = &log.events()[self.read..];
-        self.read = log.events().len();
+        let new = &log.events()[log.events().partition_point(|logged| logged.seq <= self.read)..];
+        self.read = log.last_seq();
         new.iter().filter_map(|logged| self.add(&logged.ev)).min()
     }
 

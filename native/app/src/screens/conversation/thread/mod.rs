@@ -1067,15 +1067,17 @@ mod tests {
     }
 
     #[test]
-    fn a_server_that_goes_takes_the_matches_of_the_text_being_written_and_gives_them_back() {
+    fn the_text_being_written_stays_while_the_server_is_gone_and_its_matches_come_back_with_it() {
         let mut rt = window(vec![say("needle")]);
         partial(&mut rt, "needle, needle");
         find_in(&mut rt, "needle");
         assert_eq!(count(&rt), "3 of 3");
         rt.update(|app, tx| app.hear(News::Gone, tx));
         draw(&mut rt);
-        assert_eq!(count(&rt), "1 of 1");
+        assert_eq!(count(&rt), "3 of 3");
+        // a new connection says again what is still being written: the half from before goes
         server(&mut rt, json!({ "t": "hello", "sessions": [{ "id": "a", "name": "a", "title": "Work", "state": "wait" }] }));
+        assert_eq!(count(&rt), "1 of 1");
         // what was asked again comes as a log
         server(&mut rt, json!({ "t": "log", "sessionId": "a", "events": [{ "seq": 2, "ev": say("needle, needle") }] }));
         assert_eq!(count(&rt), "1 of 3");

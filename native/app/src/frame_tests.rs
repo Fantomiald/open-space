@@ -4,6 +4,7 @@ use crate::{Atrium, app};
 use atrium_core::Part;
 use atrium_core::net::link::{self, Link, News};
 use atrium_core::protocol;
+use atrium_core::state::store::Connection;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
@@ -60,6 +61,14 @@ fn a_line_says_whether_the_server_is_there() {
     says(&mut rt, "The Atrium server is gone. Trying again.");
     send.unbounded_send(message(json!({ "t": "hello", "sessions": [] }))).unwrap();
     says(&mut rt, "connected");
+}
+
+#[test]
+fn a_server_that_says_no_is_not_taken_for_one_that_is_gone() {
+    let (mut rt, send) = window(None);
+    send.unbounded_send(News::Refused).unwrap();
+    says(&mut rt, "The Atrium server is gone. Trying again.");
+    assert_eq!(rt.state.state.store.connection(), Connection::Unpaired);
 }
 
 #[test]

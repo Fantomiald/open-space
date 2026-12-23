@@ -1,18 +1,37 @@
-//! What the server said of the sessions and the mods, and the log of each session shown.
+//! What the server says: the connection, the sessions and their logs, the messages being written, the settings, the
+//! folders, what was seen, and the machines this computer drives, each kept apart from it. The half of
+//! `src/state/sessions.ts` that hears the server.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::LazyLock;
 
 use serde_json::json;
 
 use super::Effects;
-use crate::protocol::{Event, Logged, Message, Mod, Session, SessionState};
+use crate::protocol::{
+    AppUpdate, Aside, BranchRow, ClaudeDefaults, Conversation, CrewMember, DeviceScope, EditorChoice, FolderRepo, Logged, MachineLinking, Message, Mod, OwnDevice, Preferences,
+    RootSuggestion, Session, SlashCommand,
+};
+use crate::rules::machines::machine_of;
 
-/// The agent whose messages make the conversation; a sub-agent's are not shown.
+pub mod drafts;
+pub mod log;
+pub mod machines;
+mod partials;
+pub mod scope;
+
+use drafts::Drafts;
+pub use log::Log;
+use log::{Live, Logs};
+use machines::{Home, Machine, place_of, told_by};
+use partials::Partials;
+
+/// The agent whose messages make the conversation; a sub-agent's are shown apart.
 pub(super) const MAIN: &str = "chef";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Change {
-    /// the server is gone, or back
+    /// the server is gone, refuses, or is back
     Server,
     /// sessions added or removed, or all of them sent again
     Sessions,
@@ -21,54 +40,86 @@ pub enum Change {
     /// the text being written in this session changed
     Writing(String),
     Mods,
+    Crew,
+    /// the settings, the folders chosen, the first start
+    Preferences,
+    /// the commands of this computer and of its folders
+    Commands,
+    Models,
+    /// what was asked about folders: listed, searched, their conversations and branches
+    Folders,
+    Aside(String),
+    /// Claude Code on this computer, the app and its editors
+    Claude,
+    /// the quota and the agents signed in
+    Usage,
+    /// this window as a linked device, and what it may do
+    Device,
+    /// the machines listed, and what each said of itself
+    Machines,
+    /// what was seen: to be remembered
+    Seen,
+    /// what is typed and not sent: to be remembered
+    Drafts,
 }
 
-/// The events of a session shown, as far as they have come.
-#[derive(Debug, Default)]
-pub struct Log {
-    events: Vec<Logged>,
-    writing: Option<String>,
-    last_seq: u64,
-    /// the log asked for has arrived: what comes live can follow it
-    loaded: bool,
+/// Where the connection stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Connection {
+    /// not spoken to yet
+    #[default]
+    Connecting,
+    Live,
+    /// the server does not answer
+    Stopped,
+    /// it answers and no longer takes the pair link
+    Unpaired,
 }
 
-impl Log {
-    pub fn events(&self) -> &[Logged] {
-        &self.events
-    }
+/// The conversations of a folder, to go on with one: the last asked.
+#[derive(Debug)]
+pub struct Conversations {
+    /// by [`place_of`]
+    pub cwd: String,
+    pub query: String,
+    pub list: Vec<Conversation>,
+}
 
-    pub fn writing(&self) -> Option<&str> {
-        self.writing.as_deref()
-    }
+#[derive(Debug)]
+pub struct Branches {
+    pub root: String,
+    pub rows: Vec<BranchRow>,
+    pub failed: Vec<String>,
+}
 
-    pub fn last_seq(&self) -> u64 {
-        self.last_seq
-    }
-
-    /// An event of the conversation, unless it is there already.
-    fn add(&mut self, session: &str, logged: Logged, effects: &mut Effects) {
-        if logged.seq <= self.last_seq {
-            return;
-        }
-        self.last_seq = logged.seq;
-        let stops = match &logged.ev {
-            Event::Start { .. } | Event::End { .. } | Event::Error { .. } => true,
-            Event::State { state, .. } => !matches!(state, SessionState::Work | SessionState::Starting),
-            Event::Say { who, .. } => who == MAIN,
-            _ => false,
-        };
-        self.events.push(logged);
-        if stops {
-            self.stop_writing(session, effects);
-        }
-    }
-
-    fn stop_writing(&mut self, session: &str, effects: &mut Effects) {
-        if self.writing.take().is_some() {
-            effects.changed(Change::Writing(session.to_owned()));
-        }
-    }
+#[derive(Default)]
+pub struct Store {
+    connection: Connection,
+    sessions: Vec<Session>,
+    mods: Vec<Mod>,
+    logs: Logs,
+    partials: Partials,
+    asides: BTreeMap<String, Aside>,
+    crew: Vec<CrewMember>,
+    /// this computer
+    here: Home,
+    machines: BTreeMap<String, Machine>,
+    linking: Option<MachineLinking>,
+    /// how many times a machine spoke
+    snapshots: u64,
+    onboarded: bool,
+    roots_locked: bool,
+    claude_defaults: Option<Box<ClaudeDefaults>>,
+    app_update: Option<AppUpdate>,
+    editors: Vec<EditorChoice>,
+    root_suggestions: Option<Vec<RootSuggestion>>,
+    folder_repos: BTreeMap<String, Option<FolderRepo>>,
+    conversations: Option<Conversations>,
+    branches: BTreeMap<String, Branches>,
+    device: Option<Box<OwnDevice>>,
+    scope: Option<DeviceScope>,
+    seen: BTreeMap<String, u64>,
+    drafts: Drafts,
 }
 
 /// Asks the server for what a log is missing.
@@ -76,15 +127,20 @@ fn ask(session: &str, after: u64, effects: &mut Effects) {
     effects.send.push(json!({ "t": "log", "sessionId": session, "after": after }));
 }
 
-#[derive(Default)]
-pub struct Store {
-    sessions: Vec<Session>,
-    mods: Vec<Mod>,
-    logs: HashMap<String, Log>,
-    gone: bool,
-}
+/// A machine not heard yet offers nothing: never what this computer offers.
+static UNHEARD: LazyLock<Home> = LazyLock::new(Home::default);
 
 impl Store {
+    pub fn connection(&self) -> Connection {
+        self.connection
+    }
+
+    /// The server was there, or was tried, and is not.
+    pub fn gone(&self) -> bool {
+        matches!(self.connection, Connection::Stopped | Connection::Unpaired)
+    }
+
+    /// Those of this computer and of its machines.
     pub fn sessions(&self) -> &[Session] {
         &self.sessions
     }
@@ -93,282 +149,528 @@ impl Store {
         &self.mods
     }
 
-    /// The log of a session shown.
+    /// The log of a session shown, or closed not long ago.
     pub fn log(&self, session: &str) -> Option<&Log> {
         self.logs.get(session)
     }
 
-    pub fn gone(&self) -> bool {
-        self.gone
+    /// The text a session's agent is writing.
+    pub fn writing(&self, session: &str) -> Option<&str> {
+        self.writing_by(session, MAIN)
+    }
+
+    /// The text one of its agents is writing, by the id its events give it.
+    pub fn writing_by(&self, session: &str, who: &str) -> Option<&str> {
+        self.partials.get(session, who)
+    }
+
+    /// The side question of a session and its answer, while shown.
+    pub fn aside(&self, session: &str) -> Option<&Aside> {
+        self.asides.get(session)
+    }
+
+    pub fn crew(&self) -> &[CrewMember] {
+        &self.crew
+    }
+
+    /// What this computer (none) or a machine offers.
+    pub fn home(&self, machine: Option<&str>) -> &Home {
+        match machine {
+            None => &self.here,
+            Some(id) => self.machines.get(id).map_or(&UNHEARD, |machine| &machine.home),
+        }
+    }
+
+    /// The commands offered in a session folder (those of no folder until it was probed), or with no folder.
+    pub fn commands_in(&self, cwd: Option<&str>, machine: Option<&str>) -> &[SlashCommand] {
+        let home = self.home(machine);
+        cwd.and_then(|cwd| home.folder_commands.get(&place_of(machine, cwd))).unwrap_or(&home.commands)
+    }
+
+    pub fn machine(&self, id: &str) -> Option<&Machine> {
+        self.machines.get(id)
+    }
+
+    pub fn machines(&self) -> impl Iterator<Item = &Machine> {
+        self.machines.values()
+    }
+
+    /// The link to a machine being made.
+    pub fn linking(&self) -> Option<&MachineLinking> {
+        self.linking.as_ref()
+    }
+
+    /// This computer's settings, once the server told them.
+    pub fn preferences(&self) -> Option<&Preferences> {
+        self.here.preferences.as_deref()
+    }
+
+    pub fn onboarded(&self) -> bool {
+        self.onboarded
+    }
+
+    pub fn roots_locked(&self) -> bool {
+        self.roots_locked
+    }
+
+    pub fn claude_defaults(&self) -> Option<&ClaudeDefaults> {
+        self.claude_defaults.as_deref()
+    }
+
+    pub fn app_update(&self) -> Option<&AppUpdate> {
+        self.app_update.as_ref()
+    }
+
+    pub fn editors(&self) -> &[EditorChoice] {
+        &self.editors
+    }
+
+    /// The sessions of this computer whose process runs another Claude Code than the one installed.
+    pub fn outdated(&self) -> impl Iterator<Item = &Session> {
+        let installed = self.here.claude.as_ref().and_then(|claude| claude.version.as_deref());
+        self.sessions
+            .iter()
+            .filter(move |session| installed.is_some() && session.machine.is_none() && session.claude_version.is_some() && session.claude_version.as_deref() != installed)
+    }
+
+    pub fn root_suggestions(&self) -> Option<&[RootSuggestion]> {
+        self.root_suggestions.as_deref()
+    }
+
+    /// What a folder asked about is in git, by [`place_of`]: the inner none for one in no repository.
+    pub fn folder_repo(&self, place: &str) -> Option<Option<&FolderRepo>> {
+        self.folder_repos.get(place).map(Option::as_ref)
+    }
+
+    pub fn conversations(&self) -> Option<&Conversations> {
+        self.conversations.as_ref()
+    }
+
+    /// The branches of a folder's repository, by [`place_of`].
+    pub fn branches(&self, place: &str) -> Option<&Branches> {
+        self.branches.get(place)
+    }
+
+    /// This window as a linked device of the computer.
+    pub fn device(&self) -> Option<&OwnDevice> {
+        self.device.as_deref()
+    }
+
+    /// What it may send ([`scope::can`]); none for a computer: everything.
+    pub fn scope(&self) -> Option<&DeviceScope> {
+        self.scope.as_ref()
+    }
+
+    /// Up to where each session was seen, here or on another screen: kept between two starts, under `seen`.
+    pub fn seen(&self) -> &BTreeMap<String, u64> {
+        &self.seen
+    }
+
+    /// Kept between two starts, under `drafts`.
+    pub fn drafts(&self) -> &Drafts {
+        &self.drafts
+    }
+
+    /// What was remembered at the last start, given back before the server speaks.
+    pub fn restore(&mut self, seen: BTreeMap<String, u64>, drafts: Drafts) {
+        (self.seen, self.drafts) = (seen, drafts);
+    }
+
+    pub(super) fn write_draft(&mut self, session: &str, words: &str, effects: &mut Effects) {
+        if self.drafts.write(session, words) {
+            effects.changed(Change::Drafts);
+        }
+    }
+
+    /// The user is looking at this session: what it shows now is no longer news. `here`: they are at the computer.
+    pub(super) fn mark_seen(&mut self, id: &str, here: bool, effects: &mut Effects) {
+        let Some(session) = self.sessions.iter().find(|session| session.id == id) else { return };
+        if !here || self.seen.get(id).copied().unwrap_or(0) >= session.last_seq {
+            return;
+        }
+        self.seen.insert(id.to_owned(), session.last_seq);
+        effects.changed(Change::Seen);
+        // the user's other screens count it as seen too
+        if session.seen_seq.unwrap_or(0) < session.last_seq {
+            effects.send.push(json!({ "t": "seen", "sessionId": id, "seq": session.last_seq }));
+        }
+    }
+
+    /// Raised to what the user saw on another screen.
+    fn adopt_seen(&mut self, sessions: &[Session], effects: &mut Effects) {
+        for session in sessions {
+            let seen = session.seen_seq.unwrap_or(0);
+            if seen > self.seen.get(&session.id).copied().unwrap_or(0) {
+                self.seen.insert(session.id.clone(), seen);
+                effects.changed(Change::Seen);
+            }
+        }
+    }
+
+    /// Whether a session is still there: one of a machine that has not spoken yet is waited for.
+    pub(super) fn holds(&self, id: &str) -> bool {
+        self.sessions.iter().any(|session| session.id == id) || self.away(id)
+    }
+
+    fn away(&self, id: &str) -> bool {
+        machine_of(id).and_then(|machine| self.machines.get(machine)).is_some_and(|machine| machine.heard.is_none() && !machine.shut())
     }
 
     pub(super) fn logs(&self) -> impl Iterator<Item = (&String, &Log)> {
         self.logs.iter()
     }
 
-    /// Holds the logs of the sessions shown and no other: a new one is asked from its start.
+    /// Holds the logs of the sessions shown and of the last ones closed: a new one is asked from its start.
     pub(super) fn keep(&mut self, shown: &[String], effects: &mut Effects) {
-        self.logs.retain(|id, _| shown.contains(id));
-        for id in shown {
-            if !self.logs.contains_key(id) {
-                self.logs.insert(id.clone(), Log::default());
-                ask(id, 0, effects);
-            }
+        for id in self.logs.keep(shown) {
+            ask(id, 0, effects);
         }
     }
 
-    pub(super) fn lost(&mut self, effects: &mut Effects) {
-        if !std::mem::replace(&mut self.gone, true) {
+    pub(super) fn lost(&mut self, connection: Connection, effects: &mut Effects) {
+        if std::mem::replace(&mut self.connection, connection) != connection {
             effects.changed(Change::Server);
         }
-        for (id, log) in &mut self.logs {
-            log.loaded = false;
-            log.stop_writing(id, effects);
+        // the answers on their way went with it
+        for (_, log) in self.logs.iter_mut() {
+            log.wait(false);
+        }
+    }
+
+    /// Takes the sessions `gone` names out. `forever`: with what is remembered of them; else their machine is only
+    /// closed to this computer for now.
+    fn let_go(&mut self, gone: impl Fn(&str) -> bool, forever: bool, effects: &mut Effects) {
+        let before = self.sessions.len();
+        self.sessions.retain(|session| !gone(&session.id));
+        if self.sessions.len() != before {
+            effects.changed(Change::Sessions);
+        }
+        for id in self.partials.retain(|id| !gone(id)) {
+            effects.changed(Change::Writing(id));
+        }
+        self.logs.retain(|id| !gone(id));
+        self.asides.retain(|id, _| {
+            let gone = gone(id);
+            if gone {
+                effects.changed(Change::Aside(id.clone()));
+            }
+            !gone
+        });
+        if !forever {
+            return;
+        }
+        if self.drafts.keep(|id| !gone(id)) {
+            effects.changed(Change::Drafts);
+        }
+        let before = self.seen.len();
+        self.seen.retain(|id, _| !gone(id));
+        if self.seen.len() != before {
+            effects.changed(Change::Seen);
         }
     }
 
     pub fn hear(&mut self, message: &Message, effects: &mut Effects) {
+        if let Some(machine) = told_by(message) {
+            self.heard_from(machine, message, effects);
+            return;
+        }
         match message {
-            Message::Hello { sessions, mods, .. } => self.hello(sessions, mods, effects),
-            Message::Session { session } => match self.sessions.iter_mut().find(|known| known.id == session.id) {
-                Some(known) => {
-                    *known = (**session).clone();
-                    effects.changed(Change::Session(session.id.clone()));
+            Message::Hello { .. } => self.hello(message, effects),
+            Message::Session { session } => {
+                self.adopt_seen(std::slice::from_ref(session), effects);
+                match self.sessions.iter_mut().find(|known| known.id == session.id) {
+                    Some(known) => {
+                        *known = (**session).clone();
+                        effects.changed(Change::Session(session.id.clone()));
+                    }
+                    None => {
+                        self.sessions.push((**session).clone());
+                        effects.changed(Change::Sessions);
+                    }
                 }
-                None => {
-                    self.sessions.push((**session).clone());
-                    effects.changed(Change::Sessions);
-                }
-            },
+            }
             Message::Forgotten { session_id } => {
-                self.sessions.retain(|session| &session.id != session_id);
-                effects.changed(Change::Sessions);
+                self.let_go(|id| id == session_id, true, effects);
             }
             Message::Ev { session_id, seq, at, ev } => {
-                let Some(log) = self.logs.get_mut(session_id).filter(|log| log.loaded) else { return };
-                if *seq > log.last_seq + 1 {
-                    // some were missed: the log holds them, and this one
-                    log.loaded = false;
-                    ask(session_id, log.last_seq, effects);
-                } else {
-                    log.add(session_id, Logged { seq: *seq, at: *at, ev: ev.clone() }, effects);
+                // whether or not its log is held: the draft has its whole message, or none is coming
+                if self.partials.after(session_id, ev) {
+                    effects.changed(Change::Writing(session_id.clone()));
+                }
+                let Some(log) = self.logs.get_mut(session_id) else { return };
+                if let Live::Missed(after) = log.live(Logged { seq: *seq, at: *at, ev: ev.clone() }) {
+                    ask(session_id, after, effects);
                 }
             }
             Message::Log { session_id, events, .. } => {
-                let Some(log) = self.logs.get_mut(session_id) else { return };
-                log.loaded = true;
-                for event in events {
-                    log.add(session_id, event.clone(), effects);
+                if let Some(log) = self.logs.get_mut(session_id) {
+                    log.merge(events);
                 }
             }
-            Message::Partial { session_id, who, text } if who == MAIN => {
-                let Some(log) = self.logs.get_mut(session_id) else { return };
-                log.writing = Some(text.clone());
+            Message::Partial { session_id, who, text } => {
+                self.partials.put(session_id, who, text);
                 effects.changed(Change::Writing(session_id.clone()));
+            }
+            Message::Aside { session_id, aside } => {
+                match aside {
+                    Some(aside) => {
+                        self.asides.insert(session_id.clone(), aside.clone());
+                    }
+                    None => {
+                        self.asides.remove(session_id);
+                    }
+                }
+                effects.changed(Change::Aside(session_id.clone()));
             }
             Message::Mods { mods } => {
                 self.mods.clone_from(mods);
                 effects.changed(Change::Mods);
             }
-            _ => {}
+            Message::Crew { crew } => {
+                self.crew.clone_from(crew);
+                effects.changed(Change::Crew);
+            }
+            Message::Preferences { preferences, roots, onboarded, claude_defaults, .. } => {
+                self.here.roots.clone_from(roots);
+                self.onboarded = *onboarded;
+                self.claude_defaults = Some(claude_defaults.clone());
+                self.set_preferences(preferences, effects);
+            }
+            Message::Machines { machines, linking } => self.machines_listed(machines, linking.as_ref(), effects),
+            Message::Machine { id, sessions, hello } => {
+                self.adopt_seen(sessions, effects);
+                let theirs: HashSet<&str> = sessions.iter().map(|session| session.id.as_str()).collect();
+                let of_it = |key: &str| machine_of(key) == Some(id);
+                self.let_go(|key| of_it(key) && !theirs.contains(key), true, effects);
+                self.sessions.retain(|session| !of_it(&session.id));
+                self.sessions.extend(sessions.iter().cloned());
+                effects.changed(Change::Sessions);
+                // what was being written is said again if it still is
+                for gone in self.partials.retain(|key| !of_it(key)) {
+                    effects.changed(Change::Writing(gone));
+                }
+                self.snapshots += 1;
+                let machine = self.machines.entry(id.clone()).or_default();
+                if machine.listed.id.is_empty() {
+                    (machine.listed.id, machine.listed.name) = (id.clone(), id.clone());
+                }
+                machine.listed.state = "online".into();
+                machine.home.greeted(id, hello);
+                machine.scope = Some(hello.device.scope.clone());
+                machine.heard = Some(self.snapshots);
+                effects.changed(Change::Machines);
+                // what was missed while it was away
+                for (session, log) in self.logs.iter_mut().filter(|(session, _)| of_it(session)) {
+                    log.wait(true);
+                    ask(session, log.last_seq(), effects);
+                }
+            }
+            Message::DeviceScope { scope } => {
+                self.scope = Some(scope.clone());
+                effects.changed(Change::Device);
+            }
+            Message::RootSuggestions { suggestions } => {
+                self.root_suggestions = Some(suggestions.clone());
+                effects.changed(Change::Folders);
+            }
+            Message::AppUpdate { update } => {
+                self.app_update = Some(update.clone());
+                effects.changed(Change::Claude);
+            }
+            _ => {
+                if let Some(change) = self.here.said(message, None) {
+                    effects.changed(change);
+                } else {
+                    self.folders(message, None, effects);
+                }
+            }
         }
     }
 
+    /// A message a machine sent about its own computer: kept apart, under its id or its folders' places, and what is
+    /// not kept there is dropped, never read as this computer's.
+    fn heard_from(&mut self, id: &str, message: &Message, effects: &mut Effects) {
+        let Some(machine) = self.machines.get_mut(id) else { return };
+        if let Message::Preferences { preferences, roots, .. } = message {
+            machine.home.preferences = Some(preferences.clone());
+            machine.home.roots.clone_from(roots);
+            effects.changed(Change::Machines);
+        } else if machine.home.said(message, Some(id)).is_some() {
+            effects.changed(Change::Machines);
+        } else {
+            self.folders(message, Some(id), effects);
+        }
+    }
+
+    /// What was asked about a folder, of this computer or of a machine.
+    fn folders(&mut self, message: &Message, machine: Option<&str>, effects: &mut Effects) {
+        match message {
+            Message::Conversations { cwd, query, conversations, .. } => {
+                self.conversations = Some(Conversations { cwd: place_of(machine, cwd), query: query.clone().unwrap_or_default(), list: conversations.clone() });
+            }
+            Message::FolderInfo { cwd, repo, .. } => {
+                self.folder_repos.insert(place_of(machine, cwd), repo.clone());
+            }
+            Message::Branches { cwd, root, branches, failed, .. } => {
+                let found = Branches { root: root.clone(), rows: branches.clone(), failed: failed.clone().unwrap_or_default() };
+                self.branches.insert(place_of(machine, cwd), found);
+            }
+            _ => return,
+        }
+        effects.changed(Change::Folders);
+    }
+
+    /// The settings as just told. The words follow the language chosen, the system's when none is.
+    fn set_preferences(&mut self, preferences: &Preferences, effects: &mut Effects) {
+        let chosen = |preferences: Option<&Preferences>| preferences.and_then(|preferences| preferences.language.clone());
+        let language = chosen(Some(preferences));
+        // only on a change: the app starts in the system's
+        if chosen(self.preferences()) != language {
+            crate::words::follow(language.as_ref().map(|language| language.as_str()));
+        }
+        self.here.preferences = Some(Box::new(preferences.clone()));
+        effects.changed(Change::Preferences);
+    }
+
+    /// The machines as just listed, each keeping what it already said of itself.
+    fn listed(&mut self, machines: &[crate::protocol::Machine]) {
+        let mut known = std::mem::take(&mut self.machines);
+        for listed in machines {
+            let mut machine = known.remove(&listed.id).unwrap_or_default();
+            machine.listed = crate::protocol::Machine { sessions: vec![], ..listed.clone() };
+            self.machines.insert(listed.id.clone(), machine);
+        }
+    }
+
+    fn machines_listed(&mut self, machines: &[crate::protocol::Machine], linking: Option<&MachineLinking>, effects: &mut Effects) {
+        let before: Vec<String> = self.machines.keys().cloned().collect();
+        self.listed(machines);
+        self.linking = linking.cloned();
+        effects.changed(Change::Machines);
+        let removed: Vec<String> = before.into_iter().filter(|id| !self.machines.contains_key(id)).collect();
+        let shut: Vec<String> = self.machines.iter().filter(|(_, machine)| machine.shut()).map(|(id, _)| id.clone()).collect();
+        let among = |ids: &[String], session: &str| machine_of(session).is_some_and(|machine| ids.iter().any(|id| id == machine));
+        self.let_go(|session| among(&removed, session), true, effects);
+        self.let_go(|session| among(&shut, session), false, effects);
+    }
+
     /// The first message of a connection: everything is said again, each log is asked from where it stopped.
-    fn hello(&mut self, sessions: &[Session], mods: &[Mod], effects: &mut Effects) {
-        self.sessions = sessions.to_vec();
-        self.mods = mods.to_vec();
-        effects.changed(Change::Sessions);
-        effects.changed(Change::Mods);
-        if std::mem::take(&mut self.gone) {
+    fn hello(&mut self, message: &Message, effects: &mut Effects) {
+        let Message::Hello {
+            sessions,
+            machines,
+            mods,
+            crew,
+            preferences,
+            roots,
+            onboarded,
+            roots_locked,
+            claude_defaults,
+            claude,
+            commands,
+            folder_commands,
+            models,
+            quota,
+            worker_status,
+            worker_details,
+            browser_available,
+            app_update,
+            editors,
+            device,
+            ..
+        } = message
+        else {
+            return;
+        };
+        if std::mem::replace(&mut self.connection, Connection::Live) != Connection::Live {
             effects.changed(Change::Server);
         }
-        for (id, log) in &mut self.logs {
-            log.loaded = false;
-            log.stop_writing(id, effects);
-            // one removed while the server was gone is let go of by `keep`
-            if self.sessions.iter().any(|session| &session.id == id) {
-                ask(id, log.last_seq, effects);
+        // a machine has not spoken to this connection yet: nothing of its own is let go of before it says its sessions
+        let machines = machines.as_deref().unwrap_or_default();
+        self.listed(machines);
+        for machine in self.machines.values_mut() {
+            machine.heard = None;
+        }
+        // the sessions of each machine: as this computer's server last knew them, else as they are here
+        let mut all = sessions.clone();
+        for listed in machines {
+            if self.machines.get(&listed.id).is_none_or(Machine::shut) {
+                continue;
+            }
+            if listed.sessions.is_empty() {
+                all.extend(self.sessions.iter().filter(|session| session.machine.as_ref() == Some(&listed.id)).cloned());
+            } else {
+                all.extend(listed.sessions.iter().cloned());
+            }
+        }
+        self.sessions = all;
+        let held: HashSet<String> = self.sessions.iter().map(|session| session.id.clone()).collect();
+        let waited: HashSet<&str> = self.machines.keys().map(String::as_str).collect();
+        let kept = |id: &str| held.contains(id) || machine_of(id).is_some_and(|machine| waited.contains(machine));
+        for id in self.partials.retain(|_| false) {
+            effects.changed(Change::Writing(id));
+        }
+        self.logs.retain(kept);
+        self.asides.retain(|id, _| {
+            if !kept(id) {
+                effects.changed(Change::Aside(id.clone()));
+            }
+            kept(id)
+        });
+        if self.drafts.keep(kept) {
+            effects.changed(Change::Drafts);
+        }
+        let all = std::mem::take(&mut self.sessions);
+        self.adopt_seen(&all, effects);
+        self.sessions = all;
+
+        self.mods.clone_from(mods);
+        self.crew.clone_from(crew);
+        // a part that could not be read leaves what was known
+        if let Some(preferences) = preferences {
+            // the system's language becomes the setting until one is chosen: the server speaks it too (a device may not set it)
+            let unset = preferences.language.is_none() && device.is_none();
+            self.set_preferences(preferences, effects);
+            if unset {
+                effects.send.push(json!({ "t": "preferences", "preferences": { "language": crate::words::language() } }));
+            }
+        }
+        self.here = Home {
+            models: models.clone(),
+            commands: commands.clone(),
+            folder_commands: folder_commands.clone(),
+            roots: roots.clone(),
+            directories: std::mem::take(&mut self.here.directories),
+            browser_available: *browser_available,
+            worker_status: worker_status.clone().unwrap_or_default(),
+            worker_details: worker_details.clone().unwrap_or_default(),
+            claude: Some(claude.clone()),
+            quota: quota.clone(),
+            preferences: self.here.preferences.take(),
+        };
+        self.onboarded = *onboarded;
+        self.roots_locked = *roots_locked;
+        self.claude_defaults.clone_from(claude_defaults);
+        self.app_update.clone_from(app_update);
+        self.editors = editors.clone().unwrap_or_default();
+        self.scope = device.as_ref().map(|device| device.scope.clone());
+        self.device.clone_from(device);
+        for change in
+            [Change::Sessions, Change::Mods, Change::Crew, Change::Commands, Change::Models, Change::Folders, Change::Claude, Change::Usage, Change::Device, Change::Machines]
+        {
+            effects.changed(change);
+        }
+
+        // a machine's log is asked once it speaks
+        for (id, log) in self.logs.iter_mut() {
+            let here = held.contains(id) && machine_of(id).is_none();
+            log.wait(here);
+            if here {
+                ask(id, log.last_seq(), effects);
             }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::protocol::parse;
-    use crate::state::{Change, Effects, Row, State, desk, store};
-    use serde_json::{Value, json};
-
-    fn said(state: &mut State, message: Value) -> Effects {
-        state.hear(&parse(&message.to_string()).expect("a message"))
-    }
-
-    fn session(id: &str) -> Value {
-        json!({ "id": id, "name": id.to_uppercase(), "title": "Work", "state": "wait", "cwd": "/w", "stateSince": 5 })
-    }
-
-    /// A window on two sessions, "a" open with its log received up to `events`.
-    fn open(events: Vec<Value>) -> State {
-        let mut state = State::default();
-        said(&mut state, json!({ "t": "hello", "sessions": [session("a"), session("b")] }));
-        state.show("a");
-        let events: Vec<Value> = events.into_iter().enumerate().map(|(i, ev)| json!({ "seq": i + 1, "at": 0, "ev": ev })).collect();
-        said(&mut state, json!({ "t": "log", "sessionId": "a", "events": events, "truncated": false }));
-        state
-    }
-
-    fn live(state: &mut State, seq: u64, ev: Value) -> Effects {
-        said(state, json!({ "t": "ev", "sessionId": "a", "seq": seq, "at": 0, "ev": ev }))
-    }
-
-    fn say(text: &str) -> Value {
-        json!({ "k": "say", "who": "chef", "text": text })
-    }
-
-    fn partial(state: &mut State, text: &str) -> Effects {
-        said(state, json!({ "t": "partial", "sessionId": "a", "who": "chef", "text": text }))
-    }
-
-    fn ask(session: &str, after: u64) -> Value {
-        json!({ "t": "log", "sessionId": session, "after": after })
-    }
-
-    fn writing(session: &str) -> Change {
-        Change::Store(store::Change::Writing(session.into()))
-    }
-
-    fn shown() -> Change {
-        Change::Desk(desk::Change::Shown)
-    }
-
-    #[test]
-    fn a_turn_that_stops_leaves_no_partial_text() {
-        let mut state = open(vec![]);
-        partial(&mut state, "Half a");
-        live(&mut state, 1, json!({ "k": "state", "state": "work" }));
-        assert_eq!(state.writing("a"), Some("Half a"));
-        live(&mut state, 2, json!({ "k": "state", "state": "wait" }));
-        assert_eq!(state.writing("a"), None);
-    }
-
-    #[test]
-    fn partial_text_of_another_session_is_ignored() {
-        let mut state = open(vec![]);
-        said(&mut state, json!({ "t": "partial", "sessionId": "b", "who": "chef", "text": "elsewhere" }));
-        assert_eq!(state.writing("a"), None);
-    }
-
-    #[test]
-    fn a_seq_seen_twice_adds_nothing() {
-        let mut state = open(vec![say("one")]);
-        assert_eq!(live(&mut state, 1, say("one")), Effects::default());
-        said(&mut state, json!({ "t": "log", "sessionId": "a", "events": [{ "seq": 1, "at": 0, "ev": say("one") }], "truncated": false }));
-        assert_eq!(state.rows("a").len(), 1);
-    }
-
-    #[test]
-    fn a_jump_in_seq_asks_the_log_again() {
-        let mut state = open(vec![say("one")]);
-        assert_eq!(live(&mut state, 4, say("four")).send, [ask("a", 1)]);
-        // until it answers, what comes live is in it
-        assert_eq!(live(&mut state, 5, say("five")), Effects::default());
-        assert_eq!(state.rows("a").len(), 1);
-        let events = json!([{ "seq": 4, "at": 0, "ev": say("four") }, { "seq": 5, "at": 0, "ev": say("five") }]);
-        said(&mut state, json!({ "t": "log", "sessionId": "a", "events": events, "truncated": true }));
-        assert_eq!(state.rows("a").len(), 3);
-    }
-
-    #[test]
-    fn a_live_event_before_the_log_does_not_hide_it() {
-        let mut state = State::default();
-        assert_eq!(said(&mut state, json!({ "t": "hello", "sessions": [session("a")] })).send, [ask("a", 0)]);
-        live(&mut state, 2, say("two"));
-        let events = json!([{ "seq": 1, "at": 0, "ev": say("one") }, { "seq": 2, "at": 0, "ev": say("two") }]);
-        said(&mut state, json!({ "t": "log", "sessionId": "a", "events": events, "truncated": false }));
-        assert_eq!(state.rows("a"), [Row::Say("one".into()), Row::Say("two".into())]);
-    }
-
-    #[test]
-    fn coming_back_asks_what_came_after_the_last_seq() {
-        let mut state = open(vec![say("one"), say("two")]);
-        partial(&mut state, "lost");
-        assert_eq!(state.lost().changes, vec![Change::Store(store::Change::Server), writing("a")]);
-        assert!(state.gone());
-        let effects = said(&mut state, json!({ "t": "hello", "sessions": [session("a")] }));
-        assert_eq!(effects.send, [ask("a", 2)]);
-        assert!(!state.gone());
-        assert_eq!(state.writing("a"), None);
-        assert_eq!(state.rows("a").len(), 2);
-    }
-
-    #[test]
-    fn a_session_removed_while_the_server_was_gone_is_no_longer_shown() {
-        let mut state = open(vec![say("one")]);
-        state.lost();
-        let effects = said(&mut state, json!({ "t": "hello", "sessions": [session("b")] }));
-        assert!(effects.changes.contains(&shown()));
-        assert_eq!(effects.send, Vec::<Value>::new());
-        assert_eq!(state.opened(), None);
-        assert!(state.rows("a").is_empty());
-    }
-
-    #[test]
-    fn another_conversation_starts_from_nothing() {
-        let mut state = open(vec![say("one")]);
-        let effects = state.show("b");
-        assert_eq!((effects.changes, effects.send), (vec![shown()], vec![ask("b", 0)]));
-        assert!(state.rows("a").is_empty());
-        // a late log of the one left behind
-        said(&mut state, json!({ "t": "log", "sessionId": "a", "events": [{ "seq": 1, "at": 0, "ev": say("one") }] }));
-        assert!(state.rows("a").is_empty());
-        assert_eq!(state.show("b"), Effects::default());
-    }
-
-    #[test]
-    fn a_session_is_added_updated_and_forgotten() {
-        let mut state = open(vec![say("one")]);
-        let mut renamed = session("b");
-        renamed["name"] = "Renamed".into();
-        assert_eq!(said(&mut state, json!({ "t": "session", "session": renamed })).changes, vec![Change::Store(store::Change::Session("b".into()))]);
-        assert_eq!(state.sessions()[1].name, "Renamed");
-        // and what the list sorts and filters by
-        assert_eq!(state.sessions()[1].state_since, 5.0);
-        assert_eq!(said(&mut state, json!({ "t": "session", "session": session("c") })).changes, vec![Change::Store(store::Change::Sessions)]);
-        assert_eq!(state.sessions().len(), 3);
-        assert_eq!(said(&mut state, json!({ "t": "forgotten", "sessionId": "a" })).changes, vec![Change::Store(store::Change::Sessions), shown()]);
-        assert_eq!(state.opened(), None);
-        assert!(state.rows("a").is_empty());
-    }
-
-    #[test]
-    fn hello_and_mods_list_the_mods() {
-        let mut state = State::default();
-        let one = json!({ "id": "demo", "name": "Demo", "url": "http://demo.localhost:1/", "version": 3, "width": 300 });
-        said(&mut state, json!({ "t": "hello", "sessions": [], "mods": [one] }));
-        assert_eq!(*state.mods()[0].url, "http://demo.localhost:1/");
-        assert_eq!(said(&mut state, json!({ "t": "mods", "mods": [] })).changes, vec![Change::Store(store::Change::Mods)]);
-        assert!(state.mods().is_empty());
-    }
-
-    #[test]
-    fn what_is_not_known_is_ignored() {
-        let mut state = open(vec![]);
-        assert!(parse("not json").is_none());
-        assert_eq!(said(&mut state, json!({ "t": "quota", "quota": null })), Effects::default());
-        assert_eq!(live(&mut state, 1, json!({ "k": "artifact", "title": "x" })), Effects::default());
-        assert_eq!(state.store.log("a").unwrap().last_seq(), 1);
-        assert!(state.rows("a").is_empty());
-    }
-
-    #[test]
-    fn the_first_hello_opens_the_first_session_not_at_rest() {
-        let mut state = State::default();
-        let mut resting = session("r");
-        resting["resting"] = true.into();
-        let effects = said(&mut state, json!({ "t": "hello", "sessions": [resting, session("a")] }));
-        assert_eq!(effects.send, [ask("a", 0)]);
-        assert_eq!(state.opened(), Some("a"));
-        assert!(effects.changes.contains(&shown()));
-    }
-}
+mod tests;

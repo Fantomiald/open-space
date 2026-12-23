@@ -211,6 +211,24 @@ impl Atrium {
         atrium_core::net::link::news(&toast).for_each(|one| self.hear(one, tx));
     }
 
+    /// Everything that waits: the messages of the server are applied together, so that each change is told once.
+    fn hear_all(&mut self, news: impl Iterator<Item = News>, tx: &mut Tx) {
+        let mut effects = Effects::default();
+        for one in news {
+            match one {
+                News::Message(message) => {
+                    self.connected = true;
+                    self.state.hear_into(&message, &mut effects);
+                }
+                other => {
+                    self.apply(std::mem::take(&mut effects), tx);
+                    self.hear(other, tx);
+                }
+            }
+        }
+        self.apply(effects, tx);
+    }
+
     fn hear(&mut self, news: News, tx: &mut Tx) {
         match news {
             News::Message(message) => {
@@ -224,7 +242,9 @@ impl Atrium {
                 self.apply(effects, tx);
             }
             News::Refused => {
-                self.hear(News::Gone, tx);
+                self.connected = false;
+                let effects = self.state.refused();
+                self.apply(effects, tx);
                 self.warn(t().common.notices.unpaired, tx);
             }
             News::Unsent(_) => self.warn(t().common.notices.not_connected, tx),
@@ -277,11 +297,9 @@ fn pump(news: UnboundedReceiver<News>, queue: Sender<News>, waker: Waker) {
 
 /// The main window reads the news, so that every place hears it once; then each place has its turn.
 fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
-    while let Ok(one) = app.inbox.try_recv() {
-        app.hear(one, tx);
-        changed = true;
-    }
+    let waiting: Vec<News> = app.inbox.try_iter().collect();
+    let changed = !waiting.is_empty();
+    app.hear_all(waiting.into_iter(), tx);
     changed | places_poll(app, now, tx)
 }
 
