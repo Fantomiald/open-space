@@ -141,7 +141,6 @@ pub struct Teams {
     /// the running scripts, by run and member: saying true stops what it started, and its result then counts for nothing
     running: RefCell<HashMap<String, watch::Sender<bool>>>,
     /// the sweep of the runs, started and stopped by `steps`
-    #[allow(dead_code)]
     timer: RefCell<Option<JoinHandle<()>>>,
 }
 

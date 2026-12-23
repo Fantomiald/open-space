@@ -5,7 +5,7 @@ pub(crate) mod orders;
 mod pipelines;
 pub(crate) mod stored;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub(crate) mod words;
 
 pub use orders::{SendBackError, VerdictError};

@@ -9,12 +9,13 @@ use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
 use shared::automation::teams::LEAD;
-use shared::types::{LaunchChoice, MemberStep, PostKind, PullRequestLink, SessionState, TeamRun, TeamRunAgent};
+use shared::types::{LaunchChoice, MemberStep, Num, PostKind, PullRequestLink, ScriptOutcome, SessionState, TeamRun, TeamRunAgent};
 use tokio::sync::oneshot;
 use tokio::task::{LocalSet, spawn_local, yield_now};
 
 use super::words::{defused, unsigned};
 use crate::automation::teams::*;
+use crate::scripts::run::{ScriptRefused, ScriptRequest, ScriptResult};
 
 /// Who was said to wait for a go, and what was said last.
 type Gos = Vec<(String, Option<(String, String)>)>;
@@ -23,26 +24,34 @@ type Gos = Vec<(String, Option<(String, String)>)>;
 type Starter = Rc<dyn Fn(&StartAsked, OnWait) -> Option<LocalBoxFuture<'static, Result<String, String>>>>;
 
 #[derive(Default)]
-struct Fake {
-    now: Cell<i64>,
-    count: Cell<usize>,
-    started: RefCell<Vec<StartAsked>>,
-    sent: RefCell<Vec<(String, String)>>,
-    states: RefCell<HashMap<String, SessionState>>,
-    said: RefCell<HashMap<String, String>>,
-    cut: RefCell<Vec<String>>,
-    dropped: RefCell<Vec<(String, bool)>>,
-    watched: RefCell<Vec<String>>,
-    links: RefCell<HashMap<String, Vec<PullRequestLink>>>,
-    pending: RefCell<HashMap<String, Vec<String>>>,
-    unlined: RefCell<HashSet<String>>,
-    logged: RefCell<Vec<String>>,
-    ready: RefCell<Gos>,
-    agents: RefCell<HashMap<String, TeamRunAgent>>,
-    capacity: Cell<Option<usize>>,
+pub(crate) struct Fake {
+    pub(crate) released: RefCell<Vec<String>>,
+    pub(crate) rested: RefCell<Vec<Vec<String>>>,
+    pub(crate) paused: RefCell<HashSet<String>>,
+    /// what was said of a KO: the member's name, its reason, whether the run stopped
+    pub(crate) kos: RefCell<Vec<(String, String, bool)>>,
+    pub(crate) lates: RefCell<Vec<String>>,
+    /// the script steps asked for, in order
+    pub(crate) scripts: RefCell<Vec<Call>>,
+    pub(crate) now: Cell<i64>,
+    pub(crate) count: Cell<usize>,
+    pub(crate) started: RefCell<Vec<StartAsked>>,
+    pub(crate) sent: RefCell<Vec<(String, String)>>,
+    pub(crate) states: RefCell<HashMap<String, SessionState>>,
+    pub(crate) said: RefCell<HashMap<String, String>>,
+    pub(crate) cut: RefCell<Vec<String>>,
+    pub(crate) dropped: RefCell<Vec<(String, bool)>>,
+    pub(crate) watched: RefCell<Vec<String>>,
+    pub(crate) links: RefCell<HashMap<String, Vec<PullRequestLink>>>,
+    pub(crate) pending: RefCell<HashMap<String, Vec<String>>>,
+    pub(crate) unlined: RefCell<HashSet<String>>,
+    pub(crate) logged: RefCell<Vec<String>>,
+    pub(crate) ready: RefCell<Gos>,
+    pub(crate) agents: RefCell<HashMap<String, TeamRunAgent>>,
+    pub(crate) capacity: Cell<Option<usize>>,
     /// how many of the next messages cannot be delivered
-    refuses: Cell<usize>,
-    starter: RefCell<Option<Starter>>,
+    pub(crate) refuses: Cell<usize>,
+    pub(crate) starter: RefCell<Option<Starter>>,
 }
 
 impl TeamsHost for Fake {
@@ -114,42 +123,91 @@ impl TeamsHost for Fake {
     fn capacity(&self) -> Option<usize> {
         self.capacity.get()
     }
+    fn run_script(&self, request: ScriptRequest) -> LocalBoxFuture<'static, Result<ScriptResult, ScriptRefused>> {
+        let (end, ended) = oneshot::channel();
+        let mut stop = request.stop.clone();
+        self.scripts.borrow_mut().push(Call { request, end: Some(end) });
+        async move {
+            let stopped = async {
+                if let Some(stop) = &mut stop
+                    && stop.wait_for(|stop| *stop).await.is_ok()
+                {
+                    return;
+                }
+                std::future::pending::<()>().await;
+            };
+            // as scripts/run.rs: a stopped script has no exit code
+            tokio::select! {
+                biased;
+                Ok(result) = ended => result,
+                () = stopped => Ok(script_result(None, "", true)),
+            }
+        }
+        .boxed_local()
+    }
+    fn release(&self, session_id: &str) {
+        self.released.borrow_mut().push(session_id.to_owned());
+    }
+    fn rest(&self, session_ids: &[String]) {
+        self.rested.borrow_mut().push(session_ids.to_vec());
+    }
+    fn paused(&self, session_id: &str) -> bool {
+        self.paused.borrow().contains(session_id)
+    }
+    fn on_ko(&self, _run: &TeamRun, name: &str, reason: &str, halted: bool) {
+        self.kos.borrow_mut().push((name.to_owned(), reason.to_owned(), halted));
+    }
+    fn on_late(&self, _run: &TeamRun, name: &str, _minutes: f64, _halted: bool) {
+        self.lates.borrow_mut().push(name.to_owned());
+    }
 }
 
-struct Made {
-    teams: Rc<Teams>,
-    fake: Rc<Fake>,
-    file: PathBuf,
-    _folder: Option<tempfile::TempDir>,
+/// A script step under way, until the test ends it.
+pub(crate) struct Call {
+    pub(crate) request: ScriptRequest,
+    pub(crate) end: Option<oneshot::Sender<Result<ScriptResult, ScriptRefused>>>,
+}
+
+/// A script that ran two seconds.
+pub(crate) fn script_result(code: Option<i32>, output: &str, stopped: bool) -> ScriptResult {
+    let outcome = ScriptOutcome { code: code.map(|code| Num(f64::from(code))), ms: Num(2000.0), output: output.to_owned(), timed_out: false, stopped };
+    ScriptResult { outcome, stdout: String::new() }
+}
+
+pub(crate) struct Made {
+    pub(crate) teams: Rc<Teams>,
+    pub(crate) fake: Rc<Fake>,
+    pub(crate) file: PathBuf,
+    pub(crate) _folder: Option<tempfile::TempDir>,
 }
 
 impl Made {
-    fn names(&self) -> Vec<String> {
+    pub(crate) fn names(&self) -> Vec<String> {
         self.fake.started.borrow().iter().map(|asked| asked.name.clone()).collect()
     }
     /// What the session of the member of this name was asked with.
-    fn asked(&self, name: &str) -> StartAsked {
+    pub(crate) fn asked(&self, name: &str) -> StartAsked {
         self.fake.started.borrow().iter().rev().find(|asked| asked.name == name).cloned().unwrap_or_else(|| panic!("{name} was not started"))
     }
-    fn sent_to(&self, session_id: &str) -> Vec<String> {
+    pub(crate) fn sent_to(&self, session_id: &str) -> Vec<String> {
         self.fake.sent.borrow().iter().filter(|(id, _)| id == session_id).map(|(_, text)| text.clone()).collect()
     }
 }
 
-fn setup() -> Made {
+pub(crate) fn setup() -> Made {
     let folder = tempfile::tempdir().expect("a folder");
     let file = folder.path().join("teams.json");
     Made { _folder: Some(folder), ..setup_on(&file) }
 }
 
 /// A second server on the same saved file, as after a restart.
-fn setup_on(file: &Path) -> Made {
+pub(crate) fn setup_on(file: &Path) -> Made {
     let fake = Rc::new(Fake::default());
     fake.now.set(1_000_000);
     Made { teams: Teams::new(file.to_owned(), fake.clone()), fake, file: file.to_owned(), _folder: None }
 }
 
-fn member(id: &str, name: &str, more: Value) -> Value {
+pub(crate) fn member(id: &str, name: &str, more: Value) -> Value {
     let mut member = json!({ "id": id, "name": name, "job": "", "command": "", "prompt": "", "model": "", "effort": "", "after": [] });
     for (key, value) in more.as_object().expect("fields") {
         member[key] = value.clone();
@@ -157,14 +215,14 @@ fn member(id: &str, name: &str, more: Value) -> Value {
     member
 }
 
-fn with(mut input: Value, more: Value) -> Value {
+pub(crate) fn with(mut input: Value, more: Value) -> Value {
     for (key, value) in more.as_object().expect("fields") {
         input[key] = value.clone();
     }
     input
 }
 
-fn input(more: Value) -> Value {
+pub(crate) fn input(more: Value) -> Value {
     let input = json!({
         "name": "Mobile app", "note": "", "cwd": "/work/app", "permissionMode": "auto", "spawned": "close",
         "lead": { "name": "Nora", "prompt": "Split the work.", "model": "", "effort": "" },
@@ -178,44 +236,44 @@ fn input(more: Value) -> Value {
     with(input, more)
 }
 
-async fn launched_on(made: &Made, more: Value) -> (String, Run) {
+pub(crate) async fn launched_on(made: &Made, more: Value) -> (String, Run) {
     let team = made.teams.save(None, &input(more)).await.expect("saved");
     let run = made.teams.launch(&team.id, "Ship it", None, &[], false, None).await.expect("launched");
     (team.id, run)
 }
 
-async fn launched(more: Value) -> (Made, String, Run) {
+pub(crate) async fn launched(more: Value) -> (Made, String, Run) {
     let made = setup();
     let (team, run) = launched_on(&made, more).await;
     (made, team, run)
 }
 
-fn local<T>(work: impl Future<Output = T>) -> T {
+pub(crate) fn local<T>(work: impl Future<Output = T>) -> T {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().expect("a runtime");
     LocalSet::new().block_on(&runtime, work)
 }
 
 /// `setImmediate`: what is ready to go on does.
-async fn settle() {
+pub(crate) async fn settle() {
     for _ in 0..20 {
         yield_now().await;
     }
 }
 
-fn steps(run: &Run) -> Vec<MemberStep> {
+pub(crate) fn steps(run: &Run) -> Vec<MemberStep> {
     run.borrow().members.iter().map(|member| member.step.clone()).collect()
 }
 
-fn kinds(run: &Run) -> Vec<PostKind> {
+pub(crate) fn kinds(run: &Run) -> Vec<PostKind> {
     run.borrow().feed.iter().flatten().map(|post| post.kind.clone()).collect()
 }
 
 /// A member done with its part, as the end of its turn would leave it (steps/).
-fn done(run: &Run, id: &str) {
+pub(crate) fn done(run: &Run, id: &str) {
     run.borrow_mut().members.iter_mut().find(|member| member.member_id == id).expect("a member").step = MemberStep::Done;
 }
 
-fn step_of(run: &Run, id: &str) -> MemberStep {
+pub(crate) fn step_of(run: &Run, id: &str) -> MemberStep {
     run.borrow().members.iter().find(|member| member.member_id == id).expect("a member").step.clone()
 }
 
