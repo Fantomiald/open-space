@@ -6,27 +6,119 @@ mod requests;
 mod turns;
 
 use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
-use shared::types::{AttentionKind, ImageUpload, Num, OfficeEvent, OwnMessage, Quota, ServerMessage, SessionInfo, SlashCommand};
+use shared::types::{AttentionKind, CodeRepo, ImageUpload, Num, OfficeEvent, OwnMessage, Quota, ServerMessage, SessionInfo, SlashCommand};
 use tempfile::TempDir;
-use tokio::task::LocalSet;
+use tokio::sync::oneshot;
+use tokio::task::{LocalSet, spawn_local};
 
 use crate::base::fixture;
 use crate::base::json::{self, Json};
+use crate::claude::asides::Titler;
 use crate::claude::process::{ElicitationAnswer, ExitInfo, LaunchOptions, PermissionAnswer, ProcessHandle, ProcessHandlers};
 use crate::claude::stream::normalizer::AgentLaunch;
 use crate::files::guard::attachments::{copy_attachment, save_attachment};
 use crate::files::guard::uploads::upload_path;
+use crate::scripts::shell::{ShellOptions, ShellResult, ShellRunner, Stops};
 use crate::sessions::session::{Session, SessionDeps, TurnEnd, new_session_info};
 use crate::sessions::store::log::SessionLog;
 
 type OnMessage = Box<dyn FnMut(Json)>;
 type OnExit = Box<dyn FnOnce(ExitInfo)>;
+
+type Answer = Result<Json, String>;
+
+/// How the scripted Claude Code answers control requests: as it does, unless a test says otherwise.
+#[derive(Default)]
+pub(crate) struct Answers {
+    /// answers by subtype, in place of the usual ones
+    pub replies: RefCell<HashMap<String, Value>>,
+    pub refused: RefCell<HashSet<String>>,
+    /// the subtypes left without an answer until `release`
+    pub held: RefCell<HashSet<String>>,
+    waiting: RefCell<Vec<(oneshot::Sender<Answer>, Answer)>>,
+}
+
+impl Answers {
+    pub fn refuse(&self, subtype: &str) {
+        self.refused.borrow_mut().insert(subtype.to_owned());
+    }
+
+    pub fn reply(&self, subtype: &str, answer: Value) {
+        self.replies.borrow_mut().insert(subtype.to_owned(), answer);
+    }
+
+    pub fn hold(&self, subtype: &str) {
+        self.held.borrow_mut().insert(subtype.to_owned());
+    }
+
+    /// Sends the answers held back.
+    pub fn release(&self) {
+        for (answer, what) in self.waiting.borrow_mut().drain(..) {
+            let _ = answer.send(what);
+        }
+    }
+
+    /// Fails the requests held back, as a process gone does.
+    pub fn fail(&self) {
+        self.waiting.borrow_mut().clear();
+    }
+
+    fn to(&self, request: &Json) -> LocalBoxFuture<'static, Answer> {
+        let subtype = request.get("subtype").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let usual = match subtype.as_str() {
+            "remote_control" if request.get("enabled") == Some(&Value::Bool(true)) => {
+                json!({ "session_url": "https://claude.ai/code/session_test", "bridge_session_id": "cse_test" })
+            }
+            "mcp_status" => {
+                json!({ "mcpServers": [{ "name": "docs", "status": "connected", "config": { "type": "stdio" }, "source": "project", "tools": [{ "name": "search" }] }] })
+            }
+            "mcp_authenticate" => json!({ "authUrl": "https://auth.example.com/sign-in", "requiresUserAction": true, "callbackExpected": true }),
+            _ => json!({}),
+        };
+        let answer = self.replies.borrow().get(&subtype).cloned().unwrap_or(usual);
+        // "reattach" refuses only the asking that goes back to an earlier session of claude.ai
+        let refused = self.refused.borrow();
+        let answer = if refused.contains(&subtype) || (refused.contains("reattach") && request.contains_key("reattach_session_id")) {
+            Err("refused".to_owned())
+        } else {
+            let Value::Object(answer) = answer else { panic!("an answer is an object") };
+            Ok(answer)
+        };
+        if self.held.borrow().contains(&subtype) {
+            let (sender, receiver) = oneshot::channel();
+            self.waiting.borrow_mut().push((sender, answer));
+            return Box::pin(async move { receiver.await.unwrap_or_else(|_| Err("gone".to_owned())) });
+        }
+        Box::pin(ready(answer))
+    }
+}
+
+/// Runs a "!" command: its output says what was asked and where, and "wait" goes on until it is stopped.
+struct FakeShell;
+
+impl ShellRunner for FakeShell {
+    fn run(&self, command: &str, cwd: &Path, mut stops: Stops, _options: Option<ShellOptions>) -> LocalBoxFuture<'static, ShellResult> {
+        let folder = cwd.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let stdout = format!("ran {command} in {folder}");
+        let result = ShellResult { code: Some(i32::from(command.starts_with("false"))), stdout: stdout.clone(), output: stdout, ms: 5, ..ShellResult::default() };
+        if command != "wait" {
+            return Box::pin(ready(result));
+        }
+        let (ended, end) = oneshot::channel();
+        spawn_local(async move {
+            let _ = stops[0].wait_for(|stop| *stop).await;
+            let _ = ended.send(ShellResult { code: None, stopped: true, ..result });
+        });
+        Box::pin(async move { end.await.expect("the command ends") })
+    }
+}
 
 /// A scripted stand-in for the claude process: the tests feed it captured lines and watch what the session writes back.
 pub(in crate::sessions::session) struct FakeProcess {
@@ -41,6 +133,7 @@ pub(in crate::sessions::session) struct FakeProcess {
     /// asked to stop, it stays until the test makes it exit, as a real one does for a moment
     pub lingers: Cell<bool>,
     pub launch: LaunchOptions,
+    answers_controls: Rc<Answers>,
     on_message: RefCell<Option<OnMessage>>,
     on_exit: RefCell<Option<OnExit>>,
 }
@@ -112,8 +205,9 @@ impl ProcessHandle for Fake {
         self.0.interrupts.set(self.0.interrupts.get() + 1);
     }
     fn control(&self, request: Json) -> LocalBoxFuture<'static, Result<Json, String>> {
+        let answer = self.0.answers_controls.to(&request);
         self.0.controls.borrow_mut().push(Value::Object(request));
-        Box::pin(ready(Ok(Json::new())))
+        answer
     }
     fn stop(&self, grace: Duration) -> LocalBoxFuture<'static, ()> {
         self.0.stop_calls.borrow_mut().push(grace.as_millis());
@@ -145,6 +239,13 @@ pub(in crate::sessions::session) struct Deps {
     pub shared_browser: Cell<bool>,
     pub prompt_suggestions: Cell<bool>,
     pub secrets: RefCell<Option<Vec<String>>>,
+    pub claude: Rc<Answers>,
+    pub titler: RefCell<Option<Titler>>,
+    pub repo: RefCell<Option<CodeRepo>>,
+    pub costless: Cell<bool>,
+    pub spends: RefCell<Vec<(f64, Option<String>)>>,
+    pub stopped_workers: Cell<u32>,
+    pub failed_compactions: Cell<u32>,
 }
 
 impl SessionDeps for Rc<Deps> {
@@ -160,6 +261,7 @@ impl SessionDeps for Rc<Deps> {
             stop_calls: RefCell::default(),
             lingers: Cell::new(false),
             launch,
+            answers_controls: self.claude.clone(),
             on_message: RefCell::new(Some(handlers.on_message)),
             on_exit: RefCell::new(Some(handlers.on_exit)),
         });
@@ -213,6 +315,27 @@ impl SessionDeps for Rc<Deps> {
     fn run_permission_ms(&self) -> u64 {
         self.run_permission_ms.get()
     }
+    fn titler(&self) -> Option<Titler> {
+        self.titler.borrow().clone()
+    }
+    fn code_repo(&self, _file: &str) -> Option<CodeRepo> {
+        self.repo.borrow().clone()
+    }
+    fn run_shell(&self) -> Option<Rc<dyn ShellRunner>> {
+        Some(Rc::new(FakeShell))
+    }
+    fn costless(&self) -> bool {
+        self.costless.get()
+    }
+    fn on_spend(&self, dollars: f64, uncounted: Option<&str>) {
+        self.spends.borrow_mut().push((dollars, uncounted.map(str::to_owned)));
+    }
+    fn stop_workers(&self) {
+        self.stopped_workers.set(self.stopped_workers.get() + 1);
+    }
+    fn on_auto_compact_failed(&self) {
+        self.failed_compactions.set(self.failed_compactions.get() + 1);
+    }
     fn shared_browser(&self) -> bool {
         self.shared_browser.get()
     }
@@ -257,6 +380,13 @@ impl Context {
             shared_browser: Cell::new(false),
             prompt_suggestions: Cell::new(false),
             secrets: RefCell::default(),
+            claude: Rc::default(),
+            titler: RefCell::default(),
+            repo: RefCell::default(),
+            costless: Cell::new(false),
+            spends: RefCell::default(),
+            stopped_workers: Cell::new(0),
+            failed_compactions: Cell::new(0),
             dir,
         });
         let session = Self::open(&deps);
