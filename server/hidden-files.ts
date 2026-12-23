@@ -5,6 +5,9 @@ import { isWithin } from './paths.ts';
 /** The folders of OFFICE_DIR a session reads: the files the user sends and the mods (both --add-dir), the files kept for the thread. */
 export const OPEN_FOLDERS: readonly string[] = ['uploads', 'mods', 'attachments'];
 
+/** Open to the sessions, but not to the file explorer of a device without full access: the mobile app's updates, which a session publishes for the user, signed (mobile-updates.ts). */
+const PUBLISHED_FOLDERS: readonly string[] = ['mobile-updates'];
+
 /**
  * The added accounts' Claude Code folders (accounts.ts): a session on one is told its memory, plans, skills and kept tool
  * results by their paths there, so only who is signed in stays hidden (WRITTEN), in the accounts added later too.
@@ -33,9 +36,9 @@ function realFolder(folder: string): string {
 
 const bothPaths = (dataDir: string) => [...new Set([path.resolve(dataDir), realFolder(dataDir)])];
 
-/** Every entry of `dataDir` but OPEN_FOLDERS (and, of ACCOUNTS, only what WRITTEN names), those found now and those Atrium writes later, under its path as given and its real one. */
+/** Every entry of `dataDir` but OPEN_FOLDERS and PUBLISHED_FOLDERS (and, of ACCOUNTS, only what WRITTEN names), those found now and those Atrium writes later, under its path as given and its real one. */
 export function hiddenPaths(dataDir: string): string[] {
-  const names = [...new Set([...WRITTEN, ...entriesOf(dataDir)])].filter((name) => ![...OPEN_FOLDERS, ACCOUNTS].includes(name.replace(/\/$/, '')));
+  const names = [...new Set([...WRITTEN, ...entriesOf(dataDir)])].filter((name) => ![...OPEN_FOLDERS, ...PUBLISHED_FOLDERS, ACCOUNTS].includes(name.replace(/\/$/, '')));
   return bothPaths(dataDir).flatMap((folder) => names.map((name) => (name.endsWith('/') ? `${path.join(folder, name.slice(0, -1))}${path.sep}` : path.join(folder, name))));
 }
 
