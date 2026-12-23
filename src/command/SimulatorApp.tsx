@@ -147,7 +147,7 @@ function Launching({ app, android }: { app: SimulatorApp; android: boolean }) {
 function LaunchBar({ app }: { app: SimulatorApp }) {
   const { share } = launchProgress(app, useNow(1000));
   if (share === null) return <FibreLine />;
-  return <span className="cp-sim__progress" role="progressbar" aria-label={t.session.simulator.app.progress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}><span style={{ width: `${share * 100}%` }}><FibreLine /></span></span>;
+  return <span className="cp-sim__progress" role="progressbar" aria-label={t.session.simulator.app.progress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}><span className="cp-sim__done" style={{ transform: `scaleX(${share})` }} /><span className="cp-sim__beam" style={{ width: `${share * 100}%` }}><FibreLine /></span></span>;
 }
 
 /** Which app of the folder is launched, how, and whether it is again once the session changed it. */

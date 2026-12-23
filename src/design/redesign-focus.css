@@ -1459,7 +1459,10 @@ button.cp-sim__picked:hover { background: var(--tint-2); }
 .cp-sim__status > .cp-sim__time { flex: none; }
 .cp-sim__app { position: relative; }
 .cp-sim__progress { position: absolute; inset: auto 0 -1px; height: 2px; overflow: hidden; background: var(--tint-2); }
-.cp-sim__progress > span { position: relative; display: block; height: 100%; overflow: hidden; background: color-mix(in srgb, var(--tone-work) 55%, transparent); }
+.cp-sim__progress > span { position: absolute; inset: 0 auto 0 0; }
+.cp-sim__done { width: 100%; transform-origin: left; background: color-mix(in srgb, var(--tone-work) 55%, transparent); }
+.cp-sim__beam { overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion='reduced']) .cp-sim__done { transition: transform 1s linear; } }
 @container (max-width: 26rem) { .cp-sim__status > .cp-sim__built { display: none; } }
 .cp-sim__status > .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; color: var(--tone-work); }
 .cp-sim__status[data-trouble] > .cp-icon { color: var(--tone-error); }
