@@ -1,9 +1,10 @@
-//! server/devices.test.ts, device-scope.test.ts, computer-scope.test.ts.
+//! server/devices.test.ts, device-scope.test.ts, computer-scope.test.ts and tailscale.test.ts.
 
 mod computer_scope;
 mod device_scope;
 mod devices;
 mod node;
+mod tailscale;
 
 use std::sync::LazyLock;
 
