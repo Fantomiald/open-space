@@ -2,6 +2,7 @@
 
 mod apns;
 mod http2;
+mod sender;
 mod web;
 
 use shared::types::{AttentionKind, PermissionPrompt, SessionInfo};
