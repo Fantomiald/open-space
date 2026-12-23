@@ -1,0 +1,67 @@
+{
+  "how": {
+    "React": "the Mac app for Apple chips: npm run app:build, then electron-builder --mac dir --arm64, ad hoc signed, not started. Node is inside Electron",
+    "program": "cargo build --release without features, then strip, not started. The fonts a native program carries are inside it",
+    "server": "on Node: out/server, out/chunks and out/codex-acp.mjs of app:build, the official Node v24.15.0, node-pty as electron-builder.yml ships it. On Bun: the folder of prototype/server/bun/build.ts without its pages, the server and its terminal inside the one program",
+    "page": "the phone page and its font files: out/dist of app:build, or prototype/web/dist (prototype/web/build.sh), raw, not compressed",
+    "total": "sum of file sizes, links not followed; MB is 1,000,000 bytes. The native columns are sums of parts, not packages that were built"
+  },
+  "parts": {
+    "program": "Program",
+    "fonts": "Fonts of the page",
+    "server": "Server",
+    "runtime": "Node or Bun",
+    "terminal": "Terminal library",
+    "page": "Phone page"
+  },
+  "bytes": {
+    "React": {
+      "program": 301124552,
+      "fonts": 482488,
+      "server": 4672583,
+      "runtime": null,
+      "terminal": 192310,
+      "page": 7991612
+    },
+    "GPUI, Node": {
+      "program": 24663880,
+      "fonts": 482488,
+      "page": 7991612,
+      "server": 4672583,
+      "runtime": 119944608,
+      "terminal": 192310
+    },
+    "GPUI, Bun": {
+      "program": 24663880,
+      "fonts": 482488,
+      "page": 7991612,
+      "server": 2448754,
+      "runtime": 141395538,
+      "terminal": null
+    },
+    "Rune, Node": {
+      "program": 47658504,
+      "fonts": 482488,
+      "page": 7991612,
+      "server": 4672583,
+      "runtime": 119944608,
+      "terminal": 192310
+    },
+    "Rune, Bun": {
+      "program": 47658504,
+      "fonts": 482488,
+      "page": 7991612,
+      "server": 2448754,
+      "runtime": 141395538,
+      "terminal": null
+    },
+    "Rune, Node, Rune phone page": {
+      "program": 47658504,
+      "fonts": 888696,
+      "page": 25178445,
+      "server": 4672583,
+      "runtime": 119944608,
+      "terminal": 192310
+    }
+  }
+}
