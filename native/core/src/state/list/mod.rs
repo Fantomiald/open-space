@@ -1,16 +1,25 @@
 //! The list of sessions: the ones the browser page lists, in its order (src/state/list-groups.ts), in one flat list.
 //! What waits for the user comes first, then who works, then the others, the latest first; what rests is left out.
 
+pub mod folders;
 pub mod labels;
+pub mod list_groups;
+pub mod projects;
 pub mod queue;
 pub mod status;
+pub mod worktrees;
 
 #[cfg(test)]
 mod tests;
 
 use super::Effects;
-use crate::protocol::SessionState::{Closed, Done, Error, Perm, Starting, Wait, Work};
-use crate::protocol::{Compacting, Message, Session};
+use crate::protocol::SessionState::Closed;
+use crate::protocol::{Message, Session};
+use crate::rules::tags::unaccented;
+use crate::words::t;
+
+pub use labels::Tone;
+use queue::{AttentionKind, Seen};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
@@ -24,14 +33,28 @@ impl List {
     pub fn hear(&mut self, _: &Message, _: &mut Effects) {}
 }
 
-/// The colour of a row's dot.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Tone {
-    Ask,
-    Done,
-    Error,
-    Work,
-    Idle,
+/// What a name is compared by, as `localeCompare` does with `sensitivity: 'base'`: capitals and accents aside. With
+/// `numeric`, "Page 2" comes before "Page 10".
+// ponytail: punctuation and other alphabets go by code point, not by the rules of the language; an ICU collator if
+// someone misses them
+pub(crate) fn text_key(text: &str, numeric: bool) -> String {
+    let plain = unaccented(text).to_lowercase();
+    if !numeric {
+        return plain;
+    }
+    let mut key = String::with_capacity(plain.len() + 8);
+    let mut rest = plain.as_str();
+    while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
+        key.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+        let digits = rest[..end].trim_start_matches('0');
+        // the longer number is the larger one; '0' keeps numbers before letters
+        key.push_str(&format!("0{:04}{digits}", digits.len()));
+        rest = &rest[end..];
+    }
+    key.push_str(rest);
+    key
 }
 
 /// One line of the list: a session, or a whole pipeline run.
@@ -57,143 +80,59 @@ impl Row {
 /// A rank and a row: the lower the rank, the higher in the list.
 type Ranked = (bool, u8, Reverse<u64>, u64, Row);
 
-/// Why a session waits for the user: its rank, the words, the colour (attentionKind, src/state/queue.ts).
-type Attention = (u8, &'static str, Tone);
+fn ranked(session: &Session, rank: u8, row: Row) -> Ranked {
+    (session.trigger.is_some(), rank, Reverse(queue::since(session) as u64), session.created_at as u64, row)
+}
 
-impl Session {
-    /// The pipeline run it is an agent of: the run, its name, the member.
-    fn run(&self) -> Option<(&str, &str, &str)> {
-        self.team.as_ref().map(|team| (team.run_id.as_str(), team.name.as_str(), team.member.as_str()))
-    }
+fn title_or_name(session: &Session) -> &str {
+    queue::display_name(&session.name, session.title.as_deref())
+}
 
-    fn subagents_or_background(&self) -> bool {
-        !self.subagents.is_empty() || self.background.is_some()
+/// A session's own row, unless it rests. What was seen is what the session says, seen on any screen.
+fn own_row(session: &Session, seen: &Seen) -> Option<Ranked> {
+    if status::is_at_rest(session, seen) {
+        return None;
     }
-
-    fn title_or_name(&self) -> &str {
-        self.title.as_deref().filter(|title| !title.is_empty()).unwrap_or(&self.name)
-    }
-
-    fn paused(&self) -> bool {
-        self.state == Wait && self.paused_until.is_some()
-    }
-
-    fn working(&self) -> bool {
-        self.state == Work || self.state == Starting || (self.state == Wait && (self.subagents_or_background() || self.paused()))
-    }
-
-    fn attention(&self) -> Option<Attention> {
-        let unseen = self.quiet_from.unwrap_or(self.last_seq) > self.seen_seq.unwrap_or(0);
-        let asked = self.permissions.first();
-        if self.state == Perm || asked.is_some() {
-            let question = asked.is_some_and(|asked| asked.questions.is_some() || asked.secrets.is_some());
-            return Some((0, if question { "Question for you" } else { "Permission" }, Tone::Ask));
-        }
-        let finished = self.state == Wait && self.turns > 0 && !self.paused() && unseen;
-        match () {
-            () if self.state == Error && unseen => Some((2, "Error", Tone::Error)),
-            () if finished && self.turn_failed => Some((2, "Error", Tone::Error)),
-            () if finished => Some((1, "Done, to review", Tone::Done)),
-            () => None,
-        }
-    }
-
-    /// Asleep, or stopped with nothing left to read: the page puts it away.
-    fn at_rest(&self) -> bool {
-        self.resting || (matches!(self.state, Closed | Done | Error) && self.attention().is_none())
-    }
-
-    /// The words and the colour of its state (stateLabel, src/state/labels.ts).
-    fn state_words(&self) -> (&'static str, Tone) {
-        let attention = self.attention();
-        let tone = match &attention {
-            Some((_, _, tone)) => *tone,
-            None if self.compacting.is_some() => Tone::Work,
-            None if self.paused() => Tone::Idle,
-            None if self.working() => Tone::Work,
-            None => Tone::Idle,
-        };
-        let words = match attention {
-            _ if self.state == Wait && self.turn_failed && !self.working() => "Failed",
-            Some((_, words, _)) => words,
-            None if self.compacting == Some(Compacting::Auto) => "Auto-compacting",
-            None if self.compacting.is_some() => "Compacting",
-            None if self.paused() => "Paused (usage limit)",
-            None => match self.state {
-                Starting => "Starting",
-                Work => "Working",
-                Wait if self.working() => "Working",
-                Wait => "Ready",
-                Closed => "Asleep",
-                Done => "Finished",
-                Error => "Error",
-                _ => "Unknown",
-            },
-        };
-        (words, tone)
-    }
-
-    fn ranked(&self, rank: u8, row: Row) -> Ranked {
-        let since = self.working().then_some(self.busy_since).flatten().unwrap_or(self.state_since);
-        (self.trigger.is_some(), rank, Reverse(since as u64), self.created_at as u64, row)
-    }
-
-    /// Its own row, unless it rests.
-    fn row(&self) -> Option<Ranked> {
-        if self.at_rest() {
-            return None;
-        }
-        let rank = self.attention().map_or(if self.working() { 3 } else { 4 }, |(rank, _, _)| rank);
-        let (state, tone) = self.state_words();
-        let other = if self.title_or_name() == self.name { String::new() } else { self.name.clone() };
-        Some(self.ranked(rank, Row { id: self.id.clone(), name: self.title_or_name().to_owned(), other, state, tone }))
-    }
+    let kind = queue::attention_kind(session, seen);
+    let name = title_or_name(session).to_owned();
+    let other = if name == session.name { String::new() } else { session.name.clone() };
+    let state = labels::state_words(session, kind).unwrap_or_default();
+    let row = Row { id: session.id.clone(), name, other, state, tone: labels::tone_of(session, kind) };
+    Some(ranked(session, list_groups::list_rank(session, seen, None), row))
 }
 
 /// The one row of a pipeline run, from its agents that are not closed. What the run itself says is not read here: it is
 /// shown waiting when none of them asks or works.
-fn run_row(agents: &[&Session]) -> Option<Ranked> {
-    let weight = |agent: &Session| {
-        if agent.attention().is_some() {
-            0
-        } else if agent.working() {
-            1
-        } else {
-            2
-        }
-    };
-    let lead = |agent: &Session| agent.run().is_some_and(|(_, _, member)| member == "lead");
-    let front = *agents.iter().min_by_key(|agent| (weight(agent), !lead(agent), Reverse(agent.state_since as u64)))?;
-    let asks = agents.iter().filter_map(|agent| agent.attention()).find(|(rank, _, _)| *rank == 0);
-    let works = agents.iter().any(|agent| agent.working());
-    if asks.is_none() && !works && front.at_rest() {
+fn run_row(agents: &[&Session], front: &Session, seen: &Seen) -> Option<Ranked> {
+    let asks = agents.iter().filter_map(|agent| queue::attention_kind(agent, seen)).find(|kind| kind.rank() == 0);
+    let works = agents.iter().any(|agent| queue::is_working(agent));
+    if asks.is_none() && !works && status::is_at_rest(front, seen) {
         return None;
     }
     let (rank, state, tone) = match asks {
-        Some(asks) => asks,
-        None if works => (3, "Working", Tone::Work),
-        None => (3, "Waiting", Tone::Idle),
+        Some(AttentionKind::Question) => (0, t().session.states.attention.question, Tone::Ask),
+        Some(_) => (0, t().session.states.attention.permission, Tone::Ask),
+        None if works => (3, t().session.states.work, Tone::Work),
+        None => (3, t().teams.states.waiting, Tone::Idle),
     };
-    let target = agents.iter().copied().find(|agent| lead(agent)).unwrap_or(front);
-    let name = front.run()?.1.to_owned();
-    Some(front.ranked(rank, Row { id: target.id.clone(), name, other: target.title_or_name().to_owned(), state, tone }))
+    let target = agents.iter().copied().find(|agent| agent.team.as_ref().is_some_and(|team| team.member == "lead")).unwrap_or(front);
+    let name = front.team.as_ref()?.name.clone();
+    Some(ranked(front, rank, Row { id: target.id.clone(), name, other: title_or_name(target).to_owned(), state, tone }))
 }
 
 /// The rows of the list, in its order.
 pub fn rows(sessions: &[Session]) -> Vec<Row> {
-    let mut ranked = vec![];
+    let seen: Seen = sessions.iter().filter_map(|session| Some((session.id.clone(), session.seen_seq?))).collect();
+    let shown: Vec<&Session> = sessions.iter().filter(|session| status::not_hidden(session)).collect();
+    let mut ranked: Vec<Ranked> = shown.iter().filter(|session| session.team.is_none()).filter_map(|session| own_row(session, &seen)).collect();
     let mut runs: BTreeMap<&str, Vec<&Session>> = BTreeMap::new();
-    for session in sessions {
-        if session.hidden && session.state != Perm && session.state != Error {
-            continue;
-        }
-        match session.run() {
-            None => ranked.extend(session.row()),
-            Some((run, _, _)) if session.state != Closed => runs.entry(run).or_default().push(session),
-            Some(_) => {}
+    for &session in shown.iter().filter(|session| session.state != Closed) {
+        if let Some(team) = &session.team {
+            runs.entry(&team.run_id).or_default().push(session);
         }
     }
-    ranked.extend(runs.values().filter_map(|agents| run_row(agents)));
+    let fronts = list_groups::team_fronts(shown.iter().copied(), &seen);
+    ranked.extend(runs.iter().filter_map(|(run, agents)| run_row(agents, fronts.get(run)?, &seen)));
     ranked.sort_by_key(|(trigger, rank, since, created, _)| (*trigger, *rank, *since, *created));
     ranked.into_iter().map(|(.., row)| row).collect()
 }
@@ -248,7 +187,15 @@ mod row_tests {
     }
 
     #[test]
+    fn a_row_speaks_the_language_chosen() {
+        let states: Vec<&str> = rows(&parsed(made_up())).iter().map(|row| row.state).collect();
+        assert_eq!(states[..2], ["Autorisation", "Question pour toi"]);
+        assert_eq!(states[7], "En attente", "a run too");
+    }
+
+    #[test]
     fn what_waits_comes_first_then_who_works_then_the_latest() {
+        crate::words::follow(Some("en"));
         assert_eq!(
             names(&rows(&parsed(made_up()))),
             ["Title allow", "Title asks", "Title done", "Title turn", "Title broke", "Title busy", "Title paused", "Flow 0", "Title new", "Title old", "Title auto"]
@@ -257,6 +204,7 @@ mod row_tests {
 
     #[test]
     fn a_row_has_the_name_the_title_and_the_state_in_words() {
+        crate::words::follow(Some("en"));
         let rows = rows(&parsed(made_up()));
         let said: Vec<(&str, &str, Tone)> = rows.iter().map(|row| (row.id.as_str(), row.state, row.tone)).collect();
         assert_eq!(
@@ -282,6 +230,7 @@ mod row_tests {
 
     #[test]
     fn a_pipeline_run_is_one_row_on_its_lead_unless_a_member_needs_more() {
+        crate::words::follow(Some("en"));
         let run = |more: Value| {
             let mut m1 = member("m1", 45, "0", "m1", "wait");
             for (key, value) in more.as_object().unwrap() {

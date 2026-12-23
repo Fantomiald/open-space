@@ -1,5 +1,7 @@
 //! The cases of the page's tests (src/state/*.test.ts), each with its title, on made up sessions.
 
+mod list_groups;
+mod projects;
 mod queue;
 mod status;
 
