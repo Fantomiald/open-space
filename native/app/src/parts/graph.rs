@@ -707,7 +707,7 @@ fn view(graph: &Graph, cx: &mut Cx<Atrium>) -> El {
 
     let mut pane =
         col().key(PANE).w_full().grow(1.0).min_h(0.0).clip_soft(0.0).on_layout_tx(|app: &mut Atrium, [_, _, width, height], tx| app.graph.resize([width, height], tx)).child(flow);
-    if let Some(wire) = wire(graph, size, t.indicator) {
+    if let Some(wire) = wire(graph, size, t.text) {
         pane = pane.child(wire);
     }
     // the links from the launch are not stops for the keys, as in the page: named here
@@ -929,13 +929,14 @@ mod tests {
     fn a_link_pulled_from_a_handle_to_anywhere_on_a_card_is_kept() {
         for dot in [false, true] {
             let mut window = Window::new(&three(), &[]);
-            let from = window.handle("ok", "c");
+            let (from, source) = (window.handle("ok", "c"), window.spot("c"));
             let [x, y, w, h] = window.rt.presented(&node_el_key(KEY, &"b".into())).unwrap().0;
             let to = if dot { [x + w / 2.0, y - 6.0] } else { [x + w - 12.0, y + h - 8.0] };
             window.drag(from, to);
             assert_eq!(window.after("b"), ["a", "c"], "dot {dot}");
             assert!(window.graph().canvas.edges().iter().any(|edge| edge.id.as_str() == "c>b"));
             assert!(window.tree().contains("From Agent c to Agent b"));
+            assert_eq!(window.graph().shown().unwrap().member("c").unwrap().upright_spot, None, "pulling a dot moves no card: {source:?}");
         }
     }
 
@@ -1058,9 +1059,14 @@ mod tests {
         let mut reached = std::collections::HashSet::new();
         let cards: std::collections::HashSet<String> = window.graph().canvas.nodes().iter().map(|node| node.title.clone()).collect();
         for _ in 0..400 {
-            window.key(Key::Tab);
+            // one frame is enough to move the keyboard: a debug build draws 40 cards slowly
+            window.rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+            window.rt.frame(1.0 / 60.0);
             if let Some(name) = window.focused().filter(|name| cards.contains(name)) {
                 reached.insert(name);
+                if reached.len() == cards.len() {
+                    break;
+                }
             }
         }
         assert_eq!(reached.len(), 42, "{reached:?}");
@@ -1072,6 +1078,24 @@ mod tests {
         let after = window.spot("c");
         assert!((after[0] - before[0] - 20.0).abs() <= 10.0 && after[0] % 20.0 == 0.0, "one step of the grid: {before:?} {after:?}");
         assert_eq!(window.graph().shown().unwrap().member("c").unwrap().upright_spot.unwrap().x, after[0]);
+    }
+
+    #[test]
+    fn brackets_go_from_card_to_card_and_several_cards_move_together() {
+        let mut window = Window::new(&three(), &[]);
+        let at = window.card(LEAD);
+        window.click(at);
+        window.key(Key::Text("]".into()));
+        assert!(window.focused().is_some_and(|name| name != "Lena, coordinates the agents"), "{:?}", window.focused());
+        // Cmd+A takes all of them, and one drag moves them together
+        let [a, b, c] = ["a", "b", "c"].map(|id| window.spot(id));
+        window.rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods { cmd: true, ..Mods::default() } });
+        window.frames();
+        let at = window.card("c");
+        window.drag(at, [at[0] + 100.0, at[1]]);
+        for (id, was) in [("a", a), ("b", b), ("c", c)] {
+            assert!(window.spot(id)[0] > was[0] + 60.0, "{id} came along: {was:?} {:?}", window.spot(id));
+        }
     }
 
     fn run() -> Value {
