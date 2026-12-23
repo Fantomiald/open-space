@@ -560,7 +560,7 @@ pub fn held_by_ko(team: &Team, run: &Run, id: &str) -> Vec<String> {
 }
 
 /// Whether a step is at work on the KO of another, or will be given it back.
-fn ko_taken(team: &Team, run: &Run, id: &str) -> bool {
+pub(super) fn ko_taken(team: &Team, run: &Run, id: &str) -> bool {
     if run.member(id).is_some_and(|member| member.takes_back.is_some()) {
         return true;
     }

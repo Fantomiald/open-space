@@ -55,7 +55,7 @@ fn is_secret_name(name: &str) -> bool {
 }
 
 /// Each one once, where it comes first (`[...new Set(list)]`).
-fn once(list: impl IntoIterator<Item = String>) -> Vec<String> {
+pub(crate) fn once(list: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     list.into_iter().filter(|item| seen.insert(item.clone())).collect()
 }

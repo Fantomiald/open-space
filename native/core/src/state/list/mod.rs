@@ -113,7 +113,7 @@ impl Session {
         self.state == Wait && self.paused_until.is_some()
     }
 
-    fn working(&self) -> bool {
+    pub(crate) fn working(&self) -> bool {
         self.state == Work || self.state == Starting || (self.state == Wait && (self.subagents_or_background() || self.paused()))
     }
 
