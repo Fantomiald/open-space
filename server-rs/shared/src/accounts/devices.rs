@@ -78,20 +78,21 @@ fn patterns<const N: usize>(list: [(&str, &'static str); N]) -> [(Regex, &'stati
 /// A name to start from, "<browser> · <device>" ("Firefox · Android", "Safari · iPhone"): pairing binds one browser, and the
 /// name says which. A part the user agent does not give is left out; none: `fallback`.
 pub fn guessed_device_name(user_agent: &str, touch_points: u32, fallback: &str) -> String {
+    // the patterns spell out JavaScript's `\b`: a word ends at anything but an ASCII letter, a digit or `_`
     static BROWSERS: LazyLock<[(Regex, &str); 6]> = LazyLock::new(|| {
         patterns([
-            (r"\b(?:Firefox|FxiOS)/", "Firefox"),
-            (r"\b(?:EdgA?|EdgiOS)/", "Edge"),
-            (r"\bOPR/", "Opera"),
-            (r"\bSamsungBrowser/", "Samsung Internet"),
-            (r"\b(?:Chrome|CriOS)/", "Chrome"),
-            (r"\bVersion/[0-9.]+.*\bSafari/", "Safari"),
+            (r"(?<![0-9A-Za-z_])(?:Firefox|FxiOS)/", "Firefox"),
+            (r"(?<![0-9A-Za-z_])(?:EdgA?|EdgiOS)/", "Edge"),
+            (r"(?<![0-9A-Za-z_])OPR/", "Opera"),
+            (r"(?<![0-9A-Za-z_])SamsungBrowser/", "Samsung Internet"),
+            (r"(?<![0-9A-Za-z_])(?:Chrome|CriOS)/", "Chrome"),
+            (r"(?<![0-9A-Za-z_])Version/[0-9.]+.*(?<![0-9A-Za-z_])Safari/", "Safari"),
         ])
     });
-    static IPHONE: LazyLock<[(Regex, &str); 1]> = LazyLock::new(|| patterns([(r"\biPhone\b", "iPhone")]));
-    static IPAD: LazyLock<[(Regex, &str); 1]> = LazyLock::new(|| patterns([(r"\biPad\b", "iPad")]));
-    static MAC: LazyLock<[(Regex, &str); 1]> = LazyLock::new(|| patterns([(r"\bMacintosh\b", "iPad")]));
-    static ANDROID: LazyLock<[(Regex, &str); 1]> = LazyLock::new(|| patterns([(r"\bAndroid\b", "Android")]));
+    static IPHONE: LazyLock<[(Regex, &str); 1]> = LazyLock::new(|| patterns([(r"(?<![0-9A-Za-z_])iPhone(?![0-9A-Za-z_])", "iPhone")]));
+    static IPAD: LazyLock<[(Regex, &str); 1]> = LazyLock::new(|| patterns([(r"(?<![0-9A-Za-z_])iPad(?![0-9A-Za-z_])", "iPad")]));
+    static MAC: LazyLock<[(Regex, &str); 1]> = LazyLock::new(|| patterns([(r"(?<![0-9A-Za-z_])Macintosh(?![0-9A-Za-z_])", "iPad")]));
+    static ANDROID: LazyLock<[(Regex, &str); 1]> = LazyLock::new(|| patterns([(r"(?<![0-9A-Za-z_])Android(?![0-9A-Za-z_])", "Android")]));
     let device = named(user_agent, &*IPHONE)
         .or_else(|| named(user_agent, &*IPAD))
         // an iPad says it is a Mac: only its touch screen tells them apart
@@ -128,8 +129,9 @@ fn waiting(reason: AccessWait) -> AccessState {
 /// turns serving on, or waits there until the command times out) or anything else.
 pub fn serve_problem(message: &str) -> AccessWait {
     static HTTPS_OFF: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)https|certificate|serve is not enabled|login\.tailscale\.com/f/|timed? ?out|killed|SIGTERM").expect("a pattern of this file"));
-    if HTTPS_OFF.is_match(message).unwrap_or(false) { AccessWait::HttpsOff } else { AccessWait::Failed }
+        LazyLock::new(|| Regex::new(r"https|certificate|serve is not enabled|login\.tailscale\.com/f/|timed? ?out|killed|sigterm").expect("a pattern of this file"));
+    // ASCII case only, as `/i` reads these words
+    if HTTPS_OFF.is_match(&message.to_ascii_lowercase()).unwrap_or(false) { AccessWait::HttpsOff } else { AccessWait::Failed }
 }
 
 pub fn tailscale_state(facts: &TailscaleFacts) -> AccessState {
@@ -217,6 +219,9 @@ pub fn access_news(watch: &AccessWatch, state: &AccessState, now: f64) -> (Acces
 
 // ── Notifications (push.ts) ─────────────────────────────────────────────────
 
+/// How much a notification says on a locked screen (Preferences.pushDetail).
+pub const PUSH_DETAILS: [PushDetail; 3] = [PushDetail::Discreet, PushDetail::Name, PushDetail::Full];
+
 /// A settings file from before Web Push has none: the session's name, nothing of what it does.
 pub const DEFAULT_PUSH_DETAIL: PushDetail = PushDetail::Name;
 
@@ -286,6 +291,16 @@ mod tests {
         for (agent, touch, expected) in cases {
             assert_eq!(guessed_device_name(&agent, touch, "Téléphone"), expected, "{agent}");
         }
+    }
+
+    #[test]
+    fn ends_a_word_where_javascript_does() {
+        // a letter that is not ASCII ends a word for `\b`
+        assert_eq!(guessed_device_name("iPad漢", 0, "Phone"), "iPad");
+        assert_eq!(guessed_device_name("éChrome/1 漢Android漢", 0, "Phone"), "Chrome · Android");
+        // and is no capital of an ASCII one for `/i`: a long s is not an s
+        assert_eq!(serve_problem("http\u{17f}"), AccessWait::Failed);
+        assert_eq!(serve_problem("HTTPS is off"), AccessWait::HttpsOff);
     }
 
     #[test]
@@ -472,5 +487,6 @@ mod tests {
             assert_eq!(parse_push_payload(&raw), None, "{field}");
         }
         assert!(is_push_detail("full") && !is_push_detail("all"));
+        assert_eq!(PUSH_DETAILS.map(|detail| detail.as_str().to_owned()), ["discreet", "name", "full"]);
     }
 }

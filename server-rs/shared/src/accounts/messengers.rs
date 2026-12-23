@@ -6,11 +6,14 @@ use serde_json::Value;
 
 use super::js;
 use super::providers::once;
-use crate::types::{MessengerError, MessengerInput, MessengerKind, Secret, SoonMessenger};
+use crate::types::{FollowMode, MessengerError, MessengerInput, MessengerKind, Secret, SoonMessenger};
 
 pub const MESSENGER_KINDS: [MessengerKind; 1] = [MessengerKind::Telegram];
 /// The chat apps that can come next: they reach Atrium without a public address (an outgoing connection), like Telegram.
 pub const SOON_MESSENGERS: [SoonMessenger; 2] = [SoonMessenger::Slack, SoonMessenger::Discord];
+
+/// How the chat hears of a session: everything, nothing, or only what it waits for.
+pub const FOLLOW_MODES: [FollowMode; 3] = [FollowMode::Follow, FollowMode::Unfollow, FollowMode::Mute];
 
 pub const MAX_MESSENGERS: usize = 10;
 pub const MAX_MESSENGER_NAME: usize = 40;
@@ -104,6 +107,11 @@ mod tests {
         assert_eq!(parse(json!({ "token": "123:short" }), false), Err(MessengerError::Token));
         assert_eq!(parse(json!([]), false), Err(MessengerError::Token));
         assert_eq!(parse(json!({ "token": token(), "model": "no spaces" }), true), Err(MessengerError::Model));
+    }
+
+    #[test]
+    fn lists_the_ways_of_following_a_session() {
+        assert_eq!(FOLLOW_MODES.map(|mode| mode.as_str().to_owned()), ["follow", "unfollow", "mute"]);
     }
 
     #[test]

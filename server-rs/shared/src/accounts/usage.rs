@@ -1,6 +1,7 @@
 //! shared/usage.ts and agent-usage.ts: what the sessions cost, priced at public list prices, and what Atrium saw of the
 //! other agents.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -264,21 +265,9 @@ pub fn keep_recent(buckets: &[AgentBucket], now: f64) -> Vec<AgentBucket> {
     buckets.iter().filter(|bucket| bucket.hour.0 > now - (USAGE_DAYS + 1.0) * 24.0 * HOUR_MS).cloned().collect()
 }
 
-/// The order `localeCompare` gives ids of providers and models: signs, then digits, then letters whatever their case, and
-/// lowercase first between two that differ by it alone.
-// ponytail: ASCII order only, which is what an id is made of
-fn name_key(name: &str) -> (Vec<(u8, usize)>, Vec<bool>) {
-    const SIGNS: &str = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
-    let rank = |char: char| match SIGNS.find(char) {
-        Some(at) => (0, at),
-        None if char.is_ascii_digit() => (1, char as usize),
-        None => (2, char.to_ascii_lowercase() as usize),
-    };
-    (name.chars().map(rank).collect(), name.chars().map(char::is_uppercase).collect())
-}
-
-/// The buckets that pass `in_period`, added up per agent and model, the busiest first.
-pub fn agent_rows(buckets: &[AgentBucket], in_period: impl Fn(f64) -> bool) -> Vec<AgentRow> {
+/// The buckets that pass `in_period`, added up per agent and model, the busiest first. `compare` breaks a tie as
+/// `localeCompare` does (the server's order).
+pub fn agent_rows(buckets: &[AgentBucket], in_period: impl Fn(f64) -> bool, compare: impl Fn(&str, &str) -> Ordering) -> Vec<AgentRow> {
     let mut rows: Vec<AgentRow> = Vec::new();
     for bucket in buckets.iter().filter(|bucket| in_period(bucket.hour.0)) {
         let same = |row: &AgentRow| row.provider == bucket.provider && row.model == bucket.model;
@@ -291,7 +280,7 @@ pub fn agent_rows(buckets: &[AgentBucket], in_period: impl Fn(f64) -> bool) -> V
         row.tokens = added(row.tokens, bucket.tokens);
         row.cost_usd = added(row.cost_usd, bucket.cost_usd);
     }
-    rows.sort_by(|a, b| b.turns.0.total_cmp(&a.turns.0).then_with(|| (name_key(&a.provider), name_key(&a.model)).cmp(&(name_key(&b.provider), name_key(&b.model)))));
+    rows.sort_by(|a, b| b.turns.0.total_cmp(&a.turns.0).then_with(|| compare(&a.provider, &b.provider)).then_with(|| compare(&a.model, &b.model)));
     rows
 }
 
@@ -515,18 +504,18 @@ mod tests {
             bucket(T0, "opencode", "x/y", "a", 4.0, None, None),
         ];
         assert_eq!(
-            json_of(agent_rows(&buckets, |hour| hour >= T0)),
+            json_of(agent_rows(&buckets, |hour| hour >= T0, str::cmp)),
             json!([{ "provider": "opencode", "model": "x/y", "turns": 4 }, { "provider": "codex", "model": "m1", "turns": 3, "costUsd": 0.75, "tokens": 10 }])
         );
-        assert!(agent_rows(&buckets, |_| false).is_empty());
+        assert!(agent_rows(&buckets, |_| false, str::cmp).is_empty());
     }
 
     #[test]
-    fn sorts_rows_of_the_same_size_by_name() {
+    fn breaks_a_tie_with_the_order_it_is_given() {
         let row = |provider: &str, model: &str| bucket(T0, provider, model, "a", 1.0, None, None);
-        let rows = agent_rows(&[row("opencode", "b"), row("codex", "gpt-b"), row("codex", "GPT-a"), row("codex", "gpt-a"), row("codex", "")], |_| true);
+        let rows = agent_rows(&[row("codex", "a"), row("opencode", "a"), row("codex", "b")], |_| true, |one, other| other.cmp(one));
         let names: Vec<(&str, &str)> = rows.iter().map(|row| (row.provider.as_str(), row.model.as_str())).collect();
-        assert_eq!(names, [("codex", ""), ("codex", "gpt-a"), ("codex", "GPT-a"), ("codex", "gpt-b"), ("opencode", "b")]);
+        assert_eq!(names, [("opencode", "a"), ("codex", "b"), ("codex", "a")]);
     }
 
     /// keeps 90 days
