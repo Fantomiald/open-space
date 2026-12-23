@@ -91,8 +91,9 @@ struct Tab {
     info: TerminalTab,
     /// None once the shell ended
     pty: Option<Rc<dyn Pty>>,
-    scrollback: VecDeque<String>,
-    /// in UTF-16 units
+    /// each batch with its length
+    scrollback: VecDeque<(String, usize)>,
+    /// of all of them, in UTF-16 units
     length: usize,
     /// output waiting for the next flush
     pending: String,
@@ -102,6 +103,12 @@ struct Tab {
 }
 
 impl Tab {
+    fn remember(&mut self, batch: String) {
+        let length = text::len(&batch);
+        self.length += length;
+        self.scrollback.push_back((batch, length));
+    }
+
     fn stop_batch(&mut self) {
         if let Some(batch) = self.batch.take() {
             batch.abort();
@@ -209,10 +216,9 @@ impl TerminalManager {
                 return None;
             }
             let data = std::mem::take(&mut tab.pending);
-            tab.length += text::len(&data);
-            tab.scrollback.push_back(data.clone());
+            tab.remember(data.clone());
             // whole batches leave while what stays is still long enough
-            while let Some(first) = tab.scrollback.front().map(|first| text::len(first)).filter(|first| tab.length - first >= MAX_SCROLLBACK) {
+            while let Some(&(_, first)) = tab.scrollback.front().filter(|(_, first)| tab.length - first >= MAX_SCROLLBACK) {
                 tab.length -= first;
                 tab.scrollback.pop_front();
             }
@@ -244,10 +250,10 @@ impl TerminalManager {
             if !tab.listeners.iter().any(|each| same(each, listener)) {
                 tab.listeners.push(listener.clone());
             }
-            let joined: String = tab.scrollback.drain(..).collect();
+            let joined: String = tab.scrollback.drain(..).map(|(batch, _)| batch).collect();
             let scrollback = append_scrollback("", &joined, MAX_SCROLLBACK);
-            tab.length = text::len(&scrollback);
-            tab.scrollback.push_back(scrollback.clone());
+            tab.length = 0;
+            tab.remember(scrollback.clone());
             scrollback
         });
         if let Some(data) = replay {

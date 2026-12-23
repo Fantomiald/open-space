@@ -281,7 +281,7 @@ mod tests {
     #[test]
     fn opens_iterm_when_it_is_there_else_terminal_on_macos() {
         let home = root("home");
-        let own = home.join("Applications/iTerm.app");
+        let own = home.join("Applications").join("iTerm.app");
         assert_eq!(mac_terminal("/work", |_| false, &home), ["-a", "Terminal", "/work"]);
         assert_eq!(mac_terminal("/work", |file| file == own, &home), ["-a", text(&own), "/work"]);
         assert_eq!(mac_terminal("/work", |_| true, &home)[1], "/Applications/iTerm.app");

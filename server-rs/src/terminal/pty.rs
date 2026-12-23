@@ -144,11 +144,31 @@ async fn pass_on(mut heard: mpsc::Receiver<Heard>, events: PtyEvents, console: C
             () = sleep_until(deadline), if code.is_some() => break,
         }
     }
-    // the reading stops here, and the terminal is let go
-    drop(stop);
+    // the reading stops here, and the terminal is let go (a `drop` would be refused for what Windows has there)
+    {
+        let _stop = stop;
+    }
     drop(heard);
     if let Some(code) = code {
         events(PtyEvent::Exit(code));
+    }
+}
+
+/// The `kill_tree` of the real shells (`signalTree` by a pid): a shell and what it started, at once. On Windows it is
+/// waited for, as `taskkill /T` walks down from the shell, which must still be there.
+pub fn end_tree(pid: u32) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut taskkill = std::process::Command::new("taskkill.exe");
+        taskkill.args(["/pid", &pid.to_string(), "/T", "/F"]).creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        let _ = taskkill.output();
+    }
+    // the group the shell leads; 0 would be the server's own
+    #[cfg(unix)]
+    if let Ok(group @ 1..) = libc::pid_t::try_from(pid) {
+        // SAFETY: it takes two numbers
+        unsafe { libc::killpg(group, libc::SIGKILL) };
     }
 }
 
@@ -266,12 +286,12 @@ mod ends {
     use portable_pty::MasterPty;
 
     /// Closing the console ends the reading: there is nothing to stop.
-    pub type Stop = ();
+    pub struct Stop;
     pub type Ends = (Box<dyn Read + Send>, Box<dyn Write + Send>, Stop);
 
     pub fn open(master: &(dyn MasterPty + Send)) -> io::Result<Ends> {
         let why = |error: &dyn std::fmt::Display| io::Error::other(error.to_string());
-        Ok((master.try_clone_reader().map_err(|error| why(&error))?, master.take_writer().map_err(|error| why(&error))?, ()))
+        Ok((master.try_clone_reader().map_err(|error| why(&error))?, master.take_writer().map_err(|error| why(&error))?, Stop))
     }
 
     /// portable-pty loads `conpty.dll` by its bare name, which Windows would also look for in the current folder and in
@@ -541,6 +561,20 @@ mod tests {
     }
 
     #[test]
+    fn ends_a_whole_group_by_the_pid_of_its_shell() {
+        run(async {
+            let (pty, seen) = start("trap '' HUP; sh -c 'echo child $$; exec sleep 60'");
+            seen.until("child", |output, _| output.ends_with('\n')).await;
+            let child = word_after(&seen.output(), "child ").to_owned();
+            end_tree(pty.pid());
+            seen.ends().await;
+            assert!(gone(&child).await);
+            // no group of number 0: that would be ours
+            end_tree(0);
+        });
+    }
+
+    #[test]
     fn says_why_a_shell_cannot_start() {
         run(async {
             let seen = Seen::default();
@@ -548,6 +582,95 @@ mod tests {
             assert!(NativePtys.spawn(nowhere, seen.events()).err().unwrap().contains("/nowhere/at/all"), "not started elsewhere");
             let missing = Spawn { file: "/no/such/shell".to_owned(), ..script("true") };
             assert!(NativePtys.spawn(missing, seen.events()).is_err());
+        });
+    }
+}
+
+/// The same with `cmd`: ConPTY draws its own screen, so only what a shell says is looked for, not how it is laid out.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use tokio::task::LocalSet;
+    use tokio::time::{Instant, sleep};
+
+    use super::*;
+    use crate::base::environment;
+
+    #[derive(Clone, Default)]
+    struct Seen(Rc<RefCell<(String, Option<i32>)>>);
+
+    impl Seen {
+        async fn until(&self, what: &str, done: impl Fn(&str, Option<i32>) -> bool) {
+            let end = Instant::now() + Duration::from_secs(30);
+            loop {
+                if done(&self.0.borrow().0, self.0.borrow().1) {
+                    return;
+                }
+                assert!(Instant::now() < end, "no {what} in {:?}", self.0.borrow());
+                sleep(Duration::from_millis(10)).await;
+            }
+        }
+        async fn says(&self, text: &str) {
+            self.until(text, |output, _| output.contains(text)).await;
+        }
+        async fn ends(&self) -> i32 {
+            self.until("exit", |_, exit| exit.is_some()).await;
+            self.0.borrow().1.unwrap()
+        }
+    }
+
+    fn start(args: &[&str]) -> (Box<dyn Pty>, Seen) {
+        let env = environment::current();
+        let file = env.iter().find(|(name, _)| name.eq_ignore_ascii_case("ComSpec")).map_or("cmd.exe", |(_, value)| value).to_owned();
+        let args = args.iter().map(|&arg| arg.to_owned()).collect();
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+        let seen = Seen::default();
+        let said = seen.0.clone();
+        let events: PtyEvents = Box::new(move |event| match event {
+            PtyEvent::Output(text) => said.borrow_mut().0.push_str(&text),
+            PtyEvent::Exit(code) => said.borrow_mut().1 = Some(code),
+        });
+        (NativePtys.spawn(Spawn { file, args, cwd, cols: 100, rows: 30, env }, events).unwrap(), seen)
+    }
+
+    fn run(test: impl Future<Output = ()>) {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        LocalSet::new().block_on(&runtime, test);
+    }
+
+    #[test]
+    fn a_shell_that_ends_with_3_gives_3_after_its_last_words() {
+        run(async {
+            let (_pty, seen) = start(&["/d", "/c", "echo bye& exit 3"]);
+            assert_eq!(seen.ends().await, 3);
+            assert!(seen.0.borrow().0.contains("bye"), "{:?}", seen.0.borrow());
+            assert!(!seen.0.borrow().0.contains("\u{1b}[6n"), "the console's question is not shown to a page");
+        });
+    }
+
+    #[test]
+    fn takes_what_is_typed_and_is_resized() {
+        run(async {
+            let (pty, seen) = start(&["/d"]);
+            seen.says(">").await;
+            pty.resize(120, 40);
+            pty.write("set /a 6*7\r");
+            seen.says("42").await;
+            pty.write("exit 5\r");
+            assert_eq!(seen.ends().await, 5);
+        });
+    }
+
+    #[test]
+    fn closing_ends_the_shell() {
+        run(async {
+            let (pty, seen) = start(&["/d"]);
+            seen.says(">").await;
+            pty.kill();
+            seen.ends().await;
         });
     }
 }
