@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { test } from 'node:test';
 import { parseGitAction, parseGitRange, parsePrAction, repoPath } from './git-messages.ts';
 
-const root = '/work/web', sha = 'a'.repeat(40);
+const root = path.resolve('/work/web'), sha = 'a'.repeat(40);
 
 test('a path stays in its repository, and out of its .git', () => {
   for (const good of ['src/a.ts', 'é [x].txt', '-odd']) assert.equal(repoPath(good), good);

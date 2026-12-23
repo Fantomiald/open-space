@@ -62,7 +62,11 @@ export function lastWords(result: GitResult): string {
 }
 
 /** The root of the repository holding a folder, null out of any. */
-export const rootOf = remembered(async (folder: string): Promise<string | null> => (await read(folder, ['rev-parse', '--show-toplevel']))?.trim() || null);
+export const rootOf = remembered(async (folder: string): Promise<string | null> => {
+  const root = (await read(folder, ['rev-parse', '--show-toplevel']))?.trim();
+  // on Windows git writes C:/a/b, every other path here is C:\a\b
+  return root ? path.normalize(root) : null;
+});
 
 /** The changed files of `git status --porcelain -z`: a rename counts as its new file, and its old one as deleted. */
 export function parseStatus(text: string): { path: string; code: string }[] {

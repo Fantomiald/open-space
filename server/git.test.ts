@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { commitFiles, commitsSince, dropCommits, headOf, lastWords, parseStatus, pushBranch, rangeFiles, readRepo, Undo, updateBranch } from './git.ts';
+import { commitFiles, commitsSince, dropCommits, headOf, lastWords, parseStatus, pushBranch, rangeFiles, readRepo, rootOf, Undo, updateBranch } from './git.ts';
+import { gitRoot } from './git-messages.ts';
 
 Object.assign(process.env, { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@localhost' });
 const top = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'atrium-git-')));
@@ -18,12 +19,13 @@ function setUp(name: string) {
   mkdirSync(work);
   git(remote, 'init', '--quiet', '--bare', '--initial-branch=main');
   git(work, 'init', '--quiet', '--initial-branch=main');
+  git(work, 'config', 'core.autocrlf', 'false');
   git(work, 'remote', 'add', 'origin', remote);
   writeFileSync(path.join(work, 'a.txt'), 'one\ntwo\nthree\n');
   git(work, 'add', '-A');
   git(work, 'commit', '-qm', 'first');
   git(work, 'push', '-q', '-u', 'origin', 'main');
-  git(path.dirname(other), 'clone', '--quiet', remote, other);
+  git(path.dirname(other), 'clone', '--quiet', '--config', 'core.autocrlf=false', remote, other);
   return { work, other, file: (each: string) => path.join(work, each) };
 }
 
@@ -31,6 +33,13 @@ test('a status with a rename, a conflict and odd names', () => {
   assert.deepEqual(parseStatus('R  new name.txt\0old.txt\0UU both.txt\0?? é.txt\0'), [
     { code: 'R ', path: 'new name.txt' }, { code: 'D ', path: 'old.txt' }, { code: 'UU', path: 'both.txt' }, { code: '??', path: 'é.txt' },
   ]);
+});
+
+test('a repository’s root is written as the computer writes its paths, so that the page’s actions name it', async () => {
+  const { work } = setUp('root');
+  mkdirSync(path.join(work, 'src'));
+  assert.equal(await rootOf(path.join(work, 'src')), work);
+  assert.equal(gitRoot(await rootOf(work)), work);
 });
 
 test('a repository tells the session’s files from the others, then commits only the ones ticked', async () => {
