@@ -43,7 +43,7 @@ const GROUP_PADDING = 6;
 /** a tab being renamed: room to read what is typed */
 const RENAMING = 160;
 /** the tab of the session being asked for */
-const NEW_TAB = 156;
+const NEW_TAB = 164;
 
 /** Whether this page shows the open sessions as tabs. */
 export function useTabbed(): boolean {
@@ -75,8 +75,9 @@ const leastWidth = (tab: Tab) => Math.min(MIN_TAB, widthOf(tab));
 const widthOf = (tab: Tab) => Math.min(MAX_TAB, PADDING + tab.name.length * CHAR + (tab.status ? MARK : 0) + (tab.draft ? MARK : 0));
 
 /** The sections shown in the bar take their room only: the others are behind the button that lists their tabs. */
-function sectionWidth({ name, folded }: { name: string | null; folded: boolean }, first: boolean) {
-  return (first ? 0 : GROUP_GAP) + GROUP_PADDING + (name === null ? 0 : 28 + Math.min(MAX_SECTION, name.length * CHAR) + (folded ? 40 : 0) + GAP);
+function sectionWidth({ name, folded, tabs }: { name: string | null; folded: boolean; tabs: readonly Tab[] }, first: boolean) {
+  const inside = folded ? CHAR * String(tabs.length).length + 4 + (tabs.some((tab) => tab.status) ? MARK - 2 : 0) : 0;
+  return (first ? 0 : GROUP_GAP) + GROUP_PADDING + (name === null ? 0 : 28 + Math.min(MAX_SECTION, name.length * CHAR) + inside + GAP);
 }
 
 function BarMenu({ label, className, button, children }: { label: string; className?: string; button: ReactNode; children: (close: () => void) => ReactNode }) {
@@ -392,7 +393,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
         </BarMenu>
       )}
       {adding ? (
-        <div className="cp-open-tabs__group"><div className="cp-open-tab" data-shown="true">
+        <div className="cp-open-tabs__group" data-adding="true"><div className="cp-open-tab" data-shown="true">
           <span className="cp-open-tab__name"><span className="cp-open-tab__text">{t.focus.newSession}</span></span>
           <button type="button" className="cp-open-tab__close" aria-label={words.closeOne(t.focus.newSession)} title={words.close} onClick={() => { closeLauncher(); focusTab(); }}><CloseIcon /></button>
         </div></div>

@@ -157,6 +157,7 @@ export function themeVariables(style: CustomStyle): Record<string, string> {
     '--shadow-raised': c.light ? '0 1px 2px rgb(24 24 27 / 0.06), 0 4px 12px rgb(24 24 27 / 0.06)' : '0 1px 2px rgb(0 0 0 / 0.5), 0 4px 16px rgb(0 0 0 / 0.35)',
     '--shadow-overlay': c.light ? '0 12px 40px rgb(24 24 27 / 0.14), 0 2px 6px rgb(24 24 27 / 0.06)' : '0 12px 48px rgb(0 0 0 / 0.65)',
     '--glass-shadow': c.light ? '0 12px 32px rgb(24 24 27 / 0.1)' : 'inset 0 1px 0 rgb(255 255 255 / 0.07), 0 18px 50px rgb(4 5 14 / 0.45)',
+    '--tab-raised': c.light ? c.work : mix(c.work, c.text, 0.11),
     '--knob': c.light ? WHITE : '#ececee',
     '--knob-off': c.light ? WHITE : '#c9cace',
     '--theme-floor': c.floor,
