@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { layoutOf, namesOf, PLACES, sheetOf } from './pictures.ts';
 
-const run = (...args: string[]) => spawnSync(process.execPath, [path.join(import.meta.dirname, 'pictures.ts'), ...args], { encoding: 'utf8' });
-const folders = () => readdirSync(os.tmpdir()).filter((name) => name.startsWith('atrium-bench-')).length;
+const script = path.join(import.meta.dirname, 'pictures.ts');
+const run = (...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
 
 describe('the pictures of the page and of the window side by side', () => {
   it('knows a session, a page, a settings section and a dialog', () => {
@@ -15,11 +15,17 @@ describe('the pictures of the page and of the window side by side', () => {
   });
 
   it('lists the places for one that does not exist, and starts nothing', () => {
-    const before = folders();
-    const done = run('--place', 'nowhere', '--out', path.join(os.tmpdir(), 'never-made'));
-    assert.equal(done.status, 2);
-    assert.match(done.stderr, /no place "nowhere": conversation, pipelines, settings, new-session/);
-    assert.equal(folders(), before);
+    // a temporary folder of its own: other tests make atrium-bench-* folders in the shared one at the same time
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'atrium-pictures-'));
+    try {
+      const env = { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp };
+      const done = spawnSync(process.execPath, [script, '--place', 'nowhere', '--out', path.join(tmp, 'never-made')], { encoding: 'utf8', env });
+      assert.equal(done.status, 2);
+      assert.match(done.stderr, /no place "nowhere": conversation, pipelines, settings, new-session/);
+      assert.deepEqual(readdirSync(tmp).filter((name) => name.startsWith('atrium-bench-') || name === 'never-made'), []);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
     // a name every object has is not a place
     assert.equal(run('--place', 'constructor', '--out', 'x').status, 2);
   });
