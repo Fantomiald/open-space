@@ -4,7 +4,7 @@
 //! page. A dialog is an element of its own, over the whole window, for `Place::overlay`. One that is open is not in the
 //! window's tree twice: draw it only while it is.
 
-use rune::{Cursor, Cx, El, HelpLook, Shadow, ScrollSpec, Side, Transition, Tx, TxHandler, col, el, row, text};
+use rune::{Cursor, Cx, El, HelpLook, ScrollSpec, Shadow, Side, TextStyle, Transition, Tx, TxHandler, col, el, row, text};
 use rune_kit::headless;
 
 use super::buttons::icon_button;
@@ -143,6 +143,7 @@ pub struct Select {
     open: bool,
     disabled: bool,
     tall: bool,
+    width: f32,
     shown: Option<String>,
     close: Option<TxHandler>,
     choose: Option<headless::StrHandler>,
@@ -161,7 +162,7 @@ pub fn select(key: &str, name: &str, options: Vec<Opt>, chosen: Option<&str>, op
         }
     });
     let inner = headless::Select::new(key).label(name).options(options).current(chosen).open(open).press_on_return(true).key_repeat(false);
-    Select { inner, open, disabled: false, tall: false, shown, close: None, choose: None }
+    Select { inner, open, disabled: false, tall: false, width: 260.0, shown, close: None, choose: None }
 }
 
 impl Select {
@@ -173,6 +174,12 @@ impl Select {
     /// As tall as in a dialog.
     pub fn tall(mut self) -> Self {
         self.tall = true;
+        self
+    }
+
+    /// How wide its list is, 260 points unless said.
+    pub fn list_width(mut self, width: f32) -> Self {
+        self.width = width;
         self
     }
 
@@ -203,7 +210,8 @@ impl Select {
         let c = theme.colors;
         let height = if self.tall { sizes::CONTROL } else { sizes::HEIGHT };
         let words = self.shown.unwrap_or_default();
-        let mut button = row().w_full().shrink().h(height).pl(10.0).pr(8.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line).focus_ring(2.0, 2.0, c.focus);
+        let mut button =
+            row().w_full().shrink().h(height).pl(10.0).pr(8.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line).focus_ring(2.0, 2.0, c.focus);
         button = button
             .child(text(words.clone()).key("words").font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden())
             .child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted))
@@ -220,9 +228,7 @@ impl Select {
             let line = line.child(words).child(el().size(sizes::ICON_SM, sizes::ICON_SM).children(mark));
             if state.disabled { line.opacity(0.4) } else { line.hover_fill(c.tint_2).focus_fill(c.tint_2).cursor(Cursor::Pointer) }
         };
-        let group = move |at: usize, name: &str| {
-            row().key(format!("group{at}")).px(8.0).pt(6.0).pb(2.0).child(text(name.to_owned()).font(sizes::CAPTION).color(c.text_muted))
-        };
+        let group = move |at: usize, name: &str| row().key(format!("group{at}")).px(8.0).pt(6.0).pb(2.0).child(text(name.to_owned()).font(sizes::CAPTION).color(c.text_muted));
         let (close, choose) = (self.close, self.choose);
         self.inner
             .on_choose_handler(std::rc::Rc::new(move |mut state, id, tx| {
@@ -235,7 +241,7 @@ impl Select {
             }))
             .disabled(self.disabled)
             .trigger(button)
-            .surface(surface(theme).min_w(200.0).max_w(420.0).max_h(320.0))
+            .surface(surface(theme).w(self.width).max_h(320.0))
             .rows_container(col().w_full())
             .wrap_rows(|rows| col().w_full().min_h(0.0).padding(4.0).scroll(ScrollSpec::default()).child(rows))
             .render_option(option)
@@ -297,7 +303,7 @@ impl Dialog {
         self
     }
 
-    /// The buttons at its foot, always in sight, the main one first.
+    /// The buttons at its foot, on the right and always in sight: what leaves first, the main one last.
     pub fn actions(mut self, actions: impl IntoIterator<Item = El>) -> Self {
         self.actions = actions.into_iter().collect();
         self
@@ -326,19 +332,19 @@ impl Dialog {
             Shape::Titled => {
                 let line = || el().w_full().h(1.0).fill(c.tint_2);
                 // the cross comes last: Tab goes through the content first, and what opens the dialog does not land on it
-                let title = text(self.title.clone()).font(sizes::STRONG).color(c.text).truncate().w_full();
+                let title = text(self.title.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).truncate().w_full();
                 let head = row().w_full().h(52.0).pl(20.0).pr(52.0).items_center().fill(c.head).role("heading").label(self.title.clone()).child(title.a11y_hidden());
                 let body = col().key("body").w_full().min_h(0.0).shrink().gap(16.0).padding(20.0).scroll(ScrollSpec::default()).children(self.body);
                 let mut panel = panel.w(self.width.min(room.0)).max_h(room.1.min(576.0)).child(head).child(line()).child(body);
                 if !self.actions.is_empty() {
-                    panel = panel.child(line()).child(row().w_full().px(20.0).py(12.0).gap(8.0).children(self.actions));
+                    panel = panel.child(line()).child(row().w_full().px(20.0).py(12.0).gap(8.0).justify_end().children(self.actions));
                 }
                 let close = icon_button(format!("{}-close", self.key), atrium_core::words::t().settings.close, icons::close()).disabled(self.locked);
                 let close = match &self.close {
                     Some(handler) => close.on_press(handler.clone()),
                     None => close,
                 };
-                panel.child(row().pin(Some(12.0), Some(12.0), None, None).child(close.build(theme)))
+                panel.child(row().pin(None, Some(12.0), Some(12.0), None).child(close.build(theme)))
             }
         };
         let mut layer = vec![];

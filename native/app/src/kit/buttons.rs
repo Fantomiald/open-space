@@ -155,7 +155,7 @@ impl Button {
         let idle = !self.disabled && !self.busy && self.refused.is_none();
         let (height, padding, radius) = if self.small { (sizes::HEIGHT_SMALL, 8.0, sizes::RADIUS_SM) } else { (sizes::HEIGHT, 10.0, sizes::RADIUS_MD) };
         let mut body = row().h(height).items_center().justify_center().gap(6.0).radius(radius).fill(paint.fill).hover_group();
-        body = if self.icon_only { body.w(height) } else { body.px(padding).shrink().max_w_full() };
+        body = if self.icon_only { body.w(height) } else { body.px(padding).w_fit().shrink().max_w_full() };
         if let Some(edge) = paint.edge {
             body = body.box_shadow(edge);
         }
@@ -178,10 +178,8 @@ impl Button {
         if self.disabled && self.tone != Tone::Primary || self.refused.is_some() {
             body = body.opacity(0.4);
         }
-        let mut button = headless::Button::new(ring(body, theme).busy(self.busy).key(self.key))
-            .label(self.name)
-            .disabled(self.disabled)
-            .aria_disabled(self.busy || self.refused.is_some());
+        let mut button =
+            headless::Button::new(ring(body, theme).busy(self.busy).key(self.key)).label(self.name).disabled(self.disabled).aria_disabled(self.busy || self.refused.is_some());
         if let Some(said) = self.refused.or(self.help) {
             button = button.description(said);
         }

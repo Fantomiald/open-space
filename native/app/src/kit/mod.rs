@@ -6,10 +6,13 @@
 
 pub mod autosave;
 pub mod buttons;
+pub mod chart;
 pub mod choices;
 pub mod fields;
+pub mod frames;
 pub mod over;
 pub mod qr;
+pub mod shown;
 pub mod undo;
 
 #[cfg(test)]
@@ -19,6 +22,7 @@ pub use buttons::{Button, Tone, icon_button};
 pub use choices::{Choice, Slider, segmented, switch};
 pub use fields::{Field, NumberField, Typed, typed_number};
 pub use over::{Dialog, Opt, Popover, dress, over, select};
+pub use shown::Copied;
 
 use rune::El;
 

@@ -248,8 +248,9 @@ pub fn dressed(atrium: Atrium, make: impl FnOnce(Atrium) -> App<Atrium>) -> App<
     app
 }
 
-/// What every window does before it draws: its size and its motion.
+/// What every window does before it draws: its size, its motion, and what the controls share.
 pub fn dress(app: &Atrium, cx: &mut Cx<Atrium>) {
+    crate::kit::dress(&app.look.theme, cx);
     cx.zoom(app.look.zoom() * cx.system_text_scale());
     // off, the system still decides
     if app.look.choice.reduce_motion {

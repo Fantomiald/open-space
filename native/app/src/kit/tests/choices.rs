@@ -4,7 +4,12 @@ use crate::kit::{Choice, Slider, segmented, switch};
 use rune::{Cx, El, Key, row};
 
 fn views() -> Vec<Choice> {
-    vec![Choice::new("list", "Liste").icon(icons::columns()), Choice::new("graph", "Graphe"), Choice::new("room", "Salon").count("3", true), Choice::new("off", "Indisponible").disabled(true)]
+    vec![
+        Choice::new("list", "Liste").icon(icons::columns()),
+        Choice::new("graph", "Graphe"),
+        Choice::new("room", "Salon").count("3", true),
+        Choice::new("off", "Indisponible").disabled(true),
+    ]
 }
 
 fn view(desk: &Desk, _: &mut Cx<Desk>) -> El {
@@ -110,4 +115,17 @@ fn long_choices_stay_in_a_narrow_row() {
     let ends: Vec<f32> = ["ask-a", "ask-b", "ask-c"].map(|key| bench.element(key).rect).map(|[x, _, w, _]| x + w).to_vec();
     assert!(ends.iter().all(|end| *end <= 260.0), "{ends:?}");
     assert!(bench.element("ask-c").rect[2] >= 30.0, "the short one keeps its word");
+}
+
+/// In a column that stretches what it holds, a control stays as wide as what it says.
+#[test]
+fn a_control_is_as_wide_as_its_words_in_a_column() {
+    let bench = Bench::of(Desk::default(), |desk, _| {
+        let t = &desk.theme;
+        let choices = vec![Choice::new("a", "Oui"), Choice::new("b", "Non")];
+        rune::col().w_full().children([segmented("ask", "Avis", choices, Some(0)).build(t), crate::kit::Button::new("go", "Envoyer").build(t)])
+    });
+    for key in ["ask", "go"] {
+        assert!(bench.element(key).rect[2] < 120.0, "{key}: {:?}", bench.element(key).rect);
+    }
 }

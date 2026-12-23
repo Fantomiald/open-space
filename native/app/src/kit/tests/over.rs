@@ -83,6 +83,8 @@ fn a_dialog_closes_by_its_cross_and_by_a_click_outside_but_not_inside() {
     assert_eq!((x + w / 2.0, w), (500.0, 544.0));
     bench.click_at(x + 20.0, y + h - 5.0);
     assert!(bench.rt.state.open);
+    let [cross, top, side, _] = bench.element("sure-close").rect;
+    assert_eq!((cross + side, top), (x + w - 12.0, y + 12.0), "at the top right");
     bench.click("sure-close");
     assert!(!bench.rt.state.open);
     bench.click("ask");
@@ -193,6 +195,16 @@ fn a_select_opens_on_its_value_and_the_keyboard_chooses() {
     assert_eq!(bench.focused().as_deref(), Some("effort-trigger"));
     let heard = bench.heard("combo-box", "Effort");
     assert_eq!(heard["value"], "max", "{heard}");
+}
+
+/// No emptier than its choices, even when a line under one goes to the next line.
+#[test]
+fn the_list_of_a_select_is_as_tall_as_its_choices() {
+    let mut bench = Bench::of(Desk { picked: "low".into(), ..Desk::default() }, a_select);
+    bench.click("effort-trigger");
+    let [_, top, _, height] = bench.element("effort-content").rect;
+    let [_, last, _, tall] = bench.element("effort-option-max").rect;
+    assert!((top + height - (last + tall) - 5.0).abs() < 1.5, "{top} {height} {last} {tall}");
 }
 
 #[test]

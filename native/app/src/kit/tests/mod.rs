@@ -1,16 +1,20 @@
 //! Every control with real clicks and keys, in a window of its own, and what a screen reader hears of it.
 
 mod buttons;
+mod chart;
 mod choices;
 mod fields;
+mod frames;
 mod kept;
 mod over;
 mod qr;
+mod shown;
 
 use rune::runtime::ElementInfo;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};
 
-use crate::kit::Typed;
+use crate::kit::autosave::Status;
+use crate::kit::{Copied, Typed};
 use crate::theme::{Theme, sizes};
 
 /// What the controls of a test act on.
@@ -30,6 +34,9 @@ pub struct Desk {
     pub open: bool,
     pub place: (f32, f32),
     pub picked: String,
+    pub copied: Copied,
+    pub status: Option<Status>,
+    pub hovered: Option<usize>,
 }
 
 pub type Drawn = fn(&Desk, &mut Cx<Desk>) -> El;
@@ -49,6 +56,7 @@ impl Bench {
         let mut spec = AppSpec::<Desk>::without_init("Controls", window, view);
         spec.fonts = sizes::FONTS;
         spec.families = sizes::FAMILIES;
+        spec.poll = Some(|desk, now, _| desk.copied.poll(now));
         let mut rt = spec.with_state(desk).headless_runtime(window, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         let mut bench = Self { rt };

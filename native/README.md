@@ -95,6 +95,22 @@ A picture of all of it in one style, with no window (macOS), from `native/`:
 cargo build --example theme_plate && sandbox-exec -f no-window.sb target/debug/examples/theme_plate nord plate.png
 ```
 
+## The shared controls
+
+`app/src/kit` has each control of the page once: buttons, segmented choices, switch, select, slider, fields, number field, badges, cards, dialog, popover, tooltip, tabs, table, meters, skeletons, page head, panel frame, row of a setting, save note, copy button, scrolling name, resize handle, bar chart, QR code. A screen does not draw one again. Their roles, keys and focus come from `rune_kit::headless`, their look from [docs/DESIGN.md](../docs/DESIGN.md).
+
+- A control takes the theme and keeps nothing: `Button::new("save", words.save).tone(Tone::Primary).on_press(..).build(&app.look.theme)`. What it needs from one frame to the next is a field of the screen: whether it is open, a `TextEdit`, a `Typed` for a number, a `Copied` (whose `poll` the screen calls).
+- The key given to a control is the one of the element that has the keyboard; its parts add to it (`<key>-box`, `<key>-close`, `<key>-option-<id>`).
+- `Popover` and `select` give their button back and push what is open in a `layer`; `over(page, layer)` puts it over the page. A `Dialog` is an element for the `overlay` hook of `Place`, drawn only while it is open. Mark the action it should start on with `.autofocus()`.
+- `Button::busy` for what is under way (it keeps the keyboard, a press does nothing), `refused(why)` for what cannot act yet, `disabled` for the rest.
+- `Autosave` saves an editor by itself. Answer `Saving::Away` when the server is not there: the draft is kept, the note says so, and it is sent when the server is back. `flush` returns false when the editor closes on a draft that is not saved: do not drop it. `Undo` keeps the steps of a value.
+
+A picture of every control in every state, with no window (macOS), from `native/`; a script and `dialog`, `popover` or `select` may follow:
+
+```sh
+cargo build --example kit_plate && sandbox-exec -f no-window.sb target/debug/examples/kit_plate classic plate.png
+```
+
 ## How a piece of state is written
 
 A piece is a folder of `core/src/state/`: a struct with `hear(&Message, &mut Effects)`.
@@ -112,6 +128,9 @@ A piece is a folder of `core/src/state/`: a struct with `hear(&Message, &mut Eff
 - Keep the same elements around a scroll view: one added beside it mounts it again, at its end.
 - Give `.key(..)` to siblings that come and go: an element without one takes the identity of its place.
 - A selector of keys names every keyed ancestor, those a library adds included: the field of `auto_grow` is `s-<id>/composer/scroll/message`. In code, `tx.focus_in("s-<id>", "query", ..)`.
+- `pin` takes left, top, right, bottom, in this order.
+- A field is asked for again (`on_edit`) between a key and `on_input_change`: what it does there must give the same text twice.
+- A list that opens needs a width of its own: with only a least and a most, lines that wrap make it too tall.
 - A `native_view` enters the window after the frame is drawn, waking nobody: ask with `tx.after_presented`.
 - In tests, tap with `pointer_down` and `pointer_up` (`click` settles animations first), scroll with `set_wheel_glide(false)` and `wheel`, or `wheel_event` to reach `on_wheel`.
 - Keys are named as the DOM names them (`Enter`, `ArrowDown`).

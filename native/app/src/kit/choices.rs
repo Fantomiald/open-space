@@ -109,7 +109,7 @@ impl Segmented {
             let body = body.key(format!("{}-{}", self.key, choice.id)).focus_ring(2.0, -2.0, c.focus);
             control = control.item(headless::SegmentedItem::new(choice.id, choice.name).disabled(choice.disabled).visual(body));
         }
-        let ground = row().key(self.key).padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2).shrink().max_w_full();
+        let ground = row().key(self.key).padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2).w_fit().shrink().max_w_full();
         control.container(if self.disabled { ground.opacity(0.4) } else { ground }).build()
     }
 }

@@ -153,7 +153,7 @@ impl Grid {
         grid.format(0);
         if version >= 7 {
             let version = version as u32;
-            let rest = (0..12).fold(version, |rest, _| rest << 1 ^ (rest >> 11) * 0x1f25);
+            let rest = (0..12).fold(version, |rest, _| (rest << 1) ^ ((rest >> 11) * 0x1f25));
             let bits = version << 12 | rest;
             for at in 0..18 {
                 let (a, b, on) = (size - 11 + at % 3, at / 3, bits >> at & 1 == 1);
@@ -187,7 +187,7 @@ impl Grid {
     /// The 15 format bits (level and mask, protected by BCH), in both copies, and the dark module.
     fn format(&mut self, mask: u32) {
         let data = LEVEL_M << 3 | mask;
-        let rest = (0..10).fold(data, |rest, _| rest << 1 ^ (rest >> 9) * 0x537);
+        let rest = (0..10).fold(data, |rest, _| (rest << 1) ^ ((rest >> 9) * 0x537));
         let bits = (data << 10 | rest) ^ 0x5412;
         let bit = |at: usize| bits >> at & 1 == 1;
         for at in 0..=5 {
