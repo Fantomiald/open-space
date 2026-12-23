@@ -479,7 +479,7 @@ describe('Metro', { skip: process.platform === 'win32' }, () => {
     await served(root);
     const whole: PastLaunch = { ms: 280_000, built: 300, whole: true }, short: PastLaunch = { ms: 20_000, built: 2, whole: false };
     writeFileSync(timesFile, JSON.stringify({ [[native, 'Randos', 'Debug'].join('\n')]: [whole, short], [[native, '.:expo', 'Debug'].join('\n')]: [whole, short] }));
-    const { deps, running } = engine(root), apps = new SimulatorApps({ ...deps, timesFile });
+    const { deps, running } = engine(root), apps = new SimulatorApps({ ...deps, timesFile, now: () => 0 });
     after(() => apps.shutdown());
     assert.deepEqual((await apps.launch('s1')).usual, short);
     writeFileSync(path.join(native, 'Podfile'), '');
