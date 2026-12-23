@@ -329,8 +329,13 @@ impl Teams {
             if run.borrow().ended == Some(true) || !member_of(run, &target).is_some_and(|live| can_send_back(&live)) {
                 continue;
             }
-            let words = [Some(whole), member.reason.as_deref(), Some(note.as_str())].into_iter().flatten().find(|words| !words.is_empty());
-            self.rework(plan, run, &target, words.unwrap_or_default(), Some(id)).await;
+            let words = [Some(whole), member.reason.as_deref(), Some(note.as_str())].into_iter().flatten().find(|words| !words.is_empty()).unwrap_or_default();
+            // stopped while the one before was starting; a script sent back holds itself (start_script)
+            if run.borrow().halted == Some(true) && !is_script(&target) {
+                self.hold_send_back(plan, run, &target, words, id);
+            } else {
+                self.rework(plan, run, &target, words, Some(id)).await;
+            }
         }
         self.advance(run.clone()).await;
         self.rest(run, id);
@@ -340,14 +345,13 @@ impl Teams {
     /// A member sent back by another is done again: the sender, when it is a member, takes the work back (the lead already
     /// heard it).
     async fn give_back(self: &Rc<Self>, plan: &TeamPlan, run: &Run, id: &str, name: &str, told: &str, owed: Owed) {
-        let redoing = member_of(run, id).is_none_or(|member| member.sent_back != owed.times);
-        if !redoing {
+        let again = member_of(run, id).is_none_or(|member| member.sent_back != owed.times);
+        if !again {
             changed(run, id, |member| member.return_to = None);
         }
         let Some(sender) = owed.to.filter(|to| to != LEAD).and_then(|to| member_of(run, &to)) else { return };
-        if redoing {
-            // it waits for the scripts between them, and takes the work back once they passed on the new one
-            self.hold_back(plan, run, &sender.member_id, id);
+        // sent back again by that very one: the member's next turn answers it
+        if again && member_of(run, id).is_some_and(|member| member.return_to.as_deref() == Some(sender.member_id.as_str())) {
             return self.store();
         }
         let text = (self.words(run).returned)(name, told);
@@ -375,8 +379,9 @@ impl Teams {
         }
     }
 
-    /// Whether a member takes a redone work back later (take_back): once the scripts between it and that work passed, or,
-    /// in a run stopped or closed while the next agents were starting, once it goes on.
+    /// Whether a member takes a redone work back later (take_back): once that work is done, when it was sent back again
+    /// meanwhile; once the scripts between it and that work passed; once the run goes on, when it was stopped or closed
+    /// while the next agents were starting.
     fn hold_back(&self, plan: &TeamPlan, run: &Run, id: &str, redone: &str) -> bool {
         let held = &mut *run.borrow_mut();
         let Some(member) = held.members.iter().position(|member| member.member_id == id) else { return false };
@@ -385,7 +390,8 @@ impl Teams {
             all.push(redone.to_owned());
         }
         let stopped = held.halted == Some(true) || held.ended == Some(true);
-        if !stopped && scripts_to_pass(&plan.crew.members, &held.members, id, &all).is_empty() {
+        let redoing = held.members.iter().any(|each| each.step != MemberStep::Done && all.contains(&each.member_id));
+        if !stopped && !redoing && scripts_to_pass(&plan.crew.members, &held.members, id, &all).is_empty() {
             return false;
         }
         held.members[member].takes_back = Some(all);
@@ -397,9 +403,16 @@ impl Teams {
         let ids: Vec<String> = run.borrow().members.iter().map(|member| member.member_id.clone()).collect();
         let members = &plan.crew.members;
         for id in ids {
+            // stopped or closed while the one before was starting: the others keep what they are owed
+            if run.borrow().halted == Some(true) || run.borrow().ended == Some(true) {
+                return;
+            }
             let Some(member) = member_of(run, &id) else { continue };
             let Some(own) = members.iter().find(|each| each.id == id) else { continue };
             let Some(redone) = member.takes_back.filter(|_| member.step == MemberStep::Started || MEMBER_ENDS.contains(&member.step)) else { continue };
+            if redone.iter().any(|redone| member_of(run, redone).is_some_and(|redone| redone.step != MemberStep::Done)) {
+                continue;
+            }
             // more of what it sent back is still being redone: a script runs once, on all of it
             if own.script.is_some() && run.borrow().members.iter().any(|each| each.return_to.as_deref() == Some(id.as_str())) {
                 continue;

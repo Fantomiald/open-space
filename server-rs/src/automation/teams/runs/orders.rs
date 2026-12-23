@@ -13,6 +13,9 @@ use crate::automation::teams::{Run, TeamPlan, Teams};
 use crate::base::text;
 use crate::i18n::st;
 
+/// Before a member's id in `cut`: its send back was written down in a stopped run, and its note has not left.
+const UNSENT: &str = "unsent ";
+
 /// Why a member cannot be sent back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendBackError {
@@ -123,10 +126,18 @@ impl Teams {
 
     /// `send_back` once it is allowed, as also a KO does for those the pipeline links to it.
     pub(crate) async fn rework(self: &Rc<Self>, plan: &TeamPlan, run: &Run, member_id: &str, words: &str, from: Option<&str>) {
+        let Some(text) = self.note_send_back(plan, run, member_id, words, from) else { return };
+        let message = self.sent_back_text(plan, run, &text, from);
+        self.wake(plan, run, member_id, &message).await;
+        self.advance(run.clone()).await;
+    }
+
+    /// Writes a send back down, in the run and in its room; the note as it goes to the member.
+    fn note_send_back(&self, plan: &TeamPlan, run: &Run, member_id: &str, words: &str, from: Option<&str>) -> Option<String> {
         let text = said(words);
         {
             let mut held = run.borrow_mut();
-            let Some(member) = member_mut(&mut held, member_id) else { return };
+            let member = member_mut(&mut held, member_id)?;
             member.sent_back = Some(Num(member.sent_back.map_or(0.0, |times| times.0) + 1.0));
             member.return_to = from.map(str::to_owned);
             member.error = None;
@@ -135,9 +146,29 @@ impl Teams {
         self.post(run, post);
         // before anything is awaited: a script after it, running or cut, works on what is about to change
         self.rewind_after(plan, run, member_id, None, false);
-        let message = self.sent_back_text(plan, run, &text, from);
-        self.wake(plan, run, member_id, &message).await;
-        self.advance(run.clone()).await;
+        Some(text)
+    }
+
+    /// A send back in a run stopped before its note left: it waits, interrupted, for the run to go on.
+    pub(crate) fn hold_send_back(&self, plan: &TeamPlan, run: &Run, member_id: &str, words: &str, from: &str) {
+        if self.note_send_back(plan, run, member_id, words, Some(from)).is_none() {
+            return;
+        }
+        let held = &mut *run.borrow_mut();
+        if let Some(member) = member_mut(held, member_id) {
+            member.step = MemberStep::Interrupted;
+        }
+        held.cut.get_or_insert_default().extend([member_id.to_owned(), format!("{UNSENT}{member_id}")]);
+    }
+
+    /// The note of a send back that waited for the run to go on.
+    async fn send_held_note(self: &Rc<Self>, plan: &TeamPlan, run: &Run, member: &TeamRunMember) {
+        let note = (run.borrow().feed.iter().flatten())
+            .rfind(|post| post.kind == PostKind::SentBack && post.members.iter().flatten().any(|id| *id == member.member_id))
+            .and_then(|post| post.text.clone())
+            .unwrap_or_default();
+        let message = self.sent_back_text(plan, run, &note, member.return_to.as_deref());
+        self.wake(plan, run, &member.member_id, &message).await;
     }
 
     /// A script's run that no longer counts stops: the step waits to run again, after the user's go when it is behind one.
@@ -309,13 +340,24 @@ impl Teams {
         }
         let plan = self.plan_of(&run);
         let ids: Vec<String> = run.borrow().members.iter().map(|member| member.member_id.clone()).filter(|id| cut.contains(id)).collect();
-        for id in ids {
+        for (at, id) in ids.iter().enumerate() {
+            // stopped again while a session started: those left wait for the next time
+            if run.borrow().halted == Some(true) {
+                let left = cut.iter().filter(|each| ids[at..].iter().any(|id| id == each.trim_start_matches(UNSENT))).cloned();
+                run.borrow_mut().cut.get_or_insert_default().extend(left);
+                self.store();
+                break;
+            }
             // as it stands now that its turn comes: a script started before it may have waited
-            let Some(member) = member_of(&run, &id).filter(|member| member.step == MemberStep::Interrupted) else { continue };
+            let Some(member) = member_of(&run, id).filter(|member| member.step == MemberStep::Interrupted) else { continue };
             // a script that was cut runs again from its start, after the user's go when it is behind one
             if member.script.is_some() {
                 if let Some(plan) = &plan {
                     self.wake(plan, &run, &member.member_id, words.go_on).await;
+                }
+            } else if cut.contains(&format!("{UNSENT}{id}")) {
+                if let Some(plan) = &plan {
+                    self.send_held_note(plan, &run, &member).await;
                 }
             } else if let Some(session) = member.session_id.filter(|session| alive(self.host.session_state(session))) {
                 if let Some(member) = member_mut(&mut run.borrow_mut(), &member.member_id) {

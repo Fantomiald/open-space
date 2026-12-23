@@ -571,6 +571,188 @@ fn gives_no_work_back_into_a_stopped_run() {
     });
 }
 
+/// keeps the review's due when a check beside it fails while another agent is still starting
+#[test]
+fn keeps_the_reviews_due_when_a_check_beside_it_fails_meanwhile() {
+    for window in [false, true] {
+        local(async move {
+            let made = setup();
+            let gates: Rc<RefCell<Vec<oneshot::Sender<()>>>> = Rc::default();
+            if window {
+                slow(&made, &gates);
+            }
+            let members = json!([
+                member("m1", "Dev", json!({ "afterKo": ["m2", "m3"] })),
+                member("m2", "Review", json!({ "after": ["m1"] })),
+                member("m3", "Check", json!({ "after": ["m1"], "script": { "command": "npm test", "minutes": 10, "keys": [] } })),
+                member("m4", "Slow", json!({ "after": ["m1"], "wait": { "kind": "you" } })),
+            ]);
+            let (_, run) = launched_on(&made, json!({ "members": members })).await;
+            made.turn("s2").await;
+            made.end_script(0, script_result(Some(0), "", false)).await;
+            // the review says KO: Dev is sent back and owes it the redone work
+            made.teams.verdict("s3", false, "a bug").await.expect("said");
+            made.turn("s3").await;
+            run.borrow_mut().members[3].approved = Some(true);
+            let teams = made.teams.clone();
+            let ending = spawn_local(async move { teams.turn_ended("s2", TurnEnd::Done).await });
+            settle().await;
+            made.end_script(1, script_result(Some(1), "", false)).await;
+            open(&gates).await;
+            ending.await.expect("ended");
+            let due = made.sent_to("s3").len();
+            made.reply("s2", "Fixed both.").await;
+            made.end_script(2, script_result(Some(0), "", false)).await;
+            assert_eq!(step_of(&run, "m2"), Started, "the review looks at the redone work (window: {window})");
+            assert!(!made.sent_to("s3").is_empty());
+            // once, not once from each way it is owed
+            assert_eq!(made.sent_to("s3").len(), if window { due + 1 } else { due });
+            assert_eq!(now_of(&run, "m2").takes_back, None);
+        });
+    }
+}
+
+/// A new session for this agent starts only once the test opens its gate.
+fn gated(made: &Made, name: &'static str, gates: &Rc<RefCell<Vec<oneshot::Sender<()>>>>) {
+    let gates = gates.clone();
+    made.fake.starter.replace(Some(Rc::new(move |asked: &StartAsked, _| {
+        if asked.name != name {
+            return None;
+        }
+        let (open, gate) = oneshot::channel::<()>();
+        gates.borrow_mut().push(open);
+        Some(
+            async move {
+                let _ = gate.await;
+                Ok(format!("again-{name}"))
+            }
+            .boxed_local(),
+        )
+    })));
+}
+
+/// Back, Front and Side, then a Review whose KO sends the three back.
+async fn three_sent_back(made: &Made) -> Run {
+    let members = json!([
+        member("m1", "Back", json!({ "afterKo": ["m4"] })),
+        member("m2", "Front", json!({ "afterKo": ["m4"] })),
+        member("m3", "Side", json!({ "afterKo": ["m4"] })),
+        member("m4", "Review", json!({ "after": ["m1", "m2", "m3"] })),
+    ]);
+    let (_, run) = launched_on(made, json!({ "members": members })).await;
+    for session in ["s2", "s3", "s4"] {
+        made.turn(session).await;
+    }
+    run
+}
+
+/// gives a sent back agent its note once the run goes on, when it was stopped before the note left
+#[test]
+fn keeps_the_note_of_a_send_back_a_stop_cut_short() {
+    for restarted in [false, true] {
+        local(async move {
+            let made = setup();
+            let gates: Rc<RefCell<Vec<oneshot::Sender<()>>>> = Rc::default();
+            let run = three_sent_back(&made).await;
+            // Back's session is gone: sending it back starts a new one, which takes a while
+            made.fake.states.borrow_mut().remove("s2");
+            gated(&made, "Back", &gates);
+            made.teams.verdict("s5", false, "a bug").await.expect("said");
+            let teams = made.teams.clone();
+            let ending = spawn_local(async move { teams.turn_ended("s5", TurnEnd::Done).await });
+            settle().await;
+            assert_eq!(gates.borrow().len(), 1, "Back is starting");
+            made.teams.halt(&id_of(&run));
+            let before = made.sent_count();
+            open(&gates).await;
+            ending.await.expect("ended");
+            assert_eq!(made.sent_count(), before, "nothing goes to a stopped run");
+            assert_eq!([step_of(&run, "m2"), step_of(&run, "m3")], [Interrupted, Interrupted]);
+            if restarted {
+                let again = setup_on(&made.file);
+                *again.fake.states.borrow_mut() = made.fake.states.borrow().clone();
+                again.teams.load();
+                assert!(again.teams.go_on(&id_of(&run)).await);
+                assert!(again.was_sent("s3", "a bug") && again.was_sent("s4", "a bug"));
+            } else {
+                assert!(made.teams.go_on(&id_of(&run)).await);
+                for (session, id) in [("s3", "m2"), ("s4", "m3")] {
+                    assert!(made.sent_to(session).iter().any(|text| text.contains("Review") && text.contains("a bug")), "{id} gets its note");
+                    assert_eq!((step_of(&run, id), now_of(&run, id).return_to), (Started, Some("m4".to_owned())));
+                }
+                assert_eq!(run.borrow().cut, None);
+            }
+        });
+    }
+}
+
+/// stops giving notes when the run is stopped again while it goes on
+#[test]
+fn stops_going_on_when_stopped_again_meanwhile() {
+    local(async {
+        let made = setup();
+        let gates: Rc<RefCell<Vec<oneshot::Sender<()>>>> = Rc::default();
+        let run = three_sent_back(&made).await;
+        made.fake.states.borrow_mut().remove("s2");
+        gated(&made, "Back", &gates);
+        made.teams.verdict("s5", false, "a bug").await.expect("said");
+        let teams = made.teams.clone();
+        let ending = spawn_local(async move { teams.turn_ended("s5", TurnEnd::Done).await });
+        settle().await;
+        made.teams.halt(&id_of(&run));
+        open(&gates).await;
+        ending.await.expect("ended");
+        // Front's session is gone too: going on starts a new one, and the user stops the run again meanwhile
+        made.fake.states.borrow_mut().remove("s3");
+        gated(&made, "Front", &gates);
+        let (teams, id) = (made.teams.clone(), id_of(&run));
+        let going = spawn_local(async move { teams.go_on(&id).await });
+        settle().await;
+        assert_eq!(gates.borrow().len(), 1, "Front is starting");
+        made.teams.halt(&id_of(&run));
+        let before = made.sent_count();
+        open(&gates).await;
+        going.await.expect("went on");
+        assert_eq!(made.sent_count(), before, "nothing goes to a stopped run");
+        assert_eq!(step_of(&run, "m3"), Interrupted);
+        assert!(made.teams.go_on(&id_of(&run)).await);
+        assert!(made.was_sent("s4", "a bug"), "Side gets its note in the end");
+    });
+}
+
+/// gives no other redone work back once the run is stopped while a first one is taken back
+#[test]
+fn takes_nothing_back_into_a_stopped_run() {
+    local(async {
+        let made = setup();
+        let gates: Rc<RefCell<Vec<oneshot::Sender<()>>>> = Rc::default();
+        let members = json!([member("m1", "Dev", json!({})), member("m2", "Review", json!({ "after": ["m1"] })), member("m3", "Audit", json!({ "after": ["m1"] })),]);
+        let (_, run) = launched_on(&made, json!({ "members": members })).await;
+        for session in ["s2", "s3", "s4"] {
+            made.turn(session).await;
+        }
+        for reviewer in [1, 2] {
+            run.borrow_mut().members[reviewer].takes_back = Some(vec!["m1".to_owned()]);
+        }
+        made.fake.states.borrow_mut().remove("s3");
+        gated(&made, "Review", &gates);
+        made.teams.halt(&id_of(&run));
+        let (teams, id) = (made.teams.clone(), id_of(&run));
+        let going = spawn_local(async move { teams.go_on(&id).await });
+        settle().await;
+        assert_eq!(gates.borrow().len(), 1, "Review is starting");
+        made.teams.halt(&id_of(&run));
+        let before = made.sent_to("s4").len();
+        open(&gates).await;
+        going.await.expect("went on");
+        assert_eq!(made.sent_to("s4").len(), before, "nothing goes to a stopped run");
+        assert_eq!(now_of(&run, "m3").takes_back, Some(vec!["m1".to_owned()]));
+        made.teams.go_on(&id_of(&run)).await;
+        assert_eq!(made.sent_to("s4").len(), before + 1);
+        assert_eq!(now_of(&run, "m3").takes_back, None);
+    });
+}
+
 /// The session of the agent "Slow" starts only once the test opens its gate.
 fn slow(made: &Made, gates: &Rc<RefCell<Vec<oneshot::Sender<()>>>>) {
     let gates = gates.clone();
