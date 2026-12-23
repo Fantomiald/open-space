@@ -109,6 +109,15 @@ describe('Normalizer on a real turn that edits and writes files (2.1.318)', () =
   });
 });
 
+describe('Normalizer on a refused sign-in (captured with 2.1.354)', () => {
+  it('says the account is signed out, on that turn only', () => {
+    const { normalizer, results } = replay('signed-out');
+    assert.equal(results[0]?.signedOut, true);
+    normalizer.handle({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 500' });
+    assert.equal(results[1]?.signedOut, undefined);
+  });
+});
+
 describe('Normalizer on a turn stopped by the usage limit (built from a 2.1.319 transcript)', () => {
   it('tells the limit once, with the reset time of the last rate limit event in milliseconds', () => {
     const { limits, results } = replay('rate-limit-hit');

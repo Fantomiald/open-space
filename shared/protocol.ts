@@ -25,9 +25,11 @@ import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
 import type { ShortcutAction } from './shortcuts.ts';
+import type { ToolLogos } from './tool-logos.ts';
 import type { HiddenServers, ToolsState, ToolUses } from './tools.ts';
-import type { CatalogMod, ModAnswer, ModInfo, ModSettings } from './mods.ts';
+import type { CatalogMod, ModAnswer, ModInfo, ModSort, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
+import type { ComputerAnswer, ComputerApp, ComputerState, ComputerSupport } from './computer.ts';
 import type { CostReport } from './usage.ts';
 import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
 import type { PushDetail } from './push.ts';
@@ -134,7 +136,7 @@ export interface ClaudeInfo { found: boolean; version?: string; path?: string }
  * Who Claude Code is signed in as (`claude auth status`): the account every session uses. `busy` while a login or a
  * logout asked from the settings runs, `failed` why the last one did not work.
  */
-export interface ClaudeAccount { loggedIn: boolean; email?: string; org?: string; orgId?: string; plan?: string; via?: string; busy?: 'login' | 'logout'; failed?: string }
+export interface ClaudeAccount { loggedIn: boolean; email?: string; org?: string; orgId?: string; plan?: string; via?: string; signedInUntil?: string; busy?: 'login' | 'logout'; failed?: string }
 /** `ClaudeAccount.failed` as a phone gets it: the reason can name paths of the computer, so it stays there (server/device-scope.ts) */
 export const FAILED_ON_COMPUTER = '\u0000computer';
 
@@ -147,7 +149,9 @@ export const ACCOUNT_ID = /^[a-z0-9-]{0,24}$/;
  * A Claude account the sessions can run on: the main one (id MAIN_ACCOUNT), or one added in Open Space, signed in in a
  * Claude Code config folder of its own whose other files are the main one's (server/accounts.ts). `quota`: its last usage.
  */
-export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; /** models this month's `spent` misses, for want of a price */ uncounted?: string[]; pinnedEmail?: string; color?: AccountColor }
+export interface AccountInfo extends ClaudeAccount { /** signed in as far as Claude Code knows, but Claude refused it */ expired?: true; id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; /** models this month's `spent` misses, for want of a price */ uncounted?: string[]; pinnedEmail?: string; color?: AccountColor }
+
+export const needsSignIn = (account: Pick<AccountInfo, 'loggedIn' | 'expired'>): boolean => !account.loggedIn || !!account.expired;
 
 export function accountMoved(account: Pick<AccountInfo, 'loggedIn' | 'email' | 'pinnedEmail'>): boolean {
   return account.loggedIn && !!account.email && !!account.pinnedEmail && account.email.toLowerCase() !== account.pinnedEmail.toLowerCase();
@@ -511,6 +515,8 @@ export interface SessionInfo {
   /** why the session is in the error state, when it is */
   error?: string;
   turnFailed?: true;
+  /** Claude refused its account's sign-in (expired, revoked): it goes on once the account is signed in again */
+  signedOut?: true;
   /** a conversation exists on disk, so --resume can work */
   resumable: boolean;
   /** highest event sequence number recorded for this session */
@@ -843,11 +849,14 @@ export interface Preferences extends WorkerPreferences {
   listSections?: ListSections;
   tagRules?: TagRules;
   railMods?: string[];
+  modSort?: ModSort;
   railShortcuts?: RailShortcut[];
   /** the user's MCP servers each account's sessions start without (Tools page); absent: every account sees them all */
   hiddenServers?: HiddenServers;
   /** the connection each account or agent uses of each tool (Tools page); absent: the first one */
   toolUses?: ToolUses;
+  /** the pictures chosen for the user's own servers (Tools page) */
+  toolLogos?: ToolLogos;
   automataPaused: boolean;
   runPermissionMinutes: number;
   /** when an agent hits its usage limit, the sessions it stopped go on with another one, and back, without asking */
@@ -1007,6 +1016,9 @@ export interface LogEntry { at: number; level: 'error' | 'info'; source: 'server
 /** How many of the server's lines Settings > Logs keeps (server/server-log.ts), on the server and in an open page. */
 export const MAX_SERVER_LOG = 500;
 
+/** What the page asks about the apps of the Mac for a session (shared/computer.ts): the switch, the driver, the two macOS permissions. */
+export type ComputerCommand = 'on' | 'off' | 'resume' | 'install' | 'check' | 'askScreen' | 'askAccessibility' | 'openScreen' | 'openAccessibility';
+
 export type ClientMessage =
   | { t: 'create'; options: SessionOptions }
   /** the Claude Code conversations of a folder, to resume one; with `query`, those whose messages contain its words */
@@ -1038,7 +1050,7 @@ export type ClientMessage =
    * whether this tab is in front (visible and focused): no macOS notification while one is. `input`: its user just
    * touched it (a browser of this computer only, every 30 s at most): no notification to the phones either (server/push.ts)
    */
-  | { t: 'presence'; active: boolean; input?: true }
+  | { t: 'presence'; active: boolean; input?: true; /** a page in a web browser, on screen whether it has the focus or not */ shown?: true }
   /** a linked device's notifications (server/push.ts): its browser's subscription (PushSubscription.toJSON()), or none any more */
   | { t: 'pushSubscribe'; subscription: { endpoint: string; keys: { p256dh: string; auth: string } } }
   | { t: 'pushUnsubscribe' }
@@ -1285,6 +1297,13 @@ export type ClientMessage =
   | { t: 'simulatorApp'; sessionId: string; action: SimulatorAppAction }
   /** how the session's simulator is set to test an app (shared/simulator-settings.ts) */
   | { t: 'simulatorSettings'; sessionId: string; action: SimulatorSettingsAction }
+  /** the session's use of the Mac's apps, and the yes or no to a card asking for one: from the computer only */
+  | { t: 'computer'; sessionId: string; action: ComputerCommand }
+  | { t: 'computerAnswer'; sessionId: string; cardId: string; answer: ComputerAnswer }
+  /** the Stop button, which a linked device may press too */
+  | { t: 'computerStop'; sessionId: string }
+  /** an app agreed to for good asks again */
+  | { t: 'computerForget'; bundleId: string }
   /**
    * Settings > Devices (shared/devices.ts), from a browser of this computer only (never a device, server/device-scope.ts):
    * a new offer for the QR code, through one access (it replaces the one shown), the offer put away, the yes or no to a
@@ -1310,7 +1329,7 @@ export type ClientMessage =
   | { t: 'terminalClose'; terminalId: string };
 
 export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; simulators?: Record<string, SimulatorState>; simulatorApps?: Record<string, SimulatorApp>; simulatorSupport?: SimulatorSupport; androidSupport?: AndroidSupport; iosFolders?: string[]; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; simulators?: Record<string, SimulatorState>; simulatorApps?: Record<string, SimulatorApp>; simulatorSupport?: SimulatorSupport; androidSupport?: AndroidSupport; iosFolders?: string[]; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** by sessionId (shared/computer.ts) */ computers?: Record<string, ComputerState>; computerSupport?: ComputerSupport; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
   | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[] }
   /** the questions Claude's usage limit asks now (server/limit-question.ts), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
@@ -1440,6 +1459,10 @@ export type ServerMessage =
   | { t: 'installedApps'; sessionId: string; apps: InstalledApp[] }
   /** the sessions' folders that hold an iOS app: the Simulator tab shows there */
   | { t: 'iosFolders'; folders: string[] }
+  /** where a session stands with the Mac's apps; null once it has nothing to show */
+  | { t: 'computer'; sessionId: string; computer: ComputerState | null }
+  /** the apps of the Mac agreed to for good: to the pages of this computer */
+  | { t: 'computerApps'; apps: ComputerApp[] }
   /** the linked devices and the pairing under way (Settings > Devices): to the browsers of this computer only */
   | { t: 'devices'; state: DevicesState }
   /**

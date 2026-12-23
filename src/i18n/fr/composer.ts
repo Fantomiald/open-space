@@ -35,6 +35,8 @@ export const composer = {
     leaveAtTurnEnd: (count: number): string => (count > 1 ? ', partent à la fin du tour' : ', part à la fin du tour'),
     leaveAtResume: (count: number): string => (count > 1 ? ', partent à la reprise' : ', part à la reprise'),
     tryAgain: 'Réessayer',
+    signedOut: (account: string) => `${account} est déconnecté, la session est en attente.`,
+    signedOutElsewhere: 'Compte Claude déconnecté: reconnecte-le depuis ton ordinateur.',
     goOnWith: (provider: string) => `Continuer avec ${provider}`,
     goOnWithTitle: (provider: string) => `${provider} reprend la conversation tout de suite, sur ton abonnement`,
     onProvider: (provider: string) => `Cette session tourne sur ${provider}.`,

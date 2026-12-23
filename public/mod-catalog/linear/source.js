@@ -95,8 +95,7 @@ const source = (() => {
   }
   const update = (ticket, input) => write(UPDATE, { id: ticket.id, input });
 
-  return {
-    name: 'Linear',
+  const direct = {
     async connect() { key = (await OpenSpace.env()).LINEAR_KEY?.trim() ?? ''; },
     async list({ mine, query }) {
       const { issues } = await ask(LIST, { filter: filterOf(mine, query), first: TICKETS });
@@ -132,5 +131,27 @@ const source = (() => {
       const { issue } = await write(CREATE, { input: { teamId: place, title, assigneeId: viewer.id, ...(text ? { description: text } : {}) } });
       return { id: issue.id, assigned: true };
     },
+  };
+  const account = {
+    async connect() {},
+    list: ({ mine, query }) => OpenSpace.call('tickets', { mine, query }),
+    read: (id) => OpenSpace.call('ticket', { key: id }),
+    moves: (ticket) => OpenSpace.call('moves', { key: ticket.id }),
+    move: (ticket, move) => OpenSpace.call('move', { key: ticket.id, move }),
+    assign: (ticket, person) => OpenSpace.call('assign', { key: ticket.id, person }),
+    prioritize: (ticket, priority) => OpenSpace.call('prioritize', { key: ticket.id, priority }),
+    label: (ticket, label, on) => OpenSpace.call('label', { key: ticket.id, label, on }),
+    estimate: (ticket, points) => OpenSpace.call('estimate', { key: ticket.id, points }),
+    comment: (ticket, text) => OpenSpace.call('comment', { key: ticket.id, text }),
+    places: () => OpenSpace.call('projects'),
+    kinds: async () => [],
+    create: ({ place, title, text }) => OpenSpace.call('create', { project: place, title, text }),
+  };
+  let used = direct;
+  const through = (name) => (...given) => used[name](...given);
+  return {
+    name: 'Linear',
+    connect(connection) { used = connection?.through === 'account' ? account : direct; return used.connect(); },
+    ...Object.fromEntries(Object.keys(account).filter((name) => name !== 'connect').map((name) => [name, through(name)])),
   };
 })();

@@ -344,6 +344,7 @@ export const session: Dictionary['session'] = {
     otherAccount: (name: string, email: string) => `This page is signed in to claude.ai with another account than “${name}”${email ? ` (${email})` : ''}: it stays hidden.`,
     signOut: 'Sign out of claude.ai here',
     denied: 'None of your signed-in accounts can open this page.',
+    emptyTitle: 'No page yet',
     empty: 'The pages the session publishes on claude.ai show here. You can also paste the link of a page shared with you.',
     noCopy: 'Atrium has no copy of this page. It shows live in the Mac app.',
     copyOnly: 'Atrium’s copy, without live data. The page shows live in the Mac app.',

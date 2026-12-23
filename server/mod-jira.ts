@@ -6,25 +6,25 @@ import { asArray, asJson, asString, isJson, type Json } from './json.ts';
 import { ServiceError, type ServiceOperations } from './mod-services.ts';
 
 const SITE = /^[a-z0-9-]+\.atlassian\.net$/;
-const ISSUE_KEY = /^[A-Za-z][A-Za-z0-9_]{0,19}-\d{1,9}$/;
-const NUMERIC_ID = /^\d{1,19}$/;
-const ACCOUNT_ID = /^[\w:-]{1,128}$/;
+export const ISSUE_KEY = /^[A-Za-z][A-Za-z0-9_]{0,19}-\d{1,9}$/;
+export const NUMERIC_ID = /^\d{1,19}$/;
+export const ACCOUNT_ID = /^[\w:-]{1,128}$/;
 const TIMEOUT_MS = 20_000;
 const MAX_ANSWER_BYTES = 8 * 1024 * 1024;
-const MAX_TEXT = 20_000;
-const MAX_QUERY = 100;
-const MAX_TITLE = 255;
+export const MAX_TEXT = 20_000;
+export const MAX_QUERY = 100;
+export const MAX_TITLE = 255;
 const MAX_MESSAGE = 240;
 /** the tickets shown at most, whatever the pages Jira cuts them in */
-const MAX_TICKETS = 100;
+export const MAX_TICKETS = 100;
 const MAX_PAGES = 4;
 const MAX_COMMENTS = 50;
 const MAX_PEOPLE = 200;
 /** the points of a ticket: Jira has no field of its own for them, only these two, made by Jira Software */
 const POINTS_FIELD = /:jsw-story-points$/;
-const POINTS_NAME = /^story points?( estimate)?$/i;
+export const POINTS_NAME = /^story points?( estimate)?$/i;
 const POINTS_KEPT_MS = 10 * 60_000;
-const LIST_FIELDS = ['summary', 'status', 'priority', 'assignee', 'labels', 'issuetype', 'project', 'updated'];
+export const LIST_FIELDS = ['summary', 'status', 'priority', 'assignee', 'labels', 'issuetype', 'project', 'updated'];
 
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -42,14 +42,14 @@ export function jiraHost(site: string): string | null {
 
 // ── what the page gives ──
 
-const refused = (argument: string): never => { throw new ServiceError('failed', `Jira: ${argument}?`); };
+export const refused = (argument: string): never => { throw new ServiceError('failed', `Jira: ${argument}?`); };
 
-function matching(args: Json, name: string, pattern: RegExp): string {
+export function matching(args: Json, name: string, pattern: RegExp): string {
   const value = args[name];
   return typeof value === 'string' && pattern.test(value) ? value : refused(name);
 }
 
-function written(args: Json, name: string, max: number): string {
+export function written(args: Json, name: string, max: number): string {
   const value = args[name];
   return typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : refused(name);
 }
@@ -127,10 +127,10 @@ function categoryOf(status: unknown): 'todo' | 'doing' | 'done' {
   const key = asJson(asJson(status).statusCategory).key;
   return key === 'done' ? 'done' : key === 'indeterminate' ? 'doing' : 'todo';
 }
-const statusOf = (raw: unknown) => ({ ...named(raw), category: categoryOf(raw) });
+export const statusOf = (raw: unknown) => ({ ...named(raw), category: categoryOf(raw) });
 
 /** How high a priority is: by its name, else by the id Jira gives its own five. */
-function levelOf({ id, name }: { id: string; name: string }): 'urgent' | 'high' | 'normal' | 'low' {
+export function levelOf({ id, name }: { id: string; name: string }): 'urgent' | 'high' | 'normal' | 'low' {
   if (/highest|urgent|critical|blocker|plus (élevée|haute)|critique|bloquant/i.test(name)) return 'urgent';
   if (/^(high|major|élevée|haute|majeure)$/i.test(name)) return 'high';
   if (/lowest|^(low|minor|trivial|faible|basse|mineure)$|plus (faible|basse)/i.test(name)) return 'low';
@@ -138,7 +138,7 @@ function levelOf({ id, name }: { id: string; name: string }): 'urgent' | 'high' 
 }
 const priorityOf = (raw: unknown) => { const priority = named(raw); return priority.id ? { ...priority, level: levelOf(priority) } : null; };
 
-function ticketOf(raw: unknown, host: string, me: string, pointsFields: readonly string[]) {
+export function ticketOf(raw: unknown, host: string, me: string, pointsFields: readonly string[]) {
   const issue = asJson(raw), fields = asJson(issue.fields), key = asString(issue.key);
   const points = pointsFields.map((id) => fields[id]).find((value) => typeof value === 'number');
   return {

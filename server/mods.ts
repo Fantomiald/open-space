@@ -4,12 +4,12 @@
 // session reads (in the vault, else OFFICE_DIR/mods-env.json: see `keys`), and go only to its page when it asks. The folder's CLAUDE.md, the rules a session writing a mod reads, is Open Space's own
 // (the kit's GUIDE.md): written again whenever it differs.
 import { createHmac } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import type { Language } from '../shared/i18n.ts';
-import { hasNewData, isModId, MAX_MOD_NAME, MOD_DATA_FOLDER, modIdFor, readCatalogMod, readManifest, toolOfMod, type CatalogMod, type ModInfo, type ModSettings } from '../shared/mods.ts';
+import { hasNewData, isModId, MAX_MOD_NAME, MOD_DATA_FOLDER, modIdFor, readCatalogMod, readManifest, toolOfMod, type CatalogMod, type ModInfo, type ModMaking, type ModSettings } from '../shared/mods.ts';
 import { asJson } from './json.ts';
 import { resolveInside } from './paths.ts';
 import { pruneShelf, type KeyShelf } from './vault.ts';
@@ -31,6 +31,7 @@ const MAX_STORE_NAMES = 100;
 /** the saves of a burst (a page saving at each key typed) go to disk once */
 const STORE_FLUSH_MS = 400;
 const STARTER = 'starter.html';
+const MAKING = '.making.json';
 /** a burst of writes (a session saving several files) is one change */
 const SETTLE_MS = 250;
 /** how deep and how many files are read to tell when a mod last changed */
@@ -81,6 +82,17 @@ export interface ModsOptions {
   port: number;
   onChange: (mods: ModInfo[]) => void;
   log: (message: string, error?: unknown) => void;
+}
+
+/** Copies a folder file by file: `cpSync` cannot read the installed app's archive (app.asar), where the catalogue is. */
+function copyFolder(from: string, to: string, takes: (name: string) => boolean = () => true) {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    if (!takes(entry.name)) continue;
+    const source = path.join(from, entry.name), target = path.join(to, entry.name);
+    if (entry.isDirectory()) copyFolder(source, target);
+    else if (entry.isFile()) writeFileSync(target, readFileSync(source));
+  }
 }
 
 export class Mods {
@@ -217,22 +229,40 @@ export class Mods {
         version: changedAt(own) ?? 0,
         unread: hasNewData(dataAt, this.seen[id]),
         dataAt,
+        addedAt: statSync(own).birthtimeMs,
         envSet,
         uses,
-        connected: read.connection !== null && (uses !== null || read.env.every((need) => envSet.includes(need.name))),
+        connected: read.connection !== null && (uses !== null || (read.env.length > 0 && read.env.every((need) => envSet.includes(need.name)))),
+        ...this.makingOf(own, read.draft),
       });
     }
     return mods.sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  private makingOf(own: string, draft: boolean): { making?: ModMaking; madeIn?: number } {
+    const file = path.join(own, MAKING);
+    try {
+      const { request, at, madeIn } = asJson(JSON.parse(readFileSync(file, 'utf8')));
+      if (typeof madeIn === 'number') return { madeIn };
+      if (typeof request !== 'string' || typeof at !== 'number') return {};
+      if (draft) return { making: { request, at, written: readFileSync(path.join(own, 'index.html'), 'utf8') !== this.starter() } };
+      const took = Math.max(0, Math.round(statSync(path.join(own, 'mod.json')).mtimeMs - at));
+      writeFileSync(file, JSON.stringify({ request, at, madeIn: took }));
+      return { madeIn: took };
+    } catch { return {}; }
+  }
+
+  private starter = () => readFileSync(path.join(this.options.kitDir, STARTER), 'utf8');
+
   /** The folder of a new mod asked for with `request`, with a manifest and the starter page: its session fills it. */
   create(request: string): ModInfo {
-    const { folder, kitDir } = this.options;
+    const { folder } = this.options;
     const id = modIdFor(request, new Set(readdirSync(folder)));
     const own = path.join(folder, id);
     mkdirSync(own, { mode: 0o700 });
     writeFileSync(path.join(own, 'mod.json'), `${JSON.stringify({ name: id, description: '', icon: 'puzzle', width: 380, height: 320, draft: true }, null, 2)}\n`);
-    writeFileSync(path.join(own, 'index.html'), readFileSync(path.join(kitDir, STARTER), 'utf8'));
+    writeFileSync(path.join(own, 'index.html'), this.starter());
+    writeFileSync(path.join(own, MAKING), JSON.stringify({ request, at: Date.now() }));
     this.announce();
     const made = this.list().find((mod) => mod.id === id);
     if (!made) throw new Error(`mod ${id} was not made`);
@@ -255,7 +285,7 @@ export class Mods {
   private copyPage(entry: CatalogMod, own: string) {
     const source = resolveInside(this.options.catalogDir ?? '', entry.id);
     if (!source) throw new Error(`mod ${entry.id} is not in the catalogue`);
-    cpSync(source, own, { recursive: true, filter: (file) => file !== path.join(source, 'mod.json') && !/^preview\.\w+\.webp$/.test(path.basename(file)) });
+    copyFolder(source, own, (name) => name !== 'mod.json' && !/^preview\.\w+\.webp$/.test(name));
   }
 
   /** What a catalogue's mod says of its service, written in the installed copy's mod.json. */
@@ -278,7 +308,7 @@ export class Mods {
     const name = copies.length ? `${entry.name[language]} ${another?.called || copies.length + 1}`.slice(0, MAX_MOD_NAME) : entry.name[language];
     const own = path.join(folder, made);
     mkdirSync(own, { mode: 0o700 });
-    this.copyPage(entry, own);
+    try { this.copyPage(entry, own); } catch (error) { rmSync(own, { recursive: true, force: true }); throw error; }
     const { icon, width, height, refresh, version } = entry;
     writeFileSync(path.join(own, 'mod.json'), `${JSON.stringify({ name, description: entry.description[language], icon, width, height, refresh, draft: false, ...this.connectionOf(entry, language), catalog: { id: entry.id, version } }, null, 2)}\n`);
     this.announce();

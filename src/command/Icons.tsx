@@ -95,6 +95,8 @@ export const ContrastIcon = icon(Contrast);
 export const TextSizeIcon = icon(ALargeSmall);
 export const QuieterIcon = icon(Volume1);
 export const OpenAppsIcon = icon(SquareStack);
+/** The apps of the Mac (ComputerView). */
+export const MacAppsIcon = icon(Monitor);
 /** A window taken out of Open Space (src/state/out.ts): out, back in, kept over the other apps or not. */
 export const PopOutIcon = icon(SquareArrowOutUpRight);
 export const PutBackIcon = icon(SquareArrowDownLeft);

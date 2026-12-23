@@ -1,4 +1,4 @@
-export const RELEASES = ['2.9'] as const;
+export const RELEASES = ['2.10'] as const;
 export type Release = (typeof RELEASES)[number];
 
 export const captureOf = (release: string) => `/whats-new/${release}.webp`;

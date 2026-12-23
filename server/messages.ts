@@ -8,7 +8,7 @@ import { isOwnServer, MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../sh
 import { MAX_TEAM_TASK, MEMBER_ID, parseTeamInput, TEAM_ID } from '../shared/teams.ts';
 import { AGENT_ID, parseAgent } from '../shared/agents.ts';
 import { choiceChanges, storedChoices } from '../shared/agent-options.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type SessionOptions } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type ComputerCommand, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type SessionOptions } from '../shared/protocol.ts';
 import { gitRoot, parseGitAction, parseGitRange, parsePrAction } from './git-messages.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
@@ -16,11 +16,12 @@ import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
 import { isEntryName } from './files.ts';
 import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type SecretEntry } from '../shared/secrets.ts';
 import { MAX_TAG, storedTags } from '../shared/tags.ts';
-import { isModCallName, isModId, isModStoreName, MAX_MOD_CALL, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
+import { GH_ACCOUNT, isModCallName, isModId, isModStoreName, MAX_MOD_CALL, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
 import { APP_UPLOAD, BUNDLE_ID, type SimulatorAppAction } from '../shared/simulator-app.ts';
 import { ALL_PERMISSIONS, ANSWERS, isRoute, MAX_MEDIA, openableUrl, placeOf, pushPayload, type SimulatorSettingsAction, TEXT_SIZES } from '../shared/simulator-settings.ts';
 import { MAX_SIMULATOR_TEXT, SIMULATOR_BUTTONS, SIMULATOR_FOLDS, SIMULATOR_KEYS, SIMULATOR_UDID, type SimulatorAction, type SimulatorInput } from '../shared/simulator.ts';
+import type { ComputerAnswer } from '../shared/computer.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
 import { cleanLabel, isConnectionId, isServerName, serverUrl, TOOLS } from '../shared/tools.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
@@ -47,6 +48,8 @@ const INSPECT_VIEWS: ReadonlySet<InspectView> = new Set(['mcp', 'context', 'usag
 const MCP_ACTIONS: ReadonlySet<McpAction> = new Set(['reconnect', 'enable', 'disable', 'authenticate']);
 /** A session, or a device beside its own (shared/simulator.ts simulatorId). */
 const simulatorAt = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,100}(?:\.[12])?$/.test(value) ? value : null);
+const COMPUTER_COMMANDS: ReadonlySet<ComputerCommand> = new Set(['on', 'off', 'resume', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']);
+const COMPUTER_ANSWERS: ReadonlySet<ComputerAnswer> = new Set(['allow', 'always', 'refuse']);
 const identifier = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : null);
 /** An MCP server of the user's own: never Open Space's nor a browser's, which nothing here replaces or removes. */
 const userServer = (value: unknown): value is string => isServerName(value) && !isOwnServer(value);
@@ -278,7 +281,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && question ? { t: 'aside', sessionId, question, ...(raw.follow === true ? { follow: true } : {}) } : null;
     }
     case 'asideClose': return sessionId ? { t: 'asideClose', sessionId } : null;
-    case 'presence': return typeof raw.active === 'boolean' ? { t: 'presence', active: raw.active, ...(raw.input === true ? { input: true as const } : {}) } : null;
+    case 'presence': return typeof raw.active === 'boolean' ? { t: 'presence', active: raw.active, ...(raw.input === true ? { input: true as const } : {}), ...(raw.shown === true ? { shown: true as const } : {}) } : null;
     case 'pushSubscribe': {
       // an address of the push services we send to, and the phone's keys, checked field by field (server/push.ts)
       const subscription = parsePushSubscription(raw.subscription);
@@ -632,7 +635,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'deleteMod': return isModId(raw.id) ? { t: 'deleteMod', id: raw.id } : null;
     case 'modSeen': return isModId(raw.id) ? { t: 'modSeen', id: raw.id } : null;
     case 'connectMod': {
-      if (raw.connection !== undefined) return isModId(raw.id) && isConnectionId(raw.connection) ? { t: 'connectMod', id: raw.id, connection: raw.connection } : null;
+      if (raw.connection !== undefined) return isModId(raw.id) && (raw.connection === GH_ACCOUNT || isConnectionId(raw.connection)) ? { t: 'connectMod', id: raw.id, connection: raw.connection } : null;
       const env = parseModEnv(raw.env);
       return isModId(raw.id) && env ? { t: 'connectMod', id: raw.id, env } : null;
     }
@@ -685,6 +688,13 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const action = parseSimulatorSettingsAction(raw.action);
       return at && action ? { t: 'simulatorSettings', sessionId: at, action } : null;
     }
+    case 'computer': return sessionId && COMPUTER_COMMANDS.has(raw.action as ComputerCommand) ? { t: 'computer', sessionId, action: raw.action as ComputerCommand } : null;
+    case 'computerAnswer': {
+      const cardId = identifier(raw.cardId), answer = raw.answer as ComputerAnswer;
+      return sessionId && cardId && COMPUTER_ANSWERS.has(answer) ? { t: 'computerAnswer', sessionId, cardId, answer } : null;
+    }
+    case 'computerForget': return typeof raw.bundleId === 'string' && raw.bundleId && raw.bundleId.length <= 200 ? { t: 'computerForget', bundleId: raw.bundleId } : null;
+    case 'computerStop': return sessionId ? { t: 'computerStop', sessionId } : null;
     case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) ? { t: 'deviceOffer', via: raw.via as DeviceVia } : null;
     case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': return { t: raw.t };
     case 'deviceDecide': return typeof raw.requestId === 'string' && DEVICE_SECRET.test(raw.requestId) && typeof raw.allow === 'boolean' ? { t: 'deviceDecide', requestId: raw.requestId, allow: raw.allow } : null;

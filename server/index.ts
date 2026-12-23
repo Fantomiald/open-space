@@ -83,6 +83,7 @@ import { GitPanel } from './git-panel.ts';
 import { askHaiku, haikuArgs, readHaikuAnswer } from './haiku.ts';
 import { Pilots } from './pilot.ts';
 import { GithubPullRequests } from './pull-request.ts';
+import { nameOfAccount } from './account-names.ts';
 import { Forges, PULL_REQUEST_POLL_MS, PullRequests, runCli } from './forges.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText, tellDesk } from './notifier.ts';
@@ -107,7 +108,8 @@ import { hookChoices } from './hook-choices.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
 import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, type RunTune, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
-import { callService } from './mod-services.ts';
+import type { GhRunner } from './mod-github.ts';
+import { callService, ServiceError } from './mod-services.ts';
 import { toolOfMod } from '../shared/mods.ts';
 import { ToolCalls } from './tool-calls.ts';
 import { Connections } from './connections.ts';
@@ -118,6 +120,10 @@ import { modKey, Mods, modsFolder } from './mods.ts';
 import { appCipher, appPort, vaultPlace } from './app-port.ts';
 import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
+import { computerCommand, computerHost, computerKey, computerMcpConfig, computerSupport, followSessions, handleComputer, translatedDriver } from './computer-mcp.ts';
+import { Computers, macDriver } from './computer.ts';
+import { AgreedApps } from './computer-agreed.ts';
+import { appIcon, appNames, ComputerWatch } from './computer-watch.ts';
 import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, openUserChrome, testerAgents, testerLane, userMcpServers } from './browser.ts';
 import { IosProjects } from './ios-projects.ts';
 import { DroppedApps } from './dropped-apps.ts';
@@ -152,6 +158,7 @@ const OPEN_IF_ALONE_AFTER_MS = 3000;
 const CLAUDE_CHECK_MS = 10 * 60_000;
 const CONNECTION_CHECK_MS = 30_000;
 const WORKER_CHECK_MS = 5 * 60_000;
+const REFUSED_CHECK_MS = 30_000;
 
 /** Each place a key of Open Space lives, set as soon as it is made: Settings > Logs masks their values from the first line on. */
 const keyStores: { secret?: string; vault?: Vault | null; secretStore?: SecretStore; externalKey?: ExternalKey; triggerKeys?: KeyShelf; modKeys?: KeyShelf; accountKeys?: KeyShelf; toolKeys?: KeyShelf; messengers?: Messengers } = {};
@@ -208,7 +215,7 @@ const logReaders = new Set<WebSocket>();
  * per tab: whether it is in front, and when its user last touched it (a browser of this computer only); no macOS
  * notification while one is in front (the page rings instead), none to the phones while this computer's is in use (server/push.ts)
  */
-const presence = new Map<WebSocket, { active: boolean; inputAt: number }>();
+const presence = new Map<WebSocket, { active: boolean; inputAt: number; shown: boolean }>();
 /** the phones' notifications for a session's event (pushSender, set up once the devices are): nothing before */
 let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
 /** a session or a phone changed: the native app's Live Activity and widget may have to (glanceSender, set up once the devices are): nothing before */
@@ -288,6 +295,50 @@ function sendTo(targets: Iterable<WebSocket>, message: ServerMessage, to: 'all' 
     if (devicePayload) client.send(devicePayload);
   }
 }
+
+// the apps of the Mac, for the sessions the user turned them on for (server/computer.ts, server/computer-mcp.ts)
+const sessionOf = (sessionId: string) => sessions.list().find((session) => session.id === sessionId);
+const planMode = (sessionId: string) => sessionOf(sessionId)?.permissionMode === 'plan';
+const computerFolder = path.join(config.dataDir, 'computer');
+const computerSupported = computerSupport(process.platform, os.release());
+const cardsTold = new Set<string>();
+/** the sessions that have them on, as last told: their processes change only when this does */
+const computerOn = new Set<string>();
+const computers = new Computers({
+  folder: computerFolder,
+  driver: translatedDriver(macDriver(computerFolder), (message, error) => log(message, error)),
+  watch: (onReading) => new ComputerWatch(onReading),
+  support: computerSupported,
+  // read with each state: a terminal without a name is named in the language of the settings
+  get host() { return computerHost(!!appPort, process.env); },
+  planMode,
+  // a page of this computer: a phone's being in front says nothing of this screen
+  atriumInFront: () => pagesInFront().some((socket) => clients.get(socket)?.kind === 'master'),
+  atriumShown: () => [...presence].some(([socket, page]) => page.shown && clients.get(socket)?.kind === 'master'),
+  inTurn: (sessionId) => ['starting', 'work', 'perm'].includes(sessionOf(sessionId)?.state ?? ''),
+  appNames,
+  appIcon,
+  always: new AgreedApps(path.join(config.dataDir, 'computer-apps.json'), (message) => log(message, null)),
+  onApps: (apps) => broadcast({ t: 'computerApps', apps }, 'master'),
+  interrupt: (sessionId) => sessions.interrupt(sessionId),
+  onState: (sessionId, computer) => {
+    broadcast({ t: 'computer', sessionId, computer });
+    const on = computer?.on === true;
+    if (on !== computerOn.has(sessionId)) {
+      if (on) computerOn.add(sessionId);
+      else computerOn.delete(sessionId);
+      // not from within a session's own news, which may be what turned it off
+      if (!stopping) queueMicrotask(() => sessions.computerChanged(sessionId));
+    }
+    const card = computer?.card;
+    if (!card || cardsTold.has(card.id)) return;
+    cardsTold.add(card.id);
+    tellScreen(sessionOf(sessionId)?.name ?? '', st.computer.asks(card.app.name), sessionId);
+  },
+  log: (message, error) => log(message, error),
+});
+const followComputer = followSessions(computers);
+const computerMcp = (sessionId: string) => (computers.state(sessionId)?.on ? computerMcpConfig(`http://${HOST}:${config.port}/computer/${sessionId}/${computerKey(secret, sessionId)}`) : undefined);
 
 const browsers = new Browsers({
   chrome: findChrome(process.env),
@@ -454,8 +505,9 @@ function runAccount(own: string): { account?: string } {
   const id = chosen === 'main' ? MAIN_ACCOUNT : chosen;
   return chosen && accounts.has(id) ? { account: id } : {};
 }
+const stateOf = (id: string) => (id ? accountStates.get(id) : account);
 const foundEmail = (id: string) => {
-  const state = id ? accountStates.get(id) : account;
+  const state = stateOf(id);
   return state?.loggedIn ? state.email || undefined : undefined;
 };
 /** Signed in now as another email than the one it was first seen with: nothing starts on it until the user confirms. */
@@ -472,11 +524,12 @@ const pinned = (id: string) => {
   const email = accounts.pinnedEmail(id);
   return email ? { pinnedEmail: email } : {};
 };
+const refused = (id: string): { expired?: true } => (sessions.signedOutAccounts().has(id) ? { expired: true } : {});
 const accountsList = (): AccountInfo[] => [
-  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT), color: accounts.colorOf(MAIN_ACCOUNT), ...pinned(MAIN_ACCOUNT) },
+  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT), color: accounts.colorOf(MAIN_ACCOUNT), ...pinned(MAIN_ACCOUNT), ...refused(MAIN_ACCOUNT) },
   ...accounts.list().map((each) => (each.api
     ? { loggedIn: !!accountKey(each.id), id: each.id, name: each.name, quota: null, api: each.api, spent: accounts.spentOf(each.id, Date.now()), uncounted: accounts.uncountedOf(each.id, Date.now()) }
-    : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id), color: accounts.colorOf(each.id), ...pinned(each.id) })),
+    : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id), color: accounts.colorOf(each.id), ...pinned(each.id), ...refused(each.id) })),
 ];
 const broadcastAccounts = () => broadcast({ t: 'accounts', accounts: accountsList() });
 const accountEnv = (id: string) => ({ ...buildClaudeEnvironment(process.env, config.passthrough), ...accounts.env(id) });
@@ -491,19 +544,49 @@ async function checkAccounts() {
   }));
   broadcastAccounts();
 }
-/** Signs an added account in or out (the browser opens for a sign-in), then reads it again. */
-async function signAccount(id: string, action: 'login' | 'logout') {
-  if (!claude || accounts.apiOf(id) || accountStates.get(id)?.busy) return;
-  accountStates.set(id, { ...(accountStates.get(id) ?? { loggedIn: false }), busy: action, failed: undefined });
-  broadcastAccounts();
+const signings = new Map<string, AbortController>();
+/** A login asked again starts over: the page of the one before may have been closed. `superseded`: another one took its place. */
+async function runSigning(id: string, action: 'login' | 'logout'): Promise<{ failed?: string; superseded?: true }> {
+  if (!claude) return { superseded: true };
+  signings.get(id)?.abort();
+  const own = new AbortController();
+  signings.set(id, own);
   let failed: string | undefined;
   try {
-    await runAuth(claude.path, accountEnv(id), action);
+    await runAuth(claude.path, accountEnv(id), action, own.signal);
   } catch (error) {
     failed = error instanceof Error ? error.message : String(error);
   }
+  if (signings.get(id) !== own) return { superseded: true };
+  signings.delete(id);
+  return { failed };
+}
+const canSign = (id: string, action: 'login' | 'logout') => !!claude && !accounts.apiOf(id) && (action === 'login' || !signings.has(id));
+/** The sessions its refused sign-in had stopped go on, unless it is now signed in as someone else (confirmAccount). */
+function resumeSignedIn(id: string) {
+  if (stateOf(id)?.loggedIn && !movedAccount(id)) sessions.accountSignedIn(id);
+}
+/** what the sign-in of each refused account said of its end when it was refused: another end is a new sign-in, made in a terminal */
+const refusedUntil = new Map<string, string | undefined>();
+function resumeSignedInElsewhere() {
+  const refusedNow = sessions.signedOutAccounts();
+  for (const id of refusedUntil.keys()) if (!refusedNow.has(id)) refusedUntil.delete(id);
+  for (const id of refusedNow) {
+    const until = stateOf(id)?.signedInUntil;
+    if (!refusedUntil.has(id)) refusedUntil.set(id, until);
+    else if (until && until !== refusedUntil.get(id)) resumeSignedIn(id);
+  }
+}
+/** Signs an added account in or out (the browser opens for a sign-in), then reads it again. */
+async function signAccount(id: string, action: 'login' | 'logout') {
+  if (!claude || !canSign(id, action)) return;
+  accountStates.set(id, { ...(accountStates.get(id) ?? { loggedIn: false }), busy: action, failed: undefined });
+  broadcastAccounts();
+  const { failed, superseded } = await runSigning(id, action);
+  if (superseded) return;
   accountStates.set(id, { ...(await readAccount(claude.path, accountEnv(id)) ?? { loggedIn: false }), ...(failed ? { failed } : {}) });
   await pinFirstEmail(id);
+  if (action === 'login' && !failed) resumeSignedIn(id);
   broadcastAccounts();
 }
 /** the tools Open Space is signed in to itself, for every agent (the Tools page); their tokens in the vault, else in a file */
@@ -519,8 +602,10 @@ const connections = new Connections({
     mods.announce();
   },
   taken: (name) => tools.state().servers.some((server) => server.name === name),
+  nameFor: ({ id, tool }) => nameOfAccount(tool, (name, args) => toolCalls.call(id, name, args)),
 });
 pruneShelf(toolKeys, (id) => connections.has(id));
+const toolCalls = new ToolCalls(connections);
 const toolsState = (): ToolsState => ({ ...tools.state(), connected: connections.tools() });
 function tellTools() { broadcast({ t: 'tools', state: toolsState() }); }
 /** the connection a session of `runner` uses of each tool, by the tool's name */
@@ -568,7 +653,7 @@ const sessions = new SessionManager({
   pipelines: () => pipelineRuns().flatMap((run) => (!run.ended && run.leadSessionId ? [{ id: run.id, name: run.teamName, tags: run.tags ?? [], leadSessionId: run.leadSessionId }] : [])),
   accounts: {
     env: (id) => accounts.env(id), has: (id) => accounts.has(id), nameOf: (id) => (id ? accountName(id) : accounts.mainName()) || account?.email || 'main',
-    ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id),
+    ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id) && !sessions.signedOutAccounts().has(id),
     moved: movedAccount,
     onKey: (id) => !!accounts.apiOf(id), runsClaude: (id) => runsClaude(accounts.apiOf(id)), overBudget: (id) => accounts.overBudget(id, Date.now()), free: (id) => isFreeApi(accounts.apiOf(id)),
     settles: (id) => countsAtEnd(accounts.apiOf(id)),
@@ -587,6 +672,7 @@ const sessions = new SessionManager({
   toolServers: (sessionId, runner) => Object.fromEntries(connectionsOf(runner).map(({ name, id }) => [name, `http://${HOST}:${config.port}/relay/${sessionId}/${id}/${relayKey(secret, sessionId, id)}`])),
   tools: (runner, claude) => namedTools(serversOf(toolsState(), runner, claude, { uses: settings.preferences.toolUses, hidden: settings.preferences.hiddenServers }), !!settings.preferences.forges?.github),
   onAccountQuota: () => broadcastAccounts(),
+  onSignInChanged: () => broadcastAccounts(),
   ...(claude ? claudeRunners(claude) : { spawnProcess: null }),
   autoTag: () => settings.preferences.autoTag,
   tagRule: () => settings.preferences.autoTagRule,
@@ -608,10 +694,14 @@ const sessions = new SessionManager({
   runPermissionMs: () => settings.preferences.runPermissionMinutes * 60_000,
   // a forgotten session's tabs go with it, whatever forgot it (a merge, a failed first message)...
   broadcast: (message) => {
-    if (message.t === 'session') tagRuleRunner?.consider(message.session);
-    // however it ends (rest, end, a run capped, a branch merged), its simulator goes with it
-    if (message.t === 'session' && isOver(message.session)) stopSimulator(message.session.id);
+    if (message.t === 'session') {
+      tagRuleRunner?.consider(message.session);
+      followComputer(message.session);
+      // however it ends (rest, end, a run capped, a branch merged), its simulator goes with it
+      if (isOver(message.session)) stopSimulator(message.session.id);
+    }
     if (message.t === 'forgotten') {
+      computers.forget(message.sessionId);
       tagRuleRunner?.forget(message.sessionId);
       terminals.closeSession(message.sessionId);
       stopSimulator(message.sessionId);
@@ -628,6 +718,7 @@ const sessions = new SessionManager({
     pushAttention(kind, session);
   },
   browserMcp,
+  computerMcp,
   // the open-space MCP server (server/mcp.ts), for the sessions whose folder was trusted: a restricted one could
   // otherwise start sessions or triggers elsewhere
   openSpaceMcp: (sessionId, untrusted) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${config.port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
@@ -636,6 +727,7 @@ const sessions = new SessionManager({
   onTurnEnd: (sessionId, how) => {
     simulatorApps.turnEnded(sessionId).catch((error: unknown) => log('cannot launch the app again', error));
     void teamsLater?.turnEnded(sessionId, how);
+    computers.turnEnded(sessionId);
     gitPanel?.turnEnded(sessionId);
     pilots?.turnEnded(sessionId, how).catch((error: unknown) => log('pull request pilot', error));
     refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
@@ -937,6 +1029,7 @@ async function prMessage(sessionId: string, url: string, known: boolean): Promis
     return { t: 'pr', sessionId, url, pilot: pilotsOn.of(sessionId, url), error: error instanceof Error ? error.message : String(error) };
   }
 }
+const ghForMods: GhRunner = async (args) => { if (!forges.isOn('github')) throw new ServiceError('failed', st.forges.off('github')); return runCli('gh', args); };
 const forgesMessage = (): ServerMessage => ({ t: 'forges', forges: forges.status });
 /** Reads the forges' CLIs again and tells every page. */
 async function detectForges() {
@@ -975,7 +1068,6 @@ async function seated<T>(title: string, onWait: (places: number) => void, refuse
   }
 }
 
-const sessionOf = (id: string) => sessions.list().find((session) => session.id === id);
 /** Its name in what waits and what the user is told, a pipeline's agent with its pipeline's. */
 const seatTitle = (id: string) => {
   const session = sessionOf(id);
@@ -1360,13 +1452,14 @@ function deviceNews(text: string) {
   console.log(`  ·  ${text}`);
   if (settings.notifications) notifyText(st.devices.title, text, log);
 }
-/** Cuts the WebSockets of devices just unlinked: at once, without waiting for them to say goodbye. */
 const screenWatchers = new Map<() => void, string>();
 function watchScreen(deviceId: string, cut: () => void): () => void {
   screenWatchers.set(cut, deviceId);
   return () => { screenWatchers.delete(cut); };
 }
+/** Cuts the WebSockets and the Mac's picture streams of devices just unlinked: at once, without waiting for them to say goodbye. */
 function disconnectDevices(ids: readonly string[]) {
+  computers.cutOff(ids);
   for (const [cut, deviceId] of [...screenWatchers]) if (ids.includes(deviceId)) cut();
   for (const [client, caller] of clients) {
     if (caller.kind !== 'device' || !ids.includes(caller.deviceId)) continue;
@@ -1545,7 +1638,7 @@ const mcpApi: OpenSpaceApi = {
   answer: (sessionId, requestId, decision) => sessions.answer(sessionId, requestId, decision),
   reply: (sessionId, requestId, answers) => sessions.reply(sessionId, requestId, answers),
   interrupt: (sessionId) => sessions.interrupt(sessionId),
-  rest: async (sessionId) => { await sessions.rest(sessionId); await browsers.stopSession(sessionId); },
+  rest: async (sessionId) => { await sessions.rest(sessionId); computers.rest(sessionId); await browsers.stopSession(sessionId); },
   simulators: {
     offeredTo: (sessionId) => simulators.ready && sessions.list().some((session) => session.id === sessionId && (iosProjects.has(session.cwd) || simulators.states()[sessionId])),
     use: simulators, apps: simulatorApps, settings: simulatorSettings,
@@ -1636,8 +1729,6 @@ async function refreshClaude() {
 }
 /** who Claude Code is signed in as, as last told to the pages; read again when a page connects (a terminal login changes it too) */
 let account: ClaudeAccount | null = null;
-/** a `claude auth login` or `logout` is running: another click waits for it */
-let signing = false;
 /** Reads the account again and tells the pages when it changed, or always after a login or logout (`failed`: why it did not work). */
 async function checkAccount(after?: { failed?: string }) {
   const found = claude && await readAccount(claude.path, buildClaudeEnvironment(process.env, config.passthrough));
@@ -1648,6 +1739,10 @@ async function checkAccount(after?: { failed?: string }) {
   if (changed || after) broadcast({ t: 'claudeAccount', account: after?.failed ? { ...next, failed: after.failed } : next });
   if (changed) broadcastAccounts();
 }
+setInterval(() => {
+  if (!sessions.signedOutAccounts().size) return;
+  Promise.all([signings.has(MAIN_ACCOUNT) ? undefined : checkAccount(), checkAccounts()]).then(resumeSignedInElsewhere, (error: unknown) => log('cannot read the Claude accounts', error));
+}, REFUSED_CHECK_MS).unref();
 // the conversations left alone long enough are compacted, one at a time (Preferences.idleCompact)
 const absences = new AbsenceWatch({ file: path.join(config.dataDir, 'absence.json'), log });
 const writeResults = (since: number) => {
@@ -1703,7 +1798,6 @@ const mods = new Mods({ folder: modsFolder(config.dataDir), kitDir: MOD_KIT, cat
   broadcast({ t: 'mods', mods: list });
 }, log });
 await mods.prepare();
-const toolCalls = new ToolCalls(connections);
 /** Installs a mod of the catalogue, with the connection of its tool when it can only mean one: the user picks among several. */
 function installMod(id: string, another: boolean) {
   const entry = mods.catalog().find((each) => each.id === id), tool = entry && toolOfMod(entry);
@@ -1768,6 +1862,13 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
     socket: (sessionId, lane) => browsers.socket(sessionId, lane), connect: (client, upstream, sessionId, lane) => browsers.connect(client, upstream, browserId(sessionId, lane)),
     shared: { key: sharedKey, version: () => browsers.sharedVersion(), socket: () => browsers.sharedSocket(), connect: (client, upstream, owner) => browsers.relay(client, upstream, owner) } },
   simulators: { follow: watchScreen, watch: (sessionId, res) => simulators.watch(sessionId, res), stream: (sessionId, socket, quality) => simulators.stream(sessionId, socket, quality), capture: (sessionId) => simulators.capture(sessionId), film: (sessionId) => simulators.film(sessionId), drop: (upload, name, bytes) => droppedApps.add(upload, name, bytes) },
+  computer: {
+    key: (sessionId) => computerKey(secret, sessionId),
+    on: (sessionId) => computers.state(sessionId)?.on === true,
+    handle: (sessionId, body) => handleComputer({ act: (request) => computers.act(sessionId, request), planMode: () => planMode(sessionId) }, body, VERSION),
+    watch: (sessionId, res, deviceId) => computers.watch(sessionId, res, deviceId),
+    icon: (sessionId, bundleId) => computers.icon(sessionId, bundleId),
+  },
   mods: { kitDir: MOD_KIT, port: config.modsPort, key: (id) => modKey(secret, id), file: (id, relative) => mods.file(id, relative) },
   secrets: {
     key: (sessionId) => secretsKey(secret, sessionId),
@@ -1851,16 +1952,16 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, absence: absences.absence, activeAt: absences.activeAt, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, catalogFound, limitQuestions: sessions.openLimitQuestions(),
-    browsers: browsers.states(), browserAvailable: browsers.available, simulators: simulators.states(), simulatorApps: simulatorApps.states(), simulatorSupport: iosSimulators.support, androidSupport: emulators.support, iosFolders, mods: mods.list(), modCatalog: mods.catalog(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
+    browsers: browsers.states(), browserAvailable: browsers.available, computers: computers.states(), computerSupport: computerSupported, simulators: simulators.states(), simulatorApps: simulatorApps.states(), simulatorSupport: iosSimulators.support, androidSupport: emulators.support, iosFolders, mods: mods.list(), modCatalog: mods.catalog(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
-  if (caller.kind === 'master' || devicePermissions().full) { send(devicesMessage()); send(placesMessage()); }
+  if (caller.kind === 'master' || devicePermissions().full) { send(devicesMessage()); send(placesMessage()); send({ t: 'computerApps', apps: computers.apps() }); }
   versionOnConnection().catch((error: unknown) => log('cannot read the Claude Code version', error));
   if (workersFound().length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
   if (account) send({ t: 'claudeAccount', account });
   if (process.platform === 'win32') send({ t: 'terminals', choices: findTerminals() });
   send(terminals.message());
-  if (!signing) accountOnConnection().catch((error: unknown) => log('cannot read the Claude Code account', error));
+  if (!signings.has(MAIN_ACCOUNT)) accountOnConnection().catch((error: unknown) => log('cannot read the Claude Code account', error));
   send({ t: 'accounts', accounts: accountsList() });
   accountsOnConnection().catch((error: unknown) => log('cannot read the Claude accounts', error));
   defaultsOnConnection().catch((error: unknown) => log('cannot read the Claude Code settings', error));
@@ -1890,7 +1991,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       // the user touching a page counts for this computer's pages only: a phone's own counts by being in front
       const inputAt = caller.kind === 'master' && message.input ? Date.now() : presence.get(socket)?.inputAt ?? 0;
       const inFront = presence.get(socket)?.active === true;
-      presence.set(socket, { active: message.active, inputAt });
+      presence.set(socket, { active: message.active, inputAt, shown: message.shown === true });
       if (caller.kind === 'device') { pushSender.pageMoved(caller.deviceId, inFront, message.active); glanceChanged(); }
       if (caller.kind === 'master' ? message.input : message.active) userActive();
       return;
@@ -2039,8 +2140,16 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
     case 'wake': sessions.callBack(message.sessionId); break;
-    case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
+    case 'rest': await sessions.rest(message.sessionId); computers.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
     case 'forget': pilotsOn.forget(message.sessionId); panel.forget(message.sessionId); await sessions.forget(message.sessionId, message.branch); await browsers.forget(message.sessionId); break;
+    case 'computer': {
+      const session = sessionOf(message.sessionId);
+      if (session) await computerCommand(computers, followComputer, computerSupported, session, message.action);
+      break;
+    }
+    case 'computerAnswer': computers.answer(message.sessionId, message.cardId, message.answer); break;
+    case 'computerForget': computers.forgetApp(message.bundleId); break;
+    case 'computerStop': computers.stop(message.sessionId); break;
     case 'browser':
       if (sessions.list().some((session) => session.id === message.sessionId)) await browsers.act(browserId(message.sessionId, message.lane), message.action).catch((error: unknown) => log('browser', error));
       break;
@@ -2132,19 +2241,13 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'claudeLogin':
     case 'claudeLogout': {
-      if (!claude || signing) break;
-      signing = true;
       const action = message.t === 'claudeLogin' ? 'login' : 'logout';
+      if (!canSign(MAIN_ACCOUNT, action)) break;
       broadcast({ t: 'claudeAccount', account: { ...(account ?? { loggedIn: false }), busy: action } });
-      let failed: string | undefined;
-      try {
-        await runAuth(claude.path, buildClaudeEnvironment(process.env, config.passthrough), action);
-      } catch (error) {
-        failed = error instanceof Error ? error.message : String(error);
-      } finally {
-        signing = false;
-      }
+      const { failed, superseded } = await runSigning(MAIN_ACCOUNT, action);
+      if (superseded) break;
       await checkAccount({ failed });
+      if (action === 'login' && !failed) resumeSignedIn(MAIN_ACCOUNT);
       break;
     }
     case 'addAccount': {
@@ -2182,6 +2285,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       const email = foundEmail(message.id);
       if (!accounts.has(message.id) || !email) break;
       await accounts.pin(message.id, email);
+      resumeSignedIn(message.id);
       broadcastAccounts();
       break;
     }
@@ -2325,7 +2429,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'disconnectMod': connections.takeFromMod(message.id); mods.disconnect(message.id); mods.announce(); break;
     // not waited for: a slow service never holds the page's other messages
     case 'modCall':
-      void callService(mods.list().find((mod) => mod.id === message.id), message.operation, message.args, { envOf: (id) => mods.envOf(id), tools: toolCalls })
+      void callService(mods.list().find((mod) => mod.id === message.id), message.operation, message.args, { envOf: (id) => mods.envOf(id), tools: toolCalls, gh: ghForMods })
         .then((answer) => send({ t: 'modAnswer', call: message.call, answer }));
       break;
     case 'modEnv':
@@ -2654,6 +2758,7 @@ async function shutdown() {
   deadline.unref();
   absences.save();
   terminals.shutdown();
+  computers.shutdown();
   browsers.shutdown();
   simulatorApps.shutdown();
   droppedApps.shutdown();

@@ -1,12 +1,11 @@
 import type { CSSProperties } from 'react';
-import type { CatalogTool } from '../../shared/tools.ts';
 import { toolMarkLook } from '../lib/tool-mark.ts';
 import { McpIcon, TerminalIcon } from './Icons.tsx';
 
-export function ToolLogo({ tool, local, size }: { tool: CatalogTool | null; local?: boolean; size?: 'large' }) {
+export function ToolLogo({ logo, local, size }: { logo: string | null; local?: boolean; size?: 'large' }) {
   return (
     <span className="cp-tool-logo" data-size={size} aria-hidden="true">
-      {tool ? <ToolMark id={tool.id} /> : local ? <TerminalIcon /> : <McpIcon />}
+      {logo ? <ToolMark id={logo} /> : local ? <TerminalIcon /> : <McpIcon />}
     </span>
   );
 }

@@ -2,6 +2,7 @@ import { use, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { mentionNames, writtenNames } from '../../shared/mentions.ts';
 import { type NamedTool, namedTools, toolsNotSessions } from '../../shared/tools.ts';
 import { mdToHtml } from '../lib/markdown.ts';
+import { namedLogo } from './useNamedTools.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useTerminals } from '../state/terminals.ts';
 import { CodeRunContext, runCodeOnClick } from './copyCode.ts';
@@ -35,7 +36,7 @@ const toolsOf = ({ tools, sessions, preferences }: ReturnType<typeof useSessions
   if (from.some((each, at) => each !== toolsFrom[at])) {
     toolsFrom = from;
     const now = toolsNotSessions(namedTools([...(tools?.connected ?? []), ...(tools?.servers ?? [])], !!preferences.forges?.github), Object.values(sessions));
-    const key = now.map((tool) => `${tool.name}\n${tool.tool}`).join('\n');
+    const key = now.map((tool) => `${tool.name}\n${tool.tool}\n${tool.logo}`).join('\n');
     if (key !== toolsKey) { toolsKey = key; toolsNamed = now; }
   }
   return toolsNamed;
@@ -76,7 +77,8 @@ export function Prose({ text, className, mentions, paths = false }: { text: stri
   const written = useMemo(() => [...new Set([...writtenNames(text, names), ...writtenNames(text, own.split('\n'))])].join('\n'), [text, names, own]);
   const runIn = use(CodeRunContext);
   const runs = useTerminals((s) => s.available) && runIn !== null;
-  const html = useMemo(() => mdToHtml(text, written.split('\n'), runs ? RUN : undefined, { tools: new Map(tools.map((tool) => [tool.name.toLowerCase(), tool.tool ?? 'server'])), paths }), [text, written, runs, tools, paths]);
+  const logos = useSessions((s) => s.preferences.toolLogos);
+  const html = useMemo(() => mdToHtml(text, written.split('\n'), runs ? RUN : undefined, { tools: new Map(tools.map((tool) => [tool.name.toLowerCase(), namedLogo(tool, logos)])), paths }), [text, written, runs, tools, logos, paths]);
   const root = useRef<HTMLDivElement>(null);
   useOpenSections(root, text, html);
   useLayoutEffect(() => { if (root.current) drawDiagrams(root.current); }, [html]);

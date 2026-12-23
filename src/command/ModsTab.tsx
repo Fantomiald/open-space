@@ -1,40 +1,54 @@
 import { useState, type ReactNode } from 'react';
-import { installedFrom, MAX_MOD_REQUEST, type CatalogMod, type ModInfo } from '../../shared/mods.ts';
+import { installedFrom, isNewMod, MAX_MOD_REQUEST, MOD_SORTS, type ModSort, sortedMods, type CatalogMod, type ModInfo } from '../../shared/mods.ts';
 import { language, t } from '../i18n/index.ts';
+import { roundedMinutes } from '../lib/format.ts';
+import { useNow } from '../lib/useNow.ts';
 import { isRunning } from '../state/labels.ts';
+import { makingOf, usualTime } from '../state/mod-making.ts';
 import { isModShown, openModAsUsual } from '../state/mod-opening.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { DescribeField } from './DescribeField.tsx';
 import { DownloadIcon, ModsIcon, PlusIcon, RemoveIcon, SettingsIcon, StartingIcon } from './Icons.tsx';
+import { MakingMod } from './MakingMod.tsx';
 import { useModAccount } from './ModConnect.tsx';
 import { ModLogo } from './ModLogo.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { ModMenu } from './RailMods.tsx';
-import { useCan } from './useCan.ts';
+import { useCan, useCanSet } from './useCan.ts';
 
 const NO_MODS: readonly ModInfo[] = [];
 
 export function ModsTab() {
   const mods = useSessions((s) => s.mods) ?? NO_MODS;
   const catalog = useSessions((s) => s.modCatalog);
-  const writer = useSessions((s) => s.modWriter);
+  const sessions = useSessions((s) => s.sessions);
+  const now = useNow();
   const [request, setRequest] = useState('');
   const creates = useCan('createMod');
   const installs = useCan('installMod');
   const offered = installs ? catalog.filter((entry) => !installedFrom(mods, entry)) : [];
   const words = t.addons.mods;
+  const making = mods.flatMap((mod) => { const each = makingOf(mod, Object.values(sessions), now); return each ? [{ mod, making: each }] : []; }).sort((a, b) => b.mod.addedAt - a.mod.addedAt);
+  const usual = usualTime(mods);
+  const sort = useSessions((s) => s.preferences.modSort ?? 'recent');
+  const sorts = useCanSet('modSort') && mods.length > 1;
   const describe = () => { if (request.trim() && useSessions.getState().describeMod(request.trim())) setRequest(''); };
   return (
     <>
       <div className="cp-addons__intro">
         <h3>{words.heading}</h3>
         <p>{creates ? words.intro : words.fromComputer}</p>
-        {creates && <DescribeField value={request} writer={writer} words={words.describe} maxLength={MAX_MOD_REQUEST} named onChange={setRequest} onSend={describe} />}
+        {creates && <DescribeField value={request} words={words.describe} maxLength={MAX_MOD_REQUEST} named onChange={setRequest} onSend={describe} />}
       </div>
       {mods.length > 0 && (
-        <Group title={words.mine} count={mods.length} className="cp-mod-cards">
-          {mods.map((mod) => <OwnMod key={mod.id} mod={mod} entry={catalog.find((each) => each.id === mod.catalog?.id)} asked={writer?.modId === mod.id ? writer.request : undefined} />)}
+        <Group title={words.mine} count={mods.length} className="cp-mod-cards" end={sorts && (
+          <select className="cp-addons__sort" value={sort} aria-label={words.sort} onChange={(event) => useSessions.getState().setPreferences({ modSort: event.target.value as ModSort })}>
+            {MOD_SORTS.map((each) => <option key={each} value={each}>{words.sorts[each]}</option>)}
+          </select>
+        )}>
+          {making.map((each) => <MakingMod key={each.mod.id} {...each} usual={usual} />)}
+          {sortedMods(mods, sort, now).filter((mod) => !making.some((each) => each.mod === mod)).map((mod) => <OwnMod key={mod.id} mod={mod} entry={catalog.find((each) => each.id === mod.catalog?.id)} />)}
         </Group>
       )}
       {!mods.length && !installs && <EmptyState icon={<ModsIcon />} title={words.none} text={words.noneComputer} />}
@@ -43,17 +57,17 @@ export function ModsTab() {
   );
 }
 
-function Group({ title, count, className, children }: { title: string; count?: number; className: string; children: ReactNode }) {
+function Group({ title, count, className, end, children }: { title: string; count?: number; className: string; end?: ReactNode; children: ReactNode }) {
   return (
     <section className="cp-addons__group" aria-label={title}>
-      <header><h4>{title}</h4>{count !== undefined && <span>{count}</span>}</header>
+      <header><h4>{title}</h4>{count !== undefined && <span>{count}</span>}{end}</header>
       <ul className={className}>{children}</ul>
     </section>
   );
 }
 
 function OfferedMod({ entry }: { entry: CatalogMod }) {
-  const [asked, setAsked] = useState(false);
+  const asked = useSessions((s) => s.modsInstalling.includes(entry.id));
   const words = t.mods.catalog;
   const name = entry.name[language], description = entry.description[language];
   return (
@@ -62,13 +76,13 @@ function OfferedMod({ entry }: { entry: CatalogMod }) {
       <div className="cp-mod-card__caption">
         <ModLogo official={entry.id} icon={entry.icon} />
         <span className="cp-tool__text"><strong>{name}</strong><small title={description}>{description}</small></span>
-        <button type="button" className="cp-icon-button cp-addons__add" disabled={asked} aria-label={words.installTitle(name)} title={words.installTitle(name)} onClick={() => { setAsked(true); useSessions.getState().installMod(entry.id); }}>{asked ? <StartingIcon /> : <PlusIcon />}</button>
+        <button type="button" className="cp-icon-button cp-addons__add" disabled={asked} aria-label={words.installTitle(name)} title={words.installTitle(name)} onClick={() => useSessions.getState().installMod(entry.id)}>{asked ? <StartingIcon /> : <PlusIcon />}</button>
       </div>
     </li>
   );
 }
 
-function OwnMod({ mod, entry, asked }: { mod: ModInfo; entry?: CatalogMod; asked?: string }) {
+function OwnMod({ mod, entry }: { mod: ModInfo; entry?: CatalogMod }) {
   const making = useSessions((s) => mod.draft && Object.values(s.sessions).some((session) => session.cwd === mod.folder && isRunning(session)));
   const shown = useSessions((s) => isModShown(s, mod.id));
   const lit = useSessions((s) => s.modSettings === mod.id);
@@ -81,13 +95,14 @@ function OwnMod({ mod, entry, asked }: { mod: ModInfo; entry?: CatalogMod; asked
   const words = t.mods;
   const open = () => openModAsUsual(mod.id);
   const account = useModAccount(mod);
-  const line = !mod.draft ? [account && !mod.name.includes(account) && account, mod.description].filter(Boolean).join(' · ') : making ? t.addons.mods.building : t.addons.mods.unfinished;
+  const fresh = !mod.draft && isNewMod(mod, Date.now());
+  const line = !mod.draft ? [account && !mod.name.includes(account) && account, fresh && mod.madeIn !== undefined && t.addons.mods.making.readyIn(roundedMinutes(mod.madeIn)), mod.description].filter(Boolean).join(' · ') : making ? t.addons.mods.building : t.addons.mods.unfinished;
   return (
     <li className="cp-own-mod" data-open={lit || undefined} onPointerLeave={() => setRemoving(false)} {...triggers(mod.id)}>
       <button type="button" className="cp-tool__open" aria-label={`${t.addons.mods.open} ${mod.name}`} onClick={open} />
       <ModLogo official={mod.catalog?.id ?? null} icon={mod.icon} />
       <span className="cp-tool__text">
-        <strong><span>{mod.draft && asked ? asked : mod.name}</span>{mod.catalog && <em title={words.catalog.officialTitle}>{words.catalog.official}</em>}{mod.unread && !shown && <i title={words.unread} />}</strong>
+        <strong><span>{mod.making?.request ?? mod.name}</span>{mod.catalog && <em title={words.catalog.officialTitle}>{words.catalog.official}</em>}{fresh && <em>{t.addons.mods.fresh}</em>}{mod.unread && !shown && <i title={words.unread} />}</strong>
         <small title={mod.description}>{line}</small>
       </span>
       <span className="cp-own-mod__actions" data-asking={removing || undefined}>

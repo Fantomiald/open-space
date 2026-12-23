@@ -1,6 +1,7 @@
 import { language } from '../i18n/index.ts';
 import { fold, foldQuery } from '../../shared/search.ts';
 import type { AccountInfo, ForgeStatus, Preferences } from '../../shared/protocol.ts';
+import { logoOf, type ToolLogos } from '../../shared/tool-logos.ts';
 import { connectionFor, hiddenOn, TOOLS, type CatalogTool, type ConnectedTool, type HiddenServers, type ToolRunner, type ToolServer, type ToolsState, type ToolUses } from '../../shared/tools.ts';
 
 export type GithubProblem = 'off' | 'checking' | 'missing' | 'signedOut';
@@ -47,6 +48,8 @@ export function matchesTool(query: string, words: readonly string[]): boolean {
 }
 
 export const toolName = ({ tool, server, connected }: Pick<ShownTool, 'tool' | 'server' | 'connected'>) => tool?.name[language] ?? connected?.name ?? server?.name ?? '';
+
+export const shownLogo = ({ tool, server, connected }: ShownTool, chosen: ToolLogos | undefined) => tool?.id ?? logoOf(connected ?? server ?? { name: '', tool: null }, chosen);
 
 export const opensFor = (tool: ConnectedTool, uses: ToolUses | undefined, runner: ToolRunner) => connectionFor(tool, uses, runner)?.status === 'connected';
 

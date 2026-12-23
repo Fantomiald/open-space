@@ -19,7 +19,6 @@ import { appendRunEvents, type RunLog } from './automata.ts';
 import type { CatalogMod, ModInfo, ModSettings } from '../../shared/mods.ts';
 import { heardModEnv, heardModStore } from './mods.ts';
 import { heardModAnswer } from './mod-services.ts';
-import { type ModWriter, newModWriter, withMods, withSession } from './mod-writer.ts';
 import type { ToolsState } from '../../shared/tools.ts';
 import { heardPaths } from './path-mentions.ts';
 import { keepToast } from './logs.ts';
@@ -29,6 +28,7 @@ import type { MessengerInput } from '../../shared/messengers.ts';
 import { create } from 'zustand';
 import { dropWaiting, setGitTransport, setOfflineText, useGit } from './git.ts';
 import { floatsOutOfSight } from './browser.ts';
+import type { ComputerApp, ComputerState, ComputerSupport } from '../../shared/computer.ts';
 import { browserId, type BrowserState } from '../../shared/browser.ts';
 import type { AppLog, InstalledApp, SimulatorApp } from '../../shared/simulator-app.ts';
 import type { SimulatorSettings } from '../../shared/simulator-settings.ts';
@@ -102,12 +102,12 @@ export type AddonsPage = 'tools' | 'mods';
 export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
-export type PanelView = 'thread' | 'changes' | 'browser' | 'simulator' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
+export type PanelView = 'thread' | 'changes' | 'browser' | 'simulator' | 'computer' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
 /** The views a window keeps when another one takes the focus; the others go back to its conversation. */
 /** The panel a floating picture comes from and goes back to. */
 const viewOfLane = (lane: number) => (lane === SIMULATOR_LANE ? 'simulator' as const : 'browser' as const);
-export type KeptView = 'files' | 'browser' | 'simulator' | 'pages' | 'changes' | 'agents';
-const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'simulator' || view === 'pages' || view === 'changes' || view === 'agents';
+export type KeptView = 'files' | 'browser' | 'simulator' | 'computer' | 'pages' | 'changes' | 'agents';
+const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'simulator' || view === 'computer' || view === 'pages' || view === 'changes' || view === 'agents';
 
 /** Whether a session's window shows its browser, focused or not. */
 export const showsBrowser = (s: { selectedId: string | null; panelView: PanelView; openIds: string[]; keptViews: Record<string, KeptView> }, sessionId: string) =>
@@ -156,7 +156,7 @@ export interface CommandPostState {
   addons: AddonsPage | null;
   openAddons: (page: AddonsPage | null) => void;
   tools: ToolsState | null;
-  modWriter: ModWriter | null;
+  modsAsked: number;
   describeMod: (request: string) => boolean;
   /** the user's automatons, as the server last told them (shared/automata.ts) */
   automata: AutomataState;
@@ -230,6 +230,11 @@ export interface CommandPostState {
   filledDrafts: Record<string, number>;
   /** the sessions' folders that hold an iOS app */
   iosFolders: string[];
+  /** the use of the Mac's apps by session (shared/computer.ts), and whether this computer can */
+  computers: Record<string, ComputerState>;
+  computerSupport: ComputerSupport;
+  /** the ones agreed to for good, told to this computer's pages */
+  computerApps: ComputerApp[];
   /** the code editors the server found, for the session menu's Open in… */
   editors: EditorChoice[];
   /** the browser each session's panel shows, when not its own */
@@ -353,6 +358,7 @@ export interface CommandPostState {
   madeHere: string | null;
   /** the catalogue's mod being installed for the dashboard shown: placed there once it is in the list */
   installHere: string | null;
+  modsInstalling: string[];
   modsInMaking: readonly string[];
   teamWriters: Readonly<Record<string, TeamWriter>>;
   teamRevisions: Readonly<Record<string, number>>;
@@ -423,6 +429,8 @@ export interface CommandPostState {
   installMod: (entry: string, here?: boolean) => void;
   /** one more copy of an installed mod, for another account */
   installAnother: (entry: string) => void;
+  installBeside: (id: string) => void;
+  besideOf: { id: string; entry: string; known: readonly string[] } | null;
   updateMod: (id: string) => void;
   /** shows the session that works in a mod's folder, or starts one there */
   editMod: (id: string) => void;
@@ -659,6 +667,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   simulatorElements: {},
   filledDrafts: {},
   iosFolders: [],
+  computers: {},
+  computerSupport: 'notMac',
+  computerApps: [],
   editors: [],
   browserLanes: {},
   mods: null,
@@ -693,10 +704,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     set({ addons: page, modSettings: null });
   },
   tools: null,
-  modWriter: null,
+  modsAsked: 0,
   describeMod: (request) => {
-    if (isWriting(get().modWriter) || !get().send({ t: 'createMod', text: request, background: true })) return false;
-    set({ modWriter: newModWriter(request) });
+    if (!get().send({ t: 'createMod', text: request, background: true })) return false;
+    set((s) => ({ modsAsked: s.modsAsked + 1 }));
     return true;
   },
   modSettings: null,
@@ -771,6 +782,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   modHere: false,
   madeHere: null,
   installHere: null,
+  modsInstalling: [],
   modsInMaking: [],
   teamWriters: {},
   teamRevisions: {},
@@ -811,7 +823,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSettings: {}, simulatorElements: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', androidSupport: message.androidSupport ?? 'noSdk', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, modCatalog: message.modCatalog ?? [], editors: message.editors ?? [],
+          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, computers: message.computers ?? {}, computerSupport: message.computerSupport ?? 'notMac', simulators: message.simulators ?? {}, simulatorApps: message.simulatorApps ?? {}, simulatorLogs: {}, installedApps: {}, simulatorSettings: {}, simulatorElements: {}, simulatorSupport: message.simulatorSupport ?? 'notMac', androidSupport: message.androidSupport ?? 'noSdk', iosFolders: message.iosFolders ?? [], mods: message.mods ?? null, modCatalog: message.modCatalog ?? [], editors: message.editors ?? [],
           awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, sessions),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -843,7 +855,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (seenElsewhere !== s.seen) writePreference('seen', seenElsewhere);
         set({ sessions: { ...previous, [message.session.id]: message.session }, seen: seenElsewhere });
         followTeamWriter(previous[message.session.id], message.session);
-        if (s.modWriter) set({ modWriter: withSession(s.modWriter, previous[message.session.id], message.session) });
         if (s.awaitingNew && !previous[message.session.id]) {
           // a new session with several open joins them when there is room, else takes the place of the one in use
           // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
@@ -985,6 +996,14 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'simulatorSupport': set({ simulatorSupport: message.support }); break;
       case 'androidSupport': set({ androidSupport: message.support }); break;
       case 'iosFolders': set({ iosFolders: message.folders }); break;
+      case 'computerApps': set({ computerApps: message.apps }); break;
+      case 'computer': {
+        const computers = { ...s.computers };
+        if (message.computer) computers[message.sessionId] = message.computer;
+        else delete computers[message.sessionId];
+        set({ computers });
+        break;
+      }
       case 'inspection': {
         const { inspection } = message;
         const answer: Inspections = inspection.view === 'mcp' ? { mcp: inspection.servers } : inspection.view === 'context' ? { context: inspection.usage } : { usage: inspection.report };
@@ -1041,13 +1060,21 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         const ready = message.mods.filter((mod) => !mod.draft && s.modsInMaking.includes(mod.id));
         const gone = s.modsInMaking.filter((id) => !message.mods.some((mod) => mod.id === id));
         const installed = s.installHere ? message.mods.find((mod) => mod.catalog?.id === s.installHere) : undefined;
-        set({ mods: message.mods, modWriter: withMods(s.modWriter, message.mods), ...(installed ? { installHere: null, madeHere: installed.id } : {}), ...(ready.length || gone.length ? { modsInMaking: s.modsInMaking.filter((id) => !gone.includes(id) && !ready.some((mod) => mod.id === id)) } : {}) });
+        set({ mods: message.mods, modsInstalling: s.modsInstalling.filter((id) => !message.mods.some((mod) => mod.catalog?.id === id)), ...(installed ? { installHere: null, madeHere: installed.id } : {}), ...(ready.length || gone.length ? { modsInMaking: s.modsInMaking.filter((id) => !gone.includes(id) && !ready.some((mod) => mod.id === id)) } : {}) });
+        const beside = s.besideOf && message.mods.find((mod) => mod.catalog?.id === s.besideOf?.entry && !s.besideOf?.known.includes(mod.id));
+        if (s.besideOf && beside) {
+          const { id } = s.besideOf, { openModPage, closeMod, openMod } = get();
+          set({ besideOf: null });
+          openModPage(null);
+          if (!get().columns.flat().includes(modSlot(id))) { closeMod(id); openMod(id); }
+          openMod(beside.id);
+        }
         for (const mod of ready) s.toast('success', t.mods.ready(mod.name));
         break;
       }
       case 'modCreated':
         if (s.modHere) set({ modHere: false, madeHere: message.id, modsInMaking: [...s.modsInMaking, message.id] });
-        else if (s.modWriter && !s.modWriter.modId) set({ modWriter: { ...s.modWriter, modId: message.id, sessionId: message.sessionId }, modsInMaking: [...s.modsInMaking, message.id] });
+        else if (s.modsAsked) set({ modsAsked: s.modsAsked - 1, modsInMaking: [...s.modsInMaking, message.id] });
         else get().openMod(message.id);
         break;
       case 'modEnv': heardModEnv(message.id, message.env); break;
@@ -1055,7 +1082,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'modStore': heardModStore(message.id, message.name, message.value); break;
       case 'toast':
         s.toast(message.kind, message.text, true);
-        if (message.kind === 'error') set({ awaitingNew: false, teamWriters: withoutPending(s.teamWriters), ...(s.modWriter && !s.modWriter.modId ? { modWriter: null } : {}) });
+        if (message.kind === 'error') set({ awaitingNew: false, modsInstalling: [], modsAsked: 0, besideOf: null, teamWriters: withoutPending(s.teamWriters) });
         break;
       // emptied from a page (this one or another): this page's own toasts go too
       case 'logs': set({ serverLogs: message.entries, ...(message.cleared ? { shownToasts: [] } : {}) }); break;
@@ -1240,7 +1267,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   showPanel: (view) => {
     const s = get();
     set({ panelView: view });
-    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'simulator' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
+    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'simulator' && view !== 'computer' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
   },
 
   inspect: (sessionId, view) => {
@@ -1322,7 +1349,14 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     get().send({ t: 'deleteMod', id });
   },
 
-  installMod: (entry, here = false) => { if (get().send({ t: 'installMod', entry }) && here) set({ installHere: entry }); },
+  installMod: (entry, here = false) => {
+    if (get().send({ t: 'installMod', entry })) set((s) => ({ modsInstalling: [...s.modsInstalling, entry], ...(here ? { installHere: entry } : {}) }));
+  },
+  besideOf: null,
+  installBeside: (id) => {
+    const mods = get().mods ?? [], entry = mods.find((mod) => mod.id === id)?.catalog?.id;
+    if (entry && get().send({ t: 'installMod', entry, another: true })) set({ besideOf: { id, entry, known: mods.map((mod) => mod.id) } });
+  },
   installAnother: (entry) => { get().send({ t: 'installMod', entry, another: true }); },
   updateMod: (id) => { get().send({ t: 'updateMod', id }); },
 

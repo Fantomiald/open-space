@@ -1,10 +1,12 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { type ModInfo, type ModService, toolOfMod } from '../../shared/mods.ts';
+import { GH_ACCOUNT, type ModInfo, type ModService, toolOfMod } from '../../shared/mods.ts';
 import type { ToolConnection } from '../../shared/tools.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { CheckIcon, ExternalLinkIcon, GuardIcon, KeyIcon, PlusIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
+import { CheckIcon, ColumnsIcon, ExternalLinkIcon, GuardIcon, KeyIcon, PlusIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
+import type { MenuItem } from './MenuItems.tsx';
 import { Modal } from './Modal.tsx';
+import { ActionMenu } from './ModWindows.tsx';
 import { ModLogo } from './ModLogo.tsx';
 import { Problem, Waiting } from './ToolConnections.tsx';
 import { ToolMark } from './ToolLogo.tsx';
@@ -30,7 +32,7 @@ export function ModConnectDialog() {
     <Modal title={t.mods.connect.title(t.mods.connect.services[mod.connection])} onClose={close}>
       <div className="cp-mod-connect">
         <Head mod={mod} service={mod.connection} />
-        {tool ? <AccountPicker key={mod.id} mod={mod} tool={tool} service={mod.connection} onDone={close} /> : <KeysForm key={mod.id} mod={mod} onDone={close} />}
+        {mod.connection === 'github' ? <GithubAccess key={mod.id} mod={mod} onDone={close} /> : tool ? <AccountPicker key={mod.id} mod={mod} tool={tool} service={mod.connection} onDone={close} /> : <KeysForm key={mod.id} mod={mod} onDone={close} />}
       </div>
     </Modal>
   );
@@ -41,6 +43,53 @@ function Head({ mod, service }: { mod: ModInfo; service: ModService }) {
     <div className="cp-mod-connect__head">
       <ModLogo official={mod.catalog?.id ?? null} icon={mod.icon} />
       <p>{t.mods.connect.may[service](mod.name)}</p>
+    </div>
+  );
+}
+
+export function ModAccountChoice({ mod, service, tool }: { mod: ModInfo; service: ModService; tool: string }) {
+  const several = useConnectionsTo(tool).length > 1;
+  const words = t.mods.connect, name = words.services[service];
+  const done = () => {};
+  return (
+    <div className="cp-mod-choice">
+      <h3>{several ? words.which(name) : words.title(name)}</h3>
+      <p>{several ? words.already : words.may[service](mod.name)}</p>
+      {service === 'github' ? <GithubAccess mod={mod} onDone={done} /> : <AccountPicker mod={mod} tool={tool} service={service} onDone={done} />}
+    </div>
+  );
+}
+
+export function ModAccountSwitch({ mod, service, tool }: { mod: ModInfo; service: ModService; tool: string }) {
+  const connections = useConnectionsTo(tool);
+  const live = useSessions((s) => s.connection === 'live');
+  const loaded = useSessions((s) => s.tools !== null);
+  const { giveConnection, installBeside, openModConnect, send } = useSessions.getState();
+  useEffect(() => { if (live && !loaded) send({ t: 'tools', list: true }); }, [live, loaded, send]);
+  const words = t.mods.connect, name = words.services[service], logo = <ToolMark id={tool} />;
+  const labelOf = (each: ToolConnection, at: number) => each.label || (connections.length > 1 ? t.addons.panel.unnamed(at + 1) : name);
+  const at = connections.findIndex((each) => each.id === mod.uses);
+  if (at < 0) return null;
+  const items: MenuItem[] = [
+    ...connections.map((each, index) => ({ label: labelOf(each, index), icon: logo, checked: each.id === mod.uses, run: () => { if (each.id === mod.uses) return; if (each.status === 'signedOut') openModConnect(mod.id); else giveConnection(mod.id, each.id); } })),
+    { label: words.another(name), icon: <PlusIcon />, apart: true, run: () => openModConnect(mod.id) },
+    ...(mod.catalog && connections.length > 1 ? [{ label: words.beside, icon: <ColumnsIcon />, run: () => installBeside(mod.id) }] : []),
+  ];
+  return <span className="cp-mod-account"><ActionMenu items={items} trigger={{ label: words.accounts, icon: logo, text: labelOf(connections[at], at), opens: true }} /></span>;
+}
+
+function GithubAccess({ mod, onDone }: { mod: ModInfo; onDone: () => void }) {
+  const on = useSessions((s) => s.preferences.forges?.github === true);
+  const { giveConnection, setPreferences } = useSessions.getState();
+  const words = t.mods.connect;
+  const allow = () => {
+    if (!on) setPreferences({ forges: { ...useSessions.getState().preferences.forges, github: true } });
+    if (giveConnection(mod.id, GH_ACCOUNT)) onDone();
+  };
+  return (
+    <div className="cp-form__actions cp-mod-connect__ways">
+      <p className="cp-addons__note"><GuardIcon />{words.gh}</p>
+      <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={allow}>{words.allow}</button>
     </div>
   );
 }
@@ -102,7 +151,7 @@ function AccountPicker({ mod, tool, service, onDone }: { mod: ModInfo; tool: str
       {words.tick[service] && <p className="cp-addons__note"><GuardIcon />{words.tick[service]}</p>}
       <div className="cp-form__actions cp-mod-connect__ways">
         <button type="button" className="cp-button" data-variant="quiet" onClick={() => setKeyed(true)}><KeyIcon />{words.withKey}</button>
-        <button type="button" className="cp-button" data-variant={connections.length ? undefined : 'primary'} data-autofocus={!connections.length || undefined} disabled={waiting} onClick={add}>{connections.length > 0 && <PlusIcon />}{connections.length ? words.other : words.signIn(name)}</button>
+        <button type="button" className="cp-button" data-variant={connections.length ? undefined : 'primary'} data-autofocus={!connections.length || undefined} disabled={waiting} onClick={add}>{connections.length > 0 && <PlusIcon />}{connections.length ? words.another(name) : words.signIn(name)}</button>
       </div>
     </>
   );

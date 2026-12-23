@@ -174,6 +174,7 @@ Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigate
 | `npm run check` | types |
 | `npm run lint` | [Biome](https://biomejs.dev) |
 | `npm test` | tests (`node:test`) |
+| `npm run speed` | la vitesse de la copie face à sa base, comme à chaque pull request ([comment la lire](docs/DESIGN.md#9-vérifier)) |
 | `npm run app:dev` | l'app de bureau depuis le repo |
 | `npm run app` | un `.dmg` signé ad hoc |
 | `npm run app:win` | un installeur Windows dans `release/` (`app:win:arm64` pour ARM64) |

@@ -2,7 +2,7 @@
 // in a Claude Code config folder of its own (CLAUDE_CONFIG_DIR, which keys its credentials apart, Keychain included),
 // whose other entries are links to the main folder's: the settings, plugins, skills, hooks, memory and conversations
 // stay the same whatever the account, and a conversation goes on from one account to the other.
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +17,8 @@ export interface StoredAccount { id: string; name: string; api?: AccountApi; spe
 
 /** What an added account's folder keeps of its own: its sign-in (outside the Keychain, on Linux and Windows) and its .claude.json. */
 const OWN_ENTRIES = new Set(['.credentials' + '.json', '.claude.json']);
+/** A lock Claude Code holds a moment: linked, it outlives the main one's and nothing is saved in the account's folder any more, its renewed sign-in included. */
+const isLock = (name: string) => name.endsWith('.lock');
 /** What its .claude.json does not take from the main one: who is signed in there. */
 const OWN_KEYS = ['oauthAccount', 'primaryApiKey', 'customApiKeyResponses', 'userID'];
 /** What its .claude.json follows from the main one at every launch: the user's MCP servers. */
@@ -228,10 +230,11 @@ export class Accounts {
     const dir = this.dirOf(id);
     const main = mainConfig(this.options.env, this.options.home);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
+    for (const entry of readdirSync(dir, { withFileTypes: true })) if (isLock(entry.name) && entry.isSymbolicLink()) unlinkSync(path.join(dir, entry.name));
     let names: string[] = [];
     try { names = readdirSync(main.dir); } catch { /* no main folder yet: nothing to link */ }
     for (const name of names) {
-      if (OWN_ENTRIES.has(name)) continue;
+      if (OWN_ENTRIES.has(name) || isLock(name)) continue;
       const target = path.join(main.dir, name);
       const link = path.join(dir, name);
       if (exists(link)) continue;

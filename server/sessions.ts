@@ -20,6 +20,7 @@ import { modsFolder } from './mods.ts';
 import { ConversationTags } from './conversation-tags.ts';
 import { TrustedFolders, folderCode, runsCode, trustedInClaudeCode } from './trust.ts';
 import { hasSharedBrowser } from './browser.ts';
+import { COMPUTER_TOOLS, hasComputerServer, withComputerServer } from './computer-mcp.ts';
 import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
@@ -145,6 +146,8 @@ export interface SessionManagerDeps {
    * and --chrome when the user's own Chrome is the browser of their accounts (Preferences.accountsBrowser)
    */
   browserMcp?: (sessionId: string, untrusted: boolean, accounts: AccountsBrowser) => BrowserLaunch;
+  /** the --mcp-config of the computer server (server/computer-mcp.ts) while the session has the Mac apps on */
+  computerMcp?: (sessionId: string) => string | undefined;
   /** opens the user's Chrome when a session starts with it and it is closed (browser.ts openUserChrome) */
   openUserChrome?: () => void;
   /** Preferences.accountsBrowser: the browser of the user's accounts of the sessions without a choice of their own */
@@ -160,6 +163,8 @@ export interface SessionManagerDeps {
   accountFallback?: () => boolean;
   /** Preferences.defaultAccount: the account new sessions run on */
   defaultAccount?: () => string;
+  /** an account's sign-in was refused, or works again (signedOutAccounts) */
+  onSignInChanged?: () => void;
   /** an account's usage changed */
   onAccountQuota?: () => void;
   /** the --mcp-config of the open-space MCP server for a session (server/mcp.ts); nothing for one whose folder was not trusted */
@@ -221,6 +226,7 @@ export class SessionManager {
   private quota: Quota | null = null;
   /** the last usage of each added account (`quota` is the main one's) */
   private quotas = new Map<string, Quota>();
+  private readonly refusedAccounts = new Set<string>();
   /** the account each running process was started on (MAIN_ACCOUNT: the main one) */
   private launchedAccounts = new Map<string, string>();
   /** an idle compaction failed (the session limit, most often): none is tried again until a turn ends well */
@@ -289,6 +295,7 @@ export class SessionManager {
       if (session.snapshot().state === 'closed') log.release();
       this.logs.set(info.id, log);
       this.sessions.set(info.id, session);
+      if (info.signedOut) this.refusedAccounts.add(this.accountOf(info.id));
     }
     this.releaseTimer = setInterval(() => this.releaseIdleLogs(), LOG_RELEASE_EVERY_MS);
     this.releaseTimer.unref();
@@ -593,11 +600,24 @@ export class SessionManager {
 
   private switchedOffLog(conversationId: string) { return path.join(switchedOffFolder(this.logsDir), `${conversationId}.jsonl`); }
 
-  /** The browsers a session's process gets when it starts now: the browser of the accounts it uses, its own choice or the setting's. */
+  /**
+   * The browsers a session's process gets when it starts now: the browser of the accounts it uses, its own choice or the
+   * setting's. With them, the Mac apps when the session has them on (Claude Code only: never another agent).
+   */
   private browserLaunch(id: string): BrowserLaunch {
     const info = this.sessions.get(id)?.snapshot();
     if (!info) return {};
-    return this.deps.browserMcp?.(id, !!info.untrusted, info.accountsBrowser ?? this.deps.accountsBrowser?.() ?? 'shared') ?? {};
+    const browsers = this.deps.browserMcp?.(id, !!info.untrusted, info.accountsBrowser ?? this.deps.accountsBrowser?.() ?? 'shared') ?? {};
+    const computer = info.provider ? undefined : this.deps.computerMcp?.(id);
+    return computer ? { ...browsers, mcpConfig: withComputerServer(browsers.mcpConfig, computer) } : browsers;
+  }
+
+  /** The Mac apps of a session were turned on or off: its process gets them, or loses them, as for its browsers. */
+  computerChanged(id: string) { this.switchBrowsers(id); }
+
+  private computerSwitched(id: string): boolean {
+    const launched = this.launchedBrowsers.get(id);
+    return !!launched && hasComputerServer(launched.mcpConfig) !== hasComputerServer(this.browserLaunch(id).mcpConfig);
   }
 
   /** Whether the process a session runs was launched with other browsers than it would get now. */
@@ -605,7 +625,7 @@ export class SessionManager {
     const launched = this.launchedBrowsers.get(id);
     if (!launched) return false;
     const wanted = this.browserLaunch(id);
-    return !!launched.chrome !== !!wanted.chrome || hasSharedBrowser(launched.mcpConfig) !== hasSharedBrowser(wanted.mcpConfig);
+    return !!launched.chrome !== !!wanted.chrome || hasSharedBrowser(launched.mcpConfig) !== hasSharedBrowser(wanted.mcpConfig) || this.computerSwitched(id);
   }
 
   /**
@@ -619,9 +639,14 @@ export class SessionManager {
     if (!session?.alive || !(account || this.browsersChanged(id))) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); return; }
     const asked = this.browserRequests.get(id);
     const switched = asked ? session.relaunch(st.prompt.browserSwitched(asked), st.sessions.stopped.relaunched)
-      : session.release(account ? st.sessions.stopped.account(this.deps.accounts?.nameOf(this.accountOf(id)) ?? '') : st.sessions.stopped.browser);
+      : session.release(this.releaseNote(id, account));
     if (switched) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); }
     else this.switchingBrowsers.add(id);
+  }
+
+  private releaseNote(id: string, account: boolean): string {
+    if (account) return st.sessions.stopped.account(this.deps.accounts?.nameOf(this.accountOf(id)) ?? '');
+    return this.computerSwitched(id) ? st.sessions.stopped.computer : st.sessions.stopped.browser;
   }
 
   /** The browser of the user's accounts this session uses; the setting's own: it follows the setting again. */
@@ -774,10 +799,28 @@ export class SessionManager {
     return true;
   }
 
+  /** The accounts whose sign-in Claude refused: `claude auth status` still says signed in, only a session's turn tells. */
+  signedOutAccounts(): ReadonlySet<string> { return this.refusedAccounts; }
+
+  private signInRefused(account: string) {
+    if (this.refusedAccounts.has(account)) return;
+    this.refusedAccounts.add(account);
+    this.deps.onSignInChanged?.();
+  }
+
+  /** An account's sign-in works (signed in again, or an answer came on it): the sessions it had stopped go on. */
+  accountSignedIn(account: string) {
+    if (!this.refusedAccounts.delete(account)) return;
+    const stopped = [...this.sessions].filter(([id, session]) => session.snapshot().signedOut && this.accountOf(id) === account);
+    for (const [, session] of stopped) session.signedInAgain();
+    this.deps.onSignInChanged?.();
+  }
+
   /** An account was removed: its sessions go on on the main one. */
   accountRemoved(account: string) {
     for (const [id, session] of this.sessions) if (session.snapshot().account === account) this.setAccount(id, MAIN_ACCOUNT, true);
     this.quotas.delete(account);
+    this.refusedAccounts.delete(account);
     this.save();
   }
 
@@ -930,9 +973,11 @@ export class SessionManager {
         if (browsers.chrome) this.deps.openUserChrome?.();
         const openSpaceMcp = this.deps.openSpaceMcp?.(info.id, !!this.sessions.get(info.id)?.snapshot().untrusted);
         const workers = this.workersOf(info.id);
+        // Atrium checks each action on the Mac itself: Claude Code is not to ask again for each one
+        const allowed = hasComputerServer(browsers.mcpConfig) ? { allowedTools: [...(launch.allowedTools ?? []), COMPUTER_TOOLS] } : {};
         const hiddenServers = this.deps.hiddenServers?.(account) ?? [];
         const toolsMcp = this.toolsMcp(info.id, account, launch.restrict?.mcpServers);
-        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(toolsMcp ? { toolsMcp } : {}), ...(hiddenServers.length ? { hiddenServers } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
+        return this.deps.spawnProcess({ ...launch, ...allowed, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(toolsMcp ? { toolsMcp } : {}), ...(hiddenServers.length ? { hiddenServers } : {}), ...(workers.length ? { workers, imageWorkers: this.imageWorkersOf(info.id) } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,
@@ -952,6 +997,12 @@ export class SessionManager {
         else if (dollars > 0) this.agentSpent.set(info.id, (this.agentSpent.get(info.id) ?? 0) + dollars);
       },
       knownReset: () => this.knownReset(this.accountOf(info.id)),
+      onKey: () => !!this.deps.accounts?.onKey?.(this.accountOf(info.id)),
+      onSignIn: (works) => {
+        const account = this.accountOf(info.id);
+        if (works) this.accountSignedIn(account);
+        else this.signInRefused(account);
+      },
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       agentOff: (provider) => !!this.deps.agentOff?.(provider),
       onCleared: () => this.awaitingTag.add(info.id),
@@ -2302,6 +2353,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
       ? { to: raw.pendingSwitch.to, reason: raw.pendingSwitch.reason }
       : undefined,
     accountChosen: raw.accountChosen === true || undefined,
+    signedOut: raw.signedOut === true || undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     toldWorkers: raw.toldWorkers === true || undefined,
     trigger: parseTriggerTag(raw.trigger),

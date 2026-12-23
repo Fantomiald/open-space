@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { logoOf } from '../../shared/tool-logos.ts';
 import { type ConnectedTool, chooseConnection, connectionFor, MAX_LABEL, NO_CONNECTION, type ToolConnection } from '../../shared/tools.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -93,6 +94,7 @@ function SignIn({ connection, name }: { connection: ToolConnection; name: string
 function Connection({ tool, connection, name, at }: { tool: ConnectedTool; connection: ToolConnection; name: string; at: number }) {
   const words = t.addons.panel;
   const { id, label, status, waiting } = connection;
+  const logo = useSessions((s) => logoOf(tool, s.preferences.toolLogos));
   const [editing, setEditing] = useState(false);
   const shown = label || words.unnamed(at);
   const keep = (typed: string) => {
@@ -101,7 +103,7 @@ function Connection({ tool, connection, name, at }: { tool: ConnectedTool; conne
   };
   return (
     <li className="cp-tool-connection">
-      <span className="cp-tool-connection__logo"><ToolMark id={tool.tool ?? 'server'} /></span>
+      <span className="cp-tool-connection__logo"><ToolMark id={logo ?? 'server'} /></span>
       {editing
         ? <NameField label={label} placeholder={words.unnamed(at)} onKeep={keep} onLeave={() => setEditing(false)} />
         : (

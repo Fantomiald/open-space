@@ -69,7 +69,7 @@ function mentionSuggestions(people: readonly Mentionable[], tools: readonly Ment
   const starting = people.map((person) => line(person, (folded) => folded.startsWith(word)));
   const holding = people.map((person, index) => (starting[index] ? null : line(person, (folded) => folded.includes(word))));
   const toolLines = tools.map((tool): Suggestion & { at: number } => ({
-    key: `tool:${tool.name}`, label: `@${tool.name}`, description: tool.detail, insert: `@${tool.name} `, whole: `@${tool.name}`, logo: tool.tool ?? 'server', at: foldQuery(tool.name).indexOf(word),
+    key: `tool:${tool.name}`, label: `@${tool.name}`, description: tool.detail, insert: `@${tool.name} `, whole: `@${tool.name}`, logo: tool.shownLogo, at: foldQuery(tool.name).indexOf(word),
   }));
   const kept = (lines: readonly (Suggestion | null)[]) => lines.filter((suggestion): suggestion is Suggestion => !!suggestion);
   const [toolsStarting, toolsHolding] = [toolLines.filter((line) => line.at === 0), toolLines.filter((line) => line.at > 0)];
@@ -183,7 +183,7 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
     if (shellMode || !value.includes('@')) return [];
     const named = findMentions(value, names).map((mention): Mark => {
       const tool = tools.find((each) => each.name.toLowerCase() === mention.name.toLowerCase());
-      return { start: mention.start, end: mention.end, ...(tool ? { is: 'tool', logo: tool.tool ?? 'server' } : { is: 'session' }) };
+      return { start: mention.start, end: mention.end, ...(tool ? { is: 'tool', logo: tool.shownLogo } : { is: 'session' }) };
     });
     const files = (readsPaths ? findPathMentions(value) : []).filter((path) => !named.some((each) => each.start === path.start));
     return [...named, ...files.map(({ start, end, folder }): Mark => ({ start, end, is: 'file', logo: folder ? 'folder' : 'file' }))].sort((a, b) => a.start - b.start);

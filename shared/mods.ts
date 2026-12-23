@@ -32,10 +32,12 @@ export function modPageUrl(url: string, page: { protocol: string; hostname: stri
 /** what a mod's page puts in the launcher's field (the kit's OpenSpace.draftSession) */
 export const MAX_SESSION_DRAFT = 4000;
 /** The outside services a mod may work with once the user connected it (ModConnect.tsx), with keys given to the mod. */
-export const MOD_SERVICES = ['jira', 'linear', 'sentry'] as const;
+export const MOD_SERVICES = ['jira', 'linear', 'sentry', 'github'] as const;
 export type ModService = (typeof MOD_SERVICES)[number];
+export const GH_TOOL = 'gh';
+export const GH_ACCOUNT = 'gh';
 /** The services a mod also reaches with a connection of the Tools page, no key to paste, and the name of that tool (shared/tools.ts). */
-const SERVICE_TOOLS: Partial<Record<ModService, string>> = { sentry: 'sentry' };
+const SERVICE_TOOLS: Record<ModService, string> = { jira: 'atlassian', linear: 'linear', sentry: 'sentry', github: GH_TOOL };
 export const toolOfMod = ({ connection }: { connection: ModService | null }) => (connection ? SERVICE_TOOLS[connection] : undefined);
 /** The largest call a mod's page may make through the server (the kit's OpenSpace.call), in bytes of JSON. */
 export const MAX_MOD_CALL = 128 * 1024;
@@ -111,12 +113,31 @@ export interface ModInfo extends ModManifest {
   /** its data (the files of its data/ folder) changed since the user last had it open */
   unread: boolean;
   dataAt: number | null;
+  /** when it was made or installed */
+  addedAt: number;
   /** the names of the variables the user gave it (their values stay on the server until its page asks) */
   envSet: string[];
   /** the connection of the Tools page the user gave it, by id; null: none, it works with its keys if it has them */
   uses: string | null;
   /** it has what its service asks for: a connection, or every variable */
   connected: boolean;
+  making?: ModMaking;
+  madeIn?: number;
+}
+
+export interface ModMaking { request: string; at: number; written: boolean }
+
+export const MOD_SORTS = ['recent', 'oldest', 'name'] as const;
+export type ModSort = (typeof MOD_SORTS)[number];
+export const isModSort = (value: unknown): value is ModSort => MOD_SORTS.includes(value as ModSort);
+const NEW_FOR_MS = 24 * 60 * 60_000;
+export const isNewMod = ({ addedAt }: Pick<ModInfo, 'addedAt'>, now: number) => now - addedAt < NEW_FOR_MS;
+
+/** The mods in the order asked, but those just made or installed, which always come first, the latest before the others. */
+export function sortedMods<T extends Pick<ModInfo, 'addedAt' | 'name'>>(mods: readonly T[], sort: ModSort, now: number): T[] {
+  const latest = (a: T, b: T) => b.addedAt - a.addedAt;
+  const order = { recent: latest, oldest: (a: T, b: T) => a.addedAt - b.addedAt, name: (a: T, b: T) => a.name.localeCompare(b.name) }[sort];
+  return [...mods.filter((mod) => isNewMod(mod, now)).sort(latest), ...mods.filter((mod) => !isNewMod(mod, now)).sort(order)];
 }
 
 /** What the settings change in a mod: written in its mod.json, but `env`, kept by Open Space (a value of '' keeps the one given before). */

@@ -394,3 +394,25 @@ describe('the iOS simulator on a linked device', () => {
     for (const message of [{ t: 'simulatorApp', sessionId: 's1', app: null }, { t: 'simulatorLog', sessionId: 's1', entries: [], cleared: true }, { t: 'installedApps', sessionId: 's1', apps: [] }, { t: 'simulatorElements', sessionId: 's1', udid: 'U', elements: [] }, { t: 'simulatorSettings', sessionId: 's1', settings: { appearance: null, contrast: null, textSize: null, place: null, bundleId: null, permissions: null } }] satisfies ServerMessage[]) assert.equal(forDevice(message, ALL), null, message.t);
   });
 });
+
+describe('the Mac apps, from a linked device', () => {
+  const stop: ClientMessage = { t: 'computerStop', sessionId: 's1' };
+  const computerOnly: ClientMessage[] = [
+    { t: 'computer', sessionId: 's1', action: 'on' },
+    { t: 'computer', sessionId: 's1', action: 'resume' },
+    { t: 'computerAnswer', sessionId: 's1', cardId: 'c1', answer: 'allow' },
+    { t: 'computerForget', bundleId: 'com.apple.Notes' },
+  ];
+
+  it('can always be stopped, and is turned on or agreed to at the computer only, full access included', () => {
+    for (const permissions of [NONE, ALL, FULL]) {
+      assert.equal(deviceMay(stop, permissions), true);
+      for (const message of computerOnly) assert.equal(deviceMay(message, permissions), false, JSON.stringify(message));
+    }
+  });
+
+  it('shows where it stands', () => {
+    const message: ServerMessage = { t: 'computer', sessionId: 's1', computer: null };
+    assert.equal(forDevice(message, NONE), message);
+  });
+});

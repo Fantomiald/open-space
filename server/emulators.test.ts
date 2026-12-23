@@ -240,6 +240,7 @@ describe('what is done in it', () => {
     const sharp = watch('sharp');
     await settle(() => recorders.length === 2);
     assert.equal(recorders[1].size, undefined);
+    await settle(() => sharp.readyState === WebSocket.OPEN);
     sharp.close();
     await settle(() => recorders[1].stopped);
     assert.equal(recorders[1].stopped, true);

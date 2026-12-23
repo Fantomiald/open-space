@@ -622,7 +622,7 @@
 .cp-app[data-mode='focus'][data-view] .cp-detail__head .cp-detail__line .cp-branch-pill__name { font: 500 0.6875rem / 1 var(--font-mono); }
 .cp-app[data-mode='focus'][data-view] .cp-detail__head .cp-detail__line :is(.cp-branch-pill, .cp-pr--pill, .cp-plan > summary) .cp-icon { width: 0.75rem; height: 0.75rem; color: var(--color-text-muted); }
 
-.cp-app[data-mode='focus'][data-view] .cp-work .cp-app[data-mode='focus'][data-view] .cp-work .cp-app[data-mode='focus'][data-view] .cp-work .cp-app[data-mode='focus'][data-view] .cp-work .cp-app[data-mode='focus'][data-view] .cp-work .cp-app[data-mode='focus'][data-view] .cp-work .cp-app[data-mode='focus'][data-view] .cp-work .cp-app[data-mode='focus'][data-view] .cp-work .cp-app[data-mode='focus'][data-view] .cp-work .cp-app[data-mode='focus'][data-view] .cp-composer__commands.cp-popup { padding: 0.25rem; }
+.cp-app[data-mode='focus'][data-view] .cp-composer__commands.cp-popup { padding: 0.25rem; }
 .cp-app[data-mode='focus'][data-view] .cp-composer__commands li { min-height: 1.75rem; padding: 0.375rem 0.5rem; border-radius: var(--radius-sm); font-size: var(--text-xs); }
 .cp-app[data-mode='focus'][data-view] .cp-composer__commands li[data-active='true'] { background: var(--tint-2); color: var(--color-text); box-shadow: inset 2px 0 0 var(--color-accent); }
 .cp-app[data-mode='focus'][data-view] .cp-composer__commands li strong { font-weight: var(--weight-semibold); }
@@ -649,7 +649,6 @@
 
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__head h2 { font-size: var(--text-md); font-weight: var(--weight-semibold); }
 .cp-app[data-mode='focus'][data-view] .cp-work .cp-work__finish { margin: 0; padding: 0.75rem; border: 0; border-top: var(--border-width) solid var(--tint-2); border-radius: 0; background: none; }
-.cp-app[data-mode='focus'][data-view] .cp-work 
 .cp-app[data-mode='focus'][data-view] :is(.cp-settings__main, .cp-pipes__detail) .cp-prefs__card.cp-prefs__card { border: 0; border-top: var(--border-width) solid var(--tint-2); border-bottom: var(--border-width) solid var(--tint-2); border-radius: 0; background: none; box-shadow: none; overflow: visible; }
 .cp-app[data-mode='focus'][data-view] :is(.cp-settings__main, .cp-pipes__detail) .cp-prefs__card .cp-prefs__row { padding: 0.875rem 0.25rem; }
 .cp-app[data-mode='focus'][data-view] :is(.cp-settings__main, .cp-pipes__detail) .cp-prefs__card .cp-prefs__row + .cp-prefs__row { border-top-color: var(--tint-2); }
@@ -1629,11 +1628,12 @@ button.cp-sim__status:hover { background: var(--tint-2); }
 .cp-app[data-mode='focus'][data-view] .cp-result__head .cp-icon-button { width: 1.75rem; height: 1.75rem; margin-left: auto; border-radius: var(--radius-sm); }
 .cp-app[data-mode='focus'][data-view] .cp-result__strip { --thumb: 9.5rem; display: flex; gap: 0.625rem; min-width: 0; margin: 0; padding: 0 0.75rem 0.625rem; overflow: auto hidden; list-style: none; scrollbar-width: thin; scrollbar-color: var(--tint-3) transparent; scroll-padding: 0.75rem; scroll-snap-type: x proximity; }
 .cp-app[data-mode='focus'][data-view] .cp-result__item { display: grid; flex: none; gap: 0.375rem; max-width: 100%; align-content: start; scroll-snap-align: start; }
+.cp-app[data-mode='focus'][data-view] .cp-result__strip:not([data-fit]) > .cp-result__item { max-width: 90%; }
 .cp-app[data-mode='focus'][data-view] .cp-result__open { position: relative; display: block; height: var(--thumb); min-width: 4rem; max-width: 100%; padding: 0; overflow: hidden; border: 0; border-radius: var(--radius-md); background: var(--float-canvas); cursor: zoom-in; }
 .cp-app[data-mode='focus'][data-view] .cp-result__open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--float-line); pointer-events: none; }
 .cp-app[data-mode='focus'][data-view] .cp-result__open:hover::after { box-shadow: inset 0 0 0 1px var(--color-accent); }
 .cp-app[data-mode='focus'][data-view] .cp-result__open:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
-.cp-app[data-mode='focus'][data-view] .cp-result__open :is(img, video) { display: block; width: auto; height: 100%; max-width: 100%; object-fit: cover; object-position: top; pointer-events: none; }
+.cp-app[data-mode='focus'][data-view] .cp-result__open :is(img, video) { display: block; width: auto; height: 100%; max-width: 100%; object-fit: contain; pointer-events: none; }
 .cp-app[data-mode='focus'][data-view] .cp-result__open .cp-video__play .cp-icon { width: 1.25rem; height: 1.25rem; color: var(--color-text); }
 .cp-app[data-mode='focus'][data-view] .cp-result__strip[data-fit] { --thumb: 18rem; }
 .cp-app[data-mode='focus'][data-view] .cp-result__strip[data-fit='2'] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; }
@@ -1681,3 +1681,8 @@ button.cp-sim__status:hover { background: var(--tint-2); }
   .cp-viewer__step[data-to='next'] { right: var(--space-2); left: auto; }
   .cp-app[data-mode='focus'][data-view] .cp-result__strip:not([data-fit]) { --thumb: 8rem; }
 }
+
+/* a view empty as a whole, or busy: the dots of a picture being drawn, in a ring around its icon (Halo) */
+.cp-halo { position: relative; display: grid; place-items: center; width: 15rem; height: 15rem; margin-block: -1.5rem -2.25rem; }
+.cp-halo > .cp-picture__field { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cp-halo > :not(.cp-picture__field) { position: relative; }
