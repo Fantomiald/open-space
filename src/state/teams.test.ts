@@ -2,7 +2,7 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentCopy, DEFAULT_TEAM, LEAD, nextSteps, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
-import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns, linkRefusal, moveKo } from './teams.ts';
+import { addressedParts, FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns, linkRefusal, moveKo } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
@@ -359,4 +359,12 @@ test('a KO link replaces the choice made before: Go on no longer starts the next
   assert.equal(sent.members[1].onKo, undefined);
   const live = [{ memberId: 'dev', step: 'done' }, { memberId: 'qa', step: 'done', verdict: 'ko' }, { memberId: 'ship', step: 'waiting' }, { memberId: 'fix', step: 'waiting' }] as TeamRun['members'];
   assert.deepEqual(nextSteps(sent, live).start, ['fix']);
+});
+
+test('addressedParts sets apart each paragraph that opens on a name', () => {
+  const names = ['Julien', 'Review', 'QA'];
+  assert.deepEqual(addressedParts('Fini.\n\nTests ok.\n\n@Julien un choix.\n\nSa suite.\n\n@Review relis. @QA teste.', names), ['Fini.\n\nTests ok.', '@Julien un choix.\n\nSa suite.', '@Review relis. @QA teste.']);
+  assert.deepEqual(addressedParts('@Review relis.', names), ['@Review relis.']);
+  assert.deepEqual(addressedParts('Voir @QA.\n\n@inconnu rien.\n@QA même paragraphe.', names), ['Voir @QA.\n\n@inconnu rien.\n@QA même paragraphe.']);
+  assert.deepEqual(addressedParts('```\na\n\n@QA code\n```\n\n@QA vrai', names), ['```\na\n\n@QA code\n```', '@QA vrai']);
 });

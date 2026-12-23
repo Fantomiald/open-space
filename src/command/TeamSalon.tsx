@@ -14,7 +14,7 @@ import { ChipLine } from './SessionTabs.tsx';
 import { isRunning, stateLabel } from '../state/labels.ts';
 import { attentionKind } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
-import { failedMember, koTakenBy, postOutcome, runProgress, runSessions, runState, scriptEnd, scriptRuns } from '../state/teams.ts';
+import { addressedParts, failedMember, koTakenBy, postOutcome, runProgress, runSessions, runState, scriptEnd, scriptRuns } from '../state/teams.ts';
 import { AgentMark } from './AgentMark.tsx';
 import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
@@ -644,7 +644,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                       </header>
                     )}
                     {script && <ScriptPost run={run} post={post} />}
-                    {!script && post.text && !post.result && <LongText text={post.kind === 'sentBack' ? `@${personOf(post.members?.[0])?.name ?? ''} ${post.text}` : post.text} names={mentions} />}
+                    {!script && post.text && !post.result && addressedParts(post.kind === 'sentBack' ? `@${personOf(post.members?.[0])?.name ?? ''} ${post.text}` : post.text, mentions).map((part) => <LongText key={part} text={part} names={mentions} />)}
                     {post.result ? <ResultCard files={post.files ?? []} result={post.result} sessionId="" {...cards.get(post)} onView={setViewing} />
                       : <PostFiles post={post} onView={setViewing} />}
                   </div>
