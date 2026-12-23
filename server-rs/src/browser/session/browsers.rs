@@ -304,6 +304,21 @@ pub struct Browsers {
     closed: Cell<bool>,
 }
 
+/// The /json/version of the Chrome on `port`.
+pub async fn version_at(port: u16) -> Result<Value, String> {
+    let asked = async {
+        let stream = TcpStream::connect(("127.0.0.1", port)).await.map_err(|error| error.to_string())?;
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|error| error.to_string())?;
+        spawn_local(connection);
+        let request =
+            hyper::Request::get("/json/version").header(hyper::header::HOST, format!("127.0.0.1:{port}")).body(Empty::<Bytes>::new()).map_err(|error| error.to_string())?;
+        let answer = sender.send_request(request).await.map_err(|error| error.to_string())?;
+        let body = answer.into_body().collect().await.map_err(|error| error.to_string())?.to_bytes();
+        json::parse(&String::from_utf8_lossy(&body)).map(|version| Value::Object(as_json(&version).clone())).ok_or_else(|| "the browser's version is not JSON".to_owned())
+    };
+    tokio::time::timeout(Duration::from_secs(15), asked).await.map_err(|_| "the browser did not answer".to_owned())?
+}
+
 fn number_or(value: &Value, fallback: u32) -> f64 {
     value.as_f64().filter(|number| *number != 0.0).unwrap_or_else(|| fallback.into())
 }
@@ -535,18 +550,7 @@ impl Browsers {
     /// browser or a tester's: the view of the shared one is reached through its filter only.
     pub async fn version(self: &Rc<Self>, session_id: &str, lane: u32) -> Result<Value, String> {
         let view = self.own(session_id, lane).await?;
-        let port = view.chrome.port;
-        let asked = async {
-            let stream = TcpStream::connect(("127.0.0.1", port)).await.map_err(|error| error.to_string())?;
-            let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.map_err(|error| error.to_string())?;
-            spawn_local(connection);
-            let request =
-                hyper::Request::get("/json/version").header(hyper::header::HOST, format!("127.0.0.1:{port}")).body(Empty::<Bytes>::new()).map_err(|error| error.to_string())?;
-            let answer = sender.send_request(request).await.map_err(|error| error.to_string())?;
-            let body = answer.into_body().collect().await.map_err(|error| error.to_string())?.to_bytes();
-            json::parse(&String::from_utf8_lossy(&body)).map(|version| Value::Object(as_json(&version).clone())).ok_or_else(|| "the browser's version is not JSON".to_owned())
-        };
-        tokio::time::timeout(Duration::from_secs(15), asked).await.map_err(|_| "the browser did not answer".to_owned())?
+        version_at(view.chrome.port).await
     }
 
     /// The WebSocket of a session's own browser or a tester's, which its Playwright reaches through [`Self::connect`] (to see
