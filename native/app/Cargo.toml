@@ -45,7 +45,6 @@ base64 = "0.22"
 
 # the sum of a downloaded update
 sha2 = "0.10"
-base64 = "0.22"
 
 # the mod's web view: its snapshot, and what has to be said to macOS
 [target.'cfg(target_os = "macos")'.dependencies]
