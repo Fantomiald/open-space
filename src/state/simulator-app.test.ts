@@ -22,7 +22,7 @@ describe('the log of the simulator’s app', () => {
 });
 
 it('tells the time left no closer than an estimate can', () => {
-  assert.deepEqual([0, 3000, 12_000, 54_000, 56_000, 80_000, 108_000, 290_000].map(roundLeft), [10, 10, 20, 60, 60, 90, 120, 300]);
+  assert.deepEqual([0, 2400, 9900, 10_000, 12_000, 54_000, 56_000, 80_000, 108_000, 290_000].map(roundLeft), [1, 3, 10, 10, 20, 60, 60, 90, 120, 300]);
 });
 
 describe('what the session is told of a failure', () => {
