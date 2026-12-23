@@ -603,8 +603,9 @@ fn a_machine_removed_or_shut_takes_its_sessions_with_it() {
 
 // ---- several messages heard together (src/state/batch.ts)
 
-fn heard(state: &mut State, effects: &mut Effects, message: Value) {
-    state.hear_into(&parse(&message.to_string()).expect("a message"), effects);
+fn together(state: &mut State, messages: &[Value]) -> Effects {
+    let messages: Vec<Message> = messages.iter().map(|message| parse(&message.to_string()).expect("a message")).collect();
+    state.hear_all(&messages)
 }
 
 /// a change outside a batch is told at once, as before
@@ -618,21 +619,16 @@ fn a_change_outside_a_batch_is_told_at_once_as_before() {
 #[test]
 fn changes_inside_a_batch_are_told_once_at_its_end() {
     let mut state = open(vec![]);
-    let mut effects = Effects::default();
-    for text in ["H", "He", "Hel"] {
-        heard(&mut state, &mut effects, json!({ "t": "partial", "sessionId": "a", "who": "chef", "text": text }));
-        assert_eq!(state.writing("a"), Some(text), "the state itself changes at once");
-    }
-    assert_eq!(effects.changes, [writing("a")]);
+    let messages = ["H", "He", "Hel"].map(|text| json!({ "t": "partial", "sessionId": "a", "who": "chef", "text": text }));
+    let effects = together(&mut state, &messages);
+    assert_eq!((effects.changes, state.writing("a")), (vec![writing("a")], Some("Hel")));
 }
 
 /// nothing changed in the batch: nobody is told
 #[test]
 fn nothing_changed_in_the_batch_nobody_is_told() {
     let mut state = open(vec![]);
-    let mut effects = Effects::default();
-    heard(&mut state, &mut effects, json!({ "t": "quota", "quota": null }));
-    assert_eq!(effects.changes, []);
+    assert_eq!(together(&mut state, &[json!({ "t": "quota", "quota": null })]), Effects::default());
 }
 
 /// The budget of the plan: many sessions, some of them at work, and one frame's worth of news.
@@ -664,11 +660,8 @@ fn two_thousand_three_hundred_sessions_with_eight_writing_cost_under_two_millise
     let best = (3001..3021)
         .map(|seq| {
             let messages = frame(seq);
-            let mut effects = Effects::default();
             let start = Instant::now();
-            for message in &messages {
-                state.hear_into(message, &mut effects);
-            }
+            state.hear_all(&messages);
             let taken = start.elapsed();
             assert_eq!(state.store.log("s2299").unwrap().last_seq(), seq);
             taken
@@ -676,6 +669,25 @@ fn two_thousand_three_hundred_sessions_with_eight_writing_cost_under_two_millise
         .min()
         .unwrap();
     assert!(best < Duration::from_millis(2), "{best:?}");
+}
+
+/// A backlog: many sessions told at once must cost about what they cost one by one, not their square.
+#[test]
+fn a_burst_of_distinct_sessions_costs_no_more_together_than_one_by_one() {
+    let sessions: Vec<Value> = (0..2300).map(|i| session(&format!("s{i}"))).collect();
+    let mut state = State::default();
+    said(&mut state, json!({ "t": "hello", "sessions": sessions }));
+    let messages: Vec<Message> = sessions.iter().map(|session| parse(&json!({ "t": "session", "session": session }).to_string()).expect("a message")).collect();
+    let start = Instant::now();
+    for message in &messages {
+        state.hear(message);
+    }
+    let apart = start.elapsed();
+    let start = Instant::now();
+    let effects = state.hear_all(&messages);
+    let together = start.elapsed();
+    assert_eq!(effects.changes.len(), 2300);
+    assert!(together < apart * 3 + Duration::from_millis(100), "together {together:?}, one by one {apart:?}");
 }
 
 // not carried: a batch inside a batch tells only at the end of the outer one

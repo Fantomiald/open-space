@@ -27,7 +27,7 @@ pub enum Row {
     Error(String),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {
     /// the rows of this session from this one on were added or changed
     Rows(String, usize),

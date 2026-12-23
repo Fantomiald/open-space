@@ -14,6 +14,8 @@ pub mod workspace;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 use crate::protocol::{Message, Mod, Session};
@@ -36,7 +38,7 @@ pub struct State {
 macro_rules! changes {
     ($($piece:ident: $name:ident),*) => {
         /// What a message or a click changed. Each piece names its own changes, in its folder.
-        #[derive(Debug, Clone, PartialEq)]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum Change {
             $($name($piece::Change)),*
         }
@@ -61,40 +63,32 @@ impl Effects {
     pub fn changed(&mut self, change: impl Into<Change>) {
         self.changes.push(change.into());
     }
-
-    /// Each change once, however many of the messages heard together say it.
-    fn once(&mut self) {
-        let mut at = 0;
-        while at < self.changes.len() {
-            if self.changes[..at].contains(&self.changes[at]) {
-                self.changes.remove(at);
-            } else {
-                at += 1;
-            }
-        }
-    }
 }
 
 impl State {
     /// A message of the server, told to every piece.
     pub fn hear(&mut self, message: &Message) -> Effects {
-        let mut effects = Effects::default();
-        self.hear_into(message, &mut effects);
-        effects
+        self.hear_all([message])
     }
 
-    /// One of several messages heard together: `effects` gathers what they change, to be applied once.
-    pub fn hear_into(&mut self, message: &Message, effects: &mut Effects) {
-        self.store.hear(message, effects);
-        self.layout.hear(message, effects);
-        self.desk.hear(message, &self.store, effects);
-        self.thread.hear(message, effects);
-        self.list.hear(message, effects);
-        self.teams.hear(message, effects);
-        self.accounts.hear(message, effects);
-        self.workspace.hear(message, effects);
-        self.follow(effects);
-        effects.once();
+    /// Messages heard together: what they change is told once, to be applied once.
+    pub fn hear_all<'a>(&mut self, messages: impl IntoIterator<Item = &'a Message>) -> Effects {
+        let mut effects = Effects::default();
+        for message in messages {
+            self.store.hear(message, &mut effects);
+            self.layout.hear(message, &mut effects);
+            self.desk.hear(message, &self.store, &mut effects);
+            self.thread.hear(message, &mut effects);
+            self.list.hear(message, &mut effects);
+            self.teams.hear(message, &mut effects);
+            self.accounts.hear(message, &mut effects);
+            self.workspace.hear(message, &mut effects);
+            self.follow(&mut effects);
+        }
+        // once, at the end: a backlog holds thousands of changes
+        let mut told = HashSet::new();
+        effects.changes.retain(|change| told.insert(change.clone()));
+        effects
     }
 
     /// The connection is lost.

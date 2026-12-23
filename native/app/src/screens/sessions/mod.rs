@@ -21,6 +21,8 @@ pub struct Sessions {
     cursor: Option<String>,
     /// the keyboard was put on the list once, when it first had something in it
     focused: bool,
+    /// the sessions changed since the rows were made
+    stale: bool,
 }
 
 impl Sessions {
@@ -94,27 +96,38 @@ impl Place for Sessions {
     }
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
-        let opened = match change {
-            Change::Desk(desk::Change::Shown) => app.state.opened().map(str::to_owned),
-            Change::Store(store::Change::Sessions | store::Change::Session(_) | store::Change::Preferences) => None,
+        match change {
+            Change::Desk(desk::Change::Shown) => {
+                if let Some(id) = app.state.opened().map(str::to_owned) {
+                    tx.scroll_into_view(&id);
+                    app.sessions.cursor = Some(id);
+                }
+            }
+            Change::Store(store::Change::Sessions | store::Change::Session(_) | store::Change::Preferences) => {}
             _ => return,
-        };
-        app.sessions.rows = rows(app.state.sessions());
-        if let Some(id) = opened {
-            tx.scroll_into_view(&id);
-            app.sessions.cursor = Some(id);
         }
+        app.sessions.stale = true;
+    }
+
+    // made here and not in `changed`: a backlog changes thousands of sessions before one frame
+    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+        if !std::mem::take(&mut app.sessions.stale) {
+            return false;
+        }
+        app.sessions.rows = rows(app.state.sessions());
         // the arrows work before anything is clicked
         if !app.sessions.focused && !app.sessions.rows.is_empty() {
             app.sessions.focused = true;
             tx.focus_when_shown("list", false);
         }
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::testing::{Window, nowhere};
+    use atrium_core::net::link::News;
     use rune::Key;
     use serde_json::{Value, json};
 
@@ -125,6 +138,18 @@ mod tests {
             session[key] = value.clone();
         }
         session
+    }
+
+    /// However many sessions a backlog changes, the list is made again once: by the frame that draws it.
+    #[test]
+    fn a_backlog_of_sessions_makes_the_list_once_for_the_frame() {
+        let mut window = shown(vec![session("a", 1, json!({})), session("b", 2, json!({}))]);
+        let told = json!({ "t": "session", "session": session("c", 3, json!({})) });
+        let told = atrium_core::protocol::parse(&told.to_string()).expect("a message");
+        window.rt.update(|app, tx| app.hear(News::Message(Box::new(told)), tx));
+        assert_eq!(window.rt.state.sessions.rows.len(), 2, "not made while the news is being heard");
+        window.frame();
+        assert_eq!(window.rt.state.sessions.rows.len(), 3);
     }
 
     fn shown(sessions: Vec<Value>) -> Window {

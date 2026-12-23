@@ -21,6 +21,7 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use atrium_core::Part;
 use atrium_core::net::link::{Link, News, Outbox};
+use atrium_core::protocol::Message;
 use atrium_core::state::{Change, Effects, State};
 use atrium_core::words::t;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -213,29 +214,32 @@ impl Atrium {
 
     /// Everything that waits: the messages of the server are applied together, so that each change is told once.
     fn hear_all(&mut self, news: impl Iterator<Item = News>, tx: &mut Tx) {
-        let mut effects = Effects::default();
+        let mut said = vec![];
         for one in news {
             match one {
-                News::Message(message) => {
-                    self.connected = true;
-                    self.state.hear_into(&message, &mut effects);
-                }
+                News::Message(message) => said.push(*message),
                 other => {
-                    self.apply(std::mem::take(&mut effects), tx);
+                    self.told(std::mem::take(&mut said), tx);
                     self.hear(other, tx);
                 }
             }
         }
+        self.told(said, tx);
+    }
+
+    /// Messages of the server, heard by the state as one.
+    fn told(&mut self, said: Vec<Message>, tx: &mut Tx) {
+        if said.is_empty() {
+            return;
+        }
+        self.connected = true;
+        let effects = self.state.hear_all(&said);
         self.apply(effects, tx);
     }
 
     fn hear(&mut self, news: News, tx: &mut Tx) {
         match news {
-            News::Message(message) => {
-                self.connected = true;
-                let effects = self.state.hear(&message);
-                self.apply(effects, tx);
-            }
+            News::Message(message) => self.told(vec![*message], tx),
             News::Gone => {
                 self.connected = false;
                 let effects = self.state.lost();

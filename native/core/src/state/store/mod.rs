@@ -29,7 +29,7 @@ use partials::Partials;
 /// The agent whose messages make the conversation; a sub-agent's are shown apart.
 pub(super) const MAIN: &str = "chef";
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {
     /// the server is gone, refuses, or is back
     Server,

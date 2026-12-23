@@ -5,7 +5,7 @@ pub mod graph;
 use super::Effects;
 use crate::protocol::Message;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {}
 
 #[derive(Default)]

@@ -7,7 +7,7 @@ use crate::protocol::{Compacting, Message, Session};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {}
 
 #[derive(Default)]

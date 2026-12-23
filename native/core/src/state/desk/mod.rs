@@ -5,7 +5,7 @@ use super::Effects;
 use super::store::Store;
 use crate::protocol::{Message, Session};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {
     /// which sessions are shown, or which has the keyboard
     Shown,

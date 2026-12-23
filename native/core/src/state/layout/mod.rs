@@ -60,7 +60,7 @@ fn bounded(value: f64, min: f64, max: f64) -> f64 {
     value.max(min).min(max)
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {
     /// where the docked mods' slots are
     Slots,
