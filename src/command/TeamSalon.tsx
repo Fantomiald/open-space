@@ -567,7 +567,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
     <div className="cp-thread">
       {searching && <FeedSearch key={searchSeed} thread={box} version={posts} />}
       <div className="cp-feed cp-salon__feed" ref={box} tabIndex={0} role="region" aria-label={words.region} onScroll={(e) => { const el = e.currentTarget; stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
-        {posts.length === 0 && !typing.length ? <EmptyState icon={<MessageIcon />} title={t.common.empty.groupFeed.title} text={t.common.empty.groupFeed.text} /> : (
+        {posts.length === 0 && !typing.length ? <EmptyState halo="calm" icon={<MessageIcon />} title={t.common.empty.groupFeed.title} text={t.common.empty.groupFeed.text} /> : (
           <ul className="cp-chat">
             {posts.map((post, index) => {
               if ((post.kind === 'go' && !post.text) || post.kind === 'returned' || relayed.has(post.id)) return null;

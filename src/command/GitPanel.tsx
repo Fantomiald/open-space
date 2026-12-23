@@ -100,7 +100,7 @@ export function GitPanel({ session, center = false }: { session: SessionInfo; ce
           >{failed.why}{failed.conflict && ` ${failed.conflict.slice(0, 5).join(', ')}`}</Notice>
         </div>
       )}
-      {!state ? <div className="cp-git__body"><p className="cp-git__empty">{words.reading}</p></div>
+      {!state ? <div className="cp-git__body"><EmptyState halo="busy" icon={<BranchIcon />} title={words.reading} /></div>
         : tab === 'pr' ? <GitPullRequest key={place?.key ?? 'none'} session={session} place={place} places={places} />
           : <Changes session={session} state={state} place={place} />}
     </section>
@@ -124,7 +124,7 @@ function Changes({ session, state, place }: { session: SessionInfo; state: GitSt
   const ticks = useGit((s) => s.ticks[session.id]);
   const batches = useMemo(() => batchesOf(state.repos, ticks), [state.repos, ticks]);
   const canAct = useCan('gitAct'), reading = useGit((s) => !!s.open[session.id]);
-  if (!repo) return <div className="cp-git__body"><EmptyState icon={<BranchIcon />} title={words.noRepository} text={words.noRepositoryText} /><Outside files={state.outside} /></div>;
+  if (!repo) return <div className="cp-git__body"><EmptyState halo="calm" icon={<BranchIcon />} title={words.noRepository} text={words.noRepositoryText} /><Outside files={state.outside} /></div>;
   const mine = repo.files.filter((file) => file.mine), conflicts = repo.files.filter((file) => file.status === 'conflict').length, counts = countsOf(mine);
   const title = state.points.length ? words.look(state.points.length) : conflicts ? words.conflicts(conflicts) : mine.length ? words.files(mine.length) : repo.operation === 'merge' ? words.merging : repo.unpushed ? words.unpushed(repo.unpushed) : repo.commits.length ? words.clean : words.nothing;
   return (

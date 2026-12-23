@@ -163,7 +163,7 @@ export function AutomataPage() {
                 <div className="cp-autos__rows" role="list" aria-label={t.automata.title}>
                   {rows.length === 0 && (state.triggers.length
                     ? <EmptyState icon={<SearchIcon />} title={t.common.empty.automataFiltered.title} text={t.common.empty.automataFiltered.text} />
-                    : <EmptyState icon={<AutomatonIcon />} title={t.common.empty.automata.title} text={t.common.empty.automata.text}>
+                    : <EmptyState halo="calm" icon={<AutomatonIcon />} title={t.common.empty.automata.title} text={t.common.empty.automata.text}>
                         {manages && <button type="button" className="cp-button" data-variant="primary" onClick={create}><PlusIcon />{t.automata.room.add}</button>}
                       </EmptyState>)}
                   {rows.map((each) => <TriggerRow key={each.id} trigger={each} now={now} current={pickedId === each.id} onPick={() => pick(each.id)} onToggle={manages ? () => toggle(each) : undefined} onEdit={() => setEditing({ id: each.id })} />)}

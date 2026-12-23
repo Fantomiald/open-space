@@ -26,6 +26,7 @@ import type { ToolLogos } from './tool-logos.ts';
 import type { HiddenServers, ToolsState, ToolUses } from './tools.ts';
 import type { CatalogMod, ModAnswer, ModInfo, ModSort, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
+import type { ComputerAnswer, ComputerApp, ComputerState, ComputerSupport } from './computer.ts';
 import type { CostReport } from './usage.ts';
 import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
 import type { PushDetail } from './push.ts';
@@ -1008,6 +1009,9 @@ export interface LogEntry { at: number; level: 'error' | 'info'; source: 'server
 /** How many of the server's lines Settings > Logs keeps (server/server-log.ts), on the server and in an open page. */
 export const MAX_SERVER_LOG = 500;
 
+/** What the page asks about the apps of the Mac for a session (shared/computer.ts): the switch, the driver, the two macOS permissions. */
+export type ComputerCommand = 'on' | 'off' | 'resume' | 'install' | 'check' | 'askScreen' | 'askAccessibility' | 'openScreen' | 'openAccessibility';
+
 export type ClientMessage =
   | { t: 'create'; options: SessionOptions }
   /** the Claude Code conversations of a folder, to resume one; with `query`, those whose messages contain its words */
@@ -1039,7 +1043,7 @@ export type ClientMessage =
    * whether this tab is in front (visible and focused): no macOS notification while one is. `input`: its user just
    * touched it (a browser of this computer only, every 30 s at most): no notification to the phones either (server/push.ts)
    */
-  | { t: 'presence'; active: boolean; input?: true }
+  | { t: 'presence'; active: boolean; input?: true; /** a page in a web browser, on screen whether it has the focus or not */ shown?: true }
   /** a linked device's notifications (server/push.ts): its browser's subscription (PushSubscription.toJSON()), or none any more */
   | { t: 'pushSubscribe'; subscription: { endpoint: string; keys: { p256dh: string; auth: string } } }
   | { t: 'pushUnsubscribe' }
@@ -1277,6 +1281,13 @@ export type ClientMessage =
   | { t: 'browser'; sessionId: string; lane: number; action: BrowserAction }
   /** a click, a scroll or a key of the user over the picture of the session's browser */
   | { t: 'browserInput'; sessionId: string; lane: number; input: BrowserInput }
+  /** the session's use of the Mac's apps, and the yes or no to a card asking for one: from the computer only */
+  | { t: 'computer'; sessionId: string; action: ComputerCommand }
+  | { t: 'computerAnswer'; sessionId: string; cardId: string; answer: ComputerAnswer }
+  /** the Stop button, which a linked device may press too */
+  | { t: 'computerStop'; sessionId: string }
+  /** an app agreed to for good asks again */
+  | { t: 'computerForget'; bundleId: string }
   /**
    * Settings > Devices (shared/devices.ts), from a browser of this computer only (never a device, server/device-scope.ts):
    * a new offer for the QR code, through one access (it replaces the one shown), the offer put away, the yes or no to a
@@ -1302,7 +1313,7 @@ export type ClientMessage =
   | { t: 'terminalClose'; terminalId: string };
 
 export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** by sessionId (shared/computer.ts) */ computers?: Record<string, ComputerState>; computerSupport?: ComputerSupport; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
   | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[] }
   /** the questions Claude's usage limit asks now (server/limit-question.ts), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
@@ -1414,6 +1425,10 @@ export type ServerMessage =
   | { t: 'logEntry'; entry: LogEntry }
   /** a session's browser changed tabs or address; null once it is closed */
   | { t: 'browser'; sessionId: string; lane: number; browser: BrowserState | null }
+  /** where a session stands with the Mac's apps; null once it has nothing to show */
+  | { t: 'computer'; sessionId: string; computer: ComputerState | null }
+  /** the apps of the Mac agreed to for good: to the pages of this computer */
+  | { t: 'computerApps'; apps: ComputerApp[] }
   /** the linked devices and the pairing under way (Settings > Devices): to the browsers of this computer only */
   | { t: 'devices'; state: DevicesState }
   /**

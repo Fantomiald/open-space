@@ -13,6 +13,7 @@ import './design/redesign-dashboards.css';
 import './design/redesign-pipelines.css';
 import './design/redesign-automata.css';
 import './design/redesign-recap.css';
+import './design/computer.css';
 import './design/git.css';
 import './design/addons.css';
 import './design/onboarding.css';

@@ -6,7 +6,7 @@ Comment marche Atrium une fois installé. Chaque page a sa version anglaise.
 
 | Page | Ce qu'elle couvre |
 |---|---|
-| [Les sessions et leur cycle de vie](sessions.fr.md) | Les états, la limite de processus en vie, Interrompre, Repos, Éteindre et Reprendre. |
+| [Les sessions et leur cycle de vie](sessions.fr.md) | Les états, la limite de processus en vie, Interrompre, Repos, Éteindre et Reprendre, Apps du Mac. |
 | [Les automates et les déclencheurs](automations.fr.md) | Les sessions lancées à heure fixe (cron) ou par un webhook, leur file, leurs clés et leurs plafonds. |
 | [Les bots Telegram](telegram.fr.md) | Les notifications, les boutons pour répondre, les commandes, et l'agent du bot. |
 | [Les secrets](secrets.fr.md) | Donner une clé à une session avec `/secret`, et la commande `os-secret`. |

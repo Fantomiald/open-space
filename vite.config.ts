@@ -17,7 +17,7 @@ export default defineConfig({
   server: {
     port: 5174,
     strictPort: true,
-    proxy: { '/ws': { target: `ws://${bridge}`, ws: true }, '/pair': { target: `http://${bridge}` }, '/sounds': { target: `http://${bridge}` }, '/attachments': { target: `http://${bridge}` }, '/upload': { target: `http://${bridge}` }, '/transcribe': { target: `http://${bridge}` }, '/browser': { target: `http://${bridge}` } },
+    proxy: { '/ws': { target: `ws://${bridge}`, ws: true }, '/pair': { target: `http://${bridge}` }, '/sounds': { target: `http://${bridge}` }, '/attachments': { target: `http://${bridge}` }, '/upload': { target: `http://${bridge}` }, '/transcribe': { target: `http://${bridge}` }, '/browser': { target: `http://${bridge}` }, '/computer': { target: `http://${bridge}` } },
   },
   // two pages: the app, and /link, the page a phone opens from the QR code of Settings > Devices (src/link/main.ts)
   build: {

@@ -67,7 +67,7 @@ export function RecapPage() {
         <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={() => useSessions.getState().openRecap(false)}><CloseIcon /></button>
       </header>
       {recapEmpty(recap) ? (
-        <div className="cp-recap__card cp-recap__blank"><EmptyState icon={<CheckIcon />} title={words.empty} text={quiet ? `${words.emptyText} ${quiet}.` : words.emptyText} /></div>
+        <div className="cp-recap__card cp-recap__blank"><EmptyState halo="calm" icon={<CheckIcon />} title={words.empty} text={quiet ? `${words.emptyText} ${quiet}.` : words.emptyText} /></div>
       ) : (
         <div className="cp-recap__board" data-layout={asks.length > 0 && finished.length > 0 ? 'columns' : 'stacked'}>
           {(asks.length > 0 || failures.length > 0) && (

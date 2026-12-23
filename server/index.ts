@@ -120,6 +120,10 @@ import { modKey, Mods, modsFolder } from './mods.ts';
 import { appCipher, appPort, vaultPlace } from './app-port.ts';
 import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
+import { computerCommand, computerHost, computerKey, computerMcpConfig, computerSupport, followSessions, handleComputer, translatedDriver } from './computer-mcp.ts';
+import { Computers, macDriver } from './computer.ts';
+import { AgreedApps } from './computer-agreed.ts';
+import { appIcon, appNames, ComputerWatch } from './computer-watch.ts';
 import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, openUserChrome, testerAgents, testerLane, userMcpServers } from './browser.ts';
 import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/browser.ts';
 import { maskKnown, redact } from '../shared/redact.ts';
@@ -197,7 +201,7 @@ const logReaders = new Set<WebSocket>();
  * per tab: whether it is in front, and when its user last touched it (a browser of this computer only); no macOS
  * notification while one is in front (the page rings instead), none to the phones while this computer's is in use (server/push.ts)
  */
-const presence = new Map<WebSocket, { active: boolean; inputAt: number }>();
+const presence = new Map<WebSocket, { active: boolean; inputAt: number; shown: boolean }>();
 /** the phones' notifications for a session's event (pushSender, set up once the devices are): nothing before */
 let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
 /** a session or a phone changed: the native app's Live Activity and widget may have to (glanceSender, set up once the devices are): nothing before */
@@ -276,6 +280,50 @@ function sendTo(targets: Iterable<WebSocket>, message: ServerMessage, to: 'all' 
     if (devicePayload) client.send(devicePayload);
   }
 }
+
+// the apps of the Mac, for the sessions the user turned them on for (server/computer.ts, server/computer-mcp.ts)
+const sessionOf = (sessionId: string) => sessions.list().find((session) => session.id === sessionId);
+const planMode = (sessionId: string) => sessionOf(sessionId)?.permissionMode === 'plan';
+const computerFolder = path.join(config.dataDir, 'computer');
+const computerSupported = computerSupport(process.platform, os.release());
+const cardsTold = new Set<string>();
+/** the sessions that have them on, as last told: their processes change only when this does */
+const computerOn = new Set<string>();
+const computers = new Computers({
+  folder: computerFolder,
+  driver: translatedDriver(macDriver(computerFolder), (message, error) => log(message, error)),
+  watch: (onReading) => new ComputerWatch(onReading),
+  support: computerSupported,
+  // read with each state: a terminal without a name is named in the language of the settings
+  get host() { return computerHost(!!appPort, process.env); },
+  planMode,
+  // a page of this computer: a phone's being in front says nothing of this screen
+  atriumInFront: () => pagesInFront().some((socket) => clients.get(socket)?.kind === 'master'),
+  atriumShown: () => [...presence].some(([socket, page]) => page.shown && clients.get(socket)?.kind === 'master'),
+  inTurn: (sessionId) => ['starting', 'work', 'perm'].includes(sessionOf(sessionId)?.state ?? ''),
+  appNames,
+  appIcon,
+  always: new AgreedApps(path.join(config.dataDir, 'computer-apps.json'), (message) => log(message, null)),
+  onApps: (apps) => broadcast({ t: 'computerApps', apps }, 'master'),
+  interrupt: (sessionId) => sessions.interrupt(sessionId),
+  onState: (sessionId, computer) => {
+    broadcast({ t: 'computer', sessionId, computer });
+    const on = computer?.on === true;
+    if (on !== computerOn.has(sessionId)) {
+      if (on) computerOn.add(sessionId);
+      else computerOn.delete(sessionId);
+      // not from within a session's own news, which may be what turned it off
+      if (!stopping) queueMicrotask(() => sessions.computerChanged(sessionId));
+    }
+    const card = computer?.card;
+    if (!card || cardsTold.has(card.id)) return;
+    cardsTold.add(card.id);
+    tellScreen(sessionOf(sessionId)?.name ?? '', st.computer.asks(card.app.name), sessionId);
+  },
+  log: (message, error) => log(message, error),
+});
+const followComputer = followSessions(computers);
+const computerMcp = (sessionId: string) => (computers.state(sessionId)?.on ? computerMcpConfig(`http://${HOST}:${config.port}/computer/${sessionId}/${computerKey(secret, sessionId)}`) : undefined);
 
 const browsers = new Browsers({
   chrome: findChrome(process.env),
@@ -536,8 +584,12 @@ const sessions = new SessionManager({
   runPermissionMs: () => settings.preferences.runPermissionMinutes * 60_000,
   // a forgotten session's tabs go with it, whatever forgot it (a merge, a failed first message)...
   broadcast: (message) => {
-    if (message.t === 'session') tagRuleRunner?.consider(message.session);
+    if (message.t === 'session') {
+      tagRuleRunner?.consider(message.session);
+      followComputer(message.session);
+    }
     if (message.t === 'forgotten') {
+      computers.forget(message.sessionId);
       tagRuleRunner?.forget(message.sessionId);
       terminals.closeSession(message.sessionId);
       dropClosedFromSections().catch((error: unknown) => log('cannot update the list sections', error));
@@ -553,6 +605,7 @@ const sessions = new SessionManager({
     pushAttention(kind, session);
   },
   browserMcp,
+  computerMcp,
   // the open-space MCP server (server/mcp.ts), for the sessions whose folder was trusted: a restricted one could
   // otherwise start sessions or triggers elsewhere
   openSpaceMcp: (sessionId, untrusted) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${config.port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
@@ -560,6 +613,7 @@ const sessions = new SessionManager({
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
   onTurnEnd: (sessionId, how) => {
     void teamsLater?.turnEnded(sessionId, how);
+    computers.turnEnded(sessionId);
     gitPanel?.turnEnded(sessionId);
     pilots?.turnEnded(sessionId, how).catch((error: unknown) => log('pull request pilot', error));
     refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
@@ -900,7 +954,6 @@ async function seated<T>(title: string, onWait: (places: number) => void, refuse
   }
 }
 
-const sessionOf = (id: string) => sessions.list().find((session) => session.id === id);
 /** Its name in what waits and what the user is told, a pipeline's agent with its pipeline's. */
 const seatTitle = (id: string) => {
   const session = sessionOf(id);
@@ -1285,8 +1338,9 @@ function deviceNews(text: string) {
   console.log(`  ·  ${text}`);
   if (settings.notifications) notifyText(st.devices.title, text, log);
 }
-/** Cuts the WebSockets of devices just unlinked: at once, without waiting for them to say goodbye. */
+/** Cuts the WebSockets and the Mac's picture streams of devices just unlinked: at once, without waiting for them to say goodbye. */
 function disconnectDevices(ids: readonly string[]) {
+  computers.cutOff(ids);
   for (const [client, caller] of clients) {
     if (caller.kind !== 'device' || !ids.includes(caller.deviceId)) continue;
     clients.delete(client);
@@ -1464,7 +1518,7 @@ const mcpApi: OpenSpaceApi = {
   answer: (sessionId, requestId, decision) => sessions.answer(sessionId, requestId, decision),
   reply: (sessionId, requestId, answers) => sessions.reply(sessionId, requestId, answers),
   interrupt: (sessionId) => sessions.interrupt(sessionId),
-  rest: async (sessionId) => { await sessions.rest(sessionId); await browsers.stopSession(sessionId); },
+  rest: async (sessionId) => { await sessions.rest(sessionId); computers.rest(sessionId); await browsers.stopSession(sessionId); },
   remote: (sessionId, enabled) => { void sessions.remoteControl(sessionId, enabled); },
   rename: (sessionId, name) => sessions.rename(sessionId, name),
   setTags: (sessionId, tags) => sessions.setTags(sessionId, tags),
@@ -1681,6 +1735,13 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
   browser: { watch: (sessionId, lane, res) => browsers.watch(browserId(sessionId, lane), res), version: (sessionId, lane) => browsers.version(sessionId, lane), key: (sessionId) => browserKey(secret, sessionId), known: (sessionId) => sessions.list().some((session) => session.id === sessionId),
     socket: (sessionId, lane) => browsers.socket(sessionId, lane), connect: (client, upstream, sessionId, lane) => browsers.connect(client, upstream, browserId(sessionId, lane)),
     shared: { key: sharedKey, version: () => browsers.sharedVersion(), socket: () => browsers.sharedSocket(), connect: (client, upstream, owner) => browsers.relay(client, upstream, owner) } },
+  computer: {
+    key: (sessionId) => computerKey(secret, sessionId),
+    on: (sessionId) => computers.state(sessionId)?.on === true,
+    handle: (sessionId, body) => handleComputer({ act: (request) => computers.act(sessionId, request), planMode: () => planMode(sessionId) }, body, VERSION),
+    watch: (sessionId, res, deviceId) => computers.watch(sessionId, res, deviceId),
+    icon: (sessionId, bundleId) => computers.icon(sessionId, bundleId),
+  },
   mods: { kitDir: MOD_KIT, port: config.modsPort, key: (id) => modKey(secret, id), file: (id, relative) => mods.file(id, relative) },
   secrets: {
     key: (sessionId) => secretsKey(secret, sessionId),
@@ -1763,10 +1824,10 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, absence: absences.absence, activeAt: absences.activeAt, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, catalogFound, limitQuestions: sessions.openLimitQuestions(),
-    browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), modCatalog: mods.catalog(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
+    browsers: browsers.states(), browserAvailable: browsers.available, computers: computers.states(), computerSupport: computerSupported, mods: mods.list(), modCatalog: mods.catalog(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
-  if (caller.kind === 'master' || devicePermissions().full) { send(devicesMessage()); send(placesMessage()); }
+  if (caller.kind === 'master' || devicePermissions().full) { send(devicesMessage()); send(placesMessage()); send({ t: 'computerApps', apps: computers.apps() }); }
   versionOnConnection().catch((error: unknown) => log('cannot read the Claude Code version', error));
   if (workersFound().length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
   if (account) send({ t: 'claudeAccount', account });
@@ -1802,7 +1863,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       // the user touching a page counts for this computer's pages only: a phone's own counts by being in front
       const inputAt = caller.kind === 'master' && message.input ? Date.now() : presence.get(socket)?.inputAt ?? 0;
       const inFront = presence.get(socket)?.active === true;
-      presence.set(socket, { active: message.active, inputAt });
+      presence.set(socket, { active: message.active, inputAt, shown: message.shown === true });
       if (caller.kind === 'device') { pushSender.pageMoved(caller.deviceId, inFront, message.active); glanceChanged(); }
       if (caller.kind === 'master' ? message.input : message.active) userActive();
       return;
@@ -1951,8 +2012,16 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
     case 'wake': sessions.callBack(message.sessionId); break;
-    case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
+    case 'rest': await sessions.rest(message.sessionId); computers.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
     case 'forget': pilotsOn.forget(message.sessionId); panel.forget(message.sessionId); await sessions.forget(message.sessionId, message.branch); await browsers.forget(message.sessionId); break;
+    case 'computer': {
+      const session = sessionOf(message.sessionId);
+      if (session) await computerCommand(computers, followComputer, computerSupported, session, message.action);
+      break;
+    }
+    case 'computerAnswer': computers.answer(message.sessionId, message.cardId, message.answer); break;
+    case 'computerForget': computers.forgetApp(message.bundleId); break;
+    case 'computerStop': computers.stop(message.sessionId); break;
     case 'browser':
       if (sessions.list().some((session) => session.id === message.sessionId)) await browsers.act(browserId(message.sessionId, message.lane), message.action).catch((error: unknown) => log('browser', error));
       break;
@@ -2508,6 +2577,7 @@ async function shutdown() {
   deadline.unref();
   absences.save();
   terminals.shutdown();
+  computers.shutdown();
   browsers.shutdown();
   automata.stop();
   triggers.stop();

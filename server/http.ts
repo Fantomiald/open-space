@@ -115,6 +115,15 @@ export interface WebServerOptions {
     messenger: (botId: string) => string | null;
     handle: (caller: Caller, body: string) => Promise<McpReply>;
   };
+  /** the apps of the Mac, for the sessions that have them on (server/computer-mcp.ts, server/computer.ts) */
+  computer?: {
+    key: (sessionId: string) => string;
+    /** whether the session has them on: its address does not exist otherwise */
+    on: (sessionId: string) => boolean;
+    handle: (sessionId: string, body: string) => Promise<McpReply>;
+    watch: (sessionId: string, res: http.ServerResponse, deviceId: string | null) => void;
+    icon: (sessionId: string, bundleId: string) => Promise<Buffer | null>;
+  };
   browser?: {
     watch: (sessionId: string, lane: number, res: http.ServerResponse) => Promise<void>;
     /** `lane`: the session's own browser (0) or one of its testers' (see shared/browser.ts browserId) */
@@ -476,6 +485,38 @@ export function createWebServer(options: WebServerOptions) {
   }
 
   /**
+   * /computer/<session>/view: the picture of the app the session's agent uses, to a page holding the session cookie.
+   * /computer/<session>/icon?app=<bundle id>: the icon of the app it is in or asks for, to the same pages.
+   * /computer/<session>/<key>: the MCP server `computer` of that session, let in as serveMcp lets the other one.
+   */
+  async function serveComputer(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    const [sessionId = '', key = '', ...rest] = url.pathname.slice('/computer/'.length).split('/');
+    const computer = options.computer;
+    if (!computer || rest.length || !/^[\w-]{1,100}$/.test(sessionId)) { res.writeHead(404).end(); req.resume(); return; }
+    if (key === 'view' && req.method === 'GET') {
+      const caller = principalOfRequest(req);
+      if (!caller) { res.writeHead(401).end(); return; }
+      computer.watch(sessionId, res, caller.kind === 'device' ? caller.deviceId : null);
+      return;
+    }
+    if (key === 'icon' && req.method === 'GET') {
+      if (!principalOfRequest(req)) { res.writeHead(401).end(); return; }
+      const icon = await computer.icon(sessionId, url.searchParams.get('app') ?? '');
+      if (icon) res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' }).end(icon);
+      else res.writeHead(404).end();
+      return;
+    }
+    const allowed = req.headers.origin === undefined && hostKind(policy, req) === 'local' && secretsMatch(computer.key(sessionId), key) && computer.on(sessionId);
+    if (!allowed) { res.writeHead(404).end(); req.resume(); return; }
+    if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); req.resume(); return; }
+    const body = await readBody(req, res, MAX_MCP_BODY);
+    if (body === null) return;
+    const reply = await computer.handle(sessionId, body);
+    if (reply.json === null) res.writeHead(reply.status).end();
+    else sendJson(res, reply.status, reply.json);
+  }
+
+  /**
    * /relay/<session>/<connection>/<key>: a tool, for a session (server/tool-relay.ts), let in like /mcp/: by its key, never
    * from a page nor from a phone.
    */
@@ -732,6 +773,7 @@ export function createWebServer(options: WebServerOptions) {
     }
     if (url.pathname.startsWith('/pages/')) { await servePage(req, res, url); return; }
     if (url.pathname.startsWith('/browser/')) { await serveBrowser(req, res, url); return; }
+    if (url.pathname.startsWith('/computer/')) { await serveComputer(req, res, url); return; }
     if (url.pathname.startsWith('/secrets/')) { await serveSecrets(req, res, url); return; }
     if (url.pathname.startsWith('/sounds/')) {
       const sound = resolveInside(soundsDir, `.${url.pathname.slice('/sounds'.length)}`);

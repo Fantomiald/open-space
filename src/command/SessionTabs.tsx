@@ -1,12 +1,15 @@
 import { Children, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../i18n/index.ts';
+import type { ComputerSignal } from '../state/computer.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { AgentFace, AgentTitle, type Subagent } from './Feed.tsx';
-import { AgentIcon, ChevronDownIcon, CloseIcon, DiffIcon, FolderIcon, GlobeIcon, MessageIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
+import { AgentIcon, ChevronDownIcon, CloseIcon, DiffIcon, FolderIcon, GlobeIcon, MacAppsIcon, MessageIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useCan } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+
+const computerTitle = (signal: ComputerSignal) => ({ quiet: t.computer.tab, acting: t.computer.tabLive, asks: t.computer.tabAsks })[signal];
 
 /** Long enough to cross the gap between the button and its menu without it closing. */
 const LEAVE_DELAY_MS = 200;
@@ -15,7 +18,7 @@ const LEAVE_DELAY_MS = 200;
  * The views of a session's window, in tabs: its conversation, its files, its browser, its published pages; then its sub-agents behind one
  * button, with how many are at work, whose menu opens on hover (a click on a touch screen) and opens one's thread.
  */
-export function SessionTabs({ view, pages, driving, agents, agent, setAgent, flow = false, changes = 0 }: { view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; agent: string | null; setAgent: (agentId: string | null) => void; flow?: boolean; changes?: number }) {
+export function SessionTabs({ view, pages, driving, computer, agents, agent, setAgent, flow = false, changes = 0 }: { view: PanelView; pages: number; driving: boolean; /** the tab of the Mac's apps: absent without it */ computer?: ComputerSignal; agents: readonly Subagent[]; agent: string | null; setAgent: (agentId: string | null) => void; flow?: boolean; changes?: number }) {
   const showPanel = useSessions((s) => s.showPanel);
   const browserAvailable = useSessions((s) => s.browserAvailable);
   // a linked phone browses the files only when the desktop allows it (server/device-scope.ts)
@@ -30,6 +33,7 @@ export function SessionTabs({ view, pages, driving, agents, agent, setAgent, flo
         <button type="button" role="tab" aria-selected={view === 'changes'} aria-label={t.focus.tabs.changes} title={t.focus.tabs.changes} onClick={() => show('changes')}><DiffIcon /><span>{t.focus.tabs.changes}</span>{changes > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{changes}</span>}</button>
         {browsesFiles && <button type="button" role="tab" aria-selected={view === 'files'} aria-label={words.filesTab} title={words.filesTab} onClick={() => show('files')}><FolderIcon /><span>{words.filesTab}</span></button>}
         {browserAvailable && <button type="button" role="tab" aria-selected={view === 'browser'} data-live={driving} aria-label={words.browserTab} title={driving ? words.browserLive : words.browserTab} onClick={() => show('browser')}>{driving ? <span className="cp-tabs__pulse"><GlobeIcon /></span> : <GlobeIcon />}<span>{words.browserTab}</span></button>}
+        {computer !== undefined && <button type="button" role="tab" aria-selected={view === 'computer'} data-live={computer === 'acting'} data-asks={(computer === 'asks' && view !== 'computer') || undefined} aria-label={computerTitle(computer)} title={computerTitle(computer)} onClick={() => show('computer')}>{computer === 'acting' ? <span className="cp-tabs__pulse"><MacAppsIcon /></span> : <MacAppsIcon />}<span>{t.computer.tab}</span></button>}
         {(pages > 0 || !!window.openSpaceDesktop) && <button type="button" role="tab" aria-selected={view === 'pages'} aria-label={words.pagesTab} title={words.pagesTab} onClick={() => show('pages')}><PagesIcon /><span>{words.pagesTab}</span>{pages > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{pages}</span>}</button>}
         {flow && <button type="button" role="tab" aria-selected={view === 'flow'} aria-label={words.flowTab} title={words.flowTab} onClick={() => show('flow')}><PipelineIcon /><span>{words.flowTab}</span></button>}
       </div>
@@ -89,14 +93,14 @@ function AgentsMenu({ agents, shown, onOpen }: { agents: readonly Subagent[]; sh
   );
 }
 
-export function WorkTabs({ view, pages, driving, agents, flow, changes, onClose }: { view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; flow: boolean; changes: number; onClose: () => void }) {
+export function WorkTabs({ view, pages, driving, computer, agents, flow, changes, onClose }: { view: PanelView; pages: number; driving: boolean; computer?: ComputerSignal; agents: readonly Subagent[]; flow: boolean; changes: number; onClose: () => void }) {
   const showPanel = useSessions((s) => s.showPanel);
   const browserAvailable = useSessions((s) => s.browserAvailable);
   const browsesFiles = useCan('listFolder');
   const words = t.focus.tabs;
   const working = agents.filter((each) => each.status === 'working').length;
-  const tab = (target: PanelView, label: string, icon: ReactNode, count = 0, live = false) => (
-    <button key={target} type="button" role="tab" aria-selected={view === target} data-live={live || undefined} title={label} onClick={() => showPanel(target)}>
+  const tab = (target: PanelView, label: string, icon: ReactNode, count = 0, live = false, asks = false, title = label) => (
+    <button key={target} type="button" role="tab" aria-selected={view === target} data-live={live || undefined} data-asks={(asks && view !== target) || undefined} title={title} onClick={() => showPanel(target)}>
       {live ? <span className="cp-tabs__pulse">{icon}</span> : icon}<span className="cp-work__label">{label}</span>{count > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{count}</span>}
     </button>
   );
@@ -106,6 +110,7 @@ export function WorkTabs({ view, pages, driving, agents, flow, changes, onClose 
         {tab('changes', words.changes, <DiffIcon />, changes)}
         {browsesFiles && tab('files', words.files, <FolderIcon />)}
         {browserAvailable && tab('browser', words.browser, <GlobeIcon />, 0, driving)}
+        {computer !== undefined && tab('computer', t.computer.tab, <MacAppsIcon />, 0, computer === 'acting', computer === 'asks', computerTitle(computer))}
         {(pages > 0 || !!window.openSpaceDesktop) && tab('pages', words.pages, <PagesIcon />, pages)}
         {flow ? tab('flow', words.flow, <PipelineIcon />) : tab('agents', words.agents, <AgentIcon />, working || agents.length)}
       </div>
