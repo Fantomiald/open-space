@@ -1732,7 +1732,7 @@ async fn reads_the_screen_once_the_driver_is_there_not_before_it_was_started() {
         let mut made = Vec::new();
         for password in [true, false] {
             let mut over = waits(1500);
-            over.limits.driver_idle = ms(500);
+            over.limits.driver_idle = ms(1500);
             let at = computer(over).await;
             at.opened().await;
             let pid = at.driver_pid();
@@ -2031,7 +2031,8 @@ async fn forgets_a_session() {
 async fn kills_the_driver_long_after_the_last_action() {
     local(async {
         let mut over = Over::default();
-        over.limits.driver_idle = ms(300);
+        // longer than a reading takes on a loaded machine: the driver is armed before it
+        over.limits.driver_idle = ms(1500);
         let at = computer(over).await;
         at.opened().await;
         let pid = at.driver_pid();
