@@ -60,6 +60,28 @@ describe('mods folder', () => {
     assert.deepEqual(again.inTrash(), {});
   });
 
+  it('wears the logo chosen in its settings, a picture kept as a file of its folder', async () => {
+    const mods = await prepared('logos');
+    const made = mods.create('logo test');
+    const settings = { name: 'Logo', description: '', icon: 'list' as const, refresh: 0, refreshTrigger: null, env: [] };
+    const picture = `data:image/png;base64,${Buffer.from('a png').toString('base64')}`;
+    const written = () => JSON.parse(readFileSync(path.join(made.folder, 'mod.json'), 'utf8')).logo;
+    const shown = () => mods.list().find((mod) => mod.id === made.id)?.logo;
+    await mods.configure(made.id, { ...settings, logo: 'github' });
+    assert.deepEqual([written(), shown()], ['github', 'github']);
+    await mods.configure(made.id, { ...settings, logo: picture });
+    assert.deepEqual([written(), shown()], ['logo.png', picture]);
+    await mods.configure(made.id, settings);
+    assert.deepEqual([written(), shown()], ['logo.png', picture], 'left out: unchanged');
+    mkdirSync(path.join(made.folder, 'icons'));
+    writeFileSync(path.join(made.folder, 'icons', 'own.png'), 'own');
+    writeFileSync(path.join(made.folder, 'mod.json'), JSON.stringify({ name: 'Logo', logo: 'icons/own.png' }));
+    await mods.configure(made.id, { ...settings, logo: shown() });
+    assert.equal(written(), 'icons/own.png', 'the picture it had: its file stays');
+    await mods.configure(made.id, { ...settings, logo: null });
+    assert.deepEqual([written(), shown()], [undefined, null]);
+  });
+
   it('keeps the variables of a mod put back from the Trash, and forgets those of mods gone for good', async () => {
     const mods = await prepared('restore');
     const made = mods.create('restore test');

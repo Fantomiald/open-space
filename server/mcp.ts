@@ -29,7 +29,8 @@ import { ALL_PERMISSIONS, ANDROID_PERMISSIONS, ANSWERS, isRoute, openableUrl, pl
 import { BUILT_IN_CLIS, isBuiltIn } from '../shared/providers.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type ResultCheck, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
-import { MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
+import { isShippedLogo, MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
+import { TOOL_LOGOS } from '../shared/tool-logos.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, sectionName, shiftSection, type ListSections } from '../shared/list-sections.ts';
@@ -673,8 +674,8 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'configure_mod',
-    description: 'Changes a mod\'s settings, as its window\'s settings do: name, icon, how often it refreshes (seconds) and the trigger that refreshes it. Only the fields given change; its variables (keys) are never touched from here.',
-    inputSchema: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, icon: { type: 'string', enum: [...MOD_ICONS] }, refresh: { type: 'integer', enum: [...MOD_REFRESH], description: 'Seconds between two refreshes, 0: only when asked' }, refreshTrigger: { type: 'string', description: 'Id of a trigger (list_triggers) its refresh button starts; "" for none' } }, required: ['id'] },
+    description: 'Changes a mod\'s settings, as its window\'s settings do: name, icon or logo, how often it refreshes (seconds) and the trigger that refreshes it. Only the fields given change; its variables (keys) are never touched from here.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, icon: { type: 'string', enum: [...MOD_ICONS] }, logo: { type: 'string', enum: ['', ...Object.keys(TOOL_LOGOS)], description: 'A service\'s logo shown instead of the icon; "" for none' }, refresh: { type: 'integer', enum: [...MOD_REFRESH], description: 'Seconds between two refreshes, 0: only when asked' }, refreshTrigger: { type: 'string', description: 'Id of a trigger (list_triggers) its refresh button starts; "" for none' } }, required: ['id'] },
     annotations: write,
   },
   { name: 'update_mod', description: 'Asks for a change to a mod: its session (or a new one in its folder) makes it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, request: { type: 'string', description: 'The change, in the user\'s words' } }, required: ['id', 'request'] }, annotations: write },
@@ -1981,16 +1982,18 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'configure_mod': {
       const mod = api.mods().find((each) => each.id === asString(args.id));
       if (!mod) return failure(st.mods.mcp.unknown(api.mods().map((each) => each.id)));
-      if (['name', 'icon', 'refresh', 'refreshTrigger'].every((key) => args[key] === undefined)) return failure(st.triggers.mcp.noModChange);
+      if (['name', 'icon', 'logo', 'refresh', 'refreshTrigger'].every((key) => args[key] === undefined)) return failure(st.triggers.mcp.noModChange);
       const icon = args.icon === undefined ? mod.icon : MOD_ICONS.find((known: ModIcon) => known === args.icon);
       if (!icon) return failure(st.triggers.mcp.badIcon(MOD_ICONS));
+      if (args.logo !== undefined && args.logo !== '' && !isShippedLogo(args.logo)) return failure(st.triggers.mcp.badIcon(Object.keys(TOOL_LOGOS)));
+      const logo = args.logo === undefined ? (args.icon === undefined ? undefined : null) : args.logo || null;
       const refresh = args.refresh === undefined ? mod.refresh : MOD_REFRESH.find((known) => known === args.refresh);
       if (refresh === undefined) return failure(st.triggers.mcp.badRefresh(MOD_REFRESH));
       const given = args.refreshTrigger;
       if (given !== undefined && given !== '' && !(typeof given === 'string' && TRIGGER_ID.test(given) && api.triggers().some((each) => each.id === given))) return failure(st.triggers.mcp.badRefreshTrigger);
       const name = args.name === undefined ? mod.name : asString(args.name).replace(/\s+/g, ' ').trim().slice(0, MAX_MOD_NAME);
       if (!name) return failure(st.triggers.mcp.noName);
-      const settings: ModSettings = { name, description: mod.description, icon, refresh, refreshTrigger: given === undefined ? mod.refreshTrigger : given === '' ? null : (given as string), env: mod.envSet.map((each) => ({ name: each, value: '' })) };
+      const settings: ModSettings = { name, description: mod.description, icon, logo, refresh, refreshTrigger: given === undefined ? mod.refreshTrigger : given === '' ? null : (given as string), env: mod.envSet.map((each) => ({ name: each, value: '' })) };
       await api.configureMod(mod.id, settings);
       return text({ id: mod.id, name, icon, refresh, refreshTrigger: settings.refreshTrigger });
     }

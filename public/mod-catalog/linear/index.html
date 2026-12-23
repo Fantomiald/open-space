@@ -81,7 +81,7 @@
     </form>
     <div id="hiding" class="side" hidden></div>
     <p id="trouble" class="problem" role="alert" hidden></p>
-    <os-loading id="waiting" rows="6"></os-loading>
+    <os-loading id="waiting" shape="board" columns="3" rows="3"></os-loading>
     <os-board id="board" hidden></os-board>
     <div id="groups" class="groups" hidden></div>
     <os-empty id="nothing" hidden></os-empty>
@@ -418,7 +418,7 @@
       drawn = ticket?.id ?? null;
       if (!ticket) {
         if (readProblem) detail.show(h('os-error', { title: words.cannotReadOne, text: readProblem }), h('div', { class: 'os-actions' }, button(words.retry, 'refresh-cw', () => read())));
-        else if (chosen || !tickets) detail.show(h('os-loading', { rows: 6 }));
+        else if (chosen || !tickets) detail.show(h('os-loading', { shape: 'detail', rows: 5 }));
         else detail.show(h('os-empty', { title: words.noDetail, text: words.noDetailText }));
         return;
       }

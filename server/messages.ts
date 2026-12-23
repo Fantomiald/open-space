@@ -17,7 +17,8 @@ import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
 import { isEntryName } from './files.ts';
 import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type SecretEntry } from '../shared/secrets.ts';
 import { MAX_TAG, storedTags } from '../shared/tags.ts';
-import { GH_ACCOUNT, isModCallName, isModId, isModStoreName, MAX_MOD_CALL, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
+import { GH_ACCOUNT, isModCallName, isModId, isModStoreName, isShippedLogo, MAX_MOD_CALL, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
+import { isLogoPicture } from '../shared/tool-logos.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
 import { APP_UPLOAD, BUNDLE_ID, type SimulatorAppAction } from '../shared/simulator-app.ts';
 import { ALL_PERMISSIONS, ANSWERS, isRoute, MAX_MEDIA, openableUrl, placeOf, pushPayload, type SimulatorSettingsAction, TEXT_SIZES } from '../shared/simulator-settings.ts';
@@ -906,9 +907,11 @@ function parseModSettings(raw: unknown): ModSettings | null {
   const name = boundedString(raw.name, MAX_MOD_NAME)?.trim(), description = boundedString(raw.description, MAX_MOD_DESCRIPTION)?.trim();
   const icon = MOD_ICONS.find((each) => each === raw.icon), refresh = MOD_REFRESH.find((each) => each === raw.refresh);
   const env = parseModEnv(raw.env);
+  if (raw.logo !== undefined && raw.logo !== null && !isShippedLogo(raw.logo) && !isLogoPicture(raw.logo)) return null;
+  const logo = raw.logo === undefined ? {} : { logo: raw.logo };
   const refreshTrigger = raw.refreshTrigger === null ? null : typeof raw.refreshTrigger === 'string' && TRIGGER_ID.test(raw.refreshTrigger) ? raw.refreshTrigger : undefined;
   if (!name || description === undefined || !icon || refresh === undefined || refreshTrigger === undefined || !env) return null;
-  return { name, description, icon, refresh, refreshTrigger, env };
+  return { name, description, icon, ...logo, refresh, refreshTrigger, env };
 }
 
 /** A key given in the box: a variable name and a value, never trimmed (a token is taken as pasted). */

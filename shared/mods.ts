@@ -3,6 +3,7 @@
 import { LANGUAGES, type Language } from './i18n.ts';
 import { isSecretName } from './secrets.ts';
 import { TEAM_ID } from './teams.ts';
+import { TOOL_LOGOS } from './tool-logos.ts';
 import { TRIGGER_ID } from './triggers.ts';
 
 /** The pictures a mod may wear in the panel and on its window (src/command/ModIcon.tsx). */
@@ -61,6 +62,8 @@ export interface ModManifest {
   name: string;
   description: string;
   icon: ModIcon;
+  /** shown instead of its icon: a shipped logo (TOOL_LOGOS) or a PNG of its folder, which ModInfo gives as a picture; null for none */
+  logo: string | null;
   width: number;
   height: number;
   /** still being written by its agent: the window says so instead of showing a half-made page */
@@ -141,7 +144,8 @@ export function sortedMods<T extends Pick<ModInfo, 'addedAt' | 'name'>>(mods: re
 }
 
 /** What the settings change in a mod: written in its mod.json, but `env`, kept by Open Space (a value of '' keeps the one given before). */
-export interface ModSettings { name: string; description: string; icon: ModIcon; refresh: number; refreshTrigger: string | null; env: { name: string; value: string }[] }
+/** `logo`: a shipped logo or a picture, null for none; left out, it stays as it is. */
+export interface ModSettings { name: string; description: string; icon: ModIcon; logo?: string | null; refresh: number; refreshTrigger: string | null; env: { name: string; value: string }[] }
 
 const within = (value: unknown, { min, max, initial }: { min: number; max: number; initial: number }) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.min(Math.max(value, min), max)) : initial;
@@ -172,6 +176,10 @@ function needOf(need: Record<string, unknown>): Omit<ModEnvNeed, 'label'> {
   };
 }
 
+const LOGO_FILE = /^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.png$/i;
+export const isShippedLogo = (value: unknown): value is string => typeof value === 'string' && Object.hasOwn(TOOL_LOGOS, value);
+export const isLogoFile = (value: unknown): value is string => typeof value === 'string' && value.length <= 200 && LOGO_FILE.test(value);
+
 const triggerId = (value: unknown) => (typeof value === 'string' && TRIGGER_ID.test(value) ? value : null);
 
 /** A manifest as written in mod.json, whatever is missing or wrong replaced: a mod half written still shows. */
@@ -181,6 +189,7 @@ export function readManifest(raw: unknown, id: string): ModManifest {
     name: text(given.name, MAX_MOD_NAME) || id,
     description: text(given.description, MAX_MOD_DESCRIPTION),
     icon: MOD_ICONS.find((icon) => icon === given.icon) ?? 'puzzle',
+    logo: isShippedLogo(given.logo) || isLogoFile(given.logo) ? given.logo : null,
     width: within(given.width, MOD_SIZE.width),
     height: within(given.height, MOD_SIZE.height),
     draft: given.draft === true,

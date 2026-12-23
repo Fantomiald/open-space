@@ -70,9 +70,13 @@
 .cp-mod-form__field > span { font-weight: var(--weight-medium); color: var(--color-text-muted); }
 .cp-mod-form__field > input, .cp-mod-form__field > select { width: 100%; height: 2.5rem; padding-block: 0; font-size: var(--text-md); }
 .cp-mod-form__field > small { font-size: var(--text-xs); color: var(--color-text-muted); }
-.cp-mod-form__icons { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.cp-mod-form__find { display: flex; gap: var(--space-2); }
+.cp-mod-form__find > input { flex: 1; min-width: 0; height: 2.25rem; padding-block: 0; }
+.cp-mod-form__find > .cp-button { flex: none; }
+.cp-mod-form__icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.25rem, 1fr)); gap: var(--space-1); max-height: 9.25rem; overflow-y: auto; overscroll-behavior: contain; }
+.cp-mod-form__icons > p { grid-column: 1 / -1; margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-mod-form__icon {
-  display: grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border-radius: var(--radius-md);
+  display: grid; place-items: center; width: 100%; height: 2.25rem; padding: 0; border-radius: var(--radius-md);
   border: var(--border-width) solid var(--color-border); background: var(--color-surface-sunken); color: var(--color-text-muted);
 }
 .cp-mod-form__icon:hover { color: var(--color-text); border-color: var(--color-border-strong); }

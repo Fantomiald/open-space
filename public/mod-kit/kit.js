@@ -601,7 +601,7 @@
   notice('os-error');
   // <os-connect>: what to do before the mod's service answers, with the button that opens Open Space's dialog; hidden
   // once connected. `refused`: the service no longer takes the key, set by the page when a call says so
-  const SERVICES = { jira: 'Jira', linear: 'Linear', sentry: 'Sentry' };
+  const SERVICES = { jira: 'Jira', linear: 'Linear', sentry: 'Sentry', github: 'GitHub' };
   const CONNECT_WORDS = {
     fr: { title: (service) => `Connecte ${service}`, connect: 'Quelques secondes, et tout s\'affiche ici.', refused: (service) => `${service} refuse la connexion: elle a expiré ou n'a pas les droits.`, computer: 'Ce mod se consulte depuis l\'ordinateur.', action: 'Connecter', again: 'Reconnecter' },
     en: { title: (service) => `Connect ${service}`, connect: 'A few seconds, and everything shows up here.', refused: (service) => `${service} refuses the connection: it has expired or lacks the rights.`, computer: 'This mod is read from the computer.', action: 'Connect', again: 'Reconnect' },
@@ -625,9 +625,27 @@
       this.fill(h('span', { class: 'os-empty__icon', 'aria-hidden': 'true' }, icon('link')), h('span', { class: 'os-empty__title' }, words.title(service)), h('span', {}, refused ? words.refused(service) : words[known.problem] ?? words.connect), button);
     }
   });
-  define('os-loading', { attributes: ['rows', 'block'] }, class extends Part {
+  const bone = (kind, wide) => h('span', { class: 'os-skeleton', 'data-bone': kind, style: wide && `--wide: ${wide}` });
+  const times = (count, make) => Array.from({ length: count }, (_, at) => make(at));
+  const WIDTHS = ['90%', '65%', '80%', '55%'];
+  const ghostCard = (at) => h('span', { class: 'os-ghost-card' }, h('span', { class: 'os-ghost-line' }, bone('square'), bone('text', '45%')), bone('text', WIDTHS[at % 4]), h('span', { class: 'os-ghost-line' }, bone('pill', '5rem'), bone('text', '2.5rem')));
+  const GHOSTS = {
+    board: (rows, columns) => times(columns, (column) => h('span', { class: 'os-ghost-column' }, h('span', { class: 'os-ghost-line' }, bone('dot'), bone('text', '5rem')), ...times(Math.max(1, rows - (column % 2)), (at) => ghostCard(at + column)))),
+    cards: (rows) => times(rows, ghostCard),
+    list: (rows) => times(rows, (at) => h('span', { class: 'os-ghost-line' }, bone('tile'), h('span', { class: 'os-ghost-text' }, bone('text', WIDTHS[at % 4]), bone('text', '35%')), bone('text', '2.5rem'))),
+    detail: (rows) => [bone('text', '40%'), bone('title', '80%'), bone('pill', '9rem'), ...times(rows, (at) => h('span', { class: 'os-ghost-line' }, bone('text', '4.5rem'), bone('text', ['3.5rem', '6rem', '4.5rem'][at % 3])))],
+    stats: (rows) => times(rows, () => h('span', { class: 'os-ghost-card' }, bone('text', '45%'), bone('title', '65%'))),
+  };
+  define('os-loading', { attributes: ['rows', 'block', 'shape', 'columns'] }, class extends Part {
     draw() {
       this.setAttribute('aria-busy', 'true');
+      const shape = this.getAttribute('shape');
+      if (Object.hasOwn(GHOSTS, shape ?? '')) {
+        const columns = Number(this.getAttribute('columns')) || 3;
+        this.style.setProperty('--columns', columns);
+        this.fill(...GHOSTS[shape](Number(this.getAttribute('rows')) || 3, columns));
+        return;
+      }
       this.fill(this.hasAttribute('block') && h('div', { class: 'os-skeleton', 'data-block': true }), ...Array.from({ length: Number(this.getAttribute('rows')) || 3 }, () => h('div', { class: 'os-skeleton' })));
     }
   });

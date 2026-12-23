@@ -182,7 +182,7 @@ function fakeApi() {
     mods: () => mods,
     modGuide: () => '# the rules',
     createMod: async (request, bySession, fromRun) => {
-      const mod: ModInfo = { id: 'couts', name: 'couts', description: '', icon: 'puzzle', width: 380, height: 320, draft: true, refresh: 0, env: [], envSet: [], folder: '/mods/couts', url: '/mods/k/couts/', version: 0, unread: false, dataAt: null, addedAt: 0, trigger: null, pipeline: null, refreshTrigger: null, catalog: null, connection: null, uses: null, connected: false };
+      const mod: ModInfo = { id: 'couts', name: 'couts', description: '', icon: 'puzzle', logo: null, width: 380, height: 320, draft: true, refresh: 0, env: [], envSet: [], folder: '/mods/couts', url: '/mods/k/couts/', version: 0, unread: false, dataAt: null, addedAt: 0, trigger: null, pipeline: null, refreshTrigger: null, catalog: null, connection: null, uses: null, connected: false };
       if (!mods.some((each) => each.id === mod.id)) mods.push(mod);
       done.push(`mod ${request}${bySession ? '' : ' by the caller'}${fromRun ? ' from a run' : ''}`);
       return { mod, sessionId: bySession ? 's9' : null };
@@ -829,6 +829,7 @@ describe('the open-space MCP server', () => {
     assert.equal((await tool(api, 'configure_mod', { id: 'couts', refresh: 42 })).isError, true);
     assert.equal((await tool(api, 'configure_mod', { id: 'couts', refreshTrigger: '916f9cd5fbc90b8c' })).isError, true, 'a trigger there is');
     assert.equal((await tool(api, 'configure_mod', { id: 'couts', env: [{ name: 'A', value: '1' }] })).isError, true, 'no variables from here');
+    assert.equal((await tool(api, 'configure_mod', { id: 'couts', logo: 'rocket' })).isError, true);
     const changed = JSON.parse((await tool(api, 'configure_mod', { id: 'couts', name: ' Coûts ', icon: 'coins', refresh: 300, refreshTrigger: triggerId })).text);
     assert.deepEqual(changed, { id: 'couts', name: 'Coûts', icon: 'coins', refresh: 300, refreshTrigger: triggerId });
     assert.equal(done.filter((each) => each.startsWith('configure')).length, 1);

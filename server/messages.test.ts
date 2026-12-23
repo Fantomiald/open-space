@@ -224,6 +224,8 @@ describe('parseClientMessage', () => {
       assert.equal(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, ...wrong } }), null, JSON.stringify(wrong));
     }
     assert.equal(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, refreshTrigger: '916f9cd5fbc90b8c' } })?.t, 'configureMod');
+    for (const logo of [null, 'github', 'data:image/png;base64,iVBORw0KGgo=']) assert.deepEqual(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, logo } }), { t: 'configureMod', id: 'tickets', settings: { ...settings, name: 'Tickets', logo } });
+    for (const logo of ['rocket', 'logo.png', 'data:image/svg+xml;base64,PHN2Zz4=', 4]) assert.equal(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, logo } }), null, String(logo));
     assert.equal(parseClientMessage({ t: 'configureMod', id: '../x', settings }), null);
     assert.deepEqual(parseClientMessage({ t: 'modEnv', id: 'tickets' }), { t: 'modEnv', id: 'tickets' });
   });
