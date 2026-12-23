@@ -391,7 +391,8 @@ mod tests {
 
     impl World {
         fn manager(&self, platform: Platform, ptys: bool) -> TerminalManager {
-            let environment = [("PATH", "/bin"), ("LANG", "fr_FR.UTF-8"), ("CLAUDE_CODE_OAUTH_TOKEN", "secret"), ("CLAUDE_CODE_ARTIFACT", "1"), ("ANTHROPIC_API_KEY", "k"), ("GH_TOKEN", "mine")];
+            let environment =
+                [("PATH", "/bin"), ("LANG", "fr_FR.UTF-8"), ("CLAUDE_CODE_OAUTH_TOKEN", "secret"), ("CLAUDE_CODE_ARTIFACT", "1"), ("ANTHROPIC_API_KEY", "k"), ("GH_TOKEN", "mine")];
             let (broadcasts, killed, logged) = (self.broadcasts.clone(), self.killed.clone(), self.logged.clone());
             TerminalManager::new(TerminalDeps {
                 environment: environment.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect(),
