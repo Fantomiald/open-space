@@ -18,6 +18,8 @@ use crate::base::environment::Environment;
 const FAKE_SERVER: &str = r#"
 cat >/dev/null
 previous=; for arg; do [ "$previous" = --output-dir ] && dir=$arg; previous=$arg; done
+# told by PLAYWRIGHT_MCP_OUTPUT_DIR instead, which the test does not put in the environment of the process
+dir=${dir:-shots}
 mkdir -p "$dir/deeper"
 printf '%s\n' '- textbox "Password": hunter2-staging' '- textbox "Quoted": "say \"hi\""' > "$dir/page-1.yml"
 printf 'hunter2-staging' > "$dir/shot.png"
@@ -114,7 +116,6 @@ fn writes_where_it_was_told_to_and_passes_on_when_atrium_is_gone() {
             let mut vars = Environment::from([("OPEN_SPACE_SECRETS".to_owned(), format!("http://{gone}/secrets/s/key"))]);
             if let Some(dir) = env {
                 vars.insert("PLAYWRIGHT_MCP_OUTPUT_DIR".to_owned(), dir.to_owned());
-                // Playwright reads the variable itself: the fake is told here
                 let (code, stdout) = through(folder.path(), vars, &[]).await;
                 assert_eq!(code, 3);
                 assert!(stdout.contains("hunter2-staging"), "no key known: nothing to hide");
