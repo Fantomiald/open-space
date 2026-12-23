@@ -65,7 +65,7 @@ function fakeApps(broken = false) {
     return app;
   };
   const apps: OpenSpaceApi['simulators']['apps'] = {
-    look: () => app, choose: (_id, { app: id }) => { asked.push(`choose ${id}`); }, launch: start('launch'), reload: start('reload'), stop: () => { asked.push('stop'); }, states: () => ({ s1: app }),
+    look: () => app, choose: (_id, { app: id }) => { asked.push(`choose ${id}`); }, launch: start('launch'), reload: start('reload'), ended: async () => {}, stop: () => { asked.push('stop'); }, states: () => ({ s1: app }),
     logs: () => [{ n: 1, at: 0, level: 'info', text: 'ready' }, { n: 2, at: 0, level: 'error', text: 'no rando' }],
   };
   return { apps, asked };
@@ -2151,6 +2151,29 @@ describe('the simulator tool', () => {
     assert.equal((await run(at(good.apps), { action: 'launch', app: 'Other' })).isError, true);
     await run(at(good.apps), { action: 'launch', app: 'randos' });
     assert.deepEqual(good.asked.slice(2), ['choose .:expo', 'launch']);
+  });
+
+  it('answers in the time a client waits, and lets the build go on', async (context) => {
+    const { api } = withSimulator(), { apps } = fakeApps(), building = { ...apps.states().s1, phase: 'launching', step: 'compile' } as SimulatorApp;
+    let end = () => {};
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    const long = { ...api, simulators: { ...api.simulators, apps: { ...apps, look: () => building, states: () => ({ s1: building }), launch: () => new Promise<SimulatorApp>(() => {}), ended: () => ended } } } satisfies OpenSpaceApi;
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const launch = run(long, { action: 'launch' }), waited = read(long, { action: 'wait' });
+    context.mock.timers.tick(50_000);
+    for (const told of await Promise.all([launch, waited])) {
+      assert.ok(!told.isError);
+      assert.equal(told.content[0].text, st.simulator.stillBuilding);
+    }
+    const over = read(long, { action: 'wait' });
+    end();
+    assert.match((await over).content[0].text!, /"state": "launching"/);
+  });
+
+  it('says what is on the screen once the app runs, and nothing of it when it does not', async () => {
+    const at = (apps: OpenSpaceApi['simulators']['apps']) => ({ ...withSimulator().api, simulators: { ...withSimulator().api.simulators, apps } }) satisfies OpenSpaceApi;
+    for (const action of ['launch', 'reload']) assert.match((await run(at(fakeApps().apps), { action })).content[0].text!, /"running".*screen: stable$/s);
+    assert.doesNotMatch((await run(at(fakeApps(true).apps), { action: 'launch' })).content[0].text!, /screen/);
   });
 
   it('sets the device for a test, all at once, and nothing when one value is wrong', async () => {

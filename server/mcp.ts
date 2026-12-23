@@ -580,7 +580,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: SIMULATOR_APP, for: ['session'], needs: 'simulator',
-    description: 'Runs the app of your folder on your session\'s simulator or Android emulator, rather than xcodebuild, simctl, Gradle and adb by hand. An Expo or React Native app runs on the device the session has, iOS or Android. "launch" builds it, installs it and opens it, with the device and Metro started if need be: it answers once the app runs, or with the compiler\'s errors. "reload" reads its JavaScript again, or builds a native app again. "close" ends it. simulator_app_state tells how it runs, what it printed, and the apps of your folder: when there are several, give app.',
+    description: 'Runs the app of your folder on your session\'s simulator or Android emulator, rather than xcodebuild, simctl, Gradle and adb by hand. An Expo or React Native app runs on the device the session has, iOS or Android. "launch" builds it, installs it and opens it, with the device and Metro started if need be: it answers once the app runs and its screen is still, or with the compiler\'s errors; a build longer than a minute goes on after the answer: follow it with simulator_app_state, action "wait", never by a second launch. "reload" reads its JavaScript again, or builds a native app again. "close" ends it. simulator_app_state tells how it runs, what it printed, and the apps of your folder: when there are several, give app.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -593,11 +593,11 @@ export const TOOLS: Tool[] = [
   },
   {
     name: SIMULATOR_APP_STATE, for: ['session'], needs: 'simulator',
-    description: 'Reads the app simulator_app launched, without running anything: "state" tells how it runs and the apps of your folder, "log" what it printed since its launch.',
+    description: 'Reads the app simulator_app launched, without running anything: "state" tells how it runs and the apps of your folder, "wait" the same once the launch under way is over (ask again while it goes on), "log" what it printed since its launch.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['state', 'log'] },
+        action: { type: 'string', enum: ['state', 'wait', 'log'] },
         level: { type: 'string', enum: ['info', 'warn', 'error'], description: 'For log: the least serious lines wanted (default info)' },
       },
       required: ['action'],
@@ -1034,18 +1034,25 @@ async function saveRules(api: OpenSpaceApi, rules: TagRules, actions: readonly R
 const text = (value: unknown) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
 const failure = (message: string) => ({ ...text(message), isError: true });
 
-type SimulatorAppUse = Pick<SimulatorApps, 'look' | 'choose' | 'launch' | 'reload' | 'stop' | 'logs' | 'states'>;
+type SimulatorAppUse = Pick<SimulatorApps, 'look' | 'choose' | 'launch' | 'reload' | 'ended' | 'stop' | 'logs' | 'states'>;
 type SimulatorUse = Pick<Phones, 'states' | 'devices' | 'start' | 'startBeside' | 'stop' | 'touch' | 'swipe' | 'write' | 'button' | 'foldAndWait' | 'look' | 'agentSize' | 'listElements' | 'touchElement' | 'settle'>;
 const MAX_TOUCH_MS = 5000;
 /** from how long a touch of an element is a long press */
 const LONG_TOUCH_MS = 500;
-/** under the five minutes a client waits for an answer: a longer build is told as going on */
-const LAUNCH_MS = 4 * 60_000;
+/** under the minute a client waits for the start of an answer: a longer build is told as going on */
+const ANSWER_MS = 45_000;
 const LOG_LEVELS: readonly LogLevel[] = ['info', 'warn', 'error'];
 const MAX_TOLD_LOGS = 200;
 
-/** The app of the simulator as told to the agent: how it runs, or why it does not. */
-function toldApp(app: SimulatorApp, asked = false): Json {
+/** Whether `work` ended in the time a client waits for an answer; it goes on all the same. */
+async function inTime(work: Promise<unknown>): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const long = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), ANSWER_MS); });
+  return Promise.race([work.then(() => true), long]).finally(() => clearTimeout(timer));
+}
+
+/** The app of the simulator as told to the agent: how it runs, or why it does not; `screen`: what is on it. */
+function toldApp(app: SimulatorApp, asked = false, screen = ''): Json {
   const chosen = app.apps.find((each) => each.id === app.chosen);
   const told = {
     app: chosen?.name, ...(app.apps.length > 1 ? { apps: app.apps.map(({ id, name }) => ({ id, name })) } : {}), kind: chosen?.kind, configuration: app.configuration, state: app.phase, ...(app.step ? { step: app.step } : {}),
@@ -1053,11 +1060,21 @@ function toldApp(app: SimulatorApp, asked = false): Json {
     ...(Object.keys(app.beside).length ? { otherDevices: app.beside } : {}),
     ...(app.failure ? { failed: app.failure } : {}), ...(app.errors.length ? { errors: app.errors } : app.output ? { output: app.output } : {}),
   };
-  return app.phase === 'failed' && !asked ? failure(JSON.stringify(told, null, 2)) : text(told);
+  return app.phase === 'failed' && !asked ? failure(JSON.stringify(told, null, 2)) : text(screen ? `${JSON.stringify(told, null, 2)}\n${screen}` : told);
+}
+
+/** An app told once its launch is over and its screen still, as it runs before it shows; or as still building when that takes longer than an answer may. */
+async function toldOnceShown(use: SimulatorUse, sessionId: string, launch: Promise<SimulatorApp>, asked = false): Promise<Json> {
+  let app: SimulatorApp | undefined, screen = '';
+  await inTime(launch.then(async (ran) => {
+    app = ran;
+    if (ran.phase === 'running') screen = await use.settle(sessionId).catch(() => '');
+  }));
+  return app ? toldApp(app, asked, screen) : text(st.simulator.stillBuilding);
 }
 
 /** The simulator_app tool: in plan mode the app is only looked at, its build runs code. */
-async function runAppTool({ apps }: OpenSpaceApi['simulators'], sessionId: string, args: Json, planning: boolean): Promise<Json> {
+async function runAppTool({ apps, use }: OpenSpaceApi['simulators'], sessionId: string, args: Json, planning: boolean): Promise<Json> {
   const words = st.simulator;
   switch (args.action) {
     case 'launch': case 'reload': {
@@ -1070,10 +1087,7 @@ async function runAppTool({ apps }: OpenSpaceApi['simulators'], sessionId: strin
         if (named.length !== 1) return failure(words.whichApp(found.apps.map(({ id, name }) => `${name} (${id})`)));
         apps.choose(sessionId, { app: named[0].id });
       }
-      let timer: NodeJS.Timeout | undefined;
-      const long = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), LAUNCH_MS); });
-      const app = await Promise.race([apps[args.action](sessionId), long]).finally(() => clearTimeout(timer));
-      return app ? toldApp(app) : text(words.stillBuilding);
+      return toldOnceShown(use, sessionId, apps[args.action](sessionId));
     }
     case 'close': {
       if (planning) return failure(words.planning);
@@ -1084,10 +1098,18 @@ async function runAppTool({ apps }: OpenSpaceApi['simulators'], sessionId: strin
   }
 }
 
-function readAppTool({ apps }: OpenSpaceApi['simulators'], sessionId: string, args: Json): Json {
+async function readAppTool({ apps, use }: OpenSpaceApi['simulators'], sessionId: string, args: Json): Promise<Json> {
   const words = st.simulator;
+  const known = () => apps.states()[sessionId] ?? apps.look(sessionId);
   switch (args.action) {
-    case 'state': { const app = apps.states()[sessionId] ?? apps.look(sessionId); return app ? toldApp(app, true) : failure(words.noApp); }
+    case 'wait': {
+      if (!known()) return failure(words.noApp);
+      return toldOnceShown(use, sessionId, apps.ended(sessionId).then(() => known()!), true);
+    }
+    case 'state': {
+      const app = known();
+      return app ? toldApp(app, true) : failure(words.noApp);
+    }
     case 'log': {
       const least = LOG_LEVELS.indexOf(args.level as LogLevel);
       const lines = apps.logs(sessionId).filter((entry) => LOG_LEVELS.indexOf(entry.level) >= least).slice(-MAX_TOLD_LOGS);

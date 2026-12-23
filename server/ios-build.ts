@@ -79,6 +79,8 @@ export function printedLine(line: string): Said | null {
 
 /** where React Native's console goes in the system's log */
 const JS_CONSOLE = 'com.facebook.react.log';
+/** what React Native says as it runs the app's code */
+export const CODE_STARTS = 'Running "';
 const JS_LEVELS: Record<string, LogLevel> = { LOG: 'info', INFO: 'info', DEBUG: 'info', WARN: 'warn', ERROR: 'error' };
 const COLOURS = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, 'g');
 
@@ -94,6 +96,13 @@ export function metroLine(line: string): (Said & { broken?: boolean }) | null {
   return said && words ? { level: JS_LEVELS[said[1]], text: words } : null;
 }
 
+/** Whether an entry of the system's log says that an app's JavaScript starts: at its launch, and at each reload. */
+export function startsCode(line: string): boolean {
+  let entry: ReturnType<typeof asJson>;
+  try { entry = asJson(JSON.parse(line)); } catch { return false; }
+  return asString(entry.subsystem) === JS_CONSOLE && asString(entry.eventMessage).startsWith(CODE_STARTS);
+}
+
 /** An entry of `log stream --style ndjson`, already narrowed to the app's own code; null for its first lines, which are no JSON. */
 export function systemLine(line: string): Said | null {
   let entry: ReturnType<typeof asJson>;
@@ -101,7 +110,7 @@ export function systemLine(line: string): Said | null {
   const text = asString(entry.eventMessage);
   if (!text.trim()) return null;
   const type = asString(entry.messageType);
-  if (asString(entry.subsystem) === JS_CONSOLE && text.startsWith('Running "')) return null;
+  if (asString(entry.subsystem) === JS_CONSOLE && text.startsWith(CODE_STARTS)) return null;
   return { level: type === 'Error' || type === 'Fault' ? 'error' : 'info', text: text.trim().slice(0, MAX_MESSAGE) };
 }
 

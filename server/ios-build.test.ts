@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { buildErrors, builtApp, compiledFile, installedApps, logPredicate, metroLine, printedLine, runningApps, schemeFor, schemesOf, systemLine } from './ios-build.ts';
+import { buildErrors, builtApp, compiledFile, installedApps, logPredicate, metroLine, printedLine, runningApps, schemeFor, schemesOf, startsCode, systemLine } from './ios-build.ts';
 
 describe('what xcodebuild prints', () => {
   it('names the file being compiled, and nothing for its other lines', () => {
@@ -54,6 +54,12 @@ describe('the log of an app', () => {
     assert.equal(systemLine('{"eventMessage":"prête","messageType":"Default"}')?.level, 'info');
     assert.equal(systemLine('{"eventMessage":"Running \\"main\\" with {}","subsystem":"com.facebook.react.log"}'), null);
     assert.equal(systemLine('Filtering the log data using "process == x"'), null);
+  });
+
+  it('knows when the code of an app starts, from React Native alone', () => {
+    assert.equal(startsCode('{"eventMessage":"Running \\"main\\" with {}","subsystem":"com.facebook.react.log"}'), true);
+    assert.equal(startsCode('{"eventMessage":"Running \\"main\\" with {}","subsystem":"com.exemple"}'), false);
+    for (const line of ['{"eventMessage":"prête","subsystem":"com.facebook.react.log"}', 'Filtering the log data', '']) assert.equal(startsCode(line), false, line);
   });
 
   it('never lets the name of a program out of its quotes', () => {
