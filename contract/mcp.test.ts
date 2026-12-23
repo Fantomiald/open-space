@@ -63,7 +63,10 @@ const call = async (server: Server, door: Door, name: string, args: object = {})
 const read = <T = Json>(result: Result) => JSON.parse(result.content[0].text) as T;
 
 const hmac = (server: Server, what: string) => createHmac('sha256', readFileSync(path.join(server.office, 'secret'), 'utf8').trim()).update(what).digest('base64url');
-const sessionDoor = (server: Server, sessionId: string): Door => ({ path: `/mcp/${sessionId}/${hmac(server, `mcp:${sessionId}`)}` });
+function sessionDoor(server: Server, sessionId: string): Door {
+  const key = hmac(server, `mcp:${sessionId}`);
+  return { path: `/mcp/${sessionId}/${key}` };
+}
 
 /**
  * A server with its made up world: a bot linked to a chat, the external access on, a folder with a role, OpenCode as the
@@ -93,12 +96,13 @@ async function office(t: TestContext) {
     if (message.t === 'hello') return message.workerStatus?.opencode === 'ready';
     return message.t === 'workerStatus' && message.workers.opencode === 'ready';
   }));
+  const botKey = hmac(server, `mcp-messenger:${BOT}`);
   const names = new Map<string, string>();
   const alpha = await open(page, server.work, 'Alpha');
   names.set(alpha, '<alpha>');
   const doors = {
     external: { path: `/mcp/external/${key}` },
-    messenger: { path: `/mcp/messenger/${BOT}/${hmac(server, `mcp-messenger:${BOT}`)}` },
+    messenger: { path: `/mcp/messenger/${BOT}/${botKey}` },
     alpha: sessionDoor(server, alpha),
   };
 
@@ -132,7 +136,7 @@ function group({ server, stable, names }: Office, name: string) {
   const seen = new Set<string>();
   async function check(kind: 'good' | 'refused', door: Door, tool: string, args: object, label: string, learn?: (result: Result) => Record<string, string>) {
     const result = await call(server, door, tool, args);
-    const title = `${tool}: ${kind}${label ? `, ${label}` : ''}`;
+    const title = [`${tool}: ${kind}`, label].filter(Boolean).join(', ');
     assert.ok(!seen.has(title), `two calls named "${title}"`);
     seen.add(title);
     asked[kind].add(tool);

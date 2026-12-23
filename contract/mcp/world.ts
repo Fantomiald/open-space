@@ -46,7 +46,7 @@ esac
 /** A certificate authority of this run, and api.telegram.org's certificate under it. */
 function certificates() {
   const file = (name: string) => path.join(folder, name);
-  const openssl = (...args: string[]) => execFileSync('openssl', args, { stdio: 'pipe' });
+  const openssl = (...args: string[]) => execFileSync('/usr/bin/openssl', args, { stdio: 'pipe' });
   const request = ['req', '-newkey', 'rsa:2048', '-nodes'];
   openssl(...request, '-x509', '-days', '2', '-subj', '/CN=contract', '-keyout', file('ca.key'), '-out', file('ca.pem'));
   openssl(...request, '-subj', '/CN=api.telegram.org', '-keyout', file('telegram.key'), '-out', file('telegram.csr'));
