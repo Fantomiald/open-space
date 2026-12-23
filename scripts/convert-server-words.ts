@@ -35,6 +35,7 @@ const SHARED: Record<string, Type> = {
 };
 
 type Arrow = ESTree.ArrowFunctionExpression;
+type Literal = ESTree.StringLiteral | ESTree.NumericLiteral | ESTree.BooleanLiteral;
 type Param = { pattern: ESTree.ParamPattern; type: Type };
 type Entry =
   | { kind: 'text'; key: string; value: string }
@@ -121,7 +122,7 @@ function readMember(file: File, member: ESTree.TSSignature, owner: string): Fiel
 function readParam(file: File, pattern: ESTree.ParamPattern, key: string): Param {
   if (pattern.type === 'AssignmentPattern') {
     // a default value: the Rust caller always says it
-    const value = pattern.right as ESTree.Literal;
+    const value = pattern.right as Literal;
     const annotated = (pattern.left as ESTree.BindingIdentifier).typeAnnotation;
     const type: Type = annotated ? readType(file, annotated.typeAnnotation, key) : { kind: typeof value.value === 'boolean' ? 'bool' : 'str' };
     return { pattern: pattern.left as ESTree.ParamPattern, type };
@@ -231,7 +232,8 @@ type Value =
   | { is: 'str'; parts: Part[]; owned: boolean }
   | { is: 'num' | 'bool'; code: string; literal?: number }
   | { is: 'len'; list: string }
-  | { is: 'list' | 'option'; code: string; of: Type }
+  | { is: 'list'; code: string; of: Type }
+  | { is: 'option'; code: string; of: Type }
   | { is: 'struct'; code: string; type: Struct }
   | { is: 'fn'; code: string; params: Param[] };
 type Str = Extract<Value, { is: 'str' }>;
@@ -248,8 +250,9 @@ function held(type: Type, code: string): Value {
     case 'bool':
       return { is: type.kind, code };
     case 'list':
+      return { is: 'list', code, of: type.of };
     case 'option':
-      return { is: type.kind, code, of: type.of };
+      return { is: 'option', code, of: type.of };
     case 'struct':
       return { is: 'struct', code, type };
   }
@@ -263,7 +266,8 @@ function format(parts: Part[]): string {
     args.push(part.code);
     return '{}';
   });
-  return `format!(${[`"${pattern.join('')}"`, ...args].join(', ')})`;
+  const quoted = `"${pattern.join('')}"`;
+  return `format!(${[quoted, ...args].join(', ')})`;
 }
 
 const literalOf = (value: Str) => (value.parts.every((part) => 'lit' in part) ? value.parts.map((part) => (part as { lit: string }).lit).join('') : null);
@@ -400,9 +404,9 @@ function conditional(scope: Scope, node: ESTree.ConditionalExpression): Value {
 function orElse(scope: Scope, node: ESTree.LogicalExpression): Value {
   const left = translate(scope, node.left);
   if (left.is === 'bool') return { is: 'bool', code: `${left.code} || ${truthy(scope, node.right)}` };
-  const right = asStr(scope, node.right);
-  if (left.is === 'option') return expression(`${left.code}.filter(|text| !text.is_empty()).unwrap_or(${borrowed(right)})`, false);
-  return either(scope, node, right, left, branches(truthy(scope, node.left)).bind(null));
+  if (left.is !== 'option') return refuse(scope, node, `a ${left.is} before ||`);
+  const otherwise = borrowed(asStr(scope, node.right));
+  return expression(`${left.code}.filter(|text| !text.is_empty()).unwrap_or(${otherwise})`, false);
 }
 
 /** `a && b`: a condition, or the string b when a holds. */
@@ -557,12 +561,14 @@ function call(scope: Scope, node: ESTree.CallExpression): Value {
 
 function identifier(scope: Scope, node: ESTree.IdentifierReference): Value {
   const value = scope.names.get(node.name) ?? refuse(scope, node, `unknown name ${node.name}`);
-  const code = value.is === 'str' ? singleCode(value) : 'code' in value ? value.code : null;
+  let code: string | null = null;
+  if (value.is === 'str') code = singleCode(value);
+  else if ('code' in value) code = value.code;
   if (code) scope.used.add(code.split('.')[0]);
   return value;
 }
 
-function literal(scope: Scope, node: ESTree.Literal): Value {
+function literal(scope: Scope, node: Literal): Value {
   if (typeof node.value === 'string') return words(node.value);
   if (typeof node.value === 'number') return { is: 'num', code: Number.isInteger(node.value) ? `${node.value}.0` : String(node.value), literal: node.value };
   return refuse(scope, node);
@@ -585,7 +591,7 @@ function translate(scope: Scope, node: ESTree.Expression): Value {
   const bare = unwrap(node);
   switch (bare.type) {
     case 'Literal':
-      return literal(scope, bare as ESTree.Literal);
+      return literal(scope, bare as Literal);
     case 'TemplateLiteral':
       return template(scope, bare);
     case 'Identifier':
@@ -595,7 +601,7 @@ function translate(scope: Scope, node: ESTree.Expression): Value {
     case 'LogicalExpression':
       return logical(scope, bare);
     case 'BinaryExpression':
-      return binary(scope, bare);
+      return binary(scope, bare as ESTree.BinaryExpression);
     case 'MemberExpression':
       return member(scope, bare);
     case 'CallExpression':
@@ -678,6 +684,19 @@ const rustType = (type: Type, life: string): string => {
 /** A group of texts whose keys are all plain: the old server looks some of them up by a key it holds. */
 const plain = (entries: Entry[]) => entries.every((entry) => entry.kind === 'text');
 
+function getter(name: string, entries: Entry[]): string {
+  const known = entries.map((entry) => `${quote(entry.key)} => Some(self.${snake(entry.key)}),`).join('\n');
+  return `impl ${name} {
+/// The text under the key the old server reads it with.
+pub fn get(&self, key: &str) -> Option<&'static str> {
+match key {
+${known}
+_ => None,
+}
+}
+}`;
+}
+
 /** The structures of the groups, outermost first. */
 function shapes(name: string, entries: Entry[], path: string[]): string[] {
   const fields = entries.map((entry) => {
@@ -685,11 +704,7 @@ function shapes(name: string, entries: Entry[], path: string[]): string[] {
     if (entry.kind === 'group') return `pub ${snake(entry.key)}: ${pascal(...path, entry.key)},`;
     return `pub ${snake(entry.key)}: fn(${entry.params.map((param) => rustType(param.type, '')).join(', ')}) -> String,`;
   });
-  const get = plain(entries)
-    ? [
-        `impl ${name} {\n/// The text under the key the old server reads it with.\npub fn get(&self, key: &str) -> Option<&'static str> {\nmatch key {\n${entries.map((entry) => `${quote(entry.key)} => Some(self.${snake(entry.key)}),`).join('\n')}\n_ => None,\n}\n}\n}`,
-      ]
-    : [];
+  const get = plain(entries) ? [getter(name, entries)] : [];
   const below = entries.flatMap((entry) => (entry.kind === 'group' ? shapes(pascal(...path, entry.key), entry.entries, [...path, entry.key]) : []));
   return [`pub struct ${name} {\n${fields.join('\n')}\n}`, ...get, ...below];
 }
@@ -711,7 +726,10 @@ function argumentShapes(entries: Entry[], found = new Map<string, Struct>()): Ma
   return found;
 }
 
-const argumentShape = (type: Struct) => `#[derive(Clone, Copy, Debug)]\npub struct ${type.name}<'a> {\n${type.fields.map((field) => `pub ${snake(field.name)}: ${rustType(field.type, "'a ")},`).join('\n')}\n}`;
+function argumentShape(type: Struct): string {
+  const fields = type.fields.map((field) => `pub ${snake(field.name)}: ${rustType(field.type, "'a ")},`).join('\n');
+  return `#[derive(Clone, Copy, Debug)]\npub struct ${type.name}<'a> {\n${fields}\n}`;
+}
 
 /** The texts of one language, filling the structures. */
 function filled(name: string, entries: Entry[], node: ESTree.ObjectExpression, values: Record<string, unknown>, path: string[], scope: Scope): string {
@@ -773,12 +791,22 @@ function decoded(type: Type, json: string): string {
       return `flag(${json})`;
     case 'list':
       if (type.of.kind === 'str') return `strings(${json})`;
-      return `items(${json}).iter().map(${type.of.kind === 'num' ? 'number' : `|item| ${decoded(type.of, 'item')}`}).collect::<Vec<_>>().leak()`;
+      return `items(${json}).iter().map(${itemDecoder(type.of)}).collect::<Vec<_>>().leak()`;
     case 'option':
       return `(!${inside}.is_null()).then(|| ${decoded(type.of, json)})`;
-    case 'struct':
-      return `${type.name} { ${type.fields.map((field) => `${snake(field.name)}: ${decoded(field.type, `&${inside}[${quote(field.name)}]`)}`).join(', ')} }`;
+    case 'struct': {
+      const fields = type.fields.map((field) => {
+        const at = `&${inside}[${quote(field.name)}]`;
+        return `${snake(field.name)}: ${decoded(field.type, at)}`;
+      });
+      return `${type.name} { ${fields.join(', ')} }`;
+    }
   }
+}
+
+function itemDecoder(type: Type): string {
+  if (type.kind === 'num') return 'number';
+  return `|item| ${decoded(type, 'item')}`;
 }
 
 function arms(entries: Entry[], path: string[]): [string, string][] {
@@ -787,8 +815,10 @@ function arms(entries: Entry[], path: string[]): [string, string][] {
     if (entry.kind === 'group') return arms(entry.entries, keys);
     const group = `words.${path.map(snake).join('.')}`;
     const key = keys.join('.');
-    if (entry.kind === 'fn') return [[key, `(${group}.${snake(entry.key)})(${entry.params.map((param, at) => decoded(param.type, `&args[${at}]`)).join(', ')})`]];
-    return [[key, plain(entries) ? `${group}.get(${quote(entry.key)})?.to_owned()` : `${group}.${snake(entry.key)}.to_owned()`]];
+    const field = `${group}.${snake(entry.key)}`;
+    if (entry.kind === 'text') return [[key, plain(entries) ? `${group}.get(${quote(entry.key)})?.to_owned()` : `${field}.to_owned()`]];
+    const args = entry.params.map((param, at) => decoded(param.type, `&args[${at}]`)).join(', ');
+    return [[key, `(${field})(${args})`]];
   });
 }
 
@@ -815,11 +845,13 @@ fn strings(json: &Value) -> &'static [String] {
 
 function compareFile(entries: Entry[]): string {
   const all = arms(entries, []);
+  const keys = all.map(([key]) => `${quote(key)},`).join('\n');
+  const matched = all.map(([key, code]) => `${quote(key)} => ${code},`).join('\n');
   return [
     `${HEADER}\n//! Gives any text by its key, for the test that compares them all with Node.\n\nuse serde_json::Value;\n\nuse super::words::*;`,
     DECODERS,
-    `pub const KEYS: [&str; ${all.length}] = [\n${all.map(([key]) => `${quote(key)},`).join('\n')}\n];`,
-    `pub fn text(words: &ServerDictionary, key: &str, args: &Value) -> Option<String> {\nSome(match key {\n${all.map(([key, code]) => `${quote(key)} => ${code},`).join('\n')}\n_ => return None,\n})\n}`,
+    `pub const KEYS: [&str; ${all.length}] = [\n${keys}\n];`,
+    `pub fn text(words: &ServerDictionary, key: &str, args: &Value) -> Option<String> {\nSome(match key {\n${matched}\n_ => return None,\n})\n}`,
   ].join('\n\n');
 }
 
@@ -836,7 +868,8 @@ function write() {
     ['compare', compareFile(dictionary)],
   ];
   for (const [name, code] of made) writeFileSync(out(name), `${code}\n`);
-  execFileSync('rustfmt', ['--edition', '2024', ...made.map(([name]) => out(name))], { stdio: 'inherit' });
+  // RUSTFMT: the variable cargo reads too, to name another one than the first of the PATH
+  execFileSync(process.env.RUSTFMT || 'rustfmt', ['--edition', '2024', ...made.map(([name]) => out(name))], { stdio: 'inherit' });
 }
 
 const files = Object.fromEntries(await Promise.all(LANGUAGES.map(async (language) => [language, await load(language)] as const)));
