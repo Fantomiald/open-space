@@ -12,7 +12,9 @@ import {
   SlidersHorizontal, Layers, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff,
   SquareArrowOutUpRight, House, RotateCwSquare, Camera, Tablet, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX,
   Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
-  CircleCheck, CircleOff, Cloud, Cpu, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, Server, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, Triangle, type LucideIcon,
+  CircleCheck, CircleOff, Cloud, Cpu, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, Server, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, Triangle,
+  Bug, Database, Package, ChartPie, Target, Table, SquareKanban, Mail, Send, Ticket, Flag, Bookmark, AlarmClock, BookOpen, Briefcase, Building2, Lightbulb, Music, Headphones, Gamepad2, CreditCard, Wallet, Receipt, ShoppingCart, Store, Gift, Flame, Leaf, PawPrint, Coffee, Utensils, BicepsFlexed, GraduationCap, Car, Plane, Map as MapShape, Compass,
+  type LucideIcon,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
@@ -23,6 +25,12 @@ export const MOD_ICONS: Record<ModIcon, () => ReactNode> = {
   puzzle: icon(Puzzle), chart: icon(ChartLine), bars: icon(ChartColumn), coins: icon(Coins), timer: icon(Timer), list: icon(List), bell: icon(Bell),
   calendar: icon(CalendarDays), star: icon(Star), heart: icon(Heart), bolt: icon(Zap), globe: icon(Globe), note: icon(NotebookPen), terminal: icon(SquareTerminal),
   trophy: icon(Trophy), shield: icon(ShieldCheck), message: icon(MessageCircle), hourglass: icon(Hourglass),
+  'pull-request': icon(GitPullRequest), branch: icon(GitBranch), merge: icon(GitMerge), commit: icon(GitCommitHorizontal), code: icon(CodeXml), bug: icon(Bug), test: icon(FlaskConical), robot: icon(Bot), workflow: icon(Workflow), webhook: icon(Webhook), server: icon(Server), database: icon(Database), cloud: icon(Cloud), cpu: icon(Cpu), package: icon(Package), rocket: icon(Rocket), plug: icon(Plug), key: icon(KeyRound), lock: icon(Lock), wrench: icon(Wrench),
+  activity: icon(Activity), gauge: icon(Gauge), trend: icon(TrendingUp), pie: icon(ChartPie), target: icon(Target), table: icon(Table), layers: icon(Layers), board: icon(SquareKanban), dashboard: icon(LayoutDashboard), search: icon(Search), eye: icon(Eye), alert: icon(TriangleAlert),
+  inbox: icon(Inbox), mail: icon(Mail), send: icon(Send), tasks: icon(ListChecks), ticket: icon(Ticket), flag: icon(Flag), pin: icon(Pin), tag: icon(Tag), bookmark: icon(Bookmark), clock: icon(Clock), alarm: icon(AlarmClock), folder: icon(Folder), file: icon(FileText), book: icon(BookOpen), link: icon(Link), briefcase: icon(Briefcase), building: icon(Building2), user: icon(User), users: icon(Users),
+  bulb: icon(Lightbulb), brain: icon(Brain), sparkles: icon(Sparkles), palette: icon(Palette), image: icon(Image), camera: icon(Camera), video: icon(Video), music: icon(Music), headphones: icon(Headphones), mic: icon(Mic), game: icon(Gamepad2), phone: icon(Smartphone), monitor: icon(Monitor),
+  card: icon(CreditCard), wallet: icon(Wallet), receipt: icon(Receipt), cart: icon(ShoppingCart), store: icon(Store), gift: icon(Gift),
+  home: icon(House), sun: icon(Sun), moon: icon(Moon), fire: icon(Flame), leaf: icon(Leaf), paw: icon(PawPrint), coffee: icon(Coffee), food: icon(Utensils), fitness: icon(BicepsFlexed), school: icon(GraduationCap), car: icon(Car), plane: icon(Plane), map: icon(MapShape), compass: icon(Compass),
 };
 
 export const PlusIcon = icon(Plus);

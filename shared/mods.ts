@@ -6,8 +6,16 @@ import { TEAM_ID } from './teams.ts';
 import { TOOL_LOGOS } from './tool-logos.ts';
 import { TRIGGER_ID } from './triggers.ts';
 
-/** The pictures a mod may wear in the panel and on its window (src/command/ModIcon.tsx). */
-export const MOD_ICONS = ['puzzle', 'chart', 'bars', 'coins', 'timer', 'list', 'bell', 'calendar', 'star', 'heart', 'bolt', 'globe', 'note', 'terminal', 'trophy', 'shield', 'message', 'hourglass'] as const;
+/** The pictures a mod may wear in the panel and on its window (drawn in src/command/Icons.tsx). */
+export const MOD_ICONS = [
+  'puzzle', 'chart', 'bars', 'coins', 'timer', 'list', 'bell', 'calendar', 'star', 'heart', 'bolt', 'globe', 'note', 'terminal', 'trophy', 'shield', 'message', 'hourglass',
+  'pull-request', 'branch', 'merge', 'commit', 'code', 'bug', 'test', 'robot', 'workflow', 'webhook', 'server', 'database', 'cloud', 'cpu', 'package', 'rocket', 'plug', 'key', 'lock', 'wrench',
+  'activity', 'gauge', 'trend', 'pie', 'target', 'table', 'layers', 'board', 'dashboard', 'search', 'eye', 'alert',
+  'inbox', 'mail', 'send', 'tasks', 'ticket', 'flag', 'pin', 'tag', 'bookmark', 'clock', 'alarm', 'folder', 'file', 'book', 'link', 'briefcase', 'building', 'user', 'users',
+  'bulb', 'brain', 'sparkles', 'palette', 'image', 'camera', 'video', 'music', 'headphones', 'mic', 'game', 'phone', 'monitor',
+  'card', 'wallet', 'receipt', 'cart', 'store', 'gift',
+  'home', 'sun', 'moon', 'fire', 'leaf', 'paw', 'coffee', 'food', 'fitness', 'school', 'car', 'plane', 'map', 'compass',
+] as const;
 export type ModIcon = (typeof MOD_ICONS)[number];
 
 /** The size a window opens at and the sizes it may be given, in CSS pixels (its title bar aside). */
