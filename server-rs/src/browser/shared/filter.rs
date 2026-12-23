@@ -40,6 +40,10 @@ const BLOCKED: [&str; 16] = [
 /// Answered here without reaching Chrome: closing the browser of everybody, and the one download folder that each owner's
 /// Playwright sets to its own when it connects (the last one would get every download). Downloads stay refused.
 const ANSWERED: [&str; 3] = ["Browser.close", "Browser.setDownloadBehavior", "Page.setDownloadBehavior"];
+/// The domains a connection may use on the browser itself (the root, or a session attached to it), whose rules are here
+/// (Storage's by origin). Any other reaches every tab from there: Fetch would read and rewrite what every owner's pages ask
+/// and get, the user's accounts included.
+const BROWSER_DOMAINS: [&str; 3] = ["Target.", "Browser.", "Storage."];
 /// The cookie writes, refused when they touch a kept site.
 const COOKIE_WRITES: [&str; 4] = ["Network.deleteCookies", "Network.setCookie", "Network.setCookies", "Storage.setCookies"];
 /// The domains of a site's storage (local storage, IndexedDB, Cache Storage, its quota and buckets): held to the origins
@@ -275,7 +279,10 @@ impl CdpFilter for SharedCdpFilter {
         let Some(method) = message.get("method").and_then(Value::as_str) else {
             return refusal("Not a command".to_owned());
         };
-        if BLOCKED.contains(&method) || self.touches_kept(method, params) {
+        let on_the_browser = session.is_none_or(|session| self.browser_sessions.contains(session));
+        // a trace is of the whole browser, from a tab's session too
+        let reaches_all = method.starts_with("Tracing.") || (on_the_browser && !BROWSER_DOMAINS.iter().any(|domain| method.starts_with(domain)));
+        if BLOCKED.contains(&method) || reaches_all || self.touches_kept(method, params) {
             return refusal(format!("{method} is not allowed in the shared browser"));
         }
         if STORAGE_DOMAINS.iter().any(|domain| method.starts_with(domain)) && !self.storage_allowed(method, params) {

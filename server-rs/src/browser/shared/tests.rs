@@ -585,3 +585,25 @@ fn sends_chrome_what_it_checked_not_what_came() {
     let result = filter.on_client(&message);
     assert!(matches!(result.upstream, Some(Forward::Instead(ref other)) if stringify(other) == stringify(&message)));
 }
+
+/// Fetch and Tracing on the browser itself reach the requests and pages of every tab, the user's accounts included.
+#[test]
+fn refuses_from_the_browser_itself_what_reaches_every_tab() {
+    let mut filter = alone();
+    holding(&mut filter);
+    said(&mut filter, json!({ "id": 1, "method": "Target.attachToBrowserTarget", "params": {} }));
+    heard(&mut filter, &json!({ "id": 1, "result": { "sessionId": "B" } }));
+    for method in ["Fetch.enable", "Fetch.getResponseBody", "IO.read", "Tracing.start", "Network.enable", "SystemInfo.getProcessInfo"] {
+        assert!(refused(&mut filter, json!({ "id": 2, "method": method, "params": {} })), "{method} at the root");
+        assert!(refused(&mut filter, json!({ "id": 3, "method": method, "sessionId": "B", "params": {} })), "{method} on a browser session");
+    }
+    // on a tab of its own, what reaches that tab only
+    for method in ["Fetch.enable", "Network.enable", "IO.read"] {
+        assert!(passed(&mut filter, json!({ "id": 4, "method": method, "sessionId": "S", "params": {} })), "{method}");
+    }
+    // a trace is of the whole browser from a tab too
+    assert!(refused(&mut filter, json!({ "id": 5, "method": "Tracing.start", "sessionId": "S", "params": {} })));
+    for method in ["Browser.getVersion", "Target.getTargets", "Storage.getStorageKey"] {
+        assert!(passed(&mut filter, json!({ "id": 6, "method": method, "params": {} })), "{method}");
+    }
+}
