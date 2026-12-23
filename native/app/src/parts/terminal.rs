@@ -64,8 +64,9 @@ pub struct Terminal {
     /// what typing did not reach
     unsent: Option<&'static str>,
     requests: u32,
-    /// the width of a cell, once measured
+    /// the width of a cell, a guess until measured
     cell: f32,
+    measured: bool,
     /// the room the screen has
     area: (f32, f32),
     /// what an input method is composing
@@ -101,6 +102,7 @@ impl Default for Terminal {
             unsent: None,
             requests: 0,
             cell: 7.8,
+            measured: false,
             area: (0.0, 0.0),
             composing: String::new(),
             focused: false,
@@ -113,6 +115,11 @@ impl Default for Terminal {
 }
 
 impl Terminal {
+    /// The screen's size is known: before that a shell would be asked for, or read, at a size it will not have.
+    fn fitted(&self) -> bool {
+        self.measured && self.area.0 > 0.0 && self.area.1 > 0.0
+    }
+
     #[cfg(test)]
     fn cell_width(&self) -> f32 {
         self.cell
@@ -229,7 +236,7 @@ fn tell_size(app: &mut Atrium) {
 
 /// Takes a shell once it is known what there is: the session's running one, else a new one.
 fn settle(app: &mut Atrium) {
-    if !shown(app) || app.terminal.shell != Shell::Waiting {
+    if !shown(app) || !app.terminal.fitted() || app.terminal.shell != Shell::Waiting {
         return;
     }
     let (Some(session), Some((true, tabs))) = (app.state.opened(), &app.terminal.tabs) else { return };
@@ -453,13 +460,14 @@ fn wheel(app: &mut Atrium, event: WheelEvent, _: &mut Tx) -> bool {
 
 /// Fits the screen to the room it has.
 fn fit(app: &mut Atrium) {
-    let (width, height) = app.terminal.area;
-    if width <= 0.0 || height <= 0.0 {
+    if !app.terminal.fitted() {
         return;
     }
+    let (width, height) = app.terminal.area;
     let count = |room: f32, each: f32| (room / each).floor().clamp(1.0, 1000.0) as u16;
     app.terminal.engine.resize(count(width, app.terminal.cell), count(height, LINE));
     tell_size(app);
+    settle(app);
 }
 
 fn style(weight: f32) -> TextStyle {
@@ -632,6 +640,7 @@ impl Place for Terminal {
             .on_layout(|app: &mut Atrium, [_, _, width, _]| {
                 if width > 0.0 {
                     app.terminal.cell = width / MEASURE.len() as f32;
+                    app.terminal.measured = true;
                     fit(app);
                 }
             });
@@ -931,6 +940,25 @@ mod tests {
         window.says("notes.txt");
         window.hears(output("other", "not mine", false));
         assert!(!window.screen().contains("not mine"));
+    }
+
+    #[test]
+    fn no_shell_is_asked_for_or_read_before_the_window_is_measured() {
+        // everything the server says is there before the first frame
+        let (outbox, _, sent) = Outbox::kept();
+        let (_, news) = unbounded();
+        let mut rt = app(Atrium::new(outbox, news, None, Some(Part::Terminal))).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+        let message = News::Message(Box::new(state::parse(&hello().to_string()).expect("a message")));
+        rt.update(|app, tx| {
+            app.hear(message, tx);
+            app.hear(News::Other(tabs(json!([])).to_string()), tx);
+        });
+        let mut window = Window { rt, sent, up: Arc::default() };
+        window.frame();
+        let sent = window.sent();
+        let [open] = opens(&sent)[..] else { panic!("{sent:?}") };
+        assert!(open["cols"].as_u64().unwrap() > 100 && open["rows"].as_u64().unwrap() > 30, "{open}");
+        assert!(!sent.iter().any(|message| message["t"] == "terminalResize"), "{sent:?}");
     }
 
     #[test]
