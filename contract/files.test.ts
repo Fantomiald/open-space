@@ -156,7 +156,7 @@ test('a note is written, renamed, searched and thrown away, and a save from an o
 
 /** Git as these tests run it: with nothing of the caller's configuration. */
 function git(server: Server, cwd: string, ...args: string[]) {
-  const env = { PATH: process.env.PATH, HOME: server.home, GIT_CONFIG_NOSYSTEM: '1' };
+  const env = { PATH: '/usr/bin:/bin', HOME: server.home, GIT_CONFIG_NOSYSTEM: '1' };
   return execFileSync('git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', ...args], { cwd, env, encoding: 'utf8' }).trim();
 }
 

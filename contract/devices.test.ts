@@ -221,7 +221,7 @@ test('a phone follows and drives the sessions, and is told nothing of what the c
   await phone.wait('ev', { sessionId: id, ev: { k: 'state', state: 'perm' } }, from);
   from = phone.send({ t: 'answer', sessionId: id, requestId: (ev as { requestId: string }).requestId, decision: 'allow' });
   await phone.wait('ev', { sessionId: id, ev: { k: 'say', text: 'allowed: echo hello' } }, from);
-  from = phone.send({ t: 'rename', sessionId: id, name: 'From the couch' });
+  phone.send({ t: 'rename', sessionId: id, name: 'From the couch' });
   await desktop.wait('session', { session: { id, name: 'From the couch' } });
   from = phone.send({ t: 'create', options: { cwd: server.work, name: 'Beta' } });
   await phone.wait('session', { session: { name: 'Beta' } }, from);
