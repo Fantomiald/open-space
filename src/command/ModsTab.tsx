@@ -83,7 +83,7 @@ function OfferedMod({ entry }: { entry: CatalogMod }) {
 }
 
 function OwnMod({ mod, entry }: { mod: ModInfo; entry?: CatalogMod }) {
-  const making = useSessions((s) => mod.draft && Object.values(s.sessions).some((session) => session.cwd === mod.folder && isRunning(session)));
+  const making = useSessions((s) => mod.draft && Object.values(s.sessions).some((session) => !session.machine && session.cwd === mod.folder && isRunning(session)));
   const shown = useSessions((s) => isModShown(s, mod.id));
   const lit = useSessions((s) => s.modSettings === mod.id);
   const { deleteMod, openModSettings, updateMod } = useSessions.getState();

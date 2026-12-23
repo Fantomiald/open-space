@@ -760,7 +760,7 @@ export const fr = {
       failed: 'Accès téléphone coupé: Tailscale ne sert plus l’adresse du téléphone.',
     },
     accessBack: 'Accès téléphone rétabli.',
-    noAccess: 'Cet accès n’est pas prêt: règle-le d’abord dans Réglages > Appareils, étape 1. Le code mène à son adresse.',
+    noAccess: 'Cet accès n’est pas prêt: règle-le d’abord dans Réglages > Appareils. Le code mène à son adresse.',
     full: (max: number) => `Déjà ${max} appareils reliés: révoque-en un d’abord.`,
   },
   /** the pull requests linked to the sessions, read through gh and gt (server/forges.ts) */

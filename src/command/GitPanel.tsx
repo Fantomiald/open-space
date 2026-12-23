@@ -6,6 +6,7 @@ import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
 import { agentName } from '../state/agent-name.ts';
 import { batchesOf, countsOf, isTicked, pathKey, placesOf, prKey, toneOf, useGit, viewOf, type FileSource, type GitPlace } from '../state/git.ts';
+import { homeOf } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
 import { gitSummary } from '../state/pending.ts';
 import { usePendingLater } from '../state/pending-later.ts';
@@ -14,6 +15,7 @@ import { ChoiceMenu, ConfirmButton, FileCounts, FilePath, Fold, MainAction, Noti
 import { GitPullRequest } from './GitPullRequest.tsx';
 import { BranchIcon, ChevronDownIcon, CommitIcon, DownloadIcon, ExternalLinkIcon, PlanIcon, RefreshIcon, SparklesIcon, UndoIcon } from './Icons.tsx';
 import { LineCounts } from './LineCounts.tsx';
+import { AwayNote, useReach } from './MachineBadge.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Segmented } from './Segmented.tsx';
 import { useCan } from './useCan.ts';
@@ -25,8 +27,9 @@ export function useGitCount(session: SessionInfo | undefined): number | undefine
 }
 
 export function useGitState(session: SessionInfo | undefined, shown: boolean) {
+  const reach = useReach(session?.machine);
   const id = session?.id, turns = session?.turns, live = useSessions((s) => s.connection === 'live'), stale = useGit((s) => (id ? s.stale[id] ?? 0 : 0));
-  useEffect(() => { if (id && live && shown) useGit.getState().read(id); }, [id, live, shown, turns, stale]);
+  useEffect(() => { if (id && live && shown && reach !== null) useGit.getState().read(id); }, [id, live, shown, reach, turns, stale]);
 }
 
 export function GitPanel({ session, center = false }: { session: SessionInfo; center?: boolean }) {
@@ -41,9 +44,10 @@ export function GitPanel({ session, center = false }: { session: SessionInfo; ce
   const place = places.find((each) => each.key === (view.root ?? view.url ?? first)) ?? places.find((each) => each.repo?.files.some((file) => file.mine)) ?? places[0];
   const [outcome, setOutcome] = useState<{ kind: 'update'; root: string; result: GitOutcome } | null>(null);
   const [updating, setUpdating] = useState(false);
-  const canAct = useCan('gitAct');
+  const canAct = useCan('gitAct', session), reach = useReach(session.machine);
   const shownKey = place?.key ?? null;
   useEffect(() => { setFirst(shownKey); }, [shownKey]);
+  if (!state && reach === null) return <section className="cp-git" aria-label={t.git.title}><AwayNote machine={session.machine} className="cp-git__away" /></section>;
   if (open && !center) return <GitCode session={session} open={open} />;
   const words = t.git, repo = place?.repo, link = place?.link;
   const tab = !repo && link ? 'pr' : view.tab;
@@ -79,6 +83,7 @@ export function GitPanel({ session, center = false }: { session: SessionInfo; ce
           {link && tab === 'pr' && <a className="cp-icon-button" href={link.url} target="_blank" rel="noreferrer" aria-label={words.open} title={words.open}><ExternalLinkIcon /></a>}
         </span>
       </header>
+      <AwayNote machine={session.machine} className="cp-git__away" />
       {place && (
         <div className="cp-git__where">
           {places.length > 1 && <Places places={places} current={place} session={session} onSelect={select} />}
@@ -123,7 +128,7 @@ function Changes({ session, state, place }: { session: SessionInfo; state: GitSt
   const words = t.git.work, repo = place?.repo;
   const ticks = useGit((s) => s.ticks[session.id]);
   const batches = useMemo(() => batchesOf(state.repos, ticks), [state.repos, ticks]);
-  const canAct = useCan('gitAct'), reading = useGit((s) => !!s.open[session.id]);
+  const canAct = useCan('gitAct', session), reading = useGit((s) => !!s.open[session.id]);
   if (!repo) return <div className="cp-git__body"><EmptyState halo="calm" icon={<BranchIcon />} title={words.noRepository} text={words.noRepositoryText} /><Outside files={state.outside} /></div>;
   const mine = repo.files.filter((file) => file.mine), conflicts = repo.files.filter((file) => file.status === 'conflict').length, counts = countsOf(mine);
   const title = state.points.length ? words.look(state.points.length) : conflicts ? words.conflicts(conflicts) : mine.length ? words.files(mine.length) : repo.operation === 'merge' ? words.merging : repo.unpushed ? words.unpushed(repo.unpushed) : repo.commits.length ? words.clean : words.nothing;
@@ -165,7 +170,7 @@ function Changes({ session, state, place }: { session: SessionInfo; state: GitSt
 
 function ReviewButton({ session, reviewing }: { session: SessionInfo; reviewing: boolean }) {
   const words = t.git.work;
-  const preferences = useSessions((s) => s.preferences), status = useSessions((s) => s.workerStatus);
+  const local = useSessions((s) => s.preferences), preferences = useSessions((s) => homeOf(s, session).preferences) ?? local, status = useSessions((s) => homeOf(s, session).workerStatus);
   const ready = agentClis(preferences).filter((cli) => status[cli] === 'ready' && agentOn(cli, preferences));
   if (reviewing) return <span className="cp-git__quiet cp-git__busy"><span className="cp-git-spin" aria-hidden="true" />{words.reviewing}</span>;
   const review = (by?: string) => { void useGit.getState().act(session.id, { kind: 'review', ...(by ? { by } : {}) }).then(toastFailure); };
@@ -208,7 +213,7 @@ export function FileList({ session, root, files, source, ticks = false }: { sess
   const words = t.git.work;
   const ticked = useGit((s) => s.ticks[session.id]);
   const open = useGit((s) => s.open[session.id]);
-  const canAct = useCan('gitAct') && ticks;
+  const canAct = useCan('gitAct', session) && ticks;
   const [undone, setUndone] = useState<{ path: string; undo: string } | null>(null);
   const { tick, openFile, act } = useGit.getState();
   const discard = async (file: GitFile) => {

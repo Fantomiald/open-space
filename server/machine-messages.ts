@@ -3,6 +3,10 @@
 // prefix, so a machine only ever names its own sessions. Going out: the prefix comes off, another's id is refused.
 import { z } from 'zod';
 import { OPTION_ID, storedOptions } from '../shared/agent-options.ts';
+import {
+  MERGE_METHODS,
+  type GitCommit, type GitFile, type GitOutcome, type GitRange, type GitRepo, type GitState, type PrCheck, type PrComment, type PrDetail, type PrFix, type PrPilot, type PrReviewer, type PrThread, type PrVerdict, type ReviewPoint,
+} from '../shared/git.ts';
 import type { MachineSnapshot } from '../shared/machines.ts';
 import {
   ACCOUNTS_BROWSERS, EFFORTS, FORGES, isWorkerCli, PERMISSION_MODES,
@@ -171,6 +175,37 @@ const browserState = z.object({
 });
 const scope = z.object({ messages: strs, preferences: strs, full: may(yes) });
 
+/** what git and GitHub say there (shared/git.ts): the links lead to the web only */
+const reviewPoint = z.object({ id: str, path: str, line: num.nullable(), text: str, root: may(str) } satisfies Shape<ReviewPoint>);
+const gitFile = z.object({ path: str, status: z.enum(['modified', 'added', 'deleted', 'conflict']), added: num, removed: num, patch: str, binary: may(yes), truncated: may(yes), mine: bool, by: may(str) } satisfies Shape<GitFile>);
+const gitCommit = z.object({ sha: str, subject: str, author: str, at: num, pushed: bool } satisfies Shape<GitCommit>);
+const gitRepo = z.object({
+  root: str, name: str, branch: str.nullable(), base: str.nullable(), onBase: bool, behind: num, unpushed: num, published: bool, remote: may(z.object({ host: str, repo: str })),
+  operation: may(z.enum(['merge', 'rebase', 'cherry-pick', 'revert'])), files: list(gitFile), more: num, commits: list(gitCommit),
+} satisfies Shape<GitRepo>);
+const gitState = z.object({ repos: list(gitRepo), outside: strs, points: list(reviewPoint), reviewing: bool } satisfies Shape<GitState>);
+const gitRange = z.union([z.object({ kind: z.literal('branch') }), z.object({ kind: z.enum(['commit', 'since']), sha: str })]) as z.ZodType<GitRange>;
+const gitOutcome = z.union([
+  z.object({ ok: yes, undo: may(str), text: may(str), title: may(str), url: may(url) }),
+  z.object({ ok: z.literal(false), why: str, refused: may(z.enum(['commit', 'push'])), conflict: may(strs) }),
+]) as z.ZodType<GitOutcome>;
+const prThread = z.object({
+  id: str, path: str, line: num.nullable(), side: z.enum(['old', 'new']), resolved: bool, outdated: may(yes), trusted: bool, url: may(url),
+  comments: list(z.object({ id: num, author: str, bot: may(yes), body: str, at: num } satisfies Shape<PrComment>)),
+} satisfies Shape<PrThread>);
+const prDetail = z.object({
+  url, number: num, host: str, repo: str, title: str, body: str, state: z.enum(['open', 'draft', 'merged', 'closed']), author: str, viewer: str, mine: bool, canWrite: bool, base: str, head: str, headSha: str,
+  conflicts: bool, computing: bool, held: bool, needsReview: bool, checks: list(z.object({ name: str, state: z.enum(['success', 'failure', 'pending', 'skipped']), url: may(url), job: may(str), run: may(str), redOnBase: may(yes) } satisfies Shape<PrCheck>)),
+  threads: list(prThread), reviewers: list(z.object({ login: str, state: z.enum(['approved', 'changes_requested', 'commented', 'pending']) } satisfies Shape<PrReviewer>)), methods: list(z.enum(MERGE_METHODS)),
+  added: num, removed: num, files: num, root: str.nullable(), readAt: num,
+} satisfies Shape<PrDetail>);
+const prPilot = z.object({
+  mode: z.enum(['manual', 'auto']), options: z.object({ checks: bool, comments: bool, conflicts: bool, merge: bool }), attempts: num, costUsd: num, stopped: may(z.enum(['attempts', 'budget', 'moved', 'empty', 'failed'])), problem: may(str),
+  verdicts: entries(str, z.object({ verdict: z.enum(['fix', 'ask', 'leave']), title: may(str), reason: may(str), reply: may(str), options: may(strs), heard: num } satisfies Shape<PrVerdict>)), choices: entries(str, str), busy: may(z.enum(['triage', 'review'])),
+  fix: may(z.object({ status: z.enum(['working', 'ready', 'pushing']), items: strs, from: str, at: num, replies: entries(str, str), commits: may(strs), files: may(num), auto: may(yes) } satisfies Shape<PrFix>)),
+  points: may(list(reviewPoint)), heads: strs, method: may(z.enum(MERGE_METHODS)),
+} satisfies Shape<PrPilot>);
+
 /** An id a machine gave: with the prefix it must still be one (messages.ts takes 100 characters of [\w-]). */
 const rawId = str.regex(/^[\w-]{1,91}$/);
 /** a session's browser, by its lane (shared/browser.ts browserId) */
@@ -210,7 +245,7 @@ function shapes(machine: string) {
     subagents: list(z.object({ id: str, name: str, type: str, task: may(str) } satisfies Shape<SubagentInfo>)),
     workers: may(list(z.object({ id: str, name: str, worker: cli, kind: z.enum(['review', 'task', 'image']), since: num } satisfies Shape<WorkerInfo>))),
     background: may(list(z.object({ id: str, description: str, kind: may(z.enum(['shell', 'monitor'])) } satisfies Shape<BackgroundTask>))),
-    scheduled: may(num), pausedUntil: may(num), pausedCrons: may(num), command: str, lastMessage: str, lastWords: may(str), result: may(z.object({ text: str, turn: num })), error: may(str), turnFailed: may(yes),
+    scheduled: may(num), pausedUntil: may(num), pausedCrons: may(num), command: str, lastMessage: str, lastWords: may(str), result: may(z.object({ text: str, turn: num })), error: may(str), turnFailed: may(yes), signedOut: may(yes),
     resumable: bool, lastSeq: num, seenSeq: may(num), conversationId: may(rawId), context: may(z.object({ used: num, max: num })), agentCostUsd: may(num),
     cache: may(z.object({ requests: list(cacheRequest), totals: z.object({ requests: num, read: num, write: num, uncached: num, output: num, rebuilds: num, rebuildUsd: num }) } satisfies Shape<SessionCache>)),
     remote: may(z.object({ url: z.union([z.literal(''), url]), state: z.enum(['connecting', 'connected', 'failed']) })),
@@ -265,6 +300,13 @@ function shapes(machine: string) {
     partial: z.object({ ...bySession, who: str, text: str }),
     log: z.object({ ...bySession, events: list(logged), truncated: bool }),
     changes: z.object({ ...bySession, changes: z.object({ files: list(change), added: num, removed: num, touched: num }) }),
+    git: z.object({ ...bySession, state: gitState }),
+    gitStale: z.object(bySession),
+    gitFiles: z.object({ ...bySession, root: str, range: gitRange, files: list(gitFile) }),
+    // the page's own request id, given back as it was
+    gitDone: here({ id: str, outcome: gitOutcome }),
+    pr: z.object({ ...bySession, url, detail: may(prDetail), pilot: prPilot, error: may(str) }),
+    prFiles: z.object({ ...bySession, url, files: list(gitFile), error: may(str) }),
     folder: z.object({ ...bySession, folder: str, entries: list(z.object({ name: str, folder: bool })).nullable() }),
     file: z.object({
       ...bySession, outcome: z.enum(['read', 'saved', 'conflict']),

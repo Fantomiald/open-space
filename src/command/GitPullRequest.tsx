@@ -12,6 +12,7 @@ import { useSourceFiles } from './GitCode.tsx';
 import { FileList, toastFailure } from './GitPanel.tsx';
 import { ConfirmButton, Face, FilePath, Fold, MainAction, Notice, Section, Tick, type Choice } from './GitParts.tsx';
 import { AgentIcon, CheckIcon, CommitIcon, ExternalLinkIcon, FailedIcon, PendingIcon, PlusIcon, PullRequestIcon, QuestionIcon, RefreshIcon, StartingIcon, SparklesIcon, TuneIcon } from './Icons.tsx';
+import { useReach } from './MachineBadge.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Prose } from './Prose.tsx';
 import { Segmented } from './Segmented.tsx';
@@ -24,7 +25,8 @@ const dollars = (amount: number) => new Intl.NumberFormat(language, { style: 'cu
 export function GitPullRequest({ session, place, places }: { session: SessionInfo; place: GitPlace | undefined; places: readonly GitPlace[] }) {
   const on = useSessions((s) => s.preferences.forges?.github === true);
   const status = useSessions((s) => s.forges?.find((forge) => forge.forge === 'github'));
-  const limited = !useCan('forges');
+  // a machine keeps its own GitHub: turned on there, never from here
+  const limited = !useCan('forges', session);
   if (!limited && (!on || !status?.version || !status.accounts.length)) return <ConnectGithub on={on} found={!!status?.version} checked={!!status} />;
   const { link, repo } = place ?? {};
   if (link) return <PullRequest key={link.url} session={session} link={link} places={places} />;
@@ -55,7 +57,7 @@ function CreatePullRequest({ session, place, canCreate }: { session: SessionInfo
   const [asDraft, setAsDraft] = useState(false);
   const [busy, setBusy] = useState<'open' | 'write' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const allowed = useCan('gitAct') && canCreate;
+  const allowed = useCan('gitAct', session) && canCreate;
   const toChanges = <button type="button" className="cp-button" onClick={() => show(session.id, { tab: 'changes' })}>{words.toChanges}</button>;
   const empty = (title: string, text: string, end: ReactNode = toChanges) => <div className="cp-git__body"><EmptyState halo="calm" icon={<PullRequestIcon />} title={title} text={text}>{end}</EmptyState></div>;
   if (!repo) return empty(t.git.work.noRepository, t.git.work.noRepositoryText, null);
@@ -102,15 +104,15 @@ function CreatePullRequest({ session, place, canCreate }: { session: SessionInfo
 
 function PullRequest({ session, link, places }: { session: SessionInfo; link: PullRequestLink; places: readonly GitPlace[] }) {
   const entry = useGit((s) => s.prs[prKey(session.id, link.url)]);
-  const live = useSessions((s) => s.connection === 'live');
+  const live = useSessions((s) => s.connection === 'live'), reach = useReach(session.machine);
   const words = t.git.pr;
   useEffect(() => {
-    if (!live || link.forge !== 'github') return;
+    if (!live || reach === null || link.forge !== 'github') return;
     const read = () => { if (document.visibilityState === 'visible') useGit.getState().readPr(session.id, link.url, true); };
     read();
     const again = setInterval(read, READ_EVERY_MS);
     return () => clearInterval(again);
-  }, [live, link.forge, link.url, session.id]);
+  }, [live, reach, link.forge, link.url, session.id]);
   if (link.forge !== 'github') return <div className="cp-git__body"><EmptyState icon={<PullRequestIcon />} title={`#${link.number} ${link.title}`} text={words.noGitea}><a className="cp-button" href={link.url} target="_blank" rel="noreferrer"><ExternalLinkIcon />{t.git.pullRequest}</a></EmptyState></div>;
   if (!entry?.detail) {
     return (
@@ -155,7 +157,7 @@ function OwnPullRequest({ session, detail, pilot, link, places }: { session: Ses
   const waiting = (group: readonly PrPoint[]) => group.filter((point) => !pilot.fix?.items.includes(point.id));
   const board: PrBoard = { ...whole, blocks: waiting(whole.blocks), fix: waiting(whole.fix), unsorted: waiting(whole.unsorted), leave: pilot.fix ? [] : whole.leave }, points = fixable(board);
   const { busy, run } = useActions(session, detail);
-  const canAct = useCan('prAct');
+  const canAct = useCan('prAct', session);
   const [changed, setChanged] = useState<Readonly<Record<string, boolean>>>({});
   const first = new Set(tickedFirst(points)), ticked = points.filter((point) => changed[point.id] ?? first.has(point.id)).map((point) => point.id);
   const drafts = useGit((s) => s.drafts);
@@ -421,7 +423,7 @@ function Reviewers({ detail, run, canAct }: { detail: PrDetail; run: Run; canAct
 function OtherPullRequest({ session, detail, pilot }: { session: SessionInfo; detail: PrDetail; pilot: PrPilot }) {
   const words = t.git.review;
   const { busy, run } = useActions(session, detail);
-  const canAct = useCan('prAct');
+  const canAct = useCan('prAct', session);
   const [off, setOff] = useState<readonly string[]>([]);
   const drafts = useGit((s) => s.drafts), { draft } = useGit.getState();
   const bodyKey = `review ${detail.url}`, textKey = (id: string) => `point ${detail.url} ${id}`;

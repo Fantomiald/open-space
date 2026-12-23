@@ -15,9 +15,10 @@ export type Caller = Principal & { computer?: boolean };
 const MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>([
   'log', 'presence', 'seen',
   'create', 'directories', 'folderInfo', 'conversations',
-  'send', 'answer', 'reply', 'secrets', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'stopWorker', 'dismissPending',
+  'send', 'answer', 'reply', 'secrets', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'stopWorker', 'dismissPending', 'dismissSuggestedTag', 'pullRequest', 'forgetSecrets',
   'rename', 'tags', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
   'changes', 'branch', 'branches', 'cleanBranches',
+  'git', 'gitFiles', 'gitAct', 'pr', 'prFiles', 'prAct',
   'listFolder', 'readFile', 'writeFile', 'fileAction', 'findPaths',
   'shell', 'stopShell', 'terminalOpen', 'terminalAttach', 'terminalDetach', 'terminalInput', 'terminalResize', 'terminalClose',
   'browser', 'browserInput', 'inspect',
@@ -45,15 +46,17 @@ export const computerScope = (): DeviceScope => ({ messages: [...MESSAGES], pref
 const COMPUTER_SEES = {
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', quota: 'send', conversations: 'send', workerStatus: 'send', limitQuestions: 'send', toast: 'send',
-  changes: 'send', branches: 'send', folder: 'send', file: 'send', paths: 'send', inspection: 'send', browser: 'send',
+  changes: 'send', git: 'send', gitStale: 'send', gitFiles: 'send', gitDone: 'send', pr: 'send', prFiles: 'send', branches: 'send', folder: 'send', file: 'send', paths: 'send', inspection: 'send', browser: 'send',
   took: 'send',
   terminalTabs: 'send', terminalOpened: 'send', terminalOutput: 'send',
   hello: 'redact', claude: 'redact', preferences: 'redact',
   devices: 'deny', deviceScope: 'deny', push: 'deny', keys: 'deny', claudeAccount: 'deny', accounts: 'deny', logs: 'deny', logEntry: 'deny',
   triggers: 'deny', triggerError: 'deny', automata: 'deny', automatonLog: 'deny', automatonEvents: 'deny', teams: 'deny', teamError: 'deny', agentRoles: 'deny',
-  mods: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', notes: 'deny', note: 'deny', noteMatches: 'deny',
+  // the apps of a Mac are turned on, agreed to and seen at that Mac
+  computer: 'deny', computerApps: 'deny',
+  tools: 'deny', mods: 'deny', modAnswer: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', notes: 'deny', note: 'deny', noteMatches: 'deny',
   searchResults: 'deny', costs: 'deny', claudeUpdate: 'deny', appUpdate: 'deny', rootSuggestions: 'deny', setup: 'deny', forges: 'deny', terminals: 'deny',
-  absence: 'deny', crew: 'deny', agents: 'deny', machines: 'deny', machine: 'deny',
+  absence: 'deny', crew: 'deny', agents: 'deny', machines: 'deny', machine: 'deny', machineCut: 'deny',
   // its places and what waits for one (titles of its runs): the limit is this computer's setting
   places: 'deny',
 } as const satisfies Record<ServerMessage['t'], 'send' | 'redact' | 'deny'>;
@@ -66,8 +69,10 @@ export function forComputer(message: ServerMessage): ServerMessage | null {
   // redacted as for a phone without full access (device-scope.ts), and hello without what only this computer's screen shows
   const shown = forDevice(message, DEFAULT_DEVICE_PERMISSIONS);
   if (shown?.t !== 'hello') return shown;
-  const hello = { ...shown, mods: [], crew: [], editors: [], appUpdate: null, absence: null };
+  const hello = { ...shown, mods: [], modCatalog: [], crew: [], editors: [], appUpdate: null, absence: null };
   delete hello.machines;
+  delete hello.computers;
+  delete hello.computerSupport;
   return hello;
 }
 

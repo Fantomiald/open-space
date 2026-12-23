@@ -244,6 +244,7 @@ export const common: Dictionary['common'] = {
     claudeMissingAgents: (names: string) => `Claude Code can’t be found on this computer: sessions run on ${names}. What needs Claude Code (its accounts, usage and tags) stays off.`,
     notConnected: 'Not connected to the server: try again in a moment.',
     notFromPhone: 'Not allowed from a phone.',
+    notOnMachine: (name: string) => `Not from here on ${name}: do it there.`,
     machineOffline: (name: string) => `${name} is not connected: nothing was sent.`,
     tooLong: (max) => `Too long to send: ${max.toLocaleString('en')} characters at most. Your text is still in the field.`,
     waitingForYou: (name) => `${name} is waiting for your answer`,

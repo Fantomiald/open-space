@@ -6,7 +6,7 @@ import type { CommandPostState } from './sessions.ts';
 
 /** Only a session the user opened, on Claude, in a trusted folder: the server refuses the switch to the others. */
 export const maySwitch = (session: SessionInfo): boolean =>
-  !session.trigger && !session.team && !session.spawned && !session.fromRun && !session.provider && !session.untrusted;
+  !session.machine && !session.trigger && !session.team && !session.spawned && !session.fromRun && !session.provider && !session.untrusted;
 
 export const hasComputerTab = (support: ComputerSupport, session: SessionInfo): boolean => support !== 'notMac' && maySwitch(session);
 

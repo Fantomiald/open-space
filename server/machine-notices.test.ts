@@ -150,6 +150,14 @@ describe('a session of a machine that starts to wait', () => {
     }
   });
 
+  it('raises a bounded number at once, however many sessions a machine makes up', async () => {
+    for (let index = 0; index < 60; index++) {
+      machine.raw(JSON.stringify({ t: 'session', session: session(`n${index}`, { state: 'perm', permissions: [prompt(`r${index}`)] }) }));
+    }
+    await until(() => relays.session(`${id}_n59`));
+    assert.equal(told.length, 20);
+  });
+
   it('forgets a machine that is removed', async () => {
     relays.remove(id);
     assert.equal(relays.session(`${id}_s1`), undefined);

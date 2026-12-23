@@ -11,7 +11,7 @@ Two words are used here:
 
 The two talk over [Tailscale](https://tailscale.com), a private network between your devices: no port to open on your router or firewall. Keys and accounts stay on each computer, nothing is copied.
 
-> Linking gives your computer a terminal on the machine and its files, as much as an SSH session. The machine gets nothing of your computer: no access, no key, no session.
+> Linking gives your computer a terminal on the machine and its files, as much as an SSH session: Atrium does not show it the machine's keys and accounts, but that terminal can go and read them. Link only your own computers. The machine gets nothing of your computer: no access, no key, no session.
 
 ## What you need
 
@@ -153,13 +153,13 @@ Now [link the two](#link-the-two).
 
 1. Install Atrium on that Mac, install Claude Code and sign in, install Tailscale and sign in.
 2. In **Settings › Folders and notes**, choose the folders sessions may work in.
-3. In **Settings › Devices**, turn Tailscale on (step 1 of the panel). Do what it asks until it says **Ready**.
+3. In **Settings › Devices**, turn Tailscale on (**Remote access**). Do what it asks until it says **Ready**.
 4. Add Atrium to **System Settings › General › Login Items**, so it opens after a restart. To come back after a power cut with nobody there, the Mac must also log in by itself.
 5. Keep the Mac awake: in **System Settings › Energy** (or **Battery**, under **Options**), stop it from sleeping when the display is off.
 
 Closing the Atrium window keeps the sessions running. Quitting the app stops them, and the machine is offline until you open it again.
 
-To link it, use **Settings › Devices › Link a computer** there instead of the commands below: it shows an address to paste on your computer, then the same 6 digits to compare, and you choose **Allow**.
+To link it, use **Settings › Devices › Link a device › Give access to this computer** there instead of the commands below: it shows an address to paste on your computer, then the same 6 digits to compare, and you choose **Yes, allow**.
 
 ## A Mac without the app
 
@@ -230,7 +230,7 @@ npm run machine -- link
 
 It prints an address, good for 2 minutes and only once.
 
-1. On your computer, open **Settings › Machines**, paste the address and choose **Link**.
+1. On your computer, open **Settings › Devices › Link a device › Drive another computer**, paste the address and choose **Continue**.
 2. Both sides show 6 digits. Check that they are the same.
 3. In the SSH session, answer `y`.
 
@@ -244,9 +244,9 @@ In a new session, a choice beside the folder offers **This computer** or the mac
 
 The machine has its own [limit of live sessions](sessions.md#the-limit-on-active-sessions), 12 by default, and those you start from your computer count in it. It is set on the machine: **Settings > New sessions > Live sessions** where it has the app, else `OFFICE_MAX_LIVE` ([Environment variables](settings.md)).
 
-Its sessions are in your list with a badge. The thread, terminal, diff, files, branches and agents' browser work as usual, on the machine: files you attach are sent there. The browser needs Chrome or Chromium on the machine (on Debian, `sudo apt-get install -y chromium`; on Ubuntu, take [Google Chrome](https://www.google.com/chrome/), its own `chromium` is a snap).
+Its sessions are in your list with a badge. The thread, terminal, Git panel (commit, push and pull requests, with the machine's GitHub), files, branches and agents' browser work as usual, on the machine: files you attach are sent there. The browser needs Chrome or Chromium on the machine (on Debian, `sudo apt-get install -y chromium`; on Ubuntu, take [Google Chrome](https://www.google.com/chrome/), its own `chromium` is a snap).
 
-**When the connection drops**, the sessions go on over there. Atrium says the machine is offline, and what you type stays in the field. When it is back, the thread catches up, with nothing missing nor doubled. If the machine restarted meanwhile and a message had not reached it for sure, Atrium says so instead of sending it twice.
+**When the connection drops**, the sessions go on over there. Atrium says the machine is offline, and what you type stays in the field. When it is back, the thread catches up, with nothing missing nor doubled. If the machine restarted meanwhile, or the cut lasted more than five minutes, and a message had not reached it for sure, Atrium says so and puts the text back in the field instead of sending it late or twice.
 
 **When your computer is off**, the sessions go on too. A permission or a question waits for you there. Notifications come from your computer, so you get them only while it is on and awake.
 
@@ -262,17 +262,17 @@ Its notifications name the machine. They have no **Allow** nor **Deny** button: 
 |---|---|
 | The machine's settings, allowed folders, sign-ins and accounts | They belong to the machine. Change them there. |
 | Saved keys and other accounts | They stay where they are. When a session of the machine asks for a key, you can paste one for that session only. |
-| Pipelines, automations, messaging bots, mods, notes, costs, logs, updates | A linked computer is not given them. |
+| The Mac apps | They are turned on, agreed to and seen at that Mac only. A session you turned them on for there can still get your messages from here. |
+| Pipelines, automations, messaging bots, tools, mods, notes, costs, logs, updates | A linked computer is not given them. |
 | Search inside conversations | ⌘K finds the machine's sessions by name, machine, tags and folder. |
 | Open in an editor, show in Finder, Remote Control | They act on a screen you are not in front of. |
 | A terminal in your own terminal app | A session of a machine opens the built-in terminal. |
-| Linking or unlinking a pull request by hand | Ask the session to do it. |
 | A published page with several files | Its single stored copy is shown. |
 | A second machine, or the machines of the machine | One machine for now, and no chain from one to the next. |
 
 ## Updating
 
-Update both computers. The two versions may differ a little; when they differ too much, **Settings › Machines** says which side to update, and its sessions are not shown until you do.
+Update both computers. The two versions may differ a little; when they differ too much, **Settings › Devices** says which side to update, and its sessions are not shown until you do.
 
 Do it when no session of the machine is working: a restart stops the turn under way, with the terminals and whatever the sessions started. The conversations are kept: write to a session and it resumes.
 
@@ -296,8 +296,8 @@ If SSH drops or a step fails on the way, Atrium may stay stopped: run the same l
 
 Either side can do it, and it takes effect at once.
 
-- **From your computer**: **Settings › Machines › Remove**. Its sessions leave your list and go on over there. If the machine is offline, it cannot be told: unlink your computer on the machine too.
-- **From the machine**: `npm run machine -- list` shows the linked computers, `npm run machine -- revoke <name>` unlinks one. With a screen, **Settings › Devices**. Do this if you lose your computer.
+- **From your computer**: **Settings › Devices**, the machine’s “⋯” menu, **Remove**. Its sessions leave your list and go on over there. If the machine is offline, it cannot be told: unlink your computer on the machine too.
+- **From the machine**: `npm run machine -- list` shows the linked computers, `npm run machine -- revoke <name>` unlinks one. With a screen, **Settings › Devices**. Do this if you lose your computer, then change the keys and passwords kept on the machine: unlinking cuts the access, it does not undo what was read or started before.
 
 `npm run machine -- off` closes the machine's remote access altogether. A computer that has not connected for 30 days is unlinked by itself: link it again.
 

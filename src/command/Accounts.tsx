@@ -370,6 +370,7 @@ export function AccountsPanel() {
   const accounts = useSessions((s) => s.accounts);
   const sessions = useSessions((s) => s.sessions);
   const counts = useMemo(() => Object.values(sessions).reduce<Record<string, number>>((all, session) => {
+    if (session.machine) return all;
     const id = session.account ?? MAIN_ACCOUNT;
     all[id] = (all[id] ?? 0) + 1;
     return all;

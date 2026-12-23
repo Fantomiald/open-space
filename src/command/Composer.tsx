@@ -1,4 +1,4 @@
-import { memo, use, useState } from 'react';
+import { memo, use, useEffect, useState } from 'react';
 import type { Provider } from '../../shared/providers.ts';
 import { MAIN_ACCOUNT, needsSignIn, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -47,6 +47,17 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
     writeDraft(session.id, value);
     return value;
   });
+  const returned = useSessions((s) => s.returned[session.id]);
+  const takeBack = useSessions((s) => s.takeBack);
+  useEffect(() => {
+    if (!returned) return;
+    takeBack(session.id);
+    setTyped((current) => {
+      const value = current.trim() ? `${returned}\n${current}` : returned;
+      writeDraft(session.id, value);
+      return value;
+    });
+  }, [returned, session.id, takeBack]);
   const sendText = useSessions((s) => s.sendText);
   const send = useSessions((s) => s.send);
   const openPalette = useSessions((s) => s.openPalette);
@@ -55,7 +66,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const stacked = use(WindowCompactContext);
   const phone = usePhone();
   const people = useMentionable(session.id);
-  const namedTools = useNamedTools(session.account ?? MAIN_ACCOUNT, session.provider ?? null);
+  const namedTools = useNamedTools(session.account ?? MAIN_ACCOUNT, session.provider ?? null, session.machine);
   const suggesting = useSessions((s) => s.preferences.promptSuggestions) && providerCan(session.provider, 'suggestions');
   const stopped = session.state === 'closed' || session.state === 'done' || session.state === 'error';
   const busy = session.state === 'starting' || session.state === 'work' || session.state === 'perm';
@@ -227,12 +238,14 @@ function PauseBanner({ session, until }: { session: SessionInfo; until: number }
 }
 
 function SignedOutBanner({ session }: { session: SessionInfo }) {
-  const account = useSessions((s) => s.accounts.find((each) => each.id === (session.account ?? MAIN_ACCOUNT)));
+  const account = useSessions((s) => (session.machine ? undefined : s.accounts.find((each) => each.id === (session.account ?? MAIN_ACCOUNT))));
+  const machine = useSessions((s) => (session.machine ? (s.machines[session.machine]?.name ?? session.machine) : null));
   const words = t.composer.composer;
+  const elsewhere = machine === null ? words.signedOutElsewhere : words.signedOutThere(machine);
   return (
     <div className="cp-compact-hint" data-level="paused" role="status">
       <AlertIcon />
-      <span>{account ? words.signedOut(accountName(account)) : words.signedOutElsewhere}</span>
+      <span>{account ? words.signedOut(accountName(account)) : elsewhere}</span>
       {account && needsSignIn(account) && <SignInButton account={account} small />}
     </div>
   );

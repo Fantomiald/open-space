@@ -12,20 +12,22 @@ const SENDS: Record<ClientMessage['t'], boolean> = {
   create: true, directories: true, folderInfo: true, conversations: true,
   send: true, answer: true, reply: true, secrets: true, interrupt: true, unqueue: true, sendNow: true, resumeNow: true, limitAnswer: true, switchProvider: true, aside: true, asideClose: true, stopTask: true, stopWorker: true, dismissPending: true, rename: true,
   tags: true, tune: true, rest: true, wake: true, close: true, forget: true, duplicate: true,
-  changes: true, branch: true, branches: true, cleanBranches: true,
+  changes: true, branch: true, branches: true, cleanBranches: true, git: true, gitFiles: true, gitAct: true, pr: true, prFiles: true, prAct: true,
   listFolder: true, readFile: true, writeFile: true, fileAction: true, findPaths: true,
   shell: true, stopShell: true, terminalOpen: true, terminalAttach: true, terminalDetach: true, terminalInput: true, terminalResize: true, terminalClose: true,
   browser: true, browserInput: true, inspect: true, unlinkMe: true,
+  // the apps of a Mac are used and stopped at that Mac
+  computer: false, computerAnswer: false, computerForget: false, computerStop: false,
   // the machine's own screen, its devices, keys, accounts, settings, automations, mods, notes, logs, updates, search and costs
-  forgetSecrets: false, pushSubscribe: false, pushUnsubscribe: false, apnsRegister: false, apnsUnregister: false, apnsActivity: false,
-  preferences: false, onboard: false, suggestRoots: false, forges: false, checkSetup: false, testNotification: false, pullRequest: false,
-  dismissSuggestedTag: false, renameTag: false, accountsBrowser: false, getLogs: false, stopLogs: false, clearLogs: false,
+  forgetSecrets: true, pushSubscribe: false, pushUnsubscribe: false, apnsRegister: false, apnsUnregister: false, apnsActivity: false,
+  preferences: false, onboard: false, suggestRoots: false, forges: false, checkSetup: false, testNotification: false, pullRequest: true,
+  dismissSuggestedTag: true, renameTag: false, accountsBrowser: false, getLogs: false, stopLogs: false, clearLogs: false,
   updateClaude: false, claudeLogin: false, addAccount: false, renameAccount: false, accountLogin: false, confirmAccount: false, accountColor: false,
   addApiAccount: false, updateApiAccount: false, removeAccount: false, sessionAccount: false, claudeLogout: false,
   restartOutdated: false, restartApp: false, checkApp: false, revealFile: false, openIn: false, remoteControl: false, openTerminal: false,
-  mcpAction: false, saveAgent: false, removeAgent: false, resetAgent: false,
+  mcpAction: false, tools: false, addTool: false, addServer: false, connection: false, nameConnection: false, removeServer: false, serverLogin: false, serverLoginCancel: false, serverLogout: false, saveAgent: false, removeAgent: false, resetAgent: false,
   notes: false, readNote: false, writeNote: false, renameNote: false, deleteNote: false, searchNotes: false,
-  createMod: false, deleteMod: false, modSeen: false, configureMod: false, modEnv: false, modStoreGet: false, modStoreSet: false,
+  createMod: false, installMod: false, updateMod: false, connectMod: false, disconnectMod: false, modCall: false, deleteMod: false, modSeen: false, configureMod: false, modEnv: false, modStoreGet: false, modStoreSet: false,
   automatonLog: false, saveTrigger: false, deleteTrigger: false, restoreTrigger: false, triggerKeys: false, forgetTriggerKey: false, runTrigger: false, cancelTriggerRun: false,
   saveTeam: false, deleteTeam: false, launchTeam: false, approveTeamMember: false, sendBackTeamMember: false, stopTeamRun: false, haltTeamRun: false, continueTeamRun: false,
   teamAccount: false, forgetTeamRun: false, renameTeamRun: false, tagTeamRun: false, teamSecrets: false, reopenTeamRun: false, relaunchTeamMember: false, teamSay: false,
@@ -78,15 +80,15 @@ describe('what a linked computer may send', () => {
 /** Every message the server sends, decided for a linked computer: as is, without what it may not have, or never. */
 const SEES: Record<ServerMessage['t'], 'send' | 'redact' | 'deny'> = {
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
-  models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', quota: 'send', branches: 'send', changes: 'send', paths: 'send', conversations: 'send',
+  models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', quota: 'send', branches: 'send', changes: 'send', git: 'send', gitStale: 'send', gitFiles: 'send', gitDone: 'send', pr: 'send', prFiles: 'send', paths: 'send', conversations: 'send',
   workerStatus: 'send', limitQuestions: 'send', toast: 'send', browser: 'send', folder: 'send', file: 'send', inspection: 'send',
   took: 'send', terminalTabs: 'send', terminalOpened: 'send', terminalOutput: 'send',
   hello: 'redact', claude: 'redact', preferences: 'redact',
   absence: 'deny', deviceScope: 'deny', push: 'deny', rootSuggestions: 'deny', setup: 'deny', forges: 'deny', terminals: 'deny', crew: 'deny', agents: 'deny',
   claudeUpdate: 'deny', claudeAccount: 'deny', accounts: 'deny', appUpdate: 'deny', notes: 'deny', note: 'deny', noteMatches: 'deny',
   automata: 'deny', automatonLog: 'deny', automatonEvents: 'deny', triggers: 'deny', teams: 'deny', teamError: 'deny', keys: 'deny', triggerError: 'deny', agentRoles: 'deny',
-  searchResults: 'deny', costs: 'deny', mods: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', logs: 'deny', logEntry: 'deny', devices: 'deny',
-  machines: 'deny', machine: 'deny', places: 'deny',
+  searchResults: 'deny', costs: 'deny', mods: 'deny', modAnswer: 'deny', tools: 'deny', computer: 'deny', computerApps: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', logs: 'deny', logEntry: 'deny', devices: 'deny',
+  machines: 'deny', machine: 'deny', machineCut: 'deny', places: 'deny',
 };
 
 const agent = { id: 'acp-goose', name: 'Goose', on: true, model: '' } as const;
@@ -109,11 +111,13 @@ describe('what a linked computer is sent', () => {
     const hello = {
       t: 'hello', claude, preferences, sessions: [], roots: ['/work'], mods: [{ id: 'ventes' }], crew: [{ name: 'Ada' }],
       editors: [{ id: 'code', name: 'Code' }], appUpdate: { state: 'ready' }, absence: { since: 1 },
+      modCatalog: [{ id: 'jira' }], computers: { s1: { on: true, phase: 'acting', app: { bundleId: 'com.apple.Notes', name: 'Notes' } } }, computerSupport: 'yes',
     } as unknown as ServerMessage;
     const shown = forComputer(hello);
     assert.equal(shown?.t, 'hello');
     if (shown?.t !== 'hello') return;
     assert.deepEqual({ mods: shown.mods, crew: shown.crew, editors: shown.editors, appUpdate: shown.appUpdate, absence: shown.absence }, { mods: [], crew: [], editors: [], appUpdate: null, absence: null });
+    assert.deepEqual([shown.modCatalog, shown.computers, shown.computerSupport], [[], undefined, undefined]);
     assert.deepEqual(shown.claude, { found: true, version: '2.1.0' });
     assert.deepEqual(shown.preferences.agents, [agent]);
     assert.deepEqual(shown.roots, ['/work']);

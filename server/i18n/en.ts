@@ -729,7 +729,7 @@ export const en: ServerDictionary = {
       failed: 'Phone access down: Tailscale no longer serves the phone’s address.',
     },
     accessBack: 'Phone access is back.',
-    noAccess: 'This access is not ready: set it up first in Settings > Devices, step 1. The code leads to its address.',
+    noAccess: 'This access is not ready: set it up first in Settings > Devices. The code leads to its address.',
     full: (max: number) => `Already ${max} linked devices: revoke one first.`,
   },
   machines: {

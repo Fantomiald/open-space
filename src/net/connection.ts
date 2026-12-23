@@ -3,7 +3,7 @@
 // socket opens with a proof signed by the key its browser keeps (lib/device-key.ts), and a device the server no longer
 // knows goes to /link. It reconnects on its own and tells apart a stopped server from a browser that is not
 // authorised, and lets the store resynchronise after each (re)connection.
-import { QUIET } from '../../shared/machines.ts';
+import { namedMachine, QUIET } from '../../shared/machines.ts';
 import { MAX_TEXT, type ClientMessage, type ServerMessage } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useFiles } from '../state/files.ts';
@@ -44,6 +44,12 @@ function send(message: ClientMessage): boolean {
     const away = offlineName(useSessions.getState().machines, message);
     if (away !== null) {
       if (!QUIET.has(message.t)) useSessions.getState().toast('error', t.common.notices.machineOffline(away));
+      return false;
+    }
+    const { scope, machines } = useSessions.getState();
+    const machine = machines[namedMachine(message) ?? ''];
+    if (machine?.scope && !can(scope, message.t, machine.scope)) {
+      useSessions.getState().toast('error', t.common.notices.notOnMachine(machine.name));
       return false;
     }
     socket.send(JSON.stringify(message));

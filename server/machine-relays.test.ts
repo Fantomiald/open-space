@@ -70,6 +70,31 @@ describe('the pages of this computer and a machine', () => {
     assert.equal(two.of('terminalOutput').length, 0);
   });
 
+  it('tells a page that its own link dropped, and gives back what was typed and could not leave', async () => {
+    const one = page();
+    await linked(one);
+    machine.close();
+    await until(() => one.of('machineCut').length, 'the cut told to the page');
+    one.route({ t: 'send', sessionId: own('s1'), text: 'kept' });
+    one.route({ t: 'aside', sessionId: own('s1'), question: 'why?' });
+    assert.deepEqual(one.of('toast').map((toast) => toast.back), [[{ sessionId: own('s1'), text: 'kept' }], [{ sessionId: own('s1'), text: '/btw why?' }]]);
+  });
+
+  it('a page closed right after a message on a link that no longer answers does not lose it, nor sends it twice', async () => {
+    const one = page();
+    await linked(one);
+    await online();
+    machine.swallow(true, true);
+    one.route({ t: 'send', sessionId: own('s1'), text: 'as the page closes' });
+    one.relay.close();
+    await until(() => state() === 'offline', 'offline');
+    machine.swallow(false, false);
+    await online();
+    await until(() => machine.applied.length);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(machine.applied, ['as the page closes']);
+  });
+
   it('passes on what names the machine, under its own ids, and leaves the rest to this computer', async () => {
     const one = page();
     await linked(one);

@@ -36,6 +36,7 @@ export const composer = {
     leaveAtResume: (count: number): string => (count > 1 ? ', partent à la reprise' : ', part à la reprise'),
     tryAgain: 'Réessayer',
     signedOut: (account: string) => `${account} est déconnecté, la session est en attente.`,
+    signedOutThere: (machine: string) => `Compte Claude déconnecté sur ${machine}: reconnecte-le là-bas.`,
     signedOutElsewhere: 'Compte Claude déconnecté: reconnecte-le depuis ton ordinateur.',
     goOnWith: (provider: string) => `Continuer avec ${provider}`,
     goOnWithTitle: (provider: string) => `${provider} reprend la conversation tout de suite, sur ton abonnement`,

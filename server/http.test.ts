@@ -982,7 +982,7 @@ describe('the computer server’s addresses', () => {
         watch: (sessionId, res, deviceId) => { watched.push(sessionId); watchers.push(deviceId); res.writeHead(200).end(); },
         icon: async (sessionId, bundleId) => (sessionId === 's1' && bundleId === 'com.apple.Notes' ? Buffer.from('png') : null),
       },
-      devices: { authenticate: (value: string) => (value === 'phone-cookie' ? 'phone' : null) } as unknown as NonNullable<Parameters<typeof createWebServer>[0]['devices']>,
+      devices: { authenticate: (value: string) => ({ 'phone-cookie': 'phone', 'laptop-cookie': 'laptop' })[value] ?? null, computer: (deviceId: string) => deviceId === 'laptop' } as unknown as NonNullable<Parameters<typeof createWebServer>[0]['devices']>,
     }).server;
     await new Promise<void>((resolve) => computerServer.listen(computerPort, '127.0.0.1', resolve));
   });
@@ -1018,5 +1018,14 @@ describe('the computer server’s addresses', () => {
     const phone = await rawRequest('/computer/s1/view', 'box.example.ts.net', computerPort, { Cookie: deviceCookie('phone-cookie').split(';')[0] });
     assert.equal(phone.status, 200);
     assert.deepEqual(watchers, [null, 'phone']);
+  });
+
+  it('shows neither the picture nor the app to another computer linked here', async () => {
+    watched.length = 0;
+    for (const target of ['/computer/s1/view', '/computer/s1/icon?app=com.apple.Notes']) {
+      const laptop = await rawRequest(target, 'box.example.ts.net', computerPort, { Cookie: deviceCookie('laptop-cookie').split(';')[0] });
+      assert.equal(laptop.status, 404, target);
+    }
+    assert.deepEqual(watched, []);
   });
 });

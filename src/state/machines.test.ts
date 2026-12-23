@@ -325,7 +325,36 @@ describe('a message for a machine that is away', () => {
     assert.equal(offlineName(state().machines, { t: 'folderInfo', cwd: '/srv', machine: M }), 'Studio');
     assert.equal(offlineName(state().machines, { t: 'send', sessionId: 'here', text: 'hi' }), null);
     receive({ t: 'machines', machines: [{ id: M, name: 'Studio', state: 'online' }], linking: null } as ServerMessage);
+    assert.equal(offlineName(state().machines, { t: 'send', sessionId: THERE, text: 'hi' }), 'Studio', 'online for this computer, not for this page yet');
+    receive(snapshot([session(THERE)]));
     assert.equal(offlineName(state().machines, { t: 'send', sessionId: THERE, text: 'hi' }), null);
+  });
+
+  it('counts this page’s own link, whatever the list of machines says', () => {
+    linked();
+    receive({ t: 'machineCut', id: M });
+    assert.equal(offlineName(state().machines, { t: 'send', sessionId: THERE, text: 'hi' }), 'Studio');
+    assert.equal(reachOf(state(), M), null);
+    receive(snapshot([session(THERE)]));
+    assert.equal(offlineName(state().machines, { t: 'send', sessionId: THERE, text: 'hi' }), null);
+  });
+
+  it('keeps what did not reach it for the field of its session, all of it, once', () => {
+    linked();
+    const lost = (text: string) => receive({ t: 'toast', kind: 'error', text: 'x', machine: M, back: [{ sessionId: THERE, text }] });
+    lost('first');
+    lost('second');
+    assert.equal(state().returned[THERE], 'first\nsecond');
+    state().takeBack(THERE);
+    assert.deepEqual(state().returned, {});
+  });
+
+  it('stops waiting for a copy the machine refused', () => {
+    linked();
+    state().duplicateSession(THERE);
+    assert.equal(state().awaitingNew, true);
+    receive({ t: 'toast', kind: 'error', text: 'no', machine: M });
+    assert.equal(state().awaitingNew, false);
   });
 });
 

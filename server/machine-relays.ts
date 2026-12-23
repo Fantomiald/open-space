@@ -10,7 +10,7 @@ import { MachineLink, type LinkOptions } from './machine-link.ts';
 import type { FromMachine } from './machine-messages.ts';
 import { asNotified, MachineNotices } from './machine-notices.ts';
 import type { Dial, Machine, Machines } from './machines.ts';
-import { refusal } from './messages.ts';
+import { refusal, typedIn } from './messages.ts';
 
 export interface RelayOptions {
   machines: Machines;
@@ -133,11 +133,15 @@ export class MachineRelays {
   page(send: (message: ServerMessage) => void): PageRelay {
     const links = new Map<string, MachineLink>();
     this.pages.set(send, links);
-    for (const id of this.linked()) links.set(id, this.open(id, (message) => send(message as ServerMessage)));
+    for (const id of this.linked()) links.set(id, this.openFor(send, id));
     return {
       route: (message, phone) => this.route(links, send, message, phone),
       close: () => {
-        for (const link of links.values()) link.close();
+        // what this page sent and the machine has not taken yet still goes, with the page closed or reloaded
+        for (const [id, link] of links) {
+          this.standing.get(id)?.link.adopt(link);
+          link.close();
+        }
         this.pages.delete(send);
       },
     };
@@ -158,7 +162,8 @@ export class MachineRelays {
   private route(links: Map<string, MachineLink>, send: (message: ServerMessage) => void, message: ClientMessage & { machine?: string }, phone: boolean): boolean {
     const id = namedMachine(message);
     if (id === null) return false;
-    const refuse = (text: string) => send(refusal(message, text));
+    const typed = typedIn(message);
+    const refuse = (text: string) => send({ ...refusal(message, text), ...(typed ? { back: [typed] } : {}) });
     const machine = this.options.machines.get(id), standing = this.standing.get(id), link = links.get(id);
     if (!machine) {
       refuse(st.machines.gone);
@@ -194,6 +199,11 @@ export class MachineRelays {
     return new MachineLink({ machines, id, version, onMessage, ...(onState ? { onState } : {}), ...(dial ? { dial } : {}), ...(timing ? { timing } : {}) });
   }
 
+  /** The link of a page, which is told when it drops: the state in `message()` is the standing link's. */
+  private openFor(send: (message: ServerMessage) => void, id: string): MachineLink {
+    return this.open(id, (message) => send(message as ServerMessage), (state) => { if (state !== 'online') send({ t: 'machineCut', id }); });
+  }
+
   private follow(id: string): Standing {
     const sessions = new Map<string, SessionInfo>();
     const standing: Standing = {
@@ -225,7 +235,7 @@ export class MachineRelays {
     for (const id of linked) if (!this.standing.has(id)) this.standing.set(id, this.follow(id));
     for (const [send, links] of this.pages) {
       drop(links, known, (link) => link);
-      for (const id of linked) if (!links.has(id)) links.set(id, this.open(id, (message) => send(message as ServerMessage)));
+      for (const id of linked) if (!links.has(id)) links.set(id, this.openFor(send, id));
     }
     this.options.onChange();
   }
