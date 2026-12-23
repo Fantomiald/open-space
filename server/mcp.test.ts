@@ -1433,6 +1433,8 @@ describe('the open-space MCP server', () => {
     assert.equal(refused.isError, true);
     assert.deepEqual(preferences().roots, []);
     assert.equal(preferences().timestamps, DEFAULT_PREFERENCES.timestamps, 'nothing changes when one key is refused');
+    assert.equal((await tool(api, 'update_settings', { settings: { nextAfterAnswer: true } })).isError, true, 'how the approvals follow one another is for the user alone');
+    assert.equal(preferences().nextAfterAnswer, DEFAULT_PREFERENCES.nextAfterAnswer);
     assert.equal((await tool(api, 'update_settings', { settings: { timestamps: true, autoPip: false } })).isError, false);
     assert.equal(preferences().timestamps, true);
     assert.equal(preferences().autoPip, false);

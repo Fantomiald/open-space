@@ -295,6 +295,51 @@ describe('the sessions open as tabs', () => {
     assert.equal(isCalm(get(), 'b', new Set(['b'])), false);
   });
 
+  it('a session read whose sub-agents or commands go on, or that the usage limit pauses, is not calm', () => {
+    const busy: Partial<SessionInfo>[] = [
+      { subagents: [{ id: 's' }] as unknown as SessionInfo['subagents'] }, { background: [{ id: 'b', kind: 'shell' }] as unknown as SessionInfo['background'] }, { pausedUntil: Date.now() + DAY },
+    ];
+    for (const more of busy) {
+      useSessions.setState({ sessions: { ...get().sessions, a: session('a', more) } });
+      assert.equal(isCalm(get(), 'a', new Set()), false, Object.keys(more)[0]);
+    }
+  });
+
+  it('a pipeline is calm only when all its agents are, and nothing of it waits for the user', () => {
+    const team = (member: string) => ({ team: { runId: 'run', teamId: 't', name: 'Team', member } });
+    const permissions = [{ requestId: 'r', tool: 'Bash' }] as unknown as SessionInfo['permissions'];
+    const calm = (agent: Partial<SessionInfo>, step = 'done', ended?: number) => {
+      useSessions.setState({
+        sessions: { ...get().sessions, d: session('d', team('lead')), e: session('e', { ...team('m1'), ...agent }) },
+        teams: { ...get().teams, runs: [{ id: 'run', teamId: 't', teamName: 'Team', at: 0, task: '', members: [{ memberId: 'm1', step, sessionId: 'e' }], leadSessionId: 'd', ended }] as never },
+      });
+      return isCalm(get(), 'd', new Set());
+    };
+    assert.equal(calm({}), true);
+    assert.equal(calm({ lastSeq: 9 }), true, 'what an agent handed in is read in the group conversation');
+    assert.equal(calm({ state: 'perm', permissions }), false);
+    assert.equal(calm({ state: 'work' }), false);
+    assert.equal(calm({ background: [{ id: 'b', kind: 'shell' }] as unknown as SessionInfo['background'] }), false);
+    assert.equal(calm({}, 'blocked'), false);
+    assert.equal(calm({ state: 'work' }, 'done', 1), false);
+    assert.equal(calm({}, 'done', 1), true);
+  });
+
+  it('a tab shown for days, then left, is not one left alone for days', (context) => {
+    context.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * DAY });
+    useSessions.setState({ preferences: { ...get().preferences, quietTabs: 1 } });
+    for (const id of ['a', 'b']) get().openTab(id, true);
+    context.mock.timers.tick(2 * DAY);
+    get().show('a');
+    get().closeQuietTabs();
+    assert.deepEqual(get().tabs.groups, [['a', 'b']]);
+    get().showLastTab();
+    assert.equal(get().selectedId, 'b');
+    context.mock.timers.tick(2 * DAY);
+    get().closeQuietTabs();
+    assert.deepEqual(get().tabs.groups, [['b']]);
+  });
+
   it('answering a session keeps its tab', () => {
     get().show('a');
     get().answerPermission('a', 'r', 'allow');

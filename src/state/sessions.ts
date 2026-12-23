@@ -10,7 +10,7 @@ import type { AccountApi } from '../../shared/api-accounts.ts';
 import { NO_AUTOMATA, type AgentRole, type AutomataState } from '../../shared/automata.ts';
 import { NO_TRIGGERS, type TriggerError, type TriggerInput, type TriggersState } from '../../shared/triggers.ts';
 import { NO_TEAMS, type TeamInput, type TeamsState } from '../../shared/teams.ts';
-import { notHidden } from './teams.ts';
+import { notHidden, runProgress } from './teams.ts';
 import { userQueue } from './status.ts';
 import type { Agent, LibraryAgent } from '../../shared/agents.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, NO_DEVICES, type DeviceScope, type DevicesState } from '../../shared/devices.ts';
@@ -51,7 +51,7 @@ import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
-import { apart, fixed, gathered, groupOf, inTabOf, keepTabs, movedTab, neighbour, NO_TABS, parseTabs, quietTabs, recentTabs, reopened, setAside, settled, shownIn, tabFor, tabSections, withoutTabs, standIns, visitedNow, withTab, type TabsState } from './tabs.ts';
+import { apart, fixed, gathered, groupOf, inTabOf, keepTabs, leftNow, movedTab, neighbour, NO_TABS, parseTabs, quietTabs, recentTabs, reopened, setAside, settled, shownIn, tabFor, tabSections, withoutTabs, standIns, visitedNow, withTab, type TabsState } from './tabs.ts';
 import { canArrange } from '../lib/drag.ts';
 import { afterEvent, withPartial, type Partials } from './partials.ts';
 import { keepSizes, sanitizeWindows, withoutWindow, type FreeLayout, type GridSizes, type WindowsPreference } from './windows.ts';
@@ -621,10 +621,23 @@ export function tabsInOrder(s: Pick<CommandPostState, 'preferences' | 'sessions'
   });
 }
 
-/** Whether a session has nothing to say: at rest, read, nothing left to the user, and no message being written to it (`drafted`). */
-export function isCalm({ sessions, seen }: Pick<CommandPostState, 'sessions' | 'seen'>, id: string, drafted: ReadonlySet<string>): boolean {
+/** Whether nothing goes on in a session, its background work included, and it asks or leaves nothing to the user. */
+const isIdle = (session: SessionInfo) => !isRunning(session) && !isWorking(session) && !session.permissions.length && !session.pending?.length;
+
+/**
+ * Whether a tab has nothing to say: its session idle, read, and no message being written to it (`drafted`). A pipeline
+ * has one tab, which speaks for all its agents.
+ */
+export function isCalm({ sessions, seen, teams }: Pick<CommandPostState, 'sessions' | 'seen' | 'teams'>, id: string, drafted: ReadonlySet<string>): boolean {
   const session = sessions[id];
-  return !!session && !isRunning(session) && attentionKind(session, seen) === null && !session.pending?.length && !drafted.has(session.team ? runDraft(session.team.runId) : id);
+  if (!session) return false;
+  if (!session.team) return isIdle(session) && attentionKind(session, seen) === null && !drafted.has(id);
+  const { runId } = session.team;
+  if (drafted.has(runDraft(runId)) || Object.values(sessions).some((each) => each.team?.runId === runId && !isIdle(each))) return false;
+  const run = teams.runs.find((each) => each.id === runId && !each.ended);
+  if (!run) return attentionKind(session, seen) === null;
+  const { reason } = runProgress(run, sessions, seen);
+  return reason === 'resting' || reason === 'halted';
 }
 
 /** The sessions that said what only the user can still settle, the oldest first; not those at work, at rest or put off. */
@@ -1681,6 +1694,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       launcherOpen: state.launcherOpen && columns.length > 0,
     }));
     if (tabbed(get())) get().setTabs(settled(get().tabs, before, openIds));
+    if (get().tabs.on) get().setTabs(leftNow(get().tabs, before.filter((id) => !openIds.includes(id)), Date.now()));
     writeLayout(columns, get().selectedId);
     writeWindows(get());
     for (const sessionId of openIds) get().follow(sessionId);

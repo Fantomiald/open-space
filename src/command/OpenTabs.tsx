@@ -219,7 +219,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
   const fit = fitting(sections.filter((section) => section.folded || section.ids.some((id) => first.has(id))));
   const hidden = laidOut.filter((tab) => !fit.has(tab.id));
   const order = laidOut.filter((tab) => fit.has(tab.id)).map((tab) => tab.id);
-  const calm = group.filter((id) => id !== sessionId && isCalm({ sessions, seen }, id, drafted));
+  const calm = group.filter((id) => id !== sessionId && isCalm({ sessions, seen, teams }, id, drafted));
 
   const fold = (key: string) => setTabs({ ...tabs, folded: tabs.folded.includes(key) ? tabs.folded.filter((each) => each !== key) : [...tabs.folded, key] });
   const openHidden = (id: string) => { show(id); focusTab(id); };

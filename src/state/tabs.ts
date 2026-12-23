@@ -18,7 +18,7 @@ export interface TabsState {
   after: Record<string, string | null>;
   /** the sections folded in the bar */
   folded: string[];
-  /** when each was last shown */
+  /** when each was last shown: gone to, or left */
   visited: Record<string, number>;
 }
 
@@ -203,6 +203,10 @@ export function neighbour(order: readonly string[], id: string): string | null {
 /** Shown last, even within the millisecond of another. */
 export const visitedNow = (tabs: TabsState, id: string, now: number): TabsState =>
   ({ ...tabs, visited: { ...tabs.visited, [id]: Math.max(now, ...Object.values(tabs.visited).map((at) => at + 1)) } });
+
+/** The tabs `ids` were shown until now. */
+export const leftNow = (tabs: TabsState, ids: readonly string[], now: number): TabsState =>
+  ids.filter((id) => groupOf(tabs, id)).reduce((next, id) => visitedNow(next, id, now), tabs);
 
 /** The tabs not shown that were shown last: their conversations stay in memory. */
 export const recentTabs = (tabs: TabsState, shown: readonly string[], count: number): string[] =>
