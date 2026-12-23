@@ -74,7 +74,7 @@ pub struct DiffRow {
 
 /// `@@ -1,3 +1,4 @@ section`: the two first lines and the section.
 fn hunk_header(line: &str) -> Option<(u32, u32, &str)> {
-    fn range<'a>(text: &'a str, sign: char) -> Option<(u32, &'a str)> {
+    fn range(text: &str, sign: char) -> Option<(u32, &str)> {
         let text = text.strip_prefix(sign)?;
         let (range, rest) = text.split_once(' ')?;
         let (start, count) = range.split_once(',').unwrap_or((range, "1"));
@@ -347,10 +347,8 @@ mod tests {
     // src/state/edit-diff.test.ts
     #[test]
     fn numbers_each_line_as_claude_code_does_with_a_gap_between_hunks() {
-        let hunks = [
-            hunk(2, 2, &["   let sum = 0;", "-  sum += item.price;", "+  sum += item.price * item.quantity;", "   return sum;"]),
-            hunk(40, 40, &[" export const VAT = 0.2;"]),
-        ];
+        let hunks =
+            [hunk(2, 2, &["   let sum = 0;", "-  sum += item.price;", "+  sum += item.price * item.quantity;", "   return sum;"]), hunk(40, 40, &[" export const VAT = 0.2;"])];
         assert_eq!(
             edit_rows(&hunks),
             [
@@ -437,7 +435,10 @@ mod tests {
     fn the_comments_leave_as_one_message_each_under_its_line() {
         let message = compose_review(
             &[
-                LineComment { code: "  return Math.min(30_000, 1_000 * 2 ** attempt);".into(), ..comment("/work/shop/server/retry.ts", 101, "Ajoute un peu d'aléa\npour éviter les rafales.") },
+                LineComment {
+                    code: "  return Math.min(30_000, 1_000 * 2 ** attempt);".into(),
+                    ..comment("/work/shop/server/retry.ts", 101, "Ajoute un peu d'aléa\npour éviter les rafales.")
+                },
                 LineComment { code: "  await handlePayment(event);".into(), ..old("/work/shop/server/billing.ts", 87, "Pourquoi la retirer ?") },
                 comment("/work/shop/server/billing.ts", 88, "Même transaction."),
             ],

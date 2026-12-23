@@ -1,11 +1,15 @@
 // A throwaway Atrium with made up data and one demo mod, to run the native window against. Ctrl+C removes it.
 //
-//   node native/tools/serve.ts [number of sessions]
-import { mkdirSync, writeFileSync } from 'node:fs';
+//   node native/tools/serve.ts [number of sessions] [--every-change]
+//
+// The first conversation has changed files; --every-change adds a binary one, one outside git and one too long.
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { seed } from '../../scripts/bench/seed.ts';
 import { startServer } from '../../scripts/bench/server.ts';
 import { throwaway } from '../../scripts/bench/throwaway.ts';
+import { seedChanges } from './changes.ts';
 
 /** the pipelines and the open conversations of the made up data take this many */
 const FEWEST = 130;
@@ -33,9 +37,12 @@ const MOD_PAGE = `<!doctype html>
 </script>
 `;
 
+// git names a file by its real path, and macOS reaches its temporary folder through a link
+process.env.TMPDIR = realpathSync(os.tmpdir());
 const here = throwaway();
 try {
   const data = seed(here.root, count);
+  seedChanges(here.root, path.join(data.roots, 'app'), data.open[0], process.argv.includes('--every-change'));
   const mod = path.join(data.office, 'mods', 'demo');
   mkdirSync(mod, { recursive: true });
   writeFileSync(path.join(mod, 'mod.json'), JSON.stringify({ name: 'Demo', description: 'Says what the window gave it', icon: 'chart', width: 320, height: 400 }));
