@@ -13,7 +13,7 @@ import {
   SquareArrowOutUpRight, House, RotateCwSquare, Camera, Tablet, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX,
   Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
   CircleCheck, CircleOff, Cloud, Cpu, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, Server, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, Triangle,
-  Bug, Database, Package, ChartPie, Target, Table, SquareKanban, Mail, Send, Ticket, Flag, Bookmark, AlarmClock, BookOpen, Briefcase, Building2, Lightbulb, Music, Headphones, Gamepad2, CreditCard, Wallet, Receipt, ShoppingCart, Store, Gift, Flame, Leaf, PawPrint, Coffee, Utensils, Dumbbell, GraduationCap, Car, Plane, Map as MapShape, Compass,
+  Bug, Database, Package, ChartPie, Target, Table, SquareKanban, Mail, Send, Ticket, Flag, Bookmark, AlarmClock, BookOpen, Briefcase, Building2, Lightbulb, Music, Headphones, Gamepad2, CreditCard, Wallet, Receipt, ShoppingCart, Store, Gift, Flame, Leaf, PawPrint, Coffee, Utensils, BicepsFlexed, GraduationCap, Car, Plane, Map as MapShape, Compass,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -30,7 +30,7 @@ export const MOD_ICONS: Record<ModIcon, () => ReactNode> = {
   inbox: icon(Inbox), mail: icon(Mail), send: icon(Send), tasks: icon(ListChecks), ticket: icon(Ticket), flag: icon(Flag), pin: icon(Pin), tag: icon(Tag), bookmark: icon(Bookmark), clock: icon(Clock), alarm: icon(AlarmClock), folder: icon(Folder), file: icon(FileText), book: icon(BookOpen), link: icon(Link), briefcase: icon(Briefcase), building: icon(Building2), user: icon(User), users: icon(Users),
   bulb: icon(Lightbulb), brain: icon(Brain), sparkles: icon(Sparkles), palette: icon(Palette), image: icon(Image), camera: icon(Camera), video: icon(Video), music: icon(Music), headphones: icon(Headphones), mic: icon(Mic), game: icon(Gamepad2), phone: icon(Smartphone), monitor: icon(Monitor),
   card: icon(CreditCard), wallet: icon(Wallet), receipt: icon(Receipt), cart: icon(ShoppingCart), store: icon(Store), gift: icon(Gift),
-  home: icon(House), sun: icon(Sun), moon: icon(Moon), fire: icon(Flame), leaf: icon(Leaf), paw: icon(PawPrint), coffee: icon(Coffee), food: icon(Utensils), fitness: icon(Dumbbell), school: icon(GraduationCap), car: icon(Car), plane: icon(Plane), map: icon(MapShape), compass: icon(Compass),
+  home: icon(House), sun: icon(Sun), moon: icon(Moon), fire: icon(Flame), leaf: icon(Leaf), paw: icon(PawPrint), coffee: icon(Coffee), food: icon(Utensils), fitness: icon(BicepsFlexed), school: icon(GraduationCap), car: icon(Car), plane: icon(Plane), map: icon(MapShape), compass: icon(Compass),
 };
 
 export const PlusIcon = icon(Plus);

@@ -73,8 +73,12 @@
 .cp-mod-form__find { display: flex; gap: var(--space-2); }
 .cp-mod-form__find > input { flex: 1; min-width: 0; height: 2.25rem; padding-block: 0; }
 .cp-mod-form__find > .cp-button { flex: none; }
-.cp-mod-form__icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.25rem, 1fr)); gap: var(--space-1); max-height: 9.25rem; overflow-y: auto; overscroll-behavior: contain; }
-.cp-mod-form__icons > p { grid-column: 1 / -1; margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
+.cp-mod-form__icons { position: relative; height: 10.75rem; overflow-y: auto; overscroll-behavior: contain; }
+.cp-mod-form__icons [role='group'] { display: grid; gap: var(--space-1); }
+.cp-mod-form__icons [role='group'] + [role='group'] { margin-top: var(--space-3); }
+.cp-mod-form__icons .cp-prefs__group-title { padding-left: 0; }
+.cp-mod-form__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.25rem, 1fr)); gap: var(--space-1); }
+.cp-mod-form__icons > p { margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-mod-form__icon {
   display: grid; place-items: center; width: 100%; height: 2.25rem; padding: 0; border-radius: var(--radius-md);
   border: var(--border-width) solid var(--color-border); background: var(--color-surface-sunken); color: var(--color-text-muted);
@@ -102,7 +106,7 @@
   .cp-dashboards__drawer { position: fixed; inset: 0; z-index: 80; width: auto; border-radius: 0; border: 0; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
   .cp-mod-form__head .cp-icon-button { width: 2.75rem; height: 2.75rem; }
   .cp-mod-form__choice, .cp-mod-form__icon { min-height: 2.75rem; }
-  .cp-mod-form__icon { width: 2.75rem; }
+  .cp-mod-form__grid { grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr)); }
   .cp-mod-form__choices[data-many] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
