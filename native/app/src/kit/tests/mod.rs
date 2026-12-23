@@ -3,6 +3,7 @@
 mod buttons;
 mod choices;
 mod fields;
+mod over;
 
 use rune::runtime::ElementInfo;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};
@@ -24,6 +25,9 @@ pub struct Desk {
     pub note: TextEdit,
     pub typed: Typed,
     pub limit: Option<u64>,
+    pub open: bool,
+    pub place: (f32, f32),
+    pub picked: String,
 }
 
 pub type Drawn = fn(&Desk, &mut Cx<Desk>) -> El;
