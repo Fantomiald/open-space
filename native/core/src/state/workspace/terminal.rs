@@ -20,9 +20,8 @@ use serde::Deserialize;
 const HISTORY: usize = 5000;
 /// Every colour of a text keeps at least this contrast with what is under it (WCAG AA), as the page's terminal.
 const CONTRAST: f64 = 4.5;
-/// At most this many characters per message of input. The server takes `MAX_TERMINAL_INPUT` UTF-16 units
-/// (shared/terminal.ts), and a character is two at most.
-const INPUT: usize = 32_768;
+/// At most this many UTF-16 units per message of input: `MAX_TERMINAL_INPUT` (shared/terminal.ts).
+const INPUT: usize = 65_536;
 
 /// The colours, as 0xRRGGBB. The sixteen ANSI ones are those of src/design/terminal-palette.ts.
 #[derive(Debug, PartialEq)]
@@ -775,9 +774,19 @@ impl Engine {
 
 /// What is typed or pasted, cut into the pieces the server takes.
 pub fn chunks(data: &str) -> impl Iterator<Item = &str> {
+    chunks_of(data, INPUT)
+}
+
+/// Pieces of `max` UTF-16 units at most, never splitting a character in two (`chunkInput`, src/state/terminals.ts).
+pub fn chunks_of(data: &str, max: usize) -> impl Iterator<Item = &str> {
     let mut rest = data;
     std::iter::from_fn(move || {
-        let (piece, after) = rest.split_at(rest.char_indices().nth(INPUT).map_or(rest.len(), |(at, _)| at));
+        let mut units = 0;
+        let end = rest.char_indices().find_map(|(at, character)| {
+            units += character.len_utf16();
+            (units > max && at > 0).then_some(at)
+        });
+        let (piece, after) = rest.split_at(end.unwrap_or(rest.len()));
         rest = after;
         (!piece.is_empty()).then_some(piece)
     })

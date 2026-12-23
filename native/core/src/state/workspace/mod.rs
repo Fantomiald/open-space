@@ -11,6 +11,7 @@ use crate::rules::machines::{QUIET, named_machine};
 pub mod files;
 pub mod modview;
 pub mod picture;
+pub mod tabs;
 pub mod terminal;
 
 #[cfg(test)]
@@ -36,11 +37,14 @@ pub enum Change {
     Notice(Notice),
     /// the explorer of this session
     Files(String),
+    /// the tabs, what waits to be pasted, the panels open
+    Terminals,
 }
 
 #[derive(Default)]
 pub struct Workspace {
     pub files: files::Files,
+    pub tabs: tabs::Tabs,
     /// the connection and the machines reached when last looked at
     connection: Connection,
     reached: BTreeSet<String>,
@@ -83,6 +87,7 @@ fn send(message: &ClientMessage, store: &Store, effects: &mut Effects) -> bool {
 impl Workspace {
     pub fn hear(&mut self, message: &Message, store: &Store, effects: &mut Effects) {
         self.files.hear(message, effects);
+        self.tabs.hear(message, effects);
         self.follow(store, effects);
     }
 
@@ -100,6 +105,11 @@ impl Workspace {
             return;
         }
         self.files.unsave(store, effects);
+        if connection != self.connection {
+            self.tabs.forget_asked(effects);
+        }
+        let lost: Vec<String> = self.reached.difference(&reached).cloned().collect();
+        self.tabs.drop_waiting(&lost, store, effects);
         self.connection = connection;
         self.reached = reached;
     }
