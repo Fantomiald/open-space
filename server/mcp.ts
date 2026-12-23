@@ -1062,6 +1062,7 @@ function toldApp(app: SimulatorApp, asked = false, screen = ''): Json {
   const chosen = app.apps.find((each) => each.id === app.chosen);
   const told = {
     app: chosen?.name, ...(app.apps.length > 1 ? { apps: app.apps.map(({ id, name }) => ({ id, name })) } : {}), kind: chosen?.kind, configuration: app.configuration, state: app.phase, ...(app.step ? { step: app.step } : {}), ...(app.phase === 'launching' ? toldProgress(app) : {}),
+    ...(app.phase === 'idle' || app.phase === 'stopped' ? { note: st.simulator.onlyLaunchedHere } : {}),
     ...(app.warned || app.failed ? { log: `${app.failed} errors, ${app.warned} warnings: simulator_app_state, action "log"` } : {}),
     ...(Object.keys(app.beside).length ? { otherDevices: app.beside } : {}),
     ...(app.failure ? { failed: app.failure } : {}), ...(app.errors.length ? { errors: app.errors } : app.output ? { output: app.output } : {}),

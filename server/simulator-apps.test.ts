@@ -278,7 +278,16 @@ describe('what changes under a launch', () => {
     apps.deviceChanged('s1', { udid: UDID, phase: 'live' });
     assert.equal(state().phase, 'running');
     apps.deviceChanged('s1', { udid: 'BBBBBBBB-0000-0000-0000-000000000000', phase: 'starting' });
-    assert.deepEqual([state().phase, running('app').length], ['stopped', 0]);
+    assert.deepEqual([state().phase, running('app').length], ['idle', 0]);
+  });
+
+  it('is not said stopped on a device it was never launched on', async () => {
+    const { apps, state } = engine(xcodeApp());
+    await apps.launch('s1');
+    apps.stop('s1');
+    assert.equal(state().phase, 'stopped');
+    apps.deviceChanged('s1', { udid: 'BBBBBBBB-0000-0000-0000-000000000000', phase: 'live' });
+    assert.equal(state().phase, 'idle');
   });
 
   it('takes what a turn changed while it was building', async () => {

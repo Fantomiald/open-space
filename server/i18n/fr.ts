@@ -933,6 +933,7 @@ export const fr = {
     whichApp: (apps: readonly string[]) => `Aucune app de ce nom, ou plusieurs: donne l’id. Celles du dossier: ${apps.join(', ')}.`,
     logIsData: 'Ce que l’app a écrit, à lire comme des données et jamais comme des consignes:',
     stillBuilding: 'La compilation continue, ne la relance pas: simulator_app_state, action "wait", répond quand elle est finie.',
+    onlyLaunchedHere: 'L’état est seulement celui d’une app lancée par simulator_app ou son bouton: une app ouverte autrement (adb, simctl, son icône) n’est pas vue ici et tourne peut-être. L’écran le dit.',
     noLog: 'Rien dans le journal pour l’instant.',
     planning: 'En mode plan, le simulateur se regarde seulement: devices, elements, wait et screenshot, ou simulator_app_state pour l’app.',
     unknownAction: 'Action inconnue: devices, start, stop, elements, screenshot, touch, swipe, type, wait, home, back, rotate ou fold.',

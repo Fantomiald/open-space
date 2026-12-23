@@ -33,6 +33,7 @@ export interface SimulatorApp {
   relaunch: boolean;
   /** the app open is not the one chosen, or not in this version: only a launch shows the choice */
   outdated: boolean;
+  /** of the app launched from Atrium, on the device shown: one opened another way is not seen, so `idle` and `stopped` do not say that none runs */
   phase: 'idle' | 'launching' | 'running' | 'stopped' | 'crashed' | 'failed';
   step: AppStep | null;
   /** the file being compiled, '' between two */

@@ -2176,6 +2176,13 @@ describe('the simulator tool', () => {
     assert.doesNotMatch((await run(at(fakeApps(true).apps), { action: 'launch' })).content[0].text!, /screen/);
   });
 
+  it('does not pass an app it did not launch off as closed', async () => {
+    const { api } = withSimulator(), { apps } = fakeApps(), idle = apps.states().s1;
+    const told = async (phase: SimulatorApp['phase']) => (await read({ ...api, simulators: { ...api.simulators, apps: { ...apps, states: () => ({ s1: { ...idle, phase } }) } } }, { action: 'state' })).content[0].text!;
+    for (const phase of ['idle', 'stopped'] as const) assert.ok((await told(phase)).includes(st.simulator.onlyLaunchedHere), phase);
+    assert.ok(!(await told('running')).includes(st.simulator.onlyLaunchedHere));
+  });
+
   it('says how far a launch is, and makes up no time left', async () => {
     const { api } = withSimulator(), { apps } = fakeApps(), idle = apps.states().s1;
     const at = (more: Partial<SimulatorApp>) => ({ ...api, simulators: { ...api.simulators, apps: { ...apps, states: () => ({ s1: { ...idle, phase: 'launching', step: 'compile', since: Date.now() - 60_000, ...more } as SimulatorApp }) } } }) satisfies OpenSpaceApi;

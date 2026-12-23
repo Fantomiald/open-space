@@ -116,7 +116,8 @@ function AppStatus({ id, app, android, trouble }: { id: string; app: SimulatorAp
       </button></Tooltip>
     );
   }
-  return <span className="cp-sim__status" data-on={app.phase === 'running'}><span className="cp-sim__led" /><span>{words.phases[app.phase]}</span></span>;
+  const status = <span className="cp-sim__status" data-on={app.phase === 'running'}><span className="cp-sim__led" /><span>{words.phases[app.phase]}</span></span>;
+  return app.phase === 'running' ? status : <Tooltip text={words.onlyFromHere}>{status}</Tooltip>;
 }
 
 /** The step under way and the time left, from a past launch like it; else the time spent and what is compiled so far. */

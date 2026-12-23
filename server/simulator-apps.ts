@@ -699,7 +699,7 @@ export class SimulatorApps {
     this.release(sessionId, session);
     session.port = null;
     session.udid = null;
-    if (!forget) { this.change(sessionId, session, { metro: null, bundleId: null }); return; }
+    if (!forget) { this.change(sessionId, session, { metro: null, bundleId: null, ...(session.state.phase === 'stopped' ? { phase: 'idle' } : {}) }); return; }
     clearTimeout(session.sending);
     this.sessions.delete(sessionId);
     this.deps.onState(sessionId, null);
