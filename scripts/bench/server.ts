@@ -11,7 +11,7 @@ import type { Seeded } from './seed.ts';
 import { STAMP } from './stamp.ts';
 import type { Throwaway } from './throwaway.ts';
 
-async function freePort() {
+export async function freePort() {
   const probe = net.createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const { port } = probe.address() as net.AddressInfo;
