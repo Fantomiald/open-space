@@ -201,7 +201,7 @@ export interface LaunchOptions {
  * pull requests it opens (watching them reads them through gh or gt, for a forge the user turned on): never a permission
  * prompt for that (server/mcp.ts).
  */
-export const SESSION_TOOLS = [...['set_pending', 'tag_session', 'move_to_section', 'list_section', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), 'Bash(os-secret ask *)', 'Bash(os-secret list)'];
+export const SESSION_TOOLS = [...['set_pending', 'show_result', 'tag_session', 'move_to_section', 'list_section', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), 'Bash(os-secret ask *)', 'Bash(os-secret list)'];
 /** What a trigger's run does to its own session without asking: name itself, say it is done, and the above. */
 export const RUN_TOOLS = [...['rename_session', 'finish_run'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), ...SESSION_TOOLS];
 
@@ -291,7 +291,7 @@ export function hiddenRules(files: readonly string[]): string[] {
  */
 export function identityPrompt(name: string, user = '', note = '', worktree?: LaunchOptions['worktree'], browser = false, shared = false, chrome = false, run = false, pending = false, workers: readonly WorkerCli[] = [], ways?: LaunchOptions['ways'], imageWorkers: readonly WorkerCli[] = []): string {
   const identity = st.prompt.identity(name, user.trim(), note.trim(), browser, shared, chrome);
-  return [identity, ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []), ...(workers.length ? [workersPrompt(workers, imageWorkers)] : []), ...(worktree ? [st.prompt.worktree(worktree)] : []), ...(run ? [st.prompt.run] : []), ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), ways.skills)] : [])].join('\n\n');
+  return [identity, ...(pending ? [st.prompt.pending(user.trim()), st.prompt.showResult, st.prompt.pullRequests] : []), ...(workers.length ? [workersPrompt(workers, imageWorkers)] : []), ...(worktree ? [st.prompt.worktree(worktree)] : []), ...(run ? [st.prompt.run] : []), ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), ways.skills)] : [])].join('\n\n');
 }
 
 /** What a session on another agent is told besides its name: its role's text, its worktree, a run's rules. */
@@ -306,7 +306,7 @@ export function acpIdentityPrompt(name: string, provider: WorkerCli, user = '', 
   return [
     ...(extras.role?.trim() ? [extras.role.trim()] : []),
     st.prompt.acpIdentity(name, agentLabel(provider), user.trim(), note.trim()), ...(extras.browser ? [st.prompt.acpBrowser(user.trim(), !!extras.shared)] : []),
-    ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []),
+    ...(pending ? [st.prompt.pending(user.trim()), st.prompt.showResult, st.prompt.pullRequests] : []),
     ...(extras.worktree ? [st.prompt.worktree(extras.worktree)] : []), ...(extras.run && pending ? [st.prompt.run] : []),
     ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), [])] : []),
   ].join('\n\n');

@@ -2018,6 +2018,7 @@ export class SessionManager {
   }
   /** The user saw the session up to `seq`, on one of their screens (SessionInfo.seenSeq); nothing for a session gone meanwhile. */
   markSeen(id: string, seq: number) { this.sessions.get(id)?.markSeen(seq); }
+  showResult(id: string, ...args: Parameters<Session['showResult']>) { return this.session(id).showResult(...args); }
   setPending(id: string, items: readonly unknown[]): string[] { return this.session(id).setPending(items); }
   dismissPending(id: string, itemId: string) { this.session(id).dismissPending(itemId); }
   dismissSuggestedTag(id: string) { this.session(id).suggestTag(undefined); this.save(); }

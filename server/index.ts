@@ -80,7 +80,7 @@ import { homeRelativePath } from '../shared/tag-rules.ts';
 import { UsageLedger } from './usage.ts';
 import { AgentUsage } from './agent-usage.ts';
 import { prepareSounds, soundsFolder } from './sounds.ts';
-import { attachmentsFolder, saveAttachment } from './attachments.ts';
+import { attachmentsFolder, saveAttachment, SHOWN_EXTENSIONS } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
 import { createTranscriber } from './voice.ts';
@@ -1365,6 +1365,18 @@ const mcpApi: OpenSpaceApi = {
   tune: (sessionId, change) => sessions.tune(sessionId, change),
   duplicate: (sessionId) => sessions.duplicate(sessionId),
   setPending: (sessionId, items) => sessions.setPending(sessionId, items),
+  showResult: async (sessionId, request) => {
+    const session = sessions.list().find((each) => each.id === sessionId);
+    const allowed = [...config.roots, ...(session ? [session.cwd] : []), attachmentsFolder(config.dataDir), uploadsFolder(config.dataDir), os.tmpdir(), '/tmp'];
+    const files = request.items.map((item) => {
+      const found = path.isAbsolute(item.path) ? allowed.map((root) => resolveInside(root, item.path)).find(Boolean) : null;
+      if (!found || isHiddenPath(found, HIDDEN_FILES)) return null;
+      const info = statSync(found);
+      return info.isFile() ? { path: found, label: item.label, size: info.size, image: SHOWN_EXTENSIONS.has(path.extname(found).slice(1).toLowerCase().replace('jpeg', 'jpg')) } : null;
+    });
+    const missing = request.items.filter((_, index) => !files[index]).map((item) => item.path);
+    return missing.length ? { missing } : sessions.showResult(sessionId, request, files.filter((file) => file !== null));
+  },
   finish: (sessionId, quiet) => sessions.finishAfterTurn(sessionId, quiet),
   switchBrowser: (sessionId, browser) => sessions.switchBrowserOnRequest(sessionId, browser),
   keepSite: (site) => applyPreferences({ keptSites: keptSitesOf([...settings.preferences.keptSites, site]) }),

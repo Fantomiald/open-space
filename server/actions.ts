@@ -2,10 +2,12 @@
 // wrote, what a search found, how many lines a file read had.
 import type { ToolOutput } from '../shared/protocol.ts';
 import { DIFF_TOOLS } from './diffs.ts';
+import { testCount } from './test-count.ts';
 import { asArray, asJson, asNumber, asString, type Json } from './json.ts';
 
 /** The lines an output keeps (the rest is counted: the thread shows the start, the session's log stays small). */
 export const MAX_OUTPUT_LINES = 60;
+const END_LINES = 12;
 const MAX_LINE = 300;
 /** What Claude Code adds to a result for the model only ("Prefer browser_batch…"). */
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
@@ -30,5 +32,10 @@ export function toolOutput(tool: string, content: unknown, result: Json): ToolOu
   const text = textOf(content).replace(REMINDER, '').replace(/\s+$/, '');
   if (!text.trim()) return null;
   const lines = text.split('\n');
-  return { lines: lines.slice(0, MAX_OUTPUT_LINES).map((line) => line.slice(0, MAX_LINE)), total: lines.length };
+  const short = (kept: string[]) => kept.map((line) => line.slice(0, MAX_LINE));
+  const tests = tool === 'Bash' ? testCount(text) : null;
+  return {
+    lines: short(lines.slice(0, MAX_OUTPUT_LINES)), total: lines.length,
+    ...(tool === 'Bash' && lines.length > MAX_OUTPUT_LINES ? { end: short(lines.slice(-END_LINES)) } : {}), ...(tests ? { tests } : {}),
+  };
 }

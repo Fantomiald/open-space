@@ -8,7 +8,7 @@ import {
   ACCOUNTS_BROWSERS, EFFORTS, FORGES, isWorkerCli, PERMISSION_MODES,
   type Aside, type BackgroundTask, type BranchRow, type BranchStatus, type CacheRequest, type ChromeView, type ClientMessage, type Conversation, type FileChange, type FileDiff, type FolderRepo,
   type GeneratedPicture, type GitPending, type ImageFailure, type LimitChoice, type LimitQuestion, type LoggedEvent, type MergeProblem, type ModelChoice, type OfficeEvent, type PendingItem, type PermissionPrompt,
-  type PullRequestLink, type Question, type QueuedMessage, type Quota, type SentFile, type ServerMessage, type SessionCache, type SessionInfo, type SlashCommand, type SubagentInfo, type UploadedFile,
+  type PullRequestLink, type Question, type QueuedMessage, type Quota, type ResultCheck, type ResultInfo, type SentFile, type ServerMessage, type SessionCache, type SessionInfo, type SlashCommand, type SubagentInfo, type TestCount, type ToolOutput, type UploadedFile,
   type WorkerCli, type WorkerDetails, type WorkerInfo, type WorkerOption, type WorktreeInfo,
 } from '../shared/protocol.ts';
 import { RUN_ENDS, type TriggerRestrict } from '../shared/triggers.ts';
@@ -83,6 +83,12 @@ const uploaded = z.object({ id: str.regex(UPLOAD_ID), name: str, size: num } sat
 const failure = z.object({ by: cli, cause: z.enum(['limit', 'signedOut', 'noImage', 'error']), reason: str } satisfies Shape<ImageFailure>);
 const sentFile = z.object({ title: str, stored: stored.nullable().catch(null), image: bool, page: may(yes), video: may(yes), size: num } satisfies Shape<SentFile>);
 
+const output = z.object({
+  lines: strs, total: num, read: may(yes), image: may(stored), end: may(strs), tests: may(z.object({ passed: num, failed: num } satisfies Shape<TestCount>)),
+} satisfies Shape<ToolOutput>);
+const check = z.object({ command: str, label: may(str), status: z.enum(['passed', 'failed', 'stale', 'unseen']), output: may(output), fixed: may(yes) } satisfies Shape<ResultCheck>);
+const result = z.object({ title: str, labels: strs, checks: array(check) } satisfies Shape<ResultInfo>);
+
 const EVENTS = {
   start: { text: str, images: may(list(stored)), files: may(list(uploaded)), handoff: may(yes), quiet: may(yes) },
   init: { model: str },
@@ -91,7 +97,7 @@ const EVENTS = {
   plan: { items: array(z.object({ text: str, status: z.enum(['pending', 'in_progress', 'completed']) })) },
   hire: { id: str, type: str, name: str, task: str, prompt: str, workflow: may(str), worker: may(cli) },
   act: { who: str, id: str, tool: str, detail: str },
-  act_done: { who: str, id: str, ok: bool, quiet: may(yes), output: may(z.object({ lines: strs, total: num, read: may(yes), image: may(stored) })) },
+  act_done: { who: str, id: str, ok: bool, quiet: may(yes), output: may(output) },
   diff: { who: str, id: str, diff },
   report: { who: str, text: str, provider: may(cli) },
   leave: { who: str, ok: bool, tokens: num, tools: num, ms: num, failure: may(failure) },
@@ -102,7 +108,7 @@ const EVENTS = {
   peer: { from: str, text: str, subagent: may(str) },
   shell: { id: str, command: str },
   shell_done: { id: str, code: num.nullable(), output: str, ms: num, byUser: may(yes) },
-  files: { who: str, caption: may(str), files: list(sentFile), generated: may(z.object({ by: cli, prompt: str, width: may(num), height: may(num), run: may(str) } satisfies Shape<GeneratedPicture>)) },
+  files: { who: str, caption: may(str), files: list(sentFile), generated: may(z.object({ by: cli, prompt: str, width: may(num), height: may(num), run: may(str) } satisfies Shape<GeneratedPicture>)), result: may(result) },
   // `bundle` is left out: a page of a machine is the single one kept in /attachments/
   artifact: { who: str, title: str, url, stored: stored.nullable().catch(null) },
   compact: { auto: bool, before: num, after: num, idle: may(yes) },

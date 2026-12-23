@@ -1,6 +1,6 @@
 // Turns a session's event log into the thread shown in the detail panel. Pure function.
 import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
-import type { BranchNews, FileDiff, GeneratedPicture, ImageFailure, LoggedEvent, PlanItem, SentFile, SessionInfo, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
+import type { BranchNews, FileDiff, GeneratedPicture, ImageFailure, LoggedEvent, PlanItem, ResultInfo, SentFile, SessionInfo, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { fileUrl, machineOf } from './machines.ts';
 
@@ -27,7 +27,7 @@ export type FeedItem =
   | { id: number; kind: 'branch'; at: number; what: BranchNews; branch: string; base: string; behind?: number }
   /** files the session (or a sub-agent: `agent`) sent the user, with what it said of them */
   /** `generated`: pictures an agent made with the generate_image tool, shown with who made them and their size */
-  | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[]; generated?: GeneratedPicture }
+  | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[]; generated?: GeneratedPicture; /** a result card, its version among those of the same title, `replaced` by a later one */ result?: ResultInfo; version?: number; replaced?: true }
   | { id: number; kind: 'artifact'; at: number; author: string | null; agent: string | null; title: string; url: string; stored: string | null; bundle: string | null }
   /** a command the user ran with "!": `code` null while it runs (or when stopped after too long), `done` once it ended */
   | { id: number; kind: 'shell'; at: number; shellId: string; command: string; output: string; code: number | null; done: boolean; ms: number; byUser: boolean };
@@ -42,6 +42,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
   /** the calls a permission request waits for or was refused for: their permission line says it, their own line is left out */
   const asking = new Set<string>();
   const shells = new Map<string, FeedItem & { kind: 'shell' }>();
+  const results = new Map<string, FeedItem & { kind: 'files' }>();
   let plan: PlanItem[] = [];
   /** where the running turn's items start: a message from another session is told at the end of the turn it started */
   let turnStart = 0;
@@ -137,7 +138,17 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'files': {
         const run = ev.generated?.run ? subagents.get(ev.generated.run)?.image : undefined;
         if (run && ev.generated) for (const file of ev.files) run.pictures.push({ file, generated: ev.generated });
-        else items.push({ id: seq, kind: 'files', at, author: author(ev.who), agent: agent(ev.who), caption: ev.caption ?? '', files: ev.files, ...(ev.generated ? { generated: ev.generated } : {}) });
+        else {
+          const item: FeedItem & { kind: 'files' } = { id: seq, kind: 'files', at, author: author(ev.who), agent: agent(ev.who), caption: ev.caption ?? '', files: ev.files, ...(ev.generated ? { generated: ev.generated } : {}) };
+          if (ev.result) {
+            const subject = ev.result.title.toLowerCase();
+            const before = results.get(subject);
+            if (before) before.replaced = true;
+            Object.assign(item, { result: ev.result, version: (before?.version ?? 0) + 1 });
+            results.set(subject, item);
+          }
+          items.push(item);
+        }
         break;
       }
       case 'artifact': items.push({ id: seq, kind: 'artifact', at, author: author(ev.who), agent: agent(ev.who), title: ev.title, url: ev.url, stored: ev.stored, bundle: ev.bundle ?? null }); break;
@@ -155,6 +166,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'compact': items.push({ id: seq, kind: 'notice', at, text: t.session.feed.compacted(ev.auto, ev.before, ev.after, ev.idle === true) }); break;
       case 'cleared':
         items.length = 0;
+        results.clear();
         plan = [];
         turnStart = 0;
         items.push({ id: seq, kind: 'notice', at, text: t.session.feed.cleared });
@@ -209,6 +221,8 @@ export type ThreadEntry = Exclude<FeedItem, { kind: 'tool' }> | ToolRun | Action
 const isPictureRun = (item: FeedItem): item is PictureRun => item.kind === 'subagent' && !!item.image;
 
 const asksPicture = (item: FeedItem & { kind: 'tool' }) => item.ok !== false && (/^mcp__.+__generate_image$/.test(item.tool) || (item.tool === 'ToolSearch' && item.detail.includes('generate_image')));
+
+const showsResult = (item: FeedItem & { kind: 'tool' }) => /^mcp__.+__show_result$/.test(item.tool) || (item.tool === 'ToolSearch' && item.detail === 'select:mcp__open-space__show_result');
 
 export interface PublishedPage { url: string; title: string; copy: string | null }
 
@@ -275,7 +289,7 @@ export function threadOf(items: readonly FeedItem[], agent: string | null, detai
       continue;
     }
     if (item.kind !== 'tool') { entries.push(item); continue; }
-    if (item.asked || (agent === null && asksPicture(item))) continue;
+    if (item.asked || (agent === null && (asksPicture(item) || showsResult(item)))) continue;
     if (detailed) { entries.push({ id: item.id, kind: item.diff ? 'diff' : 'action', call: item }); continue; }
     if (last?.kind === 'tools') last.tools.push(item);
     else entries.push({ id: item.id, kind: 'tools', tools: [item] });

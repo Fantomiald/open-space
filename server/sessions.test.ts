@@ -1752,6 +1752,30 @@ describe('a normal turn', () => {
     await manager.shutdown();
   });
 
+  it('shows a result card: one subject a turn, its checks read from the commands it ran', async () => {
+    const { manager, processes, messages } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'add an export button' });
+    const emit = (message: Record<string, unknown>) => processes[0].handlers.onMessage(message);
+    emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'npm test' } }] } });
+    emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'b1', content: 'ok' }] } });
+    const file = path.join(projectA(), 'after.png');
+    writeFileSync(file, 'x');
+    const files = [{ path: file, label: 'After', size: 1, image: true }];
+    const request = { title: 'Export', items: files, checks: [{ command: 'npm test', label: 'Tests' }, { command: 'npm run lint', label: '' }] };
+    const checks = [{ command: 'npm test', status: 'passed', output: { lines: ['ok'], total: 1 }, label: 'Tests' }, { command: 'npm run lint', status: 'unseen' }];
+    assert.equal(await manager.showResult(id, request, [...files, { ...files[0], label: 'Before' }]), 'sameImage');
+    assert.deepEqual(await manager.showResult(id, request, files), checks);
+    assert.equal(await manager.showResult(id, { ...request, title: 'Another' }, files), 'oneCard');
+    assert.equal(await manager.showResult(id, { title: 'Export', items: [], checks: [{ command: 'npm run lint', label: '' }] }, []), 'noProof');
+    assert.deepEqual(await manager.showResult(id, { ...request, title: 'export' }, files), checks, 'the same subject again');
+    const cards = messages.flatMap((m) => (m.t === 'ev' && m.sessionId === id && m.ev.k === 'files' ? [m.ev] : []));
+    assert.equal(cards.length, 2);
+    assert.deepEqual(cards[0].result, { title: 'Export', labels: ['After'], checks });
+    assert.ok(cards[0].files[0].stored && cards[0].files[0].image);
+    await manager.shutdown();
+  });
+
   it('keeps the whole caption of the files Claude sends', async () => {
     const { manager, processes, messages } = setup();
     await manager.init();

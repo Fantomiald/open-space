@@ -8,10 +8,11 @@ import { cut, permissionDetail, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, AttentionKind, ResultCheck, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import { effortOption, speedOption, switchOf } from '../shared/agent-options.ts';
 import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
+import { CommandLog, type ResultItem, type ResultRequest } from './result-card.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
 import { foldTag, renamedTags, renamedTagsByHand, tagsByHand } from '../shared/tags.ts';
@@ -301,8 +302,13 @@ export class Session {
     this.record({ k: 'note', text: st.sessions.nextMessageContinues });
   }
 
+  private readonly commandLog = new CommandLog();
+  private shownResult: string | null = null;
+
   /** Records an event in the log and sends it to the clients. */
   private record(ev: OfficeEvent) {
+    this.commandLog.note(ev);
+    if (ev.k === 'start' || ev.k === 'end') this.shownResult = null;
     const logged = this.deps.log.append(this.now(), ev);
     this.deps.broadcast({ t: 'ev', sessionId: this.info.id, seq: logged.seq, at: logged.at, ev });
   }
@@ -914,19 +920,8 @@ export class Session {
       saveImage: (image) => this.deps.saveImage(image),
       onContext: ({ used, max }) => { this.info.context = { used: used ?? this.info.context?.used ?? 0, max: max ?? this.info.context?.max ?? 0 }; },
       onFiles: (who, caption, files, display, generated) => this.afterCopies(async () => {
-        const stored = await Promise.all(files.map((file) => this.deps.copyFile?.(file.path) ?? null));
-        this.onEvent({
-          k: 'files', who, ...(caption.trim() ? { caption } : {}), ...(generated ? { generated } : {}),
-          files: files.map((file, index) => {
-            const extension = stored[index]?.split('.').pop();
-            // a page is previewed unless Claude sent it as a mere attachment ('attach'); an SVG is a picture
-            return {
-              title: path.basename(file.path), stored: stored[index], image: file.image || extension === 'svg', size: file.size,
-              ...(extension === 'html' && display !== 'attach' ? { page: true as const } : {}),
-              ...(extension && VIDEO_EXTENSIONS.has(extension) && display !== 'attach' ? { video: true as const } : {}),
-            };
-          }),
-        });
+        const sent = await this.keepFiles(files, display);
+        this.onEvent({ k: 'files', who, ...(caption.trim() ? { caption } : {}), ...(generated ? { generated } : {}), files: sent });
       }),
       onArtifact: (who, artifact) => this.afterCopies(async () => {
         const stored = artifact.path ? await this.deps.copyFile?.(artifact.path) ?? null : null;
@@ -1222,6 +1217,33 @@ export class Session {
   /** Sub-agents and commands still at work in the background would die with the process, and Remote Control with it. */
   private keepsProcess() {
     return this.info.subagents.length > 0 || !!this.info.background || !!this.remote;
+  }
+
+  private async keepFiles(files: readonly { path: string; size: number; image: boolean }[], display: string): Promise<SentFile[]> {
+    const stored = await Promise.all(files.map((file) => this.deps.copyFile?.(file.path) ?? null));
+    return files.map((file, index) => {
+      const extension = stored[index]?.split('.').pop();
+      // a page is previewed unless Claude sent it as a mere attachment ('attach'); an SVG is a picture
+      return {
+        title: path.basename(file.path), stored: stored[index], image: file.image || extension === 'svg', size: file.size,
+        ...(extension === 'html' && display !== 'attach' ? { page: true as const } : {}),
+        ...(extension && VIDEO_EXTENSIONS.has(extension) && display !== 'attach' ? { video: true as const } : {}),
+      };
+    });
+  }
+
+  /** Shows a result card in the thread, one subject a turn: the same title again replaces the card. */
+  async showResult(request: ResultRequest, files: readonly (ResultItem & { size: number; image: boolean })[]): Promise<ResultCheck[] | 'oneCard' | 'noProof' | 'sameImage'> {
+    const subject = request.title.toLowerCase();
+    if (this.shownResult !== null && this.shownResult !== subject) return 'oneCard';
+    const checks = request.checks.map(({ command, label }) => ({ ...this.commandLog.check(command), ...(label ? { label } : {}) }));
+    if (!files.length && checks.every((check) => check.status === 'unseen')) return 'noProof';
+    const sent = await this.keepFiles(files, 'render');
+    const kept = sent.flatMap((file) => file.stored ?? []);
+    if (new Set(kept).size < kept.length) return 'sameImage';
+    this.shownResult = subject;
+    this.onEvent({ k: 'files', who: 'chef', caption: request.title, files: sent, result: { title: request.title, labels: files.map((file) => file.label), checks } });
+    return checks;
   }
 
   private afterCopies(task: () => Promise<void>) {
