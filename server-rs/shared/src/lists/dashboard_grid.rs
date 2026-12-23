@@ -13,6 +13,8 @@ pub const DASHBOARD_GAP: f64 = 12.0;
 const TITLE_BAR: f64 = 51.0;
 /// The grid width a mod's own size is turned into cells for, when nothing else tells (a laptop's page).
 const USUAL_WIDTH: f64 = 1400.0;
+/// The most rows a new or resized tile takes: far past any page, and near enough to be walked row by row.
+const FARTHEST_ROW: f64 = 10_000.0;
 
 fn overlap(a: &DashboardTile, b: &DashboardTile) -> bool {
     a.r#mod != b.r#mod && a.x.0 < b.x.0 + b.w.0 && b.x.0 < a.x.0 + a.w.0 && a.y.0 < b.y.0 + b.h.0 && b.y.0 < a.y.0 + a.h.0
@@ -47,6 +49,8 @@ fn in_order(tiles: &[DashboardTile], placed: &[DashboardTile]) -> Vec<DashboardT
 pub fn compact(tiles: &[DashboardTile], first: Option<&str>) -> Vec<DashboardTile> {
     let mut placed: Vec<DashboardTile> = Vec::new();
     for mut tile in sorted(tiles, first) {
+        // nothing is under the lowest tile: start there, however far down the tile was asked
+        tile.y.0 = tile.y.0.min(placed.iter().map(|each| each.y.0 + each.h.0).fold(0.0, f64::max));
         while tile.y.0 > 0.0 {
             tile.y.0 -= 1.0;
             if placed.iter().any(|each| overlap(&tile, each)) {
@@ -83,14 +87,17 @@ pub fn move_tile(tiles: &[DashboardTile], r#mod: &str, x: f64, y: f64) -> Vec<Da
 /// Tile `mod` given w columns and h rows from where it stands, no smaller than the minimum nor past the grid's right edge.
 pub fn resize_tile(tiles: &[DashboardTile], r#mod: &str, w: f64, h: f64) -> Vec<DashboardTile> {
     match tiles.iter().find(|each| each.r#mod == r#mod) {
-        Some(tile) => settle(tiles, DashboardTile { w: Num(within(w, TILE_MIN_W, DASHBOARD_COLUMNS - tile.x.0)), h: Num(round(h).max(TILE_MIN_H)), ..tile.clone() }),
+        Some(tile) => {
+            settle(tiles, DashboardTile { w: Num(within(w, TILE_MIN_W, DASHBOARD_COLUMNS - tile.x.0)), h: Num(round(h).clamp(TILE_MIN_H, FARTHEST_ROW)), ..tile.clone() })
+        }
         None => tiles.to_vec(),
     }
 }
 
 /// A new tile of w × h for `mod`, in the first free spot reading the grid from the top left.
 pub fn add_tile(tiles: &[DashboardTile], r#mod: &str, w: f64, h: f64) -> Vec<DashboardTile> {
-    let mut tile = DashboardTile { r#mod: r#mod.to_owned(), x: Num(0.0), y: Num(0.0), w: Num(within(w, TILE_MIN_W, DASHBOARD_COLUMNS)), h: Num(round(h).max(TILE_MIN_H)) };
+    let mut tile =
+        DashboardTile { r#mod: r#mod.to_owned(), x: Num(0.0), y: Num(0.0), w: Num(within(w, TILE_MIN_W, DASHBOARD_COLUMNS)), h: Num(round(h).clamp(TILE_MIN_H, FARTHEST_ROW)) };
     while tiles.iter().any(|each| overlap(&tile, each)) {
         tile.x.0 += 1.0;
         if tile.x.0 + tile.w.0 > DASHBOARD_COLUMNS {
@@ -301,5 +308,13 @@ mod tests {
     fn puts_a_tile_where_it_is_asked() {
         let tiles = arrange_tiles(&asked(json!([{ "mod": "a", "w": 12 }, { "mod": "b", "x": 0, "y": 0, "w": 4, "h": 4 }, { "mod": "b" }])), |_| (6.0, 8.0));
         assert_eq!(at(&tiles), json!({ "a": [0, 4], "b": [0, 0] }));
+    }
+
+    #[test]
+    fn answers_at_once_when_an_agent_asks_for_a_row_out_of_reach() {
+        let tiles = arrange_tiles(&asked(json!([{ "mod": "a", "h": 1e18 }, { "mod": "b", "y": 1e300 }, { "mod": "c", "x": 0, "y": 1e18 }])), |_| (6.0, 8.0));
+        assert_eq!(at(&tiles), json!({ "a": [0, 0], "b": [6, 0], "c": [0, 10000] }), "under the tall one");
+        assert_eq!(tiles[0].h.0, 10000.0);
+        assert_eq!(resize_tile(&tiles, "b", 6.0, 1e18)[1].h.0, 10000.0);
     }
 }
