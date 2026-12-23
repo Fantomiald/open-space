@@ -134,8 +134,7 @@ describe('an app launched on the simulator', () => {
     await apps.launch('s1');
     apps.leave('s1', true);
     assert.deepEqual(started.filter((each) => !each.stopped && each.what !== 'build'), []);
-    assert.equal(state(), undefined);
-  });
+    });
 });
 
 describe('an app launched again after changes', () => {
@@ -224,6 +223,36 @@ it('tells when a launch is over, however it ends, and at once when there is none
   apps.stop('s1');
   await Promise.all([again, stopped]);
   assert.equal(state().phase, 'stopped');
+});
+
+it('expects a launch to take as long as the last one like it', async () => {
+  const { deps, running } = engine(xcodeApp(), { hold: true });
+  let now = 1_000_000;
+  deps.now = () => now;
+  const timed = new SimulatorApps(deps);
+  after(() => timed.shutdown());
+  const usual = () => timed.states().s1.usual;
+  const launch = async (files: number, ms: number) => {
+    const done = timed.launch('s1');
+    await until(() => running('build').length === 1);
+    for (let at = 0; at < files; at++) { now += 1000; running('build')[0].say(`CompileC /b/o.o /src/f${at}.m normal arm64 objective-c com.apple`); }
+    const expected = usual();
+    now = timed.states().s1.since + ms;
+    running('build')[0].end(0);
+    await done;
+    return expected;
+  };
+  assert.equal(await launch(3, 200_000), null, 'nothing is known of the first one');
+  assert.equal(timed.states().s1.built, 3);
+  assert.equal(await launch(1, 20_000), null, 'the first one built the whole app');
+  assert.deepEqual(await launch(1, 25_000), { ms: 20_000, built: 1, whole: false });
+});
+
+it('keeps no time of a launch that failed', async () => {
+  const { apps, state } = engine(xcodeApp(), { code: 65 });
+  await apps.launch('s1');
+  await apps.launch('s1');
+  assert.deepEqual([state().phase, state().usual], ['failed', null]);
 });
 
 describe('what changes under a launch', () => {

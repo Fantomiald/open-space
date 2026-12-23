@@ -2176,6 +2176,16 @@ describe('the simulator tool', () => {
     assert.doesNotMatch((await run(at(fakeApps(true).apps), { action: 'launch' })).content[0].text!, /screen/);
   });
 
+  it('says how far a launch is, and makes up no time left', async () => {
+    const { api } = withSimulator(), { apps } = fakeApps(), idle = apps.states().s1;
+    const at = (more: Partial<SimulatorApp>) => ({ ...api, simulators: { ...api.simulators, apps: { ...apps, states: () => ({ s1: { ...idle, phase: 'launching', step: 'compile', since: Date.now() - 60_000, ...more } as SimulatorApp }) } } }) satisfies OpenSpaceApi;
+    const told = async (more: Partial<SimulatorApp>) => JSON.parse((await read(at(more), { action: 'state' })).content[0].text!) as Record<string, unknown>;
+    const known = await told({ built: 12, usual: { ms: 90_000, built: 40, whole: false } });
+    assert.deepEqual([known.elapsedSeconds, known.filesCompiled, known.usuallySeconds, known.aboutSecondsLeft], [60, 12, 90, 30]);
+    const first = await told({ usual: null });
+    assert.deepEqual([first.elapsedSeconds, first.usuallySeconds, first.aboutSecondsLeft], [60, undefined, undefined]);
+  });
+
   it('sets the device for a test, all at once, and nothing when one value is wrong', async () => {
     const { api } = withSimulator(), { settings, set } = fakeSettings();
     const at = { ...api, simulators: { ...api.simulators, settings } } satisfies OpenSpaceApi;

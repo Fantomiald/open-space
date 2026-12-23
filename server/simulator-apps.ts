@@ -14,6 +14,7 @@ import { isAndroid } from '../shared/simulator.ts';
 import { appModules, builtApk, closeAndroid, devClientLink, gradleCommand, gradleErrors, gradleTask, installAndroid, installedAndroid, logcatLine, openAndroid, openLink, processOf, reachMetro, startsCodeOnAndroid, uninstallAndroid } from './android-apps.ts';
 import type { Adb } from './android-settings.ts';
 import { type BuiltApp, buildErrors, builtApp, compiledFile, installedApps, logPredicate, metroLine, printedLine, runningApps, type Said, schemeFor, schemesOf, startsCode, systemLine } from './ios-build.ts';
+import { LaunchTimes } from './launch-times.ts';
 import { findApps, type IosApp, projectIn, usesSwiftPackages, xcodeArguments } from './ios-apps.ts';
 import { asJson, asString, type Json } from './json.ts';
 import { signalTree } from './process-tree.ts';
@@ -104,6 +105,8 @@ interface Session {
   /** told once no launch is under way */
   onEnd: (() => void)[];
   number: number;
+  /** the launch under way, as its duration is kept: which app, and whether it builds the whole of it */
+  timed: { app: string; whole: boolean };
   /** its files when the app was last launched, and whether a turn ended while it was */
   mark: string;
   again: boolean;
@@ -113,6 +116,8 @@ type Choice = Partial<Pick<SimulatorApp, 'chosen' | 'configuration' | 'relaunch'
 
 export interface SimulatorAppsDeps {
   file?: string;
+  /** where the durations of the launches are kept */
+  timesFile?: string;
   nodeFor?: (root: string) => Promise<string | null>;
   run: Run;
   start: Start;
@@ -166,11 +171,13 @@ export class SimulatorApps {
   private readonly builds = new Map<string, Promise<unknown>>();
   private readonly podsTried = new Map<string, string>();
   private readonly choices: Map<string, Choice>;
+  private readonly times: LaunchTimes;
 
   constructor(deps: SimulatorAppsDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
     this.choices = readChoices(deps.file);
+    this.times = new LaunchTimes(deps.timesFile);
   }
 
   states(): Record<string, SimulatorApp> {
@@ -208,7 +215,7 @@ export class SimulatorApps {
     }
     const kept = this.choices.get(sessionId);
     const session: Session = {
-      node: null, folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, beside: new Map(), logs: [], waiting: [], warnings: [], code: Promise.resolve(), onEnd: [], number: 0, mark: '', again: false,
+      node: null, folder, found, turn: 0, work: null, ending: Promise.resolve(), metro: null, port: null, udid: null, open: null, beside: new Map(), logs: [], waiting: [], warnings: [], code: Promise.resolve(), onEnd: [], number: 0, timed: { app: '', whole: false }, mark: '', again: false,
       state: { apps, chosen: apps.find((app) => app.id === kept?.chosen)?.id ?? apps[0]?.id ?? null, configuration: kept?.configuration ?? 'Debug', bundleId: null, relaunch: kept?.relaunch ?? false, outdated: false, phase: 'idle', step: null, file: '', since: this.now(), took: 0, failure: null, errors: [], output: '', metro: null, beside: {}, warned: 0, failed: 0 },
     };
     this.sessions.set(sessionId, session);
@@ -251,10 +258,11 @@ export class SimulatorApps {
     const turn = ++session.turn;
     const step = (next: AppStep) => {
       if (session.turn !== turn) throw new CalledOff();
+      if (next === 'project' || next === 'pods') this.expect(sessionId, session, { whole: true });
       this.change(sessionId, session, { step: next, file: '' });
     };
     this.wipe(sessionId, session);
-    this.change(sessionId, session, { phase: 'launching', step: 'device', file: '', since: this.now(), failure: null, errors: [], output: '', outdated: false, warned: 0, failed: 0 });
+    this.change(sessionId, session, { phase: 'launching', step: 'device', file: '', since: this.now(), built: 0, usual: null, failure: null, errors: [], output: '', outdated: false, warned: 0, failed: 0 });
     try {
       await session.ending;
       step('device');
@@ -263,6 +271,8 @@ export class SimulatorApps {
       const current = () => session.turn === turn;
       session.node = isScript(app) ? await this.deps.nodeFor?.(app.root).catch(() => null) ?? null : null;
       const android = isAndroid(udid), native = android ? androidFolder(app) : app.native;
+      const timed = [native, app.target || app.id, session.state.configuration].join('\n');
+      this.expect(sessionId, session, { app: timed, whole: !this.times.knows(timed) });
       if (isScript(app)) await this.alone(native, () => (android ? this.prepareAndroid(session, app, step) : this.prepare(session, app, step)));
       session.mark = await this.deps.mark(codeFolder(session)).catch(() => '');
       const reloads = reloadsCode(app, session.state.configuration);
@@ -284,7 +294,10 @@ export class SimulatorApps {
       if (reloads && !android) await this.deps.run(XCRUN, ['simctl', 'spawn', udid, 'defaults', 'write', built.bundleId, 'RCT_jsLocation', `localhost:${session.port}`]);
       if (android) await this.openOnAndroid(sessionId, session, app, udid, built, configuration, reloads, current);
       else await this.open(sessionId, session, app, udid, built, configuration, reloads, current);
-      if (current() && session.state.phase === 'launching') this.change(sessionId, session, { phase: 'running', step: null, since: this.now() });
+      if (current() && session.state.phase === 'launching') {
+        this.keepTime(session);
+        this.change(sessionId, session, { phase: 'running', step: null, since: this.now() });
+      }
       if (current()) for (const each of this.deps.beside(sessionId)) void this.openBeside(sessionId, each);
       await session.code;
     } catch (error) {
@@ -303,6 +316,24 @@ export class SimulatorApps {
       const timer = setTimeout(resolve, CODE_MS);
       session.onCode = () => { clearTimeout(timer); resolve(); };
     });
+  }
+
+  /** What the launch under way is, known better as it goes: how long it should take follows. */
+  private expect(sessionId: string, session: Session, known: Partial<Session['timed']>) {
+    session.timed = { ...session.timed, ...known };
+    this.change(sessionId, session, { usual: this.times.usual(session.timed.app, session.timed.whole, session.state.built ?? 0) });
+  }
+
+  private keepTime({ timed: { app, whole }, state }: Session) {
+    try { this.times.add(app, { ms: this.now() - state.since, built: state.built ?? 0, whole }); } catch (error) { this.deps.log('cannot write down how long the launch took', error); }
+  }
+
+  /** A file (a task, for Gradle) more is compiled: told to the pages at their pace. */
+  private compiled(sessionId: string, session: Session, file: string, last: { at: number; count: number }) {
+    last.count++;
+    if (this.now() - last.at < LOG_EVERY_MS) return;
+    last.at = this.now();
+    this.change(sessionId, session, { file, built: last.count, usual: this.times.usual(session.timed.app, session.timed.whole, last.count) });
   }
 
   private adb(udid: string): Adb {
@@ -330,14 +361,13 @@ export class SimulatorApps {
     const command = gradleCommand(native, module, configuration, isScript(app) ? abi : null);
     if (!command) throw new LaunchError('tool', 'gradlew');
     if (!current()) throw new CalledOff();
-    let output = '', printed = '', shown = 0;
+    let output = '', printed = '';
+    const last = { at: 0, count: 0 };
     const process = this.deps.start(command[0], command[1], { cwd: native, node: session.node, onLine: (line) => {
       output = `${output}${line}\n`.slice(-MAX_OUTPUT);
       if (printed.length < MAX_SOURCE && /error|^e: /i.test(line)) printed += `${line}\n`;
       const file = gradleTask(line);
-      if (!file || !current() || this.now() - shown < LOG_EVERY_MS) return;
-      shown = this.now();
-      this.change(sessionId, session, { file });
+      if (file && current()) this.compiled(sessionId, session, file, last);
     } });
     session.work = process;
     const timer = setTimeout(() => process.stop(), BUILD_MS);
@@ -345,6 +375,7 @@ export class SimulatorApps {
     clearTimeout(timer);
     if (session.work === process) session.work = null;
     if (!current()) throw new CalledOff();
+    this.change(sessionId, session, { built: last.count });
     if (code !== 0) {
       this.change(sessionId, session, { errors: gradleErrors(printed, folderNames(session.folder), (file) => readSource(session.folder, file)) });
       throw new LaunchError('build', output);
@@ -495,13 +526,12 @@ export class SimulatorApps {
     try {
       if (!current()) throw new CalledOff();
       const bundle = path.join(results, 'build.xcresult');
-      let output = '', shown = 0;
+      let output = '';
+      const last = { at: 0, count: 0 };
       const process = this.deps.start(XCODEBUILD, [...what, '-resultBundlePath', bundle, 'ENABLE_ONLY_ACTIVE_RESOURCES=NO', 'build'], { cwd: app.native, node: session.node, onLine: (line) => {
         output = `${output}${line}\n`.slice(-MAX_OUTPUT);
         const file = compiledFile(line);
-        if (!file || !current() || this.now() - shown < LOG_EVERY_MS) return;
-        shown = this.now();
-        this.change(sessionId, session, { file });
+        if (file && current()) this.compiled(sessionId, session, file, last);
       } });
       session.work = process;
       const timer = setTimeout(() => process.stop(), BUILD_MS);
@@ -509,6 +539,7 @@ export class SimulatorApps {
       clearTimeout(timer);
       if (session.work === process) session.work = null;
       if (!current()) throw new CalledOff();
+      this.change(sessionId, session, { built: last.count });
       if (code !== 0) {
         const read = await this.deps.run(XCRUN, ['xcresulttool', 'get', 'build-results', '--path', bundle, '--compact'], { timeout: SETTINGS_MS });
         let errors: SimulatorApp['errors'] = [];

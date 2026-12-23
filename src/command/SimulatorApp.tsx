@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { sessionOfSimulator } from '../../shared/simulator.ts';
-import { type AppLog, type FoundApp, type InstalledApp, reloadsCode, type SimulatorApp, type SimulatorAppAction } from '../../shared/simulator-app.ts';
+import { type AppLog, type FoundApp, type InstalledApp, launchProgress, launchSteps, reloadsCode, type SimulatorApp, type SimulatorAppAction } from '../../shared/simulator-app.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { clockTime } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
-import { type Dropped, filesOf, isAppType, type LogFilter, mayHoldApp, shownLogs, troubleOf } from '../state/simulator-app.ts';
+import { type Dropped, filesOf, isAppType, type LogFilter, mayHoldApp, roundLeft, shownLogs, troubleOf } from '../state/simulator-app.ts';
 import { useFiles } from '../state/files.ts';
 import { useSessions } from '../state/sessions.ts';
+import { FibreLine } from './Fibre.tsx';
 import { AlertIcon, BackIcon, CheckIcon, ChevronDownIcon, CleanIcon, CloseIcon, DownloadIcon, LogsIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, RemoveIcon, SearchIcon, SendUpIcon, SquareStopIcon, StartingIcon, TidyIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Segmented } from './Segmented.tsx';
@@ -76,14 +77,16 @@ export function AppBar({ session, app, logOpen, onLog, onApps, trouble }: {
   const words = t.session.simulator.app;
   const act = useAppAct(session.id);
   const { phase } = app;
+  const android = useSessions((s) => !!s.simulators[session.id]?.platform);
   const reloads = !app.outdated && reloadsCode(chosenApp(app), app.configuration);
   const tools = useRef<HTMLDivElement>(null);
   useKeptFocus(tools, phase);
   return (
     <header className="cp-panel-view__head cp-browser__bar cp-sim__app">
       <span className="cp-sr-only" role="status">{phase === 'launching' ? words.steps[app.step ?? 'device'] : phase === 'failed' ? words.failedTitle[app.failure ?? 'tool'] : words.phases[phase]}</span>
+      {phase === 'launching' && <LaunchBar app={app} />}
       <AppMenu session={session} app={app} />
-      <AppStatus id={statusButton(session.id)} app={app} trouble={trouble} />
+      <AppStatus id={statusButton(session.id)} app={app} android={android} trouble={trouble} />
       <div ref={tools} className="cp-sim__tools">
         {phase === 'launching' ? <Tooltip key="stop" text={words.hints.stop}><button type="button" className="cp-button" onClick={() => act({ kind: 'stop' })}><SquareStopIcon /><span>{words.stop}</span></button></Tooltip>
           : phase === 'running' ? (
@@ -102,9 +105,9 @@ export function AppBar({ session, app, logOpen, onLog, onApps, trouble }: {
   );
 }
 
-function AppStatus({ id, app, trouble }: { id: string; app: SimulatorApp; trouble: { shown: boolean; toggle: () => void } }) {
+function AppStatus({ id, app, android, trouble }: { id: string; app: SimulatorApp; android: boolean; trouble: { shown: boolean; toggle: () => void } }) {
   const words = t.session.simulator.app;
-  if (app.phase === 'launching') return <Launching app={app} />;
+  if (app.phase === 'launching') return <Launching app={app} android={android} />;
   if (app.phase === 'failed' || app.phase === 'crashed') {
     const label = app.phase === 'crashed' ? words.phases.crashed : app.errors.length ? words.errors(app.errors.length) : words.failed;
     return (
@@ -116,17 +119,35 @@ function AppStatus({ id, app, trouble }: { id: string; app: SimulatorApp; troubl
   return <span className="cp-sim__status" data-on={app.phase === 'running'}><span className="cp-sim__led" /><span>{words.phases[app.phase]}</span></span>;
 }
 
-function Launching({ app }: { app: SimulatorApp }) {
+/** The step under way and the time left, from a past launch like it; else the time spent and what is compiled so far. */
+function Launching({ app, android }: { app: SimulatorApp; android: boolean }) {
   const words = t.session.simulator.app;
-  const now = useNow(1000);
-  const step = app.step ?? 'device';
+  const { elapsed, left, late } = launchProgress(app, useNow(1000));
+  const step = app.step ?? 'device', steps = launchSteps(chosenApp(app), app.configuration, android);
+  const time = (ms: number) => words.elapsed(Math.round(ms / 1000));
+  const built = app.built ? words.built(app.built, android) : '';
+  const details = [
+    words.stepOf(words.steps[step], steps.indexOf(step) + 1, steps.length),
+    app.usual ? words.usually(time(elapsed), time(app.usual.ms), late) : words.noEstimate(time(elapsed)),
+    built, app.file && words.compiling(app.file),
+  ].filter(Boolean).join(' · ');
   return (
-    <span className="cp-sim__status">
-      <StartingIcon />
-      <strong title={app.file || undefined}>{step === 'compile' && app.file ? words.compiling(app.file) : words.steps[step]}</strong>
-      <span className="cp-sim__time">{words.elapsed(Math.max(0, Math.round((now - app.since) / 1000)))}</span>
-    </span>
+    <Tooltip text={details}>
+      <span className="cp-sim__status">
+        <StartingIcon />
+        <strong>{words.shortSteps[step]}</strong>
+        {left === null && step === 'compile' && built && <span className="cp-sim__built">{built}</span>}
+        <span className="cp-sim__time">{left === null ? time(elapsed) : words.left(roundLeft(left))}</span>
+      </span>
+    </Tooltip>
   );
+}
+
+/** Along the bottom of the bar: how far the launch is, the fibre running in what is done; across the whole bar while no past launch tells. */
+function LaunchBar({ app }: { app: SimulatorApp }) {
+  const { share } = launchProgress(app, useNow(1000));
+  if (share === null) return <FibreLine />;
+  return <span className="cp-sim__progress" role="progressbar" aria-label={t.session.simulator.app.progress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}><span style={{ width: `${share * 100}%` }}><FibreLine /></span></span>;
 }
 
 /** Which app of the folder is launched, how, and whether it is again once the session changed it. */

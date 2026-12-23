@@ -20,7 +20,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
 import { MAX_SIMULATOR_TEXT, MAX_SIMULATORS, SIMULATOR_FOLDS, simulatorsOf, type SimulatorState } from '../shared/simulator.ts';
-import type { LogLevel, SimulatorApp } from '../shared/simulator-app.ts';
+import { launchProgress, type LogLevel, type SimulatorApp } from '../shared/simulator-app.ts';
 import type { SimulatorApps } from './simulator-apps.ts';
 import type { Phones } from './phones.ts';
 import { ElementError } from './simulators.ts';
@@ -1044,6 +1044,12 @@ const ANSWER_MS = 45_000;
 const LOG_LEVELS: readonly LogLevel[] = ['info', 'warn', 'error'];
 const MAX_TOLD_LOGS = 200;
 
+/** How far a launch is, in seconds; `usually` is how long one like it took, left out when none is known. */
+function toldProgress(app: SimulatorApp): Json {
+  const { elapsed, left } = launchProgress(app, Date.now()), seconds = (ms: number) => Math.round(ms / 1000);
+  return { elapsedSeconds: seconds(elapsed), ...(app.built ? { filesCompiled: app.built } : {}), ...(app.usual ? { usuallySeconds: seconds(app.usual.ms) } : {}), ...(left === null ? {} : { aboutSecondsLeft: seconds(left) }) };
+}
+
 /** Whether `work` ended in the time a client waits for an answer; it goes on all the same. */
 async function inTime(work: Promise<unknown>): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
@@ -1055,7 +1061,7 @@ async function inTime(work: Promise<unknown>): Promise<boolean> {
 function toldApp(app: SimulatorApp, asked = false, screen = ''): Json {
   const chosen = app.apps.find((each) => each.id === app.chosen);
   const told = {
-    app: chosen?.name, ...(app.apps.length > 1 ? { apps: app.apps.map(({ id, name }) => ({ id, name })) } : {}), kind: chosen?.kind, configuration: app.configuration, state: app.phase, ...(app.step ? { step: app.step } : {}),
+    app: chosen?.name, ...(app.apps.length > 1 ? { apps: app.apps.map(({ id, name }) => ({ id, name })) } : {}), kind: chosen?.kind, configuration: app.configuration, state: app.phase, ...(app.step ? { step: app.step } : {}), ...(app.phase === 'launching' ? toldProgress(app) : {}),
     ...(app.warned || app.failed ? { log: `${app.failed} errors, ${app.warned} warnings: simulator_app_state, action "log"` } : {}),
     ...(Object.keys(app.beside).length ? { otherDevices: app.beside } : {}),
     ...(app.failure ? { failed: app.failure } : {}), ...(app.errors.length ? { errors: app.errors } : app.output ? { output: app.output } : {}),

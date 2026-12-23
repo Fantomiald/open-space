@@ -1457,6 +1457,10 @@ button.cp-sim__picked:hover { background: var(--tint-2); }
 .cp-sim__status > :is(strong, span:not(.cp-icon, .cp-sim__led)) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cp-sim__status > strong { font-weight: var(--weight-regular); color: var(--color-text); }
 .cp-sim__status > .cp-sim__time { flex: none; }
+.cp-sim__app { position: relative; }
+.cp-sim__progress { position: absolute; inset: auto 0 -1px; height: 2px; overflow: hidden; background: var(--tint-2); }
+.cp-sim__progress > span { position: relative; display: block; height: 100%; overflow: hidden; background: color-mix(in srgb, var(--tone-work) 55%, transparent); }
+@container (max-width: 26rem) { .cp-sim__status > .cp-sim__built { display: none; } }
 .cp-sim__status > .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; color: var(--tone-work); }
 .cp-sim__status[data-trouble] > .cp-icon { color: var(--tone-error); }
 button.cp-sim__status { flex: 0 1 auto; }

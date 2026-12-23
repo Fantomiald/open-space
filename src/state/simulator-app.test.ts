@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { type AppLog, MAX_APP_LOGS } from '../../shared/simulator-app.ts';
-import { type Dropped, filesOf, mayHoldApp, mergeLogs, shownLogs, troubleOf } from './simulator-app.ts';
+import { type Dropped, filesOf, mayHoldApp, mergeLogs, roundLeft, shownLogs, troubleOf } from './simulator-app.ts';
 
 const line = (n: number, text = `ligne ${n}`, level: AppLog['level'] = 'info'): AppLog => ({ n, at: n, level, text });
 
@@ -19,6 +19,10 @@ describe('the log of the simulator’s app', () => {
     assert.deepEqual(shownLogs(logs, 'all', ' RANDO ').map((entry) => entry.n), [1, 2]);
     assert.deepEqual(shownLogs(logs, 'error', '').map((entry) => entry.n), [2]);
   });
+});
+
+it('tells the time left no closer than an estimate can', () => {
+  assert.deepEqual([0, 3000, 12_000, 54_000, 56_000, 80_000, 108_000, 290_000].map(roundLeft), [10, 10, 20, 60, 60, 90, 120, 300]);
 });
 
 describe('what the session is told of a failure', () => {
