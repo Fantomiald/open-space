@@ -2,7 +2,6 @@
 
 use std::collections::BTreeSet;
 
-
 use super::Effects;
 use super::store::{Connection, Store, scope};
 use crate::protocol::{ClientMessage, MachineState, Message};
@@ -11,6 +10,9 @@ use crate::rules::machines::{QUIET, named_machine};
 pub mod computer;
 pub mod files;
 pub mod lanes;
+pub mod mod_data;
+pub mod modpage;
+pub mod mods;
 pub mod modview;
 pub mod picture;
 pub mod tabs;
@@ -42,9 +44,15 @@ pub enum Change {
     /// the tabs, what waits to be pasted, the panels open
     Terminals,
     /// a browser opened, changed or closed; `arrived`: a tester's just went to a page, worth floating in sight
-    Browser { session: String, lane: u64, arrived: bool },
+    Browser {
+        session: String,
+        lane: u64,
+        arrived: bool,
+    },
     /// the apps of the Mac of this session
     Computer(String),
+    /// this page of a mod: something to tell it, a question for the user, its button, its height
+    ModPage(u64),
 }
 
 #[derive(Default)]
@@ -53,6 +61,7 @@ pub struct Workspace {
     pub tabs: tabs::Tabs,
     pub browsers: lanes::Browsers,
     pub computers: computer::Computers,
+    pub pages: modpage::Pages,
     /// the connection and the machines reached when last looked at
     connection: Connection,
     reached: BTreeSet<String>,
@@ -64,6 +73,12 @@ pub fn reach_of(store: &Store, machine: Option<&str>) -> Option<u64> {
     let Some(id) = machine else { return Some(0) };
     let machine = store.machine(id)?;
     (store.connection() == Connection::Live && machine.listed.state == MachineState::Online).then_some(machine.heard)?
+}
+
+/// Not said at all when a linked phone may not ask it (`quietSend`, useModPage.tsx).
+fn quiet_send(message: &ClientMessage, store: &Store, effects: &mut Effects) -> bool {
+    let kind = serde_json::to_value(message).unwrap_or_default();
+    scope::can(store.scope(), kind["t"].as_str().unwrap_or_default(), None) && send(message, store, effects)
 }
 
 /// Asks the server, as the page's `send` does (src/net/connection.ts): false when it cannot leave, and why is said.
@@ -98,6 +113,7 @@ impl Workspace {
         self.tabs.hear(message, effects);
         self.browsers.hear(message, store, effects);
         self.computers.hear(message, effects);
+        self.pages.hear(message, effects);
         self.follow(store, effects);
     }
 
@@ -109,8 +125,7 @@ impl Workspace {
     /// What waited for a computer that is no longer reached: its answer will not come.
     fn follow(&mut self, store: &Store, effects: &mut Effects) {
         let connection = store.connection();
-        let reached: BTreeSet<String> =
-            store.machines().filter(|machine| reach_of(store, Some(&machine.listed.id)).is_some()).map(|machine| machine.listed.id.clone()).collect();
+        let reached: BTreeSet<String> = store.machines().filter(|machine| reach_of(store, Some(&machine.listed.id)).is_some()).map(|machine| machine.listed.id.clone()).collect();
         if connection == self.connection && reached == self.reached {
             return;
         }

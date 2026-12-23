@@ -2,13 +2,95 @@
 //! (public/mod-kit/kit.js). The kit talks to the window around its frame; in a native window the page is alone, so
 //! `window.parent` is replaced before it runs and the answers are dispatched to it as messages. The web view itself is
 //! the toolkit's.
+//!
+//! [`heard`] reads every message of the kit; [`super::modpage`] answers them. [`asked`] is what the panel of one mod
+//! answers so far.
 
 use serde_json::{Value, json};
 
-use crate::protocol::Session;
+use crate::protocol::{Preferences, Session};
+pub use crate::rules::usage::model_name;
 
-/// What the kit asks that is answered here. The rest (quota, costs, pipeline, env, store, refresh, a trigger or a
-/// pipeline to start, escape) is ignored.
+/// What a mod may ask Atrium for (`OpenSpace.watch` in the kit), and no more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ModData {
+    Sessions,
+    Quota,
+    Costs,
+    Pipeline,
+}
+
+impl ModData {
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Sessions, Self::Quota, Self::Costs, Self::Pipeline].into_iter().find(|data| data.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sessions => "sessions",
+            Self::Quota => "quota",
+            Self::Costs => "costs",
+            Self::Pipeline => "pipeline",
+        }
+    }
+}
+
+/// Every message of the kit.
+#[derive(Debug, PartialEq)]
+pub enum Said {
+    Ready,
+    /// the height its content needs
+    Size(f32),
+    Watch(ModData),
+    Unwatch(ModData),
+    Escape,
+    /// the trigger its mod.json names, whatever the page says
+    RunTrigger,
+    /// on this task
+    LaunchPipeline(String),
+    Env,
+    StoreGet(String),
+    StoreSet(String, Value),
+    /// the page refreshes itself (`on`), and says when it is done (`replies`)
+    Refreshable {
+        on: bool,
+        replies: bool,
+    },
+    Refreshed,
+}
+
+/// A name a mod saves a value under (`isModStoreName`, shared/mods.ts).
+fn store_name(value: &Value) -> Option<String> {
+    let name = value.as_str()?;
+    let letters = name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
+    (letters && (1..=64).contains(&name.len())).then(|| name.to_owned())
+}
+
+/// A message of the kit; none for anything else.
+pub fn heard(message: &str) -> Option<Said> {
+    let message: Value = serde_json::from_str(message).ok()?;
+    let data = || ModData::parse(message["name"].as_str()?);
+    Some(match message["openSpace"].as_str()? {
+        "ready" => Said::Ready,
+        "size" => Said::Size(message["height"].as_f64().filter(|height| *height > 0.)?.round() as f32),
+        "watch" => Said::Watch(data()?),
+        "unwatch" => Said::Unwatch(data()?),
+        "escape" => Said::Escape,
+        "run-trigger" => Said::RunTrigger,
+        "launch-pipeline" => Said::LaunchPipeline(message["task"].as_str()?.to_owned()),
+        "env" => Said::Env,
+        "store-get" => Said::StoreGet(store_name(&message["name"])?),
+        "store-set" => Said::StoreSet(store_name(&message["name"])?, message.get("value")?.clone()),
+        "refreshable" => {
+            let on = message["on"] == true;
+            Said::Refreshable { on, replies: on && message["replies"] == true }
+        }
+        "refreshed" => Said::Refreshed,
+        _ => return None,
+    })
+}
+
+/// What the kit asks that the panel of one mod answers.
 #[derive(Debug, PartialEq)]
 pub enum Ask {
     Ready,
@@ -19,11 +101,11 @@ pub enum Ask {
 }
 
 pub fn asked(message: &str) -> Option<Ask> {
-    let message: Value = serde_json::from_str(message).ok()?;
-    match message["openSpace"].as_str()? {
-        "ready" => Some(Ask::Ready),
-        "size" => message["height"].as_f64().filter(|height| *height > 0.).map(|height| Ask::Size(height as f32)),
-        kind @ ("watch" | "unwatch") if message["name"] == "sessions" => Some(Ask::Watch(kind == "watch")),
+    match heard(message)? {
+        Said::Ready => Some(Ask::Ready),
+        Said::Size(height) => Some(Ask::Size(height)),
+        Said::Watch(ModData::Sessions) => Some(Ask::Watch(true)),
+        Said::Unwatch(ModData::Sessions) => Some(Ask::Watch(false)),
         _ => None,
     }
 }
@@ -129,22 +211,15 @@ pub fn theme(dark: bool) -> Value {
     json!({ "openSpace": "theme", "vars": vars, "style": "classic", "language": "en", "reducedMotion": false })
 }
 
-/// A model's name as the page writes it (modelName in shared/usage.ts).
-pub fn model_name(model: &str) -> String {
-    let Some(short) = model.strip_prefix("claude-") else { return model.to_owned() };
-    let digits = |part: &str, count: usize| part.len() == count && part.bytes().all(|byte| byte.is_ascii_digit());
-    let named = |family: &str, version: &str| format!("{}{} {version}", family[..1].to_uppercase(), &family[1..]);
-    match *short.split('-').collect::<Vec<_>>() {
-        [family @ ("fable" | "mythos" | "opus" | "sonnet" | "haiku"), major, ref rest @ ..] if !major.is_empty() && digits(major, major.len()) => match *rest {
-            [] => named(family, major),
-            [date] if digits(date, 8) => named(family, major),
-            [minor] if digits(minor, 1) => named(family, &format!("{major}.{minor}")),
-            [minor, date] if digits(minor, 1) && digits(date, 8) => named(family, &format!("{major}.{minor}")),
-            _ => short.to_owned(),
-        },
-        [major, minor, family @ ("sonnet" | "haiku" | "opus"), ..] if digits(major, 1) && digits(minor, 1) => named(family, &format!("{major}.{minor}")),
-        _ => short.to_owned(),
-    }
+/// The theme with the user's window style, language and wish for less motion (`currentTheme`, useModPage.tsx).
+/// `system_reduced`: what the system says of motion.
+pub fn theme_for(dark: bool, preferences: Option<&Preferences>, system_reduced: bool) -> Value {
+    let mut theme = theme(dark);
+    let chosen = |value: Option<&str>, otherwise: &str| Value::from(value.unwrap_or(otherwise));
+    theme["style"] = chosen(preferences.and_then(|preferences| preferences.window_style.as_ref()).map(|style| style.as_str()), "classic");
+    theme["language"] = chosen(preferences.and_then(|preferences| preferences.language.as_ref()).map(|language| language.as_str()), "fr");
+    theme["reducedMotion"] = (system_reduced || preferences.is_some_and(|preferences| preferences.reduce_motion == Some(true))).into();
+    theme
 }
 
 /// The sessions as a mod sees them (sessionsForMods in src/state/mods.ts): nothing of their conversations.
@@ -182,7 +257,7 @@ pub fn sessions_data(sessions: &[Session]) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ask, answer, asked, base, leaving, model_name, sessions_data, sessions_for_mods, stays, theme};
+    use super::{Ask, ModData, Said, answer, asked, base, heard, leaving, model_name, sessions_data, sessions_for_mods, stays, theme, theme_for};
     use crate::protocol::Session;
     use serde_json::{Value, json};
 
@@ -243,6 +318,62 @@ mod tests {
         for url in [URL, "file:///etc/hosts", "javascript:alert(1)", "mailto:a@example.com", "about:blank"] {
             assert!(!leaving(url, own), "{url}");
         }
+    }
+
+    const KIT: &str = include_str!("../../../../../public/mod-kit/kit.js");
+
+    /// The words between quotes after each `before` in the kit.
+    fn words_of_the_kit(before: &str) -> Vec<&'static str> {
+        KIT.split(before).skip(1).filter_map(|rest| rest.split('\'').next()).collect()
+    }
+
+    #[test]
+    fn every_kind_of_message_the_kit_says_is_known() {
+        let mut kinds = words_of_the_kit("say({ kind: '");
+        kinds.sort_unstable();
+        kinds.dedup();
+        assert_eq!(kinds, ["env", "escape", "launch-pipeline", "ready", "refreshable", "refreshed", "run-trigger", "size", "store-get", "store-set", "unwatch", "watch"]);
+        for kind in kinds {
+            let message = json!({ "openSpace": kind, "kind": kind, "name": "sessions", "height": 1, "task": "t", "value": 1, "on": true });
+            assert!(heard(&message.to_string()).is_some(), "{kind}");
+        }
+    }
+
+    #[test]
+    fn every_event_the_kit_listens_to_has_its_message_here() {
+        let mut events = words_of_the_kit("message.openSpace === '");
+        events.sort_unstable();
+        assert_eq!(events, ["data", "env", "refresh", "store", "theme"]);
+    }
+
+    #[test]
+    fn what_each_kit_function_says_is_read_with_what_it_carries() {
+        let said = |message: Value| heard(&message.to_string());
+        let of = |kind: &str| json!({ "openSpace": kind });
+        assert_eq!(said(json!({ "openSpace": "watch", "name": "quota" })), Some(Said::Watch(ModData::Quota)));
+        assert_eq!(said(json!({ "openSpace": "unwatch", "name": "costs" })), Some(Said::Unwatch(ModData::Costs)));
+        assert_eq!(said(of("env")), Some(Said::Env));
+        assert_eq!(said(of("escape")), Some(Said::Escape));
+        assert_eq!(said(of("run-trigger")), Some(Said::RunTrigger));
+        assert_eq!(said(of("refreshed")), Some(Said::Refreshed));
+        assert_eq!(said(json!({ "openSpace": "launch-pipeline", "task": "go" })), Some(Said::LaunchPipeline("go".into())));
+        assert_eq!(said(json!({ "openSpace": "store-get", "name": "a" })), Some(Said::StoreGet("a".into())));
+        assert_eq!(said(json!({ "openSpace": "store-set", "name": "a", "value": null })), Some(Said::StoreSet("a".into(), Value::Null)));
+        assert_eq!(said(json!({ "openSpace": "refreshable", "on": true, "replies": true })), Some(Said::Refreshable { on: true, replies: true }));
+        assert_eq!(said(json!({ "openSpace": "refreshable", "on": false })), Some(Said::Refreshable { on: false, replies: false }));
+        for unknown in ["send", "preferences", "writeFile", "data", "theme", "eval"] {
+            assert_eq!(said(of(unknown)), None, "{unknown}");
+        }
+    }
+
+    #[test]
+    fn the_theme_wears_the_users_style_language_and_motion() {
+        let preferences = serde_json::from_value(json!({ "windowStyle": "light", "language": "fr", "reduceMotion": true })).unwrap();
+        let worn = theme_for(false, Some(&preferences), false);
+        assert_eq!((worn["style"].as_str(), worn["language"].as_str(), worn["reducedMotion"].as_bool()), (Some("light"), Some("fr"), Some(true)));
+        let bare = theme_for(true, None, true);
+        assert_eq!((bare["style"].as_str(), bare["language"].as_str(), bare["reducedMotion"].as_bool()), (Some("classic"), Some("fr"), Some(true)));
+        assert_eq!(bare["vars"], theme(true)["vars"]);
     }
 
     fn session(value: Value) -> Session {

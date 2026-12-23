@@ -2,8 +2,8 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::protocol::{FileAction, FileEntry, FileOutcome, SessionFile};
-use crate::state::workspace::testing::{THERE, asked, connected, hear, machines, notices, with_machine};
 use crate::state::workspace::Notice;
+use crate::state::workspace::testing::{THERE, asked, connected, hear, machines, notices, with_machine};
 use crate::state::{Effects, State};
 
 fn entry(name: &str, folder: bool) -> FileEntry {

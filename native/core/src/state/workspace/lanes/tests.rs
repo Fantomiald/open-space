@@ -222,7 +222,10 @@ fn a_connection_made_again_keeps_the_browsers_of_a_machine_that_has_not_spoken()
     browser(&mut state, THERE, 0, page("about:blank"));
     browser(&mut state, "here", 0, page("about:blank"));
     state.lost();
-    hear(&mut state, json!({ "t": "hello", "sessions": [], "browsers": { "here.1": page("about:blank") }, "machines": [{ "id": MACHINE, "name": "Studio", "state": "connecting" }] }));
+    hear(
+        &mut state,
+        json!({ "t": "hello", "sessions": [], "browsers": { "here.1": page("about:blank") }, "machines": [{ "id": MACHINE, "name": "Studio", "state": "connecting" }] }),
+    );
     assert_eq!((lanes(&state, "here"), lanes(&state, THERE)), (vec![1], vec![0]));
     hear(&mut state, json!({ "t": "machine", "id": MACHINE, "sessions": [], "hello": { "browsers": { "abcd1234_s1.2": page("about:blank") } } }));
     assert_eq!(lanes(&state, THERE), [2]);

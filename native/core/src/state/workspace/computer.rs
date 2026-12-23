@@ -122,8 +122,7 @@ pub fn waits_for_permission(state: &ComputerState) -> bool {
 /// The session the bar at the top is about: the one that asks, is paused or has the mouse.
 pub fn bar_session(computers: &BTreeMap<String, ComputerState>) -> Option<&str> {
     let on = || computers.iter().filter(|(_, state)| state.on);
-    on()
-        .find(|(_, state)| state.card.is_some())
+    on().find(|(_, state)| state.card.is_some())
         .or_else(|| on().find(|(_, state)| state.phase == ComputerPhase::Paused))
         .or_else(|| on().find(|(id, state)| state.holder.as_ref() == Some(*id)))
         .map(|(id, _)| id.as_str())

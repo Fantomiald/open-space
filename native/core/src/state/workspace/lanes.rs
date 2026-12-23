@@ -38,11 +38,7 @@ pub fn zoom_at(zoom: Zoom, scale: f64, at: Point, view: Size, pan: Point) -> Zoo
         return Zoom::NONE;
     }
     let held = |value: f64, size: f64| value.max(size - size * next).min(0.0);
-    Zoom {
-        scale: next,
-        x: held(at.x - (at.x - zoom.x) * next / zoom.scale + pan.x, view.width),
-        y: held(at.y - (at.y - zoom.y) * next / zoom.scale + pan.y, view.height),
-    }
+    Zoom { scale: next, x: held(at.x - (at.x - zoom.x) * next / zoom.scale + pan.x, view.width), y: held(at.y - (at.y - zoom.y) * next / zoom.scale + pan.y, view.height) }
 }
 
 /// How many pixels of the page one pixel of its picture on screen stands for: a finger's move turns into a scroll.
@@ -184,12 +180,8 @@ impl Browsers {
 
     /// The lanes of a session's running browsers, its own first.
     pub fn lanes_of(&self, session: &str) -> Vec<u64> {
-        let mut lanes: Vec<u64> = self
-            .running
-            .keys()
-            .filter(|id| session_of(id) == session)
-            .map(|id| id.split_once('.').and_then(|(_, lane)| lane.parse().ok()).unwrap_or(0))
-            .collect();
+        let mut lanes: Vec<u64> =
+            self.running.keys().filter(|id| session_of(id) == session).map(|id| id.split_once('.').and_then(|(_, lane)| lane.parse().ok()).unwrap_or(0)).collect();
         lanes.sort_unstable();
         lanes
     }

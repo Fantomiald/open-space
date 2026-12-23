@@ -45,7 +45,9 @@ fn a_session_the_user_opened() {
 /// not a trigger’s, a pipeline’s, another agent’s, one on another agent, nor in an untrusted folder
 #[test]
 fn not_the_others() {
-    for more in [json!({ "trigger": {} }), json!({ "team": {} }), json!({ "spawned": true }), json!({ "fromRun": true }), json!({ "provider": "codex" }), json!({ "untrusted": true })] {
+    for more in
+        [json!({ "trigger": {} }), json!({ "team": {} }), json!({ "spawned": true }), json!({ "fromRun": true }), json!({ "provider": "codex" }), json!({ "untrusted": true })]
+    {
         assert!(!may_switch(&session(more.clone())), "{more}");
     }
 }
