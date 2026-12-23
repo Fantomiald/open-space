@@ -73,9 +73,12 @@ test('an unknown step is refused', (t) => {
   assert.equal(run('publish', folderWith(t)).status, 2);
 });
 
-test('git leaves no source of native/ out: an ignored module builds here and nowhere else', () => {
+// where macOS and Linux keep it: not whatever the PATH finds first
+const GIT = '/usr/bin/git';
+
+test('git leaves no source of native/ out: an ignored module builds here and nowhere else', unix, () => {
   const native = fileURLToPath(new URL('../native', import.meta.url));
-  const ignored = spawnSync('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '--', '.', ':!target'], { cwd: native, encoding: 'utf8' });
+  const ignored = spawnSync(GIT, ['ls-files', '--others', '--ignored', '--exclude-standard', '--', '.', ':!target'], { cwd: native, encoding: 'utf8' });
   assert.equal(ignored.status, 0, ignored.stderr);
   assert.equal(ignored.stdout, '');
 });
