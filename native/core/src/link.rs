@@ -53,6 +53,15 @@ impl Outbox {
         self.up.load(Ordering::SeqCst) && self.queue.send(message.to_string()).is_ok()
     }
 
+    /// A way out with no server behind it, that keeps what it is sent while `up`: for the tests of what a window
+    /// says.
+    #[doc(hidden)]
+    pub fn kept() -> (Self, Arc<AtomicBool>, std::sync::mpsc::Receiver<String>) {
+        let (queue, sent) = std::sync::mpsc::channel();
+        let up = Arc::new(AtomicBool::new(true));
+        (Self { queue, up: up.clone() }, up, sent)
+    }
+
     /// Asks for the log the state says is missing: the session, after which seq (`Effects::ask`).
     pub fn ask(&self, missing: Option<(String, u64)>) {
         if let Some((session, after)) = missing {

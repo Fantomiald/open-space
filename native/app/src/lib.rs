@@ -16,7 +16,7 @@ use atrium_core::link::{Link, News, Outbox};
 use atrium_core::state::{Change, Effects, State};
 use futures::channel::mpsc::UnboundedReceiver;
 use rune::tok::{self, type_};
-use rune::{App, AppSpec, Color, Cx, El, Tx, Waker, col, el, row, text};
+use rune::{App, AppSpec, Color, Cx, El, Ime, Tx, Waker, col, el, row, text};
 
 use crate::composer::Composer;
 use crate::feed::Feed;
@@ -140,7 +140,21 @@ pub fn app(atrium: Atrium) -> App<Atrium> {
     spec.setup = Some(setup);
     spec.poll = Some(poll);
     spec.on_key = Some(feed::key);
-    spec.with_state(atrium).on_ime(Picture::ime)
+    spec.with_state(atrium).on_ime(composed)
+}
+
+/// What an input method composes: the window has one hook, the part that has the keyboard takes it.
+fn composed(app: &mut Atrium, ime: &Ime, tx: &mut Tx) -> bool {
+    parts::terminal::ime(app, ime, tx) || Picture::ime(app, ime, tx)
+}
+
+/// A paste no text field took: for the part that is shown.
+fn pasted(app: &mut Atrium, words: &str, tx: &mut Tx) {
+    match app.part {
+        Some(Part::Terminal) => parts::terminal::pasted(app, words, tx),
+        Some(Part::Picture) => Picture::paste(app, words, tx),
+        _ => {}
+    }
 }
 
 fn setup(app: &mut Atrium, waker: Waker) {
@@ -189,7 +203,7 @@ fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
             .child(col().w(320.0).h_full().child(ModView::view(app, cx))),
     };
     // a paste with no text field focused is heard by the root only
-    col().w_full().h_full().fill(t.bg).on_paste(Picture::paste).child(connection(app, cx)).child(body)
+    col().w_full().h_full().fill(t.bg).on_paste(pasted).child(connection(app, cx)).child(body)
 }
 
 /// The line at the top: whether the server is there.
