@@ -4,7 +4,8 @@
 // The tokens are in the vault, like the triggers' keys (KeyShelf); what is not secret is in OFFICE_DIR/connections.json.
 // The page only gets names, labels and states. Nothing polls: a state is read when the page asks, and when a session uses it.
 import { randomBytes } from 'node:crypto';
-import { isModId } from '../shared/mods.ts';
+import { GH_ACCOUNT, GH_TOOL, isModId } from '../shared/mods.ts';
+import { knownLogo } from '../shared/tool-logos.ts';
 import { cleanLabel, isConnectionId, isServerName, serverUrl, TOOLS, type ConnectedTool, type ConnectionProblem, type ToolConnection, type ToolStatus } from '../shared/tools.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson, type Json } from './json.ts';
@@ -65,6 +66,7 @@ export interface ConnectionsDeps {
   /** a name another server of the sessions has */
   taken: (name: string) => boolean;
   log: (message: string, error?: unknown) => void;
+  nameFor?: (connection: { id: string; tool: string | null }) => Promise<string>;
   fetch?: Fetch;
   now?: () => number;
 }
@@ -87,6 +89,7 @@ export class Connections {
   private readonly asking = new Map<string, string>();
   private readonly renewing = new Map<string, Promise<string | null>>();
   private readonly stopping = new AbortController();
+  private readonly named = new Set<string>();
 
   constructor(deps: ConnectionsDeps) {
     this.deps = deps;
@@ -95,13 +98,14 @@ export class Connections {
     const raw = readStoredJson(deps.file, (found) => isJson(found) && Array.isArray(found.connections), (message) => deps.log(message));
     const read = asArray(asJson(raw).connections).flatMap((each) => storedConnection(each) ?? []);
     this.list = read.filter((each, at) => read.findIndex((other) => other.id === each.id) === at).slice(0, MAX_CONNECTIONS);
-    this.mods = new Map(Object.entries(asJson(asJson(raw).mods)).flatMap(([mod, id]): [string, string][] => (isModId(mod) && typeof id === 'string' && this.has(id) ? [[mod, id]] : [])));
+    this.mods = new Map(Object.entries(asJson(asJson(raw).mods)).flatMap(([mod, id]): [string, string][] => (isModId(mod) && typeof id === 'string' && (id === GH_ACCOUNT || this.has(id)) ? [[mod, id]] : [])));
   }
 
   tools(): ConnectedTool[] {
     const tools = new Map<string, ConnectedTool>();
     for (const each of this.list) {
-      const tool = tools.get(each.name) ?? { name: each.name, tool: each.tool, connections: [] };
+      const logo = each.tool ? null : knownLogo(each.name, each.url);
+      const tool = tools.get(each.name) ?? { name: each.name, tool: each.tool, ...(logo ? { logo } : {}), connections: [] };
       tool.connections.push(this.shown(each));
       tools.set(each.name, tool);
     }
@@ -116,7 +120,7 @@ export class Connections {
 
   /** The user gives a mod a connection to `tool`; nothing changes when it is one to something else. */
   giveMod(mod: string, tool: string, id: string) {
-    if (this.nameOf(id) !== tool) return;
+    if ((id === GH_ACCOUNT ? GH_TOOL : this.nameOf(id)) !== tool) return;
     this.mods.set(mod, id);
     this.save();
   }
@@ -361,7 +365,15 @@ export class Connections {
   private know(each: Stored, known: Omit<Known, 'at'>) {
     if (!this.has(each.id)) return;
     this.known.set(each.id, { ...known, at: this.now() });
+    if (known.status === 'connected' && !each.label) void this.nameItself(each);
     this.deps.changed();
+  }
+
+  private async nameItself(each: Stored) {
+    if (!this.deps.nameFor || this.named.has(each.id)) return;
+    this.named.add(each.id);
+    const label = await this.deps.nameFor({ id: each.id, tool: each.tool });
+    if (label && !each.label && this.has(each.id)) this.name(each.id, label);
   }
 
   private forget(each: Stored) {

@@ -1,5 +1,6 @@
 import { t } from '../i18n/index.ts';
-import { type ShownTool, toolName } from '../state/tools.ts';
+import { useSessions } from '../state/sessions.ts';
+import { type ShownTool, shownLogo, toolName } from '../state/tools.ts';
 import { BrandMark, PlusIcon } from './Icons.tsx';
 import { ToolLogo } from './ToolLogo.tsx';
 import type { Runner } from './ToolsTab.tsx';
@@ -25,6 +26,7 @@ function toolSpot(at: number, count: number): Spot {
 const runnerSpot = (at: number, count: number): Spot => ({ x: WIDTH - 28, y: HEIGHT / 2 + (at - (count - 1) / 2) * RUNNER_STEP });
 
 export function ToolsMap({ tools, runners, live, serves, onOpen, onNext }: { tools: readonly ShownTool[]; runners: readonly Runner[]; live: (tool: ShownTool) => boolean; serves: (tool: ShownTool, runner: string) => boolean; onOpen: (key: string) => void; onNext: () => void }) {
+  const logos = useSessions((s) => s.preferences.toolLogos);
   const drawn = runners.slice(0, MAX_RUNNERS);
   const words = t.addons.tools;
   const shown = [...tools].sort((a, b) => Number(live(b)) - Number(live(a))).slice(0, MAX_TOOLS);
@@ -43,7 +45,7 @@ export function ToolsMap({ tools, runners, live, serves, onOpen, onNext }: { too
         const spot = toolSpot(at, count), name = toolName(each);
         return (
           <foreignObject key={each.key} x={spot.x - TILE / 2} y={spot.y - TILE / 2} width={TILE} height={TILE}>
-            <button type="button" className="cp-tools-map__node" title={name} aria-label={name} onClick={() => onOpen(each.key)}><ToolLogo tool={each.tool} local={each.server?.kind === 'local'} /></button>
+            <button type="button" className="cp-tools-map__node" title={name} aria-label={name} onClick={() => onOpen(each.key)}><ToolLogo logo={shownLogo(each, logos)} local={each.server?.kind === 'local'} /></button>
           </foreignObject>
         );
       })}

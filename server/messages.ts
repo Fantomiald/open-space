@@ -16,7 +16,7 @@ import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
 import { isEntryName } from './files.ts';
 import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type SecretEntry } from '../shared/secrets.ts';
 import { MAX_TAG, storedTags } from '../shared/tags.ts';
-import { isModCallName, isModId, isModStoreName, MAX_MOD_CALL, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
+import { GH_ACCOUNT, isModCallName, isModId, isModStoreName, MAX_MOD_CALL, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
 import type { ComputerAnswer } from '../shared/computer.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
@@ -630,7 +630,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'deleteMod': return isModId(raw.id) ? { t: 'deleteMod', id: raw.id } : null;
     case 'modSeen': return isModId(raw.id) ? { t: 'modSeen', id: raw.id } : null;
     case 'connectMod': {
-      if (raw.connection !== undefined) return isModId(raw.id) && isConnectionId(raw.connection) ? { t: 'connectMod', id: raw.id, connection: raw.connection } : null;
+      if (raw.connection !== undefined) return isModId(raw.id) && (raw.connection === GH_ACCOUNT || isConnectionId(raw.connection)) ? { t: 'connectMod', id: raw.id, connection: raw.connection } : null;
       const env = parseModEnv(raw.env);
       return isModId(raw.id) && env ? { t: 'connectMod', id: raw.id, env } : null;
     }

@@ -434,3 +434,5 @@ Une seule pile flottante en haut, centrée, **fixée à l'écran** (`.cp-notices
 - Le navigateur et la page Pages, avec un vrai site.
 - La puce des shells en fond, jamais vue à l'écran.
 - Les dettes de la section 8.
+- **Création d'un mod, 23/12** (`MakingMod.tsx`, `.cp-making`, état pur dans `src/state/mod-making.ts`). Un mod en fabrication est une carte pleine largeur, première de « Les tiens »: aperçu fantôme, remplacé par la vraie page dès qu'elle n'est plus celle de départ ; trois étapes (Préparation, Construction, Vérification) ; temps écoulé et durée habituelle (médiane des mods déjà faits, `madeIn`) ; Suivre l'agent, ou Répondre quand il attend. Le champ du haut reste libre: plusieurs mods se fabriquent à la fois.
+- **Comptes d'un mod, 23/12** (`ModAccountChoice` et `ModAccountSwitch` dans `ModConnect.tsx`). Un mod montre un compte de la page Outils, jamais un jeton à coller en premier. Un seul compte: il est pris à l'installation. Plusieurs: la question remplace la page du mod. Le compte se change dans le menu à côté du titre ; « Garder les deux côte à côte » installe une copie et l'ouvre à côté. GitHub passe par `gh`, avec un accord par mod.

@@ -83,6 +83,7 @@ import { GitPanel } from './git-panel.ts';
 import { askHaiku, haikuArgs, readHaikuAnswer } from './haiku.ts';
 import { Pilots } from './pilot.ts';
 import { GithubPullRequests } from './pull-request.ts';
+import { nameOfAccount } from './account-names.ts';
 import { Forges, PULL_REQUEST_POLL_MS, PullRequests, runCli } from './forges.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText, tellDesk } from './notifier.ts';
@@ -107,7 +108,8 @@ import { hookChoices } from './hook-choices.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
 import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, type RunTune, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
-import { callService } from './mod-services.ts';
+import type { GhRunner } from './mod-github.ts';
+import { callService, ServiceError } from './mod-services.ts';
 import { toolOfMod } from '../shared/mods.ts';
 import { ToolCalls } from './tool-calls.ts';
 import { Connections } from './connections.ts';
@@ -491,8 +493,10 @@ const connections = new Connections({
     mods.announce();
   },
   taken: (name) => tools.state().servers.some((server) => server.name === name),
+  nameFor: ({ id, tool }) => nameOfAccount(tool, (name, args) => toolCalls.call(id, name, args)),
 });
 pruneShelf(toolKeys, (id) => connections.has(id));
+const toolCalls = new ToolCalls(connections);
 const toolsState = (): ToolsState => ({ ...tools.state(), connected: connections.tools() });
 function tellTools() { broadcast({ t: 'tools', state: toolsState() }); }
 /** the connection a session of `runner` uses of each tool, by the tool's name */
@@ -911,6 +915,7 @@ async function prMessage(sessionId: string, url: string, known: boolean): Promis
     return { t: 'pr', sessionId, url, pilot: pilotsOn.of(sessionId, url), error: error instanceof Error ? error.message : String(error) };
   }
 }
+const ghForMods: GhRunner = async (args) => { if (!forges.isOn('github')) throw new ServiceError('failed', st.forges.off('github')); return runCli('gh', args); };
 const forgesMessage = (): ServerMessage => ({ t: 'forges', forges: forges.status });
 /** Reads the forges' CLIs again and tells every page. */
 async function detectForges() {
@@ -1667,7 +1672,6 @@ const mods = new Mods({ folder: modsFolder(config.dataDir), kitDir: MOD_KIT, cat
   broadcast({ t: 'mods', mods: list });
 }, log });
 await mods.prepare();
-const toolCalls = new ToolCalls(connections);
 /** Installs a mod of the catalogue, with the connection of its tool when it can only mean one: the user picks among several. */
 function installMod(id: string, another: boolean) {
   const entry = mods.catalog().find((each) => each.id === id), tool = entry && toolOfMod(entry);
@@ -2263,7 +2267,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'disconnectMod': connections.takeFromMod(message.id); mods.disconnect(message.id); mods.announce(); break;
     // not waited for: a slow service never holds the page's other messages
     case 'modCall':
-      void callService(mods.list().find((mod) => mod.id === message.id), message.operation, message.args, { envOf: (id) => mods.envOf(id), tools: toolCalls })
+      void callService(mods.list().find((mod) => mod.id === message.id), message.operation, message.args, { envOf: (id) => mods.envOf(id), tools: toolCalls, gh: ghForMods })
         .then((answer) => send({ t: 'modAnswer', call: message.call, answer }));
       break;
     case 'modEnv':

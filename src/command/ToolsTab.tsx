@@ -4,7 +4,7 @@ import { agentRunner, type CatalogTool, connectedSummary, summaryOf, TOOL_CATEGO
 import { language, t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { agentName } from '../state/agent-name.ts';
-import { accountsWith, githubState, isGithub, matchesTool, opensFor, type ShownTool, shownTools, toolName } from '../state/tools.ts';
+import { accountsWith, githubState, isGithub, matchesTool, opensFor, shownLogo, type ShownTool, shownTools, toolName } from '../state/tools.ts';
 import { AccountBadge, accountName, useReadyAgents } from './Accounts.tsx';
 import { AgentBadge } from './AgentBadge.tsx';
 import { McpIcon, PlusIcon, SearchIcon, StartingIcon } from './Icons.tsx';
@@ -59,6 +59,7 @@ export const signIn = (name: string, account: string) => useSessions.getState().
 export function ToolsTab({ query, onQuery, open, onOpen, onAdd }: { query: string; onQuery: (query: string) => void; open: string | null; onOpen: (key: string) => void; onAdd: () => void }) {
   const { state, installed, offered, accounts, runners, summary, live, serves } = useTools();
   const claude = useSessions((s) => s.claude?.found !== false);
+  const logos = useSessions((s) => s.preferences.toolLogos);
   const search = useRef<HTMLInputElement>(null);
   const words = t.addons.tools;
   const wordsOf = (tool: CatalogTool) => [tool.name[language], tool.line[language], words.categories[tool.category]];
@@ -90,7 +91,7 @@ export function ToolsTab({ query, onQuery, open, onOpen, onAdd }: { query: strin
       {mine.length > 0 && (
         <Group title={words.installed} count={mine.length}>
           {mine.map((each) => (
-            <Tile key={each.key} name={toolName(each)} line={each.tool?.line[language] ?? (each.server?.kind === 'local' ? words.ownLocal : words.ownRemote)} logo={<ToolLogo tool={each.tool} local={each.server?.kind === 'local'} />} open={open === each.key} onOpen={() => onOpen(each.key)}>
+            <Tile key={each.key} name={toolName(each)} line={each.tool?.line[language] ?? (each.server?.kind === 'local' ? words.ownLocal : words.ownRemote)} logo={<ToolLogo logo={shownLogo(each, logos)} local={each.server?.kind === 'local'} />} open={open === each.key} onOpen={() => onOpen(each.key)}>
               <State summary={summary(each)} github={isGithub(each.tool)} onAct={() => {
                 const { server, connected } = each;
                 if (connected?.connections.length === 1) connect(connected.connections[0].id, 'login');
@@ -106,7 +107,7 @@ export function ToolsTab({ query, onQuery, open, onOpen, onAdd }: { query: strin
         return list.length > 0 && (
           <Group key={category} title={words.categories[category]}>
             {list.map((tool) => (
-              <Tile key={tool.id} name={tool.name[language]} line={tool.line[language]} logo={<ToolLogo tool={tool} />} open={open === tool.id} onOpen={() => onOpen(tool.id)}>
+              <Tile key={tool.id} name={tool.name[language]} line={tool.line[language]} logo={<ToolLogo logo={tool.id} />} open={open === tool.id} onOpen={() => onOpen(tool.id)}>
                 {state?.working.includes(tool.id)
                   ? <span className="cp-tool__state" role="status"><StartingIcon />{words.states.installing}</span>
                   : <button type="button" className="cp-icon-button cp-addons__add" disabled={!claude && !!tool.claudeOnly} aria-label={`${words.install} ${tool.name[language]}`} title={`${words.install} ${tool.name[language]}`} onClick={() => { installTool(tool); onOpen(tool.id); }}><PlusIcon /></button>}

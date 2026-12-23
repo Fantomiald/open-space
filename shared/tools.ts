@@ -139,6 +139,8 @@ export interface ToolServer {
   kind: 'remote' | 'local';
   /** the tool of the catalogue it is, null for one of the user's own */
   tool: string | null;
+  /** the shipped logo it was recognised by (shared/tool-logos.ts) */
+  logo?: string;
   /** it carries a key of its own: there is nothing to sign in to */
   keyed?: true;
   /** by account id (MAIN_ACCOUNT included) */
@@ -162,7 +164,7 @@ export interface ToolConnection {
   waiting?: { link: string | null };
 }
 /** A tool Open Space holds the sign-ins of, every agent's. */
-export interface ConnectedTool { name: string; tool: string | null; connections: ToolConnection[] }
+export interface ConnectedTool { name: string; tool: string | null; logo?: string; connections: ToolConnection[] }
 
 /** `working`: the names Claude Code is adding or removing right now. */
 export interface ToolsState { servers: ToolServer[]; connected: ConnectedTool[]; working: string[] }
@@ -214,11 +216,11 @@ const replaced = (server: Pick<ToolServer, 'name' | 'tool'>, connected: readonly
   connected.some((each) => each.connections.length > 0 && (each.name === server.name || (each.tool !== null && each.tool === server.tool)));
 
 /** The servers a session of `runner` has: the tools Open Space hands it, then Claude Code's own for a Claude account. */
-export function serversOf({ servers, connected }: Pick<ToolsState, 'servers' | 'connected'>, runner: ToolRunner, claude: boolean, { uses, hidden }: { uses?: ToolUses; hidden?: HiddenServers }): { name: string; tool: string | null }[] {
+export function serversOf({ servers, connected }: Pick<ToolsState, 'servers' | 'connected'>, runner: ToolRunner, claude: boolean, { uses, hidden }: { uses?: ToolUses; hidden?: HiddenServers }): Pick<ToolServer, 'name' | 'tool' | 'logo'>[] {
   return [
     ...connected.filter((each) => connectionFor(each, uses, runner)),
     ...(claude ? servers.filter((server) => !replaced(server, connected) && !hiddenOn(hidden, runner).includes(server.name)) : []),
-  ].map(({ name, tool }) => ({ name, tool }));
+  ].map(({ name, tool, logo }) => ({ name, tool, ...(logo ? { logo } : {}) }));
 }
 
 /** Claude Code's servers a Claude account starts without: those turned off for it, and those Open Space takes the place of. */
@@ -245,15 +247,15 @@ export function forgetHidden(hidden: HiddenServers | undefined, gone: { server?:
 }
 
 /** A tool "@" can name in a message: `tool` in the catalogue, null for the user's own server; `server` null for GitHub (`gh`). */
-export interface NamedTool { name: string; tool: string | null; server: string | null }
+export interface NamedTool { name: string; tool: string | null; server: string | null; logo?: string }
 
 /** The tools "@" can name: GitHub when it is on, then the servers (serversOf), each by a name of its own. */
-export function namedTools(servers: readonly Pick<ToolServer, 'name' | 'tool'>[], github: boolean): NamedTool[] {
+export function namedTools(servers: readonly Pick<ToolServer, 'name' | 'tool' | 'logo'>[], github: boolean): NamedTool[] {
   const named: NamedTool[] = github ? [{ name: 'GitHub', tool: 'github', server: null }] : [];
-  for (const { name: server, tool: id } of servers) {
+  for (const { name: server, tool: id, logo } of servers) {
     const tool = TOOLS.find((each) => each.id === id);
     const free = (tool ? tool.mentions?.map((each) => each.name) ?? [tool.name.en] : []).filter((name) => !named.some((each) => each.name === name));
-    for (const name of free.length ? free : [server]) named.push({ name, tool: id, server });
+    for (const name of free.length ? free : [server]) named.push({ name, tool: id, server, ...(logo ? { logo } : {}) });
   }
   return named;
 }

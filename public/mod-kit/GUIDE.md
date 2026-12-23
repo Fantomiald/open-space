@@ -176,12 +176,19 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 
 ## Un service à connecter
 
-Pour un mod qui travaille avec Jira, Linear ou Sentry, mets `"connection": "jira"` (ou `linear`, `sentry`) dans `mod.json`, et dans `env` les clés qu'il lui faut. Une clé peut dire où on la crée (`url`), à quoi elle ressemble (`example`), et qu'elle n'est pas secrète (`plain`, pour une adresse).
+Pour un mod qui travaille avec GitHub, Jira, Linear ou Sentry, **ne demande jamais de jeton** : mets `"connection": "github"` (ou `jira`, `linear`, `sentry`) dans `mod.json`, sans `env`. L'utilisateur choisit un de ses comptes déjà connectés dans Outils (GitHub passe par sa commande `gh`), Atrium affiche ce choix à la place de ta page tant qu'il n'est pas fait, et le compte se change en haut du mod.
+
+Tout passe alors par `await OpenSpace.call(opération, arguments)` :
+
+- **GitHub** (lecture seule) : `me` ; `pulls` et `issues`, avec `{ role, state, repos, owners }`. `role` : `author` (par défaut), `review` (à relire, `pulls` seulement), `assigned`, `involved`, `all` (il faut alors `repos` ou `owners`). `state` : `open` (par défaut), `closed`, `merged`. `repos` : `['acme/site']` ; `owners` : `['acme']`. Une pull request : `{ number, title, url, repo, state, author, avatar, createdAt, updatedAt, labels, comments, draft, branch, base, added, removed, files, conflicts, checks, review }`, `checks` valant `passed`, `failed`, `running` ou `null`, `review` valant `approved`, `changes`, `waiting` ou `null`.
+- **Jira et Linear** : `tickets` avec `{ mine, query }`, puis avec `{ key }` : `ticket`, `moves`, `move` (`move`), `assign` (`person`), `prioritize` (`priority`), `label` (`label`, `on`), `estimate` (`points`), `comment` (`text`). `projects`, `kinds` (`project`) et `create` (`project`, `kind`, `title`, `text`) pour en créer.
+- **Sentry** : `setup`, puis avec `{ organization }` : `issues`, `issue`, `notes`, `members`, `change`, `note`.
 
 - `<os-connect>` : l'écran qui propose de se connecter. Il se cache seul une fois connecté. Pose son attribut `refused` quand le service refuse la clé.
 - `OpenSpace.watch('connection', ({ connected, problem }) => …)` : rappelé à chaque changement, une clé redonnée comprise. Charge tes données quand `connected` est vrai.
 - `OpenSpace.connect()` : ouvre la fenêtre d'Atrium qui connecte. Ne l'appelle que sur un clic.
-- Jira ne parle pas à une page : `await OpenSpace.call('tickets')` passe par Atrium, qui ne connaît que des opérations nommées (`server/mod-jira.ts`). Une erreur porte `reason` : `disconnected` ou `failed`. Pour Sentry, `watch('connection')` donne aussi `through` : `account` quand l'utilisateur a choisi un de ses comptes de la page Outils (tout passe par `OpenSpace.call`, opérations dans `server/mod-sentry.ts`), `keys` quand il a collé une clé. Avec une clé, Linear et Sentry s'appellent en `fetch` depuis la page, avec les clés d'`OpenSpace.env()`.
+- Une erreur d'`OpenSpace.call` porte `reason` : `disconnected` ou `failed`, et un `message` déjà écrit pour l'utilisateur.
+- Les mods livrés avec Atrium acceptent aussi une clé collée, déclarée dans `env` : `watch('connection')` donne alors `through` à `keys` au lieu de `account`. N'en ajoute pas dans un nouveau mod.
 
 ## Exemple complet
 
