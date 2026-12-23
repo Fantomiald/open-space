@@ -23,6 +23,18 @@ and no other. On a Mac that test runs the server in a `sandbox-exec` that cannot
 `npm run contract` is not part of `npm test`. It has not been tried on Windows, where the stand-in, a script that names
 `node` on its first line, does not run as it is.
 
+## A data folder of today
+
+`office/` is a made-up `OFFICE_DIR` with every kind of file the server keeps, older and broken shapes among them.
+`disk.test.ts` starts the server on a copy of it, checks what a page is told, changes one thing of each, stops the server
+and reads the files back: names, modes, values, and which unknown fields stay. It records what today's server does,
+weaknesses included (`accounts.json` readable by all, a broken `teams.json` written over): a change there is a change of
+what users' data goes through.
+
+- Dates, folders and keys are blanks (`{{ago 2d}}`, `{{work}}`, `{{vapid}}`), filled at each run.
+- Its bots make the server call Telegram: a proxy of the test refuses every call that leaves (`NODE_USE_ENV_PROXY`,
+  `HTTPS_PROXY`), so a server under test must honour them. With a Node older than 22.21 these tests are skipped.
+
 ## Writing one
 
 ```ts
