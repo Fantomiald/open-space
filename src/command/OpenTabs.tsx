@@ -30,18 +30,20 @@ const TAB_TYPE = 'application/x-atrium-tab';
 const MIN_TAB = 88;
 const MAX_TAB = 184;
 const CHAR = 7;
-const PADDING = 22;
+const PADDING = 20;
+const CROSS = 16;
 const MARK = 20;
 const GAP = 2;
 /** the button that lists the others, a state in it, and the gap before it */
-const MORE = 60;
+const MORE = 64;
 const MAX_SECTION = 140;
-const BUTTON = 30;
-const SEPARATOR = 13;
+const BUTTON = 34;
+const GROUP_GAP = 8;
+const GROUP_PADDING = 6;
 /** a tab being renamed: room to read what is typed */
 const RENAMING = 160;
 /** the tab of the session being asked for */
-const NEW_TAB = 140;
+const NEW_TAB = 156;
 
 /** Whether this page shows the open sessions as tabs. */
 export function useTabbed(): boolean {
@@ -74,7 +76,7 @@ const widthOf = (tab: Tab) => Math.min(MAX_TAB, PADDING + tab.name.length * CHAR
 
 /** The sections shown in the bar take their room only: the others are behind the button that lists their tabs. */
 function sectionWidth({ name, folded }: { name: string | null; folded: boolean }, first: boolean) {
-  return (first ? 0 : SEPARATOR + GAP) + (name === null ? 0 : 28 + Math.min(MAX_SECTION, name.length * CHAR) + (folded ? 40 : 0) + GAP);
+  return (first ? 0 : GROUP_GAP) + GROUP_PADDING + (name === null ? 0 : 28 + Math.min(MAX_SECTION, name.length * CHAR) + (folded ? 40 : 0) + GAP);
 }
 
 function BarMenu({ label, className, button, children }: { label: string; className?: string; button: ReactNode; children: (close: () => void) => ReactNode }) {
@@ -217,7 +219,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
     .map((section) => ({ ...section, foldable: section.name !== null, folded: section.name !== null && tabs.folded.includes(section.key), tabs: section.ids.map(faceOf) }));
   const laidOut = sections.flatMap((section) => section.tabs.filter((tab) => !section.folded || tab.id === current));
   const closed = tabs.closed.filter((id) => sessions[id] && sessions[id].state !== 'closed');
-  const needed = (tab: Tab) => (tab.id === renaming ? RENAMING : leastWidth(tab));
+  const needed = (tab: Tab) => (tab.id === renaming ? RENAMING : leastWidth(tab) + (tab.id === current ? CROSS : 0));
   const fitting = (among: typeof sections) => {
     const chips = among.reduce((sum, section, index) => sum + sectionWidth(section, index === 0), 0);
     const ids = new Set(among.flatMap((section) => section.ids));
@@ -360,7 +362,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
         const away = section.tabs.filter((tab) => !inBar.includes(tab));
         if (!inBar.length && !section.folded) return null;
         return (
-          <div key={section.key} className="cp-open-tabs__group">
+          <div key={section.key} className="cp-open-tabs__group" style={{ '--group-min': `${inBar.reduce((sum, tab) => sum + needed(tab) + GAP, sectionWidth(section, true))}px` } as CSSProperties}>
             {section.foldable && (
               <button type="button" className="cp-open-tabs__section" aria-expanded={!section.folded} title={section.folded ? words.unfold(section.name!) : words.fold(section.name!)} onClick={() => fold(section.key)}>
                 {section.folded ? <ChevronRightIcon /> : <ChevronDownIcon />}<span className="cp-open-tabs__section-name">{section.name}</span>
@@ -390,10 +392,10 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
         </BarMenu>
       )}
       {adding ? (
-        <div className="cp-open-tab" data-shown="true">
+        <div className="cp-open-tabs__group"><div className="cp-open-tab" data-shown="true">
           <span className="cp-open-tab__name"><span className="cp-open-tab__text">{t.focus.newSession}</span></span>
           <button type="button" className="cp-open-tab__close" aria-label={words.closeOne(t.focus.newSession)} title={words.close} onClick={() => { closeLauncher(); focusTab(); }}><CloseIcon /></button>
-        </div>
+        </div></div>
       ) : (
         <Tooltip text={words.add(newKeys)}>
           <button type="button" className="cp-icon-button" aria-label={t.focus.newSession} onClick={() => openNewSession({})}><PlusIcon /></button>
