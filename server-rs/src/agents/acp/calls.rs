@@ -152,7 +152,8 @@ pub(super) fn relative_inside(cwd: &Path, file: &str) -> Option<String> {
     let cwd = config::resolve(&cwd.to_string_lossy());
     let file = config::resolve(&cwd.join(file).to_string_lossy());
     let relative: PathBuf = file.components().skip(cwd.components().count()).collect();
-    (is_within(&cwd, &file) && !relative.as_os_str().is_empty()).then(|| relative.to_string_lossy().into_owned())
+    let inside = is_within(&cwd, &file) && !relative.as_os_str().is_empty();
+    Some(relative.to_string_lossy().into_owned()).filter(|relative| inside && !relative.starts_with(".."))
 }
 
 pub fn inside_folder(cwd: &Path, file: &str) -> bool {
@@ -225,6 +226,8 @@ mod tests {
         assert!(!inside_folder(work, "/work/../etc/passwd"));
         assert_eq!(relative_inside(work, "sub/./b.ts"), Some(Path::new("sub").join("b.ts").to_string_lossy().into_owned()));
         assert_eq!(relative_inside(work, "../b.ts"), None);
+        // as today: a name that starts with two dots is taken for a way out
+        assert!(!inside_folder(work, "/work/..env"));
     }
 
     /// names an MCP call as Claude does: from codex-acp's raw input, a title in that form, or a server of the session

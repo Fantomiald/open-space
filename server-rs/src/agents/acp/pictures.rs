@@ -17,8 +17,9 @@ use shared::types::{ImageType, ImageUpload};
 use tokio::time::Instant;
 use url::Url;
 
+use super::calls::inside_folder;
 use crate::base::json::as_json;
-use crate::files::guard::paths::{is_within, real_path};
+use crate::files::guard::paths::real_path;
 
 /// The largest picture Atrium takes from an agent, as OpenCode caps its own inputs.
 pub const PICTURE_MAX_BYTES: u64 = 20 * 1024 * 1024;
@@ -217,11 +218,6 @@ fn decoded(text: &str) -> String {
     String::from_utf8(bytes).unwrap_or_else(|_| text.to_owned())
 }
 
-/// Whether `file` lies inside `folder`, as both are written.
-fn inside(folder: &Path, file: &Path) -> bool {
-    is_within(folder, file) && !is_within(file, folder)
-}
-
 /// Reads a picture file an agent named, only from one of its own picture folders, only a file of at most PICTURE_MAX_BYTES
 /// whose bytes are a picture the thread shows: an agent cannot have Atrium read anything else. The path must be in a folder
 /// as written before the disk is touched, and still be once its links are resolved.
@@ -237,11 +233,11 @@ fn read_now(file: &Path, folders: &[PathBuf]) -> Option<ImageUpload> {
         return None;
     }
     let roots: Vec<PathBuf> = folders.iter().filter_map(|folder| real_path(folder).ok()).collect();
-    if !folders.iter().chain(&roots).any(|folder| inside(folder, file)) {
+    if !folders.iter().chain(&roots).any(|folder| inside_folder(folder, &written)) {
         return None;
     }
     let real = real_path(file).ok()?;
-    if !roots.iter().any(|root| inside(root, &real)) {
+    if !roots.iter().any(|root| inside_folder(root, &real.to_string_lossy())) {
         return None;
     }
     let bytes = read_opened(&real)?;
