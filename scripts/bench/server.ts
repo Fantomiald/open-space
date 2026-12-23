@@ -1,10 +1,12 @@
 // The server the bench measures: the checkout's own, on free ports and on the made up data, with the probe inside.
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
+import { findChrome } from '../../server/browser.ts';
 import { until } from './chrome.ts';
 import type { ServerNumbers } from './probe.ts';
 import type { Seeded } from './seed.ts';
@@ -25,6 +27,20 @@ async function ask(server: ChildProcess, message: 'bench:start' | 'bench:read') 
   return (await answer)[0] as unknown;
 }
 
+/**
+ * The Chrome the server opens for a session. On macOS, one that leaves the keychain alone: under a made up HOME there is
+ * none, so Chrome asks for one on the screen and loads no page until it is answered.
+ */
+export function chromeOf(root: string, env: NodeJS.ProcessEnv): { OFFICE_CHROME?: string } {
+  const chrome = findChrome(env);
+  if (!chrome) return {};
+  if (process.platform !== 'darwin') return { OFFICE_CHROME: chrome };
+  const wrapper = path.join(root, 'chrome-without-keychain');
+  const quoted = chrome.replaceAll("'", String.raw`'\''`);
+  writeFileSync(wrapper, `#!/bin/sh\nexec '${quoted}' --use-mock-keychain "$@"\n`, { mode: 0o755 });
+  return { OFFICE_CHROME: wrapper };
+}
+
 /** `maxLive`: the server's OFFICE_MAX_LIVE; null leaves it out, so the limit of the settings counts. */
 export async function startServer(here: Throwaway, project: string, data: Seeded, maxLive: string | null = '20') {
   const [port, hooks, mods] = [await freePort(), await freePort(), await freePort()];
@@ -34,7 +50,7 @@ export async function startServer(here: Throwaway, project: string, data: Seeded
     HOME: path.join(here.root, 'home'), TMPDIR: path.join(here.root, 'tmp'),
     PORT: String(port), OFFICE_HOOKS_PORT: String(hooks), OFFICE_MODS_PORT: String(mods),
     OFFICE_DIR: data.office, OFFICE_ROOTS: data.roots, ...(maxLive === null ? {} : { OFFICE_MAX_LIVE: maxLive }),
-    CLAUDE_BIN: path.join(import.meta.dirname, 'fake-claude.ts'),
+    CLAUDE_BIN: path.join(import.meta.dirname, 'fake-claude.ts'), ...chromeOf(here.root, process.env),
   };
   const from = performance.now();
   let startedMs: number | undefined;
