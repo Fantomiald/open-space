@@ -159,7 +159,7 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 | `OFFICE_ROOTS` | Allowed folders, separated by `:` (`;` on Windows). Replaces the ones chosen in the app | from onboarding |
 | `OFFICE_DIR` | Data folder | `~/.open-space` |
 | `PORT` | Server port | `4848` |
-| `OFFICE_MAX_LIVE` | Sessions running at the same time | `12` |
+| `OFFICE_MAX_LIVE` | Sessions alive at once. Set, it wins over Settings > New sessions (3 to 40), where 2 places are kept for the sessions you open | `12` |
 | `OFFICE_SEAT_WAIT_MINUTES` | How long a run waits for a free place before it fails | `120` |
 | `OFFICE_IDLE_MINUTES` | After this, an idle session releases its process | `30` |
 | `OFFICE_ENV_PASSTHROUGH` | Extra variables from your shell to pass to sessions and to external agents (an agent's API key, for example) | none |

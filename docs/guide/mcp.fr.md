@@ -34,9 +34,9 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | Outil | Appelants | Ce qu'il fait |
 |---|---|---|
 | `list_triggers` | Tous | Liste les déclencheurs, sans leurs tokens : une ligne courte chacun, ou entiers avec leur message, leurs réglages et leurs derniers runs. Facultatifs : `ids`, `name`, `cwd`, `enabled`. Voir [Réponses courtes](#réponses-courtes). |
-| `create_trigger` | Tous | Crée un déclencheur cron ou webhook. `name`, `prompt` et `kind` sont obligatoires. Le dossier est par défaut celui de l'appelant. Répond l'id, le nom et ce qui diffère du défaut. |
-| `update_trigger` | Tous | Modifie un déclencheur. Seuls les champs donnés changent. Répond l'id, le nom et ce qui a changé. |
-| `run_trigger` | Tous | Lance un déclencheur tout de suite. Un déclencheur webhook qui tourne déjà 3 fois le met en file. Un déclencheur cron dont le run précédent travaille encore l'ignore (un run qui attend seulement la réponse à sa question ne compte pas) ; seuls **Lancer maintenant** et `/run` sur Telegram partent à côté. Depuis un run, seulement un déclencheur que le sien liste dans `mayStart` (jamais en mode plan). |
+| `create_trigger` | Tous | Crée un déclencheur cron ou webhook. `name`, `prompt` et `kind` sont obligatoires. `atOnce` (déclencheurs webhook seulement) dit combien de ses runs travaillent à la fois, de 1 à 20, 3 par défaut. Le dossier est par défaut celui de l'appelant. Répond l'id, le nom et ce qui diffère du défaut. |
+| `update_trigger` | Tous | Modifie un déclencheur. Seuls les champs donnés changent, `atOnce` compris (de 1 à 20). Répond l'id, le nom et ce qui a changé. |
+| `run_trigger` | Tous | Lance un déclencheur tout de suite. Un déclencheur webhook qui a déjà `atOnce` runs au travail le met en file. Un déclencheur cron dont le run précédent travaille encore l'ignore (un run qui attend seulement la réponse à sa question ne compte pas) ; seuls **Lancer maintenant** et `/run` sur Telegram partent à côté. Depuis un run, seulement un déclencheur que le sien liste dans `mayStart` (jamais en mode plan). |
 | `list_pipelines` | Tous | Liste les pipelines : une ligne courte chacun, ou entiers avec leur chef, leurs agents et leur dernier lancement. Facultatifs : `ids`, `name`, `cwd`. Voir [Réponses courtes](#réponses-courtes). |
 | `create_pipeline` | Session, externe | Crée un pipeline. `name`, `lead` et `members` sont obligatoires. Répond l'id, le nom, le dossier, le mode de permission et les prénoms des agents. Refusé aux agents d'un pipeline et aux runs d'un déclencheur. |
 | `update_pipeline` | Session, externe | Modifie un pipeline. Seuls les champs donnés changent ; les `members` donnés les remplacent tous. Répond l'id, le nom et ce qui a changé. Refusé comme `create_pipeline`. |
@@ -51,7 +51,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `list_dashboards` | Tous | Liste les dashboards : des grilles de mods. |
 | `save_dashboard` | Tous | Crée un dashboard, ou remplace ses tuiles. La grille a 12 colonnes. |
 | `delete_dashboard` | Tous | Supprime un dashboard. Ses mods restent. |
-| `get_settings` | Tous | Lit les réglages listés plus bas. |
+| `get_settings` | Tous | Lit les réglages listés plus bas, et les [places](#les-places) des sessions en vie. |
 | `update_settings` | Tous | Change certains de ces réglages. Toute autre clé fait refuser toute la demande. |
 | `list_sessions` | Tous | Liste les sessions : leur état et le genre de réponse qu'elles attendent, et en entier ce qu'elles attendent exactement et ce qu'elles ont dit en dernier. Une session ne voit pas les masquées qui ne demandent rien. Facultatifs : `ids`, `name`, `cwd`, `state`. Voir [Réponses courtes](#réponses-courtes). |
 | `send_message` | Externe, bot | Envoie un message à une session, comme tapé dans Atrium. Il attend la fin d'un tour en cours. |
@@ -75,6 +75,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `send_file` | Session, bot | Envoie un fichier dans ta conversation Telegram par son chemin absolu, avec une légende facultative. Le bot est facultatif quand tu n'en as qu'un. |
 | `rename_session` | Tous | Renomme une session (`sessionId`, sinon la sienne) ou un lancement de pipeline (`runId`). |
 | `set_pending` | Session | Dit ce que la session qui appelle laisse en suspens, une ligne courte par point (8 au plus), à la place de la liste d'avant : une PR à ouvrir, une clé à fournir. Une liste vide l'efface. Les lignes s'affichent dans le panneau État, sous « En suspens ». |
+| `show_result` | Session | Montre une carte de résultat dans le fil: `items`, jusqu'à 8 captures, vidéos ou pages HTML en liste horizontale, ouvertes en grand au clic (deux images de même forme se superposent), et `checks`, des commandes déjà lancées: Atrium montre comment chacune a vraiment fini, ses tests comptés et sa sortie. Sans écran, les `checks` seuls. Une seule carte par tour; le même `title` la remplace par une v2. Refusée quand il n'y a rien à voir. |
 | `finish_run` | Session | Pour le run d'un déclencheur seulement : dit que la tâche est faite. La session se ferme à la fin du tour, et sa conversation reste dans Reprendre. Facultatif, `quiet: true` : rien pour l'utilisateur, les bots ne sont pas prévenus que ce run a fini (ses fichiers et une erreur le sont quand même). Ailleurs, il renvoie une erreur. |
 | `with_approval` | Session | Lance `run_trigger`, `launch_pipeline` ou `create_trigger` pour un déclencheur ou un pipeline qui a des droits que tu lui as donnés (règles de permission, ton Chrome, des clés, un autre agent) ou un mode de permission plus libre que celui de la session. Atrium demande ton accord à chaque fois, avec son nom et les arguments, quel que soit le mode. Dans un run d'automate, sans réponse dans le délai des réglages, c'est non. |
 | `switch_browser` | Session | Passe la session sur « Mon Chrome » (ton vrai Chrome, par défaut) ou sur le navigateur partagé, seulement si tu le lui as demandé. Claude Code te demande toujours ton accord, quel que soit le mode : dans Atrium, sur Telegram ou dans l'app Claude avec Remote Control. Une fois validé, la session est relancée avec ce navigateur à la fin de son tour et reprend seule. |
@@ -82,6 +83,16 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 Aucun outil n'éteint une session : ça se fait depuis l'interface. Voir [Sessions](sessions.fr.md).
 
 Une session ou un bot ne peut pas fixer les règles d'un déclencheur (`allowedTools`) ni les déclencheurs que ses runs peuvent lancer (`mayStart`). Seul le programme externe le peut.
+
+## Les places
+
+`get_settings` répond aussi `places` : `max` (combien de sessions peuvent être en vie à la fois, en ce moment), `forRuns` (combien d'entre elles les runs de déclencheurs et les agents de pipeline peuvent prendre : 2 sont gardées pour les sessions que tu ouvres), `live` (combien sont en vie) et `setBy` (`settings` ou `OFFICE_MAX_LIVE`).
+
+`update_settings` change `maxLive`, un nombre entier de 3 à 40, appliqué tout de suite. Un nombre plus bas n'arrête personne. Il est refusé tant que `OFFICE_MAX_LIVE` est fixée.
+
+`create_trigger` et `update_trigger` changent `atOnce`, un nombre entier de 1 à 20, pour un déclencheur webhook.
+
+Le run d'un déclencheur et l'agent d'un pipeline peuvent lire ces nombres mais pas les changer : `maxLive` et `atOnce` leur sont refusés. Une valeur hors bornes est refusée, jamais arrondie.
 
 ## Réponses courtes
 

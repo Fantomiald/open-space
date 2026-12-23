@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import type { PullRequestLink, SessionInfo } from '../shared/protocol.ts';
+import type { PullRequestLink, ResultInfo, SessionInfo } from '../shared/protocol.ts';
 import type { LibraryAgent } from '../shared/agents.ts';
 import { DEFAULT_TEAM, heldByKo, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, nextSteps, parseTeamInput, taggedNames, unknownTags, type TeamInput, type TeamMember } from '../shared/teams.ts';
 import { parseClientMessage } from './messages.ts';
@@ -282,6 +282,25 @@ describe('teams', () => {
     assert.equal(post.from, 'm2');
     assert.equal(post.text, 'The new banner');
     assert.equal(post.files?.[0]?.title, 'banner.png');
+  });
+
+  it('shows an agent\'s result card in the thread, one without a picture too, and keeps it after a restart', async () => {
+    const file = path.join(mkdtempSync(path.join(base, 'office-')), 'teams.json');
+    const { teams } = setup({}, {}, file);
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const run = await teams.launch(saved.team.id, '');
+    assert.ok('teamId' in run);
+    const lines = Array.from({ length: 60 }, (_, index) => `line ${index}`);
+    const result: ResultInfo = { title: 'VAT', labels: [], checks: [{ command: 'npm test', label: 'Tests', status: 'passed', fixed: true, output: { lines, total: 90, end: ['# pass 48'], tests: { passed: 48, failed: 0 } } }] };
+    await teams.filesSent('s3', 'VAT', [], result);
+    const kept = { ...result, checks: [{ ...result.checks[0], output: { lines: lines.slice(0, 8), total: 90, end: ['# pass 48'], tests: { passed: 48, failed: 0 } } }] };
+    const post = teams.run(run.id)!.feed!.at(-1)!;
+    assert.equal(post.from, 'm2');
+    assert.deepEqual(post.result, kept);
+    const again = setup({}, {}, file).teams;
+    await again.load();
+    assert.deepEqual(again.run(run.id)!.feed!.findLast((each) => each.result)?.result, kept);
   });
 
   it('keeps the lead quiet unless it answers the user or sums up', async () => {
@@ -1386,6 +1405,43 @@ describe('teams talking after their part', () => {
     await teams.turnEnded('s2', 'done');
     assert.ok(sent.some((each) => each.sessionId === 's1' && each.text.includes('nothing reads its collection')));
     assert.ok(teams.run(run.id)!.feed!.some((post) => post.kind === 'say' && post.from === 'm1' && post.text?.includes('nothing reads its collection')));
+  });
+
+  it('hands on the tags of an answer given after its part, to those that had finished too', async () => {
+    const { teams, run, sent, said } = await launched(input({ members: [member('m1', 'Dev'), member('m2', 'Review', { after: ['m1'] }), member('m3', 'QA', { after: ['m2'] })] }));
+    for (const id of ['s2', 's3', 's4']) { said.set(id, 'Done'); await teams.turnEnded(id, 'done'); }
+    await teams.userSays(run.id, '@Dev closer to the mockup please');
+    sent.length = 0;
+    said.set('s2', 'Redone. @Review can you read it? @QA the pages still run');
+    await teams.turnEnded('s2', 'done');
+    assert.deepEqual(sent.map((each) => each.sessionId).sort(), ['s3', 's4']);
+    assert.deepEqual(teams.run(run.id)!.feed!.at(-1)?.members, ['m2', 'm3']);
+    said.set('s3', 'Fine by me.');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.feed!.at(-1)?.text, 'Fine by me.');
+  });
+
+  it('hands on the tags of an answer that ends its part, once each', async () => {
+    const { teams, run, sent, said } = await launched(input({ members: [member('m1', 'Dev'), member('m2', 'Review', { after: ['m1'] }), member('m3', 'QA')] }));
+    said.set('s3', 'Done');
+    await teams.turnEnded('s3', 'done');
+    await teams.userSays(run.id, '@Dev closer to the mockup please');
+    sent.length = 0;
+    said.set('s2', 'Redone. @QA have a look');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(sent.filter((each) => each.sessionId === 's3').length, 1);
+  });
+
+  it('stops two agents that keep tagging each other in their answers', async () => {
+    const { teams, run, sent, said } = await launched(input({ members: [member('m1', 'Dev'), member('m2', 'QA')] }));
+    for (const id of ['s2', 's3']) { said.set(id, 'Done'); await teams.turnEnded(id, 'done'); }
+    await teams.userSays(run.id, '@Dev thank QA');
+    sent.length = 0;
+    said.set('s2', 'Thanks @QA');
+    said.set('s3', 'Thanks @Dev');
+    for (let turn = 0; turn < MAX_CHATTER + 10; turn++) await teams.turnEnded(turn % 2 ? 's3' : 's2', 'done');
+    assert.equal(sent.filter((each) => each.sessionId !== 's1').length, MAX_CHATTER);
+    assert.equal(sent.filter((each) => each.sessionId === 's1').length, 1, 'the lead hears it once');
   });
 
   it('sends a KO that tags the agent taking it back only once, with its whole words', async () => {

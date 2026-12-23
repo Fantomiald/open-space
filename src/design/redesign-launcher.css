@@ -329,8 +329,7 @@
 .cp-app .cp-launcher[data-redesign] .cp-launcher__under .cp-launcher__where .cp-pick__trigger.cp-pick__trigger { height: 100%; min-height: 0; padding: 0 var(--space-2); border: 0; background: none; box-shadow: none; font-size: var(--text-xs); }
 @container launcher (max-width: 36rem) {
   .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip :is(.cp-muted, .cp-tune__mode) { display: none; }
-  /* on an agent, the chip is its name alone (no effort): the mode stays beside it, « Codex · plan » */
-  .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip[data-agent] .cp-tune__mode { display: inline; }
+  .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip[data-agent] :is(.cp-muted, .cp-tune__mode) { display: inline; }
   .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip > .cp-icon:last-of-type { display: none; }
 }
 .cp-app .cp-stack:not([data-count='1']) .cp-launcher[data-redesign] .cp-launcher__intro h2 { font-size: var(--text-lg); }
@@ -473,11 +472,11 @@
 :root[data-motion='reduced'] :is(.cp-pin__icon, .cp-pin__icon .cp-icon) { animation: none; }
 .cp-app[data-mode][data-view] .cp-list .cp-list__item { align-items: center; gap: 0.625rem; }
 .cp-app[data-mode][data-view] .cp-list .cp-list__item > .cp-pin { margin-top: 0; }
-.cp-app[data-mode][data-view] .cp-list .cp-list__entry:has(> .cp-list__subagents) { margin-inline: var(--space-2); transition: background-color 140ms var(--easing); }
-.cp-app[data-mode][data-view] .cp-list .cp-list__entry:has(> .cp-list__subagents):hover { background: var(--tint-1); }
-.cp-app[data-mode][data-view] .cp-list .cp-list__entry:has(> .cp-list__subagents):has(> .cp-list__item[data-active='true']) { background: var(--tint-2); box-shadow: inset 0 0 0 1px var(--tint-1); }
-.cp-app[data-mode][data-view] .cp-list .cp-list__entry:has(> .cp-list__subagents) > .cp-list__item { margin-inline: 0; width: 100%; background: none; box-shadow: none; }
-.cp-app[data-mode][data-view] .cp-list .cp-list__entry:has(> .cp-list__subagents) > .cp-list__subagents { margin-top: -0.5rem; margin-left: 3.0625rem; padding-left: 0; border-left: 0; }
+.cp-app[data-mode][data-view] .cp-list .cp-list__entry:has(> :is(.cp-list__subagents, .cp-list__answers)) { margin-inline: var(--space-2); transition: background-color 140ms var(--easing); }
+.cp-app[data-mode][data-view] .cp-list .cp-list__entry:has(> :is(.cp-list__subagents, .cp-list__answers)):hover { background: var(--tint-1); }
+.cp-app[data-mode][data-view] .cp-list .cp-list__entry:has(> :is(.cp-list__subagents, .cp-list__answers)):has(> .cp-list__item[data-active='true']) { background: var(--tint-2); box-shadow: inset 0 0 0 1px var(--tint-1); }
+.cp-app[data-mode][data-view] .cp-list .cp-list__entry:has(> :is(.cp-list__subagents, .cp-list__answers)) > .cp-list__item { margin-inline: 0; width: 100%; background: none; box-shadow: none; }
+.cp-app[data-mode][data-view] .cp-list .cp-list__entry:has(> :is(.cp-list__subagents, .cp-list__answers)) > .cp-list__subagents { margin-top: -0.5rem; margin-left: 3.0625rem; padding-left: 0; border-left: 0; }
 .cp-app[data-mode][data-view] .cp-list .cp-list__entry:has(.cp-list__meta) > .cp-list__subagents.cp-list__subagents { margin-top: -0.125rem; }
 .cp-app[data-mode][data-view] .cp-list .cp-list__entry > .cp-list__answers + .cp-list__subagents.cp-list__subagents { margin-top: -0.125rem; }
 .cp-app .cp-list .cp-list__subagents-more { margin-left: 0.3125rem; }
@@ -673,7 +672,7 @@
 .cp-teams__heads { gap: 0.1875rem; }
 :is(.cp-app, .cp-modal) .cp-agent-mark.cp-agent-mark { flex: none; display: inline-grid; place-items: center; flex-direction: row; min-width: 0; max-width: none; padding: 0; margin: 0; }
 :is(.cp-app, .cp-modal) .cp-agent-mark.cp-agent-mark > .cp-icon { display: block; margin: 0; }
-.cp-tune__modes.cp-tune__efforts { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.cp-tune__modes.cp-tune__efforts, .cp-tune__modes.cp-tune__options { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .cp-tune__efforts button, .cp-pipes__choices[data-mono] button { font-family: var(--font-mono); font-size: 0.6875rem; }
 .cp-pipes__choices.cp-segmented[data-count='6'] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .cp-pipes__choices[data-count='6'] button { min-width: 0; padding: 0 0.125rem; }

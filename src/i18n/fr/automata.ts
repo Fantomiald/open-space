@@ -137,6 +137,8 @@ export const automata = {
       accountHint: 'Le compte Claude sur lequel tournent ses runs.', accountDefault: 'Comme les réglages (Réglages > Comptes)',
       maxCost: 'Plafond de coût ($)', maxCostHint: 'Le run s’arrête une fois cette somme dépensée, estimée au prix public. Vide: pas de plafond.',
       maxMinutes: 'Plafond de temps (min)', maxMinutesHint: 'Le run s’arrête au bout de ces minutes. Vide: pas de plafond.',
+      atOnce: 'Runs à la fois', atOnceHint: 'De 1 à 20. Les appels suivants attendent dans l’ordre.',
+      atOnceAbove: (shared: number) => `Places ouvertes aux runs : ${shared}. Les autres en attendent une.`,
       noCap: 'Aucun',
       catchUp: 'Rattraper un lancement manqué', catchUpHint: 'Si le Mac dormait ou Atrium était fermé à l’heure prévue, il part une fois au réveil. Éteint: tu es seulement prévenu.',
       once: 'Une seule fois', onceHint: 'Se met en pause dès que son run part: pour une tâche ponctuelle à une date donnée, qui ne revient pas l’année suivante.',
@@ -199,6 +201,7 @@ export const automata = {
     runs: 'Derniers runs',
     noRuns: 'Pas encore lancé.',
     openSession: 'Ouvrir la session',
+    seatWhy: 'Les places ouvertes aux runs sont toutes prises. Le départ se fait tout seul dès qu’une se libère.',
     outcome: {
       working: 'en cours', asking: 'attend ta réponse', done: 'fini', queued: 'en attente', seat: 'en attente d’une place', script: 'script en cours', cancelled: 'annulé', skipped: 'ignoré', nothing: 'rien à faire', failed: 'jamais lancé', missed: 'manqué',
       succeeded: 'réussi', errored: 'échoué', limited: 'coupé par la limite d’usage', capped: 'coupé par son plafond', unfinished: 'pas fini',

@@ -203,6 +203,22 @@ describe('a handoff to another provider in the thread', () => {
   });
 });
 
+describe('result cards in the thread', () => {
+  const card = (title: string): OfficeEvent => ({ k: 'files', who: 'chef', caption: title, files: [{ title: 'a.png', stored: 'a.png', image: true, size: 1 }], result: { title, labels: ['After'], checks: [] } });
+  const feedOf = (...events: OfficeEvent[]) => buildFeed(events.map((ev, index) => ({ seq: index + 1, at: index, ev })));
+
+  it('numbers the cards of a title and folds the older ones', () => {
+    const cards = feedOf(card('Export'), card('Menu'), card('export')).items.flatMap((item) => (item.kind === 'files' ? [[item.version, item.replaced === true]] : []));
+    assert.deepEqual(cards, [[1, true], [1, false], [2, false]]);
+  });
+
+  it('leaves out the calls that make the card, one refused too: the agent does it again or answers without', () => {
+    const call = (id: string, ok: boolean): OfficeEvent[] => [{ k: 'act', who: 'chef', id, tool: 'mcp__open-space__show_result', detail: 'show result' }, { k: 'act_done', who: 'chef', id, ok }];
+    assert.deepEqual(threadOf(feedOf(...call('1', true), card('Export')).items, null).map((entry) => entry.kind), ['files']);
+    assert.deepEqual(threadOf(feedOf(...call('1', false)).items, null), []);
+  });
+});
+
 describe('a picture an agent generated in the thread', () => {
   const hire: OfficeEvent = { k: 'hire', id: 'w1', type: 'image', name: 'Codex', task: 'un phare', prompt: 'un phare', worker: 'codex' };
   const picture = (name: string, run?: string): OfficeEvent => ({ k: 'files', who: 'chef', caption: 'Générée par Codex', generated: { by: 'codex', prompt: 'un phare', width: 1200, height: 500, ...(run ? { run } : {}) }, files: [{ title: name, stored: name, image: true, size: 9 }] });

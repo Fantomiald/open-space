@@ -11,16 +11,17 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.6': {
-        title: 'Your mods, full page',
+      '2.9': {
+        title: 'Your pull request, without leaving Atrium',
         items: {
-          page: { title: 'One click, the whole page', text: 'A mod pinned on the left opens full size. Click again, or press Escape, and your sessions come back as you left them.' },
-          rail: { title: 'Your shortcuts on the left', text: 'Right-click an empty spot of the bar: add a pipeline, an automaton, a command or a session.' },
-          menus: { title: 'Right-click everywhere', text: 'Sessions, mods, automatons, pipelines and their agents, dashboards, files.' },
-          windows: { title: 'Windows that adapt', text: 'Your widths stay when you open another one, and ⌘⌥ + arrows move them.' },
+          git: { title: 'The Git panel', text: 'Beside the session: what changed, the commit, the push, then the PR with its CI and comments. One click asks the agent to fix them.' },
+          tools: { title: 'Sign in once, for every agent', text: 'Linear, Jira, Notion, Sentry and more: sign in once, and the tool works with Claude, Codex, Gemini and the others.' },
+          accounts: { title: 'Two companies, two accounts', text: 'The same tool can have several connections. You choose which account or agent opens which.' },
+          mods: { title: 'Mods ready to install', text: 'Kanban, costs, Jira, Linear, Sentry. Or describe the screen you want, and an agent builds it.' },
+          mentions: { title: '@ a tool', text: 'Type @Linear or @Sentry in a message: the agent knows which one to use.' },
         },
       },
     },
-    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines', connections: 'Open connections' },
+    actions: { automata: 'Open automatons', mods: 'See my mods', tools: 'Plug in my tools', settings: 'Open the setting', liveSessions: 'Open the setting', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines', connections: 'Open connections' },
   },
 };

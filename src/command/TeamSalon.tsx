@@ -15,7 +15,7 @@ import { ChipLine } from './SessionTabs.tsx';
 import { isRunning, stateLabel } from '../state/labels.ts';
 import { attentionKind } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
-import { failedMember, koTakenBy, postOutcome, runProgress, runSessions, runState, scriptEnd, scriptRuns } from '../state/teams.ts';
+import { addressedParts, failedMember, koTakenBy, postOutcome, runProgress, runSessions, runState, scriptEnd, scriptRuns } from '../state/teams.ts';
 import { AgentMark } from './AgentMark.tsx';
 import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
@@ -25,6 +25,8 @@ import { Modal } from './Modal.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
 import { SentFileView } from './Feed.tsx';
+import { isVisual, ResultCard, ResultStrip } from './ResultCard.tsx';
+import { resultVersions } from '../state/result-versions.ts';
 import { Viewer, type Viewed } from './Viewer.tsx';
 import { Prose } from './Prose.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
@@ -559,6 +561,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
     const previous = posts[index - 1];
     return post.kind === 'unlock' && post.members?.length && previous?.kind === 'done' && previous.members?.length && post.at - previous.at < RELAY_MS ? [post.id] : [];
   }));
+  const cards = resultVersions(posts.filter((post) => post.result), (post) => `${post.from ?? ''}:${post.result?.title ?? ''}`);
   const speaks = (post: TeamPost | undefined) => !!post && (post.kind === 'say' || post.kind === 'message' || post.kind === 'user' || (post.kind === 'sentBack' && !!post.text));
   return (
     <div className="cp-thread">
@@ -634,8 +637,10 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                       </header>
                     )}
                     {script && <ScriptPost run={run} post={post} />}
-                    {!script && post.text && <LongText text={post.kind === 'sentBack' ? `@${personOf(post.members?.[0])?.name ?? ''} ${post.text}` : post.text} names={mentions} />}
-                    {post.files?.length ? <div className="cp-feed__files">{post.files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={post.text ?? ''} onView={setViewing} />)}</div> : null}
+                    {!script && post.text && !post.result && addressedParts(post.kind === 'sentBack' ? `@${personOf(post.members?.[0])?.name ?? ''} ${post.text}` : post.text, mentions).map((part) => <LongText key={part} text={part} names={mentions} />)}
+                    {post.result ? <ResultCard files={post.files ?? []} result={post.result} {...cards.get(post)} onView={setViewing} />
+                      : post.files && post.files.length > 1 && post.files.every(isVisual) ? <div className="cp-result" data-plain="true"><ResultStrip files={post.files} labels={[]} onView={setViewing} /></div>
+                      : post.files?.length ? <div className="cp-feed__files">{post.files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={post.text ?? ''} onView={setViewing} />)}</div> : null}
                   </div>
                 </li>
               );
