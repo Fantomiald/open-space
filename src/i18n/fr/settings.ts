@@ -426,7 +426,7 @@ export const settings = {
       drag: 'glisser',
       click: 'clic',
       openAlone: 'Ouvrir une session seule, les autres se ferment',
-      openBeside: 'En onglets, ouvrir une session dans une autre fenêtre',
+      openBeside: 'En onglets, ouvrir une session dans une nouvelle fenêtre',
       change: (label: string, keys: string) => `${label}: ${keys}. Changer`,
       changeHint: 'Changer le raccourci',
       listening: 'Appuie sur les touches…',

@@ -7,7 +7,7 @@ Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) },
 });
-const { useSessions } = await import('./sessions.ts');
+const { isCalm, useSessions } = await import('./sessions.ts');
 const { NO_TABS } = await import('./tabs.ts');
 const { runDraft, writeDraft } = await import('./drafts.ts');
 
@@ -18,6 +18,10 @@ const session = (id: string, more: Partial<SessionInfo> = {}): SessionInfo => ({
 const ids = ['a', 'b', 'c', 'd', 'e'];
 const get = () => useSessions.getState();
 const shown = () => [get().openIds, get().selectedId];
+const hello = (sessions: SessionInfo[]) => ({
+  t: 'hello', claude: {}, roots: [], sessions, commands: [], folderCommands: {}, models: [], quota: null, build: '', crew: [],
+  preferences: { ...get().preferences, language: 'fr' } as Preferences, onboarded: true, rootsLocked: false, claudeDefaults: {}, appUpdate: null, browsers: {}, browserAvailable: false,
+}) as unknown as ServerMessage;
 const DAY = 24 * 60 * 60 * 1000;
 
 describe('the sessions open as tabs', () => {
@@ -163,10 +167,7 @@ describe('the sessions open as tabs', () => {
     for (const id of ['a', 'b', 'c']) get().openTab(id, true);
     useSessions.setState({ columns: [], openIds: [], selectedId: null });
     const left = ['a', 'b'].map((id) => session(id));
-    get().receive({
-      t: 'hello', claude: {}, roots: [], sessions: left, commands: [], folderCommands: {}, models: [], quota: null, build: '', crew: [],
-      preferences: { ...get().preferences, language: 'fr' } as Preferences, onboarded: true, rootsLocked: false, claudeDefaults: {}, appUpdate: null, browsers: {}, browserAvailable: false,
-    } as unknown as ServerMessage);
+    get().receive(hello(left));
     assert.deepEqual(get().tabs.groups, [['a', 'b']]);
     assert.deepEqual(shown(), [['a'], 'a']);
   });
@@ -214,5 +215,86 @@ describe('the sessions open as tabs', () => {
     assert.deepEqual([first, get().selectedId].toSorted(), ['b', 'c']);
     get().showNextWaiting();
     assert.equal(get().selectedId, first);
+  });
+
+  it('a session removed elsewhere during a cut gives its window to another tab, docked or floating', () => {
+    for (const floating of [false, true]) {
+      useSessions.setState({ columns: [], openIds: [], selectedId: null, free: { boxes: {}, order: [] }, tabs: { ...NO_TABS, on: true } });
+      for (const id of ['a', 'b', 'c']) get().openTab(id, true);
+      if (floating) get().placeWindow('c', { left: 0.1, top: 0.1, width: 0.5, height: 0.5 });
+      get().receive(hello(['a', 'b'].map((id) => session(id))));
+      assert.deepEqual([get().tabs.groups, get().openIds.length, get().selectedId], [[['a', 'b']], 1, get().openIds[0]], `floating: ${floating}`);
+      useSessions.setState({ sessions: Object.fromEntries(ids.map((id) => [id, session(id)])) });
+    }
+  });
+
+  it('the tab shown opens in a new window on the right, its own showing the next, even when it floats', () => {
+    for (const id of ['a', 'b', 'c']) get().openTab(id, true);
+    get().toggleOpen('c');
+    assert.deepEqual([get().columns, get().tabs.groups], [[['b'], ['c']], [['a', 'b'], ['c']]]);
+    get().placeWindow('b', { left: 0.1, top: 0.1, width: 0.5, height: 0.5 });
+    get().toggleOpen('b');
+    assert.deepEqual(Object.keys(get().free.boxes), ['a']);
+    assert.ok(get().columns.flat().includes('b'));
+  });
+
+  it('a page made wide again shows the last tab, and a session keeps its place before the docked mods', () => {
+    for (const id of ['a', 'b']) get().openTab(id, true);
+    wide = false;
+    get().closeOpen('b');
+    wide = true;
+    get().fitOpen();
+    assert.deepEqual(shown(), [['b'], 'b']);
+    useSessions.setState({ columns: [['mod:x'], ['mod:y'], ['b']] });
+    window.innerWidth = 700;
+    get().fitOpen();
+    window.innerWidth = 1600;
+    assert.deepEqual(shown(), [['b'], 'b']);
+  });
+
+  it('a new session asked for from the dashboards leaves the tabs', () => {
+    get().openTab('a', true);
+    useSessions.setState({ view: 'dashboards' });
+    get().openNewSession({});
+    assert.deepEqual([get().view, get().tabs.groups, get().launcherOpen], ['focus', [['a']], true]);
+  });
+
+  it('going to windows and back keeps the tabs that had no room among the closed ones', () => {
+    for (const id of ids) get().openTab(id, true);
+    for (const sessionLayout of ['windows', 'tabs'] as const) {
+      useSessions.setState({ preferences: { ...get().preferences, sessionLayout } });
+      get().applyLayout();
+    }
+    assert.deepEqual([...get().tabs.groups.flat(), ...get().tabs.closed].toSorted(), ids);
+  });
+
+  it('a closed tab opens again where it was', () => {
+    for (const id of ['a', 'b', 'c', 'd']) get().openTab(id, true);
+    get().closeOpen('b');
+    get().openTab('b', true);
+    assert.deepEqual(get().tabs.groups, [['a', 'b', 'c', 'd']]);
+  });
+
+  it('the tab of a pipeline stays when the agent it shows goes', () => {
+    const team = (member: string) => ({ team: { runId: 'run', teamId: 't', name: 'Team', member } });
+    useSessions.setState({ sessions: { ...get().sessions, d: session('d', team('lead')), e: session('e', team('m1')) } });
+    get().openTab('a', true);
+    get().openTab('e', true);
+    get().receive({ t: 'forgotten', sessionId: 'e' });
+    assert.deepEqual([get().tabs.groups, get().openIds], [[['a', 'd']], ['d']]);
+  });
+
+  it('a session with something left to the user is not calm', () => {
+    assert.equal(isCalm(get(), 'a', new Set()), true);
+    useSessions.setState({ sessions: { ...get().sessions, a: session('a', { pending: [{ text: 'decide', since: 1 }] as unknown as SessionInfo['pending'] }) } });
+    assert.equal(isCalm(get(), 'a', new Set()), false);
+    assert.equal(isCalm(get(), 'b', new Set(['b'])), false);
+  });
+
+  it('answering a session keeps its tab', () => {
+    get().show('a');
+    get().answerPermission('a', 'r', 'allow');
+    get().show('b');
+    assert.deepEqual(get().tabs.groups, [['a', 'b']]);
   });
 });

@@ -113,6 +113,8 @@ function SessionMenu({ items }: { items: (close: () => void) => ReactNode }) {
     </div>
   );
 }
+/** Whether each session's right panel was closed, for when its tab shows again. */
+const closedPanels = new Map<string, boolean>();
 const NO_DRAFTS: Readonly<Record<string, string>> = {};
 const RING = 2 * Math.PI * 5;
 
@@ -190,14 +192,14 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const roomy = useRoomy(panel, true, Boolean(session));
   const team = useSessions((s) => (session?.team ? s.teams.runs.some((run) => run.id === session.team!.runId) : false));
   const [sideView, setSideView] = useState<PanelView>('changes');
-  const [panelClosed, setPanelClosed] = useState(() => readPreference<boolean>('panelClosed', false));
-  const keepPanelClosed = (closed: boolean) => { writePreference('panelClosed', closed); setPanelClosed(closed); };
+  const [panelClosed, setPanelClosed] = useState(() => (inTabs ? closedPanels.get(sessionId) : undefined) ?? readPreference<boolean>('panelClosed', false));
+  const keepPanelClosed = useCallback((closed: boolean) => { closedPanels.set(sessionId, closed); writePreference('panelClosed', closed); setPanelClosed(closed); }, [sessionId]);
   const beside = roomy;
   const panelView = beside && chosenView === 'thread' && !panelClosed ? sideView : chosenView;
   const side = isSideView(panelView, team);
   const split = beside && side;
   useEffect(() => { if (side) setSideView(panelView); }, [side, panelView]);
-  useEffect(() => { if (beside && isSideView(chosenView, team) && panelClosed) { writePreference('panelClosed', false); setPanelClosed(false); } }, [beside, chosenView, team, panelClosed]);
+  useEffect(() => { if (beside && isSideView(chosenView, team) && panelClosed) keepPanelClosed(false); }, [beside, chosenView, team, panelClosed, keepPanelClosed]);
   const closePanel = () => { keepPanelClosed(true); showPanel('thread'); };
   const narrowScreen = useMedia(COMPACT_CHIPS);
   const showPage = useSessions((s) => s.showPage);
@@ -351,6 +353,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         onDoubleClick={(e) => { if (several && !(e.target as Element).closest('button, input, form')) toggleZoom(); }}>
         {inTabs && (
           <div className="cp-open-bar">
+            <h2 className="cp-sr-only">{displayName(session)}</h2>
             {editing === 'name' ? field() : <OpenTabs sessionId={session.id} />}
             {!said && tagEditor}
             {controls}

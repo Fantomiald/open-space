@@ -1,19 +1,18 @@
-import { type DragEvent, type KeyboardEvent, type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
-import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
+import { TOUCH, useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 import { homeRelative } from '../lib/format.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { readDraft, runDraft } from '../state/drafts.ts';
-import { isRunning, stateLabel } from '../state/labels.ts';
+import { draftedKeys, runDraft } from '../state/drafts.ts';
 import { mostUrgent, needOf, type Need } from '../state/list-groups.ts';
-import { attentionKind, displayName } from '../state/queue.ts';
+import { displayName, isWorking } from '../state/queue.ts';
 import { isCalm, tabsInOrder, useSessions } from '../state/sessions.ts';
 import { runStatuses, sessionStatus, type Status } from '../state/status.ts';
-import { fittingTabs, fixed, groupOf } from '../state/tabs.ts';
-import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, HistoryIcon, PencilIcon, PlusIcon } from './Icons.tsx';
+import { fittingTabs, fixed, groupOf, neighbour } from '../state/tabs.ts';
+import { ContextMenu, moveInMenu, useContextMenu } from './ContextMenu.tsx';
+import { BackIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, HistoryIcon, PencilIcon, PlusIcon, SendIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { StatusMark } from './SessionFace.tsx';
 import { SessionMenuItems, useLeaving } from './SessionMenu.tsx';
@@ -31,6 +30,7 @@ const PADDING = 22;
 const MARK = 20;
 const GAP = 2;
 const MORE = 50;
+const MAX_SECTION = 140;
 const BUTTON = 30;
 /** the tab of the session being asked for */
 const NEW_TAB = 140;
@@ -41,8 +41,15 @@ export function useTabbed(): boolean {
   return useMedia(WIDE_LAYOUT) && on;
 }
 
-/** The tab chosen in the bar: the bar is another one once its session shows, and the keyboard goes on from there. */
-let focusNext: string | null = null;
+/** The keyboard goes on from a tab, the one shown by default: the bar is another one once another session shows. */
+function focusTab(id = useSessions.getState().selectedId) {
+  if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.cp-stack__slot:not([inert]) [data-tab="${CSS.escape(id)}"] > [role='tab']`)?.focus({ preventScroll: true }));
+}
+
+/** A tab with no room in the bar is shown to be renamed: the bar is another one by then. */
+let renameNext: string | null = null;
+/** The tab carried by hand: what a drag brings can only be read once dropped. */
+let carried: string | null = null;
 
 interface Tab { id: string; session: SessionInfo; name: string; status: Status; need: Need | null; preview: boolean; draft: boolean }
 
@@ -55,29 +62,45 @@ function together(tabs: readonly Tab[]): Status {
   return tabs.some((tab) => tab.status === 'working' || tab.status === 'compacting') ? 'working' : null;
 }
 
+function Together({ tabs }: { tabs: readonly Tab[] }) {
+  const status = together(tabs);
+  return status && <StatusMark status={status} label={t.focus.openTabs.states[status]} />;
+}
+
+const leastWidth = (tab: Tab) => Math.min(MIN_TAB, widthOf(tab));
 const widthOf = (tab: Tab) => Math.min(MAX_TAB, PADDING + tab.name.length * CHAR + (tab.status ? MARK : 0) + (tab.draft ? MARK : 0));
+
+/** The sections shown in the bar take their room only: the others are behind the button that lists their tabs. */
+function sectionWidth({ name, folded }: { name: string | null; folded: boolean }, first: boolean) {
+  return (first ? 0 : 13) + (name === null ? 0 : 24 + Math.min(MAX_SECTION, name.length * CHAR) + (folded ? 28 : 0));
+}
 
 function BarMenu({ label, className, button, children }: { label: string; className?: string; button: ReactNode; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setOpen(false), []);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => {
+    if (menu.current?.contains(document.activeElement)) trigger.current?.focus();
+    setOpen(false);
+  }, []);
   useDismiss(open, box, close);
   useMenuBelow(open, box, menu);
+  useEffect(() => { if (open) menu.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true }); }, [open]);
   return (
     <span className="cp-open-tabs__menu" ref={box}>
       <Tooltip text={label}>
-        <button type="button" className={className ?? 'cp-icon-button'} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{button}</button>
+        <button ref={trigger} type="button" className={className ?? 'cp-icon-button'} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{button}</button>
       </Tooltip>
-      {open && <div ref={menu} className="cp-detail__menu cp-open-tabs__list" popover="manual" role="menu" aria-label={label}>{children(close)}</div>}
+      {open && <div ref={menu} className="cp-detail__menu cp-open-tabs__list" popover="manual" role="menu" aria-label={label} onKeyDown={(event) => moveInMenu(event, close)}>{children(close)}</div>}
     </span>
   );
 }
 
-function SessionRow({ session, name, status, onOpen }: { session: SessionInfo; name: string; status: Status; onOpen: () => void }) {
+function SessionRow({ session, name, status, onOpen, onMenu }: { session: SessionInfo; name: string; status: Status; onOpen: () => void; onMenu: (event: MouseEvent) => void }) {
   return (
-    <button type="button" role="menuitem" onClick={onOpen}>
-      <span className="cp-open-tabs__mark">{status ? <StatusMark status={status} /> : <i />}</span>
+    <button type="button" role="menuitem" onClick={onOpen} onContextMenu={onMenu}>
+      <span className="cp-open-tabs__mark">{status ? <StatusMark status={status} label={t.focus.openTabs.states[status]} /> : <i />}</span>
       <span className="cp-open-tabs__row-name">{name}</span>
       <small title={homeRelative(session.cwd)}>{session.cwd.split(/[\\/]/).findLast(Boolean)}</small>
     </button>
@@ -87,11 +110,60 @@ function SessionRow({ session, name, status, onOpen }: { session: SessionInfo; n
 /** The first time a tab of a session at work closes, the user learns that it goes on. */
 function closeTabs(ids: readonly string[]) {
   const { sessions, closeTabs: close, toast } = useSessions.getState();
-  const running = ids.find((id) => sessions[id] && isRunning(sessions[id]));
+  const running = ids.find((id) => sessions[id] && isWorking(sessions[id]));
   close(ids);
   if (!running || readPreference('tab-close-told', false)) return;
   writePreference('tab-close-told', true);
   toast('info', t.focus.openTabs.goesOn(displayName(sessions[running])));
+}
+
+/** What the bar says of a session. A pipeline speaks for its run, not for the agent in front of it. */
+function useFaces(current?: string) {
+  const sessions = useSessions((s) => s.sessions);
+  const seen = useSessions((s) => s.seen);
+  const runs = useSessions((s) => s.teams.runs);
+  const previews = useSessions((s) => s.tabs.previews);
+  const statuses = useMemo(() => runStatuses(runs, sessions, seen), [runs, sessions, seen]);
+  const drafted = draftedKeys();
+  return (id: string): Tab => {
+    const session = sessions[id];
+    const run = session.team ? runs.find((each) => each.id === session.team!.runId) : undefined;
+    return {
+      id, session, name: run?.teamName || session.team?.name || session.title || displayName(session),
+      status: run && !run.ended ? statuses.get(run.id) ?? null : sessionStatus(session, seen),
+      need: needOf(session, seen, statuses), preview: previews.includes(id),
+      draft: id !== current && drafted.has(session.team ? runDraft(session.team.runId) : id),
+    };
+  };
+}
+
+/** The tabs closed lately, to open them again; nothing without any. */
+export function ClosedTabs() {
+  const inTabs = useTabbed();
+  const closed = useSessions((s) => s.tabs.closed);
+  const sessions = useSessions((s) => s.sessions);
+  const known = closed.filter((id) => sessions[id] && sessions[id].state !== 'closed');
+  return inTabs && known.length > 0 && <div className="cp-closed-tabs"><ClosedMenu ids={known} /></div>;
+}
+
+function ClosedMenu({ ids, onMenu }: { ids: readonly string[]; onMenu?: (id: string, event: MouseEvent) => void }) {
+  const faceOf = useFaces();
+  const words = t.focus.openTabs;
+  return (
+    <BarMenu label={words.closed} button={<HistoryIcon />}>
+      {(close) => (
+        <>
+          <h3>{words.closed}</h3>
+          {ids.map((id) => (
+            <SessionRow
+              key={id} {...faceOf(id)} onOpen={() => { close(); useSessions.getState().openTab(id, true); focusTab(id); }}
+              onMenu={(event) => { event.preventDefault(); if (onMenu) { onMenu(id, event); close(); } }}
+            />
+          ))}
+        </>
+      )}
+    </BarMenu>
+  );
 }
 
 /**
@@ -105,15 +177,15 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
   const sessions = useSessions((s) => s.sessions);
   const seen = useSessions((s) => s.seen);
   const teams = useSessions((s) => s.teams);
-  const { runs } = teams;
   const preferences = useSessions((s) => s.preferences);
   const newKeys = useShortcutText('newSession');
   const bar = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
   const [over, setOver] = useState<{ id: string | null; after: boolean } | null>(null);
-  const { menu, close: closeMenu, triggers } = useContextMenu<string>();
+  const { menu, close: closeMenu, triggers, openAt } = useContextMenu<string>();
   const { leave, dialog } = useLeaving((id) => useSessions.getState().closeOpen(id));
-  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(() => (renameNext === sessionId ? sessionId : null));
+  const touch = useMedia(TOUCH);
   const words = t.focus.openTabs;
   const { show, keepTab, setTabs, moveTab, toggleOpen, openTab, openNewSession, closeLauncher, send } = useSessions.getState();
 
@@ -124,56 +196,68 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     measure();
-    if (focusNext === sessionId) element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
-    focusNext = null;
+    renameNext = null;
     return () => observer.disconnect();
   }, [sessionId]);
 
-  const statuses = useMemo(() => runStatuses(runs, sessions, seen), [runs, sessions, seen]);
-  const faceOf = (id: string): Tab => {
-    const session = sessions[id];
-    const run = session.team ? runs.find((each) => each.id === session.team!.runId) : undefined;
-    return {
-      id, session, name: run?.teamName || session.team?.name || session.title || displayName(session),
-      status: run && !run.ended ? statuses.get(run.id) ?? null : sessionStatus(session, seen),
-      need: needOf(session, seen, statuses), preview: tabs.previews.includes(id),
-      draft: id !== current && readDraft(session.team ? runDraft(session.team.runId) : id) !== '',
-    };
-  };
+  const drafted = draftedKeys();
+  const faceOf = useFaces(current);
   const group = groupOf(tabs, sessionId) ?? [sessionId];
   const sections = tabsInOrder({ sessions, preferences, teams }, group)
     .map((section) => ({ ...section, foldable: section.name !== null, folded: section.name !== null && tabs.folded.includes(section.key), tabs: section.ids.map(faceOf) }));
   const laidOut = sections.flatMap((section) => section.tabs.filter((tab) => !section.folded || tab.id === current));
-  const chips = sections.reduce((sum, { name, folded }, index) => sum + (index ? 13 : 0) + (name === null ? 0 : 24 + name.length * CHAR + (folded ? 28 : 0)), 0);
   const closed = tabs.closed.filter((id) => sessions[id] && sessions[id].state !== 'closed');
-  const fit = fittingTabs(laidOut.map((tab) => ({ id: tab.id, need: Math.min(MIN_TAB, widthOf(tab)) + GAP })), current, room - chips - BUTTON * (closed.length ? 2 : 1) - (adding ? NEW_TAB : 0), MORE);
+  const fitting = (among: typeof sections) => {
+    const chips = among.reduce((sum, section, index) => sum + sectionWidth(section, index === 0), 0);
+    const ids = new Set(among.flatMap((section) => section.ids));
+    return fittingTabs(
+      laidOut.filter((tab) => ids.has(tab.id)).map((tab) => ({ id: tab.id, need: leastWidth(tab) + GAP })), current,
+      room - chips - BUTTON * (closed.length ? 2 : 1) - (adding ? NEW_TAB : 0) - (ids.size < group.length ? MORE : 0), MORE,
+    );
+  };
+  const first = fitting(sections);
+  const fit = fitting(sections.filter((section) => section.folded || section.ids.some((id) => first.has(id))));
   const hidden = laidOut.filter((tab) => !fit.has(tab.id));
   const order = laidOut.filter((tab) => fit.has(tab.id)).map((tab) => tab.id);
-  const calm = group.filter((id) => id !== sessionId && isCalm({ sessions, seen }, id));
+  const calm = group.filter((id) => id !== sessionId && isCalm({ sessions, seen }, id, drafted));
 
   const fold = (key: string) => setTabs({ ...tabs, folded: tabs.folded.includes(key) ? tabs.folded.filter((each) => each !== key) : [...tabs.folded, key] });
-  const onKeyDown = (id: string) => (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); closeTabs([id]); return; }
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-    if (!step || event.metaKey || event.altKey || event.ctrlKey) return;
-    event.preventDefault();
-    const next = order[(order.indexOf(id) + step + order.length) % order.length];
-    if (next === id) return;
-    focusNext = next;
-    show(next);
+  const openHidden = (id: string) => { show(id); focusTab(id); };
+  const renameTab = (id: string) => {
+    if (order.includes(id)) { setRenaming(id); return; }
+    renameNext = id;
+    openTab(id, true);
   };
-  const carries = (event: DragEvent) => event.dataTransfer.types.includes(TAB_TYPE);
+  const closeFromKeyboard = (id: string) => {
+    const next = neighbour(order, id);
+    closeTabs([id]);
+    focusTab(id === current ? undefined : next);
+  };
+  // the arrows go along the tabs, Enter opens: showing one reads it, which would take it out of what waits
+  const onKeyDown = (id: string) => (event: KeyboardEvent<HTMLElement>) => {
+    if (event.metaKey || event.altKey || event.ctrlKey) return;
+    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); closeFromKeyboard(id); return; }
+    const at = order.indexOf(id);
+    const to = { ArrowRight: (at + 1) % order.length, ArrowLeft: (at - 1 + order.length) % order.length, Home: 0, End: order.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    focusTab(order[to]);
+  };
+  const sectionOf = (id: string) => sections.find((section) => section.ids.includes(id));
+  // in its own window a tab keeps to its section: the bar follows the list's
+  const lands = (id: string | null) => id === null || !carried || !group.includes(carried) || sectionOf(carried)?.ids.includes(id);
+  const carries = (event: DragEvent, id: string | null) => event.dataTransfer.types.includes(TAB_TYPE) && lands(id);
   const isAfter = (event: DragEvent<HTMLElement>) => { const box = event.currentTarget.getBoundingClientRect(); return event.clientX > box.left + box.width / 2; };
   const dropOn = (id: string | null) => ({
     onDragOver: (event: DragEvent<HTMLElement>) => {
-      if (!carries(event)) return;
+      if (!carries(event, id)) return;
       event.preventDefault();
       event.stopPropagation();
       const after = id !== null && isAfter(event);
       if (over?.id !== id || over.after !== after) setOver({ id, after });
     },
     onDrop: (event: DragEvent<HTMLElement>) => {
-      if (!carries(event)) return;
+      if (!carries(event, id)) return;
       event.preventDefault();
       event.stopPropagation();
       const after = id !== null && isAfter(event);
@@ -182,24 +266,33 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
     },
   });
 
-  const tabItems = (id: string): MenuItem[] => [
-    ...(tabs.previews.includes(id) ? [{ label: words.keep, icon: <CheckIcon />, run: () => setTabs(fixed(useSessions.getState().tabs, id)) }] : []),
-    ...(group.length > 1 ? [{ label: words.otherWindow, icon: <ColumnsIcon />, run: () => toggleOpen(id) }] : []),
-    { label: words.close, icon: <CloseIcon />, run: () => closeTabs([id]) },
-  ];
-  const othersOf = (id: string): MenuItem[] => [
-    ...(group.length > 1 ? [{ label: words.closeOthers, icon: <CloseIcon />, run: () => closeTabs(group.filter((other) => other !== id)) }] : []),
-    ...(calm.length ? [{ label: words.closeCalm, icon: <CloseIcon />, run: () => closeTabs(calm) }] : []),
-  ];
+  const tabItems = (id: string): MenuItem[] => {
+    if (!group.includes(id)) return [{ label: words.reopen, icon: <HistoryIcon />, run: () => { openTab(id, true); focusTab(id); } }];
+    const beside = sectionOf(id)?.ids ?? [], at = beside.indexOf(id);
+    return [
+      ...(tabs.previews.includes(id) ? [{ label: words.keep, icon: <CheckIcon />, run: () => setTabs(fixed(useSessions.getState().tabs, id)) }] : []),
+      ...(at > 0 ? [{ label: words.moveLeft, icon: <BackIcon />, run: () => { moveTab(id, sessionId, beside[at - 1]); focusTab(id); } }] : []),
+      ...(at < beside.length - 1 ? [{ label: words.moveRight, icon: <SendIcon />, run: () => { moveTab(id, sessionId, group[group.indexOf(beside[at + 1]) + 1] ?? null); focusTab(id); } }] : []),
+      ...(group.length > 1 ? [{ label: words.otherWindow, icon: <ColumnsIcon />, run: () => { toggleOpen(id); focusTab(id); } }] : []),
+      { label: words.close, icon: <CloseIcon />, run: () => closeFromKeyboard(id) },
+    ];
+  };
+  const othersOf = (id: string): MenuItem[] => {
+    const quiet = calm.filter((other) => other !== id);
+    return [
+      ...(group.length > 1 ? [{ label: words.closeOthers, icon: <CloseIcon />, run: () => closeTabs(group.filter((other) => other !== id)) }] : []),
+      ...(quiet.length ? [{ label: words.closeCalm, icon: <CloseIcon />, run: () => closeTabs(quiet) }] : []),
+    ];
+  };
 
   const nameField = (tab: Tab) => (
     <input
       className="cp-open-tab__rename" defaultValue={displayName(tab.session).slice(0, 40)} maxLength={40} aria-label={t.session.detail.newName} autoFocus onFocus={(event) => event.currentTarget.select()}
-      onBlur={(event) => rename(tab.session, event.currentTarget.value)}
+      onBlur={(event) => { if (event.currentTarget.value !== event.currentTarget.defaultValue) rename(tab.session, event.currentTarget.value); else setRenaming(null); }}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.key === 'Enter') event.currentTarget.blur();
-        if (event.key === 'Escape') setRenaming(null);
+        if (event.key === 'Enter') { event.currentTarget.blur(); focusTab(tab.id); }
+        if (event.key === 'Escape') { setRenaming(null); focusTab(tab.id); }
       }}
     />
   );
@@ -214,20 +307,21 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
     const { onKeyDown: menuKey, ...others } = triggers(tab.id);
     return (
       <div
-        key={tab.id} className="cp-open-tab" data-shown={shown || undefined} data-preview={tab.preview || undefined} data-drop={over?.id === tab.id ? (over.after ? 'after' : 'before') : undefined}
-        draggable={renaming !== tab.id} onDragStart={(event) => { event.dataTransfer.setData(TAB_TYPE, tab.id); event.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => setOver(null)} {...dropOn(tab.id)} {...others}
+        key={tab.id} className="cp-open-tab" style={{ minWidth: leastWidth(tab) }} data-tab={tab.id} data-renaming={renaming === tab.id || undefined} data-shown={shown || undefined} data-preview={tab.preview || undefined} data-drop={over?.id === tab.id ? (over.after ? 'after' : 'before') : undefined}
+        draggable={!touch && renaming !== tab.id} onDragStart={(event) => { carried = tab.id; event.dataTransfer.setData(TAB_TYPE, tab.id); event.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => { carried = null; setOver(null); }} {...dropOn(tab.id)} {...others}
         onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); closeTabs([tab.id]); } }}
       >
         {renaming === tab.id ? nameField(tab) : <button
-          type="button" role="tab" className="cp-open-tab__name" aria-selected={shown} tabIndex={shown ? 0 : -1} title={`${tab.name}\n${stateLabel(tab.session, attentionKind(tab.session, seen))}${tab.preview ? `\n${words.previewHint}` : ''}`}
-          onClick={(event) => { if (event.metaKey || event.ctrlKey) toggleOpen(tab.id); else if (!shown) { focusNext = tab.id; show(tab.id); } }} onDoubleClick={(event) => { event.stopPropagation(); keepTab(tab.id); }}
+          type="button" role="tab" className="cp-open-tab__name" aria-selected={shown} aria-keyshortcuts="Delete" tabIndex={shown || (adding && tab.id === order[0]) ? 0 : -1} title={`${tab.name}${tab.status ? `\n${words.states[tab.status]}` : ''}${tab.preview ? `\n${words.previewHint}` : ''}`}
+          onClick={(event) => { if (event.metaKey || event.ctrlKey) toggleOpen(tab.id); else if (!shown) openHidden(tab.id); }} onDoubleClick={(event) => { event.stopPropagation(); keepTab(tab.id); }}
           onKeyDown={(event) => { menuKey(event); onKeyDown(tab.id)(event); }}
         >
-          {tab.status && <span className="cp-open-tabs__mark"><StatusMark status={tab.status} /></span>}
+          {tab.status && <span className="cp-open-tabs__mark"><StatusMark status={tab.status} label={words.states[tab.status]} /></span>}
           <span className="cp-open-tab__text">{tab.name}</span>
+          {tab.preview && <span className="cp-sr-only">{words.preview}</span>}
           {tab.draft && <span className="cp-open-tab__draft" role="img" aria-label={words.draft} title={words.draft}><PencilIcon /></span>}
         </button>}
-        <button type="button" className="cp-open-tab__close" tabIndex={-1} aria-label={words.closeOne(tab.name)} title={words.close} onClick={() => closeTabs([tab.id])}><CloseIcon /></button>
+        <button type="button" className="cp-open-tab__close" tabIndex={-1} aria-label={words.closeOne(tab.name)} title={words.close} onClick={() => closeFromKeyboard(tab.id)}><CloseIcon /></button>
       </div>
     );
   };
@@ -245,9 +339,9 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
           <div key={section.key} className="cp-open-tabs__group">
             {section.foldable && (
               <button type="button" className="cp-open-tabs__section" aria-expanded={!section.folded} title={section.folded ? words.unfold(section.name!) : words.fold(section.name!)} onClick={() => fold(section.key)}>
-                {section.folded ? <ChevronRightIcon /> : <ChevronDownIcon />}{section.name}
+                {section.folded ? <ChevronRightIcon /> : <ChevronDownIcon />}<span className="cp-open-tabs__section-name">{section.name}</span>
                 {section.folded && away.length > 0 && <small>{away.length}</small>}
-                {section.folded && together(away) && <StatusMark status={together(away)} />}
+                {section.folded && <Together tabs={away} />}
               </button>
             )}
             {inBar.length > 0 && <div className="cp-open-tabs__tabs" role="tablist" aria-label={section.name ?? words.label}>{inBar.map(tabButton)}</div>}
@@ -255,11 +349,11 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
         );
       })}
       {hidden.length > 0 && (
-        <BarMenu label={words.more(hidden.length)} className="cp-open-tabs__more" button={<>+{hidden.length}{together(hidden) && <StatusMark status={together(hidden)} />}</>}>
+        <BarMenu label={words.more(hidden.length)} className="cp-open-tabs__more" button={<>+{hidden.length}<Together tabs={hidden} /></>}>
           {(close) => (
             <>
               <h3>{words.noRoom}</h3>
-              {hidden.map((tab) => <SessionRow key={tab.id} {...tab} onOpen={() => { close(); show(tab.id); }} />)}
+              {hidden.map((tab) => <SessionRow key={tab.id} {...tab} onOpen={() => { close(); openHidden(tab.id); }} onMenu={(event) => { openAt(tab.id, event); close(); }} />)}
               {calm.length > 0 && <hr className="cp-detail__separator" />}
               {calm.length > 0 && <MenuItems close={close} items={[{ label: words.closeAllCalm, icon: <CloseIcon />, run: () => closeTabs(calm) }]} />}
             </>
@@ -269,30 +363,21 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
       {adding ? (
         <div className="cp-open-tab" data-shown="true" data-new="true">
           <span className="cp-open-tab__name"><span className="cp-open-tab__text">{t.focus.newSession}</span></span>
-          <button type="button" className="cp-open-tab__close" aria-label={words.closeOne(t.focus.newSession)} title={words.close} onClick={closeLauncher}><CloseIcon /></button>
+          <button type="button" className="cp-open-tab__close" aria-label={words.closeOne(t.focus.newSession)} title={words.close} onClick={() => { closeLauncher(); focusTab(); }}><CloseIcon /></button>
         </div>
       ) : (
         <Tooltip text={words.add(newKeys)}>
           <button type="button" className="cp-icon-button" aria-label={t.focus.newSession} onClick={() => openNewSession({})}><PlusIcon /></button>
         </Tooltip>
       )}
-      {closed.length > 0 && (
-        <BarMenu label={words.closed} button={<HistoryIcon />}>
-          {(close) => (
-            <>
-              <h3>{words.closed}</h3>
-              {closed.map((id) => <SessionRow key={id} {...faceOf(id)} onOpen={() => { close(); openTab(id, true); }} />)}
-            </>
-          )}
-        </BarMenu>
-      )}
+      {closed.length > 0 && <ClosedMenu ids={closed} onMenu={openAt} />}
       {menu && sessions[menu.target] && (
         <ContextMenu key={menu.id} menu={menu} label={faceOf(menu.target).name} onClose={closeMenu}>
           <MenuItems items={tabItems(menu.target)} close={closeMenu} />
-          {othersOf(menu.target).length > 0 && <Submenu icon={<CloseIcon />} label={words.closeMore}><MenuItems items={othersOf(menu.target)} close={closeMenu} /></Submenu>}
+          {group.includes(menu.target) && othersOf(menu.target).length > 0 && <Submenu icon={<CloseIcon />} label={words.closeMore}><MenuItems items={othersOf(menu.target)} close={closeMenu} /></Submenu>}
           <hr className="cp-list__menu-line" />
           <SessionMenuItems
-            inList session={sessions[menu.target]} close={closeMenu} onRename={sessions[menu.target].team ? undefined : () => setRenaming(menu.target)}
+            inList session={sessions[menu.target]} close={closeMenu} onRename={sessions[menu.target].team ? undefined : () => renameTab(menu.target)}
             onLeave={sessions[menu.target].team ? undefined : (leaving) => leave(sessions[menu.target], leaving)}
           />
         </ContextMenu>

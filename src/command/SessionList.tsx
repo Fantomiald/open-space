@@ -3,10 +3,10 @@
 // the open ones; a right click (a long press on a touch screen) has everything else.
 import { asksUser } from '../../shared/teams.ts';
 import { fromSentence } from '../../shared/activity.ts';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
 import { formatAge, plainText } from '../lib/format.ts';
-import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
+import { useMedia, WIDE_LAYOUT, TOUCH } from '../lib/media.ts';
 import { CacheDot } from './CacheDot.tsx';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -42,17 +42,19 @@ import { ListSkeleton } from './Skeleton.tsx';
 
 const AGENTS_SHOWN = 3;
 const LIST_WIDTH = { min: 220, max: 480 };
-const TOUCH = '(pointer: coarse)';
 
 type Carried = { kind: 'session' | 'section'; id: string };
 type MenuTarget = { kind: 'session' | 'section'; id: string } | { kind: 'list' };
+
+const DOUBLE_CLICK_MS = 500;
 
 export function SessionList() {
   const sessions = useSessions((s) => s.sessions);
   const known = useSessions((s) => s.claude !== null);
   const seen = useSessions((s) => s.seen);
   const openIds = useSessions((s) => s.openIds);
-  const selectedId = useSessions((s) => s.selectedId);
+  // in tabs, a new session being asked for is what shows
+  const selectedId = useSessions((s) => (s.launcherOpen && tabbed(s) ? null : s.selectedId));
   const show = useSessions((s) => s.show);
   const openNewSession = useSessions((s) => s.openNewSession);
   const [folded, setFolded] = useState(() => readPreference<string[]>('listFolded', []));
@@ -93,8 +95,15 @@ export function SessionList() {
   const [sort, setSort] = useState<ListSort>(() => { const saved = readPreference<ListSort>('listSort', 'state'); return LIST_SORTS.includes(saved) ? saved : 'state'; });
   const sortBy = (next: ListSort) => { writePreference('listSort', next); setSort(next); };
   // the one opened stays at its rank while it is the one in front
-  const [kept, setKept] = useState<Kept | null>(null);
-  const keptNow = kept?.id === selectedId ? kept : null;
+  const [kept, setKept] = useState<readonly Kept[]>([]);
+  const [settling, setSettling] = useState(false);
+  // for the time of a double click the one left stays too: the list would move under the pointer between the two clicks
+  const keptNow = useMemo(() => (settling ? kept : kept.filter((each) => each.id === selectedId)), [kept, settling, selectedId]);
+  useEffect(() => {
+    if (!settling) return;
+    const timer = window.setTimeout(() => setSettling(false), DOUBLE_CLICK_MS);
+    return () => window.clearTimeout(timer);
+  }, [settling, kept]);
   const sections = useSessions((s) => s.preferences.listSections ?? NO_SECTIONS);
   const edits = useCanSet('listSections');
   const touch = useMedia(TOUCH);
@@ -169,7 +178,7 @@ export function SessionList() {
   });
   const open = (id: string, alone = false) => {
     const session = sessions[id];
-    if (session && id !== selectedId) setKept({ id, rank: listRank(session, seen, statuses) });
+    if (session && id !== selectedId) { setKept([{ id, rank: listRank(session, seen, statuses) }, ...keptNow.filter((each) => each.id !== id)]); setSettling(true); }
     if (alone) useSessions.getState().showAlone(id);
     else show(id);
   };

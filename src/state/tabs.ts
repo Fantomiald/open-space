@@ -2,7 +2,6 @@
 // Their order never changes by itself. Kept in this browser. Pure functions: the store (sessions.ts) moves the windows.
 import { NO_SECTIONS, placementOf, type ListSections } from '../../shared/list-sections.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import type { Columns } from './stack.ts';
 
 const MAX_CLOSED = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -15,13 +14,15 @@ export interface TabsState {
   previews: string[];
   /** the last ones closed, the latest first */
   closed: string[];
+  /** the tab each closed one was after, to open it again there (null: it was the first) */
+  after: Record<string, string | null>;
   /** the sections folded in the bar */
   folded: string[];
   /** when each was last shown */
   visited: Record<string, number>;
 }
 
-export const NO_TABS: TabsState = { on: false, groups: [], previews: [], closed: [], folded: [], visited: {} };
+export const NO_TABS: TabsState = { on: false, groups: [], previews: [], closed: [], after: {}, folded: [], visited: {} };
 
 const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((each): each is string => typeof each === 'string') : []);
 
@@ -34,7 +35,8 @@ export function parseTabs(raw: unknown): TabsState {
     .map((group) => strings(group).filter((id) => !known.has(id) && known.add(id)))
     .filter((group) => group.length > 0);
   const visited = given.visited && typeof given.visited === 'object' ? Object.entries(given.visited).filter((entry): entry is [string, number] => typeof entry[1] === 'number') : [];
-  return tidy({ on: given.on === true, groups, previews: strings(given.previews), closed: strings(given.closed), folded: strings(given.folded), visited: Object.fromEntries(visited) });
+  const after = given.after && typeof given.after === 'object' ? Object.entries(given.after).filter((entry): entry is [string, string | null] => entry[1] === null || typeof entry[1] === 'string') : [];
+  return tidy({ on: given.on === true, groups, previews: strings(given.previews), closed: strings(given.closed), after: Object.fromEntries(after), folded: strings(given.folded), visited: Object.fromEntries(visited) });
 }
 
 /** Drops the empty groups and what is remembered of the tabs gone; a window keeps one preview at most. */
@@ -42,9 +44,10 @@ function tidy(tabs: TabsState): TabsState {
   const groups = tabs.groups.filter((group) => group.length > 0);
   const here = new Set(groups.flat());
   const previews = groups.flatMap((group) => group.filter((id) => tabs.previews.includes(id)).slice(-1));
+  const closed = tabs.closed.filter((id) => !here.has(id)).slice(0, MAX_CLOSED);
   return {
-    ...tabs, groups, previews,
-    closed: tabs.closed.filter((id) => !here.has(id)).slice(0, MAX_CLOSED),
+    ...tabs, groups, previews, closed,
+    after: Object.fromEntries(Object.entries(tabs.after).filter(([id]) => closed.includes(id))),
     visited: Object.fromEntries(Object.entries(tabs.visited).filter(([id]) => here.has(id))),
   };
 }
@@ -84,8 +87,30 @@ export const fixed = (tabs: TabsState, id: string): TabsState =>
 export function withoutTabs(tabs: TabsState, ids: readonly string[]): TabsState {
   const gone = ids.filter((id) => groupOf(tabs, id));
   if (!gone.length) return tabs;
-  return tidy({ ...tabs, groups: tabs.groups.map((group) => group.filter((id) => !gone.includes(id))), closed: remember(tabs.closed, gone) });
+  const after = Object.fromEntries(gone.map((id) => { const group = groupOf(tabs, id)!; return [id, group[group.indexOf(id) - 1] ?? null]; }));
+  return tidy({ ...tabs, groups: tabs.groups.map((group) => group.filter((id) => !gone.includes(id))), closed: remember(tabs.closed, gone), after: { ...tabs.after, ...after } });
 }
+
+/** A closed tab opens again where it was in the window that shows `beside`, when what was before it is still there. */
+export function reopened(tabs: TabsState, id: string, beside: string | null): TabsState {
+  const before = tabs.after[id];
+  const next = withTab(tabs, id, beside, false);
+  const group = groupOf(next, id);
+  if (before === undefined || !group || groupOf(tabs, id) || (before !== null && !group.includes(before))) return next;
+  const rest = group.filter((other) => other !== id);
+  const placed = rest.toSpliced(before === null ? 0 : rest.indexOf(before) + 1, 0, id);
+  return { ...next, groups: next.groups.map((other) => (other === group ? placed : other)) };
+}
+
+/** `next` takes the tab of `previous`, which no longer exists. */
+export const inTabOf = (tabs: TabsState, previous: string, next: string): TabsState => tidy({
+  ...tabs, groups: tabs.groups.map((group) => group.map((id) => (id === previous ? next : id))), previews: tabs.previews.map((id) => (id === previous ? next : id)),
+  visited: previous in tabs.visited ? { ...tabs.visited, [next]: tabs.visited[previous] } : tabs.visited,
+});
+
+/** The tabs once the sessions show in windows again: those with no window can still be opened again. */
+export const setAside = (tabs: TabsState, windows: readonly string[]): TabsState =>
+  tidy({ ...tabs, on: false, groups: [], previews: [], closed: remember(tabs.closed, tabs.groups.flat().filter((id) => !windows.includes(id))) });
 
 /** Forgets the sessions that no longer exist, among the closed ones too. */
 export function keepTabs(tabs: TabsState, keeps: (id: string) => boolean): TabsState {
@@ -158,16 +183,15 @@ export function settled(tabs: TabsState, before: readonly string[], shown: reado
   return JSON.stringify(next) === JSON.stringify(tabs) ? tabs : next;
 }
 
-/** The windows a reload brings back: a session that is gone gives its place to another tab of its window. */
-export function withStandIns(columns: Columns, tabs: TabsState, known: (id: string) => boolean): string[][] {
-  const taken = new Set(columns.flat());
-  return columns.map((column) => column.map((id) => {
-    if (known(id)) return id;
-    const other = groupOf(tabs, id)?.find((each) => known(each) && !taken.has(each));
-    if (!other) return id;
-    taken.add(other);
-    return other;
-  }));
+/** For each session shown that is gone, the other tab of its window that takes its place. */
+export function standIns(shown: readonly string[], tabs: TabsState, known: (id: string) => boolean): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const id of shown) {
+    if (known(id)) continue;
+    const other = groupOf(tabs, id)?.find((each) => known(each) && !shown.includes(each));
+    if (other) found.set(id, other);
+  }
+  return found;
 }
 
 /** The tab shown once `id` closes: the one after it as they are laid out in the bar, else the one before. */
@@ -175,6 +199,10 @@ export function neighbour(order: readonly string[], id: string): string | null {
   const at = order.indexOf(id);
   return order[at + 1] ?? order[at - 1] ?? null;
 }
+
+/** Shown last, even within the millisecond of another. */
+export const visitedNow = (tabs: TabsState, id: string, now: number): TabsState =>
+  ({ ...tabs, visited: { ...tabs.visited, [id]: Math.max(now, ...Object.values(tabs.visited).map((at) => at + 1)) } });
 
 /** The tabs not shown that were shown last: their conversations stay in memory. */
 export const recentTabs = (tabs: TabsState, shown: readonly string[], count: number): string[] =>

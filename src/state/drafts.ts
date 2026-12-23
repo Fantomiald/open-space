@@ -8,6 +8,9 @@ const KEY = 'drafts';
 export const LAUNCHER_DRAFT = 'launcher';
 const all = () => readPreference<Record<string, string>>(KEY, {});
 
+/** The fields with something typed in them, read once for many. */
+export const draftedKeys = (): ReadonlySet<string> => new Set(Object.keys(all()));
+
 export const readDraft = (sessionId: string) => all()[sessionId] ?? '';
 
 export function writeDraft(sessionId: string, text: string) {

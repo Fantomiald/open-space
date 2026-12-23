@@ -425,7 +425,7 @@ export const settings: Dictionary['settings'] = {
       drag: 'drag',
       click: 'click',
       openAlone: 'Open a session alone, closing the others',
-      openBeside: 'In tabs, open a session in another window',
+      openBeside: 'In tabs, open a session in a new window',
       change: (label: string, keys: string) => `${label}: ${keys}. Change`,
       changeHint: 'Change the shortcut',
       listening: 'Press the keys…',

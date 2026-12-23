@@ -10,6 +10,10 @@ import { displayName } from '../state/queue.ts';
 /** How long a picked choice stays in view before the next question comes. */
 const ADVANCE_MS = 220;
 
+/** What was picked so far, by session: going to look at another one and back does not lose it. */
+interface Begun { requestId: string; chosen: Record<string, string[]>; other: Record<string, string>; step: number }
+const answersBegun = new Map<string, Begun>();
+
 /**
  * The questions of an AskUserQuestion call, one at a time as in Claude Code: a tab per question and a last one to send
  * them, Previous and Next (or the arrow keys) in between. Picking the one choice of a question goes on to the next;
@@ -20,9 +24,11 @@ export function QuestionPrompt({ sessionId, prompt, session }: { sessionId: stri
   const answerPermission = useSessions((s) => s.answerPermission);
   const buttons = useAnswerButtons();
   const questions = prompt.questions ?? [];
-  const [chosen, setChosen] = useState<Record<string, string[]>>({});
-  const [other, setOther] = useState<Record<string, string>>({});
-  const [step, setStep] = useState(0);
+  const [begun] = useState(() => { const last = answersBegun.get(sessionId); return last?.requestId === prompt.requestId ? last : undefined; });
+  const [chosen, setChosen] = useState<Record<string, string[]>>(begun?.chosen ?? {});
+  const [other, setOther] = useState<Record<string, string>>(begun?.other ?? {});
+  const [step, setStep] = useState(begun?.step ?? 0);
+  useEffect(() => { answersBegun.set(sessionId, { requestId: prompt.requestId, chosen, other, step }); }, [sessionId, prompt.requestId, chosen, other, step]);
   const advancing = useRef<number | undefined>(undefined);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { if (document.activeElement === document.body) form.current?.focus({ preventScroll: true }); }, []);

@@ -2,7 +2,7 @@
 /* the bar, then what the session shown says of itself (tags, state, views) on a line of its own */
 .cp-open-bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: 1.75rem; padding: 0 0.25rem 0 0.5rem; }
 .cp-open-bar > .cp-detail__controls { flex: none; align-items: center; margin-left: 0; }
-.cp-open-bar .cp-icon-button { width: 1.75rem; height: 1.75rem; min-height: 0; border: 0; color: var(--color-text-muted); }
+.cp-open-bar .cp-icon-button { flex: none; width: 1.75rem; height: 1.75rem; min-height: 0; border: 0; color: var(--color-text-muted); }
 .cp-open-bar > .cp-detail__tags { width: 0; margin-right: calc(-1 * var(--space-2)); overflow: hidden; }
 .cp-open-bar > .cp-detail__edit { flex: 1 1 auto; }
 .cp-app .cp-open-bar > .cp-detail__edit input { box-sizing: border-box; width: min(100%, 20rem); height: 1.75rem; min-height: 0; padding: 0 0.625rem; border-radius: var(--radius-md); font-size: var(--text-sm); }
@@ -15,13 +15,15 @@
 .cp-open-tabs__tabs { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; }
 .cp-open-tabs__section { display: flex; flex: none; align-items: center; gap: 0.25rem; height: 1.75rem; padding: 0 0.375rem; border: 0; border-radius: var(--radius-md); background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-xs); font-weight: var(--weight-medium); white-space: nowrap; cursor: pointer; }
 .cp-open-tabs__section:hover { background: var(--tint-1); color: var(--color-text); }
+.cp-open-tabs__section-name { max-width: 8.75rem; overflow: hidden; text-overflow: ellipsis; }
 .cp-open-tabs__section > .cp-icon { width: 0.75rem; height: 0.75rem; }
 .cp-open-tabs__section > small { font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 
-.cp-open-tab { position: relative; flex: 0 1 auto; min-width: 3.5rem; max-width: 11.5rem; height: 1.75rem; border-radius: var(--radius-md); }
+.cp-open-tab { position: relative; flex: 0 4 auto; min-width: 3.5rem; max-width: 11.5rem; height: 1.75rem; border-radius: var(--radius-md); }
+.cp-open-tab[data-renaming] { flex: none; }
 .cp-open-tab:hover, .cp-open-tab[data-menu='open'] { background: var(--tint-1); }
-.cp-open-tab[data-shown] { flex-shrink: 0.25; background: var(--tint-3); }
-.cp-open-tab__name { display: flex; align-items: center; gap: 0.375rem; width: 100%; height: 100%; min-width: 0; padding: 0 0.625rem; border: 0; border-radius: inherit; background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium); cursor: pointer; }
+.cp-open-tab[data-shown] { flex-shrink: 1; background: var(--tint-3); }
+.cp-open-tab__name { display: flex; align-items: center; gap: 0.375rem; width: 100%; max-width: 11.5rem; height: 100%; min-width: 0; padding: 0 0.625rem; border: 0; border-radius: inherit; background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium); cursor: pointer; }
 .cp-open-tab:hover > .cp-open-tab__name { color: var(--color-text-secondary); }
 .cp-open-tab[data-shown] > .cp-open-tab__name { color: var(--color-text); }
 .cp-open-tab[data-preview] .cp-open-tab__text { font-style: italic; }
@@ -30,9 +32,16 @@
 .cp-open-tab:has(> .cp-open-tab__rename) > .cp-open-tab__close { display: none; }
 .cp-open-tab__draft { display: grid; flex: none; margin-left: 0.625rem; color: var(--color-text-muted); }
 .cp-open-tab__draft > .cp-icon { width: 0.75rem; height: 0.75rem; }
-.cp-open-tab__close { position: absolute; top: 0.25rem; right: 0.25rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: linear-gradient(var(--tint-3), var(--tint-3)) var(--panel); color: var(--color-text); opacity: 0; cursor: pointer; }
+.cp-open-tab__close { position: absolute; top: 0.25rem; right: 0.25rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: linear-gradient(var(--tint-3), var(--tint-3)) var(--panel); color: var(--color-text); opacity: 0; pointer-events: none; cursor: pointer; }
 .cp-open-tab__close > .cp-icon { width: 0.75rem; height: 0.75rem; }
-.cp-open-tab:hover > .cp-open-tab__close, .cp-open-tab__close:focus-visible { opacity: 1; }
+.cp-open-tab__close:focus-visible { opacity: 1; pointer-events: auto; }
+@media (hover: hover) { .cp-open-tab:hover > .cp-open-tab__close { opacity: 1; pointer-events: auto; } }
+/* under a finger nothing is hovered: only the tab shown has its cross, no wider than it looks */
+@media (hover: none) {
+  .cp-open-tab[data-shown] > .cp-open-tab__close { opacity: 1; pointer-events: auto; }
+  .cp-open-tab > .cp-open-tab__close::before { width: 1.75rem; }
+  .cp-open-tab[data-shown] > .cp-open-tab__name { padding-right: 1.875rem; }
+}
 .cp-open-tab[data-drop]::after, .cp-open-tabs[data-drop='end']::after { content: ''; flex: none; width: 2px; height: 1.25rem; border-radius: 1px; background: var(--color-text); pointer-events: none; }
 .cp-open-tab[data-drop]::after { position: absolute; top: 0.25rem; left: -2px; }
 .cp-open-tab[data-drop='after']::after { left: auto; right: -2px; }
@@ -47,7 +56,7 @@
 .cp-open-tabs__menu { flex: none; }
 .cp-open-tabs__more { display: flex; align-items: center; gap: 0.3125rem; height: 1.75rem; padding: 0 0.5rem; border: 0; border-radius: var(--radius-md); background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-xs); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; cursor: pointer; }
 .cp-open-tabs__more:is(:hover, [aria-expanded='true']) { background: var(--tint-1); color: var(--color-text); }
-.cp-open-tabs__list { width: 18.75rem; }
+.cp-open-tabs__list { grid-template-columns: minmax(0, 1fr); width: 18.75rem; }
 .cp-open-tabs__list > h3 { margin: 0; padding: 0.375rem 0.625rem; font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--color-text-muted); }
 .cp-open-tabs__mark { display: grid; flex: none; place-items: center; width: 0.875rem; }
 .cp-open-tabs__mark > i { width: 0.4375rem; height: 0.4375rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--color-text-muted); }
@@ -56,5 +65,11 @@
 
 /* a new session asked for in the window in use: the window keeps its tabs, with one more */
 .cp-stack__slot[data-asking] { z-index: 50; }
-.cp-stack__slot[data-asking] > .cp-open-bar { position: absolute; inset: var(--border-width) var(--border-width) auto; z-index: 1; box-sizing: border-box; height: 3rem; padding: 0 0.625rem 0 0.5rem; border-bottom: var(--border-width) solid var(--tint-2); }
+.cp-stack__slot[data-asking] > .cp-open-bar { position: absolute; inset: var(--border-width) var(--border-width) auto; z-index: 1; box-sizing: border-box; height: calc(3rem + 1px); padding: 0 0.625rem 0 0.5rem; border-bottom: var(--border-width) solid var(--tint-2); }
 .cp-app .cp-stack__slot[data-asking] > .cp-launcher.cp-launcher { box-sizing: border-box; padding-top: 3rem; }
+
+/* what the page says goes under the tabs, not over them */
+.cp-app[data-tabs] .cp-notices__stack { top: calc(env(safe-area-inset-top) + 4rem); }
+
+/* the closed tabs, from the page with no session open */
+.cp-closed-tabs { position: absolute; top: 0.75rem; right: 1rem; z-index: 1; }

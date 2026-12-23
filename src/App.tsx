@@ -29,6 +29,7 @@ import { useCacheAlerts } from './command/useCacheAlerts.ts';
 import { followOutWindows } from './net/out.ts';
 import { parseBackHash, parseOut } from './state/out.ts';
 import { Stack } from './command/Stack.tsx';
+import { ClosedTabs, useTabbed } from './command/OpenTabs.tsx';
 import { shiftSlot } from './state/docking.ts';
 import { TrustDialog } from './command/TrustDialog.tsx';
 import { WhatsNew } from './command/WhatsNewDialog.tsx';
@@ -53,6 +54,15 @@ const QUIET_CHECK_MS = 60 * 60 * 1000;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+
+/** The frames a window just shown takes to find its layout, which puts its field in place again. */
+const SETTLING_FRAMES = 12;
+
+/** The keyboard goes to a session's field, unless what it asks took it already. */
+function focusField(sessionId: string | null, frames = SETTLING_FRAMES) {
+  if (!document.activeElement || document.activeElement === document.body) document.getElementById(`composer-field-${sessionId}`)?.focus({ preventScroll: true });
+  if (frames > 0) requestAnimationFrame(() => focusField(sessionId, frames - 1));
+}
 
 const ONBOARDED_BEFORE = readPreference('onboarded-2', false);
 
@@ -87,6 +97,7 @@ export function App() {
   usePresence();
   useCacheAlerts();
 
+  const inTabs = useTabbed();
   const layout = useSessions((s) => s.preferences.sessionLayout);
   useEffect(() => { if (known) useSessions.getState().applyLayout(); }, [known, layout]);
   const quietTabs = useSessions((s) => s.preferences.quietTabs);
@@ -177,6 +188,7 @@ export function App() {
             if (dialogOpen()) return false;
             e.preventDefault();
             if (!state.showNextWaiting()) state.toast('info', t.focus.openTabs.noneWaiting);
+            else requestAnimationFrame(() => focusField(useSessions.getState().selectedId));
             return true;
           case 'windowLeft': case 'windowRight': {
             if (!state.selectedId || state.zoomedId || selectSessionsCovered(state) || dialogOpen()) return false;
@@ -249,7 +261,7 @@ export function App() {
   if (known && !onboarded) return <div className="cp-app"><Notices /><Onboarding /></div>;
 
   return (
-    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={aquarium || undefined} data-computer={computerBar ? true : undefined}>
+    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={aquarium || undefined} data-tabs={inTabs || undefined} data-computer={computerBar ? true : undefined}>
       <Header />
       <Notices />
       {computerBar && <ComputerBar sessionId={computerBar} />}
@@ -260,7 +272,7 @@ export function App() {
           <Activity mode={covered ? 'hidden' : 'visible'}><SessionList /></Activity>
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
-        {openIds.length || docked ? <Activity mode={covered ? 'hidden' : 'visible'}><Stack /></Activity> : covered ? null : <Launcher />}
+        {openIds.length || docked ? <Activity mode={covered ? 'hidden' : 'visible'}><Stack /></Activity> : covered ? null : <><Launcher /><ClosedTabs /></>}
       </main>
       {aquarium && <Aquarium />}
       {view !== 'dashboards' && <ModWindows />}

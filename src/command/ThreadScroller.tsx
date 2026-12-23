@@ -27,12 +27,15 @@ const BELOW_PX = 120;
 
 const GESTURE_MS = 1000;
 
+const isAtBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+
 /** Where a conversation was left, for when its session shows again (another tab, another window). */
 interface Place { top: number; stuck: boolean; sentSeen: number | null; awayFrom: number | null }
 const places = new Map<string, Place>();
 
 interface Following<Entry> {
   memory?: string;
+  searching: boolean;
   entries: readonly Entry[];
   dropped: number;
   isNews: (entry: Entry) => boolean;
@@ -42,7 +45,7 @@ interface Following<Entry> {
   listShown: boolean;
 }
 
-function useThreadScroll<Entry extends { id: number }>({ memory, entries, dropped, isNews, isMine, thread, tail, listShown }: Following<Entry>) {
+function useThreadScroll<Entry extends { id: number }>({ memory, searching, entries, dropped, isNews, isMine, thread, tail, listShown }: Following<Entry>) {
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const [left] = useState(() => (memory && thread === null ? places.get(memory) : undefined));
@@ -54,7 +57,7 @@ function useThreadScroll<Entry extends { id: number }>({ memory, entries, droppe
   const sentSeen = useRef<number | null>(left?.sentSeen ?? null);
   // a message of the user's own brings the thread back down, like Claude Code
   const lastEntry = entries.at(-1);
-  if (lastEntry && isMine(lastEntry) && lastEntry.id !== sentSeen.current) { sentSeen.current = lastEntry.id; stuck.current = true; }
+  if (lastEntry && isMine(lastEntry) && lastEntry.id !== sentSeen.current) { sentSeen.current = lastEntry.id; stuck.current = true; returning.current = null; }
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -62,6 +65,7 @@ function useThreadScroll<Entry extends { id: number }>({ memory, entries, droppe
     if (returning.current === null || !total) return;
     el.scrollTop = returning.current;
   }, [total, thread, tail]);
+  useEffect(() => { if (searching) returning.current = null; }, [searching]);
   // scrolled up: how many entries the thread had then; what came since shows in a pill that brings the user down
   const [awayFrom, setAwayFrom] = useState<number | null>(left && !left.stuck ? left.awayFrom : null);
   const count = useRef(total);
@@ -73,6 +77,7 @@ function useThreadScroll<Entry extends { id: number }>({ memory, entries, droppe
     shownThread.current = thread;
     setAwayFrom(null);
     stuck.current = true;
+    returning.current = null;
   }, [thread]);
   // the thread has more below what is shown: a button brings the user down, with what came since when there is any
   const [below, setBelow] = useState(false);
@@ -101,13 +106,15 @@ function useThreadScroll<Entry extends { id: number }>({ memory, entries, droppe
     return () => { box.disconnect(); content.disconnect(); };
   }, [listShown, measureBelow]);
   const keepPlace = (el: HTMLDivElement, from: number | null) => {
-    if (memory && thread === null && returning.current === null) places.set(memory, { top: el.scrollTop, stuck: stuck.current, sentSeen: sentSeen.current, awayFrom: from });
+    if (!memory || thread !== null || returning.current !== null) return;
+    const atBottom = isAtBottom(el);
+    places.set(memory, { top: el.scrollTop, stuck: atBottom, sentSeen: sentSeen.current, awayFrom: atBottom ? null : from ?? total });
   };
   const onScroll = (el: HTMLDivElement) => {
     measureBelow(el);
     keepPlace(el, awayFrom);
     if (Date.now() - gesture.current > GESTURE_MS) return;
-    stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    stuck.current = isAtBottom(el);
     const from = stuck.current ? null : awayFrom ?? total;
     setAwayFrom(from);
     keepPlace(el, from);
@@ -146,7 +153,7 @@ interface Props<Entry> {
 
 export function ThreadScroller<Entry extends { id: number }>({ entries, dropped = 0, isNews, isMine, thread = null, memory, tail, searching, label, className, listClassName, empty, viewing, onView, messages, children }: Props<Entry>) {
   const searchSeed = useSessions((s) => s.searchSeed);
-  const { scroller, list, handlers, toBottom, below, unread } = useThreadScroll({ memory, entries, dropped, isNews, isMine, thread, tail, listShown: !empty });
+  const { scroller, list, handlers, toBottom, below, unread } = useThreadScroll({ memory, searching, entries, dropped, isNews, isMine, thread, tail, listShown: !empty });
   const words = t.session.feed;
   return (
     <div className="cp-thread">

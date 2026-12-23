@@ -62,7 +62,7 @@ describe('the list in groups', () => {
     const all = [unseen, busy];
     const rank = listRank(unseen, {});
     assert.deepEqual(keys(listGroups(all, { a: 1 })), [['section:', ['w', 'a']]]);
-    assert.deepEqual(keys(listGroups(all, { a: 1 }, { kept: { id: 'a', rank } })), [['section:', ['a', 'w']]]);
+    assert.deepEqual(keys(listGroups(all, { a: 1 }, { kept: [{ id: 'a', rank }] })), [['section:', ['a', 'w']]]);
   });
 
   it('sorts inside each section by tag, name or creation, the pinned ones still on top', () => {

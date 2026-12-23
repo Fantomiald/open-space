@@ -112,7 +112,12 @@ export function parseShortcuts(raw: unknown): Partial<Shortcuts> {
 }
 
 /** Every action's combo: the user's own, the default for the others. */
-export const resolveShortcuts = (overrides: Partial<Shortcuts> | undefined): Shortcuts => ({ ...DEFAULT_SHORTCUTS, ...overrides });
+export function resolveShortcuts(overrides: Partial<Shortcuts> | undefined): Shortcuts {
+  const resolved = { ...DEFAULT_SHORTCUTS, ...overrides };
+  // came after the others: a combo the user had already given elsewhere stays there, and this one has none
+  const taken = !overrides?.nextWaiting && SHORTCUT_ACTIONS.some((action) => action !== 'nextWaiting' && resolved[action] === DEFAULT_SHORTCUTS.nextWaiting);
+  return taken ? { ...resolved, nextWaiting: '' } : resolved;
+}
 
 /** The action a combo does, if any. */
 const ALIASES: Record<string, ShortcutAction> = { 'Mod+Shift+k': 'search' };
@@ -145,6 +150,7 @@ export interface KeyNames { mod: string; alt: string; shift: string; mac: boolea
 
 /** The keys of a combo as shown, one `<kbd>` each. */
 export function comboKeys(combo: string, names: KeyNames): string[] {
+  if (!combo) return ['—'];
   const { mods, key } = partsOf(combo);
   const order = names.mac ? (['Alt', 'Shift', 'Mod'] as const) : (['Mod', 'Alt', 'Shift'] as const);
   const label = { Mod: names.mod, Alt: names.alt, Shift: names.shift };

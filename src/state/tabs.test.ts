@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { fittingTabs, fixed, gathered, keepTabs, movedTab, neighbour, NO_TABS, parseTabs, quietTabs, recentTabs, settled, tabFor, tabSections, withoutTabs, withStandIns, withTab, type TabsState } from './tabs.ts';
+import { fittingTabs, fixed, gathered, keepTabs, movedTab, neighbour, NO_TABS, parseTabs, quietTabs, recentTabs, settled, tabFor, tabSections, withoutTabs, standIns, withTab, type TabsState } from './tabs.ts';
 
 const tabs = (groups: string[][], more: Partial<TabsState> = {}): TabsState => ({ ...NO_TABS, on: true, groups, ...more });
 const session = (id: string, more: Partial<SessionInfo> = {}) => ({ id, name: id, ...more }) as SessionInfo;
@@ -81,8 +81,8 @@ describe('the tabs a reload brings back', () => {
   });
   it('a session gone gives its window to another tab of it', () => {
     const known = (id: string) => id !== 'gone';
-    assert.deepEqual(withStandIns([['gone'], ['c']], tabs([['gone', 'b'], ['c']]), known), [['b'], ['c']]);
-    assert.deepEqual(withStandIns([['gone']], tabs([['gone']]), known), [['gone']]);
+    assert.deepEqual([...standIns(['gone', 'c'], tabs([['gone', 'c', 'b']]), known)], [['gone', 'b']]);
+    assert.deepEqual([...standIns(['gone'], tabs([['gone']]), known)], []);
   });
 });
 

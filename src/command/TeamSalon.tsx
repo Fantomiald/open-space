@@ -285,6 +285,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
         className="cp-detail__head cp-salon__head" onPointerDown={(e) => { if (carry && !(e.target as Element).closest(INTERACTIVE)) carry(sessionId, e); }}
         onDoubleClick={(e) => { if (several && !(e.target as Element).closest('button, input, form')) toggleZoom(); }}>
         {inTabs && <div className="cp-open-bar">{renaming ? nameField : <OpenTabs sessionId={sessionId} />}{controls}</div>}
+        {inTabs && <h2 className="cp-sr-only">{name}</h2>}
         <div className="cp-detail__title" data-under={inTabs || undefined}>
           {!detached && (
             <button type="button" className="cp-icon-button cp-detail__back" aria-label={t.focus.back} onClick={hide}><ChevronLeftIcon /></button>
@@ -533,6 +534,7 @@ function EventLine({ text, at }: { text: string; at: number }) {
 
 function Thread({ run, people, names, sessions, from, searching }: { run: TeamRun; people: Person[]; names: string[]; sessions: Readonly<Record<string, SessionInfo>>; from: string; searching: boolean }) {
   const [viewing, setViewing] = useState<Viewed | null>(null);
+  const inTabs = useTabbed();
   const posts = run.feed ?? NO_POSTS;
   const face = useTeamFace(run.teamId, people);
   const self = useSelf();
@@ -576,7 +578,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
   const empty = posts.length === 0 && !typing.length && <EmptyState halo="calm" icon={<MessageIcon />} title={t.common.empty.groupFeed.title} text={t.common.empty.groupFeed.text} />;
   return (
     <>
-      <ThreadScroller entries={posts} dropped={(posts[0]?.id ?? 1) - 1} isNews={isSpoken} isMine={isOwnPost} tail={typingKey} memory={from} searching={searching} label={words.region} className="cp-salon__feed" listClassName="cp-chat" empty={empty} viewing={viewing} onView={setViewing} messages={spoken}>
+      <ThreadScroller entries={posts} dropped={(posts[0]?.id ?? 1) - 1} isNews={isSpoken} isMine={isOwnPost} tail={typingKey} memory={inTabs ? runDraft(run.id) : undefined} searching={searching} label={words.region} className="cp-salon__feed" listClassName="cp-chat" empty={empty} viewing={viewing} onView={setViewing} messages={spoken}>
             {posts.map((post, index) => {
               if ((post.kind === 'go' && !post.text) || post.kind === 'returned' || relayed.has(post.id)) return null;
               const next = posts[index + 1];

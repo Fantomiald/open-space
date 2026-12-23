@@ -71,6 +71,19 @@ export function useContextMenu<Target>() {
   return { menu, close, triggers, openAt };
 }
 
+/** The keys of a menu: the arrows go along its items, Tab leaves it. */
+export function moveInMenu(event: KeyboardEvent<HTMLElement>, onClose: () => void) {
+  event.stopPropagation();
+  if (event.key === 'Tab') { event.preventDefault(); onClose(); return; }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  const list = (event.target as Element).closest('[role="menu"]') ?? event.currentTarget;
+  const items = [...list.querySelectorAll<HTMLElement>(ITEMS)].filter((item) => item.closest('[role="menu"]') === list);
+  const index = items.indexOf(document.activeElement as HTMLElement);
+  const step = event.key === 'ArrowDown' ? 1 : -1;
+  items[index < 0 ? (step > 0 ? 0 : items.length - 1) : (index + step + items.length) % items.length]?.focus();
+}
+
 export function ContextMenu({ menu, label, onClose, children }: { menu: Pick<OpenMenu<unknown>, 'at' | 'keyboard' | 'anchor'>; label?: string; onClose: () => void; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const { at, keyboard, anchor } = menu;
@@ -94,21 +107,10 @@ export function ContextMenu({ menu, label, onClose, children }: { menu: Pick<Ope
       if (before instanceof HTMLElement && before.isConnected && (!now || now === document.body || element.contains(now))) before.focus({ preventScroll: true });
     };
   }, [at, keyboard, anchor]);
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    event.stopPropagation();
-    if (event.key === 'Tab') { event.preventDefault(); onClose(); return; }
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    const list = (event.target as Element).closest('[role="menu"]') ?? event.currentTarget;
-    const items = [...list.querySelectorAll<HTMLElement>(ITEMS)].filter((item) => item.closest('[role="menu"]') === list);
-    const index = items.indexOf(document.activeElement as HTMLElement);
-    const step = event.key === 'ArrowDown' ? 1 : -1;
-    items[index < 0 ? (step > 0 ? 0 : items.length - 1) : (index + step + items.length) % items.length]?.focus();
-  };
   return (
     <div
       ref={panel} className="cp-detail__menu cp-context-menu" popover="manual" role="menu" aria-label={label ?? t.session.detail.more} tabIndex={-1}
-      onKeyDown={onKeyDown} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
+      onKeyDown={(event) => moveInMenu(event, onClose)} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
     >
       {children}
     </div>

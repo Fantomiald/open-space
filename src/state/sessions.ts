@@ -46,12 +46,12 @@ import type { TypedText, AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { keepDrafts, keepRunDrafts, readDraft, runDraft, writeDraft } from './drafts.ts';
+import { draftedKeys, keepDrafts, keepRunDrafts, readDraft, runDraft, writeDraft } from './drafts.ts';
 import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
-import { apart, fixed, gathered, groupOf, keepTabs, movedTab, neighbour, NO_TABS, parseTabs, quietTabs, recentTabs, settled, shownIn, tabFor, tabSections, withoutTabs, withStandIns, withTab, type TabsState } from './tabs.ts';
+import { apart, fixed, gathered, groupOf, inTabOf, keepTabs, movedTab, neighbour, NO_TABS, parseTabs, quietTabs, recentTabs, reopened, setAside, settled, shownIn, tabFor, tabSections, withoutTabs, standIns, visitedNow, withTab, type TabsState } from './tabs.ts';
 import { canArrange } from '../lib/drag.ts';
 import { afterEvent, withPartial, type Partials } from './partials.ts';
 import { keepSizes, sanitizeWindows, withoutWindow, type FreeLayout, type GridSizes, type WindowsPreference } from './windows.ts';
@@ -618,10 +618,10 @@ export function tabsInOrder(s: Pick<CommandPostState, 'preferences' | 'sessions'
   });
 }
 
-/** Whether a session has nothing to say: at rest, read, and no message being written to it. */
-export function isCalm({ sessions, seen }: Pick<CommandPostState, 'sessions' | 'seen'>, id: string): boolean {
+/** Whether a session has nothing to say: at rest, read, nothing left to the user, and no message being written to it (`drafted`). */
+export function isCalm({ sessions, seen }: Pick<CommandPostState, 'sessions' | 'seen'>, id: string, drafted: ReadonlySet<string>): boolean {
   const session = sessions[id];
-  return !!session && !isRunning(session) && attentionKind(session, seen) === null && !readDraft(session.team ? runDraft(session.team.runId) : id);
+  return !!session && !isRunning(session) && attentionKind(session, seen) === null && !session.pending?.length && !drafted.has(session.team ? runDraft(session.team.runId) : id);
 }
 
 /** `next` takes the place of `previous` in its window, enlarged or floating as it was. */
@@ -728,8 +728,8 @@ function reopenAwaited() {
     const { columns, placeWindow, arrange } = useSessions.getState();
     if (tabbed(useSessions.getState())) {
       const { tabs, openIds, selectedId, openTab, setTabs } = useSessions.getState();
-      if (openIds.length) setTabs(withTab(tabs, id, selectedId ?? openIds[0], false));
-      else openTab(id, true);
+      if (!openIds.length) openTab(id, true);
+      else if (!groupOf(tabs, id)) setTabs(withTab(tabs, id, selectedId ?? openIds[0], false));
       delete awaited[id];
       continue;
     }
@@ -744,6 +744,29 @@ function reopenAwaited() {
   if (!selectedId && openIds[0]) focus(openIds[0]);
 }
 
+/** The tab of a pipeline shown through an agent that goes stays, through another of its agents. */
+function handOver(gone: (id: string) => boolean) {
+  const { tabs, sessions, openIds, selectedId, setTabs } = useSessions.getState();
+  if (!tabbed(useSessions.getState())) return;
+  for (const id of tabs.groups.flat().filter(gone)) {
+    const runId = sessions[id]?.team?.runId;
+    const other = runId && Object.values(sessions).find((each) => each.team?.runId === runId && !gone(each.id))?.id;
+    if (!other || groupOf(tabs, other)) continue;
+    if (openIds.includes(id)) swapWindow(id, other, selectedId === id);
+    else setTabs(inTabOf(useSessions.getState().tabs, id, other));
+  }
+}
+
+/** A session whose machine left is no longer shown, its tab waiting for it where it is. */
+function stepAside(id: string, gone: (id: string) => boolean) {
+  const s = useSessions.getState();
+  const next = tabsInOrder(s, groupOf(s.tabs, id) ?? []).flatMap(({ ids }) => ids).find((other) => !gone(other));
+  if (next) { swapWindow(id, next, s.selectedId === id); return; }
+  const { tabs } = s;
+  s.closeWindow(id);
+  if (!useSessions.getState().openIds.length) s.setTabs(tabs);
+}
+
 /**
  * Takes the sessions `gone` names out of the page. `forever`: with what this browser keeps of them (draft, comments,
  * seen mark); else their machine is only closed to this computer for now, and their windows wait for it.
@@ -751,9 +774,11 @@ function reopenAwaited() {
 function letGo(gone: (id: string) => boolean, forever: boolean) {
   const keeps = (id: string) => !gone(id);
   const awaited = forever ? only(readAwaited(), keeps) : readAwaited();
+  if (forever) handOver(gone);
   for (let id = useSessions.getState().openIds.find(gone); id; id = useSessions.getState().openIds.find(gone)) {
     if (!forever) awaited[id] = useSessions.getState().free.boxes[id] ?? null;
-    useSessions.getState().closeOpen(id);
+    if (forever || !tabbed(useSessions.getState())) useSessions.getState().closeOpen(id);
+    else stepAside(id, gone);
   }
   writeAwaited(awaited);
   const state = useSessions.getState();
@@ -1127,7 +1152,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         });
         // after a reconnection the windows stay; after a reload they come back as they were
         const saved = s.selectedId ? null : readLayout();
-        const kept = s.selectedId && held(s.selectedId) ? { columns: s.columns, selectedId: s.selectedId } : saved;
+        const kept = s.selectedId ? { columns: s.columns as string[][], selectedId: s.selectedId } : saved;
         // the windows of a machine's sessions not known yet wait for it
         const awaited = only(readAwaited(), away);
         for (const id of [...(Array.isArray(kept?.columns) ? kept.columns.flat() : []), ...Object.keys(s.free.boxes)]) {
@@ -1139,21 +1164,23 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           const boxes = Object.fromEntries(Object.entries(layout.boxes).filter(([id]) => kept && sessions[id]));
           return { boxes, order: layout.order.filter((id) => id in boxes) };
         };
-        const free = prune(s.free);
+        const launch = isLaunch();
+        const inTabs = tabbed(s), shownBefore = new Set(kept ? [...(Array.isArray(kept.columns) ? kept.columns.flat() : []), ...Object.keys(s.free.boxes)] : []);
+        const stays = (id: string) => (id in sessions || away(id)) && (!launch || message.preferences.restoreTabs !== false || shownBefore.has(id));
+        const replaced = inTabs ? standIns([...shownBefore], s.tabs, (id) => modOfSlot(id) !== null || (id in sessions && stays(id))) : new Map<string, string>();
+        const free = prune([...replaced].reduce((layout, [gone, other]) => withBoxOf(layout, gone, other), s.free));
         const floating = free;
         const keeps = (id: string) => { const mod = modOfSlot(id); return mod !== null ? s.openMods.includes(mod) : !!sessions[id] && !floating.boxes[id]; };
-        const launch = isLaunch();
-        if (tabbed(s)) {
-          const shown = new Set(kept ? [...kept.columns.flat(), ...Object.keys(free.boxes)] : []);
-          const stays = (id: string) => (id in sessions || away(id)) && (!launch || message.preferences.restoreTabs !== false || shown.has(id));
-          if (kept) kept.columns = withStandIns(kept.columns, s.tabs, (id) => modOfSlot(id) !== null || (id in sessions && stays(id)));
-          get().setTabs(keepTabs(s.tabs, stays));
-        }
-        const columns = (Array.isArray(kept?.columns) ? kept.columns : []).map((column) => (Array.isArray(column) ? column.filter((id) => typeof id === 'string' && keeps(id)) : [])).filter((column) => column.length > 0);
+        if (inTabs) get().setTabs(keepTabs(s.tabs, stays));
+        const waiting = get().tabs;
+        const columns = (Array.isArray(kept?.columns) ? kept.columns : []).map((column) => (Array.isArray(column) ? column.map((id) => replaced.get(id) ?? id).filter((id) => typeof id === 'string' && keeps(id)) : [])).filter((column) => column.length > 0);
         set({ free });
         get().arrange(columns, floating);
         const open = get().openIds;
-        const focused = kept?.selectedId && open.includes(kept.selectedId) ? kept.selectedId : open[0];
+        // none of them is known yet (another machine's): the tabs wait for it
+        if (inTabs && !open.length) get().setTabs(waiting);
+        const wanted = kept?.selectedId ? replaced.get(kept.selectedId) ?? kept.selectedId : null;
+        const focused = wanted && open.includes(wanted) ? wanted : open[0];
         if (focused) get().focus(focused, true);
         else set({ selectedId: null });
         // resynchronise the followed sessions: ask for what was missed while disconnected (a machine's once it speaks)
@@ -1460,11 +1487,11 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       const id = tabFor(s.tabs, s.sessions, sessionId);
       const next = s.openIds.includes(id) ? neighbour(tabsInOrder(s, groupOf(s.tabs, id) ?? []).flatMap(({ ids }) => ids), id) : null;
       const left = next ? replaceIn(s.columns, id, next) : s.columns;
-      const beside = s.openIds.includes(id) && !next ? null : addTo(left, id, maxColumnsHere(), TILING);
+      const beside = s.openIds.includes(id) && !next ? null : left.length < maxColumnsHere() && left.length ? [...left, [id]] : addTo(left, id, maxColumnsHere(), TILING);
       if (!beside) { s.openTab(id, true); return; }
       s.setTabs(apart(s.tabs, id));
       set({ zoomedId: null, launcherOpen: false });
-      s.arrange(beside);
+      s.arrange(beside, next ? withBoxOf(s.free, id, next) : s.free);
       s.focus(id);
       return;
     }
@@ -1490,7 +1517,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const id = tabFor(s.tabs, s.sessions, sessionId);
     const group = groupOf(s.tabs, id);
     const here = group ? shownIn(group, s.openIds) : (s.selectedId && s.openIds.includes(s.selectedId) ? s.selectedId : s.openIds[0]);
-    s.setTabs(withTab(s.tabs, id, here ?? null, !stays));
+    s.setTabs(stays && !group ? reopened(s.tabs, id, here ?? null) : withTab(s.tabs, id, here ?? null, !stays));
     set({ launcherOpen: false });
     if (s.zoomedId && s.zoomedId !== here) s.zoom(null);
     if (here === id) s.focus(id);
@@ -1528,22 +1555,26 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   applyLayout: () => {
     const s = get();
-    const on = s.preferences.sessionLayout === 'tabs';
-    if (on === s.tabs.on) return;
+    const { sessionLayout } = s.preferences;
+    const on = sessionLayout === 'tabs';
+    // a server older than the tabs sends no layout: what this browser has stays
+    if (!sessionLayout || on === s.tabs.on) return;
     if (on) {
-      s.setTabs({ ...NO_TABS, on, groups: s.openIds.length ? [[...s.openIds]] : [] });
+      s.setTabs({ ...s.tabs, on, previews: [], groups: s.openIds.length ? [[...s.openIds]] : [] });
       if (s.openIds.length && tabbed(get())) s.select(s.selectedId ?? s.openIds[0]);
       return;
     }
     const hidden = recentTabs(s.tabs, s.openIds, s.tabs.groups.flat().length).filter((id) => s.sessions[id]);
-    s.setTabs(NO_TABS);
-    const room = maxColumnsHere() - s.columns.length;
-    if (s.openIds.length && room > 0 && canArrange()) s.arrange([...s.columns, ...hidden.slice(0, room).map((id) => [id])]);
+    const room = s.openIds.length && canArrange() ? Math.max(0, maxColumnsHere() - s.columns.length) : 0;
+    const back = hidden.slice(0, room);
+    s.setTabs(setAside(s.tabs, [...s.openIds, ...back]));
+    if (back.length) s.arrange([...s.columns, ...back.map((id) => [id])]);
   },
 
   closeQuietTabs: () => {
     const s = get();
-    if (s.tabs.on) s.setTabs(withoutTabs(s.tabs, quietTabs(s.tabs, s.openIds, s.preferences.quietTabs ?? 0, Date.now(), (id) => isCalm(s, id))));
+    const drafted = draftedKeys();
+    if (s.tabs.on) s.setTabs(withoutTabs(s.tabs, quietTabs(s.tabs, s.openIds, s.preferences.quietTabs ?? 0, Date.now(), (id) => isCalm(s, id, drafted))));
   },
 
   showNextWaiting: () => {
@@ -1567,7 +1598,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       set({ selectedId: sessionId, searchOpen: false, panelView: kept ?? 'thread', keptViews });
     }
     const { tabs } = get();
-    if (tabs.on && groupOf(tabs, sessionId) && (sessionId !== s.selectedId || !tabs.visited[sessionId])) s.setTabs({ ...tabs, visited: { ...tabs.visited, [sessionId]: Date.now() } });
+    if (tabs.on && groupOf(tabs, sessionId) && (sessionId !== s.selectedId || !tabs.visited[sessionId])) s.setTabs(visitedNow(tabs, sessionId, Date.now()));
     s.markSeen(sessionId, !restored);
     writeLayout(get().columns, sessionId);
     s.follow(sessionId);
@@ -1679,8 +1710,15 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   fitOpen: () => {
     const s = get();
     const max = maxColumnsHere(), tiling = TILING;
-    const columns = fitColumns(s.columns, max, tiling);
-    if (tabbed(s) && s.openIds.length) {
+    const fitted = fitColumns(s.columns, max, tiling);
+    // in tabs a session stays shown: the mods make room for it
+    const columns = tabbed(s) && sessionsIn(s.columns).length && !sessionsIn(fitted).length ? fitColumns([sessionsIn(s.columns), modsIn(s.columns).map(modSlot)], max, tiling) : fitted;
+    if (tabbed(s) && !s.openIds.length) {
+      const last = recentTabs(s.tabs, [], s.tabs.groups.flat().length).find((id) => s.sessions[id]);
+      if (last) s.openTab(last);
+      return;
+    }
+    if (tabbed(s)) {
       s.setTabs(settled(s.tabs, s.openIds, s.openIds));
       if (JSON.stringify(columns) === JSON.stringify(s.columns)) return;
       s.arrange(columns);
@@ -2006,7 +2044,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
    * mode the open ones stay, and the launcher opens beside them.
    */
   openNewSession: (draft) => {
-    if (draft && (get().recapOpen || get().modPage || get().addons)) get().setView('focus');
+    if (draft && (get().recapOpen || get().modPage || get().addons || get().view !== 'focus')) get().setView('focus');
     const s = get();
     if (draft && s.view === 'focus' && (s.openIds.length || s.columns.length)) set({ launcherOpen: true, zoomedId: null });
     else if (draft) s.select(null);
@@ -2079,6 +2117,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   sendText: (sessionId, text, images, files) => get().send({ t: 'send', sessionId, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) }),
   answerPermission: (sessionId, requestId, decision) => {
     const sent = answerAllowed() && get().send({ t: 'answer', sessionId, requestId, decision });
+    if (sent) get().keepTab(sessionId);
     return sent;
   },
   giveSecrets: (sessionId, requestId, entries, consent) => get().send({ t: 'secrets', sessionId, ...(requestId ? { requestId } : {}), entries, ...(consent?.stored.length ? { stored: consent.stored } : {}), ...(consent?.always ? { always: true as const } : {}) }),
@@ -2088,6 +2127,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   forgetSecrets: (sessionId, names) => { get().send({ t: 'forgetSecrets', sessionId, ...(names ? { names } : {}) }); },
   answerQuestions: (sessionId, requestId, answers) => {
     const sent = answerAllowed() && get().send({ t: 'reply', sessionId, requestId, answers });
+    if (sent) get().keepTab(sessionId);
     return sent;
   },
 })));

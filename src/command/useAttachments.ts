@@ -40,6 +40,14 @@ export async function uploadFile(file: File, machine?: string): Promise<string> 
  * or picking them. `preparing`: pictures still being shrunk or files still being uploaded (the message waits for them).
  */
 const kept = new Map<string, Attachment[]>();
+/** the fields on screen, by key: a file still on its way when its session left the screen finds the one that shows it again */
+const fields = new Map<string, (item: Attachment) => void>();
+
+function arrived(key: string, item: Attachment) {
+  const field = fields.get(key);
+  if (field) field(item);
+  else kept.set(key, [...(kept.get(key) ?? []), item]);
+}
 
 /** `machine`: the one the message is for (that of the session `key` names, else the one picked in the launcher). */
 export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? undefined) {
@@ -51,13 +59,21 @@ export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? u
   const counts = useRef({ images: 0, files: 0 });
   counts.current = { images: items.filter((item) => item.kind === 'image').length, files: items.filter((item) => item.kind === 'file').length };
 
+  const place = useCallback((item: Attachment) => setItems((list) => [...list, item].sort((a, b) => a.id - b.id)), []);
+  useEffect(() => {
+    if (!key) return;
+    fields.set(key, place);
+    return () => { if (fields.get(key) === place) fields.delete(key); };
+  }, [key, place]);
+
   const add = useCallback((files: readonly File[]) => {
+    if (key) useSessions.getState().keepTab(key);
     const words = t.composer.attachments;
     // numbered now, so the files stay in the order they were added whichever is ready first
     const settle = (work: Promise<Attachment>, name: string) => {
       setPreparing((value) => value + 1);
       work
-        .then((item) => setItems((list) => [...list, item].sort((a, b) => a.id - b.id)))
+        .then((item) => (key ? arrived(key, item) : place(item)))
         .catch(() => toast('error', notTaken(name, machine)))
         .finally(() => setPreparing((value) => value - 1));
     };
@@ -78,7 +94,7 @@ export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? u
       const id = ++nextId;
       settle(fileOf(file, id, machine), file.name);
     }
-  }, [toast, machine]);
+  }, [toast, machine, key, place]);
 
   // the computer picked changed: what another one has is sent to this one, and the message waits for it
   const elsewhere = items.filter((item): item is Extract<Attachment, { kind: 'file' }> => item.kind === 'file' && item.on !== machine);

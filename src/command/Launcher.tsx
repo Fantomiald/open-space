@@ -155,7 +155,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (path) setFolderPick({ machine: draft.machine, path });
     if (draft.command) setText(draft.command);
     if (folded) setExpanded(true);
-    field.current?.focus();
+    field.current?.focus({ preventScroll: true });
     openNewSession(null);
   }, [draft, folded, machine, openNewSession, setText, chooseMachine]);
 
@@ -224,12 +224,12 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const pickConversation = (id: string) => {
     if (resumeId === id) { setResumeId(null); return; }
     setResumeId(id);
-    field.current?.focus();
+    field.current?.focus({ preventScroll: true });
   };
   const shown = !folded || expanded;
   const insert = (mark: string) => {
     setText(mark === '/' ? (text.startsWith('/') ? text : `/${text}`) : text === '' || /\s$/.test(text) ? `${text}${mark}` : `${text} ${mark}`);
-    requestAnimationFrame(() => field.current?.focus());
+    requestAnimationFrame(() => field.current?.focus({ preventScroll: true }));
   };
   const sendButton = folded && !expanded ? (
     <button type="submit" className="cp-launcher__send" disabled={!ready} title={team && !message ? words.pipelineTask : undefined}>
