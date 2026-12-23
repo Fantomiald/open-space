@@ -22,6 +22,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use atrium_core::Part;
 use atrium_core::net::link::{Link, News, Outbox};
 use atrium_core::state::{Change, Effects, State};
+use atrium_core::words::t;
 use futures::channel::mpsc::UnboundedReceiver;
 use rune::{App, AppSpec, Cx, El, Ime, KeyEvent, SharedWindowSpec, Tx, Waker, col, el};
 
@@ -204,6 +205,12 @@ impl Atrium {
         }
     }
 
+    /// An error said as the server says one, by the place that shows them.
+    fn warn(&mut self, words: &str, tx: &mut Tx) {
+        let toast = serde_json::json!({ "t": "toast", "kind": "error", "text": words }).to_string();
+        atrium_core::net::link::news(&toast).for_each(|one| self.hear(one, tx));
+    }
+
     fn hear(&mut self, news: News, tx: &mut Tx) {
         match news {
             News::Message(message) => {
@@ -216,6 +223,11 @@ impl Atrium {
                 let effects = self.state.lost();
                 self.apply(effects, tx);
             }
+            News::Refused => {
+                self.hear(News::Gone, tx);
+                self.warn(t().common.notices.unpaired, tx);
+            }
+            News::Unsent(_) => self.warn(t().common.notices.not_connected, tx),
             News::Other(text) => {
                 for place in PLACES {
                     (place.heard)(self, &text, tx);

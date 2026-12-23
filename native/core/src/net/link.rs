@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
@@ -37,6 +38,10 @@ pub enum News {
     Other(String),
     /// the connection is lost, or could not be made: it is tried again
     Gone,
+    /// the server answered and no longer takes the pair link: it is still tried, as the page does
+    Refused,
+    /// messages taken to be sent that never left: they are not sent later
+    Unsent(usize),
 }
 
 /// A text may hold a key: its size only is printed.
@@ -46,6 +51,8 @@ impl std::fmt::Debug for News {
             Self::Message(message) => f.debug_tuple("Message").field(message).finish(),
             Self::Other(text) => write!(f, "Other({} bytes)", text.len()),
             Self::Gone => f.write_str("Gone"),
+            Self::Refused => f.write_str("Refused"),
+            Self::Unsent(count) => write!(f, "Unsent({count})"),
         }
     }
 }
@@ -87,6 +94,31 @@ impl Outbox {
     }
 }
 
+/// What the page sends on its own (`QUIET`, shared/machines.ts): nothing is said when one is not sent.
+const QUIET: [&str; 5] = ["seen", "log", "browserInput", "terminalResize", "terminalDetach"];
+
+/// How long to wait before trying number `tries` + 1: the page's delays (src/net/connection.ts).
+fn delay(tries: u32) -> Duration {
+    Duration::from_millis(u64::from(tries.min(7)) * 300).min(Duration::from_secs(2))
+}
+
+/// When the connection is given up.
+#[derive(Clone, Copy)]
+struct Times {
+    /// silence after which the server is asked for a sign
+    silence: Duration,
+    /// silence after which it is left
+    dead: Duration,
+    /// the wall clock, which goes on while the computer sleeps
+    clock: fn() -> SystemTime,
+}
+
+impl Default for Times {
+    fn default() -> Self {
+        Self { silence: Duration::from_secs(15), dead: Duration::from_secs(45), clock: SystemTime::now }
+    }
+}
+
 impl Link {
     pub fn from_env() -> Result<Self, String> {
         Self::parse(std::env::var(VARIABLE).ok().as_deref())
@@ -121,19 +153,20 @@ mod socket {
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::{Receiver, TryRecvError};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
     use tungstenite::client::IntoClientRequest;
     use tungstenite::protocol::WebSocketConfig;
     use tungstenite::{Error, WebSocket};
 
-    use super::{Link, News, Outbox, Trouble, news as heard_as};
+    use super::{Link, News, Outbox, QUIET, Times, Trouble, delay, news as heard_as};
 
     const TIMEOUT: Duration = Duration::from_secs(5);
     /// How long a read waits before what is to be sent is looked at.
     const TICK: Duration = Duration::from_millis(30);
-    const AGAIN: Duration = Duration::from_secs(2);
+    /// A turn of the loop that took longer than this by the wall clock: the computer slept.
+    const SLEPT: Duration = Duration::from_secs(10);
     /// A long conversation comes as one message.
     const LARGEST: usize = 256 << 20;
 
@@ -162,7 +195,8 @@ mod socket {
         /// The cookie the pair link gives. Its redirect is not followed.
         pub fn cookie(&self) -> Result<String, Trouble> {
             let head = self.head().map_err(|_| Trouble::Unreachable)?;
-            let status = head.split_whitespace().nth(1).unwrap_or("nothing");
+            // no answer, or a server that is failing: it is not a no
+            let status: u16 = head.split_whitespace().nth(1).and_then(|status| status.parse().ok()).filter(|status| *status < 500).ok_or(Trouble::Unreachable)?;
             let cookie = head.lines().find_map(|line| {
                 let (name, value) = line.split_once(':')?;
                 if !name.eq_ignore_ascii_case("set-cookie") {
@@ -171,7 +205,7 @@ mod socket {
                 Some(value.split(';').next()?.trim().to_owned())
             });
             match (status, cookie) {
-                ("303", Some(cookie)) => Ok(cookie),
+                (303, Some(cookie)) => Ok(cookie),
                 _ => Err(Trouble::Refused(format!("the server refused the pair link (HTTP {status})"))),
             }
         }
@@ -193,8 +227,12 @@ mod socket {
             Ok(String::from_utf8_lossy(&answer).into_owned())
         }
 
-        fn socket(&self) -> Option<WebSocket<TcpStream>> {
-            let cookie = self.cookie().ok()?;
+        fn socket(&self) -> Result<WebSocket<TcpStream>, Trouble> {
+            let cookie = self.cookie()?;
+            self.upgrade(&cookie).ok_or(Trouble::Unreachable)
+        }
+
+        fn upgrade(&self, cookie: &str) -> Option<WebSocket<TcpStream>> {
             let mut request = format!("ws://{}:{}/ws", self.host, self.port).into_client_request().ok()?;
             let headers = request.headers_mut();
             headers.insert("Cookie", cookie.parse().ok()?);
@@ -206,63 +244,118 @@ mod socket {
         }
     }
 
-    /// Connects on a thread of its own, and again every 2 s once the server is gone.
+    /// Connects on a thread of its own, and again once the server is gone.
     pub fn start(link: Link) -> (Outbox, UnboundedReceiver<News>) {
+        start_timed(link, Times::default())
+    }
+
+    pub(super) fn start_timed(link: Link, times: Times) -> (Outbox, UnboundedReceiver<News>) {
         let (queue, outgoing) = std::sync::mpsc::channel();
         let (news, heard) = futures::channel::mpsc::unbounded();
         let outbox = Outbox { queue, up: Arc::default() };
         let up = outbox.up.clone();
         std::thread::spawn(move || {
-            let mut told = false;
+            let mut tries = 0;
+            // whether it was said that there is no server, and then whether it is one that says no
+            let mut told = None;
             while !news.is_closed() {
-                if let Some(mut socket) = link.socket() {
-                    // what was meant for the connection before is not for this one
-                    while outgoing.try_recv().is_ok() {}
-                    up.store(true, Ordering::SeqCst);
-                    talk(&mut socket, &outgoing, &news);
-                    up.store(false, Ordering::SeqCst);
-                    told = false;
+                let refused = match link.socket() {
+                    Ok(mut socket) => {
+                        // what was meant for the connection before is not for this one
+                        unsent(&outgoing, None, &news);
+                        up.store(true, Ordering::SeqCst);
+                        let end = talk(&mut socket, &outgoing, &news, times);
+                        up.store(false, Ordering::SeqCst);
+                        unsent(&outgoing, end.failed, &news);
+                        tries = 0;
+                        told = Some(false);
+                        let _ = news.unbounded_send(News::Gone);
+                        if end.slept {
+                            continue;
+                        }
+                        false
+                    }
+                    Err(trouble) => matches!(trouble, Trouble::Refused(_)),
+                };
+                if told != Some(refused) {
+                    told = Some(refused);
+                    let _ = news.unbounded_send(if refused { News::Refused } else { News::Gone });
                 }
-                if !told {
-                    told = news.unbounded_send(News::Gone).is_ok();
-                }
-                std::thread::sleep(AGAIN);
+                tries += 1;
+                std::thread::sleep(delay(tries));
             }
         });
         (outbox, heard)
     }
 
-    /// Passes messages both ways until the connection fails.
+    /// Empties what waits to be sent, and says how much of it the user had asked for.
+    fn unsent(outgoing: &Receiver<String>, failed: Option<String>, news: &UnboundedSender<News>) {
+        let loud = |text: &String| serde_json::from_str::<serde_json::Value>(text).is_ok_and(|value| !QUIET.iter().any(|quiet| value["t"] == *quiet));
+        let count = failed.into_iter().chain(outgoing.try_iter()).filter(loud).count();
+        if count > 0 {
+            let _ = news.unbounded_send(News::Unsent(count));
+        }
+    }
+
+    /// Why a connection ended.
+    #[derive(Default)]
+    struct End {
+        /// the message whose writing failed
+        failed: Option<String>,
+        slept: bool,
+    }
+
+    /// Passes messages both ways until the connection fails, the server stops answering or the computer sleeps.
     // ponytail: one thread, so a message to send waits for the read to time out (30 ms at most); a thread per way if that shows
-    fn talk(socket: &mut WebSocket<TcpStream>, outgoing: &Receiver<String>, news: &UnboundedSender<News>) {
+    fn talk(socket: &mut WebSocket<TcpStream>, outgoing: &Receiver<String>, news: &UnboundedSender<News>, times: Times) -> End {
+        let (mut heard, mut asked, mut wall) = (Instant::now(), false, (times.clock)());
         loop {
+            let now = (times.clock)();
+            if now.duration_since(wall).is_ok_and(|passed| passed > SLEPT) {
+                return End { slept: true, ..End::default() };
+            }
+            wall = now;
+            if heard.elapsed() > times.dead {
+                return End::default();
+            }
+            if !asked && heard.elapsed() > times.silence {
+                if socket.send(tungstenite::Message::Ping(Default::default())).is_err() {
+                    return End::default();
+                }
+                asked = true;
+            }
             match outgoing.try_recv() {
                 Ok(text) => {
-                    if socket.send(tungstenite::Message::text(text)).is_err() {
-                        return;
+                    if socket.send(tungstenite::Message::text(text.as_str())).is_err() {
+                        return End { failed: Some(text), ..End::default() };
                     }
                     continue;
                 }
-                Err(TryRecvError::Disconnected) if news.is_closed() => return,
+                Err(TryRecvError::Disconnected) if news.is_closed() => return End::default(),
                 Err(_) => {}
             }
             match socket.read() {
-                Ok(tungstenite::Message::Text(text)) => {
-                    if heard_as(&text).any(|one| news.unbounded_send(one).is_err()) {
-                        return;
+                Ok(message) => {
+                    (heard, asked) = (Instant::now(), false);
+                    if let tungstenite::Message::Text(text) = message
+                        && heard_as(&text).any(|one| news.unbounded_send(one).is_err())
+                    {
+                        return End::default();
                     }
                 }
-                Ok(_) => {}
                 Err(Error::Io(error)) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                     if news.is_closed() {
-                        return;
+                        return End::default();
                     }
                 }
-                Err(_) => return,
+                Err(_) => return End::default(),
             }
         }
     }
 }
+
+#[cfg(test)]
+use socket::start_timed;
 
 #[cfg(test)]
 mod tests {
@@ -271,8 +364,9 @@ mod tests {
     use futures::channel::mpsc::UnboundedReceiver;
     use serde_json::Value;
     use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::time::{Duration, Instant};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::atomic::AtomicU64;
+    use std::time::{Duration, Instant, SystemTime};
     use tungstenite::handshake::server::{Request, Response};
 
     fn refused(link: Option<&str>) -> String {
@@ -440,5 +534,150 @@ mod tests {
         assert_eq!(link.cookie(), Err(Trouble::Unreachable));
         // a server that is not there yet is waited for
         assert!(link.checked().is_ok());
+    }
+
+    /// Answers one pairing with `status`, as a server that says no or that is failing.
+    fn answer(listener: &TcpListener, status: &str) {
+        let (mut stream, _) = listener.accept().unwrap();
+        assert!(stream.read(&mut [0; 2048]).unwrap() > 0);
+        write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n").unwrap();
+    }
+
+    /// Pairs, then takes the WebSocket.
+    fn accept(listener: &TcpListener) -> tungstenite::WebSocket<TcpStream> {
+        let (mut stream, _) = listener.accept().unwrap();
+        assert!(stream.read(&mut [0; 2048]).unwrap() > 0);
+        write!(stream, "HTTP/1.1 303 See Other\r\nset-cookie: poste_session=k; Path=/\r\nContent-Length: 0\r\n\r\n").unwrap();
+        drop(stream);
+        tungstenite::accept(listener.accept().unwrap().0).unwrap()
+    }
+
+    fn serving() -> (TcpListener, Link) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let link = Link::parse(Some(&format!("http://127.0.0.1:{}/pair?secret=s3cr3t", listener.local_addr().unwrap().port()))).unwrap();
+        (listener, link)
+    }
+
+    fn quick() -> Times {
+        Times { silence: Duration::from_millis(100), dead: Duration::from_millis(400), ..Times::default() }
+    }
+
+    /// As the page: 300 ms more at each try, 2 s at most.
+    #[test]
+    fn a_lost_server_is_tried_again_with_the_pages_delays() {
+        let waited: Vec<u128> = [1, 2, 6, 7, 1000].map(|tries| delay(tries).as_millis()).to_vec();
+        assert_eq!(waited, [300, 600, 1800, 2000, 2000]);
+    }
+
+    #[test]
+    fn a_message_cut_in_the_middle_is_not_heard_and_the_link_comes_back() {
+        let (listener, link) = serving();
+        let server = std::thread::spawn(move || {
+            let mut socket = accept(&listener);
+            // a text frame that announces 32 bytes and stops after 3
+            socket.get_mut().write_all(&[0x81, 32, b'{', b'"', b't']).unwrap();
+            drop(socket);
+            let mut socket = accept(&listener);
+            socket.send(tungstenite::Message::text(r#"{"t":"forgotten","sessionId":"after"}"#)).unwrap();
+            socket
+        });
+        let (_outbox, mut news) = start(link);
+        assert!(matches!(next(&mut news), News::Gone));
+        assert_eq!(forgotten(next(&mut news)), "after");
+        drop(server.join().unwrap());
+    }
+
+    #[test]
+    fn a_refused_pairing_is_told_apart_from_a_server_that_is_gone() {
+        let (listener, link) = serving();
+        let server = std::thread::spawn(move || {
+            answer(&listener, "503 Service Unavailable");
+            answer(&listener, "401 Unauthorized");
+            answer(&listener, "401 Unauthorized");
+            let mut socket = accept(&listener);
+            socket.send(tungstenite::Message::text(r#"{"t":"forgotten","sessionId":"back"}"#)).unwrap();
+            socket
+        });
+        let (_outbox, mut news) = start(link);
+        assert!(matches!(next(&mut news), News::Gone));
+        // said once, however many times it is tried
+        let refused = next(&mut news);
+        assert!(matches!(refused, News::Refused));
+        assert!(!format!("{refused:?}").contains("s3cr3t"));
+        assert_eq!(forgotten(next(&mut news)), "back");
+        drop(server.join().unwrap());
+    }
+
+    #[test]
+    fn a_server_that_stopped_answering_is_left() {
+        let (listener, link) = serving();
+        let server = std::thread::spawn(move || {
+            // held, never read: no answer to a ping
+            let silent = accept(&listener);
+            let again = accept(&listener);
+            (silent, again)
+        });
+        let (_outbox, mut news) = start_timed(link, quick());
+        assert!(matches!(next(&mut news), News::Gone));
+        drop(server.join().unwrap());
+    }
+
+    #[test]
+    fn a_server_with_nothing_to_say_is_not_left() {
+        let (listener, link) = serving();
+        std::thread::spawn(move || {
+            let mut socket = accept(&listener);
+            // reading answers the pings
+            while socket.read().is_ok() {}
+        });
+        let (outbox, mut news) = start_timed(link, quick());
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(news.try_recv().is_err(), "nothing was lost");
+        assert!(outbox.send(&serde_json::json!({ "t": "log" })));
+    }
+
+    static ASLEEP: AtomicU64 = AtomicU64::new(0);
+
+    fn jumping() -> SystemTime {
+        SystemTime::now() + Duration::from_secs(ASLEEP.load(Ordering::SeqCst))
+    }
+
+    /// After a sleep the connection is not trusted: a new one is made at once.
+    #[test]
+    fn a_computer_that_slept_connects_again_at_once() {
+        let (listener, link) = serving();
+        let (paired, first) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let first = accept(&listener);
+            paired.send(()).unwrap();
+            let again = accept(&listener);
+            (first, again, Instant::now())
+        });
+        let (outbox, mut news) = start_timed(link, Times { clock: jumping, ..Times::default() });
+        first.recv().unwrap();
+        while !outbox.send(&serde_json::json!({ "t": "seen" })) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let woke = Instant::now();
+        ASLEEP.store(3600, Ordering::SeqCst);
+        assert!(matches!(next(&mut news), News::Gone));
+        let (_, _, connected) = server.join().unwrap();
+        assert!(connected - woke < delay(1), "waited before trying again");
+    }
+
+    /// A message queued as the connection dropped is not sent later, and it is said.
+    #[test]
+    fn what_never_left_is_said_and_never_sent() {
+        let (listener, link) = serving();
+        let (outbox, mut news) = start(link);
+        outbox.queue.send(serde_json::json!({ "t": "send", "text": "hello" }).to_string()).unwrap();
+        outbox.queue.send(serde_json::json!({ "t": "seen" }).to_string()).unwrap();
+        let mut socket = accept(&listener);
+        // what the page sends on its own goes without a word
+        assert!(matches!(next(&mut news), News::Unsent(1)));
+        while !outbox.send(&serde_json::json!({ "t": "log" })) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(socket.read().unwrap().to_string(), r#"{"t":"log"}"#);
     }
 }
