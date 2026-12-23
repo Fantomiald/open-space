@@ -1686,9 +1686,11 @@ async fn sends_nothing_once_ended_just_before_the_driver_is_asked() {
     .await;
 }
 
-/// A caller that gives up (its connection closed) leaves no call counted: the mouse still goes to the next one.
+// ── a caller that goes away (its connection closed) while its call is under way ──
+
+/// The call goes on to its end without it, and only then is the mouse free for the next one.
 #[tokio::test]
-async fn frees_the_mouse_of_a_call_its_caller_gave_up() {
+async fn goes_on_to_its_end_without_its_caller() {
     local(async {
         let mut over = Over::default();
         over.limits.mouse_idle = ms(300);
@@ -1696,9 +1698,57 @@ async fn frees_the_mouse_of_a_call_its_caller_gave_up() {
         let opening = at.start("a", open("TextEdit"));
         at.card().await;
         opening.abort();
+        let _ = opening.await;
+        pause(600).await;
+        assert_eq!(at.state().holder.as_deref(), Some("a"), "the call still waits on its card");
+        at.allow().await;
+        until(|| at.tools() == ["open"]).await;
         until(|| at.state().holder.is_none()).await;
-        assert_eq!(at.state().card, None);
-        assert!(at.done().is_empty());
+        vec![at]
+    })
+    .await;
+}
+
+/// A yes for one action is used up by the call it was given to, even one nobody reads the end of.
+#[tokio::test]
+async fn keeps_no_yes_for_one_action_after_its_caller_left() {
+    local(async {
+        let at = computer(waits(2000)).await;
+        at.screen(in_front(TERMINAL));
+        let first = at.start("a", typed("ls"));
+        let card = at.card().await;
+        assert!(card.once);
+        at.mac.answer("a", &card.id, ComputerAnswer::Allow);
+        // the caller goes away once the text is typed, before the call ends
+        until(|| at.tools().contains(&"type".to_owned())).await;
+        first.abort();
+        let _ = first.await;
+        let again = at.act(typed("ls")).await;
+        assert!(matches!(again, ComputerOutcome::Waiting { on: WaitingFor::Card, .. }), "one yes served twice: {:?}", at.tools());
+        assert_eq!(at.tools(), ["open", "type"]);
+        vec![at]
+    })
+    .await;
+}
+
+/// The end of the turn ends the driver of a call whose caller left: what it was asked must not happen later.
+#[tokio::test]
+async fn ends_the_driver_at_the_end_of_the_turn_after_its_caller_left() {
+    local(async {
+        let at = computer(Over::default()).await;
+        at.opened().await;
+        at.screen(json!({ "hang": true }));
+        let hung = at.start("a", typed("x"));
+        let helper =
+            || fs::read_to_string(at.fake.join("driver.json")).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).is_some_and(|started| !started["helper"].is_null());
+        // the driver has the call once it has started its helper
+        until(helper).await;
+        let pid = at.driver_pid();
+        hung.abort();
+        let _ = hung.await;
+        at.mac.turn_ended("a");
+        // well before the 20 s a call may take
+        until_within(10_000, || !alive(pid)).await;
         vec![at]
     })
     .await;

@@ -24,7 +24,7 @@ const STAMP_MS: f64 = 5.0;
 /// The mouse's holder, its driver and the calls under way. One per server, on its `LocalSet`.
 pub struct Computers {
     /// itself, for the tasks it starts
-    me: Weak<Computers>,
+    pub(super) me: Weak<Computers>,
     folder: PathBuf,
     driver: Rc<dyn ComputerDriver>,
     support: ComputerSupport,

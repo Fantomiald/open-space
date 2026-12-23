@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use ring::rand::{SecureRandom, SystemRandom};
 use shared::types::{ComputerApp, ComputerCard, ComputerReason};
+use tokio::task::spawn_local;
 
 use super::super::driver::{Button, Click, Direction, Done, Driver, DriverError, DriverReason, Scroll};
 use super::super::rules::gate::{ComputerAction, Point, Reading, Refusal, ScreenWindow, Verdict, is_atrium, overlap};
@@ -74,18 +75,6 @@ enum Back {
     /// the screen is to be read anew
     Again,
     Stop(ComputerOutcome),
-}
-
-/// A call of a session, counted until it is over or given up: the mouse idles only without one.
-struct UnderWay<'a>(&'a Computers, &'a str, SessionRef);
-
-impl Drop for UnderWay<'_> {
-    fn drop(&mut self) {
-        self.2.borrow_mut().calls -= 1;
-        if self.0.holds(self.1) {
-            self.0.arm_mouse();
-        }
-    }
 }
 
 /// The pointer's move is Atrium's own until this is dropped.
@@ -167,7 +156,18 @@ fn refused_before(session: &SessionRef, request: &ComputerRequest, app: &Compute
 }
 
 impl Computers {
+    /// The call runs in a task of its own, to its end, whether or not its caller stays (a connection that closed): only
+    /// the session ends it (Stop, off, the end of the turn). Dropped half way, a yes for one action would be served
+    /// again, and the driver would go on with nobody to end it.
     pub async fn act(&self, session_id: &str, request: ComputerRequest) -> ComputerOutcome {
+        let Some(computers) = self.me.upgrade() else { return ComputerOutcome::Off };
+        let session_id = session_id.to_owned();
+        let call = spawn_local(async move { computers.run(&session_id, request).await });
+        // none only when the server's tasks are dropped
+        call.await.unwrap_or(ComputerOutcome::Stopped)
+    }
+
+    async fn run(&self, session_id: &str, request: ComputerRequest) -> ComputerOutcome {
         let Some(session) = self.session(session_id).filter(|session| session.borrow().on) else { return ComputerOutcome::Off };
         let (mut signal, lane) = {
             let mut session = session.borrow_mut();
@@ -177,7 +177,6 @@ impl Computers {
         if self.holds(session_id) {
             self.disarm_mouse();
         }
-        let under_way = UnderWay(self, session_id, session.clone());
         let deadline = self.server.now() + self.limits.wait.as_secs_f64() * 1000.0;
         let mut call = Call { id: session_id, session, request, signal: signal.clone(), deadline, app: None, typed: 0, confirmed: true };
         // ended calls are dropped where they wait: nothing of them goes on
@@ -194,7 +193,10 @@ impl Computers {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(failure)) => self.failed(&call, failure),
         };
-        drop(under_way);
+        call.session.borrow_mut().calls -= 1;
+        if self.holds(session_id) {
+            self.arm_mouse();
+        }
         {
             // a yes for one action does not outlive it; an app agreed for good and still to bring back is kept for the
             // next call
