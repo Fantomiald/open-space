@@ -184,3 +184,80 @@ fn a_second_window_shows_the_same_state_as_the_first() {
         assert!(other.accessibility_json().to_string().contains("Seen in both"));
     });
 }
+
+/// Rune's retained paint trips over a list that has just appeared when a listener redraws the same tree (a debug
+/// assertion): the conversations of new sessions, with nothing or next to nothing to scroll.
+#[test]
+fn conversations_too_short_to_scroll_side_by_side_are_drawn() {
+    for (count, said) in [(2, 0), (3, 0), (6, 0), (12, 0), (2, 1), (3, 1)] {
+        let (mut rt, _send) = window(None);
+        let ids: Vec<String> = (0..count).map(|n| format!("s{n}")).collect();
+        hears(&mut rt, json!({ "t": "hello", "sessions": ids.iter().map(|id| session(id)).collect::<Vec<_>>() }));
+        for id in &ids {
+            rt.update(|app, tx| app.show_beside(id, tx));
+            draw(&mut rt);
+            if said > 0 {
+                hears(&mut rt, json!({ "t": "log", "sessionId": id, "events": [{ "seq": 1, "ev": { "k": "say", "who": "chef", "text": "short" } }] }));
+            }
+        }
+        hears(&mut rt, json!({ "t": "partial", "sessionId": "s0", "who": "chef", "text": "a first word" }));
+        assert!(rt.accessibility_json().to_string().contains("a first word"), "{count} {said}");
+    }
+}
+
+fn opened(rt: &Runtime<Atrium>) -> Option<&str> {
+    rt.state.state.opened()
+}
+
+#[test]
+fn typing_in_a_column_gives_its_session_the_keyboard() {
+    let mut rt = side_by_side();
+    assert_eq!(opened(&rt), Some("b"));
+    types(&mut rt, "s-a/composer/scroll/message", "x");
+    assert_eq!(opened(&rt), Some("a"));
+    rt.key(KeyEvent { key: Key::Command('f'), mods: Mods::CMD });
+    draw(&mut rt);
+    assert!(rt.find("s-a/feed/find/query").is_some() && rt.find("s-b/feed/find/query").is_none(), "the search is of the session typed in");
+}
+
+#[test]
+fn a_press_or_a_focus_moved_by_keys_in_a_column_does_too() {
+    let mut rt = side_by_side();
+    // on the words of the left conversation, which take no focus of their own
+    let [x, y, w, h] = rt.presented("s-a").expect("the left column").0;
+    rt.pointer_down(x + w / 2.0, y + h / 2.0);
+    rt.pointer_up(x + w / 2.0, y + h / 2.0);
+    draw(&mut rt);
+    assert_eq!(opened(&rt), Some("a"));
+    // a focus moved without a press, by Tab or by the app, in the window in front
+    rt.window_focus(true);
+    draw(&mut rt);
+    rt.update(|_, tx| tx.focus_in("s-b", "message", true));
+    draw(&mut rt);
+    assert_eq!(opened(&rt), Some("b"));
+    // the list is outside both columns
+    let (x, y) = rt.find("list").expect("the list");
+    rt.pointer_down(x, y + 300.0);
+    rt.pointer_up(x, y + 300.0);
+    draw(&mut rt);
+    assert_eq!(opened(&rt), Some("b"));
+}
+
+#[test]
+fn a_window_of_its_own_leaves_the_main_one_its_keyboard() {
+    let mut rt = side_by_side();
+    rt.update(|_, tx| crate::screens::window::out::open("a", tx));
+    draw(&mut rt);
+    // the main window was in front, then the other one is
+    rt.window_focus(true);
+    draw(&mut rt);
+    rt.window_focus(false);
+    draw(&mut rt);
+    rt.with_window("session:a", |other| {
+        draw(other);
+        types(other, "message", "there");
+    })
+    .expect("the second window");
+    draw(&mut rt);
+    assert_eq!((opened(&rt), rt.state.message_box.text("a")), (Some("b"), "there"));
+}

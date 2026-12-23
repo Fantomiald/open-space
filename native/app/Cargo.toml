@@ -17,11 +17,13 @@ tooling = ["rune/tooling"]
 atrium-core = { path = "../core" }
 futures = "0.3"
 serde_json = "1"
-# Rune's default features, all but `jspi`, which is for a browser
+# Rune's default features, all but `jspi`, which is for a browser, and `retained-paint`: at this revision it takes a
+# list that has just appeared for an unchanged one, which panics a debug build (two short conversations side by side).
+# Without it frames cost the same here.
 rune = { git = "https://github.com/anomalyco/rune", rev = "42a2073936bd98a4bc24c3029bb7245ebdb3808e", default-features = false, features = [
     "a11y-tree", "aat", "accessibility", "animated", "animated-icons", "app-drag", "autohint", "bmp", "cpu-boot", "css-grid", "dbus", "desktop-shell",
     "devtools", "embedded-fonts", "full-runtime", "gif", "headless", "hunspell", "icc", "ico", "icons", "jpeg", "json", "layer-effects", "macos-media",
-    "macos-standard-menus", "media", "memory-inspect", "metal-backend", "metal-wgsl-compiler", "partial-damage", "pdf-preview", "png", "retained-paint",
+    "macos-standard-menus", "media", "memory-inspect", "metal-backend", "metal-wgsl-compiler", "partial-damage", "pdf-preview", "png",
     "spellcheck", "svg", "svg-raster", "terminal-grid", "text-edit", "text-full", "text-selection", "tt-hinting", "uber-shaders", "virtual-list",
     "wayland-csd-frame", "wayland-csd-title", "web-browser", "web-video", "webp", "wgsl-compiler", "windows-media", "x11",
 ] }

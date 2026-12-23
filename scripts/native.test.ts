@@ -72,3 +72,10 @@ test('a cargo that fails or is killed fails the step, clippy red too under lint'
 test('an unknown step is refused', (t) => {
   assert.equal(run('publish', folderWith(t)).status, 2);
 });
+
+test('git leaves no source of native/ out: an ignored module builds here and nowhere else', () => {
+  const native = fileURLToPath(new URL('../native', import.meta.url));
+  const ignored = spawnSync('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '--', '.', ':!target'], { cwd: native, encoding: 'utf8' });
+  assert.equal(ignored.status, 0, ignored.stderr);
+  assert.equal(ignored.stdout, '');
+});

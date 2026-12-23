@@ -82,4 +82,6 @@ A piece is a folder of `core/src/state/`: a struct with `hear(&Message, &mut Eff
 - A `native_view` enters the window after the frame is drawn, waking nobody: ask with `tx.after_presented`.
 - In tests, tap with `pointer_down` and `pointer_up` (`click` settles animations first), scroll with `set_wheel_glide(false)` and `wheel`, or `wheel_event` to reach `on_wheel`.
 - Keys are named as the DOM names them (`Enter`, `ArrowDown`).
+- A text field's focus is in its `TextEdit`, shared by the windows: what answers a focus move checks `cx.window_focused()`, which a headless test sets with `rt.window_focus(true)`.
+- Leave Rune's `retained-paint` feature off until the pinned revision moves past its fault with `virtual_rows` (the test of short conversations side by side tells).
 - Never a release build without the `tooling` feature for anything headless: it ignores the headless flags and opens a window.
