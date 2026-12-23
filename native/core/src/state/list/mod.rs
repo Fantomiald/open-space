@@ -1,6 +1,13 @@
 //! The list of sessions: the ones the browser page lists, in its order (src/state/list-groups.ts), in one flat list.
 //! What waits for the user comes first, then who works, then the others, the latest first; what rests is left out.
 
+pub mod labels;
+pub mod queue;
+pub mod status;
+
+#[cfg(test)]
+mod tests;
+
 use super::Effects;
 use crate::protocol::SessionState::{Closed, Done, Error, Perm, Starting, Wait, Work};
 use crate::protocol::{Compacting, Message, Session};
@@ -192,7 +199,7 @@ pub fn rows(sessions: &[Session]) -> Vec<Row> {
 }
 
 #[cfg(test)]
-mod tests {
+mod row_tests {
     use super::{Row, Tone, rows};
     use crate::protocol::Session;
     use serde_json::{Value, json};

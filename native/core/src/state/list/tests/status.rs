@@ -1,0 +1,48 @@
+//! src/state/status.test.ts, and what a pipeline run says of itself in "your turn".
+
+use std::collections::HashSet;
+
+use serde_json::{Value, json};
+
+use super::{ids, read, session};
+use crate::protocol::{Session, TeamRun};
+use crate::state::list::queue::{AttentionKind, Seen};
+use crate::state::list::status::*;
+
+/// leaves out the sessions of a closed pipeline run and the hidden ones, as the list itself
+#[test]
+fn the_resting_section_leaves_out_closed_runs_and_hidden_sessions() {
+    let resting = |id: &str, state: &str, more: Value| {
+        let mut resting = json!({ "resting": true });
+        for (key, value) in more.as_object().unwrap() {
+            resting[key] = value.clone();
+        }
+        session(id, state, resting)
+    };
+    let team = |run: &str, member: &str| json!({ "team": { "runId": run, "teamId": "t", "name": "Team", "member": member } });
+    let all = [
+        resting("mine", "closed", json!({})),
+        resting("old-lead", "closed", team("old", "lead")),
+        resting("old-agent", "wait", team("old", "m1")),
+        resting("live-agent", "closed", team("live", "m2")),
+        resting("hidden", "closed", json!({ "hidden": true })),
+        resting("automaton", "closed", json!({ "trigger": { "id": "x", "name": "x" } })),
+    ];
+    let runs: Vec<TeamRun> = read(json!([{ "id": "old", "ended": true }, { "id": "live" }]));
+    assert_eq!(ids(&resting_sessions(&all, &runs, &Seen::new(), &HashSet::new())), ["mine", "live-agent"]);
+    assert_eq!(ids(&resting_sessions(&all, &runs, &Seen::new(), &HashSet::from(["old"]))), ["mine", "old-lead", "old-agent", "live-agent"], "a run filed in a section stays");
+}
+
+#[test]
+fn a_live_run_is_one_line_of_your_turn_and_its_agents_are_not_listed_apart() {
+    let member = |id: &str, member: &str, state: &str| session(id, state, json!({ "team": { "runId": "r", "teamId": "t", "name": "Flow", "member": member } }));
+    let all: [Session; 3] = [member("lead", "lead", "wait"), member("m1", "m1", "wait"), session("alone", "perm", json!({}))];
+    let runs: Vec<TeamRun> = read(json!([{ "id": "r", "leadSessionId": "lead", "members": [{ "memberId": "m1", "sessionId": "m1" }] }]));
+    let queue = |reason: RunReason| user_queue(&all, &runs, &Seen::new(), |_| reason).iter().map(|item| (item.session.id.clone(), item.kind)).collect::<Vec<_>>();
+    let alone = ("alone".to_owned(), AttentionKind::Permission);
+    assert_eq!(queue(RunReason::Working), [alone.clone()]);
+    assert_eq!(queue(RunReason::Halted), [alone.clone()]);
+    for (reason, kind) in [(RunReason::Go, AttentionKind::Question), (RunReason::Ko, AttentionKind::Error), (RunReason::Failed, AttentionKind::Error), (RunReason::Finished, AttentionKind::Finished)] {
+        assert_eq!(queue(reason), [alone.clone(), ("lead".to_owned(), kind)]);
+    }
+}
