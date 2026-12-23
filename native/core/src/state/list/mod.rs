@@ -4,8 +4,11 @@
 pub mod folders;
 pub mod labels;
 pub mod list_groups;
+pub mod pending;
+pub mod pending_later;
 pub mod projects;
 pub mod queue;
+pub mod recap;
 pub mod status;
 pub mod worktrees;
 
@@ -24,10 +27,17 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Change {}
+pub enum Change {
+    /// what the user put off for later: to be remembered
+    PutOff,
+}
 
+/// The list draws from what the store holds: all it keeps of its own is what the user put off for later.
 #[derive(Default)]
-pub struct List;
+pub struct List {
+    /// by session, what it left behind when put off ([`pending_later`])
+    later: BTreeMap<String, String>,
+}
 
 impl List {
     pub fn hear(&mut self, _: &Message, _: &mut Effects) {}

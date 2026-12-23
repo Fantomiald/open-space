@@ -1,9 +1,12 @@
 //! The cases of the page's tests (src/state/*.test.ts), each with its title, on made up sessions.
 
 mod list_groups;
+mod pending;
 mod projects;
 mod queue;
+mod recap;
 mod status;
+mod worktrees;
 
 use serde_json::{Value, json};
 

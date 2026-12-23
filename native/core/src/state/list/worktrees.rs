@@ -1,9 +1,149 @@
-//! What the window shows of the sessions on a branch of their own (src/state/worktrees.ts).
+//! What the window shows of the sessions on a branch of their own (src/state/worktrees.ts): when the launcher offers to
+//! isolate a new one, the card at the end of an isolated session's thread, what switching it off asks, and the cleaning
+//! panel's rows.
 
-use crate::protocol::Session;
+use std::collections::HashSet;
+
+use super::queue::is_working;
+use crate::protocol::SessionState::{Perm, Wait};
+use crate::protocol::{BranchRow, BranchStatus, FolderRepo, Isolate, MergeStep, Session};
+use crate::rules::worktrees::{is_inside, worktree_names};
+
+/// The sessions that work in a repository's main checkout (resting ones too: their folder is the same), the latest first.
+pub fn occupants<'a>(sessions: impl IntoIterator<Item = &'a Session>, root: &str, except: Option<&str>) -> Vec<&'a Session> {
+    let mut there: Vec<&Session> = sessions.into_iter().filter(|session| Some(session.id.as_str()) != except && session.worktree.is_none() && is_inside(&session.cwd, root)).collect();
+    there.sort_by(|a, b| b.state_since.total_cmp(&a.state_since));
+    there
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Isolation {
+    pub shown: bool,
+    pub checked: bool,
+}
+
+/// Whether the launcher shows the "isolate on a branch" line for a folder, and whether it starts checked: only in a git
+/// repository on a branch; when `taken` sessions work in its main checkout (checked, unless the setting says never),
+/// or always when the setting says so.
+pub fn isolation_offer(mode: &Isolate, repo: Option<&FolderRepo>, taken: usize) -> Isolation {
+    if repo.is_none_or(|repo| repo.branch.is_empty()) {
+        return Isolation::default();
+    }
+    match mode {
+        Isolate::Always => Isolation { shown: true, checked: true },
+        // the page's default, `busy`, for a setting never written
+        Isolate::Never => Isolation { shown: taken > 0, checked: false },
+        _ => Isolation { shown: taken > 0, checked: taken > 0 },
+    }
+}
+
+/// The branch a new session would get, as the server will name it (before a suffix if it is taken).
+pub fn branch_preview(name: &str, about: &str) -> String {
+    worktree_names(name, about, 1).branch
+}
+
+/// What an isolated session's branch has to show: commits or changes.
+pub fn has_news(status: &BranchStatus) -> bool {
+    status.ahead > 0 || status.dirty > 0
+}
+
+/// What "Later" remembers of a branch: the card comes back once the branch changes.
+pub fn branch_signature(status: &BranchStatus) -> String {
+    format!("{}:{}:{}:{}", status.head, status.ahead, status.dirty, status.files)
+}
+
+/// The card at the end of an isolated session's thread: ready to merge (it waits, its branch has news, not put off
+/// with "Later"), or a merge that failed (with Try again).
+#[derive(Debug, PartialEq)]
+pub enum BranchCard<'a> {
+    Ready(&'a BranchStatus),
+    Failed,
+}
+
+pub fn branch_card<'a>(session: &'a Session, snoozed: Option<&str>) -> Option<BranchCard<'a>> {
+    let worktree = session.worktree.as_ref()?;
+    if worktree.merge.as_ref().is_some_and(|merge| merge.step == MergeStep::Failed) {
+        return Some(BranchCard::Failed);
+    }
+    if worktree.merge.is_some() || session.state != Wait || is_working(session) || session.queued.as_ref().is_some_and(|queued| !queued.is_empty()) {
+        return None;
+    }
+    let status = worktree.status.as_ref().filter(|status| has_news(status) && snoozed != Some(&branch_signature(status)))?;
+    Some(BranchCard::Ready(status))
+}
+
+/// Switching off an isolated session asks what becomes of its branch when it has work on it (or when that is not known
+/// yet).
+pub fn asks_before_switching_off(session: &Session) -> bool {
+    session.worktree.as_ref().is_some_and(|worktree| worktree.status.as_ref().is_none_or(has_news))
+}
 
 /// Where a session's folder is for the user: the main checkout's folder for one in a worktree (made by Atrium or not),
 /// not the worktree.
 pub fn shown_folder(session: &Session) -> &str {
     session.worktree.as_ref().map(|worktree| worktree.home.as_str()).or(session.checkout.as_deref()).unwrap_or(&session.cwd)
+}
+
+/// How a session on a branch of the cleaning panel is doing: at work, waiting at its desk, resting, or switched off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowSession {
+    Working,
+    Ready,
+    Resting,
+    Off,
+}
+
+#[derive(Debug)]
+pub struct BranchLine<'a> {
+    pub row: &'a BranchRow,
+    pub session: Option<&'a Session>,
+    pub state: RowSession,
+    /// who it is for: the session's name, or the one Atrium noted
+    pub name: Option<&'a str>,
+    /// a session at work, or a program still using the worktree (Claude Code in a terminal), keeps it: not to be checked
+    pub locked: bool,
+}
+
+/// The rows of the cleaning panel, the latest first, with the session on each (by its worktree). `machine`: whose
+/// repository it is; another computer can have the same paths and branches.
+pub fn branch_lines<'a>(rows: &'a [BranchRow], sessions: &'a [Session], machine: Option<&str>) -> Vec<BranchLine<'a>> {
+    let there: Vec<&Session> = sessions.iter().filter(|session| session.machine.as_deref() == machine).collect();
+    let mut lines: Vec<BranchLine> = rows
+        .iter()
+        .map(|row| {
+            let session = there.iter().copied().find(|candidate| {
+                candidate.worktree.as_ref().is_some_and(|worktree| row.folder.as_ref() == Some(&worktree.root) || (!row.branch.is_empty() && worktree.branch == row.branch))
+            });
+            let state = match session {
+                None => RowSession::Off,
+                Some(session) if is_working(session) || session.state == Perm => RowSession::Working,
+                Some(session) if session.resting => RowSession::Resting,
+                Some(_) => RowSession::Ready,
+            };
+            let name = session.map(|session| session.name.as_str()).or(row.name.as_deref());
+            BranchLine { row, session, state, name, locked: state == RowSession::Working || row.in_use == Some(true) }
+        })
+        .collect();
+    lines.sort_by(|a, b| b.row.at.total_cmp(&a.row.at));
+    lines
+}
+
+pub fn key_of(line: &BranchLine) -> String {
+    format!("{}\0{}", line.row.branch, line.row.folder.as_deref().unwrap_or_default())
+}
+
+/// Checked when the panel opens: the merged branches no session is working on.
+pub fn checked_by_default(lines: &[BranchLine]) -> HashSet<String> {
+    lines.iter().filter(|line| line.row.merged && !line.locked).map(key_of).collect()
+}
+
+/// What cleaning the checked lines would lose: commits not merged, files with changes not committed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Loss {
+    pub commits: u64,
+    pub files: u64,
+}
+
+pub fn loss(lines: &[BranchLine], checked: &HashSet<String>) -> Loss {
+    lines.iter().filter(|line| checked.contains(&key_of(line))).fold(Loss::default(), |loss, line| Loss { commits: loss.commits + line.row.ahead, files: loss.files + line.row.dirty })
 }
