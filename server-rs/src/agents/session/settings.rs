@@ -79,8 +79,13 @@ impl Bridge {
         };
         let Some(mode) = mode.filter(|mode| set && self.forbidden(mode)) else { return };
         self.state.borrow_mut().mode_set = false;
+        let running = self.running();
         self.interrupt_now();
+        // while it opens, this one result is the answer to the message that waits
         self.fail((st().sessions.agent_forbidden_mode)(&mode));
+        if !running {
+            self.drop_waiting();
+        }
         self.state.borrow_mut().stopping = true;
         self.agent().close();
     }

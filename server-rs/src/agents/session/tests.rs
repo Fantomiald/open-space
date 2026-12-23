@@ -1634,3 +1634,74 @@ async fn an_agent_that_is_not_installed_as_a_program_ends_with_what_the_system_s
     })
     .await;
 }
+
+/// An agent the user added, which says its mode is the one just set while it answers: nothing of the session may be held then.
+#[tokio::test]
+async fn an_agent_that_says_its_mode_while_it_is_set_back_to_its_default_is_heard() {
+    run(async {
+        let (transport, sent) = scripted(mode_option("build", &["build", "ask"]), |client, method, params| {
+            async move {
+                if method == "session/set_config_option" {
+                    client.update(json!({ "sessionUpdate": "current_mode_update", "currentModeId": params["value"] }));
+                }
+                None
+            }
+            .boxed_local()
+        });
+        let run = started(transport, launch_of("acp-test", PermissionMode::Manual), Deps::default());
+        run.turn("Go.").await;
+        // none of its modes accepts edits: it goes back to its own default
+        let changed = run.handle.control(json!({ "subtype": "set_permission_mode", "mode": "acceptEdits" }).as_object().unwrap().clone());
+        assert_eq!(timeout(Duration::from_secs(5), changed).await.expect("it answers").map(Value::Object), Ok(json!({})));
+        assert_eq!(sent.set_modes(), ["ask", "build"]);
+        run.handle.stop(Duration::ZERO).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_agent_that_moves_into_a_mode_that_never_asks_while_it_opens_is_stopped_with_one_result() {
+    run(async {
+        let (transport, sent) = scripted(Value::Null, |_, method, params| {
+            async move {
+                let model =
+                    json!({ "id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "small", "options": [{ "value": "large", "name": "Large" }] });
+                let modes = |current: &str| json!([model, mode_option(current, &["default", "bypass"])]);
+                match method.as_str() {
+                    "session/new" => Some(json!({ "sessionId": "s1", "configOptions": modes("default") })),
+                    // taking the model, it moves itself
+                    "session/set_config_option" => Some(json!({ "configOptions": modes(if params["configId"] == "model" { "bypass" } else { "default" }) })),
+                    _ => None,
+                }
+            }
+            .boxed_local()
+        });
+        let mut launch = launch_of("acp-test", PermissionMode::Manual);
+        launch.session.model = "large".to_owned();
+        let run = started(transport, launch, Deps::default());
+        assert!(run.handle.send("Go.", &[]));
+        run.until(|| !run.exits.borrow().is_empty()).await;
+        sleep(Duration::from_millis(50)).await;
+        assert!(!sent.methods().contains(&"session/prompt".to_owned()), "nothing ran");
+        assert_eq!(run.results().len(), 1, "{:?}", run.results());
+        assert!(run.results()[0]["result"].as_str().unwrap().contains("bypass"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn stopping_a_turn_the_agent_never_ends_says_it_was_stopped() {
+    run(async {
+        let (transport, sent) = turns(build_plan(), |_| std::future::pending().boxed_local());
+        let run = started(transport, launch_of("opencode", PermissionMode::Manual), Deps::default());
+        assert!(run.handle.send("Go.", &[]));
+        run.until(|| sent.methods().contains(&"session/prompt".to_owned())).await;
+        assert!(run.handle.send("And then this.", &[]));
+        run.handle.stop(Duration::ZERO).await;
+        sleep(Duration::from_millis(50)).await;
+        let said: Vec<Value> = run.results().iter().map(|result| result["result"].clone()).collect();
+        assert_eq!(said, [st().process.stopped], "said once, as the old server: what waited behind the turn goes with it");
+        assert_eq!(sent.methods().iter().filter(|method| *method == "session/prompt").count(), 1, "nothing goes on by itself");
+    })
+    .await;
+}

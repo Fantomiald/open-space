@@ -88,6 +88,8 @@ pub(super) struct Asked {
 #[derive(Default)]
 pub(super) struct State {
     opening: Option<Shared<LocalBoxFuture<'static, bool>>>,
+    /// it opened: its turns can run
+    ready: bool,
     /// the agent's session once opened, its options as they last were
     pub session: Option<AcpSession>,
     pub loaded: bool,
@@ -241,6 +243,7 @@ impl Bridge {
             Ok(()) if !stopping => {
                 let bridge = self.clone();
                 spawn_local(async move { bridge.agent().read_quota().await });
+                self.state.borrow_mut().ready = true;
                 let session_id = self.launch.borrow().session.session_id.clone();
                 self.emit(json!({ "type": "system", "subtype": "init", "session_id": session_id, "model": self.model(), "slash_commands": [] }));
                 true
@@ -250,7 +253,7 @@ impl Bridge {
             Err(error) => {
                 let why = if stopping { st().process.stopped.to_owned() } else { error };
                 self.fail(why);
-                self.state.borrow_mut().queue.clear();
+                self.drop_waiting();
                 // gone by itself: its exit says so, not one we asked for
                 if let Some(why) = self.agent().exited().now_or_never() {
                     self.gone(why);
@@ -342,6 +345,11 @@ impl Bridge {
         }
     }
 
+    /// The messages that wait will not run: what was just said answers them.
+    pub fn drop_waiting(&self) {
+        self.state.borrow_mut().queue.clear();
+    }
+
     pub fn running(&self) -> bool {
         self.state.borrow().turn.is_some()
     }
@@ -383,7 +391,8 @@ impl Bridge {
                     }
                     self.emit(json!({ "type": "rate_limit_event", "rate_limit_info": info }));
                 }
-                self.end_turn(Some(error.to_string()), limited);
+                let stopping = self.state.borrow().stopping;
+                self.end_turn(Some(if stopping { st().process.stopped.to_owned() } else { error.to_string() }), limited);
             }
         }
     }
@@ -489,7 +498,7 @@ impl Bridge {
             if state.exited {
                 return;
             }
-            (state.stopping, state.turn.is_some(), !state.queue.is_empty())
+            (state.stopping, state.turn.is_some(), !state.ready && !state.queue.is_empty())
         };
         self.cancel_asked();
         let reason = if stopping || why.is_empty() { st().process.stopped.to_owned() } else { why.clone() };
@@ -497,7 +506,7 @@ impl Bridge {
             self.agent().fail_open_calls();
             self.end_turn(Some(reason), false);
         } else if waiting {
-            // a message it never took: said, not dropped
+            // gone before it opened: the message that asked for it is said not to have run
             self.fail(reason);
         }
         {
