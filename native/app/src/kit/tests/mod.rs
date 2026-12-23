@@ -2,10 +2,12 @@
 
 mod buttons;
 mod choices;
+mod fields;
 
 use rune::runtime::ElementInfo;
-use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
+use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};
 
+use crate::kit::Typed;
 use crate::theme::{Theme, sizes};
 
 /// What the controls of a test act on.
@@ -18,6 +20,10 @@ pub struct Desk {
     pub chosen: usize,
     pub on: bool,
     pub value: f32,
+    pub name: TextEdit,
+    pub note: TextEdit,
+    pub typed: Typed,
+    pub limit: Option<u64>,
 }
 
 pub type Drawn = fn(&Desk, &mut Cx<Desk>) -> El;

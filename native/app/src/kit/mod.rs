@@ -6,12 +6,14 @@
 
 pub mod buttons;
 pub mod choices;
+pub mod fields;
 
 #[cfg(test)]
 mod tests;
 
 pub use buttons::{Button, Tone, icon_button};
 pub use choices::{Choice, Slider, segmented, switch};
+pub use fields::{Field, NumberField, Typed, typed_number};
 
 use rune::El;
 
