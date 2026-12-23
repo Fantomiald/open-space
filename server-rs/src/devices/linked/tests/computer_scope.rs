@@ -1,0 +1,275 @@
+//! server/computer-scope.test.ts
+
+use std::borrow::Cow;
+use std::rc::Rc;
+
+use serde_json::{Value, json};
+use shared::accounts::devices::DEFAULT_DEVICE_PERMISSIONS;
+use shared::types::{DevicePermissions, ServerMessage};
+
+use super::*;
+use crate::devices::linked::computer_scope::{Caller, To, computer_may, computer_scope, fan_out, for_computer};
+
+/// Every message a page may send, decided for a linked computer.
+fn sends() -> Vec<(&'static str, bool)> {
+    let allowed = "log presence seen create directories folderInfo conversations send answer reply secrets interrupt unqueue sendNow resumeNow limitAnswer \
+        switchProvider aside asideClose stopTask stopWorker dismissPending rename tags tune rest wake close forget duplicate changes branch branches \
+        cleanBranches listFolder readFile writeFile fileAction findPaths shell stopShell terminalOpen terminalAttach terminalDetach terminalInput \
+        terminalResize terminalClose browser browserInput inspect unlinkMe";
+    // the machine's own screen, its devices, keys, accounts, settings, automations, mods, notes, logs, updates, search and costs
+    let refused = "forgetSecrets pushSubscribe pushUnsubscribe apnsRegister apnsUnregister apnsActivity preferences onboard suggestRoots forges checkSetup \
+        testNotification pullRequest dismissSuggestedTag renameTag accountsBrowser getLogs stopLogs clearLogs updateClaude claudeLogin addAccount \
+        renameAccount accountLogin confirmAccount accountColor addApiAccount updateApiAccount removeAccount sessionAccount claudeLogout restartOutdated \
+        restartApp checkApp revealFile openIn remoteControl openTerminal mcpAction saveAgent removeAgent resetAgent notes readNote writeNote renameNote \
+        deleteNote searchNotes createMod deleteMod modSeen configureMod modEnv modStoreGet modStoreSet automatonLog saveTrigger deleteTrigger \
+        restoreTrigger triggerKeys forgetTriggerKey runTrigger cancelTriggerRun saveTeam deleteTeam launchTeam approveTeamMember sendBackTeamMember \
+        stopTeamRun haltTeamRun continueTeamRun teamAccount forgetTeamRun renameTeamRun tagTeamRun teamSecrets reopenTeamRun relaunchTeamMember teamSay \
+        saveKey replaceKey deleteKey saveMessenger deleteMessenger testMessenger relinkMessenger agentRoles externalMcp search costs deviceOffer \
+        accessRetry deviceOfferCancel deviceDecide deviceRename deviceRevoke deviceRevokeAll machineLink machineLinkCancel machineRename machineRemove \
+        machineRetry computer computerAnswer computerStop";
+    let decided = |list: &'static str, may: bool| list.split_whitespace().map(move |kind| (kind, may));
+    decided(allowed, true).chain(decided(refused, false)).collect()
+}
+
+fn may(message: Value) -> bool {
+    computer_may(&sent(message))
+}
+
+/// is decided for every message type, and everything not listed is refused
+#[test]
+fn decides_every_message_type() {
+    for (kind, allowed) in sends() {
+        assert_eq!(computer_may(&bare(kind)), allowed, "{kind}");
+    }
+    let decided: std::collections::BTreeSet<&str> = sends().iter().map(|(kind, _)| *kind).collect();
+    let known: std::collections::BTreeSet<String> = samples("client.jsonl").iter().map(|line| line["t"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(decided.into_iter().map(str::to_owned).collect::<std::collections::BTreeSet<_>>(), known, "a type of the samples without a decision");
+    // a type nobody listed is not even read
+    assert!(serde_json::from_value::<ClientMessage>(json!({ "t": "machineAdd" })).is_err());
+}
+
+/// says so in its scope: those messages, no setting, never full access
+#[test]
+fn says_so_in_its_scope() {
+    let scope = computer_scope();
+    let mut told = scope.messages.clone();
+    told.sort();
+    let mut allowed: Vec<&str> = sends().into_iter().filter_map(|(kind, may)| may.then_some(kind)).collect();
+    allowed.sort_unstable();
+    assert_eq!(told, allowed);
+    assert!(scope.preferences.is_empty());
+    assert!(!scope.full);
+}
+
+/// starts a session in a folder it trusts itself, never on an account nor as a pipeline
+#[test]
+fn starts_a_session_never_on_an_account_nor_as_a_pipeline() {
+    let create = |more: Value| {
+        let mut options = json!({ "cwd": "/work/app" });
+        options.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        may(json!({ "t": "create", "options": options }))
+    };
+    assert!(create(json!({ "trust": "folder" })));
+    assert!(create(json!({ "provider": "codex" })));
+    assert!(!create(json!({ "account": "router" })));
+    assert!(!create(json!({ "background": "pipeline" })));
+}
+
+/// gives a session only keys typed for it: no saved key of this computer, none kept in its vault
+#[test]
+fn gives_a_session_only_keys_typed_for_it() {
+    let typed = json!({ "name": "TOKEN", "value": "made-up" });
+    let secrets = |over: &Value| {
+        let mut message = json!({ "t": "secrets", "sessionId": "s1", "entries": [typed] });
+        message.as_object_mut().unwrap().extend(over.as_object().unwrap().clone());
+        may(message)
+    };
+    let scoped = |scope: &str| json!({ "name": "TOKEN", "value": "made-up", "scope": scope });
+    for fine in [json!({}), json!({ "requestId": "r1" }), json!({ "entries": [scoped("session")] }), json!({ "stored": [] })] {
+        assert!(secrets(&fine), "{fine}");
+    }
+    for refused in [
+        json!({ "stored": ["TOKEN"] }),
+        json!({ "entries": [], "stored": ["TOKEN"] }),
+        json!({ "always": true }),
+        json!({ "entries": [scoped("project")] }),
+        json!({ "entries": [typed, scoped("all")] }),
+        json!({ "entries": [scoped("elsewhere")] }),
+    ] {
+        assert!(!secrets(&refused), "{refused}");
+    }
+}
+
+/// answers Claude’s limit, but never with another account
+#[test]
+fn answers_the_limit_never_with_an_account() {
+    assert!(may(json!({ "t": "limitAnswer", "questionId": "q1", "choice": "codex" })));
+    assert!(!may(json!({ "t": "limitAnswer", "questionId": "q1", "choice": "account:router" })));
+}
+
+/// Every message the server sends, decided for a linked computer: as is, without what it may not have, or never.
+fn sees() -> Vec<(&'static str, &'static str)> {
+    let send = "session forgotten ev aside partial log commands folderCommands models directories folderInfo trustNeeded quota branches changes paths \
+        conversations workerStatus limitQuestions toast browser folder file inspection took terminalTabs terminalOpened terminalOutput";
+    let redact = "hello claude preferences";
+    let deny = "absence deviceScope push rootSuggestions setup forges terminals crew agents claudeUpdate claudeAccount accounts appUpdate notes note \
+        noteMatches automata automatonLog automatonEvents triggers teams teamError keys triggerError agentRoles searchResults costs mods modCreated \
+        modEnv modStore logs logEntry devices machines machine places computer";
+    [(send, "send"), (redact, "redact"), (deny, "deny")].into_iter().flat_map(|(list, decision)| list.split_whitespace().map(move |kind| (kind, decision))).collect()
+}
+
+/// What a linked computer gets, as JSON; `Null` for nothing.
+fn shown(message: &Value) -> Value {
+    for_computer(&said(message.clone())).map_or(Value::Null, |shown| serde_json::to_value(shown).unwrap())
+}
+
+/// is decided for every message type, and nothing not listed reaches it
+#[test]
+fn decides_what_reaches_it_for_every_type() {
+    let known: std::collections::BTreeSet<String> = samples("server.jsonl").iter().map(|line| line["t"].as_str().unwrap().to_owned()).collect();
+    let decided: std::collections::BTreeSet<String> = sees().iter().map(|(kind, _)| (*kind).to_owned()).collect();
+    assert_eq!(decided, known, "a type of the samples without a decision");
+    for (kind, decision) in sees() {
+        let message = said(server_sample(kind, json!({})));
+        match (decision, for_computer(&message)) {
+            ("send", Some(Cow::Borrowed(_))) | ("redact", Some(Cow::Owned(_))) | ("deny", None) => {}
+            (_, got) => panic!("{kind}: {decision}, got {got:?}"),
+        }
+    }
+    assert_eq!(shown(&json!({ "t": "machineSecrets", "token": "x" })), Value::Null);
+}
+
+/// The full sample of hello, with an agent whose command holds a key and Claude Code's path.
+fn hello() -> Value {
+    let mut hello = server_sample("hello", json!({ "claude": { "found": true, "version": "2.1.0", "path": "/Users/ada/.local/bin/claude" } }));
+    hello["preferences"]["agents"] = json!([{ "id": "acp-goose", "name": "Goose", "command": "OPENAI_API_KEY=sk-live-1 goose acp", "on": true, "model": "" }]);
+    hello
+}
+
+/// gets hello without the mods, the crew, the editors, the app’s update, Claude Code’s path nor the agents’ commands
+#[test]
+fn gets_hello_without_what_only_this_screen_shows() {
+    let sample = hello();
+    for there in ["mods", "crew", "editors"] {
+        assert_ne!(sample[there], json!([]), "the sample has {there}");
+    }
+    let shown = shown(&sample);
+    assert_eq!(shown["t"], "hello");
+    let cleared = [("mods", json!([])), ("crew", json!([])), ("editors", json!([])), ("appUpdate", Value::Null), ("absence", Value::Null)];
+    for (field, empty) in cleared {
+        assert_eq!(shown[field], empty, "{field}");
+    }
+    assert_eq!(shown["claude"], json!({ "found": true, "version": "2.1.0" }));
+    assert_eq!(shown["preferences"]["agents"], json!([{ "id": "acp-goose", "name": "Goose", "on": true, "model": "" }]));
+    assert_eq!(shown["roots"], sample["roots"]);
+}
+
+/// gets the settings’ changes and Claude Code’s version redacted the same way
+#[test]
+fn gets_the_settings_and_the_version_redacted() {
+    let mut preferences = preferences_sample();
+    preferences["agents"] = hello()["preferences"]["agents"].take();
+    assert!(!shown(&server_sample("preferences", json!({ "preferences": preferences }))).to_string().contains("sk-live-1"));
+    assert_eq!(shown(&json!({ "t": "claude", "claude": hello()["claude"] })), json!({ "t": "claude", "claude": { "found": true, "version": "2.1.0" } }));
+}
+
+fn callers() -> [Caller; 3] {
+    [Caller::Master, Caller::Device { device_id: "phone".to_owned(), computer: false }, Caller::Device { device_id: "laptop".to_owned(), computer: true }]
+}
+
+/// What the computer, a phone and a linked computer get, the same whoever is served first.
+fn served(message: Value, permissions: &DevicePermissions, to: To) -> [Option<Rc<str>>; 3] {
+    let message: ServerMessage = said(message);
+    let callers = callers();
+    let results: Vec<[Option<Rc<str>>; 3]> = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+        .map(|order| {
+            let mut payload_for = fan_out(&message, "whole".into(), permissions.clone(), to);
+            let mut got: [Option<Rc<str>>; 3] = Default::default();
+            for at in order {
+                got[at] = payload_for(&callers[at]);
+            }
+            got
+        })
+        .into();
+    assert!(results.iter().all(|got| *got == results[0]), "{results:?}");
+    results[0].clone()
+}
+
+fn all(master: &str, phone: Option<&str>, laptop: Option<&str>) -> [Option<Rc<str>>; 3] {
+    [Some(master.into()), phone.map(Into::into), laptop.map(Into::into)]
+}
+
+fn full() -> DevicePermissions {
+    DevicePermissions { full: true, ..DEFAULT_DEVICE_PERMISSIONS }
+}
+
+/// never hands one kind what was worked out for another
+#[test]
+fn never_hands_one_kind_what_was_worked_out_for_another() {
+    let keys = server_sample("keys", json!({}));
+    assert_eq!(served(keys.clone(), &DEFAULT_DEVICE_PERMISSIONS, To::All), all("whole", None, None));
+    assert_eq!(served(keys, &full(), To::All), all("whole", Some("whole"), None));
+    let forgotten = json!({ "t": "forgotten", "sessionId": "s1" });
+    assert_eq!(served(forgotten, &DEFAULT_DEVICE_PERMISSIONS, To::All), all("whole", Some("whole"), Some("whole")));
+}
+
+/// keeps what is for this computer’s browsers from a linked computer, a phone’s full access on or off
+#[test]
+fn keeps_what_is_for_this_computer_from_a_linked_computer() {
+    let toast = json!({ "t": "toast", "kind": "info", "text": "x" });
+    assert_eq!(served(toast.clone(), &DEFAULT_DEVICE_PERMISSIONS, To::Master), all("whole", None, None));
+    assert_eq!(served(toast, &full(), To::Master), all("whole", Some("whole"), None));
+}
+
+/// sends a redacted message redacted
+#[test]
+fn sends_a_redacted_message_redacted() {
+    let redacted = r#"{"t":"claude","claude":{"found":true,"version":"2.1.0"}}"#;
+    let message = json!({ "t": "claude", "claude": { "found": true, "version": "2.1.0", "path": "/x/claude" } });
+    assert_eq!(served(message, &DEFAULT_DEVICE_PERMISSIONS, To::All), all("whole", Some(redacted), Some(redacted)));
+}
+
+const SESSION: &str = "abcdefgh_s1";
+
+/// reaches none: no id with a machine’s prefix, no machine field
+#[test]
+fn reaches_no_machine_of_this_computer() {
+    for message in [
+        json!({ "t": "send", "sessionId": SESSION, "text": "hi" }),
+        json!({ "t": "log", "sessionId": SESSION, "after": 0 }),
+        json!({ "t": "terminalAttach", "terminalId": SESSION }),
+        json!({ "t": "limitAnswer", "questionId": SESSION, "choice": "wait" }),
+        json!({ "t": "limitAnswer", "questionId": "q", "choice": "wait", "sessions": ["s1", SESSION] }),
+        json!({ "t": "directories", "machine": "abcdefgh" }),
+        json!({ "t": "create", "options": { "cwd": "/w" }, "machine": "abcdefgh" }),
+        json!({ "t": "folderInfo", "cwd": "/w", "machine": "abcdefgh" }),
+    ] {
+        assert!(!may(message.clone()), "{message}");
+    }
+}
+
+/// neither links nor manages one, nor hears of one
+#[test]
+fn neither_links_nor_hears_of_a_machine() {
+    for message in [
+        json!({ "t": "machineLink", "address": "x" }),
+        json!({ "t": "machineLinkCancel" }),
+        json!({ "t": "machineRename", "id": "abcdefgh", "name": "x" }),
+        json!({ "t": "machineRemove", "id": "abcdefgh" }),
+        json!({ "t": "machineRetry", "id": "abcdefgh" }),
+    ] {
+        assert!(!may(message.clone()), "{message}");
+    }
+    assert_eq!(shown(&json!({ "t": "machines", "machines": [], "linking": null })), Value::Null);
+    assert_eq!(shown(&server_sample("machine", json!({}))), Value::Null);
+    let machine = json!({ "id": "abcdefgh", "name": "boxname", "address": "https://box.example.ts.net", "state": "online", "sessions": [] });
+    assert!(!shown(&server_sample("hello", json!({ "machines": [machine] }))).to_string().contains("boxname"));
+}
+
+/// hears nothing of the Mac apps: where they stand, nor whether this computer has them
+#[test]
+fn hears_nothing_of_the_mac_apps() {
+    let state = json!({ "on": true, "phase": "ready", "app": { "id": "com.example.draw", "name": "Drawer" }, "card": null, "holder": null, "hidden": null, "missing": [], "host": "Atrium" });
+    let shown = shown(&server_sample("hello", json!({ "computers": { "s1": state }, "computerSupport": "yes" }))).to_string();
+    assert!(!shown.contains("Drawer") && !shown.contains("computerSupport"), "{shown}");
+}
