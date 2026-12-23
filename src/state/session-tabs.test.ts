@@ -297,4 +297,37 @@ describe('the sessions open as tabs', () => {
     get().show('b');
     assert.deepEqual(get().tabs.groups, [['a', 'b']]);
   });
+
+  it('the next session waiting comes before those with something left to finish, which follow one another', () => {
+    const left = (id: string, since: number) => session(id, { pending: [{ id: `${id}1`, text: 'decide', since }] });
+    useSessions.setState({ sessions: { ...get().sessions, b: left('b', 2), c: left('c', 1), d: session('d', { state: 'work', pending: [{ id: 'd1', text: 'decide', since: 0 }] }) } });
+    get().openTab('a', true);
+    const seenInTurn = [1, 2, 3].map(() => { get().showNextWaiting(); return get().selectedId; });
+    assert.deepEqual(seenInTurn, ['c', 'b', 'c']);
+    useSessions.setState({ sessions: { ...get().sessions, e: session('e', { state: 'perm', permissions: [{ requestId: 'r' }] as unknown as SessionInfo['permissions'] }) } });
+    get().showNextWaiting();
+    assert.equal(get().selectedId, 'e');
+    get().show('a');
+    useSessions.setState({ sessions: { ...get().sessions, e: session('e') } });
+    assert.equal(get().showNextWaiting(false), false);
+  });
+
+  it('goes back to the tab shown before, and back again', () => {
+    for (const id of ['a', 'b', 'c']) get().openTab(id, true);
+    const back = [1, 2].map(() => { get().showLastTab(); return get().selectedId; });
+    assert.deepEqual(back, ['b', 'c']);
+    get().closeTabs(['a', 'b']);
+    assert.equal(get().showLastTab(), false);
+  });
+
+  it('goes on to the next session waiting once one is answered, only when the settings say so and it asks nothing more', (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + DAY });
+    const asking = (id: string, asks: number) => session(id, { state: 'perm', permissions: Array.from({ length: asks }, (_, at) => ({ requestId: `${id}${at}` })) as unknown as SessionInfo['permissions'] });
+    const answer = (id: string) => { get().show(id); context.mock.timers.tick(1000); get().answerPermission(id, `${id}0`, 'allow'); context.mock.timers.tick(1000); return get().selectedId; };
+    useSessions.setState({ sessions: { ...get().sessions, a: asking('a', 1), b: asking('b', 2) } });
+    assert.equal(answer('a'), 'a');
+    useSessions.setState({ preferences: { ...get().preferences, nextAfterAnswer: true } });
+    assert.equal(answer('a'), 'b');
+    assert.equal(answer('b'), 'b');
+  });
 });

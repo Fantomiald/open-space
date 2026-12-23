@@ -190,6 +190,11 @@ export function App() {
             if (!state.showNextWaiting()) state.toast('info', t.focus.openTabs.noneWaiting);
             else requestAnimationFrame(() => focusField(useSessions.getState().selectedId));
             return true;
+          case 'lastTab':
+            if (dialogOpen() || !state.showLastTab()) return false;
+            e.preventDefault();
+            requestAnimationFrame(() => focusField(useSessions.getState().selectedId));
+            return true;
           case 'windowLeft': case 'windowRight': {
             if (!state.selectedId || state.zoomedId || selectSessionsCovered(state) || dialogOpen()) return false;
             e.preventDefault();

@@ -30,7 +30,7 @@ describe('the image settings', () => {
 
 describe('settings', () => {
   it('keeps how the open sessions show, and refuses what is not a choice', () => {
-    assert.deepEqual(parsePreferences({ sessionLayout: 'tabs', tabsBySection: false, quietTabs: 7, restoreTabs: false }), { sessionLayout: 'tabs', tabsBySection: false, quietTabs: 7, restoreTabs: false });
+    assert.deepEqual(parsePreferences({ sessionLayout: 'tabs', tabsBySection: false, quietTabs: 7, restoreTabs: false, nextAfterAnswer: true }), { sessionLayout: 'tabs', tabsBySection: false, quietTabs: 7, restoreTabs: false, nextAfterAnswer: true });
     assert.deepEqual(parsePreferences({ sessionLayout: 'grid', tabsBySection: 1, quietTabs: 3, restoreTabs: 'no' }), {});
   });
 

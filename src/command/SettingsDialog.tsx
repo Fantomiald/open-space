@@ -19,7 +19,7 @@ import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, 
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, ColumnsIcon, HistoryIcon, TextSizeIcon, PencilIcon, PullRequestIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, UndoIcon, WebhookIcon, PagesIcon,
+  ActivityIcon, ColumnsIcon, HistoryIcon, NextIcon, TextSizeIcon, PencilIcon, PullRequestIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, UndoIcon, WebhookIcon, PagesIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
@@ -73,7 +73,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 /** The rows of each section, by group, in the order shown. */
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
-  sessions: [['defaults', ['maxLive', 'model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'absenceRecap', 'pipelineNews']], ['branches', ['isolate']], ['checkpoints', ['keepCheckpoints']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ...(IS_MAC ? [['computer', ['computerApps']] as const] : []), ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  sessions: [['defaults', ['maxLive', 'model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'nextAfterAnswer', 'absenceRecap', 'pipelineNews']], ['branches', ['isolate']], ['checkpoints', ['keepCheckpoints']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ...(IS_MAC ? [['computer', ['computerApps']] as const] : []), ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule']], ['byTag', ['sectionsByTag']]],
   git: [['commits', ['gitSuggest', 'gitStyle', 'gitRule']], ['pullRequests', ['gitReview', 'gitPullRule', 'gitMerge']]],
   claude: [
@@ -533,6 +533,11 @@ function SettingsEditor() {
       case 'absenceRecap': return (
         <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.absenceRecap.title} hint={rows.absenceRecap.hint}>
           <Switch checked={draft.absenceRecap} onChange={(absenceRecap) => change({ absenceRecap })} label={rows.absenceRecap.title} />
+        </Row>
+      );
+      case 'nextAfterAnswer': return (
+        <Row key={id} id={id} flash={flash} icon={<NextIcon />} title={rows.nextAfterAnswer.title} hint={rows.nextAfterAnswer.hint}>
+          <Switch checked={draft.nextAfterAnswer} onChange={(nextAfterAnswer) => change({ nextAfterAnswer })} label={rows.nextAfterAnswer.title} />
         </Row>
       );
       case 'pipelineNews': return (

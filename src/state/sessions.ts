@@ -57,7 +57,8 @@ import { afterEvent, withPartial, type Partials } from './partials.ts';
 import { keepSizes, sanitizeWindows, withoutWindow, type FreeLayout, type GridSizes, type WindowsPreference } from './windows.ts';
 import { dock, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessionsIn, tidyAll, unfloat } from './docking.ts';
 import type { Box } from './room-frame.ts';
-import { adoptSeen, attentionKind, concernsUser, newlyWaiting, type SeenSequences } from './queue.ts';
+import { isPutOff, usePendingLater } from './pending-later.ts';
+import { adoptSeen, attentionKind, concernsUser, isWorking, newlyWaiting, type SeenSequences } from './queue.ts';
 import { projectOf } from './projects.ts';
 import { homeOf, isShut, listed, machineOf, placeOf, saidOfItself, type Home, type Machines, unheard } from './machines.ts';
 import type { MachineLinking, MachineSnapshot } from '../../shared/machines.ts';
@@ -415,8 +416,10 @@ export interface CommandPostState {
   applyLayout: () => void;
   /** closes the tabs left alone for as long as the settings say */
   closeQuietTabs: () => void;
-  /** goes to the next session that waits for the user; false when none does */
-  showNextWaiting: () => boolean;
+  /** goes to the next session that waits for the user, then to those with something left to finish (`leftovers`); false when no other does */
+  showNextWaiting: (leftovers?: boolean) => boolean;
+  /** goes back to the tab shown before; false without one */
+  showLastTab: () => boolean;
   /** one of the open sessions takes the keyboard (the user clicked in it) */
   focus: (sessionId: string, restored?: boolean) => void;
   /** asks the server for a session's conversation, once: its events keep it up to date from then on */
@@ -622,6 +625,25 @@ export function tabsInOrder(s: Pick<CommandPostState, 'preferences' | 'sessions'
 export function isCalm({ sessions, seen }: Pick<CommandPostState, 'sessions' | 'seen'>, id: string, drafted: ReadonlySet<string>): boolean {
   const session = sessions[id];
   return !!session && !isRunning(session) && attentionKind(session, seen) === null && !session.pending?.length && !drafted.has(session.team ? runDraft(session.team.runId) : id);
+}
+
+/** The sessions that said what only the user can still settle, the oldest first; not those at work, at rest or put off. */
+function leftToFinish({ sessions }: Pick<CommandPostState, 'sessions'>): SessionInfo[] {
+  const { later } = usePendingLater.getState();
+  const since = (session: SessionInfo) => Math.min(...(session.pending ?? []).map((item) => item.since));
+  return Object.values(sessions)
+    .filter((session) => session.pending?.length && session.state === 'wait' && !session.resting && !session.trigger && !session.team && !isWorking(session) && !isPutOff(later, session))
+    .sort((a, b) => since(a) - since(b));
+}
+
+/** The answer stays in sight for that long before the next session takes its place. */
+const NEXT_AFTER_MS = 500;
+
+/** Goes on to the next session waiting, as the settings say, once `sessionId` has nothing more to ask. */
+function goOnAfter(sessionId: string) {
+  const { preferences, sessions } = useSessions.getState();
+  if (!preferences.nextAfterAnswer || (sessions[sessionId]?.permissions.length ?? 0) > 1) return;
+  setTimeout(() => { const s = useSessions.getState(); if (s.selectedId === sessionId) s.showNextWaiting(false); }, NEXT_AFTER_MS);
 }
 
 /** `next` takes the place of `previous` in its window, enlarged or floating as it was. */
@@ -1577,14 +1599,24 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (s.tabs.on) s.setTabs(withoutTabs(s.tabs, quietTabs(s.tabs, s.openIds, s.preferences.quietTabs ?? 0, Date.now(), (id) => isCalm(s, id, drafted))));
   },
 
-  showNextWaiting: () => {
+  showNextWaiting: (leftovers = true) => {
     const s = get();
-    const waiting = userQueue(Object.values(s.sessions), s.teams.runs, s.seen).map(({ session }) => session);
     const runOf = (id: string | null) => (id ? s.sessions[id]?.team?.runId ?? id : null);
-    const at = waiting.findIndex((session) => runOf(session.id) === runOf(s.selectedId));
-    const next = waiting[(at + 1) % waiting.length];
-    if (!next || (at !== -1 && waiting.length === 1)) return false;
+    const after = (waiting: readonly SessionInfo[]) => {
+      const at = waiting.findIndex((session) => runOf(session.id) === runOf(s.selectedId));
+      return [...waiting.slice(at + 1), ...waiting.slice(0, Math.max(0, at))][0];
+    };
+    const next = after(userQueue(Object.values(s.sessions), s.teams.runs, s.seen).map(({ session }) => session)) ?? (leftovers ? after(leftToFinish(s)) : undefined);
+    if (!next) return false;
     s.show(next.id);
+    return true;
+  },
+
+  showLastTab: () => {
+    const s = get();
+    const last = tabbed(s) ? recentTabs(s.tabs, s.selectedId ? [s.selectedId] : [], s.tabs.groups.flat().length).find((id) => s.sessions[id]) : undefined;
+    if (!last) return false;
+    s.show(last);
     return true;
   },
 
@@ -2117,7 +2149,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   sendText: (sessionId, text, images, files) => get().send({ t: 'send', sessionId, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) }),
   answerPermission: (sessionId, requestId, decision) => {
     const sent = answerAllowed() && get().send({ t: 'answer', sessionId, requestId, decision });
-    if (sent) get().keepTab(sessionId);
+    if (sent) { get().keepTab(sessionId); goOnAfter(sessionId); }
     return sent;
   },
   giveSecrets: (sessionId, requestId, entries, consent) => get().send({ t: 'secrets', sessionId, ...(requestId ? { requestId } : {}), entries, ...(consent?.stored.length ? { stored: consent.stored } : {}), ...(consent?.always ? { always: true as const } : {}) }),
@@ -2127,7 +2159,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   forgetSecrets: (sessionId, names) => { get().send({ t: 'forgetSecrets', sessionId, ...(names ? { names } : {}) }); },
   answerQuestions: (sessionId, requestId, answers) => {
     const sent = answerAllowed() && get().send({ t: 'reply', sessionId, requestId, answers });
-    if (sent) get().keepTab(sessionId);
+    if (sent) { get().keepTab(sessionId); goOnAfter(sessionId); }
     return sent;
   },
 })));

@@ -4,7 +4,7 @@
  * Control elsewhere; the key is one printable character in lower case (`+` included) or a name of NAMED_KEYS.
  */
 
-export const SHORTCUT_ACTIONS = ['search', 'settings', 'usage', 'terminal', 'threadSearch', 'newSession', 'quickSession', 'tagSession', 'nextWaiting', 'windowLeft', 'windowRight', 'windowZoom'] as const;
+export const SHORTCUT_ACTIONS = ['search', 'settings', 'usage', 'terminal', 'threadSearch', 'newSession', 'quickSession', 'tagSession', 'nextWaiting', 'lastTab', 'windowLeft', 'windowRight', 'windowZoom'] as const;
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number];
 export type Shortcuts = Record<ShortcutAction, string>;
 
@@ -18,6 +18,7 @@ export const DEFAULT_SHORTCUTS: Shortcuts = {
   quickSession: 'Shift+n',
   tagSession: 't',
   nextWaiting: 'Mod+j',
+  lastTab: 'Mod+Alt+ArrowDown',
   windowLeft: 'Mod+Alt+ArrowLeft',
   windowRight: 'Mod+Alt+ArrowRight',
   windowZoom: 'Mod+Alt+ArrowUp',
@@ -111,12 +112,16 @@ export function parseShortcuts(raw: unknown): Partial<Shortcuts> {
   return found;
 }
 
+/** These came after the others: a combo the user had already given elsewhere stays there, and they have none. */
+const LATECOMERS = ['nextWaiting', 'lastTab'] as const;
+
 /** Every action's combo: the user's own, the default for the others. */
 export function resolveShortcuts(overrides: Partial<Shortcuts> | undefined): Shortcuts {
   const resolved = { ...DEFAULT_SHORTCUTS, ...overrides };
-  // came after the others: a combo the user had already given elsewhere stays there, and this one has none
-  const taken = !overrides?.nextWaiting && SHORTCUT_ACTIONS.some((action) => action !== 'nextWaiting' && resolved[action] === DEFAULT_SHORTCUTS.nextWaiting);
-  return taken ? { ...resolved, nextWaiting: '' } : resolved;
+  for (const late of LATECOMERS) {
+    if (!overrides?.[late] && SHORTCUT_ACTIONS.some((action) => action !== late && resolved[action] === DEFAULT_SHORTCUTS[late])) resolved[late] = '';
+  }
+  return resolved;
 }
 
 /** The action a combo does, if any. */

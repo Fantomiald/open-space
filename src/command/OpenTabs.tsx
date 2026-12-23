@@ -211,7 +211,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
     const chips = among.reduce((sum, section, index) => sum + sectionWidth(section, index === 0), 0);
     const ids = new Set(among.flatMap((section) => section.ids));
     return fittingTabs(
-      laidOut.filter((tab) => ids.has(tab.id)).map((tab) => ({ id: tab.id, need: leastWidth(tab) + GAP })), current,
+      laidOut.filter((tab) => ids.has(tab.id)).map((tab) => ({ id: tab.id, need: leastWidth(tab) + GAP, visited: tabs.visited[tab.id] })), current,
       room - chips - BUTTON * (closed.length ? 2 : 1) - (adding ? NEW_TAB : 0) - (ids.size < group.length ? MORE : 0), MORE,
     );
   };

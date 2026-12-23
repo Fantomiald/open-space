@@ -234,16 +234,16 @@ export function tabSections(ids: readonly string[], sessions: Readonly<Record<st
 }
 
 /**
- * The tabs that fit in `room` pixels, in their order, each needing `need` at least: the one shown always does, then
- * the first ones; `more` is what the button that lists the others takes.
+ * The tabs that fit in `room` pixels, each needing `need` at least: the one shown always does, then those shown last
+ * (`visited`), the bar keeping their order; `more` is what the button that lists the others takes.
  */
-export function fittingTabs(tabs: readonly { id: string; need: number }[], shown: string | undefined, room: number, more: number): Set<string> {
+export function fittingTabs(tabs: readonly { id: string; need: number; visited?: number }[], shown: string | undefined, room: number, more: number): Set<string> {
   const total = tabs.reduce((sum, tab) => sum + tab.need, 0);
   if (total <= room) return new Set(tabs.map((tab) => tab.id));
   const own = tabs.find((tab) => tab.id === shown);
   let left = room - more - (own?.need ?? 0);
   const fit = new Set(own ? [own.id] : []);
-  for (const tab of tabs) {
+  for (const tab of tabs.toSorted((a, b) => (b.visited ?? 0) - (a.visited ?? 0))) {
     if (tab === own) continue;
     if (tab.need > left) break;
     left -= tab.need;

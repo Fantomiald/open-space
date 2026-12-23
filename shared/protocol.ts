@@ -834,6 +834,8 @@ export interface Preferences extends WorkerPreferences {
   quietTabs: number;
   /** the tabs come back when Atrium opens, not only the sessions shown */
   restoreTabs: boolean;
+  /** once a question or a permission is answered, the next session waiting for the user opens */
+  nextAfterAnswer: boolean;
   pipelineNews: boolean;
   absenceRecap: boolean;
   /** Remote Control turned on for each new session, as long as live slots are left (server/sessions.ts) */
@@ -1034,7 +1036,7 @@ export const SESSION_LAYOUTS = ['windows', 'tabs'] as const;
 export type SessionLayout = (typeof SESSION_LAYOUTS)[number];
 /** The choices of Preferences.quietTabs, in days. */
 export const QUIET_TABS_DAYS = [0, 1, 7] as const;
-export const DEFAULT_LAYOUT_PREFERENCES: Pick<Preferences, 'sessionLayout' | 'tabsBySection' | 'quietTabs' | 'restoreTabs'> = { sessionLayout: 'windows', tabsBySection: true, quietTabs: 0, restoreTabs: true };
+export const DEFAULT_LAYOUT_PREFERENCES: Pick<Preferences, 'sessionLayout' | 'tabsBySection' | 'quietTabs' | 'restoreTabs' | 'nextAfterAnswer'> = { sessionLayout: 'windows', tabsBySection: true, quietTabs: 0, restoreTabs: true, nextAfterAnswer: false };
 
 /** How the windows and the thread are dressed, whatever the room's theme: only a skin, every control stays (tokens.css, components.css). */
 export const WINDOW_STYLES = ['classic', 'light', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'custom'] as const;

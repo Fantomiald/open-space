@@ -67,7 +67,7 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 
 /** The settings the MCP server reads and changes: how the office looks and behaves, nothing about access or safety. */
 export const MCP_SETTINGS = [
-  'language', 'notifications', 'autoTag', 'autoTagRule', 'gitSuggest', 'gitStyle', 'gitRule', 'gitPullRule', 'gitReview', 'gitMerge', 'savedTags', 'autoTagFallback', 'sectionsByTag', 'sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'model', 'effort',
+  'language', 'notifications', 'autoTag', 'autoTagRule', 'gitSuggest', 'gitStyle', 'gitRule', 'gitPullRule', 'gitReview', 'gitMerge', 'savedTags', 'autoTagFallback', 'sectionsByTag', 'sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs', 'nextAfterAnswer', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'aquarium',
   'copyOnSelect', 'promptSuggestions', 'isolate', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount', 'railMods', 'railShortcuts', 'modSort', 'automataPaused', 'tagRules', 'maxLive',
 ] as const satisfies readonly (keyof Preferences)[];

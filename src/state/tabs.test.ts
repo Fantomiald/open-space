@@ -106,4 +106,8 @@ describe('the bar', () => {
     assert.deepEqual([...fittingTabs(row, 'd', 300, 40)], ['d', 'a']);
     assert.deepEqual([...fittingTabs(row, 'd', 50, 40)], ['d']);
   });
+  it('those shown last come before the first ones', () => {
+    const row = [{ id: 'a', visited: 1 }, { id: 'b', visited: 9 }, { id: 'c', visited: 5 }, { id: 'd', visited: 2 }].map((tab) => ({ ...tab, need: 100 }));
+    assert.deepEqual([...fittingTabs(row, 'd', 340, 40)].toSorted(), ['b', 'c', 'd']);
+  });
 });
