@@ -17,6 +17,9 @@ pub struct Tree {
     /// None when Windows would not put the child in one: its tree is then ended with taskkill, as before
     #[cfg(windows)]
     job: Option<job::Job>,
+    /// the child itself, all that can be asked about without a job
+    #[cfg(windows)]
+    child: Option<std::os::windows::io::OwnedHandle>,
 }
 
 /// Starts `command` at the head of a group of its own. It is taken whole: setsid cannot be asked twice of one Command.
@@ -33,6 +36,9 @@ pub fn spawn(mut command: Command) -> io::Result<(Child, Tree)> {
         pid: child.id().expect("a child not yet waited for has its id"),
         #[cfg(windows)]
         job: child.raw_handle().and_then(job::Job::holding),
+        // SAFETY: the child's own handle, open for as long as `child` is here; a copy of it is kept
+        #[cfg(windows)]
+        child: child.raw_handle().and_then(|raw| unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(raw) }.try_clone_to_owned().ok()),
     };
     Ok((child, tree))
 }
@@ -68,9 +74,10 @@ impl Tree {
         self.kill_group(0)
     }
 
+    /// Without a job only the child itself can be seen, not what it left running.
     #[cfg(windows)]
     pub fn alive(&self) -> bool {
-        self.job.as_ref().is_some_and(job::Job::busy)
+        self.job.as_ref().map_or_else(|| self.child.as_ref().is_some_and(job::running), job::Job::busy)
     }
 
     /// False when there is no such group (or it is not ours to signal).
@@ -85,15 +92,22 @@ impl Tree {
 
 #[cfg(windows)]
 mod job {
-    use std::os::windows::io::RawHandle;
+    use std::os::windows::io::{AsRawHandle, OwnedHandle, RawHandle};
     use std::ptr;
 
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_TIMEOUT};
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
         TerminateJobObject,
     };
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+
+    /// A process handle is signalled once the process ends: a wait of no time that runs out means it runs.
+    pub fn running(process: &OwnedHandle) -> bool {
+        // SAFETY: the handle is open, and nothing is written
+        unsafe { WaitForSingleObject(process.as_raw_handle() as HANDLE, 0) == WAIT_TIMEOUT }
+    }
 
     /// A server that ends without saying anything (a crash, `exit`) closes the handle, and the job takes its processes with
     /// it, as Node's own job did its children; a `Tree` dropped lifts that limit first, so that dropping stops nothing.
@@ -217,6 +231,18 @@ mod tests {
         assert_eq!((session, group, Some(tree.pid())), (pid, pid, child.id()));
         tree.signal(Signal::Kill);
         child.wait().await.unwrap();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn sees_and_stops_a_child_that_is_in_no_job() {
+        let (mut child, mut tree) = spawn(shell("ping -n 60 127.0.0.1 >nul")).unwrap();
+        // as when Windows refuses the job
+        tree.job = None;
+        assert!(tree.alive(), "the child runs");
+        tree.signal(Signal::Kill);
+        timeout(Duration::from_secs(10), child.wait()).await.unwrap().unwrap();
+        assert!(!tree.alive());
     }
 
     #[tokio::test]
