@@ -308,7 +308,8 @@ mod tests {
             assert_eq!(listed.find(&format!("ask @{} about it", many[25])).len(), 1);
         }
         let spent = from.elapsed().as_millis();
-        assert!(spent < 400, "{spent} ms");
+        // far over what it takes (a busy machine runs it several times slower), far under rebuilding the list each call
+        assert!(spent < 2000, "{spent} ms");
     }
 
     /// lists every name written after an "@", whatever stands around it: Markdown decides what is a mention

@@ -409,7 +409,8 @@ mod tests {
             let start = Instant::now();
             none.redact(&text);
             let spent = start.elapsed().as_millis();
-            assert!(spent < 200, "{unit}: {spent} ms");
+            // under 50 ms on a quiet machine, seconds when the text is not cut before the rules
+            assert!(spent < 1000, "{unit}: {spent} ms");
         }
     }
 
@@ -418,14 +419,15 @@ mod tests {
         let known = ["hunter2-long-value", "sk-ant-api03-AbCdEf0123456789xyz", "dev"];
         let redactor = Redactor::new(&known, Some("/Users/alice"));
         for line in ["a".repeat(1 << 20), "a line of log, nothing secret in it. ".repeat(1 << 15), "é".repeat(1 << 19)] {
-            // the best of three: a busy machine slows one run, not the rule
+            // the best of three, and a limit far over the 25 ms it takes: a busy machine slows every run, at times by
+            // several times. With the rules run on the whole line, the accented one takes seconds.
             let spent = (0..3).map(|_| {
                 let start = Instant::now();
                 redactor.redact(&line);
                 start.elapsed().as_millis()
             });
             let spent = spent.min().expect("three runs");
-            assert!(spent < 50, "{spent} ms");
+            assert!(spent < 500, "{spent} ms");
         }
     }
 
