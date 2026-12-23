@@ -38,6 +38,6 @@ ATRIUM_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree.j
 | `--shot <file.png>` | a picture of the window, without the mod's web view |
 | `--tree <file.json>` | its elements and accessibility tree |
 | `--after <seconds>` | how long the server has to speak first (3) |
-| `--part <name>` | one piece alone: `graph` (the pipelines, [what was tried](../docs/native/graph.md)), `picture` (a session's browser, [how it works](../docs/native/picture.md)) or `diff` ([written](../docs/native/diff.md)); `terminal` is empty for now |
+| `--part <name>` | one piece alone: `graph` (the pipelines, [what was tried](../docs/native/graph.md)), `terminal` (a shell of the first session, [notes](../docs/native/terminal.md)), `picture` (a session's browser, [how it works](../docs/native/picture.md)) or `diff` ([written](../docs/native/diff.md)) |
 
 `headless.sh` builds a release with Rune's headless tools and runs it in a sandbox that cannot reach the window server. Use it rather than `cargo run`, which opens a window: a release build without those tools ignores Rune's headless flags, which is why the program refuses `--shot` and `--tree` there.
