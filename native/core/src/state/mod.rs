@@ -82,7 +82,7 @@ impl State {
             self.list.hear(message, &mut effects);
             self.teams.hear(message, &mut effects);
             self.accounts.hear(message, &mut effects);
-            self.workspace.hear(message, &mut effects);
+            self.workspace.hear(message, &self.store, &mut effects);
             self.follow(&mut effects);
         }
         // once, at the end: a backlog holds thousands of changes
@@ -95,6 +95,7 @@ impl State {
     pub fn lost(&mut self) -> Effects {
         let mut effects = Effects::default();
         self.store.lost(store::Connection::Stopped, &mut effects);
+        self.workspace.lost(&self.store, &mut effects);
         effects
     }
 
@@ -102,6 +103,7 @@ impl State {
     pub fn refused(&mut self) -> Effects {
         let mut effects = Effects::default();
         self.store.lost(store::Connection::Unpaired, &mut effects);
+        self.workspace.lost(&self.store, &mut effects);
         effects
     }
 
