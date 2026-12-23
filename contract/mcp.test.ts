@@ -398,6 +398,11 @@ test('the tools on triggers, accounts and agents', LIMIT, async (t) => {
   const approved = await asks.good(me, 'with_approval', { tool: 'run_trigger', name: 'Widened', arguments: { id } }, '', (result) => ({ [read(result).sessionId as string]: '<approved session>', [read(result).id as string]: '<approved run>' }));
   await turnEnd(page, read(approved).sessionId as string, from);
   await asks.refused(me, 'with_approval', { tool: 'run_trigger', name: 'Morning', arguments: { id } });
+  // only Claude Code asks the user before these two: from any other agent they would run unasked
+  const other = await open(page, server.work, 'Otto', { provider: 'opencode' });
+  names.set(other, '<otto>');
+  await asks.refused(sessionDoor(server, other), 'with_approval', { tool: 'run_trigger', name: 'Widened', arguments: { id } }, 'another agent');
+  await asks.refused(sessionDoor(server, other), 'keep_signed_in', { site: 'example.com' }, 'another agent');
 
   await asks.good(external, 'delete_trigger', { id });
   await asks.refused(external, 'delete_trigger', { id: 'none' });

@@ -1015,6 +1015,12 @@
   "with_approval: refused": [
    "with_approval takes tool (run_trigger, launch_pipeline or create_trigger), arguments (that tool's own) and name, the exact name of the trigger or pipeline those arguments are for."
   ],
+  "with_approval: refused, another agent": [
+   "Unknown tool: with_approval"
+  ],
+  "keep_signed_in: refused, another agent": [
+   "Unknown tool: keep_signed_in"
+  ],
   "delete_trigger: good": [
    "deleted: the user is told and can restore it from the Automatons panel"
   ],

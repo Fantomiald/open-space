@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A stand-in for claude -p: it does what the message asks for, and says back what reached it, so that a test sees both
-// sides of the server. The messages it knows: "ask permission", "ask question", "keep writing", "your pid", "your servers"; any other is
-// repeated. Its environment is the one the server gives Claude Code: nothing of the test reaches it but its messages.
+// sides of the server. The messages it knows: "ask permission", "ask question", "keep writing", "your pid",
+// "your servers"; any other is repeated. Its environment is the one the server gives Claude Code:
+// nothing of the test reaches it but its messages.
 import { randomUUID } from 'node:crypto';
 import readline from 'node:readline';
 
