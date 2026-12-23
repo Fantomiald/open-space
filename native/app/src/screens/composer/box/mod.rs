@@ -58,6 +58,8 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
     let field = text_input(draft.map_or(&empty, |draft| &draft.edit), type_::BODY)
         .key("message")
         .label("Message")
+        // the system's checker, in the system's language; the field's menu offers its words
+        .spellcheck(true)
         .w_full()
         .on_edit(move |app: &mut Atrium| &mut app.message_box.draft(&edited).edit)
         .on_input_change(move |app: &mut Atrium, _| app.message_box.draft(&changed).note = None)
@@ -310,6 +312,42 @@ mod tests {
 
     fn one(session: &str, text: &str) -> Vec<(String, String)> {
         vec![(session.to_owned(), text.to_owned())]
+    }
+
+    /// The words the box says are misspelled.
+    fn marked(window: &Window) -> Vec<String> {
+        fn walk(node: &Value, marked: &mut Vec<String>) {
+            marked.extend(node["spellingErrors"].as_array().into_iter().flatten().filter_map(|word| word.as_str().map(str::to_owned)));
+            node["children"].as_array().into_iter().flatten().for_each(|child| walk(child, marked));
+        }
+        let mut marked = vec![];
+        walk(&serde_json::from_str(&window.rt.accessibility_json().to_string()).expect("a tree"), &mut marked);
+        marked
+    }
+
+    #[test]
+    fn a_misspelled_word_is_marked_until_it_is_replaced() {
+        let _checker = rune::spell::with_test_misspelled(|text| text.match_indices("helo").map(|(at, word)| (at, at + word.len())).collect());
+        let (outbox, _news) = nowhere();
+        let mut window = window(&outbox);
+        type_(&mut window, "helo ");
+        assert_eq!(marked(&window), ["helo"]);
+        window.key(Key::Backspace, false);
+        window.key(Key::Backspace, false);
+        type_(&mut window, "lo ");
+        assert_eq!(text(&window), "hello ");
+        assert!(marked(&window).is_empty());
+    }
+
+    #[test]
+    fn without_a_system_checker_nothing_is_marked_and_the_message_goes() {
+        let _checker = rune::spell::with_test_misspelled(|_| vec![]);
+        let server = Server::start();
+        let mut window = window(&server.outbox);
+        type_(&mut window, "helo ");
+        assert!(marked(&window).is_empty());
+        window.key(Key::Enter, false);
+        assert_eq!(server.sent(), one("a", "helo"));
     }
 
     #[test]
