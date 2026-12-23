@@ -607,3 +607,108 @@ fn refuses_from_the_browser_itself_what_reaches_every_tab() {
         assert!(passed(&mut filter, json!({ "id": 6, "method": method, "params": {} })), "{method}");
     }
 }
+
+fn on_tab(method: &str, params: Value) -> Value {
+    json!({ "id": 20, "method": method, "sessionId": "S", "params": params })
+}
+
+/// What is not on the list does not reach Chrome: a call Chrome adds, or one nobody thought of, is refused.
+#[test]
+fn refuses_every_call_it_does_not_list() {
+    let mut filter = alone();
+    holding(&mut filter);
+    for method in [
+        // a channel to the whole browser inside the page, past this filter
+        "Target.exposeDevToolsProtocol",
+        "Target.openDevTools",
+        "Target.autoAttachRelated",
+        // every origin's service workers, from any tab
+        "ServiceWorker.enable",
+        "ServiceWorker.unregister",
+        "ServiceWorker.deliverPushMessage",
+        "BackgroundService.startObserving",
+        "Cast.startTabMirroring",
+        "Memory.setPressureNotificationsSuppressed",
+        "Browser.executeBrowserCommand",
+        "Page.getCookies",
+        "Page.deleteCookie",
+        "Network.loadNetworkResource",
+        "Something.new",
+    ] {
+        assert!(refused(&mut filter, on_tab(method, json!({ "targetId": "t" }))), "{method}");
+    }
+    // what a Playwright does with its own tab
+    for method in [
+        "Page.enable",
+        "Page.captureScreenshot",
+        "Runtime.callFunctionOn",
+        "DOM.setFileInputFiles",
+        "Input.dispatchMouseEvent",
+        "Network.getResponseBody",
+        "Emulation.setDeviceMetricsOverride",
+        "Fetch.continueRequest",
+        "Log.enable",
+    ] {
+        assert!(passed(&mut filter, on_tab(method, json!({}))), "{method}");
+    }
+    // the cache is everybody's: said done, never asked of Chrome
+    assert_eq!(said(&mut filter, on_tab("Network.clearBrowserCache", json!({}))), (None, Some(json!({ "id": 20, "result": {}, "sessionId": "S" })), false));
+}
+
+#[test]
+fn refuses_a_call_naming_another_owners_target_or_window_whatever_the_call() {
+    let tabs: Rc<SharedTabs> = Rc::default();
+    let mut filter = filter("s1", &tabs);
+    holding(&mut filter);
+    claimed(&tabs, "o", "s2");
+    for method in ["Browser.getWindowForTarget", "Target.getTargetInfo", "Page.enable", "Runtime.evaluate"] {
+        assert!(refused(&mut filter, on_tab(method, json!({ "targetId": "o" }))), "{method}");
+    }
+    assert!(refused(&mut filter, on_tab("Browser.setWindowBounds", json!({ "windowId": 7, "bounds": { "windowState": "minimized" } }))), "a window not shown to be its own");
+    assert!(passed(&mut filter, on_tab("Browser.getWindowForTarget", json!({}))));
+    heard(&mut filter, &json!({ "id": 20, "sessionId": "S", "result": { "windowId": 7, "bounds": {} } }));
+    for method in ["Browser.setWindowBounds", "Browser.getWindowBounds"] {
+        assert!(passed(&mut filter, on_tab(method, json!({ "windowId": 7 }))), "{method}");
+        assert!(refused(&mut filter, on_tab(method, json!({ "windowId": 8 }))), "{method}");
+    }
+}
+
+/// Chrome reads `.ｇoogle.com` as `.google.com`: the guard of the kept sites must too.
+#[test]
+fn reads_a_cookies_domain_as_chrome_does() {
+    let tabs = Rc::new(SharedTabs::new(|| vec!["münchen.example".to_owned()]));
+    let mut filter = filter("s1", &tabs);
+    holding(&mut filter);
+    for domain in [".\u{ff47}oogle.com", "\u{ff0e}google.com", "google\u{3002}com", "google%2ecom", "GOOGLE\u{ff0e}COM", "xn--mnchen-3ya.example", "no domain at all"] {
+        assert!(refused(&mut filter, on_tab("Network.setCookie", json!({ "name": "SID", "value": "x", "domain": domain }))), "{domain}");
+        assert!(refused(&mut filter, on_tab("Network.deleteCookies", json!({ "name": "SID", "domain": domain }))), "{domain}");
+    }
+    assert!(refused(&mut filter, on_tab("Network.deleteCookies", json!({ "name": "SID", "domain": "other.example", "url": "https://google.com/" }))), "the address counts too");
+    for domain in ["other.example", ".other.example", "127.0.0.1", "localhost", ".my_host.local"] {
+        assert!(passed(&mut filter, on_tab("Network.setCookie", json!({ "name": "qa", "value": "1", "domain": domain }))), "{domain}");
+    }
+    assert!(is_kept("sso.xn--mnchen-3ya.example", &strings(&["München.example"])), "the user's own site as typed");
+}
+
+/// A response made up for a tab on a kept site would write its cookies.
+#[test]
+fn lets_no_made_up_response_set_a_cookie() {
+    let mut filter = alone();
+    holding(&mut filter);
+    let header = |name: &str, value: &str| json!({ "requestId": "r", "responseCode": 200, "responseHeaders": [{ "name": "Content-Type", "value": "text/html" }, { "name": name, "value": value }] });
+    for method in ["Fetch.fulfillRequest", "Fetch.continueResponse"] {
+        for (name, value) in [
+            ("Set-Cookie", "SID=x; Domain=.google.com"),
+            ("set-cookie", "a=1"),
+            ("Set-Cookie ", "a=1"),
+            ("Set-Cookie: SID=x", ""),
+            ("X-A", "1\u{0}Set-Cookie: SID=x"),
+            ("X-A", "1\r\nSet-Cookie: SID=x"),
+        ] {
+            assert!(refused(&mut filter, on_tab(method, header(name, value))), "{method} {name:?} {value:?}");
+        }
+        assert!(refused(&mut filter, on_tab(method, json!({ "requestId": "r", "binaryResponseHeaders": "U2V0LUNvb2tpZTogYT0x" }))), "{method}");
+    }
+    assert!(passed(&mut filter, on_tab("Fetch.fulfillRequest", header("Cache-Control", "no-store, max-age=0"))));
+    assert!(passed(&mut filter, on_tab("Fetch.fulfillRequest", json!({ "requestId": "r", "responseCode": 204 }))));
+}

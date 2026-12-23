@@ -42,14 +42,16 @@ fn under(host: &str, site: &str) -> bool {
     host.strip_suffix(site).is_some_and(|left| left.is_empty() || left.ends_with('.'))
 }
 
+/// A domain as Chrome reads it (`.ｇoogle.com` is `google.com`), its leading dot aside.
 fn bare(domain: &str) -> String {
-    domain.strip_prefix('.').unwrap_or(domain).to_lowercase()
+    let read = url::Host::parse(domain).map_or_else(|_| domain.to_lowercase(), |host| host.to_string());
+    read.strip_prefix('.').map(str::to_owned).unwrap_or(read)
 }
 
 /// Whether `host` (or a cookie's domain) is one of the kept sites, or of the user's `added`, or under one.
 pub fn is_kept(host: &str, added: &[String]) -> bool {
     let name = bare(host);
-    local_google(&name) || KEPT_SITES.into_iter().chain(added.iter().map(String::as_str)).any(|site| under(&name, site))
+    local_google(&name) || KEPT_SITES.into_iter().chain(added.iter().map(String::as_str)).any(|site| under(&name, &bare(site)))
 }
 
 /// The cookies to delete: those sent to one of the `sites` (origins), or with no `sites` every one, the kept sites' (and

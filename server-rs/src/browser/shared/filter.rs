@@ -15,31 +15,37 @@ use crate::browser::session::{CdpFilter, Forward, FromClient, FromUpstream};
 
 /// The ids of the filter's own calls to Chrome (letting go of a hidden target), far above Playwright's.
 const OWN_CALLS: u64 = 1_000_000_000;
-/// Refused on any session: what reads or clears the cookies of every site, or a kept one's (copying the login out would
-/// sign the user out, clearing it would too), what makes the shared Chrome crash for everybody, and what Chrome holds once
-/// for every owner: the permissions of its one profile, and contexts (one of its own has none of the logins, and would be
-/// another owner's to dispose of).
-const BLOCKED: [&str; 16] = [
-    "Storage.getCookies",
-    "Storage.clearCookies",
-    "Network.getAllCookies",
-    "Network.getCookies",
-    "Network.clearBrowserCookies",
-    "Storage.clearDataForOrigin",
-    "Storage.clearDataForStorageKey",
-    "Browser.crash",
-    "Browser.crashGpuProcess",
-    "Page.crash",
-    "Browser.grantPermissions",
-    "Browser.resetPermissions",
-    "Browser.setPermission",
-    "Target.createBrowserContext",
-    "Target.disposeBrowserContext",
-    "Target.sendMessageToTarget",
+/// The only calls that reach Chrome, beside the storage domains below: those Playwright makes (read from its Chromium
+/// code, 1.59 to 1.67) and the few an agent needs to see and pick its own tabs and to set a cookie. A list of what to
+/// refuse would let through every call nobody thought of: one that opens a channel past this filter
+/// (Target.exposeDevToolsProtocol), one that reaches every origin from a tab (ServiceWorker.*), the next one Chrome adds.
+/// Left out although Playwright makes them: what Chrome holds once for every owner (contexts, permissions, traces) and
+/// Network.loadNetworkResource (it fetches an address past the guard on where a tab may go).
+#[rustfmt::skip]
+const ALLOWED: &[&str] = &[
+    "Browser.getVersion", "Browser.getWindowBounds", "Browser.getWindowForTarget", "Browser.setWindowBounds",
+    "CSS.disable", "CSS.enable", "CSS.getStyleSheetText", "CSS.startRuleUsageTracking", "CSS.stopRuleUsageTracking",
+    "DOM.describeNode", "DOM.disable", "DOM.enable", "DOM.getBoxModel", "DOM.getContentQuads", "DOM.getFrameOwner", "DOM.resolveNode", "DOM.scrollIntoViewIfNeeded", "DOM.setFileInputFiles",
+    "Debugger.disable", "Debugger.enable", "Debugger.getScriptSource", "Debugger.resume", "Debugger.setSkipAllPauses",
+    "Emulation.setDefaultBackgroundColorOverride", "Emulation.setDeviceMetricsOverride", "Emulation.setEmulatedMedia", "Emulation.setFocusEmulationEnabled", "Emulation.setGeolocationOverride", "Emulation.setLocaleOverride", "Emulation.setScriptExecutionDisabled", "Emulation.setTimezoneOverride", "Emulation.setTouchEmulationEnabled", "Emulation.setUserAgentOverride",
+    "Fetch.continueRequest", "Fetch.continueWithAuth", "Fetch.disable", "Fetch.enable", "Fetch.failRequest", "Fetch.fulfillRequest",
+    "HeapProfiler.collectGarbage", "IO.close", "IO.read",
+    "Input.dispatchDragEvent", "Input.dispatchKeyEvent", "Input.dispatchMouseEvent", "Input.dispatchTouchEvent", "Input.insertText", "Input.setInterceptDrags",
+    "Inspector.enable", "Log.enable",
+    "Network.deleteCookies", "Network.emulateNetworkConditions", "Network.emulateNetworkConditionsByRule", "Network.enable", "Network.getResponseBody", "Network.setBypassServiceWorker", "Network.setCacheDisabled", "Network.setCookie", "Network.setCookies", "Network.setExtraHTTPHeaders",
+    "Page.addScriptToEvaluateOnNewDocument", "Page.bringToFront", "Page.captureScreenshot", "Page.close", "Page.createIsolatedWorld", "Page.enable", "Page.getFrameTree", "Page.getLayoutMetrics", "Page.getNavigationHistory", "Page.handleJavaScriptDialog", "Page.navigate", "Page.navigateToHistoryEntry", "Page.printToPDF", "Page.reload", "Page.removeScriptToEvaluateOnNewDocument", "Page.screencastFrameAck", "Page.setBypassCSP", "Page.setFontFamilies", "Page.setInterceptFileChooserDialog", "Page.setLifecycleEventsEnabled", "Page.startScreenRecording", "Page.startScreencast", "Page.stopScreenRecording", "Page.stopScreencast",
+    "Profiler.disable", "Profiler.enable", "Profiler.startPreciseCoverage", "Profiler.stopPreciseCoverage", "Profiler.takePreciseCoverage",
+    "Runtime.addBinding", "Runtime.callFunctionOn", "Runtime.disable", "Runtime.enable", "Runtime.evaluate", "Runtime.getProperties", "Runtime.releaseObject", "Runtime.runIfWaitingForDebugger",
+    "Security.setIgnoreCertificateErrors",
+    "Target.activateTarget", "Target.attachToBrowserTarget", "Target.attachToTarget", "Target.closeTarget", "Target.createTarget", "Target.detachFromTarget", "Target.getTargetInfo", "Target.getTargets", "Target.setAutoAttach", "Target.setDiscoverTargets",
 ];
-/// Answered here without reaching Chrome: closing the browser of everybody, and the one download folder that each owner's
-/// Playwright sets to its own when it connects (the last one would get every download). Downloads stay refused.
-const ANSWERED: [&str; 3] = ["Browser.close", "Browser.setDownloadBehavior", "Page.setDownloadBehavior"];
+/// The storage calls refused even for a site visited: they read or clear cookies, of every site or a kept one's (copying
+/// the login out would sign the user out, clearing it would too), or clear a site's whole storage.
+const BLOCKED: [&str; 4] = ["Storage.getCookies", "Storage.clearCookies", "Storage.clearDataForOrigin", "Storage.clearDataForStorageKey"];
+/// Answered here without reaching Chrome: closing the browser of everybody, emptying its one cache, and the one download
+/// folder that each owner's Playwright sets to its own when it connects (the last one would get every download). Downloads
+/// stay refused.
+const ANSWERED: [&str; 4] = ["Browser.close", "Browser.setDownloadBehavior", "Page.setDownloadBehavior", "Network.clearBrowserCache"];
 /// The domains a connection may use on the browser itself (the root, or a session attached to it), whose rules are here
 /// (Storage's by origin). Any other reaches every tab from there: Fetch would read and rewrite what every owner's pages ask
 /// and get, the user's accounts included.
@@ -53,10 +59,17 @@ const STORAGE_DOMAINS: [&str; 4] = ["DOMStorage.", "IndexedDB.", "CacheStorage."
 /// key): every other one must name only sites visited.
 const SITELESS_STORAGE: [&str; 6] = ["DOMStorage.enable", "DOMStorage.disable", "IndexedDB.enable", "IndexedDB.disable", "Storage.setCookies", "Storage.getStorageKey"];
 /// The calls that attach to a target: only in flat mode, where every message names its session and goes through here.
-const ATTACHING: [&str; 4] = ["Target.attachToTarget", "Target.setAutoAttach", "Target.autoAttachRelated", "Target.attachToBrowserTarget"];
-/// The calls aimed at one target, refused for a target of another owner.
-const AIMED: [&str; 6] =
-    ["Target.attachToTarget", "Target.closeTarget", "Target.activateTarget", "Target.getTargetInfo", "Target.detachFromTarget", "Target.exposeDevToolsProtocol"];
+const ATTACHING: [&str; 3] = ["Target.attachToTarget", "Target.setAutoAttach", "Target.attachToBrowserTarget"];
+
+/// Whether a made-up response's headers would set a cookie, or could once Chrome writes them out as lines.
+fn sets_cookie(params: &Json) -> bool {
+    let token = |name: &str| !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte));
+    let plain = |header: &Value| {
+        let name = header["name"].as_str().unwrap_or_default().trim();
+        token(name) && !name.eq_ignore_ascii_case("set-cookie") && !header["value"].as_str().unwrap_or_default().contains(['\0', '\r', '\n'])
+    };
+    params.contains_key("binaryResponseHeaders") || !json::as_array(params.get("responseHeaders").unwrap_or(&Value::Null)).iter().all(plain)
+}
 
 /// Headers without their cookies: an object of names, a list of `{name, value}`, or their raw text.
 fn cookies_out(holder: &mut Json) {
@@ -159,6 +172,8 @@ pub struct SharedCdpFilter {
     browser_sessions: HashSet<String>,
     /// the targets this owner was shown, so that it hears when they go even once they are forgotten
     shown: HashSet<String>,
+    /// the windows of its own tabs, the only ones it may size
+    windows: HashSet<u64>,
     /// the ids, as written, of the calls whose answer names a new session
     attaching: HashSet<String>,
     opening: HashSet<String>,
@@ -174,6 +189,7 @@ impl SharedCdpFilter {
             hidden: HashSet::new(),
             browser_sessions: HashSet::new(),
             shown: HashSet::new(),
+            windows: HashSet::new(),
             attaching: HashSet::new(),
             opening: HashSet::new(),
             next: OWN_CALLS,
@@ -187,8 +203,11 @@ impl SharedCdpFilter {
     /// Whether a cookie write sets or deletes a cookie of a kept site.
     fn touches_kept(&self, method: &str, params: &Json) -> bool {
         let kept = |cookie: &Json| {
-            let host = Some(text(cookie, "domain")).filter(|domain| !domain.is_empty()).map_or_else(|| host_of(text(cookie, "url")), str::to_owned);
-            !host.is_empty() && self.tabs.kept(&host)
+            let domain = text(cookie, "domain");
+            // the address counts too; a domain that cannot be read is not let through
+            let named = !domain.is_empty() && (url::Host::parse(domain).is_err() || self.tabs.kept(domain));
+            let host = host_of(text(cookie, "url"));
+            named || (!host.is_empty() && self.tabs.kept(&host))
         };
         COOKIE_WRITES.contains(&method)
             && if method == "Network.setCookies" || method == "Storage.setCookies" {
@@ -247,6 +266,10 @@ impl SharedCdpFilter {
         }
         let id = json::stringify(&message.get("id"));
         let result = object(message, "result");
+        // only Browser.getWindowForTarget answers with one, and it is asked of the owner's tabs alone
+        if let Some(window) = result.get("windowId").and_then(Value::as_u64) {
+            self.windows.insert(window);
+        }
         let (attaching, opening) = (self.attaching.remove(&id), self.opening.remove(&id));
         if let Some(session) = result.get("sessionId").and_then(Value::as_str) {
             if attaching {
@@ -280,9 +303,10 @@ impl CdpFilter for SharedCdpFilter {
             return refusal("Not a command".to_owned());
         };
         let on_the_browser = session.is_none_or(|session| self.browser_sessions.contains(session));
-        // a trace is of the whole browser, from a tab's session too
-        let reaches_all = method.starts_with("Tracing.") || (on_the_browser && !BROWSER_DOMAINS.iter().any(|domain| method.starts_with(domain)));
-        if BLOCKED.contains(&method) || reaches_all || self.touches_kept(method, params) {
+        let listed = ALLOWED.contains(&method) || ANSWERED.contains(&method) || STORAGE_DOMAINS.iter().any(|domain| method.starts_with(domain));
+        let reaches_all = on_the_browser && !BROWSER_DOMAINS.iter().any(|domain| method.starts_with(domain)) && !ANSWERED.contains(&method);
+        let made_up = method == "Fetch.fulfillRequest" && sets_cookie(params);
+        if !listed || reaches_all || made_up || BLOCKED.contains(&method) || self.touches_kept(method, params) {
             return refusal(format!("{method} is not allowed in the shared browser"));
         }
         if STORAGE_DOMAINS.iter().any(|domain| method.starts_with(domain)) && !self.storage_allowed(method, params) {
@@ -293,6 +317,18 @@ impl CdpFilter for SharedCdpFilter {
         }
         if session.is_some_and(|session| !self.knows(session)) {
             return refusal("Session with given id not found.".to_owned());
+        }
+        // whatever the call: a target, a session or a window it names is one of the owner's
+        if params.get("targetId").is_some_and(|target| target.as_str().is_none_or(|target| self.tabs.owner_of(target).as_ref() != Some(&self.owner))) {
+            return refusal("No target with given id found".to_owned());
+        }
+        if params.get("sessionId").and_then(Value::as_str).is_some_and(|named| !self.knows(named)) {
+            return refusal("Session with given id not found.".to_owned());
+        }
+        if matches!(method, "Browser.getWindowBounds" | "Browser.setWindowBounds")
+            && !params.get("windowId").and_then(Value::as_u64).is_some_and(|window| self.windows.contains(&window))
+        {
+            return refusal("Browser window not found".to_owned());
         }
         if ANSWERED.contains(&method) {
             return FromClient { close: method == "Browser.close", ..reply(json!({ "id": id, "result": {} }), session) };
@@ -313,14 +349,6 @@ impl CdpFilter for SharedCdpFilter {
             let mut command = message.clone();
             command.insert("params".to_owned(), params.into());
             return FromClient { upstream: Some(Forward::Instead(command)), ..FromClient::default() };
-        }
-        if AIMED.contains(&method) {
-            if params.get("targetId").and_then(Value::as_str).is_some_and(|target| self.tabs.owner_of(target).as_ref() != Some(&self.owner)) {
-                return refusal("No target with given id found".to_owned());
-            }
-            if params.get("sessionId").and_then(Value::as_str).is_some_and(|named| !self.knows(named)) {
-                return refusal("Session with given id not found.".to_owned());
-            }
         }
         match method {
             "Target.attachToTarget" => drop(self.attaching.insert(json::stringify(&Some(&id)))),
