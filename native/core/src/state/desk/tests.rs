@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
+use super::ToastKind;
 use super::{Change as Desk, PanelView, TeamView, View};
-use crate::protocol::{ClientMessage, InspectView, LogLevel, LogSource, PermissionDecision, SessionExtras, SessionOptions, parse};
+use crate::protocol::{ClientMessage, InspectView, LogSource, PermissionDecision, SessionExtras, SessionOptions, parse};
 use crate::state::layout::Rect;
 use crate::state::layout::out::OutTarget;
 use crate::state::layout::stack::{Beside, DropSlot};
@@ -106,7 +107,7 @@ fn a_reload_asks_for_the_log_of_every_window_it_brings_back() {
 fn only_the_windows_own_toasts_are_kept_for_the_logs() {
     let mut state = greeted(&[]);
     hear(&mut state, json!({ "t": "toast", "kind": "error", "text": "read ECONNRESET" }));
-    state.act(|desk| desk.toast(LogLevel::Info, "copied"));
+    state.act(|desk| desk.toast(ToastKind::Info, "copied"));
     state.tick(1000.0);
     assert_eq!(logged(&state), ["copied"]);
     assert_eq!(state.desk.ui().toasts.len(), 2, "both are on screen");
@@ -116,7 +117,7 @@ fn only_the_windows_own_toasts_are_kept_for_the_logs() {
 #[test]
 fn the_windows_toasts_go_when_the_server_cleared_the_logs() {
     let mut state = greeted(&[]);
-    state.act(|desk| desk.toast(LogLevel::Info, "copied"));
+    state.act(|desk| desk.toast(ToastKind::Info, "copied"));
     state.tick(1000.0);
     hear(&mut state, json!({ "t": "logs", "entries": [] }));
     assert_eq!(logged(&state), ["copied"]);
@@ -543,12 +544,12 @@ fn a_folder_that_needs_trust_asks_then_asks_again() {
     state.act(|desk| desk.create(options("/work/x"), None));
     hear(&mut state, json!({ "t": "trustNeeded", "cwd": "/work/x", "code": { "hooks": ["a"] } }));
     assert_eq!(state.desk.ui().trust.as_ref().expect("a question").cwd, "/work/x");
-    let (_, effects) = state.act(|desk| desk.answer_trust(Some(crate::protocol::Trust::Folder)));
+    let effects = state.answer_trust(Some(crate::protocol::Trust::Folder));
     assert_eq!(sent(&effects, "create")[0]["options"]["trust"], "folder");
     assert!(state.desk.ui().trust.is_none() && state.desk.ui().awaiting_new);
 
     hear(&mut state, json!({ "t": "trustNeeded", "cwd": "/work/x", "code": {} }));
-    let (_, effects) = state.act(|desk| desk.answer_trust(None));
+    let effects = state.answer_trust(None);
     assert!(effects.send.is_empty() && !state.desk.ui().awaiting_new);
 }
 
@@ -587,9 +588,9 @@ fn the_session_a_machine_tells_back_opens() {
 fn toasts_go_by_themselves_the_same_words_once_and_four_at_most() {
     let mut state = State::default();
     for text in ["one", "two", "one"] {
-        state.act(|desk| desk.toast(LogLevel::Info, text));
+        state.act(|desk| desk.toast(ToastKind::Info, text));
     }
-    state.act(|desk| desk.toast(LogLevel::Error, "broken"));
+    state.act(|desk| desk.toast(ToastKind::Error, "broken"));
     let said = |state: &State| state.desk.ui().toasts.iter().map(|toast| toast.text.clone()).collect::<Vec<_>>();
     assert_eq!(said(&state), ["two", "one", "broken"]);
     state.tick(1000.0);
@@ -600,7 +601,7 @@ fn toasts_go_by_themselves_the_same_words_once_and_four_at_most() {
     state.tick(9000.0);
     assert!(said(&state).is_empty());
     for text in ["1", "2", "3", "4", "5"] {
-        state.act(|desk| desk.toast(LogLevel::Info, text));
+        state.act(|desk| desk.toast(ToastKind::Info, text));
     }
     assert_eq!(said(&state), ["2", "3", "4", "5"]);
     let first = state.desk.ui().toasts[0].id;
@@ -612,16 +613,48 @@ fn toasts_go_by_themselves_the_same_words_once_and_four_at_most() {
 fn a_pipeline_launched_shows_its_lead_and_one_refused_reopens_its_page() {
     let mut state = run();
     state.act(|desk| desk.open_teams(true, Some("t")));
-    let (left, _) = state.act(|desk| desk.launch_team("t", "do it", None));
+    let (left, _) = state.launch_team("t", "do it", None);
     assert!(left && !state.desk.ui().teams_open);
     hear(&mut state, json!({ "t": "teamError", "error": "no lead" }));
-    assert_eq!((state.desk.ui().teams_open, state.desk.ui().team_id.as_deref(), state.desk.ui().team_error.as_deref()), (true, Some("t"), Some("no lead")));
+    assert_eq!((state.desk.ui().teams_open, state.desk.ui().team_id.as_deref(), state.teams.team_error()), (true, Some("t"), Some("no lead")));
 
-    state.act(|desk| desk.launch_team("t", "do it", None));
-    assert!(state.desk.ui().team_error.is_none());
+    state.launch_team("t", "do it", None);
     let launched = json!({ "id": "new", "teamId": "t", "teamName": "Team", "leadSessionId": "lead", "members": [] });
     hear(&mut state, json!({ "t": "teams", "state": { "teams": [], "runs": [launched] } }));
-    assert_eq!((state.opened(), state.desk.ui().launching.as_deref()), (Some("lead"), None));
+    assert_eq!(state.opened(), Some("lead"));
+}
+
+#[test]
+fn what_a_pipeline_writer_ends_with_is_said() {
+    let mut state = greeted(&["a"]);
+    let (asked, _) = state.edit(|state, effects| state.teams.describe_team(&state.store, "", "a release", options("/work"), effects));
+    assert!(asked);
+    let writer = with(with(session("w"), "hidden", json!(true)), "state", json!("done"));
+    hear(&mut state, json!({ "t": "session", "session": writer }));
+    let words = &crate::words::t().teams.describe;
+    assert_eq!(state.desk.ui().toasts.last().map(|toast| (toast.kind, toast.text.as_str())), Some((ToastKind::Info, words.unchanged)));
+
+    // a folder that was not trusted after all: nobody is writing any more
+    state.edit(|state, effects| state.teams.describe_team(&state.store, "t", "a release", options("/work"), effects));
+    state.act(|desk| desk.create(options("/work"), None));
+    hear(&mut state, json!({ "t": "trustNeeded", "cwd": "/work", "code": {} }));
+    state.answer_trust(None);
+    let (again, _) = state.edit(|state, effects| state.teams.describe_team(&state.store, "t", "again", options("/work"), effects));
+    assert!(again);
+}
+
+#[test]
+fn what_was_put_off_comes_back() {
+    let mut file = File::default();
+    let mut state = file.open();
+    hear(&mut state, hello(&[with(session("a"), "pending", json!([{ "id": "1", "text": "push", "since": 1 }]))]));
+    let (_, effects) = state.edit(|state, effects| state.list.put_off(&state.store.sessions()[0], effects));
+    assert_eq!(kept(&effects), ["pendingLater"]);
+    file.write(&state, &effects);
+    let mut again = file.open();
+    assert_eq!(again.list.later(), state.list.later());
+    assert!(!again.list.later().is_empty());
+    hear(&mut again, hello(&[]));
 }
 
 #[test]
@@ -715,7 +748,7 @@ fn what_could_not_be_done_beside_a_conversation_is_said() {
     let words = &crate::words::t().common.notices;
     let said = |state: &State| state.desk.ui().toasts.last().map(|toast| toast.text.clone()).unwrap_or_default();
     let mut state = State::default();
-    let (_, effects) = state.beside(|workspace, store, effects| workspace.tabs.open_tab("a", None, store, effects));
+    let (_, effects) = state.edit(|state, effects| state.workspace.tabs.open_tab("a", None, &state.store, effects));
     assert!(effects.changes.contains(&Change::Desk(Desk::Toasts)), "{effects:?}");
     assert_eq!(said(&state), words.not_connected);
 }
@@ -747,7 +780,7 @@ fn a_mod_opens_the_way_the_user_chose_for_it() {
 fn the_terminals_height_comes_back() {
     let mut file = File::default();
     let mut state = file.open();
-    let (_, effects) = state.beside(|workspace, _, effects| workspace.tabs.set_height(333.0, effects));
+    let (_, effects) = state.edit(|state, effects| state.workspace.tabs.set_height(333.0, effects));
     assert_eq!(kept(&effects), ["terminalHeight"]);
     file.write(&state, &effects);
     assert_eq!(file.open().workspace.tabs.height(), 333.0);

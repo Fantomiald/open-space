@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use super::super::layout::docking::mod_of_slot;
 use super::super::layout::stack::{self, FOCUS_TILING as TILING};
-use super::{Change, Click, Desk, PanelView, SearchResults, TrustRequest, saved_layout};
+use super::{Change, Click, Desk, PanelView, SearchResults, ToastKind, TrustRequest, saved_layout};
 use crate::protocol::{ClientMessage, LogLevel, Message, Preferences, Session, SessionState};
 use crate::rules::list_sections::place_session;
 use crate::rules::machines::machine_of;
@@ -79,25 +79,6 @@ impl Click<'_> {
             Message::Machines { .. } => self.machines_listed(),
             Message::Session { session } => self.session_changed(&session.id, before),
             Message::Forgotten { session_id } => self.forget(session_id, true),
-            Message::Teams { state } => {
-                let runs: HashSet<String> = state.runs.iter().map(|run| run.id.clone()).collect();
-                let launching = self.desk.ui.launching.as_ref();
-                let launched = state.runs.iter().find(|run| launching == Some(&run.team_id) && !self.desk.runs.contains(&run.id)).cloned();
-                self.desk.runs = runs;
-                if let Some(run) = launched {
-                    self.desk.ui.launching = None;
-                    if let Some(lead) = run.lead_session_id.filter(|_| run.ended != Some(true)) {
-                        self.select(Some(&lead));
-                    }
-                }
-            }
-            Message::TeamError { error } => {
-                if let Some(team) = self.desk.ui.launching.take() {
-                    self.open_teams(true, Some(&team));
-                }
-                self.desk.ui.team_error = Some(error.clone());
-                self.changed(Change::Pages);
-            }
             Message::TrustNeeded { cwd, code, machine } => {
                 // only for what was just asked: a machine's answer goes back to it, never to this computer
                 let options = match machine {
@@ -109,7 +90,10 @@ impl Click<'_> {
                     self.changed(Change::Dialogs);
                 }
             }
-            Message::Toast { kind, text, r#ref, machine } => self.server_toast(kind, text, r#ref.as_deref(), machine.as_deref()),
+            Message::Toast { kind, text, r#ref, machine } => {
+                let kind = if *kind == LogLevel::Error { ToastKind::Error } else { ToastKind::Info };
+                self.server_toast(kind, text, r#ref.as_deref(), machine.as_deref());
+            }
             Message::ModCreated { id, .. } => {
                 if std::mem::take(&mut self.desk.mod_here) {
                     self.desk.ui.made_here = Some(id.clone());
@@ -124,7 +108,7 @@ impl Click<'_> {
                 for id in making {
                     match mods.iter().find(|found| found.id == id) {
                         Some(found) if found.draft => self.desk.ui.mods_in_making.push(id),
-                        Some(found) => self.toast(LogLevel::Info, &(t().mods.ready)(&found.name)),
+                        Some(found) => self.toast(ToastKind::Success, &(t().mods.ready)(&found.name)),
                         None => {}
                     }
                 }
@@ -320,7 +304,7 @@ impl Click<'_> {
         let Some(start) = self.desk.ui.machine_start.take_if(|start| lost(&start.machine)) else { return };
         let name = self.store.machine(&start.machine).map(|machine| machine.listed.name.clone()).unwrap_or_default();
         self.changed(Change::Dialogs);
-        self.toast(LogLevel::Error, &(t().composer.launcher.may_not_have_started)(&name));
+        self.toast(ToastKind::Error, &(t().composer.launcher.may_not_have_started)(&name));
     }
 
     /// The session the user asked for showed up: it opens, in the section of the list and the project it belongs to.
@@ -374,7 +358,7 @@ impl Click<'_> {
         }
     }
 
-    fn server_toast(&mut self, kind: &LogLevel, text: &str, reference: Option<&str>, machine: Option<&str>) {
+    fn server_toast(&mut self, kind: ToastKind, text: &str, reference: Option<&str>, machine: Option<&str>) {
         let asked = |desk: &Desk| reference.is_some() && desk.ui.machine_start.as_ref().map(|start| start.reference.as_str()) == reference;
         if let Some(machine) = machine {
             // named, so that it does not read as this computer's
@@ -382,12 +366,12 @@ impl Click<'_> {
             if asked(self.desk) {
                 self.desk.ui.machine_start = None;
             }
-            self.toast(kind.clone(), &format!("{name}: {text}"));
+            self.toast(kind, &format!("{name}: {text}"));
             return;
         }
         // kept by the server among its own lines: not among this window's
-        self.put_toast(kind.clone(), text);
-        if *kind == LogLevel::Error {
+        self.put_toast(kind, text);
+        if kind == ToastKind::Error {
             self.desk.ui.awaiting_new = false;
         }
         if asked(self.desk) {

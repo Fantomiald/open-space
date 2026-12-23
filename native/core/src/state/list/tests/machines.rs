@@ -150,7 +150,8 @@ fn forgets_a_session_of_the_machine_without_touching_a_local_one() {
 fn keeps_what_is_of_a_session_while_its_machine_is_away() {
     // the line comments of a diff are not kept by the window's state yet
     let mut state = linked();
-    state.show(THERE);
+    // alone on screen
+    state.act(|desk| desk.select(Some(THERE)));
     said(&mut state, json!({ "t": "log", "sessionId": THERE, "events": [think(1), think(2)] }));
     state.write_draft(THERE, "half written");
     state.mark_seen(THERE, true);
@@ -179,7 +180,8 @@ fn keeps_what_is_of_a_session_while_its_machine_is_away() {
 #[test]
 fn lets_go_of_what_belongs_to_a_session_the_machine_no_longer_has() {
     let mut state = linked();
-    state.show(THERE);
+    // alone on screen
+    state.act(|desk| desk.select(Some(THERE)));
     state.write_draft(THERE, "gone with it");
     state.mark_seen(THERE, true);
     said(&mut state, snapshot(vec![]));

@@ -80,7 +80,17 @@ impl State {
             desk::Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects }.hear(message, before);
             self.thread.hear(message, &mut effects);
             self.list.hear(message, &mut effects);
+            let heard = effects.changes.len();
             self.teams.hear(message, &mut effects);
+            let asked: Vec<Change> = effects.changes[heard..].to_vec();
+            for change in asked {
+                let mut desk = desk::Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects };
+                match change {
+                    Change::Teams(teams::Change::Launched(lead)) => desk.select(Some(&lead)),
+                    Change::Teams(teams::Change::LaunchRefused(team)) => desk.open_teams(true, Some(&team)),
+                    _ => {}
+                }
+            }
             self.accounts.hear(message, &mut effects);
             let heard = effects.changes.len();
             self.workspace.hear(message, &self.store, &mut effects);

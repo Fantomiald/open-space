@@ -284,7 +284,6 @@ impl Click<'_> {
         }
         self.desk.ui.teams_open = open;
         self.desk.ui.team_id = team.filter(|_| open).map(str::to_owned);
-        self.desk.ui.team_error = None;
         self.changed(Change::Pages);
     }
 

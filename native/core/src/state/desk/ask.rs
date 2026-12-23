@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use super::{Change, Click, MachineStart, SearchResults};
-use crate::protocol::{ClientMessage, InspectView, LogLevel, PermissionDecision, SessionOptions, Trust};
+use super::{Change, Click, MachineStart, SearchResults, ToastKind};
+use crate::protocol::{ClientMessage, InspectView, PermissionDecision, SessionOptions, Trust};
 use crate::rules::js;
 use crate::rules::machines::machine_of;
 use crate::rules::providers::{Capability, provider_can};
@@ -30,7 +30,7 @@ impl Click<'_> {
     pub fn send(&mut self, message: &ClientMessage) -> bool {
         // longer, the server would drop it without a word
         if js::len(typed_text(message)) > MAX_TEXT {
-            self.toast(LogLevel::Error, &(t().common.notices.too_long)(MAX_TEXT as f64));
+            self.toast(ToastKind::Error, &(t().common.notices.too_long)(MAX_TEXT as f64));
             return false;
         }
         workspace::send(message, self.store, self.effects)
@@ -90,8 +90,7 @@ impl Click<'_> {
         self.desk.ui.new_session_section = sections.and_then(|sections| sections.placed.get(session).cloned());
     }
 
-    /// The answer to the folder that asked for trust (none: give up).
-    pub fn answer_trust(&mut self, choice: Option<Trust>) {
+    pub(super) fn answer_trust(&mut self, choice: Option<Trust>) {
         let Some(request) = self.desk.ui.trust.take() else { return };
         self.changed(Change::Dialogs);
         // a machine's question ends its own wait, and leaves this computer's alone
@@ -125,16 +124,5 @@ impl Click<'_> {
 
     pub fn answer_questions(&mut self, session: &str, request: &str, answers: BTreeMap<String, String>, now: f64) -> bool {
         self.may_answer(now) && self.send(&ClientMessage::Reply { session_id: session.to_owned(), request_id: request.to_owned(), answers })
-    }
-
-    /// Launches a pipeline: its page closes, and its lead's window opens once the run is there.
-    pub fn launch_team(&mut self, team: &str, task: &str, account: Option<&str>) -> bool {
-        self.desk.ui.team_error = None;
-        let sent = self.send(&ClientMessage::LaunchTeam { id: team.to_owned(), task: task.to_owned(), account: account.map(str::to_owned) });
-        if sent {
-            self.desk.ui.launching = Some(team.to_owned());
-            self.open_teams(false, None);
-        }
-        sent
     }
 }

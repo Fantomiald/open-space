@@ -25,9 +25,11 @@ pub use super::layout::windows::GridSizes;
 use super::layout::windows::{FreeLayout, sanitize_windows};
 use super::store::drafts::Drafts;
 use super::store::{self, Store};
-use super::workspace::{self, Notice, Workspace};
+pub use super::teams::NoticeKind as ToastKind;
+use super::workspace::{self, Notice};
 use super::{Effects, State};
-use crate::protocol::{Absence, FolderCode, InspectView, Inspection, LogLevel, Note, NoteFile, NoteMatch, NoteOutcome, SearchHit, SessionOptions};
+use super::{list, teams};
+use crate::protocol::{Absence, FolderCode, InspectView, Inspection, LogLevel, Note, NoteFile, NoteMatch, NoteOutcome, SearchHit, SessionOptions, Trust};
 use crate::words::t;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -209,7 +211,7 @@ pub struct SearchResults {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Toast {
     pub id: u64,
-    pub kind: LogLevel,
+    pub kind: ToastKind,
     pub text: String,
     /// when it goes by itself; set by the first `tick`
     pub until: Option<f64>,
@@ -272,9 +274,6 @@ pub struct Ui {
     pub recap_open: bool,
     pub teams_open: bool,
     pub team_id: Option<String>,
-    pub team_error: Option<String>,
-    /// the pipeline launched whose run is awaited
-    pub launching: Option<String>,
     /// the pipeline whose launch is asked, and when
     pub team_ask: Option<(String, f64)>,
     /// the search bar of the thread that has the keyboard, and what it starts with
@@ -353,9 +352,8 @@ pub struct Desk {
     pip_dismissed: Vec<String>,
     /// the view under the recap: view, automations, pipelines
     under_recap: Option<(View, bool, bool)>,
-    runs: HashSet<String>,
     /// the toasts raised and not yet in the logs: the next tick says when
-    unlogged: Vec<(LogLevel, String)>,
+    unlogged: Vec<(ToastKind, String)>,
 }
 
 impl Desk {
@@ -497,19 +495,46 @@ impl State {
         let mut effects = Effects::default();
         Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects }.expire(now);
         for (kind, text) in std::mem::take(&mut self.desk.unlogged) {
-            self.accounts.keep_toast(kind, &text, now, &mut effects);
+            let level = if kind == ToastKind::Error { LogLevel::Error } else { LogLevel::Info };
+            self.accounts.keep_toast(level, &text, now, &mut effects);
         }
         self.settle(&mut effects);
         effects
     }
 
-    /// What the user does beside a conversation (files, terminals, browsers, Mac apps, mods' pages): its functions
-    /// are called here, so that what they say is told and said.
-    pub fn beside<R>(&mut self, act: impl FnOnce(&mut Workspace, &Store, &mut Effects) -> R) -> (R, Effects) {
+    /// What the user does in another piece of state: its functions are called here, on the whole state, so that what
+    /// they change is told, said and remembered.
+    pub fn edit<R>(&mut self, act: impl FnOnce(&mut Self, &mut Effects) -> R) -> (R, Effects) {
         let mut effects = Effects::default();
-        let answer = act(&mut self.workspace, &self.store, &mut effects);
+        let answer = act(self, &mut effects);
+        self.follow(&mut effects);
         self.settle(&mut effects);
         (answer, effects)
+    }
+
+    /// Launches a pipeline: its page closes, and its lead's window opens once the run is there.
+    pub fn launch_team(&mut self, team: &str, task: &str, account: Option<&str>) -> (bool, Effects) {
+        self.edit(|state, effects| {
+            let sent = state.teams.launch_team(&state.store, team, task, account, effects);
+            if sent {
+                Click { desk: &mut state.desk, store: &mut state.store, effects }.open_teams(false, None);
+            }
+            sent
+        })
+    }
+
+    /// The answer to the folder that asked for trust (none: give up).
+    pub fn answer_trust(&mut self, choice: Option<Trust>) -> Effects {
+        let here = self.desk.ui.trust.as_ref().is_some_and(|request| request.machine.is_none());
+        self.edit(|state, effects| {
+            let refused = here && choice.is_none();
+            Click { desk: &mut state.desk, store: &mut state.store, effects: &mut *effects }.answer_trust(choice);
+            // a pipeline being written for that folder will not start
+            if refused {
+                state.teams.give_up_writing(effects);
+            }
+        })
+        .1
     }
 
     /// Whether the window is in front, and whether the user is at the computer.
@@ -526,6 +551,7 @@ impl State {
         if let Some(height) = read("terminalHeight").as_ref().and_then(Value::as_f64) {
             self.workspace.tabs.set_height(height, &mut Effects::default());
         }
+        self.list.restore(read("pendingLater").and_then(|later| serde_json::from_value(later).ok()).unwrap_or_default());
         self.desk.restore(kept);
     }
 
@@ -539,26 +565,26 @@ impl State {
         }
     }
 
-    /// What could not be done beside a conversation, on screen.
+    /// What the other pieces ask to be said, on screen.
     fn say_notices(&mut self, effects: &mut Effects) {
-        let notices: Vec<Notice> = effects
-            .changes
-            .iter()
-            .filter_map(|change| match change {
-                super::Change::Workspace(workspace::Change::Notice(notice)) => Some(notice.clone()),
-                _ => None,
-            })
-            .collect();
-        for notice in notices {
-            let words = &t().common.notices;
-            let text = match notice {
-                Notice::NotConnected => words.not_connected.to_owned(),
-                Notice::NotFromPhone => words.not_from_phone.to_owned(),
-                Notice::MachineOffline(name) => (words.machine_offline)(&name),
-                Notice::MachineDropped(name) => (t().focus.machine_dropped)(&name),
-                Notice::Server(said) => said,
-            };
-            Click { desk: &mut self.desk, store: &mut self.store, effects: &mut *effects }.toast(LogLevel::Error, &text);
+        let words = &t().common.notices;
+        let said = effects.changes.iter().filter_map(|change| match change {
+            super::Change::Workspace(workspace::Change::Notice(notice)) => Some((
+                ToastKind::Error,
+                match notice {
+                    Notice::NotConnected => words.not_connected.to_owned(),
+                    Notice::NotFromPhone => words.not_from_phone.to_owned(),
+                    Notice::MachineOffline(name) => (words.machine_offline)(name),
+                    Notice::MachineDropped(name) => (t().focus.machine_dropped)(name),
+                    Notice::Server(said) => said.clone(),
+                },
+            )),
+            super::Change::Teams(teams::Change::Notice(kind, text)) => Some((*kind, text.clone())),
+            _ => None,
+        });
+        let said: Vec<(ToastKind, String)> = said.collect();
+        for (kind, text) in said {
+            Click { desk: &mut self.desk, store: &mut self.store, effects: &mut *effects }.toast(kind, &text);
         }
     }
 
@@ -569,6 +595,10 @@ impl State {
         if effects.changes.contains(&workspace::Change::Terminals.into()) {
             let height = json!(self.workspace.tabs.height());
             Click { desk: &mut self.desk, store: &mut self.store, effects: &mut *effects }.keep("terminalHeight", height);
+        }
+        if effects.changes.contains(&list::Change::PutOff.into()) {
+            let later = json!(self.list.later());
+            Click { desk: &mut self.desk, store: &mut self.store, effects: &mut *effects }.keep("pendingLater", later);
         }
         let mut told = HashSet::new();
         effects.changes.retain(|change| told.insert(change.clone()));
