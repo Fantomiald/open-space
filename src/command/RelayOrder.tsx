@@ -1,5 +1,5 @@
 import { accountRelay, isWorkerCli, type Relay, relayAccount, relayList, savedRelays } from '../../shared/providers.ts';
-import { type AccountInfo, agentOn } from '../../shared/protocol.ts';
+import { type AccountInfo, agentOn, needsSignIn } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { agentDefault, movedRelay } from '../state/agent-accounts.ts';
 import { agentName } from '../state/agent-name.ts';
@@ -27,7 +27,7 @@ export function RelayOrder() {
 
   const save = (order: Relay[]) => useSessions.getState().setPreferences({ providerFallbackOrder: order.filter((each) => each !== first || !accountOf(first)?.api || saved.includes(first)) });
   const accountHint = (account: AccountInfo, used: boolean) => {
-    if (!account.loggedIn) return words.agents.relaySignedOut;
+    if (needsSignIn(account)) return words.agents.relaySignedOut;
     if (account.api) return used ? words.agents.relayPaid : words.agents.relayPaidOff;
     return preferences.accountFallback ? words.agents.relayReady : words.agents.relayAccountsOff;
   };
@@ -35,7 +35,7 @@ export function RelayOrder() {
     const account = accountOf(relay);
     const agent = isWorkerCli(relay) ? relay : null;
     const name = agent ? agentName(agent, preferences) : account ? accountName(account) : '';
-    const missing = agent ? status[agent] !== 'ready' : !account?.loggedIn;
+    const missing = agent ? status[agent] !== 'ready' : !account || needsSignIn(account);
     const hint = relay === first ? words.agents.relayFirst : account ? accountHint(account, used) : missing ? words.agents.relaySignedOut : words.agents.relayReady;
     const index = shown.indexOf(relay);
     return (

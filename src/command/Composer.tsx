@@ -1,6 +1,6 @@
 import { memo, use, useState } from 'react';
 import type { Provider } from '../../shared/providers.ts';
-import { MAIN_ACCOUNT, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
+import { MAIN_ACCOUNT, needsSignIn, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
@@ -28,6 +28,8 @@ import { usePhone } from '../lib/phone.ts';
 import { agentName } from '../state/agent-name.ts';
 import { ProviderLogo } from './AgentBadge.tsx';
 import { useRelays } from './useRelays.ts';
+import { SignInButton } from './AccountAction.tsx';
+import { accountName } from './Accounts.tsx';
 
 const NO_COMMANDS: readonly SlashCommand[] = [];
 
@@ -170,6 +172,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
       )}
       <PendingStrip session={session} />
       {paused && <PauseBanner session={session} until={session.pausedUntil!} />}
+      {session.signedOut && !busy && <SignedOutBanner session={session} />}
       {session.limitOrigin && !paused && !session.pendingSwitch && <OriginBanner session={session} origin={session.limitOrigin} />}
       {session.pendingSwitch && <PendingSwitchBanner session={session} to={session.pendingSwitch.to} />}
       {providerCan(session.provider, 'compact') && <CompactHint session={session} />}
@@ -216,6 +219,18 @@ function PauseBanner({ session, until }: { session: SessionInfo; until: number }
       <button type="button" className="cp-button" data-size="small" title={words.tryAgainTitle} onClick={() => send({ t: 'resumeNow', sessionId: session.id })}>
         {words.tryAgain}
       </button>
+    </div>
+  );
+}
+
+function SignedOutBanner({ session }: { session: SessionInfo }) {
+  const account = useSessions((s) => s.accounts.find((each) => each.id === (session.account ?? MAIN_ACCOUNT)));
+  const words = t.composer.composer;
+  return (
+    <div className="cp-compact-hint" data-level="paused" role="status">
+      <AlertIcon />
+      <span>{account ? words.signedOut(accountName(account)) : words.signedOutElsewhere}</span>
+      {account && needsSignIn(account) && <SignInButton account={account} small />}
     </div>
   );
 }

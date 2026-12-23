@@ -121,6 +121,7 @@ export const fr = {
     /** sent to Claude, `crons`: the wake-ups it had planned when it was paused */
     resume: (crons: number) => 'La limite est repartie à zéro: reprends où tu en étais.'
       + (crons > 0 ? ` Tu avais ${crons} réveil${crons > 1 ? 's' : ''} prévu${crons > 1 ? 's' : ''} (CronCreate, /loop): recrée ceux qui servent encore.` : ''),
+    signedIn: 'Le compte est reconnecté: reprends où tu en étais.',
     /** what Open Space would ask of a paused session (merge, pull request) */
     paused: (name: string) => `${name} est en pause jusqu’à la remise à zéro de la limite: réessaie après, ou reprends-la maintenant.`,
   },
@@ -170,6 +171,7 @@ export const fr = {
       relaunched: 'Navigateur changé: la session repart avec l’autre navigateur pour tes comptes.',
       computer: 'Processus relâché: le prochain message part avec les apps du Mac activées ou coupées.',
       account: (name: string) => `Compte changé: le prochain message part sur ${name}, même conversation.`,
+      signedIn: 'Compte reconnecté: la session reprend.',
       fallback: (name: string) => `Limite d’usage atteinte: la session continue sur ${name}, même conversation.`,
       compacted: 'Processus relâché après le compactage de la conversation.',
       moved: 'Processus relâché pour changer de dossier.',

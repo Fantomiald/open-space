@@ -48,6 +48,10 @@ export const common = {
     confirmMoved: 'C’est voulu',
     signedOut: 'Pas connecté',
     signingIn: 'Connexion dans le navigateur…',
+    expired: 'Déconnecté',
+    expiredHint: 'Claude refuse sa connexion: reconnecte-le',
+    signInAgain: 'Se reconnecter',
+    reopenSignIn: 'Rouvrir la page',
     usage: (fiveHour: number | null, week: number | null) => [fiveHour !== null && `5 h ${fiveHour} %`, week !== null && `semaine ${week} %`].filter(Boolean).join(' · '),
     noUsage: 'Pas encore d’usage reçu',
     noUsageShort: 'Pas d’usage reçu',
@@ -245,6 +249,12 @@ export const common = {
   appCard: {
     title: 'Nouvelle version prête',
     text: (version: string) => `Atrium ${version} s’installe au redémarrage. Tes sessions reprennent où elles en étaient.`,
+    later: 'Plus tard',
+    close: 'Fermer',
+  },
+  signedOutCard: {
+    title: (name: string) => `${name} est déconnecté`,
+    text: (stopped: number) => `${stopped > 1 ? `${stopped} sessions sont arrêtées et reprennent` : stopped ? 'Une session est arrêtée et reprend' : 'Les sessions sur ce compte ne répondent plus: elles reprennent'} dès que tu te reconnectes.`,
     later: 'Plus tard',
     close: 'Fermer',
   },

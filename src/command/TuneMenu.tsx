@@ -1,6 +1,6 @@
 import { type RefObject, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { runsClaude } from '../../shared/api-accounts.ts';
-import { accountMoved, EFFORTS, PERMISSION_MODES, providerCan, agentClis, agentOn, agentModel, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli, type WorkerLimit, type WorkerOption } from '../../shared/protocol.ts';
+import { accountMoved, needsSignIn, EFFORTS, PERMISSION_MODES, providerCan, agentClis, agentOn, agentModel, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli, type WorkerLimit, type WorkerOption } from '../../shared/protocol.ts';
 import { isEffortOption, isSpeedOption, switchOf } from '../../shared/agent-options.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
@@ -363,7 +363,7 @@ function AccountList({ box, current, allowed, onChoose, agents, agent, blocked, 
         {shown.map((each) => (
           <button
             key={each.id} type="button" role="radio" aria-checked={each.id === current} className="cp-tune__account-row"
-            disabled={!each.loggedIn || !allowed(each)} title={each.email ?? undefined} onClick={() => onChoose(each.id)}
+            disabled={needsSignIn(each) || !allowed(each)} title={each.email ?? undefined} onClick={() => onChoose(each.id)}
           >
             <AccountBadge account={each} />
             <span className="cp-tune__account-name">{accountName(each)}{accountMoved(each) && <small>{t.common.accounts.movedShort}</small>}{uncountedMark(each) && <small>{uncountedMark(each)}</small>}</span>
@@ -382,7 +382,7 @@ function AccountList({ box, current, allowed, onChoose, agents, agent, blocked, 
 /** The end of an account's row: what a key spent, else how full its plan is. */
 function AccountUsage({ account }: { account: AccountInfo }) {
   if (account.api) return <span className="cp-tune__account-usage">{amountText(account)}</span>;
-  if (!account.loggedIn) return <span className="cp-tune__account-usage">{t.common.accounts.signedOut}</span>;
+  if (needsSignIn(account)) return <span className="cp-tune__account-usage">{account.expired ? t.common.accounts.expired : t.common.accounts.signedOut}</span>;
   const usage = usageOf(account);
   const level = usage?.fiveHour ?? usage?.week ?? null;
   if (level === null) return <span className="cp-tune__account-usage">-</span>;

@@ -145,6 +145,7 @@ const OPEN_IF_ALONE_AFTER_MS = 3000;
 const CLAUDE_CHECK_MS = 10 * 60_000;
 const CONNECTION_CHECK_MS = 30_000;
 const WORKER_CHECK_MS = 5 * 60_000;
+const REFUSED_CHECK_MS = 30_000;
 
 /** Each place a key of Open Space lives, set as soon as it is made: Settings > Logs masks their values from the first line on. */
 const keyStores: { secret?: string; vault?: Vault | null; secretStore?: SecretStore; externalKey?: ExternalKey; triggerKeys?: KeyShelf; modKeys?: KeyShelf; accountKeys?: KeyShelf; toolKeys?: KeyShelf; messengers?: Messengers } = {};
@@ -428,8 +429,9 @@ function runAccount(own: string): { account?: string } {
   const id = chosen === 'main' ? MAIN_ACCOUNT : chosen;
   return chosen && accounts.has(id) ? { account: id } : {};
 }
+const stateOf = (id: string) => (id ? accountStates.get(id) : account);
 const foundEmail = (id: string) => {
-  const state = id ? accountStates.get(id) : account;
+  const state = stateOf(id);
   return state?.loggedIn ? state.email || undefined : undefined;
 };
 /** Signed in now as another email than the one it was first seen with: nothing starts on it until the user confirms. */
@@ -446,11 +448,12 @@ const pinned = (id: string) => {
   const email = accounts.pinnedEmail(id);
   return email ? { pinnedEmail: email } : {};
 };
+const refused = (id: string): { expired?: true } => (sessions.signedOutAccounts().has(id) ? { expired: true } : {});
 const accountsList = (): AccountInfo[] => [
-  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT), color: accounts.colorOf(MAIN_ACCOUNT), ...pinned(MAIN_ACCOUNT) },
+  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT), color: accounts.colorOf(MAIN_ACCOUNT), ...pinned(MAIN_ACCOUNT), ...refused(MAIN_ACCOUNT) },
   ...accounts.list().map((each) => (each.api
     ? { loggedIn: !!accountKey(each.id), id: each.id, name: each.name, quota: null, api: each.api, spent: accounts.spentOf(each.id, Date.now()), uncounted: accounts.uncountedOf(each.id, Date.now()) }
-    : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id), color: accounts.colorOf(each.id), ...pinned(each.id) })),
+    : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id), color: accounts.colorOf(each.id), ...pinned(each.id), ...refused(each.id) })),
 ];
 const broadcastAccounts = () => broadcast({ t: 'accounts', accounts: accountsList() });
 const accountEnv = (id: string) => ({ ...buildClaudeEnvironment(process.env, config.passthrough), ...accounts.env(id) });
@@ -465,19 +468,49 @@ async function checkAccounts() {
   }));
   broadcastAccounts();
 }
-/** Signs an added account in or out (the browser opens for a sign-in), then reads it again. */
-async function signAccount(id: string, action: 'login' | 'logout') {
-  if (!claude || accounts.apiOf(id) || accountStates.get(id)?.busy) return;
-  accountStates.set(id, { ...(accountStates.get(id) ?? { loggedIn: false }), busy: action, failed: undefined });
-  broadcastAccounts();
+const signings = new Map<string, AbortController>();
+/** A login asked again starts over: the page of the one before may have been closed. `superseded`: another one took its place. */
+async function runSigning(id: string, action: 'login' | 'logout'): Promise<{ failed?: string; superseded?: true }> {
+  if (!claude) return { superseded: true };
+  signings.get(id)?.abort();
+  const own = new AbortController();
+  signings.set(id, own);
   let failed: string | undefined;
   try {
-    await runAuth(claude.path, accountEnv(id), action);
+    await runAuth(claude.path, accountEnv(id), action, own.signal);
   } catch (error) {
     failed = error instanceof Error ? error.message : String(error);
   }
+  if (signings.get(id) !== own) return { superseded: true };
+  signings.delete(id);
+  return { failed };
+}
+const canSign = (id: string, action: 'login' | 'logout') => !!claude && !accounts.apiOf(id) && (action === 'login' || !signings.has(id));
+/** The sessions its refused sign-in had stopped go on, unless it is now signed in as someone else (confirmAccount). */
+function resumeSignedIn(id: string) {
+  if (stateOf(id)?.loggedIn && !movedAccount(id)) sessions.accountSignedIn(id);
+}
+/** what the sign-in of each refused account said of its end when it was refused: another end is a new sign-in, made in a terminal */
+const refusedUntil = new Map<string, string | undefined>();
+function resumeSignedInElsewhere() {
+  const refusedNow = sessions.signedOutAccounts();
+  for (const id of refusedUntil.keys()) if (!refusedNow.has(id)) refusedUntil.delete(id);
+  for (const id of refusedNow) {
+    const until = stateOf(id)?.signedInUntil;
+    if (!refusedUntil.has(id)) refusedUntil.set(id, until);
+    else if (until && until !== refusedUntil.get(id)) resumeSignedIn(id);
+  }
+}
+/** Signs an added account in or out (the browser opens for a sign-in), then reads it again. */
+async function signAccount(id: string, action: 'login' | 'logout') {
+  if (!claude || !canSign(id, action)) return;
+  accountStates.set(id, { ...(accountStates.get(id) ?? { loggedIn: false }), busy: action, failed: undefined });
+  broadcastAccounts();
+  const { failed, superseded } = await runSigning(id, action);
+  if (superseded) return;
   accountStates.set(id, { ...(await readAccount(claude.path, accountEnv(id)) ?? { loggedIn: false }), ...(failed ? { failed } : {}) });
   await pinFirstEmail(id);
+  if (action === 'login' && !failed) resumeSignedIn(id);
   broadcastAccounts();
 }
 /** the tools Open Space is signed in to itself, for every agent (the Tools page); their tokens in the vault, else in a file */
@@ -544,7 +577,7 @@ const sessions = new SessionManager({
   pipelines: () => pipelineRuns().flatMap((run) => (!run.ended && run.leadSessionId ? [{ id: run.id, name: run.teamName, tags: run.tags ?? [], leadSessionId: run.leadSessionId }] : [])),
   accounts: {
     env: (id) => accounts.env(id), has: (id) => accounts.has(id), nameOf: (id) => (id ? accountName(id) : accounts.mainName()) || account?.email || 'main',
-    ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id),
+    ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id) && !sessions.signedOutAccounts().has(id),
     moved: movedAccount,
     onKey: (id) => !!accounts.apiOf(id), runsClaude: (id) => runsClaude(accounts.apiOf(id)), overBudget: (id) => accounts.overBudget(id, Date.now()), free: (id) => isFreeApi(accounts.apiOf(id)),
     settles: (id) => countsAtEnd(accounts.apiOf(id)),
@@ -563,6 +596,7 @@ const sessions = new SessionManager({
   toolServers: (sessionId, runner) => Object.fromEntries(connectionsOf(runner).map(({ name, id }) => [name, `http://${HOST}:${config.port}/relay/${sessionId}/${id}/${relayKey(secret, sessionId, id)}`])),
   tools: (runner, claude) => namedTools(serversOf(toolsState(), runner, claude, { uses: settings.preferences.toolUses, hidden: settings.preferences.hiddenServers }), !!settings.preferences.forges?.github),
   onAccountQuota: () => broadcastAccounts(),
+  onSignInChanged: () => broadcastAccounts(),
   ...(claude ? claudeRunners(claude) : { spawnProcess: null }),
   autoTag: () => settings.preferences.autoTag,
   tagRule: () => settings.preferences.autoTagRule,
@@ -1605,8 +1639,6 @@ async function refreshClaude() {
 }
 /** who Claude Code is signed in as, as last told to the pages; read again when a page connects (a terminal login changes it too) */
 let account: ClaudeAccount | null = null;
-/** a `claude auth login` or `logout` is running: another click waits for it */
-let signing = false;
 /** Reads the account again and tells the pages when it changed, or always after a login or logout (`failed`: why it did not work). */
 async function checkAccount(after?: { failed?: string }) {
   const found = claude && await readAccount(claude.path, buildClaudeEnvironment(process.env, config.passthrough));
@@ -1617,6 +1649,10 @@ async function checkAccount(after?: { failed?: string }) {
   if (changed || after) broadcast({ t: 'claudeAccount', account: after?.failed ? { ...next, failed: after.failed } : next });
   if (changed) broadcastAccounts();
 }
+setInterval(() => {
+  if (!sessions.signedOutAccounts().size) return;
+  Promise.all([signings.has(MAIN_ACCOUNT) ? undefined : checkAccount(), checkAccounts()]).then(resumeSignedInElsewhere, (error: unknown) => log('cannot read the Claude accounts', error));
+}, REFUSED_CHECK_MS).unref();
 // the conversations left alone long enough are compacted, one at a time (Preferences.idleCompact)
 const absences = new AbsenceWatch({ file: path.join(config.dataDir, 'absence.json'), log });
 const writeResults = (since: number) => {
@@ -1833,7 +1869,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   if (account) send({ t: 'claudeAccount', account });
   if (process.platform === 'win32') send({ t: 'terminals', choices: findTerminals() });
   send(terminals.message());
-  if (!signing) accountOnConnection().catch((error: unknown) => log('cannot read the Claude Code account', error));
+  if (!signings.has(MAIN_ACCOUNT)) accountOnConnection().catch((error: unknown) => log('cannot read the Claude Code account', error));
   send({ t: 'accounts', accounts: accountsList() });
   accountsOnConnection().catch((error: unknown) => log('cannot read the Claude accounts', error));
   defaultsOnConnection().catch((error: unknown) => log('cannot read the Claude Code settings', error));
@@ -2074,19 +2110,13 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'claudeLogin':
     case 'claudeLogout': {
-      if (!claude || signing) break;
-      signing = true;
       const action = message.t === 'claudeLogin' ? 'login' : 'logout';
+      if (!canSign(MAIN_ACCOUNT, action)) break;
       broadcast({ t: 'claudeAccount', account: { ...(account ?? { loggedIn: false }), busy: action } });
-      let failed: string | undefined;
-      try {
-        await runAuth(claude.path, buildClaudeEnvironment(process.env, config.passthrough), action);
-      } catch (error) {
-        failed = error instanceof Error ? error.message : String(error);
-      } finally {
-        signing = false;
-      }
+      const { failed, superseded } = await runSigning(MAIN_ACCOUNT, action);
+      if (superseded) break;
       await checkAccount({ failed });
+      if (action === 'login' && !failed) resumeSignedIn(MAIN_ACCOUNT);
       break;
     }
     case 'addAccount': {
@@ -2124,6 +2154,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       const email = foundEmail(message.id);
       if (!accounts.has(message.id) || !email) break;
       await accounts.pin(message.id, email);
+      resumeSignedIn(message.id);
       broadcastAccounts();
       break;
     }

@@ -102,6 +102,7 @@ export const en: ServerDictionary = {
   limit: {
     resume: (crons: number) => 'The usage limit has reset: go on where you left off.'
       + (crons > 0 ? ` You had ${crons} wake-up${crons > 1 ? 's' : ''} planned (CronCreate, /loop): create again those still useful.` : ''),
+    signedIn: 'The account is signed in again: go on where you left off.',
     paused: (name: string) => `${name} is paused until the usage limit resets: try again then, or resume it now.`,
   },
   handoff: {
@@ -148,6 +149,7 @@ export const en: ServerDictionary = {
       browser: 'Process released: the next message starts with the other browser for your accounts.',
       relaunched: 'Browser switched: the session goes on with the other browser for your accounts.',
       computer: 'Process released: the next message starts with the Mac apps turned on or off.',
+      signedIn: 'Account signed in again: the session goes on.',
       account: (name: string) => `Account switched: the next message goes out on ${name}, same conversation.`,
       fallback: (name: string) => `Usage limit reached: the session goes on on ${name}, same conversation.`,
       compacted: 'Process released once the conversation was compacted.',

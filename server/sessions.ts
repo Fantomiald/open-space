@@ -163,6 +163,8 @@ export interface SessionManagerDeps {
   accountFallback?: () => boolean;
   /** Preferences.defaultAccount: the account new sessions run on */
   defaultAccount?: () => string;
+  /** an account's sign-in was refused, or works again (signedOutAccounts) */
+  onSignInChanged?: () => void;
   /** an account's usage changed */
   onAccountQuota?: () => void;
   /** the --mcp-config of the open-space MCP server for a session (server/mcp.ts); nothing for one whose folder was not trusted */
@@ -224,6 +226,7 @@ export class SessionManager {
   private quota: Quota | null = null;
   /** the last usage of each added account (`quota` is the main one's) */
   private quotas = new Map<string, Quota>();
+  private readonly refusedAccounts = new Set<string>();
   /** the account each running process was started on (MAIN_ACCOUNT: the main one) */
   private launchedAccounts = new Map<string, string>();
   /** an idle compaction failed (the session limit, most often): none is tried again until a turn ends well */
@@ -292,6 +295,7 @@ export class SessionManager {
       if (session.snapshot().state === 'closed') log.release();
       this.logs.set(info.id, log);
       this.sessions.set(info.id, session);
+      if (info.signedOut) this.refusedAccounts.add(this.accountOf(info.id));
     }
     this.releaseTimer = setInterval(() => this.releaseIdleLogs(), LOG_RELEASE_EVERY_MS);
     this.releaseTimer.unref();
@@ -795,10 +799,28 @@ export class SessionManager {
     return true;
   }
 
+  /** The accounts whose sign-in Claude refused: `claude auth status` still says signed in, only a session's turn tells. */
+  signedOutAccounts(): ReadonlySet<string> { return this.refusedAccounts; }
+
+  private signInRefused(account: string) {
+    if (this.refusedAccounts.has(account)) return;
+    this.refusedAccounts.add(account);
+    this.deps.onSignInChanged?.();
+  }
+
+  /** An account's sign-in works (signed in again, or an answer came on it): the sessions it had stopped go on. */
+  accountSignedIn(account: string) {
+    if (!this.refusedAccounts.delete(account)) return;
+    const stopped = [...this.sessions].filter(([id, session]) => session.snapshot().signedOut && this.accountOf(id) === account);
+    for (const [, session] of stopped) session.signedInAgain();
+    this.deps.onSignInChanged?.();
+  }
+
   /** An account was removed: its sessions go on on the main one. */
   accountRemoved(account: string) {
     for (const [id, session] of this.sessions) if (session.snapshot().account === account) this.setAccount(id, MAIN_ACCOUNT, true);
     this.quotas.delete(account);
+    this.refusedAccounts.delete(account);
     this.save();
   }
 
@@ -975,6 +997,12 @@ export class SessionManager {
         else if (dollars > 0) this.agentSpent.set(info.id, (this.agentSpent.get(info.id) ?? 0) + dollars);
       },
       knownReset: () => this.knownReset(this.accountOf(info.id)),
+      onKey: () => !!this.deps.accounts?.onKey?.(this.accountOf(info.id)),
+      onSignIn: (works) => {
+        const account = this.accountOf(info.id);
+        if (works) this.accountSignedIn(account);
+        else this.signInRefused(account);
+      },
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       agentOff: (provider) => !!this.deps.agentOff?.(provider),
       onCleared: () => this.awaitingTag.add(info.id),
@@ -2319,6 +2347,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
       ? { to: raw.pendingSwitch.to, reason: raw.pendingSwitch.reason }
       : undefined,
     accountChosen: raw.accountChosen === true || undefined,
+    signedOut: raw.signedOut === true || undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     toldWorkers: raw.toldWorkers === true || undefined,
     trigger: parseTriggerTag(raw.trigger),

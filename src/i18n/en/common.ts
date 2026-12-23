@@ -52,6 +52,10 @@ export const common: Dictionary['common'] = {
     confirmMoved: 'That’s intended',
     signedOut: 'Not signed in',
     signingIn: 'Signing in in the browser…',
+    expired: 'Signed out',
+    expiredHint: 'Claude refuses its sign-in: sign in again',
+    signInAgain: 'Sign in again',
+    reopenSignIn: 'Open the page again',
     usage: (fiveHour, week) => [fiveHour !== null && `5 h ${fiveHour} %`, week !== null && `week ${week} %`].filter(Boolean).join(' · '),
     noUsage: 'No usage received yet',
     noUsageShort: 'No usage yet',
@@ -246,6 +250,12 @@ export const common: Dictionary['common'] = {
   appCard: {
     title: 'New version ready',
     text: (version: string) => `Atrium ${version} installs when you restart. Your sessions pick up where they were.`,
+    later: 'Later',
+    close: 'Close',
+  },
+  signedOutCard: {
+    title: (name: string) => `${name} is signed out`,
+    text: (stopped: number) => `${stopped > 1 ? `${stopped} sessions are stopped and go on` : stopped ? 'One session is stopped and goes on' : 'Sessions on this account no longer answer: they go on'} as soon as you sign in again.`,
     later: 'Later',
     close: 'Close',
   },

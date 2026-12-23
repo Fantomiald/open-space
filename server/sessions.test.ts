@@ -3594,6 +3594,42 @@ describe('the Claude accounts', () => {
     await manager.shutdown();
   });
 
+  it('an expired sign-in marks its account, and signing in again takes its sessions up where they stopped', async () => {
+    let told = 0;
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { accounts: accounts(), onSignInChanged: () => { told++; } });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go', account: 'taf' });
+    processes[0].feed('signed-out');
+    assert.equal(find(id).signedOut, true);
+    assert.deepEqual([...manager.signedOutAccounts()], ['taf']);
+    assert.equal(told, 1);
+    manager.accountSignedIn('');
+    assert.equal(processes.length, 1, 'another account signing in changes nothing');
+    manager.accountSignedIn('taf');
+    await until(() => processes.length === 2);
+    assert.match(processes[1].sent[0] ?? '', /^Le compte est reconnecté/);
+    assert.equal(find(id).signedOut, undefined);
+    assert.equal(manager.signedOutAccounts().size, 0);
+    await manager.shutdown();
+  });
+
+  it('keeps the queue of a signed-out session, and takes the others up once an answer goes through on the account', async () => {
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { accounts: accounts() });
+    await manager.init();
+    const stopped = await manager.create({ cwd: projectA(), text: 'go', account: 'taf' });
+    manager.send(stopped.id, 'and then this');
+    processes[0].feed('signed-out');
+    assert.equal(processes[0].sent.length, 1, 'nothing more is sent on a dead sign-in');
+    assert.deepEqual(find(stopped.id).queued?.map((message) => message.text), ['and then this']);
+    const other = await manager.create({ cwd: projectA(), text: 'hello', account: 'taf' });
+    processes[1].feed('simple-turn');
+    await until(() => processes.length === 3);
+    assert.match(processes[2].sent[0] ?? '', /^Le compte est reconnecté[\s\S]*and then this$/);
+    assert.equal(find(stopped.id).signedOut, undefined);
+    assert.equal(find(other.id).signedOut, undefined);
+    await manager.shutdown();
+  });
+
   it('a session the user moved to an account by hand stays on it at the limit: the fallback never moves it again', async () => {
     const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(), accountFallback: () => true });
     await manager.init();

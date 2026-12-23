@@ -123,6 +123,10 @@ export interface SessionDeps {
   knownReset?: () => number | null;
   /** a pause of the usage limit began, moved or was lifted: the timer that resumes the sessions is set again */
   onPauseChanged?: () => void;
+  /** its account's sign-in was refused (`false`), or the model answered on it (`true`) */
+  onSignIn?: (works: boolean) => void;
+  /** its account runs on an API key: there is no sign-in to refuse */
+  onKey?: () => boolean;
   /** the user turned this agent off (« Use X »): no session starts on it nor moves to it */
   agentOff?: (provider: WorkerCli) => boolean;
   codeRepo?: (file: string) => CodeRepo | null;
@@ -1423,7 +1427,10 @@ export class Session {
     this.record({ k: 'end', ok: result.ok, text: result.text.slice(0, 20000), ms: result.ms, stopped: stopped || undefined });
     this.info.turnFailed = !result.ok && !stopped ? true : undefined;
     this.interrupted = false;
+    const signIn = this.info.provider || this.deps.onKey?.() ? undefined : result.signedOut ? false : result.ok && result.answered ? true : undefined;
+    if (signIn !== undefined) this.info.signedOut = signIn ? undefined : true;
     this.endTurn(!stopped, stopped ? 'interrupted' : result.ok ? 'done' : 'failed');
+    if (signIn !== undefined) this.deps.onSignIn?.(signIn);
   }
 
   /**
@@ -1576,7 +1583,7 @@ export class Session {
       this.resumeAfterLimit();
       return;
     }
-    const queued = !!this.info.queued?.length && !this.paused;
+    const queued = !!this.info.queued?.length && !this.paused && !this.info.signedOut;
     // a mode the agent takes only at start, asked during the turn: released first, so the queue leaves in that mode
     if (this.releaseAfterTurn && this.release(st.sessions.stopped.agentMode, queued ? () => this.sendQueued() : undefined)) {
       this.releaseAfterTurn = false;
@@ -1913,8 +1920,18 @@ export class Session {
     this.publish();
   }
 
+  /** Its account is signed in again: Claude is told to go on on a new process, with the queue after it, unless it left the room meanwhile. */
+  signedInAgain() {
+    if (!this.info.signedOut) return;
+    this.info.signedOut = undefined;
+    if (this.info.provider || this.info.resting || this.busy || this.paused || this.preparing || this.stopRequest || !SWITCHABLE.has(this.context.state)) { this.publish(); return; }
+    if (!this.info.queued?.[0]?.text.startsWith('/clear')) this.info.queued = [{ id: randomUUID(), text: st.limit.signedIn }, ...(this.info.queued ?? [])];
+    if (!this.release(st.sessions.stopped.signedIn, () => this.sendQueuedOrSay())) this.sendQueuedOrSay();
+  }
+
   /** The Claude account it runs on from its next launch; undefined: the main one. `chosen`: the user picked it by hand. */
   setAccount(account: string | undefined, chosen = false) {
+    if (account !== this.info.account) this.info.signedOut = undefined;
     this.info.account = account;
     this.info.accountChosen = chosen || undefined;
     this.publish();

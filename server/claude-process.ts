@@ -61,13 +61,13 @@ const LOGIN_TIMEOUT_MS = 5 * 60_000;
  * it stores are then the ones every new `claude` uses. `claude auth logout` removes them.
  * ponytail: no field for the code the CLI asks for when the browser cannot open; the browser on this computer can.
  */
-export function runAuth(file: string, environment: NodeJS.ProcessEnv, action: 'login' | 'logout'): Promise<string> {
-  return runClaude(file, ['auth', action], environment, action === 'login' ? LOGIN_TIMEOUT_MS : 30_000);
+export function runAuth(file: string, environment: NodeJS.ProcessEnv, action: 'login' | 'logout', signal?: AbortSignal): Promise<string> {
+  return runClaude(file, ['auth', action], environment, action === 'login' ? LOGIN_TIMEOUT_MS : 30_000, signal);
 }
 
-function runClaude(file: string, args: string[], environment: NodeJS.ProcessEnv, timeout: number): Promise<string> {
+function runClaude(file: string, args: string[], environment: NodeJS.ProcessEnv, timeout: number, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(...claudeCommand(file, args), { env: environment, timeout, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(...claudeCommand(file, args), { env: environment, timeout, signal, windowsHide: true }, (error, stdout, stderr) => {
       if (!error) { resolve(stdout); return; }
       if (error.killed) { reject(new Error(st.process.timedOut)); return; }
       const lines = `${stderr}\n${stdout}`.split('\n').map((line) => line.trim()).filter(Boolean);
@@ -91,7 +91,8 @@ export function parseAccount(status: unknown): ClaudeAccount | null {
   // how it reaches Claude: the sign-in (claude.ai, an API key…), or the cloud it goes through when not Anthropic's own
   const provider = asString(status.apiProvider);
   const via = provider && provider !== 'firstParty' ? provider : asString(status.authMethod);
-  return { loggedIn: true, email: asString(status.email), org: asString(status.orgName), orgId: asString(status.orgId), plan: asString(status.subscriptionType), ...(via ? { via } : {}) };
+  const signedInUntil = asString(status.loginExpiresAt);
+  return { loggedIn: true, email: asString(status.email), org: asString(status.orgName), orgId: asString(status.orgId), plan: asString(status.subscriptionType), ...(via ? { via } : {}), ...(signedInUntil ? { signedInUntil } : {}) };
 }
 
 /** Finds the `claude` executable without going through terminal aliases. Relative PATH entries are ignored. */
