@@ -363,21 +363,23 @@ pub fn env_value(value: &str) -> String {
 }
 
 /// The text of a .env file with `name` set to `value`: its line replaced where it was (an `export` kept), else added at
-/// the end.
-pub fn with_env_line(text: &str, name: &str, value: &str) -> String {
+/// the end. An error when the line could not be looked for: taken for "no such line", it would leave the old value first.
+pub fn with_env_line(text: &str, name: &str, value: &str) -> Result<String, fancy_regex::Error> {
     // JavaScript's `\s` and its line ends, which `^` and `.` go by: not those of Rust's regex
     const SPACE: &str = r"[\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
     const NOT_END: &str = r"[^\n\r\x{2028}\x{2029}]";
+    const START: &str = r"\A|[\n\r\x{2028}\x{2029}]";
     let name_of_line = fancy_regex::escape(name);
-    let line = format!(r"(?<!{NOT_END})({SPACE}*(?:export{SPACE}+)?){name_of_line}{SPACE}*={NOT_END}*");
+    // the line end before is taken, not looked behind for: a look-behind backtracks, and gives up on a large file
+    let line = format!(r"((?:{START}){SPACE}*(?:export{SPACE}+)?){name_of_line}{SPACE}*={NOT_END}*");
     let line = fancy_regex::Regex::new(&line).expect("a pattern around an escaped name");
     let value = env_value(value);
-    if let Ok(Some(found)) = line.captures(text) {
+    if let Some(found) = line.captures(text)? {
         let (whole, start) = (found.get(0).expect("the match"), found.get(1).expect("its start"));
-        return format!("{}{}{name}={value}{}", &text[..whole.start()], start.as_str(), &text[whole.end()..]);
+        return Ok(format!("{}{}{name}={value}{}", &text[..whole.start()], start.as_str(), &text[whole.end()..]));
     }
     let end = if !text.is_empty() && !text.ends_with('\n') { "\n" } else { "" };
-    format!("{text}{end}{name}={value}\n")
+    Ok(format!("{text}{end}{name}={value}\n"))
 }
 
 /// Where an env file asked by the agent (relative to the folder it runs in) really is, if inside a folder the sessions may
@@ -403,6 +405,8 @@ pub fn write_env_file(file: &Path, name: &str, value: &Secret) -> io::Result<()>
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),
     };
+    // worked out before the file is opened: an error leaves it as it was
+    let after = with_env_line(&before, name, value.expose()).map_err(io::Error::other)?;
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -411,7 +415,7 @@ pub fn write_env_file(file: &Path, name: &str, value: &Secret) -> io::Result<()>
         // the path is real: a link there now was put since it was checked
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
-    options.open(file)?.write_all(with_env_line(&before, name, value.expose()).as_bytes())
+    options.open(file)?.write_all(after.as_bytes())
 }
 
 /// Whether git ignores a file: None when its folder is not in a git repository (or git cannot tell).

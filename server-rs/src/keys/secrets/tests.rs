@@ -233,9 +233,9 @@ mod a_key_written_into_a_env_file {
     #[test]
     fn replaces_its_line_where_it_is() {
         for (before, after) in [("A=1\nTOKEN=old\nB=2\n", "A=1\nTOKEN=new\nB=2\n"), ("export TOKEN=old", "export TOKEN=new"), ("A=1", "A=1\nTOKEN=new\n")] {
-            assert_eq!(with_env_line(before, "TOKEN", "new"), after);
+            assert_eq!(with_env_line(before, "TOKEN", "new").unwrap(), after);
         }
-        assert_eq!(with_env_line("MY_TOKEN=keep\n", "TOKEN", "new"), "MY_TOKEN=keep\nTOKEN=new\n", "another name ending the same is left alone");
+        assert_eq!(with_env_line("MY_TOKEN=keep\n", "TOKEN", "new").unwrap(), "MY_TOKEN=keep\nTOKEN=new\n", "another name ending the same is left alone");
         assert_eq!(env_value("sk-abc_1.2"), "sk-abc_1.2");
         assert_eq!(env_value("a b\"c\\"), "\"a b\\\"c\\\\\"");
     }
@@ -254,7 +254,7 @@ mod a_key_written_into_a_env_file {
             ("TOKEN=1\nTOKEN=2", format!("{said}\nTOKEN=2")),
             ("", format!("{said}\n")),
         ] {
-            assert_eq!(with_env_line(before, "TOKEN", "$1 $& new"), after, "{before:?}");
+            assert_eq!(with_env_line(before, "TOKEN", "$1 $& new").unwrap(), after, "{before:?}");
         }
         for (value, written) in [("a\nb", "\"a\\nb\""), ("é", "\"é\""), ("a\rb", "\"a\rb\""), ("a=b", "\"a=b\""), ("", "")] {
             assert_eq!(env_value(value), written, "{value:?}");
@@ -280,6 +280,19 @@ mod a_key_written_into_a_env_file {
         assert_eq!(env_file_at("app", ".env", &roots), None);
         fs::create_dir(app.join("folder")).unwrap();
         assert_eq!(at("folder"), None);
+    }
+
+    #[test]
+    fn replaces_its_line_in_a_large_file() {
+        let (_folder, base) = temporary();
+        let file = base.join(".env");
+        // many lines above the key, then one very long line: neither may make the line go unseen
+        for above in ["A=1\n".repeat(300_000), format!("LONG={}\n", "x".repeat(3_000_000))] {
+            fs::write(&file, format!("{above}TOKEN=old\nB=2\n")).unwrap();
+            write_env_file(&file, "TOKEN", &secret("new")).unwrap();
+            let written = fs::read_to_string(&file).unwrap();
+            assert!(written == format!("{above}TOKEN=new\nB=2\n"), "ends with {:?}", &written[written.len() - 40..]);
+        }
     }
 
     #[test]
