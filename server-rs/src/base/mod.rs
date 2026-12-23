@@ -1,10 +1,20 @@
 //! Text, JSON, files and processes as JavaScript and Node gave them.
 
+pub mod config;
 pub mod date;
+pub mod environment;
 pub mod json;
 pub mod lines;
+pub mod once;
 pub mod order;
+pub mod server_log;
+pub mod stored_file;
 pub mod text;
+
+/// `Date.now()`.
+pub fn now_ms() -> i64 {
+    jiff::Timestamp::now().as_millisecond()
+}
 
 /// A file of `server/fixtures`, for the tests of every module.
 pub fn fixture(name: &str) -> std::path::PathBuf {
