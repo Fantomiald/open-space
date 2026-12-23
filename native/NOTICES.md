@@ -20,3 +20,15 @@ The libraries `native/` asks for, and their licences. What each of them brings i
 | unicode-segmentation | MIT or Apache-2.0 |
 | wry | Apache-2.0 or MIT |
 | zune-jpeg, zune-png | MIT, Apache-2.0 or Zlib |
+
+## Fonts
+
+In `app/assets/fonts`, unchanged, under the SIL Open Font License 1.1 (the `-OFL.txt` beside each).
+
+| Font | From |
+| --- | --- |
+| Geist | [vercel/geist-font](https://github.com/vercel/geist-font) |
+| Inter | [rsms/inter](https://github.com/rsms/inter) |
+| JetBrains Mono | [JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono) |
+| Kalam | Indian Type Foundry |
+| Plus Jakarta Sans | [tokotype/PlusJakartaSans](https://github.com/tokotype/PlusJakartaSans) |
