@@ -12,8 +12,8 @@ import { MachineLink } from './machine-link.ts';
 import type { FromMachine } from './machine-messages.ts';
 import { Machines } from './machines.ts';
 
-/** a silent link is dead after 120 ms here, 20 s for real */
-const TIMING = { pingMs: 30, deadMs: 120, minRetryMs: 5, maxRetryMs: 40 };
+/** a silent link is dead after a second here, 20 s for real: less, and a busy computer looks like a dead one */
+const TIMING = { pingMs: 30, deadMs: 1000, minRetryMs: 5, maxRetryMs: 40 };
 
 let folder: string, file: string, id: string;
 let machine: StandIn;

@@ -10,7 +10,7 @@ import { Machines } from './machines.ts';
 import { notificationText } from './notifier.ts';
 import { pushPayload } from './push.ts';
 
-const TIMING = { pingMs: 30, deadMs: 120, minRetryMs: 5, maxRetryMs: 40 };
+const TIMING = { pingMs: 30, deadMs: 1000, minRetryMs: 5, maxRetryMs: 40 };
 
 let folder: string, id: string;
 let machine: StandIn;

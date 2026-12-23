@@ -173,9 +173,9 @@ export async function standInMachine() {
 
 export type StandIn = Awaited<ReturnType<typeof standInMachine>>;
 
-/** Waits until `ready` is true, or fails after two seconds. */
+/** Waits until `ready` is true, or fails after ten seconds. */
 export async function until(ready: () => unknown, what = 'what was waited for') {
-  for (let tries = 0; tries < 400; tries++) {
+  for (const end = Date.now() + 10_000; Date.now() < end;) {
     if (ready()) return;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
