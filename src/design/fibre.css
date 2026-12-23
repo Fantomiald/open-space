@@ -44,7 +44,7 @@
 }
 @keyframes cp-page-in { from { opacity: 0; transform: translateY(6px); } }
 
-:root[data-still='away'] *,
+:root[data-still='away'] :not(.cp-icon, .cp-git-spin, .cp-resume__spinner),
 :root[data-still='away'] *::before,
 :root[data-still='away'] *::after,
 :root[data-still='idle'] .cp-launcher__mark .cp-fibre__beam { animation-play-state: paused !important; }
