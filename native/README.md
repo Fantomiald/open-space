@@ -7,6 +7,7 @@ Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyc
 | `core` | the connection to the server, what it said, and the logic of each place, without any interface library: `net`, `protocol`, `state/<piece>`, `help`, `rules`, `words` |
 | `app` | the window: `screens/<screen>`, `desktop/<subject>` (the side of the system), `theme`, `kit`, `icons`, `sound`, `keys`, `access` |
 | `tools/serve.ts` | a throwaway server with made up data, two pipelines, a demo mod and changed files in its first conversation |
+| `tools/pictures.ts` | pictures of the page and of the window side by side |
 | `tools/tests-carried.ts` | the titles of the page's tests that no Rust test bears |
 
 It has the list of sessions, their conversations side by side in Markdown with selection and search (Cmd+F), a message box each and one mod with a menu above it. Every other screen has its folder, still empty. The pipeline graph is shown alone, with `--part graph`. A line at the top says when the server is not there. Tried on macOS only.
@@ -45,7 +46,17 @@ ATRIUM_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree.j
 | `--shot <file.png>` | a picture of the window, without the mod's web view |
 | `--tree <file.json>` | its elements and accessibility tree |
 | `--after <seconds>` | how long the server has to speak first (3) |
+| `--size <W>x<H>`, `--theme dark\|light` | the size and appearance of the picture |
+| `--script <file.json>` | clicks and keys played before the picture, in Rune's script format |
 | `--part <name>` | one piece alone: `graph` (the pipelines, [what was tried](../docs/native/graph.md)), `terminal` (a shell of the first session, [notes](../docs/native/terminal.md)), `picture` (a session's browser, [how it works](../docs/native/picture.md)) or `diff` ([written](../docs/native/diff.md)) |
+
+To compare with the page, one command starts its own throwaway server, takes the page in a headless Chrome and the window without one, and writes both side by side, at 1440 and 900 px wide, in French and English (macOS):
+
+```sh
+node native/tools/pictures.ts --place conversation --out <folder>
+```
+
+The places are in `PLACES` of [tools/pictures.ts](tools/pictures.ts): a screen written in the window adds there what brings the window to it.
 
 `headless.sh` builds a release with Rune's headless tools and runs it in a sandbox that cannot reach the window server. Use it rather than `cargo run`, which opens a window: a release build without those tools ignores Rune's headless flags, which is why the program refuses `--shot` and `--tree` there.
 
