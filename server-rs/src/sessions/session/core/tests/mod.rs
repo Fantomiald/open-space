@@ -36,7 +36,7 @@ type Answer = Result<Json, String>;
 
 /// How the scripted Claude Code answers control requests: as it does, unless a test says otherwise.
 #[derive(Default)]
-pub(crate) struct Answers {
+pub(in crate::sessions::session) struct Answers {
     /// answers by subtype, in place of the usual ones
     pub replies: RefCell<HashMap<String, Value>>,
     pub refused: RefCell<HashSet<String>>,

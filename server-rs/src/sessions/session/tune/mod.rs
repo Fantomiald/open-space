@@ -1,23 +1,35 @@
-//! Settings, name, remote control.
-//!
-//! Not carried yet: until it is, what the turns and the process call here does nothing.
+//! Settings, name, remote control: what the user changes of a session or asks of it beside its turns, and what Atrium
+//! keeps on it (server/session.ts).
 
-use super::Session;
+mod branch;
+mod names;
+mod remote;
+mod settings;
+mod shelf;
+mod shell;
+#[cfg(test)]
+mod tests;
+mod upkeep;
+mod views;
 
-impl Session {
-    pub(crate) async fn set_remote(&self, _enabled: bool) -> Result<(), String> {
-        Ok(())
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::base::json::Json;
+
+/// How long a process asked to go is given.
+const GRACE_STOP: Duration = Duration::from_millis(2000);
+
+/// The fields of a control request, written with `json!`.
+fn request(fields: Value) -> Json {
+    match fields {
+        Value::Object(fields) => fields,
+        _ => Json::new(),
     }
+}
 
-    pub(crate) async fn stop_shells(&self) {}
-
-    pub(crate) fn ask_title(&self, _text: &str) {}
-
-    pub(crate) fn end_auto_compaction(&self) {}
-
-    pub(crate) fn on_remote_state(&self, _state: &str) {}
-
-    pub(crate) fn on_fast_mode(&self, _blocked: Option<String>) {}
-
-    pub(crate) fn on_spend(&self, _dollars: f64, _model: &str, _uncounted: bool) {}
+/// A text of Claude Code's answer, "" when it is none.
+fn text_of(answer: &Json, key: &str) -> String {
+    answer.get(key).and_then(Value::as_str).unwrap_or_default().to_owned()
 }
