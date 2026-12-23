@@ -51,6 +51,12 @@ ATRIUM_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree.j
 | `--script <file.json>` | clicks and keys played before the picture, in Rune's script format |
 | `--part <name>` | one piece alone: `graph` (the pipelines, [what was tried](../docs/native/graph.md)), `terminal` (a shell of the first session, [notes](../docs/native/terminal.md)), `picture` (a session's browser, [how it works](../docs/native/picture.md)) or `diff` ([written](../docs/native/diff.md)) |
 
+Without `ATRIUM_PAIR`, the packaged app joins the Atrium already on the port, or starts today's server with the Node it ships and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs) says which files it expects beside the program). `package/port.mjs` gives that server the channel Electron gave it. To try this from the repository on a throwaway folder, name the server instead:
+
+```sh
+ATRIUM_SERVER=server/index.ts OFFICE_DIR=/tmp/atrium-try PORT=5050 native/headless.sh --shot window.png
+```
+
 To compare with the page, one command starts its own throwaway server, takes the page in a headless Chrome and the window without one, and writes both side by side, at 1440 and 900 px wide, in French and English (macOS):
 
 ```sh

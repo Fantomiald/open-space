@@ -202,10 +202,8 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
     }
     let port = var("PORT").and_then(|port| port.to_str()?.parse().ok()).filter(|port| *port != 0).unwrap_or(PORT);
     let office = var("OFFICE_DIR").map(PathBuf::from);
-    let data = match &office {
-        Some(folder) => folder.strip_prefix("~").map_or_else(|_| folder.clone(), |rest| home.join(rest)),
-        None => home.join(".open-space"),
-    };
+    // as the server reads it (server/config.ts), which starts in the home folder
+    let data = office.as_deref().map_or_else(|| home.join(".open-space"), |folder| home.join(folder.strip_prefix("~").unwrap_or(folder)));
     let plan = |node: PathBuf, port_mjs: PathBuf, entry: PathBuf, vault: PathBuf, own: bool| Plan {
         node,
         port_mjs,
@@ -229,7 +227,8 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
         }
         let node = var("ATRIUM_NODE").map_or_else(|| "node".into(), PathBuf::from);
         let port_mjs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../package/port.mjs");
-        return Ok(How::Run(Box::new(plan(node, port_mjs, entry.into(), data.join("keys-vault.json"), false))));
+        let entry = std::path::absolute(entry).map_err(|why| why.to_string())?;
+        return Ok(How::Run(Box::new(plan(node, port_mjs, entry, data.join("keys-vault.json"), false))));
     }
     let beside = if cfg!(target_os = "macos") { exe.ancestors().nth(2).map(|contents| contents.join("Resources")) } else { exe.parent().map(|folder| folder.join("resources")) };
     let Some(resources) = beside.filter(|resources| resources.join("app/server/index.js").is_file()) else { return Ok(How::Pair) };
@@ -955,6 +954,10 @@ mod tests {
         }
         let Ok(How::Run(plan)) = how(&[("ATRIUM_SERVER", "s.ts"), ("PORT", "5000"), ("OFFICE_DIR", "~/made-up")], nowhere) else { panic!("run") };
         assert_eq!((plan.port, plan.data.clone(), plan.own), (5000, home.join("made-up"), false));
+        // the server starts in the home folder: what was named from here is still found there
+        assert_eq!(plan.entry, std::path::absolute("s.ts").unwrap());
+        let Ok(How::Run(relative)) = how(&[("ATRIUM_SERVER", "s.ts"), ("PORT", "5000"), ("OFFICE_DIR", "data")], nowhere) else { panic!("run") };
+        assert_eq!(relative.data, home.join("data"), "as the server reads it");
         assert_eq!(plan.vault, home.join("made-up/keys-vault.json"), "never the installed app's keys");
 
         let folder = Folder::new("laid");
