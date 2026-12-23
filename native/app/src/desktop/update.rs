@@ -468,7 +468,8 @@ fn staging(app: &Path) -> PathBuf {
 fn unpack(app: &Path, zip: &Path, version: &str) -> Result<Staged, String> {
     let folder = staging(app);
     let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir(&folder).map_err(|why| format!("Atrium cannot be replaced where it is ({why}): move it to the Applications folder"))?;
+    std::fs::create_dir(&folder)
+        .map_err(|why| format!("Atrium cannot be replaced where it is ({why}): this account must be able to write there, as in its own Applications folder"))?;
     let unpacked = (|| {
         said("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), zip.as_os_str(), folder.as_os_str()]).map_err(|why| format!("the update cannot be unpacked: {why}"))?;
         let entries = std::fs::read_dir(&folder).map_err(|why| why.to_string())?;
