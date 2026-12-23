@@ -58,13 +58,16 @@ pub trait Ptys {
 /// One page's way to receive messages (a connection's send).
 pub type TerminalListener = Rc<dyn Fn(ServerMessage)>;
 
+/// What could not be done, and why.
+pub type Log = Box<dyn Fn(&str, &str)>;
+
 pub struct TerminalDeps {
     /// what a shell inherits: the environment Claude Code gets, less what is for Claude alone
     pub environment: Environment,
     /// the shell picked in the settings
     pub kind: Box<dyn Fn() -> Option<TerminalKind>>,
     pub broadcast: Box<dyn Fn(ServerMessage)>,
-    pub log: Box<dyn Fn(&str, &str)>,
+    pub log: Log,
     /// None where there is no pseudo-terminal: no tab can open
     pub ptys: Option<Box<dyn Ptys>>,
     pub platform: Platform,
@@ -423,7 +426,10 @@ mod tests {
         LocalSet::new().block_on(&runtime, test);
     }
 
-    fn page() -> (Rc<RefCell<Vec<(String, Option<bool>)>>>, TerminalListener) {
+    /// What a page was sent: the text, and whether it was a replay.
+    type Got = Rc<RefCell<Vec<(String, Option<bool>)>>>;
+
+    fn page() -> (Got, TerminalListener) {
         let got = Rc::new(RefCell::new(Vec::new()));
         let kept = got.clone();
         let listener: TerminalListener = Rc::new(move |message| {

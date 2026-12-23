@@ -224,6 +224,8 @@ mod ends {
 
     /// Dropped, the reading ends and lets the terminal go.
     pub type Stop = PipeWriter;
+    /// What the threads read and write, and what ends the reading.
+    pub type Ends = (Box<dyn Read + Send>, Box<dyn Write + Send>, Stop);
 
     struct Reader {
         terminal: File,
@@ -247,7 +249,7 @@ mod ends {
 
     /// Our own copies of the terminal's descriptor: the writer of portable-pty types Enter and Ctrl+D when it is dropped,
     /// which would run a line the user was still typing.
-    pub fn open(master: &(dyn MasterPty + Send)) -> io::Result<(Box<dyn Read + Send>, Box<dyn Write + Send>, Stop)> {
+    pub fn open(master: &(dyn MasterPty + Send)) -> io::Result<Ends> {
         let raw = master.as_raw_fd().ok_or_else(|| io::Error::other("no descriptor for the terminal"))?;
         // SAFETY: open as long as `master`, which is borrowed here
         let terminal = unsafe { BorrowedFd::borrow_raw(raw) };
@@ -265,8 +267,9 @@ mod ends {
 
     /// Closing the console ends the reading: there is nothing to stop.
     pub type Stop = ();
+    pub type Ends = (Box<dyn Read + Send>, Box<dyn Write + Send>, Stop);
 
-    pub fn open(master: &(dyn MasterPty + Send)) -> io::Result<(Box<dyn Read + Send>, Box<dyn Write + Send>, Stop)> {
+    pub fn open(master: &(dyn MasterPty + Send)) -> io::Result<Ends> {
         let why = |error: &dyn std::fmt::Display| io::Error::other(error.to_string());
         Ok((master.try_clone_reader().map_err(|error| why(&error))?, master.take_writer().map_err(|error| why(&error))?, ()))
     }
