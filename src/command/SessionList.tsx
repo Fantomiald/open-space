@@ -14,7 +14,8 @@ import { restingSessions, runStatus, runStatuses, sessionStatus } from '../state
 import { backgroundWork, stateLabel } from '../state/labels.ts';
 import { attentionKind, displayName, isWorking } from '../state/queue.ts';
 import { LIST_SORTS, listGroups, listRank, needOf, type Kept, type ListGroup, type ListSort } from '../state/list-groups.ts';
-import { useSessions } from '../state/sessions.ts';
+import { tabbed, useSessions } from '../state/sessions.ts';
+import { groupOf, tabFor } from '../state/tabs.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { ProviderChip } from './ProviderChip.tsx';
 import { addSection, filedRuns, isPinned, moveSection, NO_SECTIONS, removeSection, renameSection, shiftSection, type ListSections } from '../../shared/list-sections.ts';
@@ -106,7 +107,7 @@ export function SessionList() {
   const [carried, setCarried] = useState<Carried | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const { menu, close: closeMenu, triggers } = useContextMenu<MenuTarget>();
-  const { leave, dialog } = useLeaving((id) => { if (useSessions.getState().openIds.includes(id)) useSessions.getState().closeOpen(id); });
+  const { leave, dialog } = useLeaving((id) => { const { openIds: open, tabs, closeOpen } = useSessions.getState(); if (open.includes(id) || groupOf(tabs, id)) closeOpen(id); });
   const runs = useSessions((s) => s.teams.runs);
   const machines = useSessions((s) => s.machines);
   const away = (session: SessionInfo) => (session.machine && machines[session.machine]?.state === 'offline') || undefined;
@@ -187,6 +188,7 @@ export function SessionList() {
   };
   const draggable = edits && !touch;
 
+  const keep = (id: string) => { const { tabs, sessions: all, keepTab } = useSessions.getState(); keepTab(tabFor(tabs, all, id)); };
   const row = (session: SessionInfo) => {
     const status = sessionStatus(session, seen);
     const kind = attentionKind(session, seen);
@@ -194,7 +196,7 @@ export function SessionList() {
     const pin = isPinned(sections, session) ? <span className="cp-list__pinned" title={words.pinned}><PinIcon /></span> : null;
     const carries = draggable && !session.trigger;
     const entry = {
-      className: 'cp-list__entry', draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
+      className: 'cp-list__entry', onDoubleClick: () => keep(session.id), draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
       onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }),
     };
     if (session.team) return <li key={session.id} {...entry}><TeamEntry front={session} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} pin={pin} /></li>;
@@ -203,7 +205,7 @@ export function SessionList() {
       <li key={session.id} {...entry}>
         <button
           type="button" className="cp-list__item" data-status={status ?? 'idle'} data-active={session.id === selectedId} data-away={away(session)} aria-current={openIds.includes(session.id)}
-          onClick={(event) => open(session.id, event.shiftKey)}
+          onClick={(event) => { if (tabbed(useSessions.getState()) && (event.metaKey || event.ctrlKey)) useSessions.getState().toggleOpen(session.id); else open(session.id, event.shiftKey); }}
         >
           <SessionPin session={session} label={stateLabel(session, kind)} tile />
           <span className="cp-list__text">

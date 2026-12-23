@@ -10,7 +10,7 @@ import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, GIT_STYLES, agentClis, agentOn, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, SESSION_LAYOUTS, QUIET_TABS_DAYS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, GIT_STYLES, agentClis, agentOn, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars, homeRelative } from '../lib/format.ts';
@@ -19,7 +19,7 @@ import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, 
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, TextSizeIcon, PencilIcon, PullRequestIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, UndoIcon, WebhookIcon, PagesIcon,
+  ActivityIcon, ColumnsIcon, HistoryIcon, TextSizeIcon, PencilIcon, PullRequestIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, UndoIcon, WebhookIcon, PagesIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
@@ -81,7 +81,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
   ],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
-  office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'aquarium', 'reduceMotion']]],
+  office: [['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs']], ['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'aquarium', 'reduceMotion']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess', 'tailscaleTrust']]],
   about: [['appearance', ['version', 'claude', 'links', 'star', 'dockApp']]],
@@ -558,6 +558,26 @@ function SettingsEditor() {
       case 'autoTag': return (
         <Row key={id} id={id} flash={flash} icon={<TagIcon />} title={rows.autoTag.title} hint={rows.autoTag.hint}>
           <Switch checked={draft.autoTag} onChange={(autoTag) => change({ autoTag })} label={rows.autoTag.title} />
+        </Row>
+      );
+      case 'sessionLayout': return (
+        <Row key={id} id={id} flash={flash} icon={<ColumnsIcon />} title={rows.sessionLayout.title} hint={rows.sessionLayout.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.sessionLayout} onChange={(sessionLayout) => change({ sessionLayout })} options={SESSION_LAYOUTS.map((layout) => [layout, rows.sessionLayout.options[layout]] as const)} />
+        </Row>
+      );
+      case 'tabsBySection': return draft.sessionLayout !== 'tabs' ? null : (
+        <Row key={id} id={id} flash={flash} icon={<InboxIcon />} title={rows.tabsBySection.title} hint={rows.tabsBySection.hint}>
+          <Switch checked={draft.tabsBySection} onChange={(tabsBySection) => change({ tabsBySection })} label={rows.tabsBySection.title} />
+        </Row>
+      );
+      case 'quietTabs': return draft.sessionLayout !== 'tabs' ? null : (
+        <Row key={id} id={id} flash={flash} icon={<ClockIcon />} title={rows.quietTabs.title} hint={rows.quietTabs.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={String(draft.quietTabs)} onChange={(days) => change({ quietTabs: Number(days) })} options={QUIET_TABS_DAYS.map((days) => [String(days), days ? rows.quietTabs.after(days) : rows.quietTabs.never] as const)} />
+        </Row>
+      );
+      case 'restoreTabs': return draft.sessionLayout !== 'tabs' ? null : (
+        <Row key={id} id={id} flash={flash} icon={<HistoryIcon />} title={rows.restoreTabs.title} hint={rows.restoreTabs.hint}>
+          <Switch checked={draft.restoreTabs} onChange={(restoreTabs) => change({ restoreTabs })} label={rows.restoreTabs.title} />
         </Row>
       );
       case 'sectionsByTag': return (

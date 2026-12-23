@@ -57,8 +57,8 @@ export function Shortcuts() {
   const groups: readonly (readonly [string, readonly Row[]])[] = [
     [words.groups.everywhere, [{ action: 'search' }, { action: 'settings' }, { action: 'usage' }, { action: 'terminal' }]],
     [words.groups.sessions, [
-      { action: 'newSession' }, { action: 'quickSession' }, { action: 'tagSession' }, { label: words.projectSession, keys: [OPTION, '1…9'] }, { label: words.command, keys: ['/'] },
-      { action: 'threadSearch' }, { label: words.interrupt, keys: ['esc'] }, { label: words.openAlone, keys: [SHIFT, words.click] },
+      { action: 'newSession' }, { action: 'quickSession' }, { action: 'tagSession' }, { action: 'nextWaiting' }, { label: words.projectSession, keys: [OPTION, '1…9'] }, { label: words.command, keys: ['/'] },
+      { action: 'threadSearch' }, { label: words.interrupt, keys: ['esc'] }, { label: words.openAlone, keys: [SHIFT, words.click] }, { label: words.openBeside, keys: [MODIFIER, words.click] },
     ]],
     [words.groups.windows, [{ action: 'windowLeft' }, { action: 'windowRight' }, { action: 'windowZoom' }, { label: words.move, keys: [OPTION, words.drag] }, { label: words.magnets, keys: [MODIFIER] }]],
   ];

@@ -29,6 +29,11 @@ describe('the image settings', () => {
 });
 
 describe('settings', () => {
+  it('keeps how the open sessions show, and refuses what is not a choice', () => {
+    assert.deepEqual(parsePreferences({ sessionLayout: 'tabs', tabsBySection: false, quietTabs: 7, restoreTabs: false }), { sessionLayout: 'tabs', tabsBySection: false, quietTabs: 7, restoreTabs: false });
+    assert.deepEqual(parsePreferences({ sessionLayout: 'grid', tabsBySection: 1, quietTabs: 3, restoreTabs: 'no' }), {});
+  });
+
   it('keeps only what is valid from the page: absolute folders, known modes, a short note', () => {
     assert.deepEqual(parsePreferences({ roots: ['~/radar', '~'] }, '/home/me'), { roots: [path.resolve('/home/me/radar'), path.resolve('/home/me')] });
     assert.deepEqual(parsePreferences({ roots: ['/a/b', 'relative', '/a/b/', 3], permissionMode: 'bypassPermissions', model: 'opus; rm -rf', agentNote: ` ${'x'.repeat(700)} `, festivals: 'yes' }), {

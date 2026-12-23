@@ -317,7 +317,7 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   const lastTurn = shownAgent ? null : lastTurnOf(feed.items);
   const empty = loading ? <FeedSkeleton label={t.session.feed.loading} /> : entries.length === 0 && !shownAgent && <p className="cp-muted">{t.session.feed.empty}</p>;
   return (
-    <ThreadScroller entries={entries} isNews={isNews} isMine={isMine} thread={agent} tail={working} searching={searching} label={t.session.feed.region} empty={empty} viewing={viewing} onView={setViewing} messages={messages}>
+    <ThreadScroller entries={entries} isNews={isNews} isMine={isMine} memory={sessionId} thread={agent} tail={working} searching={searching} label={t.session.feed.region} empty={empty} viewing={viewing} onView={setViewing} messages={messages}>
       {shownAgent && (shownAgent.prompt || shownAgent.task).trim() && (
         <li className="cp-feed__item" data-kind="brief"><span className="cp-feed__who">{t.session.feed.mission}</span><p>{shownAgent.prompt || shownAgent.task}</p></li>
       )}

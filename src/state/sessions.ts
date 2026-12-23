@@ -40,22 +40,24 @@ import type { ClaudeDefaults } from '../../shared/claude-settings.ts';
 import { setClockFormat } from '../lib/format.ts';
 import { languageOf, type Language } from '../../shared/i18n.ts';
 import type { EditorChoice, TerminalChoice } from '../../shared/terminal.ts';
-import { DEFAULT_WORKER_PREFERENCES, MAX_SERVER_LOG } from '../../shared/protocol.ts';
+import { DEFAULT_LAYOUT_PREFERENCES, DEFAULT_WORKER_PREFERENCES, MAX_SERVER_LOG } from '../../shared/protocol.ts';
 import { providerCan } from '../../shared/providers.ts';
 import type { TypedText, AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { keepDrafts, keepRunDrafts, readDraft, writeDraft } from './drafts.ts';
+import { keepDrafts, keepRunDrafts, readDraft, runDraft, writeDraft } from './drafts.ts';
 import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
+import { apart, fixed, gathered, groupOf, keepTabs, movedTab, neighbour, NO_TABS, parseTabs, quietTabs, recentTabs, settled, shownIn, tabFor, tabSections, withoutTabs, withStandIns, withTab, type TabsState } from './tabs.ts';
+import { canArrange } from '../lib/drag.ts';
 import { afterEvent, withPartial, type Partials } from './partials.ts';
 import { keepSizes, sanitizeWindows, withoutWindow, type FreeLayout, type GridSizes, type WindowsPreference } from './windows.ts';
 import { dock, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessionsIn, tidyAll, unfloat } from './docking.ts';
 import type { Box } from './room-frame.ts';
-import { adoptSeen, concernsUser, newlyWaiting, type SeenSequences } from './queue.ts';
+import { adoptSeen, attentionKind, concernsUser, newlyWaiting, type SeenSequences } from './queue.ts';
 import { projectOf } from './projects.ts';
 import { homeOf, isShut, listed, machineOf, placeOf, saidOfItself, type Home, type Machines, unheard } from './machines.ts';
 import type { MachineLinking, MachineSnapshot } from '../../shared/machines.ts';
@@ -74,6 +76,11 @@ export type Connection = 'connecting' | 'live' | 'stopped' | 'unpaired';
 export type View = 'dashboards' | 'focus';
 
 export const TILING = FOCUS_TILING;
+
+/** a window taken out has one session and no tabs */
+const savedTabs = outTarget ? NO_TABS : parseTabs(readPreference('tabs', null));
+/** The conversations of the tabs not shown that stay in memory: going back to one is immediate. */
+const RECENT_TABS = 6;
 
 const savedLayout = readLayout();
 const savedWindows = sanitizeWindows(readPreference('windows', null), Array.isArray(savedLayout?.columns) ? savedLayout.columns.flat() : []);
@@ -392,6 +399,24 @@ export interface CommandPostState {
   /** Adds the session beside the open ones (nothing when there is no room left), or takes it out */
   toggleOpen: (sessionId: string) => void;
   zoom: (sessionId: string | null) => void;
+  /** the sessions open as tabs, when the settings say so (Preferences.sessionLayout) */
+  tabs: TabsState;
+  setTabs: (tabs: TabsState) => void;
+  /** goes to a session's tab, opened in the window in use when it has none; `stays`: the next one opened does not take its place */
+  openTab: (sessionId: string, stays?: boolean) => void;
+  /** a tab the user writes in or picked stays; `key`: a session, or a pipeline's draft */
+  keepTab: (key: string) => void;
+  closeTabs: (sessionIds: readonly string[]) => void;
+  /** a tab carried to the window of `into`, before the tab `before` (null: last) */
+  moveTab: (sessionId: string, into: string, before: string | null) => void;
+  /** takes a window away: in tabs, its own join the window before it */
+  closeWindow: (sessionId: string) => void;
+  /** the sessions go from windows to tabs, or back, as the settings say */
+  applyLayout: () => void;
+  /** closes the tabs left alone for as long as the settings say */
+  closeQuietTabs: () => void;
+  /** goes to the next session that waits for the user; false when none does */
+  showNextWaiting: () => boolean;
   /** one of the open sessions takes the keyboard (the user clicked in it) */
   focus: (sessionId: string, restored?: boolean) => void;
   /** asks the server for a session's conversation, once: its events keep it up to date from then on */
@@ -582,6 +607,42 @@ export interface CommandPostState {
   forgetSecrets: (sessionId: string, names?: string[]) => void;
 }
 
+/** Whether the sessions show as tabs here: as the settings say, on a screen wide enough for several windows. */
+export const tabbed = (s: Pick<CommandPostState, 'tabs'>) => s.tabs.on && canArrange();
+
+/** A window's tabs in the order the bar shows them. */
+export function tabsInOrder(s: Pick<CommandPostState, 'preferences' | 'sessions' | 'teams'>, group: readonly string[]) {
+  const { listSections, sectionsByTag, tabsBySection } = s.preferences;
+  return tabSections(group, s.sessions, {
+    sections: listSections, byTag: sectionsByTag ?? true, grouped: tabsBySection ?? true, tagsOfRun: (runId) => s.teams.runs.find((run) => run.id === runId)?.tags,
+  });
+}
+
+/** Whether a session has nothing to say: at rest, read, and no message being written to it. */
+export function isCalm({ sessions, seen }: Pick<CommandPostState, 'sessions' | 'seen'>, id: string): boolean {
+  const session = sessions[id];
+  return !!session && !isRunning(session) && attentionKind(session, seen) === null && !readDraft(session.team ? runDraft(session.team.runId) : id);
+}
+
+/** `next` takes the place of `previous` in its window, enlarged or floating as it was. */
+function swapWindow(previous: string, next: string, focused: boolean) {
+  const s = useSessions.getState();
+  const zoomed = s.zoomedId === previous;
+  s.arrange(replaceIn(s.columns, previous, next), withBoxOf(s.free, previous, next));
+  if (zoomed) s.zoom(next);
+  if (focused) s.focus(next);
+}
+
+/** Set once this browser tab brought its sessions back: a reload is not a launch. */
+const LAUNCHED = 'poste:launched';
+function isLaunch(): boolean {
+  try {
+    if (sessionStorage.getItem(LAUNCHED)) return false;
+    sessionStorage.setItem(LAUNCHED, '1');
+    return true;
+  } catch { return false; }
+}
+
 function roomOf(s: CommandPostState, sessionId: string): string {
   const runId = s.sessions[sessionId]?.team?.runId;
   if (!runId || (s.teamView[runId] ?? 'salon') !== 'salon') return sessionId;
@@ -665,6 +726,13 @@ function reopenAwaited() {
   if (!back.length) return;
   for (const id of back) {
     const { columns, placeWindow, arrange } = useSessions.getState();
+    if (tabbed(useSessions.getState())) {
+      const { tabs, openIds, selectedId, openTab, setTabs } = useSessions.getState();
+      if (openIds.length) setTabs(withTab(tabs, id, selectedId ?? openIds[0], false));
+      else openTab(id, true);
+      delete awaited[id];
+      continue;
+    }
     const box = awaited[id];
     const beside = box ? null : addTo(columns, id, maxColumnsHere(), TILING);
     if (box) placeWindow(id, box);
@@ -683,13 +751,14 @@ function reopenAwaited() {
 function letGo(gone: (id: string) => boolean, forever: boolean) {
   const keeps = (id: string) => !gone(id);
   const awaited = forever ? only(readAwaited(), keeps) : readAwaited();
-  for (const id of useSessions.getState().openIds.filter(gone)) {
+  for (let id = useSessions.getState().openIds.find(gone); id; id = useSessions.getState().openIds.find(gone)) {
     if (!forever) awaited[id] = useSessions.getState().free.boxes[id] ?? null;
     useSessions.getState().closeOpen(id);
   }
   writeAwaited(awaited);
   const state = useSessions.getState();
   if (forever) {
+    state.setTabs(keepTabs(state.tabs, keeps));
     keepDrafts(keeps);
     const comments = useLineComments.getState();
     comments.keep(Object.keys(comments.bySession).filter(keeps));
@@ -718,6 +787,7 @@ function openAwaited(session: SessionInfo) {
   // started in another project than the one in sight: the filter follows it, so it does not arrive as a ghost
   const project = projectOf(session);
   if (s.project && s.project !== project) useSessions.getState().setProject(project);
+  if (tabbed(s)) { useSessions.getState().openTab(session.id, true); return; }
   const fits = s.openIds.length > 1 && addTo(s.columns, session.id, maxColumnsHere(), TILING);
   if (fits) useSessions.getState().toggleOpen(session.id);
   else useSessions.getState().show(session.id);
@@ -950,13 +1020,14 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   columns: [],
   openIds: [],
   zoomedId: null,
+  tabs: savedTabs,
   gridSizes: savedWindows.sizes,
   free: savedWindows.free,
   view: readPreference<string>('view', 'focus') === 'dashboards' ? 'dashboards' : 'focus',
   project: readPreference('project', ''),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', gitSuggest: true, gitStyle: 'repo', gitRule: '', gitPullRule: '', gitReview: true, gitMerge: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: providerOrder({}), imageAgent: 'off', imageRelay: true, ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', gitSuggest: true, gitStyle: 'repo', gitRule: '', gitPullRule: '', gitReview: true, gitMerge: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, ...DEFAULT_LAYOUT_PREFERENCES, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: providerOrder({}), imageAgent: 'off', imageRelay: true, ...CACHE_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -1071,6 +1142,13 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         const free = prune(s.free);
         const floating = free;
         const keeps = (id: string) => { const mod = modOfSlot(id); return mod !== null ? s.openMods.includes(mod) : !!sessions[id] && !floating.boxes[id]; };
+        const launch = isLaunch();
+        if (tabbed(s)) {
+          const shown = new Set(kept ? [...kept.columns.flat(), ...Object.keys(free.boxes)] : []);
+          const stays = (id: string) => (id in sessions || away(id)) && (!launch || message.preferences.restoreTabs !== false || shown.has(id));
+          if (kept) kept.columns = withStandIns(kept.columns, s.tabs, (id) => modOfSlot(id) !== null || (id in sessions && stays(id)));
+          get().setTabs(keepTabs(s.tabs, stays));
+        }
         const columns = (Array.isArray(kept?.columns) ? kept.columns : []).map((column) => (Array.isArray(column) ? column.filter((id) => typeof id === 'string' && keeps(id)) : [])).filter((column) => column.length > 0);
         set({ free });
         get().arrange(columns, floating);
@@ -1264,7 +1342,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         set({ teams: message.state, ...(changed.length ? { teamRevisions, teamWriters: markChanged(s.teamWriters, changed) } : {}) });
         const launching = get().launching;
         const launched = launching ? message.state.runs.find((run) => run.teamId === launching && !before.has(run.id)) : undefined;
-        if (launched) { set({ launching: null }); if (launched.leadSessionId && !launched.ended) get().select(launched.leadSessionId); }
+        if (launched) { set({ launching: null }); if (launched.leadSessionId && !launched.ended) { if (tabbed(get())) get().openTab(launched.leadSessionId, true); else get().select(launched.leadSessionId); } }
         break;
       }
       case 'teamError': {
@@ -1331,6 +1409,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   select: (sessionId) => {
         // the other sessions close, docked or floating; the docked mods stay
     const s = get(), mods = modsOnly(s.columns);
+    if (sessionId && tabbed(s)) s.setTabs(gathered(s.tabs, sessionId, s.selectedId));
     set({ free: { boxes: {}, order: [] }, zoomedId: null });
     get().arrange(sessionId ? (addTo(mods, sessionId, maxColumnsHere(), TILING) ?? [[sessionId]]) : mods, { boxes: {}, order: [] });
     if (sessionId) get().focus(sessionId);
@@ -1352,6 +1431,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const s = get();
     if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
     sessionId = roomOf(s, sessionId);
+    if (tabbed(s)) { s.openTab(sessionId); return; }
     if (s.openIds.includes(sessionId)) { if (s.zoomedId && s.zoomedId !== sessionId) s.zoom(null); s.focus(sessionId); return; }
     const beside = s.selectedId && addTo(s.columns, sessionId, maxColumnsHere(), TILING);
     if (beside) { set({ zoomedId: null }); s.arrange(beside); s.focus(sessionId); return; }
@@ -1376,6 +1456,18 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const s = get();
     if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
     if (!s.selectedId) { s.select(sessionId); return; }
+    if (tabbed(s)) {
+      const id = tabFor(s.tabs, s.sessions, sessionId);
+      const next = s.openIds.includes(id) ? neighbour(tabsInOrder(s, groupOf(s.tabs, id) ?? []).flatMap(({ ids }) => ids), id) : null;
+      const left = next ? replaceIn(s.columns, id, next) : s.columns;
+      const beside = s.openIds.includes(id) && !next ? null : addTo(left, id, maxColumnsHere(), TILING);
+      if (!beside) { s.openTab(id, true); return; }
+      s.setTabs(apart(s.tabs, id));
+      set({ zoomedId: null });
+      s.arrange(beside);
+      s.focus(id);
+      return;
+    }
         if (s.openIds.includes(sessionId)) {
       if (s.openIds.length > 1) s.closeOpen(sessionId);
       return;
@@ -1387,6 +1479,83 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     s.focus(sessionId);
   },
 
+  setTabs: (tabs) => {
+    if (tabs === get().tabs) return;
+    set({ tabs });
+    writePreference('tabs', tabs);
+  },
+
+  openTab: (sessionId, stays = false) => {
+    const s = get();
+    const id = tabFor(s.tabs, s.sessions, sessionId);
+    const group = groupOf(s.tabs, id);
+    const here = group ? shownIn(group, s.openIds) : (s.selectedId && s.openIds.includes(s.selectedId) ? s.selectedId : s.openIds[0]);
+    s.setTabs(withTab(s.tabs, id, here ?? null, !stays));
+    if (s.zoomedId && s.zoomedId !== here) s.zoom(null);
+    if (here === id) s.focus(id);
+    else if (here) swapWindow(here, id, true);
+    else { s.arrange(addTo(s.columns, id, maxColumnsHere(), TILING) ?? [[id]]); s.focus(id); }
+  },
+
+  keepTab: (key) => {
+    const { tabs, sessions, setTabs } = get();
+    if (!tabs.on || !tabs.previews.length) return;
+    const id = tabs.previews.find((each) => each === key || (sessions[each]?.team && runDraft(sessions[each].team.runId) === key));
+    if (id) setTabs(fixed(tabs, id));
+  },
+
+  closeTabs: (sessionIds) => {
+    for (const id of sessionIds.filter((each) => !get().openIds.includes(each))) get().setTabs(withoutTabs(get().tabs, [id]));
+    for (const id of sessionIds.filter((each) => get().openIds.includes(each))) get().closeOpen(id);
+  },
+
+  moveTab: (sessionId, into, before) => {
+    const s = get();
+    const from = groupOf(s.tabs, sessionId), to = groupOf(s.tabs, into);
+    if (!from || !to) return;
+    const target = shownIn(to, s.openIds);
+    if (from === to || !target) { s.setTabs(movedTab(s.tabs, sessionId, into, before)); return; }
+    const next = s.openIds.includes(sessionId) ? neighbour(tabsInOrder(s, from).flatMap(({ ids }) => ids), sessionId) : null;
+    const left = !s.openIds.includes(sessionId) ? { columns: s.columns, free: s.free }
+      : next ? { columns: replaceIn(s.columns, sessionId, next), free: withBoxOf(s.free, sessionId, next) }
+      : { columns: removeFrom(s.columns, sessionId, TILING), free: withoutWindow(s.free, sessionId) };
+    s.setTabs(movedTab(s.tabs, sessionId, into, before));
+    set({ zoomedId: null });
+    s.arrange(replaceIn(left.columns, target, sessionId), withBoxOf(left.free, target, sessionId));
+    s.focus(sessionId);
+  },
+
+  applyLayout: () => {
+    const s = get();
+    const on = s.preferences.sessionLayout === 'tabs';
+    if (on === s.tabs.on) return;
+    if (on) {
+      s.setTabs({ ...NO_TABS, on, groups: s.openIds.length ? [[...s.openIds]] : [] });
+      if (s.openIds.length && tabbed(get())) s.select(s.selectedId ?? s.openIds[0]);
+      return;
+    }
+    const hidden = recentTabs(s.tabs, s.openIds, s.tabs.groups.flat().length).filter((id) => s.sessions[id]);
+    s.setTabs(NO_TABS);
+    const room = maxColumnsHere() - s.columns.length;
+    if (s.openIds.length && room > 0 && canArrange()) s.arrange([...s.columns, ...hidden.slice(0, room).map((id) => [id])]);
+  },
+
+  closeQuietTabs: () => {
+    const s = get();
+    if (s.tabs.on) s.setTabs(withoutTabs(s.tabs, quietTabs(s.tabs, s.openIds, s.preferences.quietTabs ?? 0, Date.now(), (id) => isCalm(s, id))));
+  },
+
+  showNextWaiting: () => {
+    const s = get();
+    const waiting = userQueue(Object.values(s.sessions), s.teams.runs, s.seen).map(({ session }) => session);
+    const runOf = (id: string | null) => (id ? s.sessions[id]?.team?.runId ?? id : null);
+    const at = waiting.findIndex((session) => runOf(session.id) === runOf(s.selectedId));
+    const next = waiting[(at + 1) % waiting.length];
+    if (!next || (at !== -1 && waiting.length === 1)) return false;
+    s.show(next.id);
+    return true;
+  },
+
   zoom: (sessionId) => set({ zoomedId: sessionId && get().openIds.length > 1 ? sessionId : null }),
 
   focus: (sessionId, restored = false) => {
@@ -1396,6 +1565,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       const keptViews = s.selectedId && isKept(s.panelView) ? { ...others, [s.selectedId]: s.panelView } : others;
       set({ selectedId: sessionId, searchOpen: false, panelView: kept ?? 'thread', keptViews });
     }
+    const { tabs } = get();
+    if (tabs.on && groupOf(tabs, sessionId) && (sessionId !== s.selectedId || !tabs.visited[sessionId])) s.setTabs({ ...tabs, visited: { ...tabs.visited, [sessionId]: Date.now() } });
     s.markSeen(sessionId, !restored);
     writeLayout(get().columns, sessionId);
     s.follow(sessionId);
@@ -1409,6 +1580,20 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   closeOpen: (sessionId) => {
+    const s = get();
+    const group = tabbed(s) ? groupOf(s.tabs, sessionId) : undefined;
+    if (!group) { s.closeWindow(sessionId); return; }
+    const shown = s.openIds.includes(sessionId);
+    const next = shown ? neighbour(tabsInOrder(s, group).flatMap(({ ids }) => ids), sessionId) : null;
+    s.setTabs(withoutTabs(s.tabs, [sessionId]));
+    if (!shown) return;
+    if (!next) { s.closeWindow(sessionId); return; }
+    swapWindow(sessionId, next, s.selectedId === sessionId);
+    const { [sessionId]: _closed, ...keptViews } = get().keptViews;
+    set({ keptViews });
+  },
+
+  closeWindow: (sessionId) => {
     const s = get();
     const docked = modsOnly(s.columns).length ? s.columns.map((column) => column.filter((id) => modOfSlot(id) === null)).filter((column) => column.length > 0) : s.columns;
     const next = s.selectedId === sessionId
@@ -1424,19 +1609,20 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   arrange: (columns, free) => {
     const floating = free ?? get().free;
-    const openIds = openSessions(columns, floating);
+    const openIds = openSessions(columns, floating), before = get().openIds;
     set((state) => ({
       gridSizes: keepSizes(state.columns, columns, state.gridSizes),
       free: floating,
       columns, openIds, zoomedId: state.zoomedId && openIds.includes(state.zoomedId) && openIds.length > 1 ? state.zoomedId : null,
       launcherOpen: state.launcherOpen && columns.length > 0,
     }));
+    if (tabbed(get())) get().setTabs(settled(get().tabs, before, openIds));
     writeLayout(columns, get().selectedId);
     writeWindows(get());
     for (const sessionId of openIds) get().follow(sessionId);
     const s = get();
     const kept = s.selectedId ? [...openIds, s.selectedId] : openIds;
-    const followed = releaseLogs({ logs: s.logs, logLoaded: s.logLoaded, closedLogIds: s.closedLogIds }, kept);
+    const followed = releaseLogs({ logs: s.logs, logLoaded: s.logLoaded, closedLogIds: s.closedLogIds }, [...kept, ...recentTabs(s.tabs, kept, RECENT_TABS)]);
     const staleChanges = Object.keys(s.changes).some((id) => !kept.includes(id));
     if (followed.logs === s.logs && followed.logLoaded === s.logLoaded && followed.closedLogIds === s.closedLogIds && !staleChanges) return;
     set({ ...followed, changes: staleChanges ? Object.fromEntries(Object.entries(s.changes).filter(([id]) => kept.includes(id))) : s.changes });
@@ -1493,6 +1679,14 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const s = get();
     const max = maxColumnsHere(), tiling = TILING;
     const columns = fitColumns(s.columns, max, tiling);
+    if (tabbed(s) && s.openIds.length) {
+      s.setTabs(settled(s.tabs, s.openIds, s.openIds));
+      if (JSON.stringify(columns) === JSON.stringify(s.columns)) return;
+      s.arrange(columns);
+      const { selectedId, openIds } = get();
+      if (openIds.length && (!selectedId || !openIds.includes(selectedId))) s.focus(openIds[0]);
+      return;
+    }
     if (JSON.stringify(columns) === JSON.stringify(s.columns)) return;
     // the sessions with no room left close; the mods float instead
     for (const id of sessionsIn(s.columns).filter((id) => !columns.flat().includes(id))) s.closeOpen(id);
@@ -1780,10 +1974,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (s.aloneId) { set({ aloneId: target }); s.focus(target); return; }
     if (target === from && s.openIds.includes(target)) { if (s.zoomedId && s.zoomedId !== target) s.zoom(null); s.focus(target); return; }
     if (s.openIds.includes(from) && !s.openIds.includes(target)) {
-      const zoomed = s.zoomedId === from;
-      s.arrange(replaceIn(s.columns, from, target), withBoxOf(s.free, from, target));
-      if (zoomed) s.zoom(target);
-      s.focus(target);
+      swapWindow(from, target, true);
       return;
     }
     s.show(target);

@@ -38,9 +38,10 @@ import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
 import { stopOnEscape } from './command/stopOnEscape.ts';
 import { dashboardsClosed } from './state/dashboards-shown.ts';
-import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, useSessions } from './state/sessions.ts';
+import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, tabbed, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
 import { tabTitle } from './state/queue.ts';
+import { t } from './i18n/index.ts';
 import { usePhone } from './lib/phone.ts';
 import { usePhoneBack } from './command/usePhoneBack.ts';
 import { actionOf, comboOf, resolveShortcuts, type ShortcutAction } from '../shared/shortcuts.ts';
@@ -48,6 +49,7 @@ import { TAG_PICKER_EVENT } from './command/TagEditor.tsx';
 
 /** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
 const RECAP_WAIT_MS = 1500;
+const QUIET_CHECK_MS = 60 * 60 * 1000;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
@@ -84,6 +86,17 @@ export function App() {
   usePageStyle();
   usePresence();
   useCacheAlerts();
+
+  const layout = useSessions((s) => s.preferences.sessionLayout);
+  useEffect(() => { if (known) useSessions.getState().applyLayout(); }, [known, layout]);
+  const quietTabs = useSessions((s) => s.preferences.quietTabs);
+  useEffect(() => {
+    if (!known || !quietTabs) return;
+    const check = () => useSessions.getState().closeQuietTabs();
+    check();
+    const timer = window.setInterval(check, QUIET_CHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [known, quietTabs]);
 
   useEffect(() => { document.title = tabTitle(attention); }, [attention]);
 
@@ -160,6 +173,11 @@ export function App() {
             e.preventDefault();
             window.dispatchEvent(new CustomEvent(TAG_PICKER_EVENT, { detail: state.selectedId }));
             return true;
+          case 'nextWaiting':
+            if (dialogOpen()) return false;
+            e.preventDefault();
+            if (!state.showNextWaiting()) state.toast('info', t.focus.openTabs.noneWaiting);
+            return true;
           case 'windowLeft': case 'windowRight': {
             if (!state.selectedId || state.zoomedId || selectSessionsCovered(state) || dialogOpen()) return false;
             e.preventDefault();
@@ -193,7 +211,7 @@ export function App() {
         // the side question (/btw), then a side view (changes, browser...), close before the session is interrupted
         if (session && stopOnEscape(e, session)) return;
         if (state.zoomedId) { e.preventDefault(); state.zoom(null); return; }
-        if (session && !isTyping(target)) { state.closeOpen(session.id); return; }
+        if (session && !isTyping(target) && !tabbed(state)) { state.closeOpen(session.id); return; }
       }
       if (e.key === 'Escape' && !e.isComposing && state.modPage && !state.settingsOpen && !isTyping(target) && !dialogOpen()) { e.preventDefault(); state.openModPage(null); return; }
       if (action && plain && run(action)) return;

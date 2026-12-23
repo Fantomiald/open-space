@@ -9,6 +9,7 @@ export function useDraft(key: string, fieldId?: string) {
   const setText = useCallback((next: Next) => setTyped((current) => {
     const value = typeof next === 'function' ? next(current) : next;
     writeDraft(key, value);
+    if (value.trim()) queueMicrotask(() => useSessions.getState().keepTab(key));
     return value;
   }), [key]);
   const focus = useCallback(() => { if (fieldId) requestAnimationFrame(() => document.getElementById(fieldId)?.focus()); }, [fieldId]);

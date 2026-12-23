@@ -32,6 +32,7 @@ import { isRunning, stateLabel } from '../state/labels.ts';
 import { attentionKind } from '../state/queue.ts';
 import { quotesOf, useQuotes, withQuotes } from '../state/quotes.ts';
 import { useSessions } from '../state/sessions.ts';
+import { OpenTabs, useTabbed } from './OpenTabs.tsx';
 import { MessageButtons, type ThreadMessages } from './MessageLayer.tsx';
 import { Quotes } from './Quotes.tsx';
 import { addressedParts, failedMember, handedIn, koTakenBy, postOutcome, roomPages, runProgress, runSessions, runState, scriptEnd, scriptRuns } from '../state/teams.ts';
@@ -181,7 +182,9 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const seen = useSessions((s) => s.seen);
   const active = useSessions((s) => s.selectedId === sessionId);
   const agents = useSessions((s) => s.agents);
-  const { closeOpen, focus } = useSessions.getState();
+  const { closeOpen, closeWindow, focus } = useSessions.getState();
+  const inTabs = useTabbed() && !detached;
+  const closeLabel = inTabs ? t.focus.openTabs.closeWindow : t.session.detail.hide;
   const people = useMemo(() => (run ? peopleOf(run, team, agents) : []), [run, team, agents]);
   const several = useSessions((s) => s.openIds.length > 1);
   const zoomed = useSessions((s) => s.zoomedId === sessionId);
@@ -250,27 +253,43 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
       <GroupComposer run={run} lead={lead} people={people} sessions={sessions} attachments={attachments} />
     </CodeRunContext>
   );
+  const nameField = (
+    <form className="cp-detail__edit" data-kind="name" onSubmit={(e) => {
+      e.preventDefault();
+      const value = String(new FormData(e.currentTarget).get('value') ?? '').trim();
+      if (value && value !== name) send({ t: 'renameTeamRun', runId: run.id, name: value });
+      setRenaming(false);
+    }}>
+      <label className="cp-sr-only" htmlFor={`group-name-${run.id}`}>{t.session.detail.newName}</label>
+      <input id={`group-name-${run.id}`} name="value" autoFocus defaultValue={name} maxLength={60} onBlur={() => setRenaming(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setRenaming(false); } }} />
+    </form>
+  );
+  const controls = (
+    <div className="cp-detail__controls">
+      {runState(run, sessions, seen) !== 'resting' && <HaltButton run={run} iconOnly />}
+      <GroupMenu
+        run={run} team={team} name={name} session={session} onOff={hide} onRename={() => setRenaming(true)} searching={searching} onSearch={() => openSearch(!searching)}
+        zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId })}
+      />
+      {(!inTabs || several) && (
+        <Tooltip text={closeLabel}>
+          <button type="button" className="cp-icon-button cp-detail__hide" aria-label={closeLabel} onClick={inTabs ? () => closeWindow(sessionId) : hide}><CloseIcon /></button>
+        </Tooltip>
+      )}
+    </div>
+  );
   return (
     <aside ref={panel} className="cp-detail cp-salon" data-active={active} aria-label={words.label(name)} onPointerDownCapture={() => focus(sessionId)} onClickCapture={openPageLinks} {...(writes ? attachments.dropTarget : {})}>
       <DropOverlay attachments={attachments} />
       <header
         className="cp-detail__head cp-salon__head" onPointerDown={(e) => { if (carry && !(e.target as Element).closest(INTERACTIVE)) carry(sessionId, e); }}
         onDoubleClick={(e) => { if (several && !(e.target as Element).closest('button, input, form')) toggleZoom(); }}>
-        <div className="cp-detail__title">
+        {inTabs && <div className="cp-open-bar">{renaming ? nameField : <OpenTabs sessionId={sessionId} />}{controls}</div>}
+        <div className="cp-detail__title" data-under={inTabs || undefined}>
           {!detached && (
             <button type="button" className="cp-icon-button cp-detail__back" aria-label={t.focus.back} onClick={hide}><ChevronLeftIcon /></button>
           )}
-          {renaming ? (
-            <form className="cp-detail__edit" data-kind="name" onSubmit={(e) => {
-              e.preventDefault();
-              const value = String(new FormData(e.currentTarget).get('value') ?? '').trim();
-              if (value && value !== name) send({ t: 'renameTeamRun', runId: run.id, name: value });
-              setRenaming(false);
-            }}>
-              <label className="cp-sr-only" htmlFor={`group-name-${run.id}`}>{t.session.detail.newName}</label>
-              <input id={`group-name-${run.id}`} name="value" autoFocus defaultValue={name} maxLength={60} onBlur={() => setRenaming(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setRenaming(false); } }} />
-            </form>
-          ) : (
+          {inTabs ? null : renaming ? nameField : (
             <h2><span className="cp-badge" data-tone={stateTone} title={stateText}><span className="cp-badge__label">{stateText}</span></span><span className="cp-detail__name" title={t.session.detail.renameHint} onDoubleClick={(e) => { e.stopPropagation(); setRenaming(true); }}>{name}</span></h2>
           )}
           <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={run.id} /></span>
@@ -285,16 +304,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
             </ChipLine>
             {!split && <SessionTabs view={shownView} views={views} />}
           </div>
-          <div className="cp-detail__controls">
-            {runState(run, sessions, seen) !== 'resting' && <HaltButton run={run} iconOnly />}
-            <GroupMenu
-              run={run} team={team} name={name} session={session} onOff={hide} onRename={() => setRenaming(true)} searching={searching} onSearch={() => openSearch(!searching)}
-              zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId })}
-            />
-            <Tooltip text={t.session.detail.hide}>
-              <button type="button" className="cp-icon-button cp-detail__hide" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
-            </Tooltip>
-          </div>
+          {!inTabs && controls}
         </div>
       </header>
       {split ? (
@@ -566,7 +576,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
   const empty = posts.length === 0 && !typing.length && <EmptyState halo="calm" icon={<MessageIcon />} title={t.common.empty.groupFeed.title} text={t.common.empty.groupFeed.text} />;
   return (
     <>
-      <ThreadScroller entries={posts} dropped={(posts[0]?.id ?? 1) - 1} isNews={isSpoken} isMine={isOwnPost} tail={typingKey} searching={searching} label={words.region} className="cp-salon__feed" listClassName="cp-chat" empty={empty} viewing={viewing} onView={setViewing} messages={spoken}>
+      <ThreadScroller entries={posts} dropped={(posts[0]?.id ?? 1) - 1} isNews={isSpoken} isMine={isOwnPost} tail={typingKey} memory={from} searching={searching} label={words.region} className="cp-salon__feed" listClassName="cp-chat" empty={empty} viewing={viewing} onView={setViewing} messages={spoken}>
             {posts.map((post, index) => {
               if ((post.kind === 'go' && !post.text) || post.kind === 'returned' || relayed.has(post.id)) return null;
               const next = posts[index + 1];
