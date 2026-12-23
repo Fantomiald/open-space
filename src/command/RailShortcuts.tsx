@@ -134,7 +134,7 @@ export function useRailMenu() {
   ];
   const kinds = (['pipeline', 'trigger', 'command', 'session'] as const).filter((kind) => allowed[kind]);
   const full = count >= MAX_RAIL_SHORTCUTS;
-  const { onContextMenu, onKeyDown, ...press } = triggers('rail');
+  const { onContextMenu, onKeyDown, ...press } = triggers('rail', 'focused');
   const inPopup = (target: EventTarget) => !!(target as Element).closest(POPUPS);
   const railTriggers = small || !(pinsMods || addsShortcuts || hidesPages) ? {} : {
     ...press,
