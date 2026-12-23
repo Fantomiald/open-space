@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -28,6 +28,19 @@ describe('the updates of the mobile app, served to the phone', () => {
     assert.equal(latestUpdate(dir, 'b'.repeat(40)), null);
     assert.equal(latestUpdate(dir, '../updates'), null);
     assert.equal(latestUpdate(dir, ''), null);
+  });
+
+  it('never follows a link out of the folder, for an asset nor for a manifest', { skip: process.platform === 'win32' && 'links need a right on Windows' }, () => {
+    const dir = folder();
+    const secret = path.join(mkdtempSync(path.join(tmpdir(), 'mobile-updates-out-')), 'secret');
+    writeFileSync(secret, 'key');
+    const asset = path.join(dir, 'assets', 'b'.repeat(64));
+    symlinkSync(secret, asset);
+    assert.equal(assetFile(dir, 'b'.repeat(64)), null);
+    const manifest = path.join(dir, 'updates', 'u-1', 'manifest.json');
+    rmSync(manifest);
+    symlinkSync(secret, manifest);
+    assert.equal(latestUpdate(dir, RUNTIME), null);
   });
 
   it('answers the manifest as one signed part, or 204 when the phone runs it already or there is none', () => {

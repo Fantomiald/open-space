@@ -6,7 +6,7 @@
 //   updates/<id>/manifest.json, signature.txt  the manifest exactly as signed, and its RSA-SHA256 signature
 //   assets/<sha-256 hex>                       the bundle and the pictures and fonts it uses
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 export const mobileUpdatesFolder = (dataDir: string) => path.join(dataDir, 'mobile-updates');
@@ -21,8 +21,11 @@ export interface StoredUpdate { id: string; body: string; signature: string }
 
 const safe = (value: string) => SEGMENT.test(value) && value !== '.' && value !== '..';
 
+/** Whether a path is a file of the folder itself: a session writes there, and a link could lead to Atrium's own keys. */
+const isPlainFile = (file: string) => lstatSync(file, { throwIfNoEntry: false })?.isFile() === true;
+
 function readText(file: string): string | null {
-  try { return readFileSync(file, 'utf8'); } catch { return null; }
+  try { return isPlainFile(file) ? readFileSync(file, 'utf8') : null; } catch { return null; }
 }
 
 /** The update published last for a native build (its runtime version), or null. */
@@ -58,5 +61,5 @@ export function manifestAnswer(update: StoredUpdate | null, request: { expectSig
 export function assetFile(dir: string, hex: string): string | null {
   if (!SHA256_HEX.test(hex)) return null;
   const file = path.join(dir, 'assets', hex);
-  return existsSync(file) && statSync(file).isFile() ? file : null;
+  return isPlainFile(file) ? file : null;
 }
