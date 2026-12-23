@@ -18,6 +18,7 @@ use tokio::time::Instant;
 use url::Url;
 
 use super::calls::inside_folder;
+use crate::agents::specs::agents::Images;
 use crate::base::json::as_json;
 use crate::files::guard::paths::real_path;
 
@@ -158,6 +159,16 @@ pub fn open_code_pictures(_call: &ToolCallUpdateFields, output: &str) -> Vec<Pic
     static SAVED: LazyLock<Regex> = LazyLock::new(|| pattern(r"It will be saved as ([^\r\n]+?) with the extension of its real format"));
     let stem = SAVED.captures(output).ok().flatten().and_then(|found| found.get(1)).map(|stem| stem.as_str());
     stem.filter(|stem| Path::new(stem).has_root()).map(|stem| PictureRef::Stem(stem.to_owned())).into_iter().collect()
+}
+
+/// The pictures a finished call of an agent's own image tool made (`ofCall` of its spec): Antigravity has none, it only
+/// names them in its words (`text_pictures`).
+pub fn pictures_of(images: Images, call: &ToolCallUpdateFields, output: &str) -> Vec<PictureRef> {
+    match images {
+        Images::Codex => codex_pictures(call),
+        Images::OpenCode => open_code_pictures(call, output),
+        Images::Gemini => Vec::new(),
+    }
 }
 
 fn pattern(source: &str) -> Regex {

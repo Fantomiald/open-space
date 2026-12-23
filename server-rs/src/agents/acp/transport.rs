@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use futures_util::future::{FutureExt, LocalBoxFuture, Shared};
+use shared::types::Secret;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::process::{ChildStderr, Command};
 use tokio::sync::{Notify, oneshot};
@@ -113,7 +114,9 @@ fn code(status: std::io::Result<ExitStatus>) -> String {
 
 /// Starts the agent. Must run inside a `LocalSet`. The end of its stderr becomes the error a session shows, devices
 /// included: the values of `secrets` (a custom command's NAME=value words) are masked in it, a value cut by the kept tail too.
-pub fn spawn_transport(file: &str, args: &[String], cwd: &Path, env: &Environment, secrets: &[String]) -> Transport {
+pub fn spawn_transport(file: &str, args: &[String], cwd: &Path, env: &Environment, secrets: &[Secret]) -> Transport {
+    let secrets: Vec<String> = secrets.iter().map(|secret| secret.expose().to_owned()).collect();
+    let secrets = secrets.as_slice();
     let mut command = Command::new(file);
     command.args(args).current_dir(cwd).env_clear().envs(env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let (mut child, tree) = match process_tree::spawn(command) {
@@ -198,7 +201,7 @@ mod tests {
     use tokio::task::LocalSet;
 
     /// `node -e script`, as an agent: every system's tests have node.
-    fn node(script: &str, env: &Environment, secrets: &[String]) -> Transport {
+    fn node(script: &str, env: &Environment, secrets: &[Secret]) -> Transport {
         spawn_transport("node", &["-e".to_owned(), script.to_owned()], Path::new("."), env, secrets)
     }
 
@@ -222,7 +225,7 @@ mod tests {
                 env.insert("API_KEY".to_owned(), key.clone());
                 for after in [960, 980] {
                     let script = format!(r#"process.stderr.write("x".repeat(50) + process.env.API_KEY + " bad key " + process.env.API_KEY + "y".repeat({after}));process.exit(3)"#);
-                    let told = why(&node(&script, &env, std::slice::from_ref(&key))).await;
+                    let told = why(&node(&script, &env, &[Secret::from(key.clone())])).await;
                     assert!(!told.contains("cdef"), "not even the end of a value the tail cuts ({after}): {told}");
                     assert!(told.contains("bad key ***"), "{told}");
                 }

@@ -12,17 +12,19 @@ use agent_client_protocol_schema::v1::{
 };
 use futures_util::future::{FutureExt, LocalBoxFuture};
 use serde_json::{Value, json};
-use shared::types::ToolOutput;
+use shared::types::{ToolOutput, WorkerLimit};
 use tokio::sync::{Notify, oneshot};
 use tokio::time::timeout;
 
 use super::calls::{call_paths, command_of, is_mcp_call, mcp_tool_name, output_of, relative_inside, tool_of_kind, unwrap_shell, writes};
 use super::lines::choose;
 use super::options::{AcpSession, find_option, option_values};
-use super::pictures::PictureRef;
+use super::pictures::pictures_of;
 use super::rpc::{AcpError, INVALID_PARAMS, Incoming, METHOD_NOT_FOUND, Reply, Rpc};
 use super::transport::{EXIT_WAIT, Exited, Transport};
 use super::types::WorkerEvent;
+use crate::agents::specs::agents::Images;
+use crate::agents::specs::quota::limits_of_quota;
 use crate::base::json::{as_array, as_json};
 use crate::base::text;
 
@@ -66,12 +68,8 @@ pub trait AcpHost {
     fn elicitation(&self, _request: CreateElicitationRequest) -> LocalBoxFuture<'static, CreateElicitationResponse> {
         std::future::ready(CreateElicitationResponse::new(ElicitationAction::Decline)).boxed_local()
     }
-    /// Its usage windows (`quota/status_update`, or the answer of `quota/status`), as it says them (quota.ts reads them).
-    fn quota(&self, _quota: Value) {}
-    /// The pictures a finished call made (the agent's spec), for an agent that draws.
-    fn pictures_of(&self, _call: &ToolCallUpdateFields, _output: &str) -> Vec<PictureRef> {
-        Vec::new()
-    }
+    /// Its usage windows (`quota/status_update`, or the answer of `quota/status`), when it has any.
+    fn quota(&self, _limits: Vec<WorkerLimit>) {}
 }
 
 /// Who the agent is told it speaks to.
@@ -84,6 +82,8 @@ pub struct ClientInfo {
 pub struct AgentSetup {
     pub cwd: PathBuf,
     pub client: ClientInfo,
+    /// how the pictures its calls made are read (its spec), for an agent that draws
+    pub images: Option<Images>,
     pub host: Rc<dyn AcpHost>,
 }
 
@@ -181,7 +181,7 @@ impl Incoming for Heard {
         let Some(inner) = self.0.upgrade() else { return };
         match method {
             "session/update" => inner.update(params),
-            "quota/status_update" => inner.setup.host.quota(params),
+            "quota/status_update" => inner.setup.host.quota(limits_of_quota(&params)),
             "auth/status_update" => inner.auth_state(&params),
             _ => {}
         }
@@ -427,7 +427,7 @@ impl Inner {
         }
         let said = output_of(&call.fields, &call.terminal);
         let output = self.setup.host.output(&said);
-        let pictures = if ok { self.setup.host.pictures_of(&call.fields, &said) } else { Vec::new() };
+        let pictures = self.setup.images.filter(|_| ok).map(|images| pictures_of(images, &call.fields, &said)).unwrap_or_default();
         self.setup.host.activity(WorkerEvent::ActDone { id: id.to_owned(), ok, output, pictures });
         let mut state = self.state.borrow_mut();
         state.calls.retain(|(each, _)| each != id);
@@ -568,7 +568,7 @@ impl AcpAgent {
             return;
         }
         if let Ok(answer) = self.0.ask("quota/status", json!({})).await {
-            self.0.setup.host.quota(answer);
+            self.0.setup.host.quota(limits_of_quota(&answer));
         }
     }
 

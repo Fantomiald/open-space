@@ -1,7 +1,7 @@
 //! The connection to an ACP agent: JSON-RPC over its stdin and stdout.
 //!
-//! What it borrows from other parts of the server is given to it by its host ([`agent::AcpHost`]): how a call's output is
-//! cut for the thread (actions.ts), where the pictures of a call are (agents.ts), what its meter means (quota.ts).
+//! What it borrows from parts of the server not carried yet is given to it by its caller: how a call's output is cut for the
+//! thread (actions.ts, [`agent::AcpHost::output`]) and how a change is shown as a diff (diffs.ts, [`lines::edit_result`]).
 
 pub mod agent;
 pub mod calls;

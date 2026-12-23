@@ -11,7 +11,7 @@ use agent_client_protocol_schema::v1::{
 };
 use futures_util::future::{FutureExt, LocalBoxFuture};
 use serde_json::{Value, json};
-use shared::types::{Num, ToolOutput};
+use shared::types::{Num, ToolOutput, WorkerLimit};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::task::LocalSet;
 use tokio::time::timeout;
@@ -20,9 +20,11 @@ use super::*;
 use crate::agents::acp::calls::{call_paths, inside_folder};
 use crate::agents::acp::lines::{acp_mcp_servers, choose, input_of};
 use crate::agents::acp::options::{option_choices, pick_mode};
+use crate::agents::acp::pictures::PictureRef;
 use crate::agents::acp::replay::{Played, play, recorded, replay};
 use crate::agents::acp::rules::{AskedCall, allowed_by_rules};
 use crate::agents::acp::transport::{Transport, exited, spawn_transport};
+use crate::agents::specs::agents::Images;
 use crate::base::environment;
 use crate::files::guard::paths::real_path;
 
@@ -35,7 +37,7 @@ struct Host {
     updates: RefCell<Vec<SessionUpdate>>,
     calls: RefCell<Vec<(String, bool)>>,
     partials: RefCell<Vec<String>>,
-    quotas: RefCell<Vec<Value>>,
+    quotas: RefCell<Vec<Vec<WorkerLimit>>>,
     /// none: it refuses, as a run with no policy would
     allow: Option<Allow>,
     /// a session: the user answers its permission requests with these, in order
@@ -126,15 +128,21 @@ impl AcpHost for Host {
         let answer = self.question.clone().expect("an answer");
         async { serde_json::from_value(answer).expect("an answer to a question") }.boxed_local()
     }
-    fn quota(&self, quota: Value) {
-        self.quotas.borrow_mut().push(quota);
+    fn quota(&self, limits: Vec<WorkerLimit>) {
+        self.quotas.borrow_mut().push(limits);
     }
 }
 
 const CLIENT: (&str, &str) = ("Atrium", "test");
 
 fn agent(transport: Transport, cwd: &str, host: &Rc<Host>) -> AcpAgent {
-    AcpAgent::new(transport, AgentSetup { cwd: PathBuf::from(cwd), client: ClientInfo { name: CLIENT.0.to_owned(), version: CLIENT.1.to_owned() }, host: host.clone() })
+    drawing(transport, cwd, host, None)
+}
+
+/// An agent that makes pictures.
+fn drawing(transport: Transport, cwd: &str, host: &Rc<Host>, images: Option<Images>) -> AcpAgent {
+    let client = ClientInfo { name: CLIENT.0.to_owned(), version: CLIENT.1.to_owned() };
+    AcpAgent::new(transport, AgentSetup { cwd: PathBuf::from(cwd), client, images, host: host.clone() })
 }
 
 async fn run<T>(test: impl Future<Output = T>) -> T {
@@ -529,6 +537,33 @@ async fn keeps_what_a_terminal_printed_and_a_late_update_is_no_new_call() {
         assert_eq!(outputs[1].lines, ["one", "two"]);
         assert_eq!(host.calls.borrow().last(), Some(&("c".to_owned(), true)), "the late update is told as of an ended call");
         assert_eq!(agent.turn_usage(), Some(json!({ "totalTokens": 3 })));
+        agent.close();
+    })
+    .await;
+}
+
+/// Its usage windows and the pictures it made reach the host, read from what it says.
+#[tokio::test]
+async fn tells_its_usage_windows_and_the_pictures_a_call_made() {
+    run(async {
+        let (transport, _) = replay("acp-codex-image.jsonl");
+        let host = Rc::new(Host::default());
+        let agent = drawing(transport, "/work/lab1", &host, Some(Images::Codex));
+        let session = agent.open(OpenOptions::default()).await.unwrap();
+        agent.set_mode(&session, "workspace-write").await.unwrap();
+        agent.prompt(text("draw"), false).await.unwrap();
+        assert!(host.quotas.borrow().iter().any(|limits| limits.iter().any(|limit| limit.window_minutes == Num(300.0))), "the five hour window");
+        let pictures: Vec<PictureRef> = host
+            .events
+            .borrow()
+            .iter()
+            .filter_map(|event| match event {
+                WorkerEvent::ActDone { pictures, .. } => Some(pictures.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert!(matches!(pictures.as_slice(), [PictureRef::Data(_)]), "{pictures:?}");
         agent.close();
     })
     .await;
