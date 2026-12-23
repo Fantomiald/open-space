@@ -86,6 +86,16 @@ A screen is a folder of `app/src/screens/`, and it is written without touching a
 - The words, colours, sizes and behaviour are those of the page ([docs/DESIGN.md](../docs/DESIGN.md)). Every control has a name and a role in the accessibility tree and works from the keyboard.
 - Tests are headless, in the screen's folder. `testing.rs` has the whole window on news the test gives; `tools/serve.ts` is a real server with made up data.
 
+## What is open and shown
+
+`core/src/state/desk` holds it, for every screen. Read it from `app.state.desk`: `shown()`, `focused()`, `ui()`. Change it with `app.act(tx, |desk| desk.open_settings(true, None, None))`; the functions are those of `desk::Click`.
+
+- A message for the server that needs nothing more is `desk.send(&ClientMessage::..)`: false, with the reason said, when it cannot leave, and what was typed stays.
+- A screen remembers something of its own (a width, a fold) with `desk.keep(key, value)` and reads it with `app.state.desk.kept(key)`, under the page's key.
+- The time is given, in milliseconds: `tick(now)` makes toasts go, and answering takes `now` too.
+- `PopOut(key)`, `Chime` and `ErrorChime` are changes for the place concerned to act on in `changed`. `presence(visible, here)` says when nobody is looking.
+- With nothing ever remembered, a first start shows the first session; after that the windows come back as they were left, even none.
+
 ## Colours, sizes and fonts
 
 `app/src/theme` is the look of the page, worked out as the page does. A test reads `src/design/tokens.css` and runs `src/design/themes.ts`: a token added or changed there fails until it is here too (Node is needed for it).
@@ -126,6 +136,8 @@ A piece is a folder of `core/src/state/`: a struct with `hear(&Message, &mut Eff
 - Pure Rust: no interface library, no clock and no disk read inside, they are given. Lengths and cuts count UTF-16 units, as JavaScript does.
 - `protocol` holds every message of `shared/protocol.ts`, typed, a file for each domain. It grows: a message or a field is added, one that is read is not renamed. A message the TypeScript gains fails `cargo test` until it is here (or ignored with its reason) and has a sample in `protocol/samples` (`client.jsonl` is also checked against the server, `tools/protocol-samples.test.ts`). What may hold a key is a `Secret`, which prints nothing.
 - A logic taken from the page brings the cases of its TypeScript test, each with the title in the doc comment of the Rust test, and `node native/tools/tests-carried.ts <file.test.ts> ...` names the missing ones. A case that cannot apply is excused in the Rust with `// not carried: <title>` then `// because: <why>`.
+
+What is open (windows, project, view, mods, floating browser), what was seen and the drafts are written there as they change, under the page's keys, on a thread of their own ([memory.rs](app/src/memory.rs)). A build run from its sources writes them only when `ATRIUM_DATA` names a folder.
 
 ## Updates
 
