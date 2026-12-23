@@ -1,5 +1,0 @@
-{
-  "extends": "../../server/tsconfig.json",
-  "include": ["."],
-  "exclude": ["dist*"]
-}
