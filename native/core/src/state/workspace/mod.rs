@@ -8,7 +8,9 @@ use super::store::{Connection, Store, scope};
 use crate::protocol::{ClientMessage, MachineState, Message};
 use crate::rules::machines::{QUIET, named_machine};
 
+pub mod computer;
 pub mod files;
+pub mod lanes;
 pub mod modview;
 pub mod picture;
 pub mod tabs;
@@ -39,12 +41,18 @@ pub enum Change {
     Files(String),
     /// the tabs, what waits to be pasted, the panels open
     Terminals,
+    /// a browser opened, changed or closed; `arrived`: a tester's just went to a page, worth floating in sight
+    Browser { session: String, lane: u64, arrived: bool },
+    /// the apps of the Mac of this session
+    Computer(String),
 }
 
 #[derive(Default)]
 pub struct Workspace {
     pub files: files::Files,
     pub tabs: tabs::Tabs,
+    pub browsers: lanes::Browsers,
+    pub computers: computer::Computers,
     /// the connection and the machines reached when last looked at
     connection: Connection,
     reached: BTreeSet<String>,
@@ -88,6 +96,8 @@ impl Workspace {
     pub fn hear(&mut self, message: &Message, store: &Store, effects: &mut Effects) {
         self.files.hear(message, effects);
         self.tabs.hear(message, effects);
+        self.browsers.hear(message, store, effects);
+        self.computers.hear(message, effects);
         self.follow(store, effects);
     }
 
