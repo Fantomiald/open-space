@@ -210,6 +210,94 @@ pub fn said(message: &str) -> Option<Said> {
     serde_json::from_str(message).ok()
 }
 
+/// Past this many bytes waiting, the oldest output is skipped.
+pub const BACKLOG: usize = 2 << 20;
+/// What stays of it then, at most.
+const KEPT: usize = BACKLOG / 2;
+/// Lines that stay after those of the history: more than a screen has.
+const SPARE: usize = 1000;
+
+/// Output heard and not read yet. A program can write faster than it can be read: what waits is bounded, so that
+/// the window stays close to what the program says now.
+#[derive(Default)]
+pub struct Backlog {
+    pieces: std::collections::VecDeque<String>,
+    bytes: usize,
+}
+
+impl Backlog {
+    /// True when what was skipped leaves a hole in the history.
+    pub fn push(&mut self, data: String) -> bool {
+        self.bytes += data.len();
+        self.pieces.push_back(data);
+        self.bytes > BACKLOG && self.skip()
+    }
+
+    /// Skips the oldest output: what would have left the history anyway, else all but the last `KEPT` bytes.
+    fn skip(&mut self) -> bool {
+        let all: String = self.pieces.drain(..).collect();
+        let mut floor = all.len().saturating_sub(KEPT);
+        let near = &all.as_bytes()[floor..];
+        let whole = near.iter().enumerate().rev().filter(|(_, byte)| **byte == b'\n').nth(HISTORY + SPARE);
+        let cut = match whole {
+            Some((at, _)) => floor + at + 1,
+            None => {
+                // on a line break or before an escape, never inside a sequence
+                match near.iter().take(4096).position(|byte| matches!(byte, b'\n' | 0x1b)) {
+                    Some(at) => floor + at + usize::from(near[at] == b'\n'),
+                    None => {
+                        while !all.is_char_boundary(floor) {
+                            floor += 1;
+                        }
+                        floor
+                    }
+                }
+            }
+        };
+        // whatever was being read is given up, and the colour with it
+        let kept = format!("\x18\x1b[m{}{}", modes(&all[..cut]), &all[cut..]);
+        self.bytes = kept.len();
+        self.pieces.push_back(kept);
+        whole.is_none()
+    }
+
+    /// The next piece to read, `most` bytes at most, or a little more to end a character.
+    pub fn take(&mut self, most: usize) -> Option<String> {
+        let mut piece = self.pieces.pop_front()?;
+        if piece.len() > most {
+            let cut = (most..=piece.len()).find(|at| piece.is_char_boundary(*at)).unwrap_or(piece.len());
+            self.pieces.push_front(piece.split_off(cut));
+        }
+        self.bytes -= piece.len();
+        Some(piece)
+    }
+
+    pub fn waiting(&self) -> usize {
+        self.bytes
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// What `skipped` asked of the terminal itself and still holds: full screen, bracketed paste, mouse, cursor.
+fn modes(skipped: &str) -> String {
+    // the last word on each, in the order they were said
+    let mut held: Vec<(&str, u8)> = Vec::new();
+    for (at, mark) in skipped.match_indices("\x1b[?") {
+        let rest = &skipped[at + mark.len()..];
+        let Some(end) = rest.find(|c: char| !(c.is_ascii_digit() || c == ';')) else { continue };
+        let (number, letter) = (&rest[..end], rest.as_bytes()[end]);
+        // 2026 holds the drawing back: nothing to keep
+        if matches!(letter, b'h' | b'l') && number != "2026" {
+            held.retain(|(known, _)| *known != number);
+            held.push((number, letter));
+        }
+    }
+    held.iter().map(|(number, letter)| format!("\x1b[?{number}{}", char::from(*letter))).collect()
+}
+
 /// What the parser says as it reads, kept until it is looked at.
 #[derive(Clone, Default)]
 struct Heard(Rc<RefCell<Vec<Event>>>);
@@ -350,17 +438,26 @@ fn web(address: &str) -> bool {
     address.starts_with("http://") || address.starts_with("https://")
 }
 
+/// What no address holds.
+fn ends_address(character: char) -> bool {
+    character.is_whitespace() || character.is_control() || "<>\"'`{}|\\^".contains(character)
+}
+
 /// Where a written address ends: the punctuation of the sentence around it is not part of it.
 fn address(written: &[char]) -> usize {
-    let mut end = written.iter().position(|c| c.is_whitespace() || c.is_control() || "<>\"'`{}|\\^".contains(*c)).unwrap_or(written.len());
+    let mut end = written.iter().position(|c| ends_address(*c)).unwrap_or(written.len());
+    let count = |wanted: char| written[..end].iter().filter(|c| **c == wanted).count();
+    // brackets closed and never opened in the address
+    let mut round = count(')').saturating_sub(count('('));
+    let mut square = count(']').saturating_sub(count('['));
     while end > 0 {
-        let last = written[end - 1];
-        let unopened = |open: char| written[..end].iter().filter(|c| **c == open).count() < written[..end].iter().filter(|c| **c == last).count();
-        if ".,;:!?".contains(last) || (last == ')' && unopened('(')) || (last == ']' && unopened('[')) {
-            end -= 1;
-        } else {
-            break;
+        match written[end - 1] {
+            ')' if round > 0 => round -= 1,
+            ']' if square > 0 => square -= 1,
+            '.' | ',' | ';' | ':' | '!' | '?' => {}
+            _ => break,
         }
+        end -= 1;
     }
     end
 }
@@ -571,12 +668,12 @@ impl Engine {
             line += 1;
         }
         let clicked = clicked?;
-        (0..=clicked).rev().find_map(|start| {
-            let rest = &text[start..];
-            let end = start + address(rest);
-            let found: String = text[start..end].iter().collect();
-            (web(&found) && clicked < end).then_some(found)
-        })
+        // an address has no blank in it: it starts between the last one and the cell. Found first, then measured
+        // once: a line may be very long.
+        let starts = |at: &usize| ["http://", "https://"].iter().any(|scheme| text[*at..].iter().take(scheme.len()).copied().eq(scheme.chars()));
+        let start = (0..=clicked).rev().take_while(|at| !ends_address(text[*at])).find(starts)?;
+        let end = start + address(&text[start..]);
+        (clicked < end).then(|| text[start..end].iter().collect())
     }
 
     /// What a key sends to the program.
@@ -904,6 +1001,76 @@ mod tests {
         assert_eq!(engine.link_at(0, 0), None);
         assert_eq!(engine.link_at(3, 2), None, "the sentence's dot and the words after it");
         assert_eq!(engine.link_at(1, 3), None, "a link to a file");
+    }
+
+    #[test]
+    fn a_very_long_line_is_searched_for_an_address_at_once() {
+        for (written, found) in
+            [("x".repeat(60_000), false), (format!("https://a.example/{}", "b".repeat(20_000)), true), (format!("https://a.example/{}", ")".repeat(20_000)), true)]
+        {
+            let mut engine = engine(100, 20);
+            engine.feed(&written, &Palette::DARK);
+            let cursor = engine.cursor().unwrap();
+            let started = std::time::Instant::now();
+            let link = engine.link_at(cursor.column.saturating_sub(1), cursor.row);
+            assert!(started.elapsed().as_millis() < 200, "{:?}", started.elapsed());
+            // the brackets at the end of the last one close nothing: they are not part of it
+            assert_eq!(link.is_some(), found && !written.ends_with(')'), "{}", &written[..20]);
+        }
+    }
+
+    /// Everything that waits, read by the engine.
+    fn read_all(backlog: &mut Backlog, engine: &mut Engine) {
+        while let Some(piece) = backlog.take(64 * 1024) {
+            engine.feed(&piece, &Palette::DARK);
+        }
+    }
+
+    fn numbered(from: u32, to: u32) -> String {
+        (from..to).map(|number| format!("line {number}\r\n")).collect()
+    }
+
+    #[test]
+    fn what_waits_is_bounded_and_the_history_is_still_whole() {
+        let (mut backlog, mut engine) = (Backlog::default(), engine(20, 5));
+        for batch in 0..100 {
+            assert!(!backlog.push(numbered(batch * 10_000, (batch + 1) * 10_000)), "no hole in the history");
+            assert!(backlog.waiting() <= BACKLOG, "{}", backlog.waiting());
+        }
+        read_all(&mut backlog, &mut engine);
+        assert_eq!(texts(&engine), ["line 999996", "line 999997", "line 999998", "line 999999", ""]);
+        engine.scroll(1_000_000);
+        assert_eq!(engine.scrolled(), HISTORY);
+        let first = 1_000_000 - 4 - HISTORY;
+        assert_eq!(texts(&engine), (first..first + 5).map(|number| format!("line {number}")).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn what_a_program_asked_of_the_terminal_holds_though_the_text_around_is_skipped() {
+        let (mut backlog, mut engine) = (Backlog::default(), engine(20, 5));
+        engine.feed("\x1b[?1049h\x1b[31mred", &Palette::DARK);
+        backlog.push(format!("\x1b[?1049l\x1b[?2004h\x1b[?25l{}", numbered(0, 500_000)));
+        read_all(&mut backlog, &mut engine);
+        assert!(!engine.alternate(), "it left the full screen in what was skipped");
+        assert_eq!(engine.paste("a"), "\x1b[200~a\x1b[201~");
+        assert_eq!(engine.cursor(), None);
+        assert_eq!(first(&engine, '4').foreground, Palette::DARK.foreground);
+    }
+
+    #[test]
+    fn drawing_over_and_over_without_a_new_line_is_bounded_too_and_said() {
+        let (mut backlog, mut engine) = (Backlog::default(), engine(20, 5));
+        let frames = "\x1b[H\x1b[32mframe".repeat(100_000);
+        // cut in the middle of a sequence, as a message may be
+        engine.feed("\x1b[38;2;1", &Palette::DARK);
+        let mut skipped = false;
+        for _ in 0..5 {
+            skipped |= backlog.push(frames.clone());
+            assert!(backlog.waiting() <= BACKLOG, "{}", backlog.waiting());
+        }
+        assert!(skipped);
+        read_all(&mut backlog, &mut engine);
+        assert_eq!(texts(&engine), ["frame", "", "", "", ""]);
     }
 
     #[test]

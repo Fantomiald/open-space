@@ -2,13 +2,12 @@
 //! read by `atrium_core::terminal`; here are the messages to the server, the keys, the mouse and the drawing.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use atrium_core::Part;
 use atrium_core::state::Change;
-use atrium_core::terminal::{self as engine, Cursor, Engine, Line, Mods, Palette, Pick, Pointer, Said, Shape, Tab, Underline, chunks, said};
+use atrium_core::terminal::{self as engine, Backlog, Cursor, Engine, Line, Mods, Palette, Pick, Pointer, Said, Shape, Tab, Underline, chunks, said};
 use rune::tok::{self, Family, TextStyle, type_};
 use rune::{Color, Cx, Drag, El, GridRow, Ime, ImePurpose, Key, KeyEvent, Phase, PointerEvent, Span, TextDecoration, Tx, WheelEvent, col, el, grid, row, text};
 use serde_json::json;
@@ -59,9 +58,11 @@ pub struct Terminal {
     /// the size the server was last told for this shell
     told: Option<(u16, u16)>,
     /// written by the shell, not read yet
-    output: VecDeque<String>,
+    output: Backlog,
     /// what typing did not reach
     unsent: Option<&'static str>,
+    /// output was skipped that the history would have kept
+    skipped: bool,
     requests: u32,
     /// the width of a cell, a guess until measured
     cell: f32,
@@ -96,8 +97,9 @@ impl Default for Terminal {
             lost: false,
             replayed: false,
             told: None,
-            output: VecDeque::new(),
+            output: Backlog::default(),
             unsent: None,
+            skipped: false,
             requests: 0,
             cell: 7.8,
             measured: false,
@@ -167,6 +169,7 @@ fn typed(app: &mut Atrium, data: &str) {
         false if app.state.gone() => Some(GONE),
         false => Some("Not sent: there is no shell to send to yet."),
     };
+    app.terminal.skipped = false;
     app.terminal.engine.to_end();
     app.terminal.engine.unselect();
 }
@@ -207,6 +210,7 @@ fn open(app: &mut Atrium) {
         terminal.shell = Shell::Opening(request, None);
         terminal.told = Some((columns, rows));
         terminal.unsent = None;
+        terminal.skipped = false;
         terminal.output.clear();
         terminal.engine = Engine::new(columns, rows);
     } else {
@@ -291,23 +295,14 @@ fn hear(app: &mut Atrium, message: Said) {
             }
             if replay {
                 app.terminal.output.clear();
+                app.terminal.skipped = false;
                 app.terminal.engine.replay(&data);
                 app.terminal.replayed = true;
             } else {
-                app.terminal.output.push_back(data);
+                app.terminal.skipped |= app.terminal.output.push(data);
             }
         }
     }
-}
-
-/// The next piece of output to read, `most` bytes at most.
-fn next(output: &mut VecDeque<String>, most: usize) -> Option<String> {
-    let mut piece = output.pop_front()?;
-    if piece.len() > most {
-        let cut = (most..=piece.len()).find(|at| piece.is_char_boundary(*at)).unwrap_or(piece.len());
-        output.push_front(piece.split_off(cut));
-    }
-    Some(piece)
 }
 
 fn copy(app: &mut Atrium, tx: &mut Tx) -> bool {
@@ -335,7 +330,13 @@ fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
             tx.read_clipboard(|app: &mut Atrium, content, _| paste(app, content.text()));
             return true;
         }
-        Key::Command('c') if copy(app, tx) => return true,
+        Key::Command('c') if copy(app, tx) => {
+            // Ctrl+C off macOS: it copies once, as in the page, and the next one interrupts
+            if mods.control {
+                app.terminal.engine.unselect();
+            }
+            return true;
+        }
         Key::Command(_) if mac => return true,
         Key::Command(character) => {
             letter = character.to_string();
@@ -613,6 +614,7 @@ fn status(app: &Atrium) -> Option<String> {
     let gone = app.state.gone();
     Some(match &terminal.shell {
         _ if terminal.unsent.is_some() => terminal.unsent?.to_owned(),
+        _ if terminal.skipped => "Output came too fast to be kept whole: some of the history was skipped.".to_owned(),
         _ if gone => return None,
         // not offered again where it cannot work
         shell if matches!(terminal.tabs, Some((false, _))) && !matches!(shell, Shell::Running(_)) => "This server has no terminal.".to_owned(),
@@ -725,14 +727,14 @@ impl Place for Terminal {
         let asked = palette(app.terminal.drawn.borrow().look.0);
         let mut left = PER_FRAME;
         while left > 0
-            && let Some(piece) = next(&mut app.terminal.output, left)
+            && let Some(piece) = app.terminal.output.take(left)
         {
             left = left.saturating_sub(piece.len());
             let answers = app.terminal.engine.feed(&piece, asked);
             send(app, &answers);
             changed = true;
         }
-        if !app.terminal.output.is_empty() {
+        if app.terminal.output.waiting() > 0 {
             tx.wake_after(Duration::ZERO);
         }
         if let Some(until) = app.terminal.engine.held_until() {
@@ -775,6 +777,7 @@ mod tests {
     use atrium_core::Part;
     use atrium_core::link::{News, Outbox};
     use atrium_core::state;
+    use atrium_core::terminal::BACKLOG;
     use futures::channel::mpsc::unbounded;
     use rune::{Env, Ime, Key, KeyEvent, Mods, PhysicalInput, Runtime, WheelEvent};
     use serde_json::{Value, json};
@@ -1016,6 +1019,47 @@ mod tests {
         window.key(Key::Command('c'), Mods::CMD);
         assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("hello world\nsecond"));
         assert_eq!(window.typed(), "", "copying sends nothing");
+    }
+
+    #[test]
+    fn a_program_faster_than_the_window_does_not_pile_up() {
+        let mut window = Window::attached("$ yes\r\n");
+        let burst = output("t1", &"flood\r\n".repeat(150_000), false).to_string();
+        window.rt.update(|app, tx| (0..50).for_each(|_| app.hear(News::Other(burst.clone()), tx)));
+        let waiting = window.rt.state.terminal.output.waiting();
+        assert!(waiting <= BACKLOG, "{waiting}");
+        // what the program says once interrupted shows at once
+        window.hears(output("t1", "^C\r\n$ back", false));
+        window.says("$ back");
+        assert!(!window.tree().contains("skipped"), "nothing that the history would have kept is lost");
+    }
+
+    #[test]
+    fn output_skipped_from_the_history_is_said() {
+        let mut window = Window::attached("$ ");
+        window.hears(output("t1", &"\x1b[Hframe".repeat(600_000), false));
+        window.says("Output came too fast");
+        window.text("q");
+        assert!(!window.tree().contains("Output came too fast"));
+    }
+
+    #[test]
+    fn ctrl_c_copies_a_selection_once_then_interrupts() {
+        let mut window = Window::attached("$ sleep 30");
+        let clipboard = rune::clipboard::memory();
+        window.rt.use_clipboard(&clipboard);
+        let (from, to) = (window.cell(2.0, 0.0), window.cell(9.0, 0.0));
+        window.drag(from, to);
+        // as Linux and Windows report Ctrl+C
+        let interrupt = Mods { cmd: true, ctrl: true, ..Mods::default() };
+        window.key(Key::Command('c'), interrupt);
+        assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("sleep 3"));
+        assert_eq!(window.rt.state.terminal.engine.selected(), None);
+        assert_eq!(window.typed(), "");
+        if cfg!(not(target_os = "macos")) {
+            window.key(Key::Command('c'), interrupt);
+            assert_eq!(window.typed(), "\x03");
+        }
     }
 
     #[test]

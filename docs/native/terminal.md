@@ -10,8 +10,9 @@
 - The 16 colours of `src/design/terminal-palette.ts` (a test compares them), 256 and true colours, at a contrast of 4.5 at least. Bold, dim, italic, underlines, strikethrough, reverse.
 - Wide and combined characters, box drawing, cursor shapes (hollow without the keyboard), the alternate screen, 5,000 lines of history, resize.
 - Keys as `xterm` sends them, dead keys and input methods, bracketed paste, mouse reports and the wheel. Shift keeps the mouse for a selection.
-- Selection by drag, double and triple click, copied without the blanks at the end of lines. Ctrl+C copies it when there is one, as in the page.
+- Selection by drag, double and triple click, copied without the blanks at the end of lines. Ctrl+C copies it when there is one, as in the page (off macOS the selection then goes, so the next Ctrl+C interrupts).
 - Web addresses and the programs' own links open with Cmd+click (Ctrl+click off macOS), `http` and `https` only.
+- A program that writes faster than it can be read: what waits stays under 2 MiB, the oldest is skipped. What the program asked of the terminal (full screen, paste mode, mouse, cursor) is kept, and so are enough lines to fill the history. When a hole is left in the history (huge lines, or a screen redrawn without a new line), it is said.
 - A server that goes, a shell that ends or cannot open: said over the screen, which stays. Nothing is opened again until Enter is pressed.
 
 ## What Rune gave
@@ -31,7 +32,8 @@
 | | |
 | --- | --- |
 | `seq 1 100000` from a real shell, release, headless | read in 0.23 s, longest frame 12.6 ms |
-| 100,000 coloured lines in one message (`cargo test --release -p atrium-rune flood -- --ignored --nocapture`) | 20 frames, longest 7.7 ms |
+| 100,000 coloured lines in one message (`cargo test --release -p atrium-rune flood -- --ignored --nocapture`) | 2 frames, longest 7.2 ms |
+| `yes` for 10 s in a real shell, then Ctrl+C | the answer shows 64 ms later, at most 1.8 MiB waiting, longest frame 8.3 ms |
 | The window drawing while a shell prints 100,000 lines | no frame over 16.67 ms after the first |
 
 ## Not there
