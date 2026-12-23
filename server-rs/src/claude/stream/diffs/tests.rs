@@ -153,3 +153,13 @@ fn gives_all_a_change_asks_for() {
     let several = whole_change("Edit", &json!({ "file_path": file, "old_string": "one", "new_string": "1", "others": [second] }), &folder);
     assert_eq!((several.text, several.whole), (format!("{file}\n\n-one\n+1\n\n{folder}/new.md\n\n+hi"), true));
 }
+
+// opening a pipe waits for a writer: nothing else of the server would run until one came
+#[cfg(unix)]
+#[test]
+fn says_nothing_of_a_pipe_rather_than_wait_on_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let pipe = folder.path().join("pipe");
+    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    assert_eq!(request_diff("Write", &json!({ "file_path": pipe.to_str(), "content": "x" }), None, false), None);
+}
