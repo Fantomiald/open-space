@@ -6,7 +6,7 @@ use serde::Serialize;
 use shared::types::{
     AccountInfo, AccountsBrowser, Agent, AgentRole, Dashboard, Effort, FollowMode, LaunchChoice, LibraryAgent, ListSections, ModInfo, ModSettings, PermissionDecision, Preferences,
     PullRequestLink, RunTune, SessionInfo, SpawnedPolicy, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TuneChange, WorkerCli, WorkerInfo,
-    WorkerKind, WorkerModel,
+    WorkerKind,
 };
 
 use super::Caller;
@@ -58,17 +58,7 @@ pub struct StartOptions {
     pub from_run: bool,
 }
 
-/// An agent a session may run on besides Claude; `refusal`: why it cannot start one now, None when it can. `efforts`:
-/// Claude Code's efforts its own effort option takes, as it last said (None: unknown, or it has no such option).
-#[derive(Debug, Clone, PartialEq)]
-pub struct SessionAgent {
-    pub cli: WorkerCli,
-    pub name: String,
-    pub refusal: Option<String>,
-    pub models: Vec<WorkerModel>,
-    pub model: String,
-    pub efforts: Option<Vec<Effort>>,
-}
+pub use crate::automation::watch::session_agent::SessionAgent;
 
 /// What a session hands to an external agent.
 #[derive(Debug, Clone, PartialEq)]

@@ -30,6 +30,11 @@ static CLAUDE_ALIAS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:def
 /// server/workers/registry.ts isModelName
 static MODEL_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,99}$").expect("a pattern"));
 
+/// Whether a CLI can take this model name after its model flag: never read as an option of its own.
+pub fn is_model_name(model: &str) -> bool {
+    MODEL_NAME.is_match(model).unwrap_or(false)
+}
+
 fn same(one: &str, other: &str) -> bool {
     text::trim(one).to_lowercase() == text::trim(other).to_lowercase()
 }
@@ -84,7 +89,7 @@ pub fn agent_model_pick(agent: &SessionAgent, asked: &str) -> ModelPick {
     if let Some(found) = found {
         return ModelPick::model(&found.id);
     }
-    if !agent.models.is_empty() || !MODEL_NAME.is_match(asked).unwrap_or(false) {
+    if !agent.models.is_empty() || !is_model_name(asked) {
         return ModelPick::note((st().triggers.mcp.agent_model_fallback)(&agent.name, asked, &agent.model, &listed_models(&agent.models)));
     }
     ModelPick { model: Some(asked.to_owned()), note: Some((st().triggers.mcp.agent_model_unchecked)(&agent.name, asked)) }

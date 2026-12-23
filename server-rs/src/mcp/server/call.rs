@@ -92,7 +92,7 @@ pub struct FoundAccount {
 }
 
 /// `String(value)`, for an error that names what was asked.
-fn said(value: Option<&Value>) -> String {
+pub fn said(value: Option<&Value>) -> String {
     match value {
         None => "undefined".to_owned(),
         Some(Value::String(words)) => words.clone(),
