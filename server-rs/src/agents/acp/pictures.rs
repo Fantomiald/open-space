@@ -1,7 +1,9 @@
 //! The pictures an agent makes: found in what a call says or in its words, then read, only from its own picture folders.
 
+use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::io::Read;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -11,7 +13,7 @@ use base64::Engine;
 use base64::alphabet;
 use base64::engine::DecodePaddingMode;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD};
-use fancy_regex::Regex;
+use fancy_regex::{Captures, Regex};
 use serde_json::Value;
 use shared::types::{ImageType, ImageUpload};
 use tokio::time::Instant;
@@ -189,30 +191,78 @@ fn is_picture_path(file: &str) -> bool {
     extension.is_some_and(|extension| PICTURE_EXTENSIONS.contains(&extension.as_str()))
 }
 
-/// The end of a picture's name, where a word of ASCII ends (`\b` of JavaScript).
-const PICTURE_END: &str = r"\.(?:png|jpe?g|webp|gif)(?![A-Za-z0-9_])";
+/// A longer path names no file: no system opens it. It also bounds what a line naming a folder again and again can give.
+const MAX_PATH_SAID: usize = 4096;
+
+/// Where the characters `break_at` picks are, to find the next one without reading the text again.
+fn places(text: &str, break_at: impl Fn(char) -> bool) -> Vec<usize> {
+    text.char_indices().filter(|&(_, c)| break_at(c)).map(|(at, _)| at).collect()
+}
+
+/// The first of the sorted `places` at or after `from`.
+fn next_of(places: &[usize], from: usize) -> Option<usize> {
+    places.get(places.partition_point(|&place| place < from)).copied()
+}
 
 /// The absolute paths of pictures an agent wrote in its words, bare or as file:// links (Antigravity's image-generator
 /// answers with one). A path with spaces is only found under one of `folders`. Never a network path nor a web address.
+///
+/// The words may be long, and are read on the server's one thread. No pattern here looks around (`(?=`, `(?<!`): such a one
+/// backtracks, on a budget a long answer runs out of. What is around a match is looked at by hand.
 pub fn text_pictures(text: &str, folders: &[String]) -> Vec<PictureRef> {
-    static SCHEME: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)file:///?(?=[A-Za-z]:)|file://(?=/)"));
-    static BARE: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r#"(?i)(?<![A-Za-z0-9_.~/\\%])(?:/(?![\\/])|[A-Za-z]:[\\/])[^\s"'`<>()\]]+?{PICTURE_END}"#)));
-    let plain = SCHEME.replace_all(text, " ").into_owned();
-    let mut paths: Vec<String> = BARE.find_iter(plain.as_str()).filter_map(Result::ok).map(|found| found.as_str().to_owned()).collect();
-    for folder in folders {
-        // each place the text names the folder (with either slash): the picture path that starts there, spaces included
-        let start = folder.split(['\\', '/']).map(|part| fancy_regex::escape(part).into_owned()).collect::<Vec<_>>().join(r"[\\/]");
-        let Ok(under) = Regex::new(&format!(r#"(?i)(?=({start}[\\/][^\r\n"'`<>]*?{PICTURE_END}))"#)) else { continue };
-        paths.extend(under.captures_iter(plain.as_str()).filter_map(Result::ok).filter_map(|found| Some(found.get(1)?.as_str().to_owned())));
-    }
-    let mut files: Vec<PictureRef> = Vec::new();
-    for path in paths {
-        let file = PictureRef::File(PathBuf::from(decoded(&path)));
-        if !files.contains(&file) {
-            files.push(file);
+    static SCHEME: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i:file)://(/[A-Za-z]:|[A-Za-z]:|/)"));
+    static EXTENSION: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\.(?:png|jpe?g|webp|gif)"));
+    // the link's scheme goes, its path stays: `file:///C:/x` is `C:/x`, `file:///x` is `/x`
+    let plain = SCHEME.replace_all(text, |link: &Captures<'_, str>| match &link[1] {
+        "/" => " /".to_owned(),
+        drive => format!(" {}", drive.trim_start_matches('/')),
+    });
+    let plain: &str = &plain;
+    let in_a_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    // where a picture's name ends: its extension, then no more of the word
+    let names: Vec<Range<usize>> = EXTENSION.find_iter(plain).filter_map(Result::ok).map(|found| found.range()).filter(|name| !plain[name.end..].starts_with(in_a_word)).collect();
+    let name_after = |from: usize| names.get(names.partition_point(|name| name.start < from)).cloned();
+    // whether a path from `start` to the end of `name` holds none of `breaks` after `from`
+    let whole = |breaks: &[usize], start: usize, from: usize, name: &Range<usize>| name.end - start <= MAX_PATH_SAID && next_of(breaks, from).is_none_or(|at| at >= name.start);
+    let mut paths: Vec<&str> = Vec::new();
+
+    // bare: `/…` or `C:\…` up to the first picture's name, no space nor quote nor bracket in between
+    let breaks = places(plain, |c| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}') || "\"'`<>()]".contains(c));
+    let mut said_until = 0;
+    for (start, first) in plain.char_indices() {
+        if start < said_until || !(first == '/' || first.is_ascii_alphabetic()) || plain[..start].ends_with(|c: char| in_a_word(c) || ".~/\\%".contains(c)) {
+            continue;
+        }
+        let root = match plain.as_bytes()[start + 1..] {
+            [b'/' | b'\\', ..] if first == '/' => continue,
+            _ if first == '/' => 1,
+            [b':', b'/' | b'\\', ..] => 3,
+            _ => continue,
+        };
+        // at least one character between the root and the extension
+        let Some(next) = plain[start + root..].chars().next() else { continue };
+        if let Some(name) = name_after(start + root + next.len_utf8()).filter(|name| whole(&breaks, start, start + root, name)) {
+            said_until = name.end;
+            paths.push(&plain[start..name.end]);
         }
     }
-    files
+
+    // under one of the folders, with either slash, spaces included: at each place the text names it
+    let breaks = places(plain, |c| "\r\n\"'`<>".contains(c));
+    for folder in folders {
+        let start = folder.split(['\\', '/']).map(|part| fancy_regex::escape(part).into_owned()).collect::<Vec<_>>().join(r"[\\/]");
+        let Ok(under) = Regex::new(&format!(r"(?i){start}[\\/]")) else { continue };
+        let mut from = 0;
+        while let Ok(Some(found)) = under.find_from_pos(plain, from) {
+            from = found.start() + plain[found.start()..].chars().next().map_or(1, char::len_utf8);
+            if let Some(name) = name_after(found.end()).filter(|name| whole(&breaks, found.start(), found.end(), name)) {
+                paths.push(&plain[found.start()..name.end]);
+            }
+        }
+    }
+
+    let mut seen = HashSet::new();
+    paths.into_iter().map(decoded).filter(|file| seen.insert(file.clone())).map(|file| PictureRef::File(PathBuf::from(file))).collect()
 }
 
 /// `decodeURIComponent`, the text as it is where that would throw.
@@ -460,12 +510,47 @@ mod tests {
             files(&[r"C:\Users\u\.gemini\antigravity-cli\brain\b\fox.png"]),
             "a bare Windows path"
         );
+        // a drive is one of the 26 letters: the long s is not one, as today
+        assert_eq!(text_pictures("/pfile://\u{17f}:.jpeg", &[]), files(&["/pfile://\u{17f}:.jpeg"]));
     }
 
     /// never takes a web address nor another computer for a file
     #[test]
     fn never_takes_a_web_address_nor_another_computer_for_a_file() {
         assert_eq!(text_pictures("See https://evil.example/share/a.png, file://evil.example/s/a.png, //evil.example/s/a.png and file:////evil.example/s/a.png", &[]), vec![]);
+    }
+
+    /// An agent's answer may be long: nothing is lost in it, and it does not hold the server's one thread.
+    #[test]
+    fn reads_a_long_answer_whole_and_quickly() {
+        let folder = "/home/u/brain".to_owned();
+        let picture = "/home/u/brain/b/fox.png";
+        let said = format!(" saved at {picture} done");
+        let folders = std::slice::from_ref(&folder);
+        let started = std::time::Instant::now();
+        for (name, before) in [
+            ("words", "word ".repeat(400_000)),
+            ("one word", "a".repeat(2_000_000)),
+            ("a blob starting with a slash", format!("/{}", "a".repeat(2_000_000))),
+            ("slashes", "/a".repeat(100_000)),
+            ("links", "file:/ file:// ".repeat(100_000)),
+            ("words after the folder", format!("{folder}/{}", "a ".repeat(500_000))),
+        ] {
+            let found = text_pictures(&(before + &said), folders);
+            assert!(found.contains(&PictureRef::File(PathBuf::from(picture))), "{name}: {} found", found.len());
+        }
+        // the folder named again and again on one line: what is too long to be a file's path is left aside
+        for times in [1_000, 50_000] {
+            let found = text_pictures(&(format!("{folder}/x ").repeat(times) + &said), folders);
+            assert!(found.contains(&PictureRef::File(PathBuf::from(picture))), "{times} times");
+            assert!(found.len() < 500 && found.iter().all(|each| matches!(each, PictureRef::File(file) if file.as_os_str().len() <= 4096)), "{times} times: {}", found.len());
+        }
+        // many different pictures, each kept once
+        let many: String = (0..100_000).map(|index| format!("/p/{index}.png /p/{index}.png ")).collect();
+        assert_eq!(text_pictures(&many, &[]).len(), 100_000);
+        let output = "x".repeat(2_000_000) + " It will be saved as /tmp/i/image_1 with the extension of its real format";
+        assert_eq!(open_code_pictures(&ToolCallUpdateFields::new(), &output).len(), usize::from(cfg!(unix)) + usize::from(cfg!(windows)));
+        assert!(started.elapsed() < Duration::from_secs(30), "{:?}", started.elapsed());
     }
 
     /// finds a path with spaces under one of the agent’s folders, with either slash
