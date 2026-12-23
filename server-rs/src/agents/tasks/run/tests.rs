@@ -9,14 +9,14 @@ use std::time::{Duration, Instant};
 use agent_client_protocol_schema::v1::ToolCallUpdate;
 use serde_json::{Value, json};
 use shared::accounts::providers::{BUILT_IN_CLIS, IMAGE_AGENTS};
-use shared::types::{ImageType, ImageUpload, PermissionMode, WorkerKind};
+use shared::types::{ImageType, ImageUpload, WorkerKind};
 use tokio::task::LocalSet;
 use tokio::time::sleep;
 
 use super::*;
 use crate::agents::acp::replay::{Played, play, recorded, replay};
 use crate::agents::acp::transport::exited;
-use crate::agents::specs::agents::{open_code_mode_env, spec_of};
+use crate::agents::specs::agents::spec_of;
 use crate::agents::tasks::testing::{git, repo_with, scratch, write};
 use crate::i18n::st;
 
@@ -414,6 +414,9 @@ async fn a_review_takes_the_first_read_only_mode_offered() {
 #[cfg(unix)]
 #[tokio::test]
 async fn open_code_runs_with_the_rules_of_its_kind() {
+    use crate::agents::specs::agents::open_code_mode_env;
+    use shared::types::PermissionMode;
+
     run(async {
         let config = async |kind: WorkerKind| {
             let script = "printf %s \"${OPENCODE_CONFIG_CONTENT:-none}\" >&2; exit 3".to_owned();

@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use crate::files::guard::paths::real_path;
 
@@ -46,7 +46,7 @@ pub fn repo_with(files: &[(&str, &str)]) -> Scratch {
 pub fn program(file: &Path, script: &str) {
     use std::io::Write;
     fs::create_dir_all(file.parent().unwrap()).unwrap();
-    let mut writer = Command::new("/bin/sh").args(["-c", "cat > \"$0\" && chmod 755 \"$0\""]).arg(file).stdin(Stdio::piped()).spawn().unwrap();
+    let mut writer = Command::new("/bin/sh").args(["-c", "cat > \"$0\" && chmod 755 \"$0\""]).arg(file).stdin(std::process::Stdio::piped()).spawn().unwrap();
     writer.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
     assert!(writer.wait().unwrap().success());
 }
