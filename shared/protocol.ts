@@ -3,7 +3,7 @@
 // (no compilation step), and so does Vite.
 import type { GitAction, GitFile, GitOutcome, GitRange, GitState, MergeMethod, PrAction, PrDetail, PrPilot } from './git.ts';
 import type { CutReason } from './cuts.ts';
-import type { RailShortcut } from './rail.ts';
+import type { RailPage, RailShortcut } from './rail.ts';
 import type { Absence } from './absence.ts';
 import type { AccountColor } from './account-colors.ts';
 import type { CustomStyle, SavedStyle } from './custom-style.ts';
@@ -904,6 +904,8 @@ export interface Preferences extends WorkerPreferences {
   railMods?: string[];
   modSort?: ModSort;
   railShortcuts?: RailShortcut[];
+  /** the pages taken off the rail; absent: they all show */
+  railHidden?: RailPage[];
   /** the user's MCP servers each account's sessions start without (Tools page); absent: every account sees them all */
   hiddenServers?: HiddenServers;
   /** the connection each account or agent uses of each tool (Tools page); absent: the first one */

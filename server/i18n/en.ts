@@ -612,6 +612,7 @@ export const en: ServerDictionary = {
       noMachine: (name: string, known: string[]) => (known.length ? `No computer "${name}", or several. The linked computers: ${known.join(', ')}.` : 'No other computer is linked: the user links one in Settings > Devices.'),
       noStart: 'Give cwd (an absolute path on that computer) and prompt.',
       badShortcuts: 'railShortcuts is a list of 6 shortcuts at most, none twice: {kind, id}, kind among pipeline, trigger, command, session.',
+      badRailHidden: (pages: readonly string[]) => `railHidden is a list of pages, none twice, among ${pages.join(', ')}.`,
       macNotConfirmed: 'Not turned on: the yes only counts when given in Atrium, at the Mac (not from a phone, Telegram or the Claude app). Tell the user.',
       macAlreadyOn: 'Your session already has the Mac\'s apps.',
       macTurningOn: (missing: string[]) => `Turned on. End your turn now: Atrium relaunches your session with their tools and tells you to go on.${missing.length ? ` Still missing: ${missing.join(', ')}. The user sees what to do in the Mac apps tab.` : ''}`,

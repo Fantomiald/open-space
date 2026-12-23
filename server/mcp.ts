@@ -42,7 +42,7 @@ import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
 import { changedPipeline, changedTrigger, listAnswer, shortPipeline, shortSession, shortTrigger, type Listing } from './mcp-short.ts';
 import { isSavedTag, MAX_SAVED_TAGS, MAX_TAG, MAX_TAGS, withoutTag, withTags } from '../shared/tags.ts';
-import { MAX_RAIL_SHORTCUTS, parseRailShortcuts } from '../shared/rail.ts';
+import { MAX_RAIL_SHORTCUTS, parseRailHidden, parseRailShortcuts, RAIL_PAGES } from '../shared/rail.ts';
 import { TOOLS as CATALOG_TOOLS } from '../shared/tools.ts';
 import type { MachineKnown } from '../shared/machines.ts';
 import { homeRelativePath, MAX_RULES, NO_RULES, parseRule, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, seenRepos, STATUS_TAGS, statusRows, type RuleAction, type TagRules } from '../shared/tag-rules.ts';
@@ -69,7 +69,7 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 export const MCP_SETTINGS = [
   'language', 'notifications', 'autoTag', 'autoTagRule', 'gitSuggest', 'gitStyle', 'gitRule', 'gitPullRule', 'gitReview', 'gitMerge', 'savedTags', 'autoTagFallback', 'sectionsByTag', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'aquarium',
-  'copyOnSelect', 'promptSuggestions', 'isolate', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount', 'railMods', 'railShortcuts', 'modSort', 'automataPaused', 'tagRules', 'maxLive',
+  'copyOnSelect', 'promptSuggestions', 'isolate', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount', 'railMods', 'railShortcuts', 'railHidden', 'modSort', 'automataPaused', 'tagRules', 'maxLive',
 ] as const satisfies readonly (keyof Preferences)[];
 
 /** A session's key to the MCP server, from Open Space's secret. */
@@ -806,7 +806,7 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   { name: 'get_settings', description: `Reads Atrium settings that are safe to change: ${MCP_SETTINGS.join(', ')}. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to ${MAX_MAX_LIVE}), how many of them runs of triggers and pipeline agents may take (forRuns: ${KEPT_PLACES} are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy).`, inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'update_settings', description: `Changes some of these Atrium settings: ${MCP_SETTINGS.join(', ')}. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its ${MAX_RAIL_SHORTCUTS} shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, ${MIN_MAX_LIVE} to ${MAX_MAX_LIVE}, ${KEPT_PLACES} of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
+  { name: 'update_settings', description: `Changes some of these Atrium settings: ${MCP_SETTINGS.join(', ')}. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its ${MAX_RAIL_SHORTCUTS} shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; railHidden: the pages taken off the rail, among ${RAIL_PAGES.join(', ')}, [] to show them all; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, ${MIN_MAX_LIVE} to ${MAX_MAX_LIVE}, ${KEPT_PLACES} of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
 ];
 
 /**
@@ -2361,6 +2361,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         if (unknown.length) return failure(st.triggers.mcp.railUnknown(unknown, known));
       }
       if (asked.railShortcuts !== undefined && parseRailShortcuts(asked.railShortcuts)?.length !== asArray(asked.railShortcuts).length) return failure(st.triggers.mcp.badShortcuts);
+      if (asked.railHidden !== undefined && parseRailHidden(asked.railHidden)?.length !== asArray(asked.railHidden).length) return failure(st.triggers.mcp.badRailHidden(RAIL_PAGES));
       await api.changeSettings(asked);
       const settings = api.settings();
       return text({ ...Object.fromEntries(Object.keys(asked).map((key) => [key, settings[key as keyof Preferences]])), ...(asked.maxLive === undefined ? {} : { places: api.places() }) });

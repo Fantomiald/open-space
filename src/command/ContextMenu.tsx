@@ -10,6 +10,10 @@ const ITEMS = 'button[role^="menuitem"]:not(:disabled)';
 
 interface OpenMenu<Target> { target: Target; at: Point; keyboard: boolean; anchor: HTMLElement; id: number }
 
+/**
+ * The menu of a right click, a long press or Shift+F10. `beside`: it opens beside its element instead of at the pointer;
+ * 'focused' does so from the keyboard only, beside the focused button, for an element that holds several (the rail).
+ */
 export function useContextMenu<Target>() {
   const [menu, setMenu] = useState<OpenMenu<Target> | null>(null);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -26,10 +30,12 @@ export function useContextMenu<Target>() {
     setMenu({ target, at: { x: event.clientX, y: event.clientY }, keyboard: false, anchor: event.currentTarget as HTMLElement, id: count.current });
   };
 
-  const triggers = (target: Target, beside = false) => {
+  const triggers = (target: Target, beside: boolean | 'focused' = false) => {
     const open = (anchor: HTMLElement, at: Point, keyboard: boolean) => {
-      const box = anchor.getBoundingClientRect();
-      const place = beside ? { x: box.right + 8, y: box.top } : keyboard ? { x: box.left + 16, y: box.bottom } : at;
+      const byFocus = beside === 'focused' && keyboard;
+      const focused = byFocus && anchor.contains(document.activeElement) ? document.activeElement : null;
+      const box = (focused ?? anchor).getBoundingClientRect();
+      const place = beside === true || byFocus ? { x: box.right + 8, y: box.top } : keyboard ? { x: box.left + 16, y: box.bottom } : at;
       count.current += 1;
       setMenu({ target, at: place, keyboard, anchor, id: count.current });
     };

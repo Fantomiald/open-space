@@ -14,7 +14,7 @@ import {
   Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
   CircleCheck, CircleOff, Cloud, Cpu, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, Server, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, Triangle,
   Bug, Database, Package, ChartPie, Target, Table, SquareKanban, Mail, Send, Ticket, Flag, Bookmark, AlarmClock, BookOpen, Briefcase, Building2, Lightbulb, Music, Headphones, Gamepad2, CreditCard, Wallet, Receipt, ShoppingCart, Store, Gift, Flame, Leaf, PawPrint, Coffee, Utensils, BicepsFlexed, GraduationCap, Car, Plane, Map as MapShape, Compass,
-  type LucideIcon,
+  PanelLeft, PanelLeftDashed, type LucideIcon,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
@@ -255,6 +255,9 @@ export const PullRequestDraftIcon = icon(GitPullRequestDraft);
 export const PullRequestClosedIcon = icon(GitPullRequestClosed);
 /** stop watching a pull request */
 export const UnwatchIcon = icon(EyeOff);
+/** The pages of the rail: choosing those it shows, taking one off. */
+export const RailIcon = icon(PanelLeft);
+export const RailHideIcon = icon(PanelLeftDashed);
 export const KeepIcon = icon(Archive);
 export const CleanIcon = icon(Eraser);
 

@@ -1,3 +1,9 @@
+/** The pages of the rail that can be hidden. Sessions, the search and the settings always stay. */
+export const RAIL_PAGES = ['pipelines', 'automata', 'tools', 'mods', 'dashboards'] as const;
+export type RailPage = (typeof RAIL_PAGES)[number];
+
+export const parseRailHidden = (raw: unknown): RailPage[] | null => (Array.isArray(raw) ? RAIL_PAGES.filter((page) => raw.includes(page)) : null);
+
 export const RAIL_SHORTCUT_KINDS = ['pipeline', 'trigger', 'command', 'session'] as const;
 export type RailShortcutKind = (typeof RAIL_SHORTCUT_KINDS)[number];
 export interface RailShortcut { kind: RailShortcutKind; id: string }

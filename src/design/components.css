@@ -2050,7 +2050,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-list__title .cp-list__add .cp-icon { width: 0.875rem; height: 0.875rem; color: inherit; }
 .cp-list__group[data-drop='session'] { border-radius: var(--radius-md); background: var(--color-accent-soft); }
 .cp-list__group[data-drop='section'] { box-shadow: inset 0 2px 0 var(--color-accent); }
-:is(.cp-list__entry, .cp-list__title)[data-carried] { opacity: 0.35; }
+:is(.cp-list__entry, .cp-list__title, .cp-header__pin)[data-carried] { opacity: 0.35; }
 .cp-list__rename { width: 100%; height: 1.75rem; padding: 0 var(--space-2); border: var(--border-width) solid var(--color-focus); border-radius: var(--radius-sm); background: var(--color-surface-sunken); color: var(--color-text); font: inherit; font-size: var(--text-sm); text-transform: none; letter-spacing: 0; outline: none; }
 .cp-list__hint { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--weight-regular); color: var(--color-text-muted); }
 .cp-list__item {
