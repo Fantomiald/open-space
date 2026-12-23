@@ -16,17 +16,16 @@ use shared::lists::pending::{MAX_DISMISSED, clean_pending};
 use shared::lists::session_names::is_numbered_name;
 use shared::lists::tags::{parse_tags_by_hand, stored_tags};
 use shared::types::{
-    AccountsBrowser, BranchStatus, ChecksState, CodeRepo, ContextFill, Effort, Forge, Handoff, LimitOrigin, Manual, MergeProblem, MergeState, Num, PendingItem, PendingSwitch,
-    PermissionMode, PullRequestLink, PullRequestState, QueuedMessage, Quota, QuotaWindow, Record, ReviewState, SessionInfo, SessionResult, SessionState, SlashCommand,
-    SwitchReason, TeamTag, TriggerTag, WorktreeInfo,
+    AccountsBrowser, BranchStatus, CodeRepo, ContextFill, Effort, Handoff, LimitOrigin, Manual, MergeProblem, MergeState, Num, PendingItem, PendingSwitch, PermissionMode,
+    QueuedMessage, Quota, QuotaWindow, Record, SessionInfo, SessionResult, SessionState, SlashCommand, SwitchReason, TeamTag, TriggerTag, WorktreeInfo,
 };
 
 use crate::base::json::{self, Value, as_array, as_json, as_number, as_string};
 use crate::base::stored_file::{read_stored_json, write_whole};
 use crate::base::text;
+use crate::git::changes::pull_requests::parse_pull_request_links;
 
 const MAX_FIRST_MESSAGE: i64 = 300;
-const MAX_PULL_REQUESTS: usize = 20;
 
 /// What sessions.json holds. `limit_questions` is handed on as it was read, to what keeps the questions.
 #[derive(Debug, Default)]
@@ -429,52 +428,4 @@ fn parse_queue(raw: &Value) -> Option<Vec<QueuedMessage>> {
         })
         .collect();
     (!queued.is_empty()).then_some(queued)
-}
-
-/// An owner's or a repository's name, never `.` or `..`.
-fn is_segment(name: &str) -> bool {
-    !matches!(name, "" | "." | "..") && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
-}
-
-/// forges.ts `parsePullRequestUrl`, as far as saying whether an address is one: …/OWNER/REPO/pull/N or …/pulls/N.
-fn is_pull_request_url(address: &str) -> bool {
-    let Ok(url) = url::Url::parse(text::trim(address)) else { return false };
-    if !matches!(url.scheme(), "https" | "http") {
-        return false;
-    }
-    let segments: Vec<&str> = url.path().split('/').filter(|segment| !segment.is_empty()).collect();
-    let number = |at: usize| segments.get(at).filter(|number| number.len() <= 9 && number.bytes().all(|byte| byte.is_ascii_digit()));
-    let at = (2..segments.len()).find(|&at| matches!(segments[at], "pull" | "pulls") && number(at + 1).is_some());
-    at.is_some_and(|at| is_segment(segments[at - 2]) && is_segment(segments[at - 1]) && number(at + 1).is_some_and(|number| number.bytes().any(|digit| digit != b'0')))
-}
-
-/// The pull requests of a saved session, each checked (forges.ts `parsePullRequestLinks`).
-fn parse_pull_request_links(raw: &Value) -> Option<Vec<PullRequestLink>> {
-    let mut links: Vec<PullRequestLink> = as_array(raw).iter().filter_map(parse_pull_request_link).collect();
-    links.drain(..links.len().saturating_sub(MAX_PULL_REQUESTS));
-    (!links.is_empty()).then_some(links)
-}
-
-fn parse_pull_request_link(item: &Value) -> Option<PullRequestLink> {
-    let field = |key: &str| as_string(&item[key], "");
-    let (host, repo, address) = (field("host"), field("repo"), field("url"));
-    let number = as_number(&item["number"], 0.0);
-    let of_a_repository = repo.split('/').count() == 2 && repo.split('/').all(is_segment);
-    if host.is_empty() || text::len(host) > 300 || !of_a_repository || !whole(number) || number < 1.0 || !is_pull_request_url(address) || text::len(address) > 2000 {
-        return None;
-    }
-    let short = |key: &str, max: i64| (!field(key).is_empty()).then(|| text::slice(field(key), 0, Some(max)));
-    // the words of the states are those of the types: another is no state
-    let link: PullRequestLink = serde_json::from_value(json!({
-        "forge": field("forge"), "host": host, "repo": repo, "number": number, "url": address, "title": text::slice(field("title"), 0, Some(300)),
-        "state": field("state"), "base": short("base", 200), "head": short("head", 200), "checks": field("checks"), "review": field("review"),
-        "headSha": short("headSha", 100), "changesAt": short("changesAt", 100), "watched": item["watched"] == true,
-        "checkedAt": as_number(&item["checkedAt"], 0.0).max(0.0),
-    }))
-    .ok()?;
-    let known = !matches!(link.forge, Forge::Other(_))
-        && !matches!(link.state, PullRequestState::Other(_))
-        && !matches!(link.checks, ChecksState::Other(_))
-        && !matches!(link.review, ReviewState::Other(_));
-    known.then_some(link)
 }
