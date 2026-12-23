@@ -13,7 +13,7 @@ import type { Principal } from './security.ts';
 export type Caller = Principal & { computer?: boolean };
 
 const MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>([
-  'log', 'presence', 'seen',
+  'log', 'presence', 'seen', 'unread',
   'create', 'directories', 'folderInfo', 'conversations',
   'send', 'answer', 'reply', 'secrets', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'stopWorker', 'dismissPending', 'dismissSuggestedTag', 'pullRequest', 'forgetSecrets',
   'rename', 'tags', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate', 'fork', 'previewRewind', 'rewind', 'undoRewind', 'retry', 'showVersion',

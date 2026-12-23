@@ -43,6 +43,7 @@ export const session = {
     restTitle: 'Arrête l’agent, un message le relance',
     wake: 'Réveiller',
     wakeTitle: 'Revient dans sa section, prête',
+    markUnread: 'Marquer comme non lu',
     pin: 'Épingler en haut',
     unpin: 'Désépingler',
     switchOff: 'Éteindre',

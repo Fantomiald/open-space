@@ -930,6 +930,7 @@ export class Session {
     this.info.quietFrom = undefined;
     this.info.rewound = undefined;
     this.info.versions = undefined;
+    this.info.unread = undefined;
     const command = /^\/(\S+)/.exec(clean)?.[1];
     if (command) this.info.command = command;
     if (command === 'compact') this.info.compacting = 'manual';
@@ -2172,8 +2173,15 @@ export class Session {
   /** The user saw it up to `seq` on one of their screens: never back (another screen saw further), never past the last event. */
   markSeen(seq: number) {
     const seen = Math.min(seq, this.deps.log.lastSeq);
-    if (seen <= (this.info.seenSeq ?? 0)) return;
-    this.info.seenSeq = seen;
+    if (seen <= (this.info.seenSeq ?? 0) && !this.info.unread) return;
+    this.info.seenSeq = Math.max(seen, this.info.seenSeq ?? 0);
+    this.info.unread = undefined;
+    this.publish();
+  }
+
+  markUnread() {
+    if (this.info.unread) return;
+    this.info.unread = true;
     this.publish();
   }
 

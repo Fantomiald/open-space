@@ -550,6 +550,8 @@ export interface SessionInfo {
   lastSeq: number;
   /** the furthest event the user has seen, on any of their screens (the computer, a phone): what comes after is new; absent: nothing seen yet */
   seenSeq?: number;
+  /** the user marked it to read again: it waits for them as if its last turn were new, until they open it or write to it */
+  unread?: true;
   /**
    * the Claude Code conversation the session goes on with: its own id at first, a new one after /clear (Claude Code
    * starts another conversation then); absent = `id`
@@ -1131,6 +1133,7 @@ export type ClientMessage =
   | { t: 'tags'; sessionId: string; tags: string[] }
   /** the user saw the session up to this event, on this screen: every other one counts it as seen too */
   | { t: 'seen'; sessionId: string; seq: number }
+  | { t: 'unread'; sessionId: string }
   | { t: 'dismissPending'; sessionId: string; id: string }
   | { t: 'dismissSuggestedTag'; sessionId: string }
   | { t: 'renameTag'; from: string; to: string }

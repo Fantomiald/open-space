@@ -43,6 +43,7 @@ export const session: Dictionary['session'] = {
     restTitle: 'Stops the agent, a message restarts it',
     wake: 'Wake up',
     wakeTitle: 'Goes back to its section, ready',
+    markUnread: 'Mark as unread',
     pin: 'Pin to the top',
     unpin: 'Unpin',
     switchOff: 'Switch off',

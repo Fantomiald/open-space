@@ -8,7 +8,7 @@ import { DEFAULT_PREFERENCES } from './settings.ts';
 
 /** Every message a page may send, decided for a linked computer: `npm run check` fails on a type added without one here. */
 const SENDS: Record<ClientMessage['t'], boolean> = {
-  log: true, presence: true, seen: true,
+  log: true, presence: true, seen: true, unread: true,
   create: true, directories: true, folderInfo: true, conversations: true,
   send: true, answer: true, reply: true, secrets: true, interrupt: true, unqueue: true, sendNow: true, resumeNow: true, limitAnswer: true, switchProvider: true, aside: true, asideClose: true, stopTask: true, stopWorker: true, dismissPending: true, rename: true,
   tags: true, tune: true, rest: true, wake: true, close: true, forget: true, duplicate: true, fork: true, previewRewind: true, rewind: true, undoRewind: true, retry: true, showVersion: true,

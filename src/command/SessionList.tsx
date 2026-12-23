@@ -328,7 +328,7 @@ export function SessionList() {
         <ContextMenu key={menu.id} menu={menu} label={menuSession ? displayName(menuSession) : menuGroup?.label ?? words.title} onClose={closeMenu}>
           {menuSession && (
             <SessionMenuItems
-              session={menuSession} close={closeMenu} onRename={menuSession.team ? undefined : () => setRenaming(menuSession.id)}
+              inList session={menuSession} close={closeMenu} onRename={menuSession.team ? undefined : () => setRenaming(menuSession.id)}
               onLeave={menuSession.team ? undefined : (leaving) => leave(menuSession, leaving)}
             />
           )}

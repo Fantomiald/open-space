@@ -1182,7 +1182,16 @@ describe('what the user has seen of a session, on every screen', () => {
     const second = setup({}, dataDir);
     await second.manager.init();
     assert.equal(second.find(id).seenSeq, last);
+    second.manager.markUnread(id);
+    assert.equal(second.find(id).unread, true);
     await second.manager.shutdown();
+    const third = setup({}, dataDir);
+    await third.manager.init();
+    assert.equal(third.find(id).unread, true, 'still unread after a restart');
+    third.manager.markSeen(id, last);
+    assert.equal(third.find(id).unread, undefined);
+    assert.equal(third.find(id).seenSeq, last);
+    await third.manager.shutdown();
   });
 });
 
