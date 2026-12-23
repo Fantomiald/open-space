@@ -171,8 +171,8 @@ mod tests {
     mod probe {
         use std::path::Path;
 
-        use tokio::task::LocalSet;
-        use tokio::time::{sleep, timeout};
+        use tokio::task::{LocalSet, yield_now};
+        use tokio::time::timeout;
 
         use super::super::super::cli::tests::script;
         use super::*;
@@ -189,7 +189,9 @@ mod tests {
                 if unsafe { libc::kill(pid, 0) } != 0 {
                     return true;
                 }
-                sleep(Duration::from_millis(25)).await;
+                // real time: a paused clock would go through every wait at once
+                std::thread::sleep(Duration::from_millis(25));
+                yield_now().await;
             }
             false
         }
@@ -241,7 +243,7 @@ mod tests {
                     // the clock is held while the script writes its pid
                     while std::fs::read_to_string(&pid).unwrap_or_default().is_empty() {
                         std::thread::sleep(Duration::from_millis(5));
-                        tokio::task::yield_now().await;
+                        yield_now().await;
                     }
                     assert_eq!(waiting.await.unwrap(), Err("no answer to initialize".to_owned()));
                     assert!(asked.elapsed() >= PROBE_TIMEOUT);

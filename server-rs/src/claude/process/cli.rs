@@ -103,14 +103,18 @@ async fn run(file: &str, args: &[&str], environment: Option<&Environment>, limit
     }
 }
 
-/// SIGTERM; Windows has none, and dropping the child ends it there.
+/// SIGTERM.
+#[cfg(unix)]
 fn terminate(pid: Option<u32>) {
-    #[cfg(unix)]
     if let Some(pid) = pid.and_then(|pid| libc::pid_t::try_from(pid).ok()) {
         // SAFETY: kill takes two numbers and touches no memory
         unsafe { libc::kill(pid, libc::SIGTERM) };
     }
 }
+
+/// Windows has none: dropping the child ends it there.
+#[cfg(windows)]
+fn terminate(_pid: Option<u32>) {}
 
 async fn run_claude(file: &str, args: &[&str], environment: &Environment, limit: Duration) -> Result<String, String> {
     let ran = run(file, args, Some(environment), limit).await?;
@@ -188,8 +192,6 @@ pub async fn find_claude(env: &Environment) -> Option<ClaudeBinary> {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use std::io::Write;
-
     use serde_json::json;
 
     use super::*;
@@ -198,6 +200,8 @@ pub(super) mod tests {
     /// another test forks cannot be run on Linux ("text file busy").
     #[cfg(unix)]
     pub(crate) fn script(folder: &Path, name: &str, body: &str) -> String {
+        use std::io::Write;
+
         let file = folder.join(name);
         let mut writer = std::process::Command::new("/bin/sh").args(["-c", "cat > \"$0\" && chmod 755 \"$0\""]).arg(&file).stdin(Stdio::piped()).spawn().unwrap();
         writer.stdin.take().unwrap().write_all(format!("#!/bin/sh\n{body}\n").as_bytes()).unwrap();
