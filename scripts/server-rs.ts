@@ -19,7 +19,8 @@ function run(step: string): number {
     console.error(`node scripts/server-rs.ts ${Object.keys(STEPS).join('|')}`);
     return 2;
   }
-  const result = spawnSync('cargo', STEPS[step], { stdio: 'inherit' });
+  // CARGO: the variable cargo itself sets, to name another one than the first of the PATH
+  const result = spawnSync(process.env.CARGO || 'cargo', STEPS[step], { stdio: 'inherit' });
   if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
     console.error(`Rust is not installed (https://rustup.rs): server-rs was not checked (cargo ${step}).`);
     return process.env.CI ? 1 : 0;
