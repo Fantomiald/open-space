@@ -20,9 +20,7 @@ mod relay;
 
 pub use browsers::{Browsers, HELPER_TAB, IDLE, Options, SharedHalf, View, Viewer};
 pub use cdp::Cdp;
-pub use config::{
-    TESTERS, accounts_browser_of, browser_key, browser_mcp_config, has_shared_browser, open_user_chrome, run_quietly, tester_agent, tester_agents, tester_lane, user_mcp_servers,
-};
+pub use config::{TESTERS, accounts_browser_of, browser_mcp_config, has_shared_browser, open_user_chrome, run_quietly, tester_agent, tester_agents, tester_lane, user_mcp_servers};
 pub use launch::{Chrome, SHARED_PROFILE, chrome_args, find_chrome, user_agent_of};
 pub use page::{AuthAnswer, BOUNDARY, FOCUSED_FIELD, PICTURE_HEAD, auth_answer, key_event, picture_part, short_address, typing_tab};
 pub use relay::{CdpFilter, Forward, FromClient, FromUpstream, relay};

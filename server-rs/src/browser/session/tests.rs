@@ -11,7 +11,9 @@ use shared::types::{AccountsBrowser, BrowserFormat, BrowserState, BrowserTab, Ke
 
 use super::*;
 use crate::base::json::{Json, as_json};
+use crate::claude::process::{LaunchOptions, build_claude_args};
 use crate::i18n::PromptTester;
+use crate::web::security::browser_key;
 
 const ENDPOINT: &str = "http://127.0.0.1:4848/browser/s1/cdp/key";
 
@@ -74,8 +76,25 @@ fn runs_through_the_filter() {
     assert!(tester["mcpServers"].as_array().unwrap().iter().all(|each| as_json(each).values().next().unwrap()["command"] == "/f"));
 }
 
-// not carried: reaches claude with --mcp-config, and the session is told its browser is shown
-// because: the arguments of claude are built by claude/process, not written yet; browser_mcp_config's text is checked here
+/// The value after `flag` on claude's command line.
+fn after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.iter().position(|arg| arg == flag).map(|at| args[at + 1].as_str())
+}
+
+fn launched() -> LaunchOptions {
+    LaunchOptions { session_id: "s1".to_owned(), name: "Ada".to_owned(), ..LaunchOptions::default() }
+}
+
+/// reaches claude with --mcp-config, and the session is told its browser is shown
+#[test]
+fn reaches_claude_with_its_config() {
+    let config = browser_mcp_config(ENDPOINT, &Json::new(), None, None);
+    let args = build_claude_args(&LaunchOptions { mcp_config: Some(config.clone()), ..launched() });
+    assert_eq!(after(&args, "--mcp-config"), Some(config.as_str()));
+    assert!(after(&args, "--append-system-prompt").unwrap().contains("Playwright"));
+    let without = build_claude_args(&launched()).join(" ");
+    assert!(!without.contains("--mcp-config") && !without.contains("Playwright"), "{without}");
+}
 
 /// gives each tester a server of its own on a browser of its own, and keeps the session’s from them
 #[test]
@@ -87,7 +106,8 @@ fn gives_each_tester_a_browser_of_its_own() {
     assert_eq!(second["mcpServers"], json!([{ "tester-browser-2": { "command": "npx", "args": ["@playwright/mcp@latest", "--cdp-endpoint", format!("{ENDPOINT}/lane/2")] } }]));
     assert_eq!(second["prompt"], "use tester-browser-2");
     assert_eq!(second["disallowedTools"], json!(["mcp__web"]));
-    assert!(agents[tester_agent(4)].is_object());
+    let args = build_claude_args(&LaunchOptions { resume: true, agents: Some(agents.to_string()), ..launched() });
+    assert!(read(after(&args, "--agents").unwrap())[tester_agent(4)].is_object());
 }
 
 /// adds the shared browser, under a name of its own

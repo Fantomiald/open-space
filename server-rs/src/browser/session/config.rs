@@ -1,16 +1,14 @@
 //! What a session's claude is told about its browsers: the --mcp-config of its Playwright server, the --agents of its
-//! testers, and the key that lets Playwright in.
+//! testers.
 
 use std::cell::RefCell;
-use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::SystemTime;
 
-use ring::hmac::{self, HMAC_SHA256};
 use serde_json::{Value, json};
 use shared::accounts::browser::{CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER};
-use shared::types::{AccountsBrowser, Secret};
+use shared::types::AccountsBrowser;
 
 use crate::base::json::{self, Json, as_json};
 use crate::i18n::PromptTester;
@@ -27,17 +25,6 @@ pub fn tester_agent(lane: u32) -> String {
 pub fn tester_lane(kind: &str) -> u32 {
     let lane = kind.strip_prefix("browser-tester-").filter(|lane| lane.bytes().all(|digit| digit.is_ascii_digit()));
     lane.and_then(|lane| lane.parse().ok()).unwrap_or(0)
-}
-
-/// The key in the CDP endpoint given to a session: without it, another program of the machine cannot launch its browser.
-pub fn browser_key(secret: &Secret, session_id: &str) -> Secret {
-    let key = hmac::Key::new(HMAC_SHA256, secret.expose().as_bytes());
-    let tag = hmac::sign(&key, format!("browser:{session_id}").as_bytes());
-    let mut hex = String::with_capacity(32);
-    for byte in &tag.as_ref()[..16] {
-        write!(hex, "{byte:02x}").expect("a string takes what is written");
-    }
-    Secret::from(hex)
 }
 
 /// Options of the Playwright MCP server that pick another browser than the one given by --cdp-endpoint, with how many
