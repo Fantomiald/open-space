@@ -10,14 +10,15 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.10': {
-        title: 'Ton agent se sert de ton Mac',
+      '2.11': {
+        title: 'Ton app mobile, dans la session',
+        thanks: 'Merci à gcazin pour le simulateur.',
         items: {
-          computer: { title: 'Les apps du Mac', text: 'Active-les dans une session: l’agent ouvre Notes, Slack ou Figma, regarde la fenêtre, clique et tape. Tu le suis en direct.' },
-          agree: { title: 'Rien sans ton accord', text: 'Il demande avant chaque app. Pour Terminal ou VS Code, il montre ce qu’il va taper, à chaque fois.' },
-          stop: { title: 'Bouge la souris, il s’arrête', text: 'Tu reprends la main quand tu veux, et Stop coupe tout.' },
-          mods: { title: 'Tes mods sur tes comptes', text: 'Jira et Linear passent par la page Outils. Un mod en fabrication montre ses étapes et son temps.' },
-          logos: { title: '56 logos de plus', text: 'Presque tous tes outils ont le leur. Pour les autres, mets ton image.' },
+          simulator: { title: 'Simulateur iOS et émulateur Android', text: 'Un onglet à côté du navigateur montre l’appareil en direct. Tu le touches, l’agent aussi, et tu vois où il agit.' },
+          launch: { title: 'Lancer l’app en un clic', text: 'Atrium compile, installe et ouvre l’app du dossier. Si ça casse, la session reçoit l’erreur à corriger.' },
+          several: { title: 'Trois appareils côte à côte', text: 'La même app sur un iPhone, un iPad et un Android, et un geste refait sur tous.' },
+          jira: { title: 'Jira avec tes vrais états', text: 'Les colonnes de ton tableau, le détail des tickets, et les colonnes en trop masquées.' },
+          signedOut: { title: 'Compte déconnecté, ça se voit', text: 'Un compte Claude déconnecté est signalé, avec un bouton pour le reconnecter.' },
         },
       },
     },

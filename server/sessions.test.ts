@@ -1564,6 +1564,18 @@ describe('mentions', () => {
     await manager.shutdown();
   });
 
+  it('calls a session by the first words shown as its title, its address set apart', async () => {
+    const { manager, processes } = setup();
+    await manager.init();
+    const { name, title } = await manager.create({ cwd: projectA(), text: 'fais le tour des boutons' });
+    assert.ok(title && title !== name);
+    await manager.create({ cwd: projectA(), name: 'Iris', text: `demande à @${title}` });
+    const iris = processes.find((process) => process.sent.some((text) => text.startsWith('demande')))!;
+    assert.ok(iris.sent[0].includes(`la session « ${title} » d’Atrium`), iris.sent[0]);
+    assert.ok(iris.sent[0].includes(`to: "${name}". Ce n’est que son adresse: quand tu parles d’elle, dis « ${title} ».`), iris.sent[0]);
+    await manager.shutdown();
+  });
+
   it('calls a session by its title, which its process answers to at once', async () => {
     FakeProcess.title = 'Kit des mods';
     const { manager, processes } = setup();
