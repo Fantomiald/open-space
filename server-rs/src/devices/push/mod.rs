@@ -30,9 +30,9 @@ pub trait Stream: AsyncRead + AsyncWrite + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Unpin> Stream for T {}
 pub type Pipe = Box<dyn Stream>;
 
-/// TLS to the push services, speaking `protocols`: Mozilla's roots, and the extra authorities the environment names to
-/// Node.
-fn tls(environment: &Environment, protocols: &[&[u8]]) -> TlsConnector {
+/// TLS as Node opens it, speaking `protocols` (to the push services, and to a linked machine): Mozilla's roots, and the
+/// extra authorities the environment names to Node.
+pub(crate) fn tls(environment: &Environment, protocols: &[&[u8]]) -> TlsConnector {
     let mut roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
     if let Some(file) = environment.get("NODE_EXTRA_CA_CERTS").filter(|file| !file.is_empty()) {
         // as Node does: a file that cannot be read is said and left aside
