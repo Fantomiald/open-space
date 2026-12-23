@@ -53,6 +53,7 @@ import { appendLive, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
 import { apart, fixed, gathered, groupOf, inTabOf, keepTabs, leftNow, movedTab, neighbour, NO_TABS, parseTabs, quietTabs, recentTabs, reopened, setAside, settled, shownIn, tabFor, tabSections, withoutTabs, standIns, visitedNow, withTab, type TabsState } from './tabs.ts';
 import { canArrange } from '../lib/drag.ts';
+import { isTyping } from '../lib/typing.ts';
 import { afterEvent, withPartial, type Partials } from './partials.ts';
 import { keepSizes, sanitizeWindows, withoutWindow, type FreeLayout, type GridSizes, type WindowsPreference } from './windows.ts';
 import { dock, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessionsIn, tidyAll, unfloat } from './docking.ts';
@@ -652,11 +653,28 @@ function leftToFinish({ sessions }: Pick<CommandPostState, 'sessions'>): Session
 /** The answer stays in sight for that long before the next session takes its place. */
 const NEXT_AFTER_MS = 500;
 
-/** Goes on to the next session waiting, as the settings say, once `sessionId` has nothing more to ask. */
+/** What a session shows in: its pipeline's conversation, else its own. */
+const roomKey = ({ sessions }: Pick<CommandPostState, 'sessions'>, id: string | null) => (id ? sessions[id]?.team?.runId ?? id : null);
+
+/**
+ * Goes on to the next session waiting, as the settings say, once `sessionId`, or its pipeline, has nothing more to ask;
+ * not under the fingers of a user who types, nor over a page opened meanwhile.
+ */
 function goOnAfter(sessionId: string) {
-  const { preferences, sessions } = useSessions.getState();
-  if (!preferences.nextAfterAnswer || (sessions[sessionId]?.permissions.length ?? 0) > 1) return;
-  setTimeout(() => { const s = useSessions.getState(); if (s.selectedId === sessionId) s.showNextWaiting(false); }, NEXT_AFTER_MS);
+  const before = useSessions.getState();
+  const room = roomKey(before, sessionId);
+  const asked = Object.values(before.sessions).reduce((sum, each) => sum + (roomKey(before, each.id) === room ? each.permissions.length : 0), 0);
+  if (!before.preferences.nextAfterAnswer || asked > 1) return;
+  setTimeout(() => {
+    const s = useSessions.getState();
+    if (roomKey(s, s.selectedId) === room && !selectSessionsCovered(s) && !(typeof document !== 'undefined' && isTyping(document.activeElement))) s.showNextWaiting(false);
+  }, NEXT_AFTER_MS);
+}
+
+/** A session put to rest or removed leaves the screen, its tab too when it does not show. */
+export function putAway(sessionId: string) {
+  const { openIds, tabs, closeOpen } = useSessions.getState();
+  if (openIds.includes(sessionId) || groupOf(tabs, sessionId)) closeOpen(sessionId);
 }
 
 /** `next` takes the place of `previous` in its window, enlarged or floating as it was. */
@@ -1614,13 +1632,15 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   showNextWaiting: (leftovers = true) => {
     const s = get();
-    const runOf = (id: string | null) => (id ? s.sessions[id]?.team?.runId ?? id : null);
+    const covered = selectSessionsCovered(s);
+    const inSight = covered ? null : roomKey(s, s.selectedId);
     const after = (waiting: readonly SessionInfo[]) => {
-      const at = waiting.findIndex((session) => runOf(session.id) === runOf(s.selectedId));
+      const at = waiting.findIndex((session) => roomKey(s, session.id) === inSight);
       return [...waiting.slice(at + 1), ...waiting.slice(0, Math.max(0, at))][0];
     };
     const next = after(userQueue(Object.values(s.sessions), s.teams.runs, s.seen).map(({ session }) => session)) ?? (leftovers ? after(leftToFinish(s)) : undefined);
     if (!next) return false;
+    if (covered) s.setView('focus');
     s.show(next.id);
     return true;
   },
@@ -1629,6 +1649,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const s = get();
     const last = tabbed(s) ? recentTabs(s.tabs, s.selectedId ? [s.selectedId] : [], s.tabs.groups.flat().length).find((id) => s.sessions[id]) : undefined;
     if (!last) return false;
+    if (selectSessionsCovered(s)) s.setView('focus');
     s.show(last);
     return true;
   },

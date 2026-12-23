@@ -29,9 +29,11 @@ const CHAR = 7;
 const PADDING = 22;
 const MARK = 20;
 const GAP = 2;
-const MORE = 50;
+/** the button that lists the others, a state in it, and the gap before it */
+const MORE = 60;
 const MAX_SECTION = 140;
 const BUTTON = 30;
+const SEPARATOR = 13;
 /** the tab of the session being asked for */
 const NEW_TAB = 140;
 
@@ -72,7 +74,7 @@ const widthOf = (tab: Tab) => Math.min(MAX_TAB, PADDING + tab.name.length * CHAR
 
 /** The sections shown in the bar take their room only: the others are behind the button that lists their tabs. */
 function sectionWidth({ name, folded }: { name: string | null; folded: boolean }, first: boolean) {
-  return (first ? 0 : 13) + (name === null ? 0 : 24 + Math.min(MAX_SECTION, name.length * CHAR) + (folded ? 28 : 0));
+  return (first ? 0 : SEPARATOR + GAP) + (name === null ? 0 : 28 + Math.min(MAX_SECTION, name.length * CHAR) + (folded ? 40 : 0) + GAP);
 }
 
 function BarMenu({ label, className, button, children }: { label: string; className?: string; button: ReactNode; children: (close: () => void) => ReactNode }) {

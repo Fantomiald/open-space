@@ -10,25 +10,26 @@
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail > .cp-detail__head .cp-detail__title.cp-detail__title[data-under]::after { content: none; }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail > .cp-detail__head .cp-detail__title.cp-detail__title[data-under] > .cp-tabs.cp-tabs { order: -1; }
 .cp-open-tabs { display: flex; flex: 1 1 0; align-items: center; gap: 2px; min-width: 0; height: 1.75rem; }
-.cp-open-tabs__group { display: flex; flex: 0 1 auto; align-items: center; gap: 2px; min-width: 0; }
+/* the groups take no box: every tab shrinks in the bar itself, none below its least width, so none covers its neighbour */
+.cp-open-tabs__group, .cp-open-tabs__tabs { display: contents; }
 .cp-open-tabs__group + .cp-open-tabs__group::before { content: ''; flex: none; width: 1px; height: 1rem; margin: 0 0.375rem; background: var(--tint-3); }
-.cp-open-tabs__tabs { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; }
-.cp-open-tabs__section { display: flex; flex: none; align-items: center; gap: 0.25rem; height: 1.75rem; padding: 0 0.375rem; border: 0; border-radius: var(--radius-md); background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-xs); font-weight: var(--weight-medium); white-space: nowrap; cursor: pointer; }
+/* a section's name only gives way once every tab is at its least width */
+.cp-open-tabs__section { display: flex; flex: 0 1 auto; min-width: 2.5rem; align-items: center; gap: 0.25rem; height: 1.75rem; padding: 0 0.375rem; border: 0; border-radius: var(--radius-md); background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-xs); font-weight: var(--weight-medium); white-space: nowrap; cursor: pointer; }
 .cp-open-tabs__section:hover { background: var(--tint-1); color: var(--color-text); }
-.cp-open-tabs__section-name { max-width: 8.75rem; overflow: hidden; text-overflow: ellipsis; }
-.cp-open-tabs__section > .cp-icon { width: 0.75rem; height: 0.75rem; }
-.cp-open-tabs__section > small { font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
+.cp-open-tabs__section-name { min-width: 0; max-width: 8.75rem; overflow: hidden; text-overflow: ellipsis; }
+.cp-open-tabs__section > .cp-icon { flex: none; width: 0.75rem; height: 0.75rem; }
+.cp-open-tabs__section > small { flex: none; font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 
-.cp-open-tab { position: relative; flex: 0 4 auto; min-width: 3.5rem; max-width: 11.5rem; height: 1.75rem; border-radius: var(--radius-md); }
-.cp-open-tab[data-renaming] { flex: none; }
+.cp-open-tab { position: relative; flex: 0 40000 auto; min-width: 3.5rem; max-width: 11.5rem; height: 1.75rem; border-radius: var(--radius-md); }
+.cp-open-tab[data-renaming] { flex-basis: 10rem; }
 .cp-open-tab:hover, .cp-open-tab[data-menu='open'] { background: var(--tint-1); }
-.cp-open-tab[data-shown] { flex-shrink: 1; background: var(--tint-3); }
+.cp-open-tab[data-shown] { flex-shrink: 10000; background: var(--tint-3); }
 .cp-open-tab__name { display: flex; align-items: center; gap: 0.375rem; width: 100%; max-width: 11.5rem; height: 100%; min-width: 0; padding: 0 0.625rem; border: 0; border-radius: inherit; background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium); cursor: pointer; }
 .cp-open-tab:hover > .cp-open-tab__name { color: var(--color-text-secondary); }
 .cp-open-tab[data-shown] > .cp-open-tab__name { color: var(--color-text); }
 .cp-open-tab[data-preview] .cp-open-tab__text { font-style: italic; }
 .cp-open-tab__text { flex: 1 1 auto; min-width: 0; margin-right: -0.625rem; padding-right: 0.75rem; overflow: hidden; white-space: nowrap; text-align: left; mask-image: linear-gradient(90deg, #000 calc(100% - 0.75rem), transparent); }
-.cp-app[data-mode][data-view] .cp-detail .cp-open-tab input.cp-open-tab__rename { box-sizing: border-box; width: 10rem; height: 1.75rem; min-height: 0; padding: 0 0.5rem; border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface-sunken); color: var(--color-text); font: inherit; font-size: var(--text-sm); }
+.cp-app[data-mode][data-view] .cp-detail .cp-open-tab input.cp-open-tab__rename { box-sizing: border-box; width: 100%; height: 1.75rem; min-height: 0; padding: 0 0.5rem; border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface-sunken); color: var(--color-text); font: inherit; font-size: var(--text-sm); }
 .cp-open-tab:has(> .cp-open-tab__rename) > .cp-open-tab__close { display: none; }
 .cp-open-tab__draft { display: grid; flex: none; margin-left: 0.625rem; color: var(--color-text-muted); }
 .cp-open-tab__draft > .cp-icon { width: 0.75rem; height: 0.75rem; }

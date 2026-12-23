@@ -37,6 +37,7 @@ import { NoticeCards } from './command/NoticeCards.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
+import { isTyping } from './lib/typing.ts';
 import { stopOnEscape } from './command/stopOnEscape.ts';
 import { dashboardsClosed } from './state/dashboards-shown.ts';
 import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, tabbed, useSessions } from './state/sessions.ts';
@@ -51,9 +52,6 @@ import { TAG_PICKER_EVENT } from './command/TagEditor.tsx';
 /** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
 const RECAP_WAIT_MS = 1500;
 const QUIET_CHECK_MS = 60 * 60 * 1000;
-
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 /** The frames a window just shown takes to find its layout, which puts its field in place again. */
 const SETTLING_FRAMES = 12;

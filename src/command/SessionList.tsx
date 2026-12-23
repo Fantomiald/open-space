@@ -14,8 +14,8 @@ import { restingSessions, runStatus, runStatuses, sessionStatus } from '../state
 import { backgroundWork, stateLabel } from '../state/labels.ts';
 import { attentionKind, displayName, isWorking } from '../state/queue.ts';
 import { LIST_SORTS, listGroups, listRank, needOf, type Kept, type ListGroup, type ListSort } from '../state/list-groups.ts';
-import { tabbed, useSessions } from '../state/sessions.ts';
-import { groupOf, tabFor } from '../state/tabs.ts';
+import { putAway, tabbed, useSessions } from '../state/sessions.ts';
+import { tabFor } from '../state/tabs.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { ProviderChip } from './ProviderChip.tsx';
 import { addSection, filedRuns, isPinned, moveSection, NO_SECTIONS, removeSection, renameSection, shiftSection, type ListSections } from '../../shared/list-sections.ts';
@@ -116,7 +116,7 @@ export function SessionList() {
   const [carried, setCarried] = useState<Carried | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const { menu, close: closeMenu, triggers } = useContextMenu<MenuTarget>();
-  const { leave, dialog } = useLeaving((id) => { const { openIds: open, tabs, closeOpen } = useSessions.getState(); if (open.includes(id) || groupOf(tabs, id)) closeOpen(id); });
+  const { leave, dialog } = useLeaving(putAway);
   const runs = useSessions((s) => s.teams.runs);
   const machines = useSessions((s) => s.machines);
   const away = (session: SessionInfo) => (session.machine && machines[session.machine]?.state === 'offline') || undefined;
@@ -143,11 +143,11 @@ export function SessionList() {
     openNewSession({ section: group.section });
   };
   const restAll = (group: ListGroup) => {
-    const { send, closeOpen } = useSessions.getState();
+    const { send } = useSessions.getState();
     for (const session of group.sessions) {
       if (session.team || session.permissions.length || isWorking(session) || backgroundWork(session).length) continue;
       send({ t: 'rest', sessionId: session.id });
-      if (openIds.includes(session.id)) closeOpen(session.id);
+      putAway(session.id);
     }
   };
   const endCarry = () => { setCarried(null); setOver(null); };

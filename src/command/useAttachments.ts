@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
-import type { ImageUpload } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { MAX_IMAGES, isPicture, prepareImage } from '../lib/images.ts';
 import { previewOf } from '../state/files.ts';
 import { machineOf, uploadUrl } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
-
-/** A picture (sent to Claude as such), or any other file (uploaded at once, Claude gets its path: see server/uploads.ts). */
-export type Attachment =
-  | { id: number; kind: 'image'; name: string; preview: string; upload: ImageUpload }
-  | { id: number; kind: 'file'; name: string; size: number; uploadId: string; /** a video, a PDF or a sound, to open before it goes */ preview?: string; /** the file itself and the machine that has it (none: this computer): sent again when the session is for another */ file: File; on?: string };
+import { type Attachment, countUnderWay, fileArrived, filesOf, keepFiles, showField, underWayFor, withLate } from '../state/waiting-files.ts';
 
 /** Files per message, and the size of one (as on the server, see server/uploads.ts). */
 const MAX_FILES = 10;
@@ -38,21 +33,11 @@ export async function uploadFile(file: File, machine?: string): Promise<string> 
 /**
  * The files waiting to go with the next message: added by pasting into the field, dropping on `dropTarget`'s element,
  * or picking them. `preparing`: pictures still being shrunk or files still being uploaded (the message waits for them).
+ * `machine`: the one the message is for (that of the session `key` names, else the one picked in the launcher).
  */
-const kept = new Map<string, Attachment[]>();
-/** the fields on screen, by key: a file still on its way when its session left the screen finds the one that shows it again */
-const fields = new Map<string, (item: Attachment) => void>();
-
-function arrived(key: string, item: Attachment) {
-  const field = fields.get(key);
-  if (field) field(item);
-  else kept.set(key, [...(kept.get(key) ?? []), item]);
-}
-
-/** `machine`: the one the message is for (that of the session `key` names, else the one picked in the launcher). */
 export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? undefined) {
-  const [items, setItems] = useState<Attachment[]>(() => (key && kept.get(key)) || []);
-  const [preparing, setPreparing] = useState(0);
+  const [items, setItems] = useState<Attachment[]>(() => (key ? [...filesOf(key)] : []));
+  const [preparing, setPreparing] = useState(() => (key ? underWayFor(key) : 0));
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   const toast = useSessions((s) => s.toast);
@@ -62,20 +47,22 @@ export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? u
   const place = useCallback((item: Attachment) => setItems((list) => [...list, item].sort((a, b) => a.id - b.id)), []);
   useEffect(() => {
     if (!key) return;
-    fields.set(key, place);
-    return () => { if (fields.get(key) === place) fields.delete(key); };
+    const late = filesOf(key);
+    setItems((list) => withLate(list, late));
+    return showField(key, { place, underWay: setPreparing });
   }, [key, place]);
 
   const add = useCallback((files: readonly File[]) => {
     if (key) useSessions.getState().keepTab(key);
     const words = t.composer.attachments;
     // numbered now, so the files stay in the order they were added whichever is ready first
+    const count = (by: 1 | -1) => { if (key) countUnderWay(key, by); else setPreparing((value) => value + by); };
     const settle = (work: Promise<Attachment>, name: string) => {
-      setPreparing((value) => value + 1);
+      count(1);
       work
-        .then((item) => (key ? arrived(key, item) : place(item)))
+        .then((item) => (key ? fileArrived(key, item) : place(item)))
         .catch(() => toast('error', notTaken(name, machine)))
-        .finally(() => setPreparing((value) => value - 1));
+        .finally(() => count(-1));
     };
     const pictures = files.filter(isPicture);
     const others = files.filter((file) => !isPicture(file));
@@ -124,7 +111,7 @@ export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? u
   /** Takes out what left with a message, even once the field that sent it is gone. */
   const drop = useCallback((ids: readonly number[]) => {
     const stays = (item: Attachment) => !ids.includes(item.id);
-    if (key) kept.set(key, (kept.get(key) ?? []).filter(stays));
+    if (key) keepFiles(key, filesOf(key).filter(stays));
     setItems((list) => {
       for (const item of list.filter((each) => !stays(each))) release(item);
       return list.filter(stays);
@@ -134,9 +121,7 @@ export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? u
   const shown = useRef(items);
   shown.current = items;
   useEffect(() => {
-    if (!key) return;
-    if (items.length) kept.set(key, items);
-    else kept.delete(key);
+    if (key) keepFiles(key, items);
   }, [key, items]);
   useEffect(() => () => { if (!key) for (const item of shown.current) release(item); }, [key]);
 

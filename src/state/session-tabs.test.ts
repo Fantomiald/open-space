@@ -9,7 +9,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 });
 const launched = new Map<string, string>();
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: (key: string) => launched.get(key) ?? null, setItem: (key: string, value: string) => launched.set(key, value) } });
-const { isCalm, useSessions } = await import('./sessions.ts');
+const { isCalm, putAway, useSessions } = await import('./sessions.ts');
 const { NO_TABS } = await import('./tabs.ts');
 const { usePendingLater } = await import('./pending-later.ts');
 const { runDraft, writeDraft } = await import('./drafts.ts');
@@ -378,6 +378,71 @@ describe('the sessions open as tabs', () => {
     useSessions.setState({ preferences: { ...get().preferences, nextAfterAnswer: true } });
     assert.equal(answer('a'), 'b');
     assert.equal(answer('b'), 'b');
+  });
+
+  it('does not go on while the user types, nor over a page opened meanwhile', (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 3 * DAY });
+    const permissions = [{ requestId: 'r' }] as unknown as SessionInfo['permissions'];
+    const answer = (meanwhile: () => void) => {
+      useSessions.setState({ sessions: { ...get().sessions, a: session('a', { state: 'perm', permissions }), b: session('b', { state: 'perm', permissions }) }, preferences: { ...get().preferences, nextAfterAnswer: true } });
+      get().show('a');
+      context.mock.timers.tick(1000);
+      get().answerPermission('a', 'r', 'allow');
+      meanwhile();
+      context.mock.timers.tick(1000);
+      return get().selectedId;
+    };
+    const focused = (tagName: string) => Object.defineProperty(globalThis, 'document', { configurable: true, value: { activeElement: { tagName }, querySelector: () => null, visibilityState: 'visible' } });
+    try {
+      assert.equal(answer(() => focused('TEXTAREA')), 'a');
+      assert.equal(answer(() => focused('BODY')), 'b');
+      assert.equal(answer(() => useSessions.setState({ automataOpen: true })), 'a');
+    } finally { Reflect.deleteProperty(globalThis, 'document'); useSessions.setState({ automataOpen: false }); }
+  });
+
+  it('goes on from the conversation of a pipeline, once none of its agents asks', (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 4 * DAY });
+    const team = (member: string) => ({ team: { runId: 'run', teamId: 't', name: 'Team', member } });
+    const permissions = [{ requestId: 'r' }] as unknown as SessionInfo['permissions'];
+    const answer = (lead: Partial<SessionInfo>) => {
+      useSessions.setState({
+        sessions: { a: session('a', { state: 'perm', permissions }), d: session('d', { ...team('lead'), ...lead }), e: session('e', { ...team('m1'), state: 'perm', permissions }) },
+        teams: { ...get().teams, runs: [{ id: 'run', teamId: 't', teamName: 'Team', at: 0, task: '', members: [{ memberId: 'm1', step: 'started', sessionId: 'e' }], leadSessionId: 'd' }] as never },
+        preferences: { ...get().preferences, nextAfterAnswer: true },
+      });
+      get().openTab('d', true);
+      context.mock.timers.tick(1000);
+      get().answerPermission('e', 'r', 'allow');
+      context.mock.timers.tick(1000);
+      return get().selectedId;
+    };
+    assert.equal(answer({ state: 'perm', permissions }), 'd');
+    assert.equal(answer({}), 'a');
+  });
+
+  it('going to the next session waiting, or to the last tab, leaves the page that covers the sessions', () => {
+    const permissions = [{ requestId: 'r' }] as unknown as SessionInfo['permissions'];
+    for (const id of ['a', 'b']) get().openTab(id, true);
+    for (const page of ['automataOpen', 'teamsOpen', 'recapOpen'] as const) {
+      useSessions.setState({ [page]: true, sessions: { ...get().sessions, b: session('b', { state: 'perm', permissions }) } });
+      assert.equal(get().showNextWaiting(), true, 'the one behind the page is not in sight');
+      assert.deepEqual([get()[page], get().selectedId], [false, 'b']);
+      useSessions.setState({ [page]: true });
+      get().showLastTab();
+      assert.deepEqual([get()[page], get().selectedId], [false, 'a']);
+      get().show('b');
+    }
+    useSessions.setState({ automataOpen: true, sessions: { ...get().sessions, b: session('b') } });
+    assert.equal(get().showNextWaiting(), false);
+    assert.equal(get().automataOpen, true);
+    useSessions.setState({ automataOpen: false });
+  });
+
+  it('a session put to rest leaves the screen: its window, or its tab even when it does not show', () => {
+    for (const id of ['a', 'b']) get().openTab(id, true);
+    putAway('a');
+    putAway('c');
+    assert.deepEqual([get().tabs.groups, get().openIds, get().tabs.closed], [[['b']], ['b'], ['a']]);
   });
 
   it('are kept in the browser as they change', () => {

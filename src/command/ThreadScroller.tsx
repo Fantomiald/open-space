@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../i18n/index.ts';
 import { reducedMotion } from '../lib/motion.ts';
+import { entryAt, type Place, places } from '../state/thread-place.ts';
 import { useSessions } from '../state/sessions.ts';
 import { FeedSearch } from './FeedSearch.tsx';
 import { ChevronDownIcon } from './Icons.tsx';
@@ -29,9 +30,25 @@ const GESTURE_MS = 1000;
 
 const isAtBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
 
-/** Where a conversation was left, for when its session shows again (another tab, another window). */
-interface Place { top: number; stuck: boolean; sentSeen: number | null; awayFrom: number | null }
-const places = new Map<string, Place>();
+/** How long a conversation shown again is held where it was left: its window finds its size, its pictures and diagrams theirs. */
+const SETTLING_MS = 1000;
+
+/** The message at the top of what shows, and how far from the top it starts. */
+function topMessage(thread: HTMLElement): Pick<Place, 'entry' | 'offset'> {
+  const messages = thread.querySelectorAll<HTMLElement>('[data-message]');
+  const edge = thread.getBoundingClientRect().top;
+  const topOf = (index: number) => messages[index].getBoundingClientRect().top;
+  const at = entryAt(messages.length, topOf, edge);
+  return at < 0 ? { entry: null, offset: 0 } : { entry: messages[at].dataset.message ?? null, offset: topOf(at) - edge };
+}
+
+/** Puts a thread back where it was left; at its top when that message is no longer among those shown. */
+function goBackTo(thread: HTMLElement, { entry, offset, top }: Place) {
+  if (entry === null) { thread.scrollTop = top; return; }
+  const message = thread.querySelector(`[data-message="${CSS.escape(entry)}"]`);
+  if (message) thread.scrollTop += message.getBoundingClientRect().top - thread.getBoundingClientRect().top - offset;
+  else thread.scrollTop = 0;
+}
 
 interface Following<Entry> {
   memory?: string;
@@ -50,8 +67,15 @@ function useThreadScroll<Entry extends { id: number }>({ memory, searching, entr
   const list = useRef<HTMLUListElement>(null);
   const [left] = useState(() => (memory && thread === null ? places.get(memory) : undefined));
   const stuck = useRef(left?.stuck ?? true);
-  /** the place gone back to, held while the window finds its size, until the user scrolls */
-  const returning = useRef(left && !left.stuck ? left.top : null);
+  /** the place gone back to, held for SETTLING_MS or until the user scrolls */
+  const returning = useRef(left && !left.stuck ? left : null);
+  const settled = useRef(0);
+  const goBack = useCallback((el: HTMLDivElement) => {
+    if (!returning.current) return;
+    goBackTo(el, returning.current);
+    settled.current ||= window.setTimeout(() => { returning.current = null; }, SETTLING_MS);
+  }, []);
+  useEffect(() => () => { window.clearTimeout(settled.current); settled.current = 0; }, []);
   const total = dropped + entries.length;
   /** the user's last message, once the thread went down for it */
   const sentSeen = useRef<number | null>(left?.sentSeen ?? null);
@@ -62,9 +86,8 @@ function useThreadScroll<Entry extends { id: number }>({ memory, searching, entr
     const el = scroller.current;
     if (!el) return;
     if (stuck.current) { el.scrollTop = el.scrollHeight; return; }
-    if (returning.current === null || !total) return;
-    el.scrollTop = returning.current;
-  }, [total, thread, tail]);
+    if (total && listShown) goBack(el);
+  }, [total, thread, tail, listShown, goBack]);
   useEffect(() => { if (searching) returning.current = null; }, [searching]);
   // scrolled up: how many entries the thread had then; what came since shows in a pill that brings the user down
   const [awayFrom, setAwayFrom] = useState<number | null>(left && !left.stuck ? left.awayFrom : null);
@@ -92,7 +115,7 @@ function useThreadScroll<Entry extends { id: number }>({ memory, searching, entr
     const el = scroller.current;
     if (!el) return;
     const follow = () => {
-      if (returning.current !== null && !stuck.current) el.scrollTop = returning.current;
+      if (listShown && !stuck.current) goBack(el);
       if (stuck.current) {
         el.scrollTop = el.scrollHeight;
         if (draftOutgrew(el)) { stuck.current = false; setAwayFrom(count.current + 1); }
@@ -104,11 +127,11 @@ function useThreadScroll<Entry extends { id: number }>({ memory, searching, entr
     const content = new ResizeObserver(() => { if (Date.now() - gesture.current > GESTURE_MS) follow(); });
     if (list.current) content.observe(list.current);
     return () => { box.disconnect(); content.disconnect(); };
-  }, [listShown, measureBelow]);
+  }, [listShown, measureBelow, goBack]);
   const keepPlace = (el: HTMLDivElement, from: number | null) => {
     if (!memory || thread !== null || returning.current !== null) return;
     const atBottom = isAtBottom(el);
-    places.set(memory, { top: el.scrollTop, stuck: atBottom, sentSeen: sentSeen.current, awayFrom: atBottom ? null : from ?? total });
+    places.set(memory, { ...topMessage(el), top: el.scrollTop, stuck: atBottom, sentSeen: sentSeen.current, awayFrom: atBottom ? null : from ?? total });
   };
   const onScroll = (el: HTMLDivElement) => {
     measureBelow(el);
