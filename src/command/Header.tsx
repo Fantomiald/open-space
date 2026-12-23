@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
+import type { RailPage } from '../../shared/rail.ts';
 import { hasNews, unreadMods } from '../../shared/dashboards.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
@@ -6,19 +7,17 @@ import { stateGroups, userQueue } from '../state/status.ts';
 import { seatedRuns } from '../state/automata.ts';
 import { notHidden } from '../state/teams.ts';
 import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
-import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, McpIcon, ModsIcon, BrandMark } from './Icons.tsx';
-import { dashboardsShown } from '../state/dashboards-shown.ts';
+import { PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, BrandMark } from './Icons.tsx';
 import { modsNews } from '../state/mods-news.ts';
 import { RailMods } from './RailMods.tsx';
-import { RailPageSlot } from './RailPages.tsx';
+import { RailPageSlot, useRailPages } from './RailPages.tsx';
 import { RailShortcuts, useRailMenu } from './RailShortcuts.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher, useSeveralAccounts } from './Accounts.tsx';
 import { isPaused, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { Fibre } from './Fibre.tsx';
-import { isDevice, isLimited } from '../state/scope.ts';
-import { useCan } from './useCan.ts';
+import { isDevice } from '../state/scope.ts';
 import { usePhone } from '../lib/phone.ts';
 
 export function Header() {
@@ -29,7 +28,6 @@ export function Header() {
   const openTeams = useSessions((s) => s.openTeams);
   const addons = useSessions((s) => s.addons);
   const openAddons = useSessions((s) => s.openAddons);
-  const managesTools = useCan('addTool');
   const modsUnread = useSessions(modsNews);
   const recapOpen = useSessions((s) => s.recapOpen);
   const openRecap = useSessions((s) => s.openRecap);
@@ -39,8 +37,6 @@ export function Header() {
   const automata = useSessions((s) => s.automata);
   const sessions = useSessions((s) => s.sessions);
   const seen = useSessions((s) => s.seen);
-  const modsShown = useSessions((s) => !isLimited(s.scope) || !!s.mods?.length);
-  const hasDashboards = useSessions(dashboardsShown);
   // a mod on a dashboard has something new: a dot on the dashboards' button, until they are shown
   const dashboardsNews = useSessions((s) => {
     const unread = unreadMods(s.mods);
@@ -58,6 +54,14 @@ export function Header() {
   const modPage = useSessions((s) => s.modPage);
   const { railTriggers, railMenu } = useRailMenu();
   const sessionsShown = !modPage && view === 'focus' && !automataOpen && !teamsOpen && !addons && !recapOpen;
+  const pages = useRailPages();
+  const tabs: Record<RailPage, Omit<TabProps, 'label' | 'children'>> = {
+    pipelines: { pressed: teamsOpen, onClick: () => openTeams(true) },
+    automata: { pressed: automataOpen, count: counts.automata, signal: !automataOpen && counts.automata > 0 ? 'working' : null, onClick: () => openAutomata(true) },
+    tools: { pressed: addons === 'tools', onClick: () => openAddons('tools') },
+    mods: { title: modsUnread ? t.mods.news : undefined, pressed: addons === 'mods', news: modsUnread, onClick: () => openAddons('mods') },
+    dashboards: { title: dashboardsNews ? words.dashboardsNews : undefined, pressed: view === 'dashboards', news: dashboardsNews, onClick: () => setView('dashboards') },
+  };
   return (
     <>
       <header className="cp-header" data-rail data-tooltip-side="right" {...railTriggers}>
@@ -70,27 +74,11 @@ export function Header() {
           </Tooltip>
           <nav className="cp-header__tabs" aria-label={words.rooms}>
             <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
-            <RailPageSlot page="pipelines" label={words.teamsTab} isOpen={teamsOpen}>
-              <Tab label={words.teamsTab} pressed={teamsOpen} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
-            </RailPageSlot>
-            <RailPageSlot page="automata" label={words.automataTab} isOpen={automataOpen}>
-              <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} signal={!automataOpen && counts.automata > 0 ? 'working' : null} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
-            </RailPageSlot>
-            {managesTools && (
-              <RailPageSlot page="tools" label={words.tools} isOpen={addons === 'tools'}>
-                <Tab label={words.tools} pressed={addons === 'tools'} onClick={() => openAddons('tools')}><McpIcon /></Tab>
+            {pages.map(({ page, label, icon }) => (
+              <RailPageSlot key={page} page={page} label={label} isOpen={tabs[page].pressed}>
+                <Tab label={label} {...tabs[page]}>{icon}</Tab>
               </RailPageSlot>
-            )}
-            {modsShown && (
-              <RailPageSlot page="mods" label={words.mods} isOpen={addons === 'mods'}>
-                <Tab label={words.mods} title={modsUnread ? t.mods.news : undefined} pressed={addons === 'mods'} news={modsUnread} onClick={() => openAddons('mods')}><ModsIcon /></Tab>
-              </RailPageSlot>
-            )}
-            {hasDashboards && (
-              <RailPageSlot page="dashboards" label={words.dashboards} isOpen={view === 'dashboards'}>
-                <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
-              </RailPageSlot>
-            )}
+            ))}
           </nav>
           <RailMods />
           <RailShortcuts />
@@ -136,7 +124,9 @@ function HeaderTools() {
   );
 }
 
-function Tab({ label, title, aria, pressed, count = 0, hot, signal, news, onClick, children }: { label: string; title?: string; aria?: string; pressed: boolean; count?: number; hot?: boolean; signal?: SessionsSignal | null; news?: boolean; onClick: () => void; children: ReactNode }) {
+interface TabProps { label: string; title?: string; aria?: string; pressed: boolean; count?: number; hot?: boolean; signal?: SessionsSignal | null; news?: boolean; onClick: () => void; children: ReactNode }
+
+function Tab({ label, title, aria, pressed, count = 0, hot, signal, news, onClick, children }: TabProps) {
   const settingsOpen = useSessions((s) => s.settingsOpen);
   const button = (
     <button type="button" className="cp-header__tab" aria-pressed={pressed && !settingsOpen} aria-label={aria ?? label} data-news={news || undefined} onClick={onClick}>

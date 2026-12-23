@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ModInfo } from '../../shared/mods.ts';
+import type { RailPage } from '../../shared/rail.ts';
 import { foldQuery } from '../../shared/search.ts';
 import { locale, t } from '../i18n/index.ts';
 import { defaultFolder, folderName, formatClock, plainText } from '../lib/format.ts';
@@ -8,6 +9,7 @@ import { nativeView, ownCommand, typedName, withOwnCommands } from '../state/com
 import { FILTERS, filterCounts, isCommandQuery, searchResults, type Action, type Filter, type Group, type Result } from '../state/search.ts';
 import { openModAsUsual } from '../state/mod-opening.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
+import { SMALL_SCREEN, useMedia } from '../lib/media.ts';
 import { usePhone } from '../lib/phone.ts';
 import { can, canSet, isLimited } from '../state/scope.ts';
 import type { DeviceScope } from '../../shared/devices.ts';
@@ -15,9 +17,10 @@ import { MODIFIER } from '../lib/platform.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { settingEntries } from '../state/settings-index.ts';
 import {
-  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, KeyboardIcon, McpIcon, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon, DashboardIcon } from './Icons.tsx';
+  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, KeyboardIcon, McpIcon, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, RailIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon, DashboardIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { runOwnCommand } from './ownCommands.ts';
+import { toggleRailPage, useRailPages } from './RailPages.tsx';
 import { SessionPin } from './SessionFace.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
 import { MachineBadge } from './MachineBadge.tsx';
@@ -31,6 +34,9 @@ import { ModMark } from './ModLogo.tsx';
 const NO_MODS: ModInfo[] = [];
 /** The id of the action that opens a mod: this, then the mod's id. */
 const MOD_ACTION = 'mod:';
+/** The id of the action that puts a hidden page back in the rail: this, then the page. */
+const RAIL_ACTION = 'rail:';
+const NO_PAGES: readonly RailPage[] = [];
 /** How long the field waits after a key before it searches the threads again. */
 const TYPING_PAUSE_MS = 140;
 
@@ -108,6 +114,13 @@ function PaletteContent() {
   const searching = threadQuery !== '' && searchResultsState?.query !== threadQuery;
 
   const hasDashboards = useSessions(dashboardsShown);
+  const hidden = useSessions((s) => s.preferences.railHidden ?? NO_PAGES);
+  const railPages = useRailPages();
+  const small = useMedia(SMALL_SCREEN);
+  const railActions = useMemo<Action[]>(
+    () => (small || !canSet(scope, 'railHidden') ? [] : railPages.filter(({ page }) => hidden.includes(page)).map(({ page, label }) => ({ id: `${RAIL_ACTION}${page}`, label: words.showInRail(label), words: words.showInRailWords }))),
+    [small, scope, railPages, hidden, words],
+  );
   // a linked phone without a mod has no mods to open (Header.tsx hides their button)
   const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && !(phone && DESKTOP_ONLY.has(id)) && (id !== 'mods' || !isLimited(scope) || mods.length > 0) && (id !== 'dashboards' || hasDashboards)).map((id): Action => {
     const label = id === 'sound' ? (sound ? words.actions.soundOff : words.actions.soundOn)
@@ -115,7 +128,7 @@ function PaletteContent() {
     const more = id === 'sound' ? words.actionWords.soundOn : id === 'notifications' ? words.actionWords.notificationsOn : words.actionWords[id];
     return { id, label, words: more };
     // each mod opens or comes to the front by its name
-  }).concat(mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, scope, phone, hasDashboards]);
+  }).concat(railActions, mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, scope, phone, hasDashboards, railActions]);
   const settings = useMemo(() => settingEntries(scope), [scope]);
   const teams = useSessions((s) => s.teams.teams);
   const pipelines = useMemo(() => (can(scope, 'launchTeam') ? teams.map((team) => ({ id: team.id, name: team.name, agents: team.members.length })) : []), [teams, scope]);
@@ -155,6 +168,7 @@ function PaletteContent() {
     const s = store();
     close();
     if (id.startsWith(MOD_ACTION)) { openModAsUsual(id.slice(MOD_ACTION.length)); return; }
+    if (id.startsWith(RAIL_ACTION)) { toggleRailPage(id.slice(RAIL_ACTION.length) as RailPage); return; }
     switch (id as ActionId) {
       case 'newSession': s.openNewSession({}); break;
       case 'tools': s.openAddons('tools'); break;
@@ -281,7 +295,7 @@ function PaletteContent() {
       );
       case 'action': {
         const mod = result.action.startsWith(MOD_ACTION) ? mods.find((each) => `${MOD_ACTION}${each.id}` === result.action) : undefined;
-        const ActionIcon = ACTION_ICONS[result.action as ActionId];
+        const ActionIcon = result.action.startsWith(RAIL_ACTION) ? RailIcon : ACTION_ICONS[result.action as ActionId];
         return (
           <div key={result.key} {...attributes}>
             <span className="cp-find__icon">{mod ? <ModMark mod={mod} /> : ActionIcon ? <ActionIcon /> : <CostIcon />}</span>

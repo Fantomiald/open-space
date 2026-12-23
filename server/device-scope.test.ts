@@ -165,7 +165,7 @@ describe('the settings a linked device may change', () => {
   });
 
   it('never changes the settings a phone does not show', () => {
-    for (const preferences of [{ copyOnSelect: true }, { aquarium: false }, { reduceMotion: true }, { autoPip: false }]) {
+    for (const preferences of [{ copyOnSelect: true }, { aquarium: false }, { reduceMotion: true }, { autoPip: false }, { railHidden: ['tools'] }]) {
       assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
     }
   });

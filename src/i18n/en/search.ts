@@ -46,6 +46,8 @@ export const search: Dictionary['search'] = {
     notificationsOn: 'Turn notifications on',
     notificationsOff: 'Turn notifications off',
   },
+  showInRail: (page) => `Show ${page} in the rail`,
+  showInRailWords: 'rail hide hidden page sidebar bring back',
   actionWords: {
     newSession: 'launch create start agent',
     tools: 'tools mcp server connect plug linear jira notion sentry github figma',

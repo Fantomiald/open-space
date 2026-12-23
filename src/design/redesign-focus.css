@@ -1228,7 +1228,7 @@
 .cp-launcher__section > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-launcher__section .cp-icon { flex: none; width: 0.75rem; height: 0.75rem; }
 @media (pointer: coarse) {
-  .cp-list :is(.cp-list__entry, .cp-list__title) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .cp-list :is(.cp-list__entry, .cp-list__title), .cp-header__pin { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 }
 @media (max-width: 40rem) { .cp-app .cp-header[data-rail] .cp-header__pins { display: none; } }
 

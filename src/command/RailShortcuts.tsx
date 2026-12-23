@@ -12,7 +12,7 @@ import { notHidden } from '../state/teams.ts';
 import { markIcon } from './AgentMark.tsx';
 import { scheduleLabel } from './AutomataDialog.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { AutomatonIcon, EnterIcon, ModsIcon, PagesIcon, PipelineIcon, PlayIcon, PlusIcon, SearchIcon, SessionsIcon, TerminalIcon, UnpinIcon } from './Icons.tsx';
+import { AutomatonIcon, EnterIcon, ModsIcon, PipelineIcon, PlayIcon, PlusIcon, RailIcon, SearchIcon, SessionsIcon, TerminalIcon, UnpinIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { Modal } from './Modal.tsx';
 import { useRailPageItems } from './RailPages.tsx';
@@ -134,16 +134,18 @@ export function useRailMenu() {
   ];
   const kinds = (['pipeline', 'trigger', 'command', 'session'] as const).filter((kind) => allowed[kind]);
   const full = count >= MAX_RAIL_SHORTCUTS;
-  const { onContextMenu, onKeyDown: _keys, ...press } = triggers('rail');
+  const { onContextMenu, onKeyDown, ...press } = triggers('rail');
+  const inPopup = (target: EventTarget) => !!(target as Element).closest(POPUPS);
   const railTriggers = small || !(pinsMods || addsShortcuts || hidesPages) ? {} : {
     ...press,
-    onContextMenu: (event: Parameters<typeof onContextMenu>[0]) => { if (!(event.target as Element).closest(POPUPS)) onContextMenu(event); },
+    onContextMenu: (event: Parameters<typeof onContextMenu>[0]) => { if (!inPopup(event.target)) onContextMenu(event); },
+    onKeyDown: (event: Parameters<typeof onKeyDown>[0]) => { if (!inPopup(event.target)) onKeyDown(event); },
   };
   const railMenu = (
     <>
       {menu && (
         <ContextMenu key={menu.id} menu={menu} label={words.menu} onClose={close}>
-          {hidesPages && <Submenu icon={<PagesIcon />} label={t.mods.railPages}><MenuItems close={close} items={pageItems} /></Submenu>}
+          {hidesPages && <Submenu icon={<RailIcon />} label={t.mods.railPages}><MenuItems close={close} items={pageItems} /></Submenu>}
           {pinsMods && <Submenu icon={<ModsIcon />} label={words.addMod}><MenuItems close={close} items={modItems} /></Submenu>}
           {addsShortcuts && !full && (
             <Submenu icon={<PlusIcon />} label={words.add}>

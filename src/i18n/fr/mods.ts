@@ -9,8 +9,11 @@ export const mods = {
   unpin: 'Retirer du rail',
   railUp: 'Monter',
   railDown: 'Descendre',
-  railPages: 'Pages affichées',
+  railPlace: (name: string, place: number, count: number) => `${name}: place ${place} sur ${count}`,
+  railPages: 'Afficher dans le rail',
   railHide: 'Masquer du rail',
+  railHidden: (page: string) => `« ${page} » est masqué. Pour l’afficher à nouveau: clic droit dans le vide du rail, ou la recherche.`,
+  railHiddenLater: (page: string) => `« ${page} » reste dans le rail tant que la page est ouverte. Pour l’afficher à nouveau ensuite: clic droit dans le vide du rail, ou la recherche.`,
   railFull: (count: number) => `${count} mods au plus dans le rail`,
   menu: (name: string) => `Actions de ${name}`,
   /** on a linked phone, in place of what invites to make one */

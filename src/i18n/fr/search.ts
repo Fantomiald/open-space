@@ -47,6 +47,8 @@ export const search = {
     notificationsOn: 'Activer les notifications',
     notificationsOff: 'Couper les notifications',
   },
+  showInRail: (page: string) => `Afficher ${page} dans le rail`,
+  showInRailWords: 'rail masquer masqué cacher caché page barre latérale remettre',
   /** more words each action answers to */
   actionWords: {
     newSession: 'lancer créer démarrer agent',
