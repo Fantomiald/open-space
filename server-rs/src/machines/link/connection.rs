@@ -316,10 +316,13 @@ impl Inner {
     fn hear(&self, text: &str, socket: &mpsc::UnboundedSender<Message>, since: &mut Option<Instant>) -> bool {
         let Some(raw) = js::parse(text).filter(Value::is_object) else { return true };
         match raw["t"].as_str() {
-            Some("hello") if since.is_none() => match self.welcome(&raw, socket) {
-                Some(online) => *since = online.then(Instant::now),
-                None => return false,
-            },
+            // one is taken on a connection: a later one is dropped, never read as a message like the others
+            Some("hello") => {
+                if since.is_none() {
+                    let Some(online) = self.welcome(&raw, socket) else { return false };
+                    *since = online.then(Instant::now);
+                }
+            }
             _ if since.is_none() => {}
             Some("took") => {
                 if let Some(mid) = raw["mid"].as_str() {

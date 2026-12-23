@@ -382,6 +382,29 @@ async fn says_which_side_is_behind() {
     .await;
 }
 
+#[tokio::test]
+async fn takes_one_hello_for_each_connection() {
+    local(async {
+        let world = world().await;
+        let link = world.connect().await;
+        let hello = json!({
+            "t": "hello", "sessions": [], "models": [], "commands": [], "folderCommands": {}, "browsers": {}, "device": { "scope": { "messages": [], "preferences": [] } },
+            "boot": "another", "version": "2.6.2", "capabilities": ["protocol-1", "computer-1"]
+        });
+        world.machine.raw(&hello.to_string());
+        let mut behind = hello;
+        behind["capabilities"] = json!([]);
+        world.machine.raw(&behind.to_string());
+        world.machine.raw(r#"{"t":"toast","kind":"info","text":"last"}"#);
+        until("the last", || !world.of("toast").is_empty()).await;
+        assert_eq!(world.of("machine").len(), 1);
+        assert_eq!(*world.states.borrow(), [MachineState::Online]);
+        assert_eq!(link.state(), MachineState::Online);
+        world.close();
+    })
+    .await;
+}
+
 /// a hostile machine changes nothing of this computer and throws nothing
 #[tokio::test]
 async fn a_hostile_machine_changes_nothing() {
