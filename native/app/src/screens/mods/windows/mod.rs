@@ -136,13 +136,13 @@ impl ModWindows {
     /// Holds the page of the first mod, made again when it is not the one held or `again` is asked.
     fn follow(&mut self, state: &State, again: bool) {
         let first = state.mods().first();
-        if !again && first.map(|first| (&first.url, first.version)) == self.page.as_ref().map(|page| (&page.url, page.version)) {
+        if !again && first.map(|first| (&*first.url, first.version)) == self.page.as_ref().map(|page| (&page.url, page.version)) {
             return;
         }
         // a menu left open would open again over the next page
         self.menu = false;
         self.trouble = None;
-        self.page = first.map(|first| Page { name: first.name.clone(), url: first.url.clone(), version: first.version, ..Page::default() });
+        self.page = first.map(|first| Page { name: first.name.clone(), url: first.url.0.clone(), version: first.version, ..Page::default() });
     }
 }
 

@@ -76,8 +76,8 @@ impl Thread {
     /// The row an event added or changed.
     fn add(&mut self, event: &Event) -> Option<usize> {
         match event {
-            Event::Start { text, handoff: false, quiet: false } => self.push(Row::User(text.clone())),
-            Event::Say { who, text } if who == MAIN => self.push(Row::Say(text.clone())),
+            Event::Start { text, handoff: false, quiet: false, .. } => self.push(Row::User(text.clone())),
+            Event::Say { who, text, .. } if who == MAIN => self.push(Row::Say(text.clone())),
             Event::Error { message } => self.push(Row::Error(message.clone())),
             Event::Act { who, id, tool, detail } if who == MAIN => {
                 if let Some(Row::Actions { count, tool: last, detail: said, ids, .. }) = self.rows.last_mut() {
@@ -90,7 +90,7 @@ impl Thread {
                     self.push(Row::Actions { count: 1, failed: 0, tool: tool.clone(), detail: detail.clone(), ids: vec![id.clone()] })
                 }
             }
-            Event::ActDone { id, ok: false } => {
+            Event::ActDone { id, ok: false, .. } => {
                 let index = self.rows.iter().rposition(|row| matches!(row, Row::Actions { ids, .. } if ids.contains(id)))?;
                 if let Row::Actions { failed, .. } = &mut self.rows[index] {
                     *failed += 1;

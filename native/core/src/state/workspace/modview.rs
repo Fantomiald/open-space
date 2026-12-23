@@ -152,23 +152,24 @@ pub fn sessions_for_mods(sessions: &[Session]) -> Value {
     sessions
         .iter()
         .map(|session| {
-            let given = |key: &str| session.rest.get(key).cloned().unwrap_or(Value::Null);
-            let text = |key: &str| session.rest.get(key).and_then(Value::as_str).filter(|text| !text.is_empty());
-            let folder = text("checkout").or_else(|| text("cwd")).unwrap_or_default();
+            let text = |text: &Option<String>| text.as_deref().filter(|text| !text.is_empty()).map(str::to_owned);
+            let folder = text(&session.checkout).unwrap_or_else(|| session.cwd.clone());
+            let model = if session.active_model.is_empty() { &session.model } else { &session.active_model };
             json!({
                 "id": session.id,
                 "name": session.title.as_deref().filter(|title| !title.is_empty()).unwrap_or(&session.name),
                 "state": session.state,
                 "resting": session.resting,
-                "folder": folder.split(['/', '\\']).rfind(|part| !part.is_empty()).unwrap_or(folder),
-                "tags": session.rest.get("tags").filter(|tags| !tags.is_null()).cloned().unwrap_or_else(|| json!([])),
-                "model": model_name(text("activeModel").or_else(|| text("model")).unwrap_or_default()),
-                "turns": given("turns"),
-                "createdAt": given("createdAt"),
-                "stateSince": given("stateSince"),
-                "busySince": given("busySince"),
-                "subagents": session.rest.get("subagents").and_then(Value::as_array).map_or(0, Vec::len),
-                "context": given("context"),
+                "folder": folder.split(['/', '\\']).rfind(|part| !part.is_empty()).unwrap_or(&folder),
+                "tags": session.tags.clone().unwrap_or_default(),
+                "model": model_name(model),
+                "turns": session.turns,
+                // whole milliseconds, as the page gives them
+                "createdAt": session.created_at as u64,
+                "stateSince": session.state_since as u64,
+                "busySince": session.busy_since.map(|at| at as u64),
+                "subagents": session.subagents.len(),
+                "context": session.context,
             })
         })
         .collect()

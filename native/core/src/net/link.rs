@@ -6,7 +6,7 @@ use std::sync::mpsc::Sender;
 
 use serde_json::Value;
 
-use crate::protocol::Message;
+use crate::protocol::{self, Message};
 
 pub use socket::start;
 
@@ -31,13 +31,37 @@ pub enum Trouble {
 }
 
 /// What comes from the server.
-#[derive(Debug)]
 pub enum News {
     Message(Box<Message>),
-    /// a message the state does not read, as it came: a part may
+    /// a message as it came, for the places that read it so
     Other(String),
     /// the connection is lost, or could not be made: it is tried again
     Gone,
+}
+
+/// A text may hold a key: its size only is printed.
+impl std::fmt::Debug for News {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Message(message) => f.debug_tuple("Message").field(message).finish(),
+            Self::Other(text) => write!(f, "Other({} bytes)", text.len()),
+            Self::Gone => f.write_str("Gone"),
+        }
+    }
+}
+
+/// What a text of the server is to the window: the message, typed, for the state; then the text itself for the places,
+/// unless the state is the only reader of it.
+pub fn news(text: &str) -> impl Iterator<Item = News> {
+    let typed = protocol::parse(text).filter(|message| *message != Message::Unknown);
+    let state_alone = matches!(
+        typed,
+        Some(
+            Message::Hello { .. } | Message::Session { .. } | Message::Forgotten { .. } | Message::Ev { .. } | Message::Log { .. } | Message::Partial { .. } | Message::Mods { .. }
+        )
+    );
+    let as_text = (!state_alone).then(|| News::Other(text.to_owned()));
+    typed.map(|message| News::Message(Box::new(message))).into_iter().chain(as_text)
 }
 
 /// Sends to the server, while it is there.
@@ -104,8 +128,7 @@ mod socket {
     use tungstenite::protocol::WebSocketConfig;
     use tungstenite::{Error, WebSocket};
 
-    use super::{Link, News, Outbox, Trouble};
-    use crate::protocol::{self, Message};
+    use super::{Link, News, Outbox, Trouble, news as heard_as};
 
     const TIMEOUT: Duration = Duration::from_secs(5);
     /// How long a read waits before what is to be sent is looked at.
@@ -225,11 +248,7 @@ mod socket {
             }
             match socket.read() {
                 Ok(tungstenite::Message::Text(text)) => {
-                    let one = match protocol::parse(&text) {
-                        Some(Message::Unknown) | None => News::Other(text.to_string()),
-                        Some(message) => News::Message(Box::new(message)),
-                    };
-                    if news.unbounded_send(one).is_err() {
+                    if heard_as(&text).any(|one| news.unbounded_send(one).is_err()) {
                         return;
                     }
                 }
@@ -298,6 +317,23 @@ mod tests {
         ] {
             assert_eq!(refused(Some(link)), "not a pair link: expected http://127.0.0.1:<port>/pair?secret=…", "{link:?}");
         }
+    }
+
+    /// The state gets a message typed; the places that read it as text still get it so.
+    #[test]
+    fn what_the_screens_read_as_text_still_reaches_them() {
+        let typed = |text: &str| news(text).map(|one| matches!(one, News::Message(_))).collect::<Vec<_>>();
+        assert_eq!(typed(r#"{"t":"teams","state":{}}"#), [true, false]);
+        assert_eq!(typed(r#"{"t":"terminalTabs","available":true,"tabs":[]}"#), [true, false]);
+        assert_eq!(typed(r#"{"t":"forgotten","sessionId":"a"}"#), [true]);
+        assert_eq!(typed(r#"{"t":"teleport"}"#), [false]);
+        assert_eq!(typed("not json"), [false]);
+    }
+
+    #[test]
+    fn a_text_handed_on_is_not_printed() {
+        let printed = format!("{:?}", news(r#"{"t":"modEnv","id":"m","env":{"A":"s3cr3t"}}"#).collect::<Vec<_>>());
+        assert!(!printed.contains("s3cr3t"), "{printed}");
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use serde_json::json;
 
 use super::Effects;
-use crate::protocol::{Event, Logged, Message, Mod, Session};
+use crate::protocol::{Event, Logged, Message, Mod, Session, SessionState};
 
 /// The agent whose messages make the conversation; a sub-agent's are not shown.
 pub(super) const MAIN: &str = "chef";
@@ -53,8 +53,8 @@ impl Log {
         }
         self.last_seq = logged.seq;
         let stops = match &logged.ev {
-            Event::Start { .. } | Event::End {} | Event::Error { .. } => true,
-            Event::State { state } => state != "work" && state != "starting",
+            Event::Start { .. } | Event::End { .. } | Event::Error { .. } => true,
+            Event::State { state, .. } => !matches!(state, SessionState::Work | SessionState::Starting),
             Event::Say { who, .. } => who == MAIN,
             _ => false,
         };
@@ -129,14 +129,14 @@ impl Store {
 
     pub fn hear(&mut self, message: &Message, effects: &mut Effects) {
         match message {
-            Message::Hello { sessions, mods } => self.hello(sessions, mods, effects),
+            Message::Hello { sessions, mods, .. } => self.hello(sessions, mods, effects),
             Message::Session { session } => match self.sessions.iter_mut().find(|known| known.id == session.id) {
                 Some(known) => {
-                    *known = session.clone();
+                    *known = (**session).clone();
                     effects.changed(Change::Session(session.id.clone()));
                 }
                 None => {
-                    self.sessions.push(session.clone());
+                    self.sessions.push((**session).clone());
                     effects.changed(Change::Sessions);
                 }
             },
@@ -144,17 +144,17 @@ impl Store {
                 self.sessions.retain(|session| &session.id != session_id);
                 effects.changed(Change::Sessions);
             }
-            Message::Ev { session_id, seq, ev } => {
+            Message::Ev { session_id, seq, at, ev } => {
                 let Some(log) = self.logs.get_mut(session_id).filter(|log| log.loaded) else { return };
                 if *seq > log.last_seq + 1 {
                     // some were missed: the log holds them, and this one
                     log.loaded = false;
                     ask(session_id, log.last_seq, effects);
                 } else {
-                    log.add(session_id, Logged { seq: *seq, ev: ev.clone() }, effects);
+                    log.add(session_id, Logged { seq: *seq, at: *at, ev: ev.clone() }, effects);
                 }
             }
-            Message::Log { session_id, events } => {
+            Message::Log { session_id, events, .. } => {
                 let Some(log) = self.logs.get_mut(session_id) else { return };
                 log.loaded = true;
                 for event in events {
@@ -170,7 +170,7 @@ impl Store {
                 self.mods.clone_from(mods);
                 effects.changed(Change::Mods);
             }
-            Message::Partial { .. } | Message::Unknown => {}
+            _ => {}
         }
     }
 
@@ -332,8 +332,8 @@ mod tests {
         renamed["name"] = "Renamed".into();
         assert_eq!(said(&mut state, json!({ "t": "session", "session": renamed })).changes, vec![Change::Store(store::Change::Session("b".into()))]);
         assert_eq!(state.sessions()[1].name, "Renamed");
-        // what the list sorts and filters by stays readable
-        assert_eq!(state.sessions()[1].rest["stateSince"], 5);
+        // and what the list sorts and filters by
+        assert_eq!(state.sessions()[1].state_since, 5.0);
         assert_eq!(said(&mut state, json!({ "t": "session", "session": session("c") })).changes, vec![Change::Store(store::Change::Sessions)]);
         assert_eq!(state.sessions().len(), 3);
         assert_eq!(said(&mut state, json!({ "t": "forgotten", "sessionId": "a" })).changes, vec![Change::Store(store::Change::Sessions), shown()]);
@@ -346,7 +346,7 @@ mod tests {
         let mut state = State::default();
         let one = json!({ "id": "demo", "name": "Demo", "url": "http://demo.localhost:1/", "version": 3, "width": 300 });
         said(&mut state, json!({ "t": "hello", "sessions": [], "mods": [one] }));
-        assert_eq!(state.mods()[0].url, "http://demo.localhost:1/");
+        assert_eq!(*state.mods()[0].url, "http://demo.localhost:1/");
         assert_eq!(said(&mut state, json!({ "t": "mods", "mods": [] })).changes, vec![Change::Store(store::Change::Mods)]);
         assert!(state.mods().is_empty());
     }

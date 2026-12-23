@@ -1,0 +1,462 @@
+//! What the server says (`ServerMessage` of `shared/protocol.ts`). What is about no id of a machine says which machine
+//! it is, in `machine`.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::*;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "camelCase", rename_all_fields = "camelCase")]
+// kept in a box where it travels (net), and never in a list
+#[allow(clippy::large_enum_variant)]
+pub enum Message {
+    /// the first message of a connection
+    Hello {
+        #[serde(default, deserialize_with = "or_default")]
+        claude: ClaudeInfo,
+        #[serde(default, deserialize_with = "or_default")]
+        roots: Vec<String>,
+        #[serde(default, deserialize_with = "those_read")]
+        sessions: Vec<Session>,
+        #[serde(default, deserialize_with = "or_default")]
+        commands: Vec<SlashCommand>,
+        #[serde(default, deserialize_with = "or_default")]
+        folder_commands: BTreeMap<String, Vec<SlashCommand>>,
+        #[serde(default, deserialize_with = "or_default")]
+        models: Vec<ModelChoice>,
+        #[serde(default, deserialize_with = "or_default")]
+        quota: Option<Quota>,
+        #[serde(default, deserialize_with = "or_default")]
+        build: String,
+        #[serde(default, deserialize_with = "or_default")]
+        absence: Option<Absence>,
+        #[serde(default, deserialize_with = "or_default")]
+        active_at: Option<f64>,
+        /// none from a server older than the list
+        #[serde(default, deserialize_with = "or_default")]
+        capabilities: Vec<String>,
+        #[serde(default, deserialize_with = "or_default")]
+        crew: Vec<CrewMember>,
+        #[serde(default, deserialize_with = "or_default")]
+        preferences: Option<Box<Preferences>>,
+        #[serde(default, deserialize_with = "or_default")]
+        onboarded: bool,
+        #[serde(default, deserialize_with = "or_default")]
+        roots_locked: bool,
+        #[serde(default, deserialize_with = "or_default")]
+        claude_defaults: Option<Box<ClaudeDefaults>>,
+        #[serde(default, deserialize_with = "or_default")]
+        app_update: Option<AppUpdate>,
+        #[serde(default, deserialize_with = "or_default")]
+        worker_status: Option<BTreeMap<String, WorkerSignIn>>,
+        #[serde(default, deserialize_with = "or_default")]
+        worker_details: Option<BTreeMap<String, WorkerDetails>>,
+        #[serde(default, deserialize_with = "or_default")]
+        catalog_found: Option<Vec<String>>,
+        #[serde(default, deserialize_with = "or_default")]
+        limit_questions: Option<Vec<LimitQuestion>>,
+        #[serde(default, deserialize_with = "or_default")]
+        browsers: BTreeMap<String, BrowserState>,
+        #[serde(default, deserialize_with = "or_default")]
+        browser_available: bool,
+        #[serde(default, deserialize_with = "or_default")]
+        machines: Option<Vec<Machine>>,
+        /// none from a server older than the mods
+        #[serde(default, deserialize_with = "those_read")]
+        mods: Vec<Mod>,
+        #[serde(default, deserialize_with = "or_default")]
+        editors: Option<Vec<EditorChoice>>,
+        #[serde(default, deserialize_with = "or_default")]
+        computers: Option<BTreeMap<String, ComputerState>>,
+        #[serde(default, deserialize_with = "or_default")]
+        computer_support: Option<ComputerSupport>,
+        /// to a linked computer only
+        #[serde(default, deserialize_with = "or_default")]
+        version: Option<String>,
+        /// to a linked computer only
+        #[serde(default, deserialize_with = "or_default")]
+        boot: Option<String>,
+        /// this window is a linked device's
+        #[serde(default, deserialize_with = "or_default")]
+        device: Option<Box<OwnDevice>>,
+    },
+    Machines {
+        #[serde(default)]
+        machines: Vec<Machine>,
+        linking: Option<MachineLinking>,
+    },
+    /// a machine's sessions and what it says of itself
+    Machine {
+        id: String,
+        #[serde(default, deserialize_with = "those_read")]
+        sessions: Vec<Session>,
+        #[serde(default, deserialize_with = "or_default")]
+        hello: Box<MachineHello>,
+    },
+    WorkerStatus {
+        #[serde(default)]
+        workers: BTreeMap<String, WorkerSignIn>,
+        details: Option<BTreeMap<String, WorkerDetails>>,
+        catalog_found: Option<Vec<String>>,
+        machine: Option<String>,
+    },
+    LimitQuestions {
+        #[serde(default)]
+        questions: Vec<LimitQuestion>,
+        machine: Option<String>,
+    },
+    Absence {
+        #[serde(default)]
+        absence: Absence,
+    },
+    /// to a linked computer only: the message it sent with this `mid` is done with
+    Took {
+        #[serde(default)]
+        mid: String,
+    },
+    DeviceScope {
+        #[serde(default)]
+        scope: DeviceScope,
+    },
+    /// a folder that runs code of its own and was never trusted
+    TrustNeeded {
+        #[serde(default)]
+        cwd: String,
+        #[serde(default)]
+        code: FolderCode,
+        machine: Option<String>,
+    },
+    Preferences {
+        #[serde(default)]
+        preferences: Box<Preferences>,
+        #[serde(default)]
+        roots: Vec<String>,
+        #[serde(default)]
+        onboarded: bool,
+        #[serde(default)]
+        claude_defaults: Box<ClaudeDefaults>,
+        machine: Option<String>,
+    },
+    RootSuggestions {
+        #[serde(default)]
+        suggestions: Vec<RootSuggestion>,
+    },
+    Setup {
+        git: Option<String>,
+    },
+    Forges {
+        #[serde(default)]
+        forges: Vec<ForgeStatus>,
+    },
+    Terminals {
+        #[serde(default)]
+        choices: Vec<TerminalChoice>,
+    },
+    TerminalTabs {
+        #[serde(default)]
+        available: bool,
+        #[serde(default)]
+        tabs: Vec<TerminalTab>,
+        machine: Option<String>,
+    },
+    TerminalOpened {
+        #[serde(default)]
+        request_id: String,
+        terminal_id: Option<String>,
+        error: Option<String>,
+        machine: Option<String>,
+    },
+    TerminalOutput {
+        terminal_id: String,
+        #[serde(default)]
+        data: Secret,
+        replay: Option<bool>,
+    },
+    Crew {
+        #[serde(default)]
+        crew: Vec<CrewMember>,
+    },
+    Agents {
+        #[serde(default)]
+        agents: Vec<LibraryAgent>,
+    },
+    Conversations {
+        #[serde(default)]
+        cwd: String,
+        query: Option<String>,
+        #[serde(default)]
+        conversations: Vec<Conversation>,
+        machine: Option<String>,
+    },
+    FolderInfo {
+        #[serde(default)]
+        cwd: String,
+        /// none: not in a git repository
+        repo: Option<FolderRepo>,
+        machine: Option<String>,
+    },
+    Branches {
+        #[serde(default)]
+        cwd: String,
+        #[serde(default)]
+        root: String,
+        #[serde(default)]
+        branches: Vec<BranchRow>,
+        failed: Option<Vec<String>>,
+        machine: Option<String>,
+    },
+    Session {
+        session: Box<Session>,
+    },
+    Forgotten {
+        session_id: String,
+    },
+    Ev {
+        session_id: String,
+        seq: u64,
+        #[serde(default)]
+        at: f64,
+        ev: Event,
+    },
+    Aside {
+        session_id: String,
+        /// none: put away
+        aside: Option<Aside>,
+    },
+    Partial {
+        session_id: String,
+        who: String,
+        #[serde(default)]
+        text: String,
+    },
+    Log {
+        session_id: String,
+        #[serde(default, deserialize_with = "those_read")]
+        events: Vec<Logged>,
+        #[serde(default)]
+        truncated: bool,
+    },
+    Commands {
+        #[serde(default)]
+        commands: Vec<SlashCommand>,
+        machine: Option<String>,
+    },
+    FolderCommands {
+        #[serde(default)]
+        cwd: String,
+        #[serde(default)]
+        commands: Vec<SlashCommand>,
+        machine: Option<String>,
+    },
+    Models {
+        #[serde(default)]
+        models: Vec<ModelChoice>,
+        machine: Option<String>,
+    },
+    Directories {
+        #[serde(default)]
+        directories: Vec<String>,
+        machine: Option<String>,
+    },
+    Claude {
+        #[serde(default)]
+        claude: ClaudeInfo,
+        machine: Option<String>,
+    },
+    ClaudeUpdate {
+        update: ClaudeUpdate,
+    },
+    ClaudeAccount {
+        #[serde(default)]
+        account: ClaudeAccount,
+    },
+    Accounts {
+        #[serde(default)]
+        accounts: Vec<AccountInfo>,
+    },
+    AppUpdate {
+        update: AppUpdate,
+    },
+    Changes {
+        session_id: String,
+        #[serde(default)]
+        changes: SessionChanges,
+    },
+    Folder {
+        session_id: String,
+        #[serde(default)]
+        folder: String,
+        /// none: it is not there any more
+        entries: Option<Vec<FileEntry>>,
+    },
+    File {
+        session_id: String,
+        #[serde(default)]
+        file: SessionFile,
+        #[serde(default)]
+        outcome: FileOutcome,
+    },
+    Inspection {
+        session_id: String,
+        inspection: Inspection,
+    },
+    Quota {
+        quota: Option<Quota>,
+        machine: Option<String>,
+    },
+    Notes {
+        #[serde(default)]
+        folder: String,
+        #[serde(default)]
+        files: Vec<NoteFile>,
+    },
+    Note {
+        #[serde(default)]
+        note: Note,
+        #[serde(default)]
+        outcome: NoteOutcome,
+    },
+    NoteMatches {
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        matches: Vec<NoteMatch>,
+    },
+    Automata {
+        #[serde(default)]
+        state: AutomataState,
+    },
+    AutomatonLog {
+        run_id: String,
+        #[serde(default)]
+        events: Vec<Logged>,
+        #[serde(default)]
+        truncated: bool,
+    },
+    AutomatonEvents {
+        run_id: String,
+        #[serde(default)]
+        events: Vec<Logged>,
+    },
+    Triggers {
+        #[serde(default)]
+        state: Box<TriggersState>,
+    },
+    Teams {
+        #[serde(default)]
+        state: TeamsState,
+    },
+    TeamError {
+        #[serde(default)]
+        error: String,
+    },
+    Keys {
+        #[serde(default)]
+        state: KeysState,
+    },
+    TriggerError {
+        #[serde(default)]
+        error: String,
+    },
+    AgentRoles {
+        #[serde(default)]
+        cwd: String,
+        #[serde(default)]
+        roles: Vec<AgentRole>,
+    },
+    SearchResults {
+        id: u64,
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        hits: Vec<SearchHit>,
+    },
+    Paths {
+        id: u64,
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        paths: Vec<PathEntry>,
+        machine: Option<String>,
+    },
+    Costs {
+        #[serde(default)]
+        report: CostReport,
+    },
+    Mods {
+        #[serde(default)]
+        mods: Vec<Mod>,
+    },
+    ModCreated {
+        id: String,
+        session_id: String,
+    },
+    ModEnv {
+        id: String,
+        #[serde(default)]
+        env: Secret<BTreeMap<String, String>>,
+    },
+    ModStore {
+        id: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        value: Secret<serde_json::Value>,
+    },
+    Toast {
+        #[serde(default)]
+        kind: LogLevel,
+        #[serde(default)]
+        text: String,
+        r#ref: Option<String>,
+        machine: Option<String>,
+    },
+    Logs {
+        #[serde(default)]
+        entries: Vec<LogEntry>,
+        cleared: Option<bool>,
+    },
+    LogEntry {
+        entry: LogEntry,
+    },
+    Browser {
+        session_id: String,
+        lane: u64,
+        /// none: it is closed
+        browser: Option<BrowserState>,
+    },
+    Computer {
+        session_id: String,
+        computer: Option<ComputerState>,
+    },
+    Devices {
+        #[serde(default)]
+        state: DevicesState,
+    },
+    Places {
+        #[serde(default)]
+        live: u64,
+        #[serde(default)]
+        max: u64,
+        #[serde(default)]
+        shared: u64,
+        #[serde(default)]
+        locked: bool,
+        #[serde(default)]
+        memory: u64,
+        #[serde(default)]
+        waiting: Vec<PlaceWait>,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
+/// From when to when the user was away.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Absence {
+    pub from: f64,
+    pub to: f64,
+}

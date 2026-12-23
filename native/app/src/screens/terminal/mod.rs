@@ -812,11 +812,7 @@ mod tests {
         /// The server says `message`.
         fn hears(&mut self, message: Value) {
             let text = message.to_string();
-            let news = match protocol::parse(&text) {
-                Some(protocol::Message::Unknown) | None => News::Other(text),
-                Some(message) => News::Message(Box::new(message)),
-            };
-            self.rt.update(|app, tx| app.hear(news, tx));
+            self.rt.update(|app, tx| atrium_core::net::link::news(&text).for_each(|one| app.hear(one, tx)));
             self.frame();
         }
 

@@ -1,0 +1,645 @@
+//! What the window says (`ClientMessage` of `shared/protocol.ts`), written as the page writes it. A linked phone's
+//! own messages (notifications) are not said here: see the ignored list of the tests.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::*;
+
+words!(Trust { Folder = "folder", Restricted = "restricted" });
+words!(Background { Pipeline = "pipeline" });
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Isolation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+}
+
+partial!(
+    /// What a new session is started with; `cwd` alone is needed.
+    SessionExtras {
+        model: String,
+        effort: Effort,
+        ultracode: bool,
+        fast_mode: bool,
+        permission_mode: PermissionMode,
+        name: String,
+        /// the first message
+        text: String,
+        images: Vec<ImageUpload>,
+        files: Vec<String>,
+        /// for a folder that runs code of its own and was never trusted
+        trust: Trust,
+        resume_id: String,
+        isolate: Isolation,
+        account: String,
+        agent: String,
+        background: Background,
+        provider: WorkerCli,
+        provider_model: String,
+        r#ref: String,
+        provider_options: BTreeMap<String, String>,
+    }
+);
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionOptions {
+    pub cwd: String,
+    #[serde(flatten)]
+    pub extras: SessionExtras,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum ClientMessage {
+    Create {
+        options: Box<SessionOptions>,
+        /// a machine this computer drives, instead of it
+        #[serde(skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+    },
+    Conversations {
+        cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        query: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+    },
+    Send {
+        session_id: String,
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        images: Option<Vec<ImageUpload>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        files: Option<Vec<String>>,
+    },
+    Answer {
+        session_id: String,
+        request_id: String,
+        decision: PermissionDecision,
+    },
+    /// question text -> chosen labels or the user's own words
+    Reply {
+        session_id: String,
+        request_id: String,
+        answers: BTreeMap<String, String>,
+    },
+    Secrets {
+        session_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        request_id: Option<String>,
+        entries: Vec<SecretEntry>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stored: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        always: bool,
+    },
+    ForgetSecrets {
+        session_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        names: Option<Vec<String>>,
+    },
+    Interrupt {
+        session_id: String,
+    },
+    Unqueue {
+        session_id: String,
+        queue_id: String,
+    },
+    SendNow {
+        session_id: String,
+    },
+    ResumeNow {
+        session_id: String,
+    },
+    LimitAnswer {
+        question_id: String,
+        choice: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sessions: Option<Vec<String>>,
+    },
+    SwitchProvider {
+        session_id: String,
+        to: WorkerCli,
+    },
+    Aside {
+        session_id: String,
+        question: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        follow: Option<bool>,
+    },
+    AsideClose {
+        session_id: String,
+    },
+    Presence {
+        active: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        input: bool,
+    },
+    Preferences {
+        preferences: Box<Preferences>,
+    },
+    Onboard {
+        preferences: Box<Preferences>,
+    },
+    SuggestRoots,
+    Forges,
+    CheckSetup,
+    TestNotification,
+    /// stops watching a session's pull request
+    PullRequest {
+        session_id: String,
+        url: String,
+        watched: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        unlink: bool,
+    },
+    Close {
+        session_id: String,
+    },
+    Rename {
+        session_id: String,
+        name: String,
+    },
+    Tags {
+        session_id: String,
+        tags: Vec<String>,
+    },
+    Seen {
+        session_id: String,
+        seq: u64,
+    },
+    DismissPending {
+        session_id: String,
+        id: String,
+    },
+    DismissSuggestedTag {
+        session_id: String,
+    },
+    RenameTag {
+        from: String,
+        to: String,
+    },
+    AccountsBrowser {
+        session_id: String,
+        browser: AccountsBrowser,
+    },
+    Rest {
+        session_id: String,
+    },
+    Wake {
+        session_id: String,
+    },
+    Forget {
+        session_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        branch: Option<SwitchOff>,
+    },
+    FolderInfo {
+        cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+    },
+    Branch {
+        session_id: String,
+        action: BranchAction,
+    },
+    Branches {
+        cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+    },
+    CleanBranches {
+        cwd: String,
+        branches: Vec<CleanedBranch>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+    },
+    Log {
+        session_id: String,
+        after: u64,
+    },
+    GetLogs,
+    StopLogs,
+    ClearLogs,
+    Directories {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+    },
+    Duplicate {
+        session_id: String,
+    },
+    UpdateClaude,
+    ClaudeLogin,
+    AddAccount {
+        name: String,
+    },
+    RenameAccount {
+        id: String,
+        name: String,
+    },
+    AccountLogin {
+        id: String,
+    },
+    ConfirmAccount {
+        id: String,
+    },
+    AccountColor {
+        id: String,
+        color: AccountColor,
+    },
+    AddApiAccount {
+        name: String,
+        api: AccountApi,
+        key: Secret,
+    },
+    UpdateApiAccount {
+        id: String,
+        api: AccountApi,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        key: Option<Secret>,
+    },
+    RemoveAccount {
+        id: String,
+    },
+    SessionAccount {
+        session_id: String,
+        account: String,
+    },
+    ClaudeLogout,
+    RestartOutdated,
+    RestartApp,
+    CheckApp,
+    Changes {
+        session_id: String,
+    },
+    ListFolder {
+        session_id: String,
+        folder: String,
+    },
+    ReadFile {
+        session_id: String,
+        path: String,
+    },
+    WriteFile {
+        session_id: String,
+        path: String,
+        text: String,
+        version: String,
+    },
+    FileAction {
+        session_id: String,
+        action: FileAction,
+    },
+    RevealFile {
+        session_id: String,
+        path: String,
+    },
+    OpenIn {
+        session_id: String,
+        target: OpenTarget,
+    },
+    /// in a session's folder, or in a folder of the launcher
+    FindPaths {
+        id: u64,
+        query: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+    },
+    /// what is left out stays as it is
+    Tune {
+        session_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        effort: Option<Effort>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ultracode: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fast_mode: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        permission_mode: Option<PermissionMode>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        options: Option<BTreeMap<String, String>>,
+    },
+    RemoteControl {
+        session_id: String,
+        enabled: bool,
+    },
+    OpenTerminal {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session_id: Option<String>,
+    },
+    Shell {
+        session_id: String,
+        command: Secret,
+    },
+    StopShell {
+        session_id: String,
+        shell_id: String,
+    },
+    StopTask {
+        session_id: String,
+        task_id: String,
+    },
+    StopWorker {
+        session_id: String,
+        worker_id: String,
+    },
+    Inspect {
+        session_id: String,
+        view: InspectView,
+    },
+    McpAction {
+        session_id: String,
+        server: String,
+        action: McpAction,
+    },
+    SaveAgent {
+        agent: Agent,
+    },
+    RemoveAgent {
+        id: String,
+    },
+    ResetAgent {
+        id: String,
+    },
+    Notes,
+    ReadNote {
+        name: String,
+    },
+    /// a `version` of null makes a new note
+    WriteNote {
+        name: String,
+        text: String,
+        version: Option<String>,
+    },
+    RenameNote {
+        name: String,
+        new_name: String,
+    },
+    DeleteNote {
+        name: String,
+    },
+    SearchNotes {
+        query: String,
+    },
+    CreateMod {
+        text: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        background: bool,
+    },
+    DeleteMod {
+        id: String,
+    },
+    ModSeen {
+        id: String,
+    },
+    ConfigureMod {
+        id: String,
+        settings: ModSettings,
+    },
+    ModEnv {
+        id: String,
+    },
+    ModStoreGet {
+        id: String,
+        name: String,
+    },
+    ModStoreSet {
+        id: String,
+        name: String,
+        value: Secret<serde_json::Value>,
+    },
+    AutomatonLog {
+        run_id: String,
+    },
+    SaveTrigger {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        trigger: Box<TriggerInput>,
+    },
+    DeleteTrigger {
+        id: String,
+    },
+    RestoreTrigger {
+        id: String,
+        at: u64,
+    },
+    SaveTeam {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        team: Box<TeamInput>,
+    },
+    DeleteTeam {
+        id: String,
+    },
+    LaunchTeam {
+        id: String,
+        task: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        account: Option<String>,
+    },
+    /// `go` is written only to say no
+    ApproveTeamMember {
+        run_id: String,
+        member_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        go: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+    },
+    SendBackTeamMember {
+        run_id: String,
+        member_id: String,
+        note: String,
+    },
+    StopTeamRun {
+        run_id: String,
+    },
+    HaltTeamRun {
+        run_id: String,
+    },
+    ContinueTeamRun {
+        run_id: String,
+    },
+    TeamAccount {
+        run_id: String,
+        account: String,
+    },
+    ForgetTeamRun {
+        run_id: String,
+    },
+    RenameTeamRun {
+        run_id: String,
+        name: String,
+    },
+    TagTeamRun {
+        run_id: String,
+        tags: Vec<String>,
+    },
+    TeamSecrets {
+        run_id: String,
+        entries: Vec<SecretEntry>,
+    },
+    ReopenTeamRun {
+        run_id: String,
+    },
+    RelaunchTeamMember {
+        run_id: String,
+        member_id: String,
+    },
+    TeamSay {
+        run_id: String,
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        images: Option<Vec<ImageUpload>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        files: Option<Vec<String>>,
+    },
+    TriggerKeys {
+        id: String,
+        entries: Vec<SecretEntry>,
+    },
+    SaveKey {
+        name: String,
+        value: Secret,
+        scope: VaultScope,
+    },
+    ReplaceKey {
+        id: String,
+        value: Secret,
+    },
+    DeleteKey {
+        id: String,
+    },
+    SaveMessenger {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        messenger: MessengerInput,
+    },
+    DeleteMessenger {
+        id: String,
+    },
+    TestMessenger {
+        id: String,
+    },
+    RelinkMessenger {
+        id: String,
+    },
+    ForgetTriggerKey {
+        id: String,
+        name: String,
+    },
+    RunTrigger {
+        id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        test: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        body: Option<Secret>,
+    },
+    CancelTriggerRun {
+        id: String,
+    },
+    AgentRoles {
+        cwd: String,
+    },
+    ExternalMcp {
+        enabled: bool,
+    },
+    Search {
+        id: u64,
+        query: String,
+    },
+    Costs {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fresh: Option<bool>,
+    },
+    Browser {
+        session_id: String,
+        lane: u64,
+        action: BrowserAction,
+    },
+    BrowserInput {
+        session_id: String,
+        lane: u64,
+        input: BrowserInput,
+    },
+    Computer {
+        session_id: String,
+        action: ComputerCommand,
+    },
+    ComputerAnswer {
+        session_id: String,
+        card_id: String,
+        answer: ComputerAnswer,
+    },
+    ComputerStop {
+        session_id: String,
+    },
+    DeviceOffer {
+        via: DeviceVia,
+        kind: DeviceKind,
+    },
+    AccessRetry,
+    DeviceOfferCancel,
+    DeviceDecide {
+        request_id: String,
+        allow: bool,
+    },
+    DeviceRename {
+        id: String,
+        name: String,
+    },
+    DeviceRevoke {
+        id: String,
+    },
+    DeviceRevokeAll,
+    UnlinkMe,
+    /// the link a machine printed holds the offer
+    MachineLink {
+        address: Secret,
+    },
+    MachineLinkCancel,
+    MachineRename {
+        id: String,
+        name: String,
+    },
+    MachineRemove {
+        id: String,
+    },
+    MachineRetry {
+        id: String,
+    },
+    TerminalOpen {
+        session_id: String,
+        cols: u64,
+        rows: u64,
+        request_id: String,
+    },
+    TerminalAttach {
+        terminal_id: String,
+    },
+    TerminalDetach {
+        terminal_id: String,
+    },
+    TerminalInput {
+        terminal_id: String,
+        data: Secret,
+    },
+    TerminalResize {
+        terminal_id: String,
+        cols: u64,
+        rows: u64,
+    },
+    TerminalClose {
+        terminal_id: String,
+    },
+}

@@ -202,7 +202,7 @@ fn field_key(app: &mut Atrium, event: &KeyEvent, _: &mut Tx) -> bool {
 /// The folder of the session shown.
 fn cwd(app: &Atrium) -> &str {
     let opened = app.state.opened();
-    app.state.sessions().iter().find(|session| Some(session.id.as_str()) == opened).and_then(|session| session.rest.get("cwd")?.as_str()).unwrap_or_default()
+    app.state.sessions().iter().find(|session| Some(session.id.as_str()) == opened).map(|session| session.cwd.as_str()).unwrap_or_default()
 }
 
 /// A path from the session's folder when it is inside it, from the home otherwise: its folder and its name.

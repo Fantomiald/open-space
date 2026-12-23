@@ -2,8 +2,8 @@
 //! What waits for the user comes first, then who works, then the others, the latest first; what rests is left out.
 
 use super::Effects;
-use crate::protocol::{Message, Session};
-use serde_json::Value;
+use crate::protocol::SessionState::{Closed, Done, Error, Perm, Starting, Wait, Work};
+use crate::protocol::{Compacting, Message, Session};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
@@ -54,23 +54,13 @@ type Ranked = (bool, u8, Reverse<u64>, u64, Row);
 type Attention = (u8, &'static str, Tone);
 
 impl Session {
-    /// As the page reads it: there, and neither null nor false.
-    fn has(&self, key: &str) -> bool {
-        !matches!(self.rest.get(key), None | Some(Value::Null | Value::Bool(false)))
-    }
-
-    fn number(&self, key: &str) -> Option<u64> {
-        self.rest.get(key).and_then(Value::as_f64).map(|number| number as u64)
-    }
-
-    fn items(&self, key: &str) -> &[Value] {
-        self.rest.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
-    }
-
     /// The pipeline run it is an agent of: the run, its name, the member.
-    fn team(&self) -> Option<(&str, &str, &str)> {
-        let team = self.rest.get("team")?;
-        Some((team.get("runId")?.as_str()?, team.get("name")?.as_str()?, team.get("member")?.as_str()?))
+    fn run(&self) -> Option<(&str, &str, &str)> {
+        self.team.as_ref().map(|team| (team.run_id.as_str(), team.name.as_str(), team.member.as_str()))
+    }
+
+    fn subagents_or_background(&self) -> bool {
+        !self.subagents.is_empty() || self.background.is_some()
     }
 
     fn title_or_name(&self) -> &str {
@@ -78,24 +68,24 @@ impl Session {
     }
 
     fn paused(&self) -> bool {
-        self.state == "wait" && self.has("pausedUntil")
+        self.state == Wait && self.paused_until.is_some()
     }
 
     fn working(&self) -> bool {
-        self.state == "work" || self.state == "starting" || (self.state == "wait" && (!self.items("subagents").is_empty() || self.has("background") || self.paused()))
+        self.state == Work || self.state == Starting || (self.state == Wait && (self.subagents_or_background() || self.paused()))
     }
 
     fn attention(&self) -> Option<Attention> {
-        let unseen = self.number("quietFrom").or_else(|| self.number("lastSeq")).unwrap_or(0) > self.number("seenSeq").unwrap_or(0);
-        let asked = self.items("permissions").first();
-        if self.state == "perm" || asked.is_some() {
-            let question = asked.is_some_and(|asked| asked.get("questions").is_some() || asked.get("secrets").is_some());
+        let unseen = self.quiet_from.unwrap_or(self.last_seq) > self.seen_seq.unwrap_or(0);
+        let asked = self.permissions.first();
+        if self.state == Perm || asked.is_some() {
+            let question = asked.is_some_and(|asked| asked.questions.is_some() || asked.secrets.is_some());
             return Some((0, if question { "Question for you" } else { "Permission" }, Tone::Ask));
         }
-        let finished = self.state == "wait" && self.number("turns").unwrap_or(0) > 0 && !self.paused() && unseen;
+        let finished = self.state == Wait && self.turns > 0 && !self.paused() && unseen;
         match () {
-            () if self.state == "error" && unseen => Some((2, "Error", Tone::Error)),
-            () if finished && self.has("turnFailed") => Some((2, "Error", Tone::Error)),
+            () if self.state == Error && unseen => Some((2, "Error", Tone::Error)),
+            () if finished && self.turn_failed => Some((2, "Error", Tone::Error)),
             () if finished => Some((1, "Done, to review", Tone::Done)),
             () => None,
         }
@@ -103,7 +93,7 @@ impl Session {
 
     /// Asleep, or stopped with nothing left to read: the page puts it away.
     fn at_rest(&self) -> bool {
-        self.resting || (matches!(self.state.as_str(), "closed" | "done" | "error") && self.attention().is_none())
+        self.resting || (matches!(self.state, Closed | Done | Error) && self.attention().is_none())
     }
 
     /// The words and the colour of its state (stateLabel, src/state/labels.ts).
@@ -111,30 +101,25 @@ impl Session {
         let attention = self.attention();
         let tone = match &attention {
             Some((_, _, tone)) => *tone,
-            None if self.has("compacting") => Tone::Work,
+            None if self.compacting.is_some() => Tone::Work,
             None if self.paused() => Tone::Idle,
             None if self.working() => Tone::Work,
             None => Tone::Idle,
         };
         let words = match attention {
-            _ if self.state == "wait" && self.has("turnFailed") && !self.working() => "Failed",
+            _ if self.state == Wait && self.turn_failed && !self.working() => "Failed",
             Some((_, words, _)) => words,
-            None if self.has("compacting") => {
-                if self.rest.get("compacting").and_then(Value::as_str) == Some("auto") {
-                    "Auto-compacting"
-                } else {
-                    "Compacting"
-                }
-            }
+            None if self.compacting == Some(Compacting::Auto) => "Auto-compacting",
+            None if self.compacting.is_some() => "Compacting",
             None if self.paused() => "Paused (usage limit)",
-            None => match self.state.as_str() {
-                "starting" => "Starting",
-                "work" => "Working",
-                "wait" if self.working() => "Working",
-                "wait" => "Ready",
-                "closed" => "Asleep",
-                "done" => "Finished",
-                "error" => "Error",
+            None => match self.state {
+                Starting => "Starting",
+                Work => "Working",
+                Wait if self.working() => "Working",
+                Wait => "Ready",
+                Closed => "Asleep",
+                Done => "Finished",
+                Error => "Error",
                 _ => "Unknown",
             },
         };
@@ -142,8 +127,8 @@ impl Session {
     }
 
     fn ranked(&self, rank: u8, row: Row) -> Ranked {
-        let since = self.working().then(|| self.number("busySince")).flatten().or_else(|| self.number("stateSince")).unwrap_or(0);
-        (self.has("trigger"), rank, Reverse(since), self.number("createdAt").unwrap_or(0), row)
+        let since = self.working().then_some(self.busy_since).flatten().unwrap_or(self.state_since);
+        (self.trigger.is_some(), rank, Reverse(since as u64), self.created_at as u64, row)
     }
 
     /// Its own row, unless it rests.
@@ -170,8 +155,8 @@ fn run_row(agents: &[&Session]) -> Option<Ranked> {
             2
         }
     };
-    let lead = |agent: &Session| agent.team().is_some_and(|(_, _, member)| member == "lead");
-    let front = *agents.iter().min_by_key(|agent| (weight(agent), !lead(agent), Reverse(agent.number("stateSince"))))?;
+    let lead = |agent: &Session| agent.run().is_some_and(|(_, _, member)| member == "lead");
+    let front = *agents.iter().min_by_key(|agent| (weight(agent), !lead(agent), Reverse(agent.state_since as u64)))?;
     let asks = agents.iter().filter_map(|agent| agent.attention()).find(|(rank, _, _)| *rank == 0);
     let works = agents.iter().any(|agent| agent.working());
     if asks.is_none() && !works && front.at_rest() {
@@ -183,7 +168,7 @@ fn run_row(agents: &[&Session]) -> Option<Ranked> {
         None => (3, "Waiting", Tone::Idle),
     };
     let target = agents.iter().copied().find(|agent| lead(agent)).unwrap_or(front);
-    let name = front.team()?.1.to_owned();
+    let name = front.run()?.1.to_owned();
     Some(front.ranked(rank, Row { id: target.id.clone(), name, other: target.title_or_name().to_owned(), state, tone }))
 }
 
@@ -192,12 +177,12 @@ pub fn rows(sessions: &[Session]) -> Vec<Row> {
     let mut ranked = vec![];
     let mut runs: BTreeMap<&str, Vec<&Session>> = BTreeMap::new();
     for session in sessions {
-        if session.has("hidden") && session.state != "perm" && session.state != "error" {
+        if session.hidden && session.state != Perm && session.state != Error {
             continue;
         }
-        match session.team() {
+        match session.run() {
             None => ranked.extend(session.row()),
-            Some((run, _, _)) if session.state != "closed" => runs.entry(run).or_default().push(session),
+            Some((run, _, _)) if session.state != Closed => runs.entry(run).or_default().push(session),
             Some(_) => {}
         }
     }
