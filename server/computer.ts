@@ -15,7 +15,7 @@ import type { ComputerAnswer, ComputerApp, ComputerAsked, ComputerCard, Computer
 import { PICTURE_HEAD } from './browser.ts';
 import type { AgreedApps } from './computer-agreed.ts';
 import { askPermission, type Done, type Driver, DriverError, driverInstalled, installDriver, type Look, openPane, type Permission, startDriver } from './computer-driver.ts';
-import { type Bounds, type ComputerAction, hasSecureField, isAtrium, judge, overlap, type Point, type Reading, type Refusal, type ScreenWindow, takenBack, type Verdict } from './computer-gate.ts';
+import { type Bounds, type ComputerAction, hasSecureField, isAtrium, isBrowser, judge, overlap, type Point, type Reading, type Refusal, type ScreenWindow, takenBack, type Verdict } from './computer-gate.ts';
 import { type ComputerWatch, shownName } from './computer-watch.ts';
 
 const MINUTE_MS = 60_000;
@@ -1013,8 +1013,8 @@ export class Computers {
     const refused = () => session.answered?.answer === 'refuse' && session.answered.asked === asked && session.answered.app.bundleId === app.bundleId;
     if (refused()) return { done: 'refused', app };
     const { app: named, alone } = await this.named(app, call.signal);
-    // never the Finder, which opens programs, nor an app that asks each time
-    const always = reason === 'new' && alone;
+    // never the Finder, which opens programs, a browser, signed in everywhere, nor an app that asks each time
+    const always = reason === 'new' && alone && !isBrowser(app.bundleId);
     if (always && this.deps.always.has(named)) {
       session.agreed.add(app.bundleId);
       return null;

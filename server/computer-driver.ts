@@ -10,7 +10,7 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, rmSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -24,6 +24,8 @@ const VERSION = '4.11.0';
 /** of the `peekaboo` program in the package of this version: change both together */
 const SHA256 = '20c551b8bb5c7a0d09643143ef94f8a627c0b927646413c07ec236de3f6800e8';
 const CALL_TIMEOUT_MS = 20_000;
+/** the longest side of a picture: a larger one may be shrunk on its way to the model, whose clicks would then fall beside */
+const MAX_SIDE = 2000;
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const PANES = {
   screen: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
@@ -200,6 +202,23 @@ async function programCommand(folder: string, args: string[], { env = process.en
 }
 
 /** Runs a command to its end; `failure` says what did not happen. */
+/** The picture within MAX_SIDE, and how many of its first pixels one of its own stands for. macOS's own sips shrinks it. */
+async function fitted(picture: Buffer, type: string, size: Look['size'], file: string): Promise<Pick<Look, 'picture' | 'type' | 'size'> & { ratio: number }> {
+  if (Math.max(size.width, size.height) <= MAX_SIDE) return { picture, type, size, ratio: 1 };
+  try {
+    await writeFile(file, picture, { mode: 0o600 });
+    await promisify(execFile)('/usr/bin/sips', ['-s', 'format', 'png', '-Z', String(MAX_SIDE), file, '--out', file], { timeout: CALL_TIMEOUT_MS });
+    const small = await readFile(file);
+    // a PNG says its size at the head of its first chunk
+    const width = small.readUInt32BE(16), height = small.readUInt32BE(20);
+    return { picture: small, type: 'image/png', size: { width, height }, ratio: size.width / width };
+  } catch (error) {
+    throw new DriverError('refused', `The picture is too large and could not be shrunk. ${(error as Error).message}`);
+  } finally {
+    await rm(file, { force: true });
+  }
+}
+
 async function perform([file, args]: [string, string[]], env: NodeJS.ProcessEnv, failure: string): Promise<void> {
   try {
     await run(file, args, { env, timeout: CALL_TIMEOUT_MS });
@@ -265,6 +284,8 @@ class Peekaboo implements Driver {
   private readonly accountHome: string;
   /** of the last look */
   private snapshot = '';
+  /** how many pixels of its capture one pixel of the picture given stands for */
+  private ratio = 1;
   private readonly env: NodeJS.ProcessEnv;
   private readonly timeoutMs: number;
   private readonly pending = new Map<number, Pending>();
@@ -417,10 +438,10 @@ class Peekaboo implements Driver {
       if (!image || !bounds || !snapshot || !Number.isFinite(size.width) || !Number.isFinite(size.height)) {
         throw new DriverError('refused', `The driver gave no usable picture. ${text}`);
       }
+      const { ratio, ...shown } = await fitted(Buffer.from(image.data, 'base64'), image.mimeType, { width: size.width as number, height: size.height as number }, `${file}.small.png`);
+      this.ratio = ratio;
       return {
-        picture: Buffer.from(image.data, 'base64'),
-        type: image.mimeType,
-        size: { width: size.width as number, height: size.height as number },
+        ...shown,
         bounds,
         snapshot,
         elements: !cut && Array.isArray(meta.ui_elements) ? meta.ui_elements.filter(isJson).map(elementOf) : null,
@@ -433,7 +454,7 @@ class Peekaboo implements Driver {
   async click({ snapshot, x, y, button, double }: Parameters<Driver['click']>[0]): Promise<Done> {
     try {
       return Peekaboo.done(await this.sure('click', {
-        coords: `${x},${y}`,
+        coords: `${x * this.ratio},${y * this.ratio}`,
         coordinate_space: 'image_pixels',
         coordinate_reference: snapshot,
         snapshot,

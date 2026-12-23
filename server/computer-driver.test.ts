@@ -247,6 +247,18 @@ describe('talking to the driver', () => {
     assert.deepEqual(sent(at).filter(({ tool }) => tool === 'click'), expected);
   });
 
+  it('shrinks a very large picture, and clicks where its pixel was', { skip: process.platform !== 'darwin' }, async () => {
+    const at = sandbox();
+    screen(at, { windows: [{ id: 41, pid: 501, bundleId: 'com.apple.TextEdit', owner: 'TextEdit', layer: 0, bounds: { x: 0, y: 0, width: 8000, height: 4000 } }] });
+    const driver = await start(at);
+    const { size, picture, snapshot } = await driver.look(41);
+    assert.deepEqual(size, { width: 2000, height: 1000 });
+    assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], [2000, 1000]);
+    await driver.click({ snapshot, x: 500, y: 250, button: 'left', double: false });
+    assert.equal(sent(at).at(-1)?.args.coords, '1000,500');
+    assert.deepEqual(readdirSync(path.join(at.folder, 'pictures')), []);
+  });
+
   it('types and presses in one window, in front', async () => {
     const at = sandbox();
     const driver = await start(at);

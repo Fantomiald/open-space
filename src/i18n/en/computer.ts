@@ -69,7 +69,7 @@ export const computer: Dictionary['computer'] = {
     installing: 'Downloading and checking Peekaboo, this can take a minute…',
     why: {
       screen: 'The agent sees the window of the apps you agree to.',
-      accessibility: 'The agent clicks and types in them. macOS 27 calls it Device Control and Data Access.',
+      accessibility: 'The agent clicks and types in them. Since macOS 27.3, it is under System & App Protection Override, with the + button.',
     },
     tick: (host) => `In the list, tick ${host}.`,
     allSessions: 'macOS gives it to all of Atrium. A session that runs commands could use it, even with this turned off.',

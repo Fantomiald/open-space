@@ -129,6 +129,9 @@ const isNever = (bundleId: string, name: string) => listed(bundleId, NEVER) || N
 const groupOf = (bundleId: string): ComputerReason | null =>
   bundleId ? ASKED_EACH_TIME.find((group) => listed(bundleId, group.ids))?.reason ?? null : 'unidentified';
 
+/** A web browser: the user's accounts are open in it, so it is never agreed to for good. */
+export const isBrowser = (bundleId: string) => listed(bundleId, BROWSERS);
+
 /** The card of an app agreed to for the session. */
 const askOnce = ({ bundleId, name }: ComputerApp): Verdict =>
   ({ do: 'ask', app: { bundleId, name }, once: false, reason: bundleId.toLowerCase() === FINDER ? 'files' : 'new' });
@@ -244,7 +247,7 @@ export function judge(reading: Reading | null, action: ComputerAction, agreed: R
     if (isNever(bundleId, name)) return refuse('systemWindow');
     return bundleId ? cardFor(action.app, agreed, context, false) ?? { do: 'allow' } : refuse('noApp');
   }
-  const card = cardFor(front, agreed, context, context.atriumInFront || (context.atriumShown && listed(front.bundleId, BROWSERS)));
+  const card = cardFor(front, agreed, context, context.atriumInFront || (context.atriumShown && isBrowser(front.bundleId)));
   if (card) return card;
   return action.kind === 'click' || action.kind === 'scroll' ? judgePoint(reading, action.at, front, agreed) : { do: 'allow' };
 }

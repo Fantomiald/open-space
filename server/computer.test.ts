@@ -296,6 +296,12 @@ describe('the switch and the agreements', () => {
     ok(await typing);
     assert.deepEqual(at.mac.apps(), []);
 
+    const browser = await computer({ limits: { waitMs: 300 } });
+    const surfing = browser.mac.act('a', { kind: 'open', app: 'Safari' });
+    assert.equal((await browser.card()).always, false);
+    await browser.answer('refuse');
+    await surfing;
+
     const shared = await computer({ appNames: async () => [['TextEdit', 'TextEdit'], ['Other', 'Other']], limits: { waitMs: 300 } });
     const opening = shared.mac.act('a', { kind: 'open', app: 'TextEdit' });
     assert.equal((await shared.card()).always, false);

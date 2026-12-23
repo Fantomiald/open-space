@@ -84,13 +84,13 @@ The first time, the tab shows what is missing:
 
 1. **The driver.** Click **Install** to download [Peekaboo](https://github.com/openclaw/Peekaboo) (MIT licence, 36 MB) with npm, into `~/.open-space/computer`. Atrium checks the program before it starts it.
 2. **Screen Recording**, so that the agent can see the windows.
-3. **Accessibility**, so that it can click and type. macOS 27 calls it Device Control and Data Access.
+3. **Accessibility**, so that it can click and type. macOS 27.0 to 27.2 call it **Device Control and Data Access**. Since macOS 27.3, open **System & App Protection Override** in Privacy & Security, click **+**, add Atrium (or your terminal), then **Override System Protections**: not **Choose Apps**, with which it cannot click reliably.
 
 macOS gives these two permissions to the program that runs Atrium: the app, or the terminal you ran `npm start` in. **They count for all of it, not for the driver alone**: a terminal's for every program started there, Atrium's for every session, which could use them through a command, with none of the cards below and even with the Mac apps off. Claude Code's own permission for commands is then what holds it back. Take them back once you no longer use the Mac apps (see below). If a step stays open after you ticked it, restart Atrium (and quit the terminal first, if it runs from one).
 
 ### What it asks
 
-- The first time the agent wants an app, a card asks: **For this session**, **Always** or **Refuse**. **Always** holds for every session you turn the Mac apps on for, until you take it back in **Settings > New sessions > Mac apps**. The Finder and the apps below never offer it. You answer on the computer. Allowing an app covers all it can do, in all its windows and tabs.
+- The first time the agent wants an app, a card asks: **For this session**, **Always** or **Refuse**. **Always** holds for every session you turn the Mac apps on for, until you take it back in **Settings > New sessions > Mac apps**. The Finder, web browsers (your accounts are open there) and the apps below never offer it. You answer on the computer. Allowing an app covers all it can do, in all its windows and tabs.
 - These ask at each action: password managers, Keychain Access and Passwords, System Settings, terminals, code editors and coding agents (VS Code, Cursor, Xcode, JetBrains…), automation tools (Script Editor, Automator, Shortcuts, Raycast, Alfred…), an app macOS cannot identify, and Atrium itself (and so does seeing or acting in any app while a page of Atrium on this computer has the focus, or in a web browser while one is on screen). The card then says what it is about to do: the whole text, the key, or the point of the click on the picture. A yes covers that and nothing else.
 - The card names the app macOS really opens. When several apps on your Mac bear the same identifier, it names them all: a yes counts for each of them.
 - In plan mode, the agent can only look.

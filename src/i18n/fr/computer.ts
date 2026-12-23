@@ -71,7 +71,7 @@ export const computer = {
     installing: 'Téléchargement et vérification de Peekaboo, ça peut prendre une minute…',
     why: {
       screen: 'L’agent voit la fenêtre des apps que tu acceptes.',
-      accessibility: 'L’agent clique et tape dedans. macOS 27 l’appelle « Device Control and Data Access ».',
+      accessibility: 'L’agent clique et tape dedans. Depuis macOS 27.3, c’est dans « System & App Protection Override », bouton +.',
     },
     tick: (host: string): string => `Dans la liste, coche ${host}.`,
     allSessions: 'macOS la donne à tout Atrium. Une session qui lance des commandes pourrait s’en servir, même ici désactivé.',
