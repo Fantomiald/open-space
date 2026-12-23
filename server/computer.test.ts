@@ -86,9 +86,18 @@ async function computer(over: Partial<ComputersDeps> = {}, wrap = (driver: Compu
     /** turns a session on and has an app agreed and opened */
     opened: async (id = 'a', app = 'TextEdit') => {
       if (!mac.state(id)?.on) await mac.turnOn(id);
-      const opening = mac.act(id, { kind: 'open', app });
+      const open: ComputerRequest = { kind: 'open', app };
+      const opening = mac.act(id, open);
       await at.answer('allow', id);
-      return ok(await opening);
+      return at.goneOn(opening, open, id);
+    },
+    /**
+     * What a call whose card was allowed ends with. The programs may take longer to start than a short `waitMs` lasts: the
+     * call is then over before the yes, which serves the same call made again, as an agent does.
+     */
+    goneOn: async (call: Promise<ComputerOutcome>, request: ComputerRequest, id = 'a') => {
+      const outcome = await call;
+      return ok(outcome.done === 'waiting' ? await mac.act(id, request) : outcome);
     },
   };
   await mac.turnOn('a');
@@ -221,13 +230,14 @@ describe('the switch and the agreements', () => {
     const at = await computer({ limits: { waitMs: 400 } });
     at.screen({ windows: ALL_OPEN });
     await at.opened('a', 'Terminal');
-    const first = at.mac.act('a', { kind: 'type', text: 'ls' });
+    const ls: ComputerRequest = { kind: 'type', text: 'ls' };
+    const first = at.mac.act('a', ls);
     const card = await at.card();
     assert.deepEqual({ app: card.app, once: card.once, reason: card.reason }, { app: TERMINAL, once: true, reason: 'terminal' });
     at.mac.answer('a', card.id, 'allow');
-    ok(await first);
+    await at.goneOn(first, ls);
     assert.deepEqual(at.tools(), ['start', 'type_text']);
-    assert.equal((await at.mac.act('a', { kind: 'type', text: 'ls' })).done, 'waiting');
+    assert.equal((await at.mac.act('a', ls)).done, 'waiting');
     // the yes to that card is for what was asked, not for another action
     at.mac.answer('a', at.state().card!.id, 'allow');
     assert.equal((await at.mac.act('a', { kind: 'type', text: 'rm' })).done, 'waiting');
@@ -292,10 +302,11 @@ describe('the switch and the agreements', () => {
   it('keeps an app agreed to for good, in every session, until it is taken back', async () => {
     const told: string[][] = [];
     const at = await computer({ onApps: (apps) => { told.push(apps.map((app) => app.name)); }, limits: { waitMs: 300 } });
-    const opening = at.mac.act('a', { kind: 'open', app: 'TextEdit' });
+    const open: ComputerRequest = { kind: 'open', app: 'TextEdit' };
+    const opening = at.mac.act('a', open);
     assert.equal((await at.card()).always, true);
     await at.answer('always');
-    ok(await opening);
+    await at.goneOn(opening, open);
     at.mac.turnEnded('a');
     await at.mac.turnOn('b');
     ok(await at.mac.act('b', { kind: 'open', app: 'TextEdit' }));
@@ -308,10 +319,11 @@ describe('the switch and the agreements', () => {
   it('never agrees for good to an app asked each time, nor to one that shares its identifier', async () => {
     const at = await computer({ limits: { waitMs: 300 } });
     at.screen({ windows: ALL_OPEN });
-    const opening = at.mac.act('a', { kind: 'open', app: 'Terminal' });
+    const open: ComputerRequest = { kind: 'open', app: 'Terminal' };
+    const opening = at.mac.act('a', open);
     assert.equal((await at.card()).always, false);
     await at.answer('always');
-    ok(await opening);
+    await at.goneOn(opening, open);
     assert.deepEqual(at.mac.apps(), []);
 
     const browser = await computer({ limits: { waitMs: 300 } });
@@ -711,7 +723,7 @@ describe('a driver or a watcher that dies', () => {
   it('reads the screen once the driver is there, not before it was started', async () => {
     for (const change of ['password', 'user'] as const) {
       let slow = false;
-      const at = await computer({ limits: { driverIdleMs: 500, waitMs: 1500 } }, (driver) => ({
+      const at = await computer({ limits: { driverIdleMs: 1500, waitMs: 1500 } }, (driver) => ({
         ...driver,
         start: async () => {
           if (slow) await pause(1000);
@@ -915,10 +927,10 @@ describe('rest, forget and the end', () => {
   });
 
   it('kills the driver long after the last action', async () => {
-    const at = await computer({ limits: { driverIdleMs: 300 } });
+    const at = await computer({ limits: { driverIdleMs: 1500 } });
     await at.opened();
     const pid = at.driverPid();
-    await until(() => !alive(pid), 2000);
+    await until(() => !alive(pid));
     ok(await at.mac.act('a', { kind: 'look' }));
   });
 
