@@ -10,17 +10,17 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.13': {
-        title: 'Du premier commit à la fusion',
+      '2.14': {
+        title: 'Tes sessions en onglets',
         items: {
-          git: { title: 'Le panneau Git en cinq étapes', text: 'Changements, relecture, pull request, retours de l’équipe, fusion: une seule page te dit où tu en es et quoi faire ensuite.' },
-          autopilot: { title: 'L’autopilote', text: 'Il commite, pousse, ouvre la pull request et corrige ce qui bloque. Il s’arrête après 3 essais ou 2 $, et tu reprends la main quand tu veux.' },
-          mac: { title: 'Les apps du Mac en arrière-plan', text: 'L’agent travaille dans une app sans la mettre devant. Ta souris reste à toi, et tu le suis dans l’onglet Apps du Mac.' },
-          agents: { title: 'Des agents plus autonomes', text: 'Ils écrivent aux autres sessions, lancent du travail sur un ordinateur lié et te proposent de connecter un outil qui leur manque.' },
-          logos: { title: 'Un logo pour chaque mod', text: 'Cherche GitHub, Slack ou un autre dans les réglages du mod, ou importe ton image.' },
+          tabs: { title: 'Les sessions ouvertes en onglets', text: 'Toutes tes sessions dans une seule barre, rangées par section. Tu choisis entre fenêtres et onglets dans les réglages.' },
+          next: { title: 'La prochaine qui t’attend', text: '⌘J, ou Ctrl+J, ouvre la prochaine session qui attend ta réponse. Un réglage peut aussi l’ouvrir dès que tu as répondu.' },
+          rail: { title: 'Un rail à ta façon', text: 'Glisse tes mods épinglés dans l’ordre que tu veux, et masque d’un clic droit les pages dont tu ne te sers pas.' },
+          simulator: { title: 'Le temps restant d’un lancement', text: 'Le simulateur dit combien de temps il reste, d’après les derniers lancements de la même app.' },
+          icons: { title: '84 icônes de plus pour les mods', text: 'Cherche un mot dans les réglages du mod: ticket, panier, café…' },
         },
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', tools: 'Brancher mes outils', settings: 'Ouvrir le réglage', liveSessions: 'Ouvrir le réglage', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un appareil', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', tools: 'Brancher mes outils', settings: 'Ouvrir le réglage', liveSessions: 'Ouvrir le réglage', sessionTabs: 'Passer aux onglets', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un appareil', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions' },
   },
 };

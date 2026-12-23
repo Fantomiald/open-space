@@ -1,5 +1,16 @@
 # Versions
 
+## 2.14.0
+
+- Tes sessions ouvertes en onglets: dans Réglages > Apparence, choisis « Onglets » à la place de « Fenêtres ». Une seule barre, rangée par section, et ce qui ne tient pas passe derrière « +N ». Fenêtres reste le choix par défaut. Merci à gcazin.
+- Un clic dans la liste ouvre un onglet provisoire, que le suivant remplace. Il reste dès que tu écris ou que tu double-cliques. Fermer un onglet n'arrête pas la session, et tu peux le rouvrir.
+- ⌘J (Ctrl+J) va à la prochaine session qui t'attend. Avec « Enchaîner les réponses », elle s'ouvre dès que tu as répondu.
+- Rail: glisse tes mods épinglés pour les ranger, et masque d'un clic droit les pages dont tu ne te sers pas. Un clic droit dans le vide du rail, ou la recherche, les fait revenir.
+- Simulateur: un lancement dit combien de temps il reste, et l'agent n'est plus coupé pendant une longue compilation. Un appareil Android sans son image système dit laquelle installer.
+- Mods: 84 icônes de plus, avec une recherche.
+- App mobile: une session peut publier ses mises à jour. Atrium ne sert un fichier que s'il fait bien partie d'une mise à jour.
+- Corrections: un fichier joint encore en cours d'envoi ne se perd plus quand tu changes de session, et « Nouvelle session » depuis les dashboards ne ferme plus tes fenêtres.
+
 ## 2.13.0
 
 - Panneau Git refait: une seule page en cinq étapes, changements, relecture, pull request, retours de l'équipe et fusion. Il dit où tu en es et ce qu'il reste à faire.

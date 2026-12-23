@@ -11,17 +11,17 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.13': {
-        title: 'From the first commit to the merge',
+      '2.14': {
+        title: 'Your sessions in tabs',
         items: {
-          git: { title: 'The Git panel in five steps', text: 'Changes, review, pull request, the team’s feedback, merge: one page tells you where you are and what comes next.' },
-          autopilot: { title: 'The autopilot', text: 'It commits, pushes, opens the pull request and fixes what blocks it. It stops after 3 tries or $2, and you take over whenever you want.' },
-          mac: { title: 'Mac apps in the background', text: 'The agent works in an app without bringing it to the front. Your mouse stays yours, and you follow along in the Mac apps tab.' },
-          agents: { title: 'More capable agents', text: 'They write to other sessions, start work on a linked computer and offer to connect a tool they are missing.' },
-          logos: { title: 'A logo for each mod', text: 'Look for GitHub, Slack or another one in the mod’s settings, or import your own picture.' },
+          tabs: { title: 'Open sessions as tabs', text: 'All your sessions in one bar, sorted by section. Choose between windows and tabs in the settings.' },
+          next: { title: 'The next one waiting for you', text: '⌘J, or Ctrl+J, opens the next session waiting for your answer. A setting can also open it as soon as you have answered.' },
+          rail: { title: 'A rail of your own', text: 'Drag your pinned mods into the order you want, and right-click to hide the pages you don’t use.' },
+          simulator: { title: 'Time left on a launch', text: 'The simulator says how long is left, from the last launches of the same app.' },
+          icons: { title: '84 more icons for mods', text: 'Look for a word in the mod’s settings: ticket, cart, coffee…' },
         },
       },
     },
-    actions: { automata: 'Open automatons', mods: 'See my mods', tools: 'Plug in my tools', settings: 'Open the setting', liveSessions: 'Open the setting', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a device', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines', connections: 'Open connections' },
+    actions: { automata: 'Open automatons', mods: 'See my mods', tools: 'Plug in my tools', settings: 'Open the setting', liveSessions: 'Open the setting', sessionTabs: 'Switch to tabs', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a device', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines', connections: 'Open connections' },
   },
 };

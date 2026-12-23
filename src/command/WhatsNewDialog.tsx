@@ -4,7 +4,7 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, MacAppsIcon, MessageIcon, ModsIcon, PullRequestIcon, SparklesIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, ExternalLinkIcon, MessageIcon, ModsIcon, PhoneIcon, RailIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -12,17 +12,17 @@ import { REPOSITORY } from './SettingsDialog.tsx';
 export const SEEN_KEY = 'whats-new';
 export const markNewsSeen = () => writePreference(SEEN_KEY, __APP_VERSION__);
 
-type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'connections' | 'liveSessions';
+type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'connections' | 'liveSessions' | 'sessionTabs';
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '2.13': {
+  '2.14': {
     items: [
-      { id: 'git', icon: PullRequestIcon },
-      { id: 'autopilot', icon: SparklesIcon },
-      { id: 'mac', icon: MacAppsIcon },
-      { id: 'agents', icon: MessageIcon, action: 'tools' },
-      { id: 'logos', icon: ModsIcon, action: 'mods' },
+      { id: 'tabs', icon: ColumnsIcon, action: 'sessionTabs' },
+      { id: 'next', icon: MessageIcon, action: 'shortcuts' },
+      { id: 'rail', icon: RailIcon },
+      { id: 'simulator', icon: PhoneIcon },
+      { id: 'icons', icon: ModsIcon, action: 'mods' },
     ],
   },
 };
@@ -39,6 +39,7 @@ function act(action: Action) {
   else if (action === 'look') store.openSettings(true, 'office', 'windowStyle');
   else if (action === 'pipelines') store.openTeams(true);
   else if (action === 'connections') store.openSettings(true, 'connections');
+  else if (action === 'sessionTabs') store.openSettings(true, 'office', 'sessionLayout');
   else if (action === 'liveSessions') store.openSettings(true, 'sessions', 'maxLive');
   else store.openSettings(true, 'tags', 'tagRules');
 }
