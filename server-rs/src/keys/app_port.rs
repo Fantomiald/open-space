@@ -152,7 +152,8 @@ impl AppPort {
             Some(AppNews::Opened { id, texts }) => (id, Answer::Opened(texts)),
             // the line may hold a value: not a word of it
             None => {
-                eprintln!("a message of the app could not be read");
+                // not eprintln!, which panics once the app, and so the pipe behind stderr, is gone
+                let _ = writeln!(io::stderr(), "a message of the app could not be read");
                 return;
             }
         };

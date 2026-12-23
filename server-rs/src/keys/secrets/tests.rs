@@ -1,16 +1,10 @@
 use super::*;
 use crate::files::guard::paths::tests::{link, put, temporary};
 use crate::keys::vault::tests::{entry, secret};
-use http_body_util::{BodyExt, Full};
-use hyper::body::{Bytes, Incoming};
-use hyper::service::service_fn;
-use hyper_util::rt::TokioIo;
 use shared::accounts::secrets::{MAX_SECRET_LENGTH, parse_env_block};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fs;
-use tokio::net::TcpListener;
-use tokio::task::{LocalSet, spawn_local};
 
 type Answer<'a> = Box<dyn Fn(&SecretStore, &[String], &KeysCard) + 'a>;
 
@@ -387,9 +381,12 @@ mod what_os_secret_asks_for {
             use std::os::unix::fs::PermissionsExt;
             put(base.join("closed/.env"), "A=1\n");
             fs::set_permissions(base.join("closed/.env"), fs::Permissions::from_mode(0o000)).unwrap();
-            let unreadable = answer(&fake, "s", "env", &[("name", "TOKEN"), ("cwd", path_text(&base)), ("file", "closed/.env")]).await;
-            assert_eq!(unreadable.status, 500);
-            assert!(!text(&unreadable).contains("tok-123456"), "{}", text(&unreadable));
+            // root reads it all the same
+            if fs::read(base.join("closed/.env")).is_err() {
+                let unreadable = answer(&fake, "s", "env", &[("name", "TOKEN"), ("cwd", path_text(&base)), ("file", "closed/.env")]).await;
+                assert_eq!(unreadable.status, 500);
+                assert!(!text(&unreadable).contains("tok-123456"), "{}", text(&unreadable));
+            }
         }
     }
 
@@ -529,6 +526,12 @@ async fn says_no_value_in_a_debug_print_nor_an_error() {
 #[cfg(unix)]
 mod the_os_secret_command {
     use super::*;
+    use http_body_util::{BodyExt, Full};
+    use hyper::body::{Bytes, Incoming};
+    use hyper::service::service_fn;
+    use hyper_util::rt::TokioIo;
+    use tokio::net::TcpListener;
+    use tokio::task::{LocalSet, spawn_local};
 
     /// What the browser was asked: cookies, logins, typing.
     #[derive(Default)]
