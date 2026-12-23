@@ -7,8 +7,11 @@ Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) },
 });
+const launched = new Map<string, string>();
+Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: (key: string) => launched.get(key) ?? null, setItem: (key: string, value: string) => launched.set(key, value) } });
 const { isCalm, useSessions } = await import('./sessions.ts');
 const { NO_TABS } = await import('./tabs.ts');
+const { usePendingLater } = await import('./pending-later.ts');
 const { runDraft, writeDraft } = await import('./drafts.ts');
 
 const session = (id: string, more: Partial<SessionInfo> = {}): SessionInfo => ({
@@ -32,11 +35,12 @@ describe('the sessions open as tabs', () => {
   after(() => { Reflect.deleteProperty(globalThis, 'window'); });
   beforeEach(() => {
     stored.clear();
+    launched.clear();
     wide = true;
     useSessions.setState({
-      send: () => true, teamView: {}, zoomedId: null, columns: [], openIds: [], selectedId: null, free: { boxes: {}, order: [] }, keptViews: {}, panelView: 'thread', seen: Object.fromEntries(ids.map((id) => [id, 5])),
+      send: () => true, teamView: {}, zoomedId: null, launcherOpen: false, launching: null, view: 'focus', columns: [], openIds: [], selectedId: null, free: { boxes: {}, order: [] }, keptViews: {}, panelView: 'thread', seen: Object.fromEntries(ids.map((id) => [id, 5])),
       sessions: Object.fromEntries(ids.map((id) => [id, session(id)])), tabs: { ...NO_TABS, on: true },
-      teams: { ...get().teams, runs: [] }, preferences: { ...get().preferences, sessionLayout: 'tabs', listSections: undefined, quietTabs: 0 },
+      teams: { ...get().teams, runs: [] }, preferences: { ...get().preferences, sessionLayout: 'tabs', listSections: undefined, quietTabs: 0, restoreTabs: true, nextAfterAnswer: false },
     });
   });
 
@@ -329,5 +333,156 @@ describe('the sessions open as tabs', () => {
     useSessions.setState({ preferences: { ...get().preferences, nextAfterAnswer: true } });
     assert.equal(answer('a'), 'b');
     assert.equal(answer('b'), 'b');
+  });
+
+  it('are kept in the browser as they change', () => {
+    get().openTab('a', true);
+    assert.deepEqual(JSON.parse(stored.get('poste:tabs') ?? '{}').groups, [['a']]);
+  });
+
+  it('come back at launch as the settings say, and always after a reload', () => {
+    for (const [reload, groups] of [[false, [['c']]], [true, [['a', 'b', 'c']]]] as const) {
+      useSessions.setState({ columns: [], openIds: [], selectedId: null, tabs: { ...NO_TABS, on: true }, preferences: { ...get().preferences, restoreTabs: false } });
+      for (const id of ['a', 'b', 'c']) get().openTab(id, true);
+      launched.clear();
+      if (reload) launched.set('poste:launched', '1');
+      get().receive(hello(ids.map((id) => session(id))));
+      assert.deepEqual(get().tabs.groups, groups, `reload: ${reload}`);
+    }
+  });
+
+  it('another tab takes the window as it was: enlarged, or floating', () => {
+    for (const id of ['a', 'b']) get().openTab(id, true);
+    get().toggleOpen('c');
+    get().show('b');
+    get().zoom('b');
+    get().show('a');
+    assert.equal(get().zoomedId, 'a');
+    get().show('c');
+    assert.equal(get().zoomedId, null);
+    const box = { left: 0.1, top: 0.1, width: 0.5, height: 0.5 };
+    get().placeWindow('a', box);
+    get().show('b');
+    assert.deepEqual(get().free.boxes, { b: box });
+  });
+
+  it('one session alone gathers the tabs of every window', () => {
+    for (const id of ['a', 'b']) get().openTab(id, true);
+    get().toggleOpen('c');
+    get().showAlone('d');
+    assert.deepEqual([get().tabs.groups.length, get().tabs.groups.flat().toSorted(), get().openIds], [1, ['a', 'b', 'c', 'd'], ['d']]);
+  });
+
+  it('several close at once, the ones shown too', () => {
+    for (const id of ['a', 'b', 'c', 'd']) get().openTab(id, true);
+    get().closeTabs(['d', 'c', 'a']);
+    assert.deepEqual([get().tabs.groups, ...shown()], [[['b']], ['b'], 'b']);
+  });
+
+  it('closing the tab of another window leaves the keyboard where it is', () => {
+    for (const id of ['a', 'b']) get().openTab(id, true);
+    get().toggleOpen('c');
+    get().closeOpen('b');
+    assert.deepEqual([get().selectedId, get().openIds.toSorted()], ['c', ['a', 'c']]);
+  });
+
+  it('a hidden tab carried to another window is shown there', () => {
+    for (const id of ['a', 'b']) get().openTab(id, true);
+    get().toggleOpen('c');
+    get().moveTab('a', 'c', null);
+    assert.deepEqual(get().openIds.toSorted(), ['a', 'b']);
+  });
+
+  it('with no room for one more window, the session opens as a tab', () => {
+    get().openTab('a', true);
+    const more = ['f', 'g'].map((id) => session(id));
+    useSessions.setState({ sessions: { ...get().sessions, f: more[0], g: more[1] } });
+    for (const id of ['b', 'c', 'd', 'e', 'f']) get().toggleOpen(id);
+    const { length } = get().openIds;
+    get().toggleOpen('g');
+    assert.deepEqual([get().selectedId, get().openIds.length], ['g', length]);
+  });
+
+  it('the only tab of a window has no other window to go to', () => {
+    get().openTab('a', true);
+    get().toggleOpen('a');
+    assert.deepEqual(shown(), [['a'], 'a']);
+  });
+
+  it('the quiet tabs are left alone while the sessions show in windows', () => {
+    useSessions.setState({ tabs: { ...NO_TABS, groups: [['a', 'b']], visited: { a: 1, b: 1 } }, preferences: { ...get().preferences, quietTabs: 7 } });
+    get().closeQuietTabs();
+    assert.deepEqual(get().tabs.groups, [['a', 'b']]);
+  });
+
+  it('a session just started, and a pipeline just launched, get a tab that stays', () => {
+    get().openTab('a', true);
+    get().toggleOpen('b');
+    useSessions.setState({ awaitingNew: true });
+    get().receive({ t: 'session', session: session('new') } as unknown as ServerMessage);
+    assert.deepEqual([get().selectedId, get().tabs.previews, get().openIds.length], ['new', [], 2]);
+    useSessions.setState({ launching: 't', sessions: { ...get().sessions, d: session('d', { team: { runId: 'run', teamId: 't', name: 'Team', member: 'lead' } }) } });
+    get().receive({ t: 'teams', state: { ...get().teams, runs: [{ id: 'run', teamId: 't', teamName: 'Team', at: 0, task: '', members: [], leadSessionId: 'd' }] } } as unknown as ServerMessage);
+    assert.deepEqual([get().selectedId, get().tabs.previews, get().openIds.length], ['d', [], 2]);
+  });
+
+  it('the conversations of the tabs seen lately stay in memory', () => {
+    useSessions.setState({ logs: {}, closedLogIds: [] });
+    for (const id of ids) get().openTab(id, true);
+    get().show('a');
+    get().show('e');
+    assert.deepEqual(ids.filter((id) => !(id in get().logs)), []);
+  });
+
+  it('a session that waits is not calm, nor a pipeline with a message being written', () => {
+    const team = { runId: 'run', teamId: 't', name: 'Team', member: 'lead' };
+    useSessions.setState({ sessions: { ...get().sessions, b: session('b', { state: 'error', lastSeq: 9 }), d: session('d', { team }) } });
+    assert.equal(isCalm(get(), 'b', new Set()), false);
+    assert.equal(isCalm(get(), 'd', new Set([runDraft('run')])), false);
+  });
+
+  it('the tabs of another computer wait for it, all of them, in their order', () => {
+    const far = ['machine1_x', 'machine1_y', 'machine1_z'];
+    const machine = { id: 'machine1', name: 'M', state: 'online', sessions: [] };
+    const from = (list: SessionInfo[]) => ({ ...hello(list), machines: [machine] }) as unknown as ServerMessage;
+    useSessions.setState({ sessions: { ...get().sessions, ...Object.fromEntries(far.map((id) => [id, session(id)])) }, machines: { machine1: { ...machine, heard: 1 } } as never });
+    for (const id of far) get().openTab(id, true);
+    useSessions.setState({ columns: [], openIds: [], selectedId: null, sessions: {} });
+    get().receive(from([]));
+    assert.deepEqual([get().tabs.groups, get().openIds], [[far], []]);
+    get().receive({ t: 'machine', id: 'machine1', sessions: far.map((id) => session(id)), hello: { device: { scope: 'full' }, folderCommands: {}, browsers: {} } } as unknown as ServerMessage);
+    assert.deepEqual([get().tabs.groups, get().openIds.length], [[far], 1]);
+    useSessions.setState({ machines: {} });
+  });
+
+  it('a closed tab opens again on its conversation', () => {
+    for (const id of ['a', 'b']) get().openTab(id, true);
+    get().showPanel('files');
+    get().closeOpen('b');
+    assert.deepEqual(get().keptViews, {});
+    get().openTab('b', true);
+    assert.equal(get().panelView, 'thread');
+  });
+
+  it('the session shown is not the next one, itself or through its pipeline', () => {
+    const permissions = [{ requestId: 'r' }] as unknown as SessionInfo['permissions'];
+    const team = (member: string) => ({ team: { runId: 'run', teamId: 't', name: 'Team', member } });
+    useSessions.setState({
+      sessions: { a: session('a', { state: 'perm', permissions }), d: session('d', { ...team('lead'), state: 'perm', permissions }), e: session('e', team('m1')) },
+      teams: { ...get().teams, runs: [{ id: 'run', teamId: 't', teamName: 'Team', at: 0, task: '', members: [{ memberId: 'm1', step: 'working', sessionId: 'e' }], leadSessionId: 'd' }] as never },
+    });
+    get().openTab('e', true);
+    get().showNextWaiting();
+    assert.equal(get().selectedId, 'a');
+    useSessions.setState({ teams: { ...get().teams, runs: [] }, sessions: { a: get().sessions.a } });
+    assert.equal(get().showNextWaiting(), false);
+  });
+
+  it('what was put off for later is not gone to', () => {
+    const later = session('b', { pending: [{ id: 'b1', text: 'decide', since: 1 }] });
+    useSessions.setState({ sessions: { ...get().sessions, b: later } });
+    usePendingLater.getState().putOff(later);
+    get().openTab('a', true);
+    assert.equal(get().showNextWaiting(), false);
   });
 });

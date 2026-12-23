@@ -361,7 +361,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
         </BarMenu>
       )}
       {adding ? (
-        <div className="cp-open-tab" data-shown="true" data-new="true">
+        <div className="cp-open-tab" data-shown="true">
           <span className="cp-open-tab__name"><span className="cp-open-tab__text">{t.focus.newSession}</span></span>
           <button type="button" className="cp-open-tab__close" aria-label={words.closeOne(t.focus.newSession)} title={words.close} onClick={() => { closeLauncher(); focusTab(); }}><CloseIcon /></button>
         </div>
