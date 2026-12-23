@@ -71,7 +71,7 @@ pub fn main_config(env: &Environment, home: &str) -> MainConfig {
 }
 
 /// `^[a-z0-9-]{0,24}$`: `ACCOUNT_ID` of shared/protocol.ts.
-fn is_account_id(id: &str) -> bool {
+pub(super) fn is_account_id(id: &str) -> bool {
     id.len() <= 24 && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 

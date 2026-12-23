@@ -7,16 +7,12 @@ use std::path::{Path, PathBuf};
 
 use shared::automation::triggers::is_role_name;
 
+use super::names::is_space;
 use crate::base::text;
 use shared::types::AgentRole;
 
 const MAX_FILE: u64 = 64 * 1024;
 const MAX_ROLES: usize = 200;
-
-/// JavaScript's `\s`.
-fn is_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
 
 /// What JavaScript's `.` does not take.
 fn is_line_end(c: char) -> bool {

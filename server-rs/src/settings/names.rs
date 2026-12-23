@@ -11,7 +11,7 @@ pub fn pick_session_name(taken: &HashSet<String>) -> String {
 const DRAFT_MAX: usize = 30;
 
 /// JavaScript's `\s`.
-fn is_space(c: char) -> bool {
+pub(super) fn is_space(c: char) -> bool {
     c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
 }
 

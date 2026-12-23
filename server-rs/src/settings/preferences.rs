@@ -27,6 +27,7 @@ use shared::lists::shortcuts::parse_shortcuts;
 use shared::lists::tag_rules::parse_tag_rules;
 use shared::lists::tags::{TAG_FALLBACKS, parse_saved_tags};
 
+use super::accounts::is_account_id;
 use crate::base::config::resolve;
 use crate::base::json::{self, Json};
 use crate::base::stored_file::{read_stored_json, write_whole};
@@ -134,11 +135,6 @@ pub fn default_preferences(home: &str) -> Preferences {
         shortcuts: None,
         forges: None,
     }
-}
-
-/// `^[a-z0-9-]{0,24}$`
-fn is_account_id(id: &str) -> bool {
-    id.len() <= 24 && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 /// The word `raw` says, when it is one of `known`.
