@@ -1,5 +1,6 @@
 //! A session on another agent.
 
+pub mod added;
 mod host;
 mod key_files;
 mod process;
