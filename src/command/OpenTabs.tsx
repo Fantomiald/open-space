@@ -13,9 +13,11 @@ import { isCalm, tabsInOrder, useSessions } from '../state/sessions.ts';
 import { runStatuses, sessionStatus, type Status } from '../state/status.ts';
 import { fittingTabs, fixed, groupOf } from '../state/tabs.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { ChevronDownIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, HistoryIcon, PencilIcon, PinIcon, PlusIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, HistoryIcon, PencilIcon, PlusIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { StatusMark } from './SessionFace.tsx';
+import { SessionMenuItems, useLeaving } from './SessionMenu.tsx';
+import { Submenu } from './Submenu.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { useShortcutText } from './useShortcut.ts';
@@ -110,8 +112,10 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
   const [room, setRoom] = useState(0);
   const [over, setOver] = useState<{ id: string | null; after: boolean } | null>(null);
   const { menu, close: closeMenu, triggers } = useContextMenu<string>();
+  const { leave, dialog } = useLeaving((id) => useSessions.getState().closeOpen(id));
+  const [renaming, setRenaming] = useState<string | null>(null);
   const words = t.focus.openTabs;
-  const { show, keepTab, setTabs, moveTab, toggleOpen, openTab, openNewSession, closeLauncher } = useSessions.getState();
+  const { show, keepTab, setTabs, moveTab, toggleOpen, openTab, openNewSession, closeLauncher, send } = useSessions.getState();
 
   useLayoutEffect(() => {
     const element = bar.current;
@@ -178,15 +182,31 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
     },
   });
 
-  const itemsFor = (id: string): MenuItem[] => {
-    const others = group.filter((other) => other !== id);
-    return [
-      ...(tabs.previews.includes(id) ? [{ label: words.keep, icon: <PinIcon />, run: () => setTabs(fixed(useSessions.getState().tabs, id)) }] : []),
-      ...(others.length ? [{ label: words.otherWindow, icon: <ColumnsIcon />, run: () => toggleOpen(id) }] : []),
-      { label: words.close, icon: <CloseIcon />, run: () => closeTabs([id]), apart: true },
-      ...(others.length ? [{ label: words.closeOthers, icon: <CloseIcon />, run: () => closeTabs(others) }] : []),
-      ...(calm.length ? [{ label: words.closeCalm, icon: <CloseIcon />, run: () => closeTabs(calm) }] : []),
-    ];
+  const tabItems = (id: string): MenuItem[] => [
+    ...(tabs.previews.includes(id) ? [{ label: words.keep, icon: <CheckIcon />, run: () => setTabs(fixed(useSessions.getState().tabs, id)) }] : []),
+    ...(group.length > 1 ? [{ label: words.otherWindow, icon: <ColumnsIcon />, run: () => toggleOpen(id) }] : []),
+    { label: words.close, icon: <CloseIcon />, run: () => closeTabs([id]) },
+  ];
+  const othersOf = (id: string): MenuItem[] => [
+    ...(group.length > 1 ? [{ label: words.closeOthers, icon: <CloseIcon />, run: () => closeTabs(group.filter((other) => other !== id)) }] : []),
+    ...(calm.length ? [{ label: words.closeCalm, icon: <CloseIcon />, run: () => closeTabs(calm) }] : []),
+  ];
+
+  const nameField = (tab: Tab) => (
+    <input
+      className="cp-open-tab__rename" defaultValue={displayName(tab.session).slice(0, 40)} maxLength={40} aria-label={t.session.detail.newName} autoFocus onFocus={(event) => event.currentTarget.select()}
+      onBlur={(event) => rename(tab.session, event.currentTarget.value)}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === 'Enter') event.currentTarget.blur();
+        if (event.key === 'Escape') setRenaming(null);
+      }}
+    />
+  );
+  const rename = (session: SessionInfo, typed: string) => {
+    setRenaming(null);
+    const name = typed.trim();
+    if (name && name !== displayName(session)) send({ t: 'rename', sessionId: session.id, name });
   };
 
   const tabButton = (tab: Tab) => {
@@ -195,10 +215,10 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
     return (
       <div
         key={tab.id} className="cp-open-tab" data-shown={shown || undefined} data-preview={tab.preview || undefined} data-drop={over?.id === tab.id ? (over.after ? 'after' : 'before') : undefined}
-        draggable onDragStart={(event) => { event.dataTransfer.setData(TAB_TYPE, tab.id); event.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => setOver(null)} {...dropOn(tab.id)} {...others}
+        draggable={renaming !== tab.id} onDragStart={(event) => { event.dataTransfer.setData(TAB_TYPE, tab.id); event.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => setOver(null)} {...dropOn(tab.id)} {...others}
         onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); closeTabs([tab.id]); } }}
       >
-        <button
+        {renaming === tab.id ? nameField(tab) : <button
           type="button" role="tab" className="cp-open-tab__name" aria-selected={shown} tabIndex={shown ? 0 : -1} title={`${tab.name}\n${stateLabel(tab.session, attentionKind(tab.session, seen))}${tab.preview ? `\n${words.previewHint}` : ''}`}
           onClick={(event) => { if (event.metaKey || event.ctrlKey) toggleOpen(tab.id); else if (!shown) { focusNext = tab.id; show(tab.id); } }} onDoubleClick={(event) => { event.stopPropagation(); keepTab(tab.id); }}
           onKeyDown={(event) => { menuKey(event); onKeyDown(tab.id)(event); }}
@@ -206,7 +226,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
           {tab.status && <span className="cp-open-tabs__mark"><StatusMark status={tab.status} /></span>}
           <span className="cp-open-tab__text">{tab.name}</span>
           {tab.draft && <span className="cp-open-tab__draft" role="img" aria-label={words.draft} title={words.draft}><PencilIcon /></span>}
-        </button>
+        </button>}
         <button type="button" className="cp-open-tab__close" tabIndex={-1} aria-label={words.closeOne(tab.name)} title={words.close} onClick={() => closeTabs([tab.id])}><CloseIcon /></button>
       </div>
     );
@@ -241,7 +261,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
               <h3>{words.noRoom}</h3>
               {hidden.map((tab) => <SessionRow key={tab.id} {...tab} onOpen={() => { close(); show(tab.id); }} />)}
               {calm.length > 0 && <hr className="cp-detail__separator" />}
-              {calm.length > 0 && <MenuItems close={close} items={[{ label: words.closeCalm, icon: <CloseIcon />, run: () => closeTabs(calm) }]} />}
+              {calm.length > 0 && <MenuItems close={close} items={[{ label: words.closeAllCalm, icon: <CloseIcon />, run: () => closeTabs(calm) }]} />}
             </>
           )}
         </BarMenu>
@@ -267,8 +287,17 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
         </BarMenu>
       )}
       {menu && sessions[menu.target] && (
-        <ContextMenu key={menu.id} menu={menu} label={faceOf(menu.target).name} onClose={closeMenu}><MenuItems items={itemsFor(menu.target)} close={closeMenu} /></ContextMenu>
+        <ContextMenu key={menu.id} menu={menu} label={faceOf(menu.target).name} onClose={closeMenu}>
+          <MenuItems items={tabItems(menu.target)} close={closeMenu} />
+          {othersOf(menu.target).length > 0 && <Submenu icon={<CloseIcon />} label={words.closeMore}><MenuItems items={othersOf(menu.target)} close={closeMenu} /></Submenu>}
+          <hr className="cp-list__menu-line" />
+          <SessionMenuItems
+            inList session={sessions[menu.target]} close={closeMenu} onRename={sessions[menu.target].team ? undefined : () => setRenaming(menu.target)}
+            onLeave={sessions[menu.target].team ? undefined : (leaving) => leave(sessions[menu.target], leaving)}
+          />
+        </ContextMenu>
       )}
+      {dialog}
     </div>
   );
 }

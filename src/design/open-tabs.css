@@ -26,6 +26,8 @@
 .cp-open-tab[data-shown] > .cp-open-tab__name { color: var(--color-text); }
 .cp-open-tab[data-preview] .cp-open-tab__text { font-style: italic; }
 .cp-open-tab__text { flex: 1 1 auto; min-width: 0; margin-right: -0.625rem; padding-right: 0.75rem; overflow: hidden; white-space: nowrap; text-align: left; mask-image: linear-gradient(90deg, #000 calc(100% - 0.75rem), transparent); }
+.cp-app[data-mode][data-view] .cp-detail .cp-open-tab input.cp-open-tab__rename { box-sizing: border-box; width: 10rem; height: 1.75rem; min-height: 0; padding: 0 0.5rem; border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface-sunken); color: var(--color-text); font: inherit; font-size: var(--text-sm); }
+.cp-open-tab:has(> .cp-open-tab__rename) > .cp-open-tab__close { display: none; }
 .cp-open-tab__draft { display: grid; flex: none; margin-left: 0.625rem; color: var(--color-text-muted); }
 .cp-open-tab__draft > .cp-icon { width: 0.75rem; height: 0.75rem; }
 .cp-open-tab__close { position: absolute; top: 0.25rem; right: 0.25rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: linear-gradient(var(--tint-3), var(--tint-3)) var(--panel); color: var(--color-text); opacity: 0; cursor: pointer; }
