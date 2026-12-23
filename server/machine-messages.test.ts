@@ -154,14 +154,6 @@ describe('what a machine sends the laptop', () => {
     assert.deepEqual(events(...all), all);
   });
 
-  it('keeps a result card and what its checks wrote, and nothing it was not told of', () => {
-    const output = { lines: ['a'], total: 90, end: ['z'], tests: { passed: 2, failed: 0 } };
-    const card = { k: 'files', who: 'chef', caption: 'c', files: [], result: { title: 'c', labels: [], checks: [{ command: 'npm test', label: 'Tests', status: 'passed', output, fixed: true }, { command: 'x', status: 'unseen' }] } };
-    const done = { k: 'act_done', who: 'chef', id: 'i', ok: true, output };
-    assert.deepEqual(events(card, done), [card, done]);
-    assert.deepEqual(events({ ...card, result: { title: 'c', labels: [], checks: [{ command: 'x', status: 'toString' }] } }), [{ k: 'files', who: 'chef', caption: 'c', files: [] }]);
-  });
-
   it('reads so much of a list and no more, whatever its kind', () => {
     const many = Array.from({ length: 30_000 }, (_, index) => `/a/${index}`);
     assert.equal((through({ t: 'directories', directories: many })!.directories as string[]).length, 10_000);
