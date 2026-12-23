@@ -405,7 +405,7 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
   const { items, confirm } = useModMenu(mod, true, onPlace);
   const headMenu = useContextMenu<string>();
   const headTriggers = headMenu.triggers('head');
-  const writer = useSessions((s) => Object.values(s.sessions).find((session) => session.cwd === mod.folder));
+  const writer = useSessions((s) => Object.values(s.sessions).find((session) => !session.machine && session.cwd === mod.folder));
   const show = useSessions((s) => s.show);
   const now = useNow(60_000);
   const carry = { onPointerMove: onFollow, onPointerUp: onDrop, onPointerCancel: onDrop };

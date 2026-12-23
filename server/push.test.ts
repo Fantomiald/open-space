@@ -130,6 +130,8 @@ describe('what a notification says', () => {
     assert.equal(pushPayload(asking, 'permission', 'discreet').requestId, 'r1');
     const question = session({ permissions: [ask({ questions: [{ question: 'Which?', header: 'Which', options: [], multiSelect: false }] })] });
     assert.equal(pushPayload(question, 'question', 'full').requestId, undefined);
+    // a machine's permission is answered in the page only
+    assert.equal(pushPayload({ ...asking, machine: 'abcdefgh' }, 'permission', 'full').requestId, undefined);
   });
 
   it('may be refused only while its request waits and is a yes or no', () => {

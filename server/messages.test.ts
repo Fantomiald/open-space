@@ -35,6 +35,17 @@ describe('parseClientMessage', () => {
     assert.equal(parseClientMessage({ t: 'openTerminal', sessionId: 5 }), null);
   });
 
+  it('reads going back before a message, by its number only', () => {
+    assert.deepEqual(parseClientMessage({ t: 'rewind', sessionId: 's1', before: 3, files: true, ref: 'x' }), { t: 'rewind', sessionId: 's1', before: 3, files: true });
+    for (const before of [0, 1.5, '2', null]) assert.equal(parseClientMessage({ t: 'rewind', sessionId: 's1', before, files: true }), null);
+    assert.equal(parseClientMessage({ t: 'rewind', sessionId: 's1', before: 3 }), null);
+    assert.deepEqual(parseClientMessage({ t: 'fork', sessionId: 's1', before: null }), { t: 'fork', sessionId: 's1', before: null });
+    assert.equal(parseClientMessage({ t: 'fork', sessionId: 's1' }), null);
+    assert.deepEqual(parseClientMessage({ t: 'retry', sessionId: 's1' }), { t: 'retry', sessionId: 's1' });
+    assert.equal(parseClientMessage({ t: 'retry', sessionId: 's1', model: '--evil' }), null);
+    assert.equal(parseClientMessage({ t: 'showVersion', sessionId: 's1', version: -1 }), null);
+  });
+
   it('reads a request to stop a background task of a session', () => {
     assert.deepEqual(parseClientMessage({ t: 'stopTask', sessionId: 's1', taskId: 'bgj07aynt' }), { t: 'stopTask', sessionId: 's1', taskId: 'bgj07aynt' });
     assert.equal(parseClientMessage({ t: 'stopTask', sessionId: 's1' }), null);
@@ -61,6 +72,8 @@ describe('parseClientMessage', () => {
 
 
   it('accepts every well-formed message', () => {
+    assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', ref: '3f1b9c0e-12ab' } }), { t: 'create', options: { cwd: '/a/b', ref: '3f1b9c0e-12ab' } });
+    for (const ref of ['', 'a b', 'x'.repeat(65), 3]) assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/a/b', ref } }), null);
     assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'codex' } }), { t: 'create', options: { cwd: '/a/b', provider: 'codex' } });
     assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'openai' } }), null);
     assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'claude' } }), { t: 'create', options: { cwd: '/a/b', provider: 'claude' } });
@@ -211,6 +224,8 @@ describe('parseClientMessage', () => {
       assert.equal(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, ...wrong } }), null, JSON.stringify(wrong));
     }
     assert.equal(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, refreshTrigger: '916f9cd5fbc90b8c' } })?.t, 'configureMod');
+    for (const logo of [null, 'github', 'data:image/png;base64,iVBORw0KGgo=']) assert.deepEqual(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, logo } }), { t: 'configureMod', id: 'tickets', settings: { ...settings, name: 'Tickets', logo } });
+    for (const logo of ['rocket', 'logo.png', 'data:image/svg+xml;base64,PHN2Zz4=', 4]) assert.equal(parseClientMessage({ t: 'configureMod', id: 'tickets', settings: { ...settings, logo } }), null, String(logo));
     assert.equal(parseClientMessage({ t: 'configureMod', id: '../x', settings }), null);
     assert.deepEqual(parseClientMessage({ t: 'modEnv', id: 'tickets' }), { t: 'modEnv', id: 'tickets' });
   });
@@ -238,6 +253,42 @@ describe('the integrated terminal’s messages', () => {
     assert.deepEqual(parseClientMessage({ t: 'terminalAttach', terminalId: 't-1' }), { t: 'terminalAttach', terminalId: 't-1' });
     assert.equal(parseClientMessage({ t: 'terminalClose', terminalId: '../x' }), null);
     assert.equal(parseClientMessage({ t: 'terminalDetach' }), null);
+  });
+});
+
+describe('a new offer to link a device', () => {
+  it('says which kind of device it is for, and nothing else is taken', () => {
+    for (const kind of ['mobile', 'computer']) assert.deepEqual(parseClientMessage({ t: 'deviceOffer', via: 'tailscale', kind }), { t: 'deviceOffer', via: 'tailscale', kind });
+    assert.equal(parseClientMessage({ t: 'deviceOffer', via: 'tailscale' }), null);
+    assert.equal(parseClientMessage({ t: 'deviceOffer', via: 'tailscale', kind: 'server' }), null);
+  });
+});
+
+describe('a linked computer unlinking itself', () => {
+  it('is a message of its own, and carries nothing else', () => {
+    assert.deepEqual(parseClientMessage({ t: 'unlinkMe', id: 'another' }), { t: 'unlinkMe' });
+  });
+});
+
+describe('the machine a message names', () => {
+  const machine = 'abcdefgh';
+  const about = [
+    { t: 'create', options: { cwd: '/w' } }, { t: 'directories' }, { t: 'conversations', cwd: '/w' }, { t: 'folderInfo', cwd: '/w' },
+    { t: 'branches', cwd: '/w' }, { t: 'cleanBranches', cwd: '/w', branches: [] }, { t: 'findPaths', id: 1, query: 'a', cwd: '/w' },
+  ];
+
+  it('is kept on what is about a folder', () => {
+    for (const message of about) assert.deepEqual(parseClientMessage({ ...message, machine }), { ...parseClientMessage(message), machine });
+  });
+
+  it('drops the whole message when it is not one: it would run here', () => {
+    for (const message of about) for (const bad of ['', 'ABCDEFGH', 'abc', 7, null]) assert.equal(parseClientMessage({ ...message, machine: bad }), null, `${message.t} ${String(bad)}`);
+    assert.equal(parseClientMessage({ t: 'findPaths', id: 1, query: 'a', sessionId: 's1', machine }), null, 'a session says its machine itself');
+  });
+
+  it('is linked, renamed, tried again and removed by its own messages', () => {
+    for (const message of [{ t: 'machineLink', address: 'https://box.example.ts.net/computer#a.b' }, { t: 'machineLinkCancel' }, { t: 'machineRename', id: machine, name: 'Office' }, { t: 'machineRemove', id: machine }, { t: 'machineRetry', id: machine }]) assert.deepEqual(parseClientMessage(message), message);
+    for (const message of [{ t: 'machineLink' }, { t: 'machineLink', address: 'x'.repeat(501) }, { t: 'machineRename', id: machine, name: '  ' }, { t: 'machineRemove', id: '../x' }, { t: 'machineRetry' }]) assert.equal(parseClientMessage(message), null);
   });
 });
 

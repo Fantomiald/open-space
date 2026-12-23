@@ -8,8 +8,9 @@ export function useProjects() {
   const seen = useSessions((s) => s.seen);
   const picked = useSessions((s) => s.project);
   const runs = useSessions((s) => s.teams.runs);
+  const machines = useSessions((s) => s.machines);
   return useMemo(() => {
-    const projects = projectsOf(Object.values(sessions), seen, runs);
+    const projects = projectsOf(Object.values(sessions), seen, runs, machines);
     return { projects, project: activeProject(projects, picked) };
-  }, [sessions, seen, picked, runs]);
+  }, [sessions, seen, picked, runs, machines]);
 }

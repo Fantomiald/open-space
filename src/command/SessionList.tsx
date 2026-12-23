@@ -36,6 +36,7 @@ import { useMenuBelow } from './useMenuBelow.ts';
 import { SessionPin, StatusPin } from './SessionFace.tsx';
 import { peopleOf } from './TeamSalon.tsx';
 import { FitTags } from './TagChips.tsx';
+import { MachineBadge, MachineOffline } from './MachineBadge.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 
 const AGENTS_SHOWN = 3;
@@ -107,6 +108,8 @@ export function SessionList() {
   const { menu, close: closeMenu, triggers } = useContextMenu<MenuTarget>();
   const { leave, dialog } = useLeaving((id) => { if (useSessions.getState().openIds.includes(id)) useSessions.getState().closeOpen(id); });
   const runs = useSessions((s) => s.teams.runs);
+  const machines = useSessions((s) => s.machines);
+  const away = (session: SessionInfo) => (session.machine && machines[session.machine]?.state === 'offline') || undefined;
   const statuses = useMemo(() => runStatuses(runs, sessions, seen), [runs, sessions, seen]);
   const filed = useMemo(() => filedRuns(sections), [sections]);
   const faces = useMemo(() => new Map(runs.map((run) => [run.id, { name: run.teamName, tags: run.tags ?? [] }])), [runs]);
@@ -199,7 +202,7 @@ export function SessionList() {
     return (
       <li key={session.id} {...entry}>
         <button
-          type="button" className="cp-list__item" data-status={status ?? 'idle'} data-active={session.id === selectedId} aria-current={openIds.includes(session.id)}
+          type="button" className="cp-list__item" data-status={status ?? 'idle'} data-active={session.id === selectedId} data-away={away(session)} aria-current={openIds.includes(session.id)}
           onClick={(event) => open(session.id, event.shiftKey)}
         >
           <SessionPin session={session} label={stateLabel(session, kind)} tile />
@@ -211,8 +214,9 @@ export function SessionList() {
               <span className="cp-list__time">{formatAge(elapsed)}</span>
               <CacheDot session={session} />
             </span>
-            {(session.tags?.length || session.suggestedTag || session.worktree || session.pullRequests?.length || (!agentsShown && session.subagents.length > 0)) ? (
+            {(session.machine || session.tags?.length || session.suggestedTag || session.worktree || session.pullRequests?.length || (!agentsShown && session.subagents.length > 0)) ? (
               <span className="cp-list__line cp-list__meta">
+                <MachineBadge session={session} since={false} />
                 {session.tags?.length ? <FitTags tags={session.tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
                 {!session.tags?.length && session.suggestedTag ? <span className="cp-list__suggested" title={t.session.detail.suggestedTitle}><SparklesIcon />{session.suggestedTag}</span> : null}
                 {session.worktree && <BranchMark branch={session.worktree.branch} named={!session.tags?.length && !session.suggestedTag && !session.pullRequests?.length} />}
@@ -220,6 +224,7 @@ export function SessionList() {
                 {!agentsShown && session.subagents.length > 0 && <span className="cp-list__agents" title={words.subagents(session.subagents.length)}>+{session.subagents.length}</span>}
               </span>
             ) : null}
+            <MachineOffline session={session} />
           </span>
         </button>
         <QuickAnswers session={session} />
@@ -308,8 +313,9 @@ export function SessionList() {
                 ? <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>
                 : (
                   <li key={session.id} className="cp-list__entry" {...triggers({ kind: 'session', id: session.id })}>
-                    <button type="button" className="cp-list__item" data-status="idle" data-resting="true" data-active={session.id === selectedId} aria-current={openIds.includes(session.id)} onClick={(event) => open(session.id, event.shiftKey)}>
+                    <button type="button" className="cp-list__item" data-status="idle" data-resting="true" data-active={session.id === selectedId} data-away={away(session)} aria-current={openIds.includes(session.id)} onClick={(event) => open(session.id, event.shiftKey)}>
                       <SessionTitle session={session} className="cp-list__name" />
+                      <MachineBadge session={session} since={false} />
                       <span className="cp-list__time">{formatAge(now - session.stateSince)}</span>
                     </button>
                   </li>
@@ -322,7 +328,7 @@ export function SessionList() {
         <ContextMenu key={menu.id} menu={menu} label={menuSession ? displayName(menuSession) : menuGroup?.label ?? words.title} onClose={closeMenu}>
           {menuSession && (
             <SessionMenuItems
-              session={menuSession} close={closeMenu} onRename={menuSession.team ? undefined : () => setRenaming(menuSession.id)}
+              inList session={menuSession} close={closeMenu} onRename={menuSession.team ? undefined : () => setRenaming(menuSession.id)}
               onLeave={menuSession.team ? undefined : (leaving) => leave(menuSession, leaving)}
             />
           )}

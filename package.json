@@ -1,6 +1,6 @@
 {
   "name": "open-space",
-  "version": "2.11.0",
+  "version": "2.12.0",
   "private": true,
   "description": "The ADE to run a whole team of coding agents: sessions, pipelines, automations and dashboards in one app.",
   "author": "Fantomiald",
@@ -30,6 +30,7 @@
     "serve": "node server/index.ts",
     "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/pwa/tsconfig.json && tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p desktop/tsconfig.json && node scripts/check-orphans.ts",
     "orphans": "node scripts/check-orphans.ts",
+    "machine": "node scripts/machine.ts",
     "lint": "biome lint",
     "test": "node --test \"server/**/*.test.ts\" \"shared/**/*.test.ts\" \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "speed": "node scripts/bench/speed/compare.ts",

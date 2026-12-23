@@ -135,6 +135,8 @@ export interface LaunchOptions {
   settings?: ClaudeSettings;
   /** a duplicate's first launch: the conversation it goes on from, copied under `sessionId` */
   forkOf?: string;
+  /** with `forkOf`: the message it stops at, what follows left out */
+  forkAt?: string;
   /** folders the session may read besides its own (--add-dir): where the files the user sends are kept */
   addDirs?: readonly string[];
   /** its Playwright server, pointed at the browser Open Space shows (see server/browser.ts) */
@@ -217,12 +219,12 @@ const PUSHES = ['Bash(git push)', 'Bash(git push *)', 'Bash(git -C * push *)', '
 /** The tools that always wait for the user's yes, then those that do for now. */
 export const askedTools = (holdPushes: boolean): string[] => [...ALWAYS_ASKED_TOOLS, ...(holdPushes ? PUSHES : [])];
 
-export function buildClaudeArgs(options: Pick<LaunchOptions, 'holdPushes' | 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'toolsMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'runOf' | 'promptSuggestions' | 'restrict' | 'hiddenServers' | 'home' | 'workers' | 'imageWorkers' | 'ways'>): string[] {
+export function buildClaudeArgs(options: Pick<LaunchOptions, 'holdPushes' | 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'forkAt' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'toolsMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'runOf' | 'promptSuggestions' | 'restrict' | 'hiddenServers' | 'home' | 'workers' | 'imageWorkers' | 'ways'>): string[] {
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--forward-subagent-text',
     '--permission-prompt-tool', 'stdio', '--permission-mode', options.permissionMode,
     // a duplicate copies the conversation it comes from under its own id (checked with 2.1.305: --resume then knows it)
-    ...(options.forkOf ? ['--resume', options.forkOf, '--fork-session', '--session-id', options.sessionId] : [options.resume ? '--resume' : '--session-id', options.sessionId]),
+    ...(options.forkOf ? ['--resume', options.forkOf, '--fork-session', '--session-id', options.sessionId, ...(options.forkAt ? ['--resume-session-at', options.forkAt] : [])] : [options.resume ? '--resume' : '--session-id', options.sessionId]),
     '--name', options.name,
   ];
   if (options.model) args.push('--model', options.model);

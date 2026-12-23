@@ -1,17 +1,17 @@
-import { Activity, lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Activity, memo, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { providerCan, type SessionInfo } from '../../shared/protocol.ts';
 import { LEAD } from '../../shared/teams.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
-import { buildFeed, claudePageLinks, lastNewPage, publishedPages } from '../state/feed.ts';
+import { buildFeed, lastNewPage, publishedPages } from '../state/feed.ts';
 import { isRunning, stateLabel } from '../state/labels.ts';
 import { useMedia } from '../lib/media.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { displayName, attentionKind, isPaused, isWorking } from '../state/queue.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
-import { useTerminals } from '../state/terminals.ts';
+import { windowAsks } from '../state/machines.ts';
 import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
@@ -32,8 +32,9 @@ import { CodeRunContext } from './copyCode.ts';
 import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { Feed, type Subagent } from './Feed.tsx';
 import { FilesView } from './FilesView.tsx';
-import { AgentsPanel, ChipLine, SessionTabs, WorkTabs } from './SessionTabs.tsx';
+import { AgentsPanel, ChipLine, SessionTabs, useWorkViews, WorkTabs } from './SessionTabs.tsx';
 import { TeamBar } from './TeamBar.tsx';
+import { TerminalSlot } from './TerminalSlot.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
 import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PinIcon, PutBackIcon, UnpinIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
@@ -46,8 +47,10 @@ import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
 import { SessionMenuItems, useLeaving, type Leaving } from './SessionMenu.tsx';
+import { useReturnedFiles } from './useReturnedFiles.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useCan } from './useCan.ts';
+import { useClaudePageLinks } from './useClaudePageLinks.ts';
 import { useHasSimulator } from './useSimulator.ts';
 import { usePhone } from '../lib/phone.ts';
 import { useDismiss } from './useDismiss.ts';
@@ -55,18 +58,11 @@ import { useMenuBelow } from './useMenuBelow.ts';
 import { TagEditor } from './TagEditor.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
 import { FibreLine } from './Fibre.tsx';
+import { MachineAwayLine, MachineBadge, useReach } from './MachineBadge.tsx';
 
 const NO_EVENTS: never[] = [];
 const COMPACT_CHIPS = '(max-width: 84.5rem)';
 const isSideView = (view: PanelView, team: boolean) => view === 'changes' || view === 'files' || view === 'browser' || view === 'simulator' || view === 'computer' || view === 'pages' || view === 'agents' || (view === 'flow' && team);
-
-const TerminalDrawer = lazy(() => import('./TerminalPanel.tsx').then((module) => ({ default: module.TerminalDrawer })));
-
-/** The session's integrated terminal, while its panel is open (src/state/terminals.ts) and the server has one. */
-function TerminalSlot({ sessionId }: { sessionId: string }) {
-  const shown = useTerminals((s) => s.shown[sessionId] === true && s.available);
-  return shown ? <Suspense fallback={null}><TerminalDrawer sessionId={sessionId} /></Suspense> : null;
-}
 
 /**
  * What a session's head keeps out of sight, so it has room for its name: zoom (also a double click on the head), taking
@@ -169,7 +165,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const openSearch = useSessions((s) => s.openSearch);
   const seen = useSessions((s) => s.seen);
   const feed = useMemo(() => buildFeed(events), [events]);
-  const pages = useMemo(() => publishedPages(feed.items), [feed]);
+  const pages = useMemo(() => publishedPages(feed.items, sessionId), [feed, sessionId]);
   const agents = useMemo(() => feed.items.filter((item): item is Subagent => item.kind === 'subagent'), [feed]);
   // its agent is at work in its browser: the chip says so, and the view shows who drives
   const running = !!session && isRunning(session);
@@ -212,19 +208,24 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     sharedSeen.current = id;
     if (shared && beside) showPage(sessionId, shared.url);
   }, [shared, loaded, beside, sessionId, showPage]);
+  const openPageLinks = useClaudePageLinks(sessionId, pages);
   const splitter = useSplitShare();
   const gitCount = useGitCount(session);
+  const views = useWorkViews({ session, pages: pages.length, driving, computer, flow: team ? 'last' : undefined, changes: gitCount ?? changes?.files.length ?? 0 });
   const openCode = useGit((s) => s.open[sessionId]);
   const gitMoved = useGit((s) => s.stale[sessionId]);
   useGitState(session, beside);
   // what it changed, asked again at the end of each of its turns and when a sub-agent comes or goes
   const turns = session?.turns, helpers = session?.subagents.length, isolated = !!session?.worktree;
   const branches = useCan('branch'), keys = useCan('secrets');
+  // a machine's is asked once it has spoken to this page, and again after each cut
+  const reach = useReach(session?.machine);
+  // a branch may change outside its turns too (a commit from the terminal): looked at again when the window opens;
+  // `helpers` asks again when a sub-agent comes or goes
   useEffect(() => {
-    if (live && turns !== undefined) send({ t: 'changes', sessionId });
-    // a branch may change outside its turns too (a commit from the terminal): looked at again when the window opens
-    if (live && isolated && branches) send({ t: 'branch', sessionId, action: 'refresh' });
-  }, [sessionId, live, turns, helpers, isolated, branches, gitMoved, send]);
+    if (!live) return;
+    for (const message of windowAsks(sessionId, { reach, turns, branch: isolated && branches })) send(message);
+  }, [sessionId, live, reach, turns, helpers, isolated, branches, gitMoved, send]);
   const openBranches = useSessions((s) => s.openBranches);
   const [editing, setEditing] = useState<'name' | null>(null);
   const { leave, dialog } = useLeaving(hide);
@@ -236,6 +237,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   // the pictures of the next message: dropped anywhere on the panel, pasted or picked in the composer (App keys the
   // panel by session, so another session starts without them)
   const attachments = useAttachments(sessionId);
+  useReturnedFiles(sessionId, attachments);
   if (!session) return null;
 
   const back = () => showPanel('thread');
@@ -270,6 +272,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const asidePanel = <CodeRunContext value={session.id}><AsidePanel session={session} /></CodeRunContext>;
   const bottom = (
     <>
+      <MachineAwayLine session={session} />
       {first && (first.secrets ? <SecretPrompt key={first.requestId} sessionId={session.id} prompt={first} />
         : first.questions ? <QuestionPrompt key={first.requestId} sessionId={session.id} prompt={first} session={session} />
         : <PermissionPrompt key={first.requestId} sessionId={session.id} prompt={first} more={others.length} session={session} />)}
@@ -278,7 +281,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       <Composer key={session.id} session={session} attachments={attachments} />
     </>
   );
-  const tabs = <SessionTabs session={session} view={panelView} pages={pages.length} driving={driving} computer={computer} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={gitCount ?? changes?.files.length ?? 0} />;
+  const tabs = <SessionTabs view={panelView} views={views} agents={agents} agent={agent} setAgent={setAgent} />;
   const working = (isWorking(session) && !isPaused(session)) || undefined;
   const headItems = (close: () => void) => (
             <SessionHeadItems close={close} session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
@@ -290,13 +293,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     <aside
       ref={panel} className="cp-detail" data-active={active} data-working={working} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(displayName(session))} {...attachments.dropTarget}
       onPointerDownCapture={() => focus(session.id)} onFocusCapture={() => focus(session.id)}
-      onClickCapture={(event) => {
-        const link = (event.target as Element).closest('.cp-prose a[href], a.cp-artifact__title');
-        const url = link && claudePageLinks(link.getAttribute('href') ?? '')[0];
-        // only where it can show: live in the Mac app, or Open Space's copy; elsewhere the link opens claude.ai
-        const shows = !!window.openSpaceDesktop || !!pages.find((page) => page.url === url)?.copy;
-        if (url && shows && !event.metaKey && !event.ctrlKey) { event.preventDefault(); event.stopPropagation(); showPage(session.id, url); }
-      }}
+      onClickCapture={openPageLinks}
     >
       <DropOverlay attachments={attachments} />
       {/* a double click on the head, outside its buttons, zooms it (as on a window's title bar) */}
@@ -314,6 +311,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
               {session.untrusted && <span className="cp-detail__untrusted" role="img" aria-label={t.session.detail.untrusted} title={t.session.detail.untrustedTitle}><ShieldOffIcon /></span>}
             </h2>
           )}
+          <MachineBadge session={session} since={false} />
           <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} suggested={session.suggestedTag} onDropSuggested={() => send({ t: 'dismissSuggestedTag', sessionId: session.id })} /></span>
           <ChipLine compact={several || narrowScreen}>
             {[
@@ -327,7 +325,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
                 </button>
               ) : null,
               session.worktree ? (
-                <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd)}>
+                <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd, session.machine)}>
                   <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
                 </button>
               ) : null,
@@ -377,7 +375,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             {bottom}
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
-            <WorkTabs session={session} view={panelView} pages={pages.length} driving={driving} computer={computer} agents={agents} flow={team} changes={gitCount ?? changes?.files.length ?? 0} onClose={closePanel} />
+            <WorkTabs view={panelView} views={views} agents={team ? undefined : agents} onClose={closePanel} />
             {sideContent}
           </section>
           <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={splitter.onMove} onEnd={splitter.onEnd} onReset={splitter.onReset} />

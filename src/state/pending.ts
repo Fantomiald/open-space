@@ -2,6 +2,7 @@
 // folder (files not committed, commits not pushed). Pure functions.
 import type { GitPending, PendingItem, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
+import { placeOf } from './machines.ts';
 
 /** A session with something pending: what it said, oldest first, and `git`, what git says of its folder in a few words. */
 export interface PendingEntry { session: SessionInfo; items: PendingItem[]; git: string | null }
@@ -27,8 +28,8 @@ export function pendingEntries(sessions: readonly SessionInfo[]): PendingEntry[]
     .filter((session) => session.state !== 'closed' && (session.pending?.length || session.git))
     .sort((a, b) => oldest(a) - oldest(b) || a.name.localeCompare(b.name))
     .map((session) => {
-      const tellsGit = !!session.git && !toldFolders.has(session.cwd);
-      if (tellsGit) toldFolders.add(session.cwd);
+      const tellsGit = !!session.git && !toldFolders.has(placeOf(session.machine, session.cwd));
+      if (tellsGit) toldFolders.add(placeOf(session.machine, session.cwd));
       const items = [...(session.pending ?? [])].sort((a, b) => a.since - b.since);
       return { session, items, git: tellsGit && session.git ? gitSummary(session.git) : null };
     })

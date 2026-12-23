@@ -37,7 +37,7 @@ export function MakingMod({ mod, making: { step, state, session }, usual }: { mo
       {mod.making?.written ? <Preview mod={mod} /> : <Ghost />}
       <div className="cp-making__body">
         <div className="cp-making__who">
-          <ModLogo official={null} icon={mod.icon} />
+          <ModLogo official={null} icon={mod.icon} chosen={mod.logo} />
           <span className="cp-tool__text"><strong title={request}>{request}</strong><small title={line}>{line}</small></span>
           {removes && (cancelling
             ? <button type="button" className="cp-button" data-variant="danger" onClick={cancel}>{words.confirmCancel}</button>

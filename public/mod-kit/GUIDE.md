@@ -6,13 +6,13 @@ Un mod est une petite page qu'Atrium affiche en carte dans un dashboard, ou dans
 
 ## Ce que contient le dossier
 
-- `mod.json` : `name` (court, 2 ou 3 mots, sans « mod »), `description` (une ligne, ce qu'on y voit), `icon` (un parmi `puzzle chart bars coins timer list bell calendar star heart bolt globe note terminal trophy shield message hourglass`), `width` et `height` en pixels (la taille d'ouverture, sans la barre de titre ; 240 à 1280 et 120 à 900 ; la fenêtre prend ensuite la hauteur de son contenu et ne la dépasse jamais, même redimensionnée ; laisse donc le contenu à sa hauteur naturelle, sans `height: 100%` ni `100vh` sur la page ; dans un dashboard, l'utilisateur choisit la taille de la carte, et les graphiques remplissent la hauteur libre, voir « Graphiques »), `draft`, et au besoin :
+- `mod.json` : `name` (court, 2 ou 3 mots, sans « mod »), `description` (une ligne, ce qu'on y voit), `icon` (un parmi `puzzle chart bars coins timer list bell calendar star heart bolt globe note terminal trophy shield message hourglass`), au besoin `logo` (montré à la place de l'icône : le nom d'un service, comme `github`, `slack` ou `stripe`, ou une image PNG du dossier, 96 px, comme `icons/acme.png`), `width` et `height` en pixels (la taille d'ouverture, sans la barre de titre ; 240 à 1280 et 120 à 900 ; la fenêtre prend ensuite la hauteur de son contenu et ne la dépasse jamais, même redimensionnée ; laisse donc le contenu à sa hauteur naturelle, sans `height: 100%` ni `100vh` sur la page ; dans un dashboard, l'utilisateur choisit la taille de la carte, et les graphiques remplissent la hauteur libre, voir « Graphiques »), `draft`, et au besoin :
   - `refresh` : tous les combien la fenêtre rafraîchit le mod, en secondes, parmi `0` (jamais), `60`, `300`, `900`, `1800`, `3600`, `21600`. Choisis-le selon la donnée (des ventes : `900` ; un minuteur : `0`). L'utilisateur le change dans les réglages du mod.
   - `env` : les variables dont la page a besoin (une clé d'API, un identifiant), par exemple `[{ "name": "STRIPE_KEY", "label": "Clé secrète Stripe, dans Développeurs > Clés API" }]`. Le `label` dit à l'utilisateur ce que c'est et où la trouver. Il remplit les valeurs dans les réglages du mod (l'engrenage) ; tu ne les vois jamais.
   - `trigger` : l'identifiant d'un déclencheur Atrium que la page peut lancer (un bouton « Lancer… » qui démarre une session), par exemple `"f0bbff1129e1da16"`. L'identifiant est dans la liste des déclencheurs (outil `list_triggers`). Seulement si l'utilisateur le demande.
   - `pipeline` : l'identifiant d'un pipeline Atrium (outil `list_pipelines`) que la page peut lancer sur une tâche et suivre en direct (`OpenSpace.launchPipeline`, `OpenSpace.watch('pipeline')`). Seulement si l'utilisateur le demande.
 
-  L'utilisateur peut aussi changer `name`, `description` et `icon` dans les réglages : relis `mod.json` avant de le réécrire, et garde ce qu'il y a mis.
+  L'utilisateur peut aussi changer `name`, `description`, `icon` et `logo` dans les réglages : relis `mod.json` avant de le réécrire, et garde ce qu'il y a mis.
 - `index.html` : la page. Elle part du modèle déjà là ; garde ses deux lignes `kit.css` et `kit.js`.
 - `data/` (facultatif) : les fichiers de données que tu écris ou qu'un script met à jour. Quand un fichier de `data/` change alors que la fenêtre est fermée, Atrium le signale : un point sur l'onglet Dashboards et sur la carte du mod, « nouveau » dans la fenêtre Mods.
 
@@ -25,7 +25,7 @@ Un mod est une petite page qu'Atrium affiche en carte dans un dashboard, ou dans
    - **Par un script**, si l'API refuse les navigateurs : demande la clé avec `os-secret ask NOM --why "…"`, écris un petit script qui dépose les données dans `data/`, et dis à l'utilisateur comment il tourne (un déclencheur Atrium, par exemple).
    Dans les deux cas, jamais de clé dans un fichier du dossier.
    Un contenu d'un autre site (une vidéo YouTube, une playlist Spotify, une carte) : son lecteur intégré, dans une `<iframe>` en `https` (l'adresse « embed » que le site donne pour l'intégrer ailleurs). Un site qui refuse d'être intégré (`X-Frame-Options`, `frame-ancestors`) reste vide dans une iframe, et sa connexion aussi : propose plutôt un lien qui l'ouvre dans le navigateur.
-4. Teste : ouvre la page dans ton navigateur à **quatre largeurs**, 260, 420, 900 et 1300 px (`browser_resize`), vérifie qu'aucun texte ne déborde, qu'aucune barre de défilement horizontale n'apparaît, que les états vide et erreur s'affichent. L'adresse de la page est dans le fichier `.address` du dossier (sans cookie : elle marche dans ton navigateur). Hors d'Atrium, la page prend le style sombre par défaut et ne reçoit pas les données d'`OpenSpace.watch` : teste la mise en page avec des données d'exemple, puis retire-les.
+4. Teste : ouvre la page dans ton navigateur à **quatre largeurs**, 260, 420, 900 et 1300 px (`browser_resize`), vérifie qu'aucun texte ne déborde, qu'aucune barre de défilement horizontale n'apparaît, que les états chargement, vide et erreur s'affichent. L'adresse de la page est dans le fichier `.address` du dossier (sans cookie : elle marche dans ton navigateur). Hors d'Atrium, la page prend le style sombre par défaut et ne reçoit pas les données d'`OpenSpace.watch` : teste la mise en page avec des données d'exemple, puis retire-les.
 5. Passe `draft` à `false`. Le mod apparaît dans la fenêtre de l'utilisateur.
 6. Dis en une ou deux phrases ce que fait le mod, et d'où viennent ses données.
 
@@ -43,6 +43,8 @@ Pour modifier un mod plus tard, la même règle : l'utilisateur te le demande da
 - **De vraies images** : une liste d'apps, de personnes ou d'entreprises se lit par ses icônes. Mets les images dans le dossier du mod (`icons/`, 96 px) et montre-les avec `os-avatar` ; sans image, il dessine l'initiale.
 - **Les textes longs** : un nom de branche ou un montant peut être très long. Les composants du kit coupent avec « … » et montrent tout au survol. Dans ta propre mise en page : `min-width: 0` sur l'enfant d'un flex, `minmax(0, 1fr)` dans une grille, puis `overflow: hidden; white-space: nowrap; text-overflow: ellipsis`.
 - **Les trois états** : chargement (`<os-loading>`), vide (`<os-empty>`), erreur (`<os-error>`). Jamais une page blanche ni un « undefined ».
+- **Le squelette fait partie du mod** : écris-le en même temps que la page, à la forme exacte de ce qui va s'afficher (les mêmes colonnes, les mêmes cartes, le détail à droite), pour que rien ne bouge quand les données arrivent. Jamais quelques barres grises sur toute la largeur. `<os-loading shape="…">` donne les formes courantes ; mets-en un de chaque côté d'un `os-split`. Il s'affiche dès l'ouverture, seulement tant qu'il n'y a rien : un rafraîchissement garde ce qui est à l'écran.
+- **Une liste d'objets à suivre** (tickets, pull requests, erreurs, commandes) prend la forme des mods livrés avec Atrium : `os-split`, à gauche un `os-board` par état ou une liste, à droite le détail de l'élément choisi et son action. Pas une grille de petites listes ni un `os-head` qui répète les nombres des colonnes.
 - **Pas de bibliothèque externe** quand le kit suffit. Si une vraie raison l'impose, une seule, depuis un CDN en `https`, version figée.
 - **Pas de secret dans le dossier** : les clés passent par `env` et `OpenSpace.env()`. Pas d'appel à Atrium autre que ceux du kit : la page est servie à part, sans cookie ni accès au serveur d'Atrium, c'est voulu.
 - **Les textes dans la langue de l'utilisateur**, courts, sans emoji.
@@ -149,7 +151,7 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 
 ### États
 
-- `<os-loading shape="board">` : la silhouette de ce qui arrive, à préférer aux lignes grises. Formes : `bar`, `stats`, `filters`, `chart`, `list`, `sections`, `board`, `tasks`, `detail`, à empiler (et à poser dans un `os-split`) pour dessiner toute la page. `<os-connect shape="…">` prend les mêmes. Sans forme, `<os-loading rows="3" block>` : des lignes qui respirent (et un bloc pour un graphique).
+- `<os-loading shape="board" columns="3" rows="3">` : le squelette de ce qui arrive. `shape` : `board`, `list`, `cards`, `detail` ou `stats` ; `rows` : combien de cartes ou de lignes. Sans `shape`, des lignes de texte qui respirent, et `block` pour un graphique.
 - `<os-empty title="Pas encore de ventes" text="Elles s'afficheront ici.">`, `<os-error title="Impossible de lire les ventes" text="…">`.
 
 ### JavaScript : `window.OpenSpace`
@@ -180,7 +182,7 @@ Pour un mod qui travaille avec GitHub, Jira, Linear ou Sentry, **ne demande jama
 
 Tout passe alors par `await OpenSpace.call(opération, arguments)` :
 
-- **GitHub** (lecture seule) : `me` ; `pulls` et `issues`, avec `{ role, state, repos, owners }`. `role` : `author` (par défaut), `review` (à relire, `pulls` seulement), `assigned`, `involved`, `all` (il faut alors `repos` ou `owners`). `state` : `open` (par défaut), `closed`, `merged`. `repos` : `['acme/site']` ; `owners` : `['acme']`. Une pull request : `{ number, title, url, repo, state, author, avatar, createdAt, updatedAt, labels, comments, draft, branch, base, added, removed, files, conflicts, checks, review }`, `checks` valant `passed`, `failed`, `running` ou `null`, `review` valant `approved`, `changes`, `waiting` ou `null`.
+- **GitHub** (lecture seule) : `me` ; `pulls` et `issues`, avec `{ role, state, repos, owners }`. `role` : `author` (par défaut), `review` (à relire, `pulls` seulement), `assigned`, `involved`, `all` (il faut alors `repos` ou `owners`). `state` : `open` (par défaut), `closed`, `merged`. `repos` : `['acme/site']` ; `owners` : `['acme']`. Une pull request : `{ number, title, url, repo, state, author, avatar, createdAt, updatedAt, labels, comments, draft, branch, base, added, removed, files, conflicts, checks, review, threads }`, `checks` valant `passed`, `failed`, `running` ou `null`, `review` valant `approved`, `changes`, `waiting` ou `null`, `threads` le nombre de commentaires de review pas encore résolus.
 - **Jira et Linear** : `tickets` avec `{ mine, query }`, puis avec `{ key }` : `ticket`, `moves`, `move` (`move`), `assign` (`person`), `prioritize` (`priority`), `label` (`label`, `on`), `estimate` (`points`), `comment` (`text`). `projects`, `kinds` (`project`) et `create` (`project`, `kind`, `title`, `text`) pour en créer.
 - **Sentry** : `setup`, puis avec `{ organization }` : `issues`, `issue`, `notes`, `members`, `change`, `note`.
 
@@ -198,7 +200,10 @@ Tout passe alors par `await OpenSpace.call(opération, arguments)` :
 <link rel="stylesheet" href="/mod-kit/kit.css">
 <script src="/mod-kit/kit.js"></script>
 
-<os-loading id="loading" rows="2" block></os-loading>
+<div id="loading">
+  <os-loading shape="stats" rows="2"></os-loading>
+  <os-loading rows="3" block></os-loading>
+</div>
 <div id="content" hidden>
   <os-stats>
     <os-stat id="today" label="Aujourd'hui"></os-stat>

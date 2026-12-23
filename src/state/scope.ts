@@ -11,8 +11,13 @@ export const isDevice = (scope: DeviceScope | null): scope is DeviceScope => sco
 /** Whether this page is held to its scope: a linked device's without full access. What only makes sense at the computer is not shown there. */
 export const isLimited = (scope: DeviceScope | null): boolean => scope !== null && !scope.full;
 
-/** Whether this page may send a message of this type: always without a scope or with full access. */
-export const can = (scope: DeviceScope | null, type: ClientMessage['t']): boolean => scope === null || scope.full === true || scope.messages.includes(type);
+const allows = (scope: DeviceScope | null, type: ClientMessage['t']) => scope === null || scope.full === true || scope.messages.includes(type);
+
+/**
+ * Whether this page may send a message of this type: always without a scope or with full access. `machine`: for a session
+ * of a machine, what that machine lets this computer do, on top of the page's own scope.
+ */
+export const can = (scope: DeviceScope | null, type: ClientMessage['t'], machine: DeviceScope | null = null): boolean => allows(scope, type) && allows(machine, type);
 
 /** Whether this page may change this setting (a `preferences` message carrying it): always without a scope; the devices' permissions never from a device. */
 export function canSet(scope: DeviceScope | null, key: keyof Preferences): boolean {

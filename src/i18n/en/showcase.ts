@@ -11,18 +11,19 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.11': {
-        title: 'Your mobile app, in the session',
-        thanks: 'Thanks to gcazin for the simulator.',
+      '2.12': {
+        title: 'Go back without losing anything',
+        thanks: 'Thanks to JbPons for the second computer.',
         items: {
-          simulator: { title: 'iOS simulator and Android emulator', text: 'A tab next to the browser shows the device live. You touch it, so does the agent, and you see where it acts.' },
-          launch: { title: 'Run the app in one click', text: 'Atrium builds, installs and opens the folder’s app. If it breaks, the session gets the error to fix.' },
-          several: { title: 'Three devices side by side', text: 'The same app on an iPhone, an iPad and an Android, and one gesture repeated on all of them.' },
-          jira: { title: 'Jira with your real statuses', text: 'The columns of your board, the details of your issues, and the columns you don’t need hidden.' },
-          signedOut: { title: 'A signed out account shows', text: 'A Claude account that is signed out says so, with a button to sign in again.' },
+          rewind: { title: 'Go back before a message', text: 'Right-click a message: the conversation goes on from there, with the files as they were if you want. “Undo” brings it all back.' },
+          fork: { title: 'Go on in a new session', text: 'Try another way from any message. The original session stays as it is.' },
+          retry: { title: 'Try again with another model', text: 'Ask the last answer again, and switch from one version to the other.' },
+          quote: { title: 'Quote and send', text: 'Select some text to quote it, or send a message to another session.' },
+          machine: { title: 'A second computer', text: 'Sessions on a VPS or a Mac mini, followed from here. They go on while your computer sleeps.' },
+          pipelines: { title: 'Fuller pipelines', text: 'Attachments, dictation, whole reports and published pages, in the group’s conversation.' },
         },
       },
     },
-    actions: { automata: 'Open automatons', mods: 'See my mods', tools: 'Plug in my tools', settings: 'Open the setting', liveSessions: 'Open the setting', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines', connections: 'Open connections' },
+    actions: { automata: 'Open automatons', mods: 'See my mods', tools: 'Plug in my tools', settings: 'Open the setting', liveSessions: 'Open the setting', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a device', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines', connections: 'Open connections' },
   },
 };

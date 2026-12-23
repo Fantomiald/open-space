@@ -6,6 +6,7 @@ import { formatSize } from '../lib/format.ts';
 import { reducedMotion } from '../lib/motion.ts';
 import type { DrawnPicture, PictureRun } from '../state/feed.ts';
 import { agentName } from '../state/agent-name.ts';
+import { fileUrl, machineOf } from '../state/machines.ts';
 import { askedRatio, pictureRatio } from '../state/picture-ratio.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, DownloadIcon, ImageIcon, MaximizeIcon, RefreshIcon, SettingsIcon, StopIcon } from './Icons.tsx';
@@ -37,19 +38,17 @@ export function PictureGallery({ runs, sessionId, openAgent, onView }: { runs: P
   );
 }
 
-export function SentPictures({ files, generated, sessionId, onView }: { files: SentFile[]; generated: GeneratedPicture; sessionId: string; onView: OnView }) {
+export function SentPictures({ files, generated, sessionId, onView }: { files: readonly SentFile[]; generated: GeneratedPicture; sessionId: string; onView: OnView }) {
   return (
-    <li className="cp-feed__item" data-kind="files" data-generated="true">
-      <div className="cp-pictures" data-many={files.length > 1 || undefined}>
-        {files.map((file) => (
-          <figure className="cp-picture" key={`${file.title}:${file.stored ?? ''}`} style={ratioStyle(pictureRatio(generated) ?? 1)}>
-            <PictureCaption file={file} generated={generated} />
-            <div className="cp-picture__frame"><PictureOpen picture={{ file, generated }} onView={onView} /></div>
-            <PictureActions picture={{ file, generated }} sessionId={sessionId} onView={onView} />
-          </figure>
-        ))}
-      </div>
-    </li>
+    <div className="cp-pictures" data-many={files.length > 1 || undefined}>
+      {files.map((file) => (
+        <figure className="cp-picture" key={`${file.title}:${file.stored ?? ''}`} style={ratioStyle(pictureRatio(generated) ?? 1)}>
+          <PictureCaption file={file} generated={generated} />
+          <div className="cp-picture__frame"><PictureOpen picture={{ file, generated }} sessionId={sessionId} onView={onView} /></div>
+          <PictureActions picture={{ file, generated }} sessionId={sessionId} onView={onView} />
+        </figure>
+      ))}
+    </div>
   );
 }
 
@@ -63,7 +62,7 @@ function Run({ run, sessionId, openAgent, onView }: { run: PictureRun; sessionId
       {others.map((picture) => (
         <figure className="cp-picture" key={picture.file.stored ?? picture.file.title} style={ratioStyle(pictureRatio(picture.generated) ?? 1)}>
           <PictureCaption {...picture} />
-          <div className="cp-picture__frame"><PictureOpen picture={picture} onView={onView} /></div>
+          <div className="cp-picture__frame"><PictureOpen picture={picture} sessionId={sessionId} onView={onView} /></div>
           <PictureActions picture={picture} sessionId={sessionId} onView={onView} />
         </figure>
       ))}
@@ -93,8 +92,8 @@ function LivePicture({ run, picture, leftHeight, sessionId, openAgent, onView }:
         </figcaption>
       )}
       <div className="cp-picture__frame">
-        {picture && <PictureOpen picture={picture} onView={onView} />}
-        {!revealed && <PictureField seed={run.id} drawing={run.image.drawing} picture={picture ? sourceOf(picture.file) : null} onRevealed={onRevealed} />}
+        {picture && <PictureOpen picture={picture} sessionId={sessionId} onView={onView} />}
+        {!revealed && <PictureField seed={run.id} drawing={run.image.drawing} picture={picture ? sourceOf(sessionId, picture.file) : null} onRevealed={onRevealed} />}
       </div>
       {picture
         ? <PictureActions picture={picture} sessionId={sessionId} onView={onView} />
@@ -113,8 +112,8 @@ function StopDrawing({ sessionId, workerId }: { sessionId: string; workerId: str
   return <button type="button" className="cp-button" data-size="small" title={t.session.feed.image.stopTitle} onClick={() => useSessions.getState().send({ t: 'stopWorker', sessionId, workerId })}><StopIcon />{t.session.feed.image.stop}</button>;
 }
 
-const sourceOf = (file: SentFile) => (file.stored ? `/attachments/${file.stored}` : null);
-const downloadOf = (file: SentFile) => `/attachments/${file.stored}?name=${encodeURIComponent(file.title)}`;
+const sourceOf = (sessionId: string, file: SentFile) => (file.stored ? fileUrl(sessionId, `/attachments/${file.stored}`) : null);
+const downloadOf = (sessionId: string, file: SentFile) => fileUrl(sessionId, `/attachments/${file.stored}?name=${encodeURIComponent(file.title)}`);
 
 function PictureCaption({ file, generated }: DrawnPicture) {
   const by = t.session.feed.image.by(useAgentName()(generated.by));
@@ -123,29 +122,29 @@ function PictureCaption({ file, generated }: DrawnPicture) {
   return <figcaption className="cp-picture__caption"><ImageIcon /><span className="cp-picture__by">{by}</span><span className="cp-picture__meta">{meta}</span></figcaption>;
 }
 
-function useOpenPicture({ file, generated }: DrawnPicture, onView: OnView) {
+function useOpenPicture({ file, generated }: DrawnPicture, sessionId: string, onView: OnView) {
   const words = t.session.feed.image;
   const by = words.by(useAgentName()(generated.by));
-  const src = sourceOf(file);
+  const src = sourceOf(sessionId, file);
   const alt = generated.prompt || by;
-  return { src, alt, open: () => { if (src) onView({ src, alt, caption: by, kind: 'image', link: { href: downloadOf(file), label: words.download, download: file.title } }); } };
+  return { src, alt, open: () => { if (src) onView({ src, alt, caption: by, kind: 'image', link: { href: downloadOf(sessionId, file), label: words.download, download: file.title } }); } };
 }
 
-function PictureOpen({ picture, onView }: { picture: DrawnPicture; onView: OnView }) {
-  const { src, alt, open } = useOpenPicture(picture, onView);
+function PictureOpen({ picture, sessionId, onView }: { picture: DrawnPicture; sessionId: string; onView: OnView }) {
+  const { src, alt, open } = useOpenPicture(picture, sessionId, onView);
   if (!src) return <span className="cp-picture__lost">{t.session.feed.image.lost}</span>;
   return <button type="button" className="cp-picture__open" aria-label={t.session.feed.image.expand} onClick={open}><img src={src} alt={alt} loading="lazy" /></button>;
 }
 
 function PictureActions({ picture, sessionId, onView }: { picture: DrawnPicture; sessionId: string; onView: OnView }) {
   const words = t.session.feed.image;
-  const { src, open } = useOpenPicture(picture, onView);
+  const { src, open } = useOpenPicture(picture, sessionId, onView);
   const { file, generated } = picture;
   if (!src) return null;
   return (
     <span className="cp-picture__actions">
       <button type="button" className="cp-button" data-size="small" title={words.expand} aria-label={words.expand} onClick={open}><MaximizeIcon /><span className="cp-picture__label">{words.expand}</span></button>
-      <a className="cp-button" data-size="small" title={words.download} aria-label={words.download} href={downloadOf(file)} download={file.title}><DownloadIcon /><span className="cp-picture__label">{words.download}</span></a>
+      <a className="cp-button" data-size="small" title={words.download} aria-label={words.download} href={downloadOf(sessionId, file)} download={file.title}><DownloadIcon /><span className="cp-picture__label">{words.download}</span></a>
       {generated.prompt && <button type="button" className="cp-button" data-size="small" title={words.again} aria-label={words.again} onClick={() => useSessions.getState().sendText(sessionId, words.againText(file.title))}><RefreshIcon /></button>}
     </span>
   );
@@ -161,7 +160,8 @@ function adviceFor(failure: ImageFailure | undefined, name: string): string {
 function PictureMissing({ run, leftHeight, sessionId, openAgent }: { run: PictureRun; leftHeight: RefObject<number>; sessionId: string; openAgent: (agentId: string) => void }) {
   const words = t.session.feed.image;
   const nameOf = useAgentName();
-  const canChoose = useCanSet('imageAgent');
+  // the setting that picks who draws is this computer's: nothing to choose for a session of a machine
+  const canChoose = useCanSet('imageAgent') && !machineOf(sessionId);
   const box = useRef<HTMLDivElement>(null);
   const failures = run.report ? run.image.failures : [];
   const last = failures.at(-1);

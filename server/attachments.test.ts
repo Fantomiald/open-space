@@ -84,6 +84,15 @@ describe('attachments', () => {
     assert.equal(await sweepAttachments(folder, await named(logs)), 1, 'gone once nothing shows it');
   });
 
+  it('finds the names a file beside the logs holds too: what waits in a pipeline for an agent not started', async () => {
+    const logs = path.join(base, 'logs-teams');
+    mkdirSync(logs, { recursive: true });
+    const teams = path.join(base, 'teams.json');
+    writeFileSync(teams, JSON.stringify({ runs: [{ feed: [{ images: [`${'1'.repeat(64)}.png`], uploads: [{ id: `${'2'.repeat(16)}/a.csv` }] }] }] }));
+    const [pictures, uploads] = await namedInLogs(logs, [ATTACHMENT_PATTERN, UPLOAD_PATTERN], [teams, path.join(base, 'missing.json')]);
+    assert.deepEqual([[...pictures], uploads.has('2'.repeat(16))], [[`${'1'.repeat(64)}.png`], true]);
+  });
+
   it('finds the names of every kind in one pass over the logs, the switched off ones included, line by line', async () => {
     const logs = path.join(base, 'logs-both');
     mkdirSync(path.join(logs, 'off'), { recursive: true });

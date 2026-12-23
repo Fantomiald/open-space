@@ -9,7 +9,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import type { Language } from '../shared/i18n.ts';
-import { hasNewData, isModId, MAX_MOD_NAME, MOD_DATA_FOLDER, modIdFor, readCatalogMod, readManifest, toolOfMod, type CatalogMod, type ModInfo, type ModMaking, type ModSettings } from '../shared/mods.ts';
+import { hasNewData, isLogoFile, isModId, MAX_MOD_NAME, MOD_DATA_FOLDER, modIdFor, readCatalogMod, readManifest, toolOfMod, type CatalogMod, type ModInfo, type ModMaking, type ModSettings } from '../shared/mods.ts';
+import { isLogoPicture } from '../shared/tool-logos.ts';
 import { asJson } from './json.ts';
 import { resolveInside } from './paths.ts';
 import { pruneShelf, type KeyShelf } from './vault.ts';
@@ -37,6 +38,8 @@ const SETTLE_MS = 250;
 /** how deep and how many files are read to tell when a mod last changed */
 const MAX_DEPTH = 4;
 const MAX_FILES = 400;
+const LOGO_FILE = 'logo.png';
+const PICTURE_START = 'data:image/png;base64,';
 const isShown = (name: string) => !name.startsWith('.') && name !== 'node_modules';
 
 /** The latest change time (ms) among the files under `folder`, null when it holds none. */
@@ -55,6 +58,16 @@ function changedAt(folder: string): number | null {
   };
   walk(folder, 0);
   return latest === null ? null : Math.round(latest);
+}
+
+function logoIn(folder: string, logo: string | null): string | null {
+  if (!isLogoFile(logo)) return logo;
+  const file = resolveInside(folder, logo);
+  if (!file) return null;
+  try {
+    const picture = `${PICTURE_START}${readFileSync(file).toString('base64')}`;
+    return isLogoPicture(picture) ? picture : null;
+  } catch { return null; }
 }
 
 /** how often the mods in the Trash are looked for: put back, or the Trash emptied */
@@ -225,7 +238,7 @@ export class Mods {
       const envSet = this.options.keys.names(id);
       const uses = toolOfMod(read) ? this.options.uses?.(id) ?? null : null;
       mods.push({
-        ...read, id, folder: own, url: modUrl(secret, id, this.options.port),
+        ...read, logo: logoIn(own, read.logo), id, folder: own, url: modUrl(secret, id, this.options.port),
         version: changedAt(own) ?? 0,
         unread: hasNewData(dataAt, this.seen[id]),
         dataAt,
@@ -390,12 +403,20 @@ export class Mods {
     let raw: Record<string, unknown> = {};
     try { raw = asJson(JSON.parse(await readFile(manifest, 'utf8'))); } catch { /* rewritten whole */ }
     const { name, description, icon, refresh, refreshTrigger } = settings;
-    await writeFile(manifest, `${JSON.stringify({ ...raw, name, description, icon, refresh, refreshTrigger }, null, 2)}\n`);
+    const logo = await this.keepLogo(own, readManifest(raw, id).logo, settings.logo);
+    await writeFile(manifest, `${JSON.stringify({ ...raw, name, description, icon, logo, refresh, refreshTrigger }, null, 2)}\n`);
     const { keys } = this.options;
     const before = keys.names(id);
     for (const name of before) if (!settings.env.some((each) => each.name === name)) keys.drop(id, name);
     keys.set(id, settings.env.filter(({ value }) => value));
     this.announce();
+  }
+
+  private async keepLogo(folder: string, before: string | null, wanted: string | null | undefined): Promise<string | undefined> {
+    if (wanted === undefined || (wanted !== null && wanted === logoIn(folder, before))) return before ?? undefined;
+    if (!isLogoPicture(wanted)) return wanted ?? undefined;
+    await writeFile(path.join(folder, LOGO_FILE), Buffer.from(wanted.slice(PICTURE_START.length), 'base64'));
+    return LOGO_FILE;
   }
 
   /** The user connects a mod to its service: keeps the variables given among those it asks for. */

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { PullRequestLink, ResultInfo, SessionInfo } from '../shared/protocol.ts';
 import type { LibraryAgent } from '../shared/agents.ts';
-import { DEFAULT_TEAM, heldByKo, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, nextSteps, parseTeamInput, taggedNames, unknownTags, type TeamInput, type TeamMember } from '../shared/teams.ts';
+import { DEFAULT_TEAM, heldByKo, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, MAX_POST, nextSteps, parseTeamInput, taggedNames, unknownTags, type TeamInput, type TeamMember } from '../shared/teams.ts';
 import { parseClientMessage } from './messages.ts';
 import { defused, Teams, unsigned, type StartAsked, type TeamsOptions } from './teams.ts';
 
@@ -282,6 +282,109 @@ describe('teams', () => {
     assert.equal(post.from, 'm2');
     assert.equal(post.text, 'The new banner');
     assert.equal(post.files?.[0]?.title, 'banner.png');
+  });
+
+  it('keeps a long report whole in the room, and says when one had to be cut', async () => {
+    const { teams, said, run, sent, file } = await launched();
+    const report = `## Report\n\n${'a line of the report\n'.repeat(500)}END`;
+    assert.ok(report.length > 6000);
+    said.set('s3', report);
+    await teams.turnEnded('s3', 'done');
+    const whole = teams.run(run.id)!.feed!.findLast((post) => post.kind === 'say')!;
+    assert.equal(whole.text, report);
+    assert.equal(whole.cut, undefined);
+    assert.ok(sent.some((each) => each.sessionId === 's1' && each.text.includes('END')), 'the lead gets it whole too');
+    await teams.say('s2', `\`\`\`\n${'const a = 1;\n'.repeat(3000)}\`\`\``, true);
+    const long = teams.run(run.id)!.feed!.at(-1)!;
+    assert.ok(long.text!.length <= MAX_POST);
+    assert.match(long.text!, /const a = 1;\n```\n\n…$/);
+    assert.equal(long.cut, true);
+    const again = setup({}, {}, file).teams;
+    await again.load();
+    const feed = teams.run(run.id)!.feed!.map((post) => [post.text, post.cut]);
+    assert.deepEqual(again.run(run.id)!.feed!.slice(0, feed.length).map((post) => [post.text, post.cut]), feed);
+  });
+
+  it('shows more than ten files an agent sent, and says when some are left out', async () => {
+    const { teams, run } = await launched();
+    const files = (count: number) => Array.from({ length: count }, (_, index) => ({ title: `${index}.png`, stored: `${'a'.repeat(64)}.png`, image: true, size: 1 }));
+    await teams.filesSent('s3', '', files(25));
+    assert.equal(teams.run(run.id)!.feed!.at(-1)!.files!.length, 25);
+    await teams.filesSent('s3', '', files(200));
+    const post = teams.run(run.id)!.feed!.at(-1)!;
+    assert.ok(post.files!.length < 200);
+    assert.equal(post.cut, true);
+  });
+
+  const image = { mediaType: 'image/png' as const, data: 'aGk=' };
+  const picture = `${'c'.repeat(64)}.png`;
+  const upload = { id: `${'d'.repeat(16)}/prices.csv`, name: 'prices.csv', size: 8 };
+  const attachments: Partial<TeamsOptions> = {
+    keepAttached: ({ images, files }) => ({ ...(images?.length ? { images: [picture] } : {}), ...(files?.length ? { uploads: [upload] } : {}) }),
+    keptImage: (name) => (name === picture ? image : null),
+  };
+
+  it('shows what the user attached in their post, a message without words too, and keeps it after a restart', async () => {
+    const handed: unknown[] = [];
+    const { teams, run, file } = await launched({}, {}, { ...attachments, send: (sessionId, text, attached) => handed.push({ sessionId, text, attached }) });
+    assert.equal(await teams.userSays(run.id, '', { images: [image], files: [upload.id] }), true);
+    const post = teams.run(run.id)!.feed!.at(-1)!;
+    assert.deepEqual([post.kind, post.images, post.uploads, post.text], ['user', [picture], [upload], undefined]);
+    assert.deepEqual(handed.at(-1), { sessionId: 's1', text: '', attached: { images: [image], files: [upload.id] } });
+    assert.equal(await teams.userSays(run.id, '  '), false, 'nothing at all is not a message');
+    const again = setup({}, attachments, file).teams;
+    await again.load();
+    const kept = again.run(run.id)!.feed!.findLast((each) => each.kind === 'user')!;
+    assert.deepEqual([kept.images, kept.uploads], [[picture], [upload]]);
+  });
+
+  it('gives an agent that starts later what the user attached for it', async () => {
+    const { teams, run, started } = await launched({}, {}, attachments);
+    await teams.userSays(run.id, '@Léo use these prices', { images: [image], files: [upload.id] });
+    await teams.turnEnded('s3', 'done');
+    const asked = started.at(-1)!;
+    assert.equal(asked.name, 'Léo');
+    assert.match(asked.prompt, /use these prices/);
+    assert.deepEqual(asked.attached, { images: [image], files: [upload.id] });
+    assert.equal(started[1].attached, undefined);
+  });
+
+  it('gives the lead what the user wrote while it waited for a place', async () => {
+    const handed: unknown[] = [];
+    let place = () => {};
+    let count = 0;
+    const { teams } = setup({}, {
+      ...attachments, send: (sessionId, text, attached) => handed.push({ sessionId, text, attached }),
+      start: async (asked, onWait) => {
+        if (asked.member === 'lead') { onWait(1); await new Promise<void>((resolve) => { place = resolve; }); }
+        return { id: `s${++count}` } as SessionInfo;
+      },
+    });
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const run = await teams.launch(saved.team.id, 'Ship it');
+    assert.ok('teamId' in run);
+    await teams.userSays(run.id, 'With this file', { files: [upload.id] });
+    assert.deepEqual(handed, []);
+    place();
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    assert.deepEqual(handed, [{ sessionId: 's1', text: 'With this file', attached: { files: [upload.id] } }]);
+  });
+
+  it('shows a page an agent published, once however often it is published, and who drew a picture', async () => {
+    const { teams, run, file } = await launched();
+    const page = { title: 'Plan', url: 'https://claude.ai/artifact/abc', stored: `${'e'.repeat(64)}.html`, bundle: null };
+    await teams.pagePublished('s3', { ...page, title: 'Draft' });
+    await teams.filesSent('s2', 'By Codex', [{ title: 'p.png', stored: picture, image: true, size: 9 }], undefined, { by: 'codex', prompt: 'a lighthouse', width: 10, height: 20 });
+    await teams.pagePublished('s3', page);
+    const feed = teams.run(run.id)!.feed!;
+    assert.deepEqual(feed.flatMap((post) => post.page ?? []), [page]);
+    assert.equal(new Set(feed.map((post) => post.id)).size, feed.length);
+    const again = setup({}, {}, file).teams;
+    await again.load();
+    const kept = again.run(run.id)!.feed!;
+    assert.deepEqual(kept.findLast((post) => post.page)!.page, page);
+    assert.deepEqual(kept.findLast((post) => post.generated)!.generated, { by: 'codex', prompt: 'a lighthouse', width: 10, height: 20 });
   });
 
   it('shows an agent\'s result card in the thread, one without a picture too, and keeps it after a restart', async () => {

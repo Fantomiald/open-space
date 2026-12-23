@@ -1,7 +1,9 @@
 // Turns a session's event log into the thread shown in the detail panel. Pure function.
 import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
 import type { BranchNews, FileDiff, GeneratedPicture, ImageFailure, LoggedEvent, PlanItem, ResultInfo, SentFile, SessionInfo, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
+import { visibleEvents } from '../../shared/cuts.ts';
 import { t } from '../i18n/index.ts';
+import { fileUrl, machineOf } from './machines.ts';
 import { resultVersions } from './result-versions.ts';
 
 export interface DrawnPicture { file: SentFile; generated: GeneratedPicture }
@@ -30,7 +32,9 @@ export type FeedItem =
   | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[]; generated?: GeneratedPicture; /** a result card, its version among those of the same title, `replaced` by a later one */ result?: ResultInfo; version?: number; replaced?: true }
   | { id: number; kind: 'artifact'; at: number; author: string | null; agent: string | null; title: string; url: string; stored: string | null; bundle: string | null }
   /** a command the user ran with "!": `code` null while it runs (or when stopped after too long), `done` once it ended */
-  | { id: number; kind: 'shell'; at: number; shellId: string; command: string; output: string; code: number | null; done: boolean; ms: number; byUser: boolean };
+  | { id: number; kind: 'shell'; at: number; shellId: string; command: string; output: string; code: number | null; done: boolean; ms: number; byUser: boolean }
+  | { id: number; kind: 'rewound'; at: number; exchanges: number; files?: number }
+  | { id: number; kind: 'forked'; at: number; from: string; name: string };
 
 export interface Feed { items: FeedItem[]; plan: PlanItem[] }
 
@@ -50,7 +54,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
   const author = (who: string) => (who === 'chef' ? null : subagents.get(who)?.name ?? t.session.feed.subagent);
   const agent = (who: string) => (who === 'chef' ? null : who);
 
-  for (const { seq, at, ev } of events) {
+  for (const { seq, at, ev } of visibleEvents(events)) {
     // a command run with "!" is the user's own, outside the turns
     if (!turnFirst && ev.k !== 'state' && ev.k !== 'init' && ev.k !== 'shell' && ev.k !== 'shell_done') turnFirst = seq;
     switch (ev.k) {
@@ -134,6 +138,8 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         break;
       }
       case 'end': items.push({ id: seq, kind: 'turn', at, ok: ev.ok, stopped: ev.stopped === true, ms: ev.ms, startId: turnFirst || seq }); turnStart = items.length; turnFirst = 0; break;
+      case 'cut': if (ev.why === 'rewind') items.push({ id: seq, kind: 'rewound', at, exchanges: ev.exchanges ?? 0, files: ev.files }); turnStart = items.length; turnFirst = 0; break;
+      case 'forked': items.push({ id: seq, kind: 'forked', at, from: ev.from, name: ev.name }); turnStart = items.length; turnFirst = 0; break;
       case 'files': {
         const run = ev.generated?.run ? subagents.get(ev.generated.run)?.image : undefined;
         if (run && ev.generated) for (const file of ev.files) run.pictures.push({ file, generated: ev.generated });
@@ -217,9 +223,10 @@ const showsResult = (item: FeedItem & { kind: 'tool' }) => /^mcp__.+__show_resul
 export interface PublishedPage { url: string; title: string; copy: string | null }
 
 /** Where Open Space serves its own copy of a published page, with its pictures and files when it has them (servePage in server/http.ts). */
-export function pageCopy(item: { bundle: string | null; stored: string | null }): string | null {
-  if (item.bundle) return `/pages/${item.bundle.split('.')[0]}/`;
-  return item.stored ? `/attachments/${item.stored}` : null;
+export function pageCopy(item: { bundle: string | null; stored: string | null }, sessionId = ''): string | null {
+  // a machine's page is the single copy it stored: this computer has none of its files under /pages/
+  if (item.bundle && !machineOf(sessionId)) return `/pages/${item.bundle.split('.')[0]}/`;
+  return item.stored ? fileUrl(sessionId, `/attachments/${item.stored}`) : null;
 }
 
 const CLAUDE_PAGE_LINK = /https:\/\/claude\.ai\/(?:code\/)?(?:artifact|public\/artifacts)\/[\w-]{1,100}/g;
@@ -231,13 +238,13 @@ export const claudePageLinks = (text: string): string[] => [...new Set(text.matc
  * The pages the session published on claude.ai, and those a message of the conversation links to (untitled), the
  * latest first: a page published again keeps its place at the top with its new title.
  */
-export function publishedPages(items: readonly FeedItem[]): PublishedPage[] {
+export function publishedPages(items: readonly FeedItem[], sessionId = ''): PublishedPage[] {
   const pages = new Map<string, PublishedPage>();
   for (const item of items) {
     if (item.kind === 'artifact') {
       const before = pages.get(item.url);
       pages.delete(item.url);
-      pages.set(item.url, { url: item.url, title: item.title || before?.title || '', copy: pageCopy(item) ?? before?.copy ?? null });
+      pages.set(item.url, { url: item.url, title: item.title || before?.title || '', copy: pageCopy(item, sessionId) ?? before?.copy ?? null });
     } else if (item.kind === 'user' || item.kind === 'assistant') {
       for (const url of claudePageLinks(item.text)) if (!pages.has(url)) pages.set(url, { url, title: '', copy: null });
     }

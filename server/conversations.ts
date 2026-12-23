@@ -9,6 +9,7 @@ import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { copyFile, cp, mkdir, open, readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import type { Conversation, SessionCache } from '../shared/protocol.ts';
 import { foldQuery, matchesAll, snippetOf } from '../shared/search.ts';
 import { isNumberedName } from '../shared/session-names.ts';
@@ -133,6 +134,16 @@ function userText(record: Record<string, unknown>, max = TEXT_MAX): string | nul
     : asArray(content).flatMap((part) => (isJson(part) && part.type === 'text' ? [asString(part.text)] : [])).join('\n');
   const clean = text.trim();
   return clean && !clean.startsWith('<') ? clean.slice(0, max) : null;
+}
+
+function promptText(record: Record<string, unknown>): string | null {
+  if (record.type !== 'user' || record.isMeta === true || !isJson(record.message)) return null;
+  const content = record.message.content;
+  if (typeof content === 'string') return content;
+  const parts = asArray(content).filter(isJson);
+  if (parts.some((part) => part.type === 'tool_result')) return null;
+  const text = parts.flatMap((part) => (part.type === 'text' ? [asString(part.text)] : [])).join('\n');
+  return text.startsWith('[Request interrupted') ? null : text;
 }
 
 function assistantText(record: Record<string, unknown>, max = TEXT_MAX): string | null {
@@ -288,6 +299,38 @@ export async function lastExchanges(cwd: string, id: string, max = 8, home = os.
   } catch {
     return [];
   }
+}
+
+/**
+ * The message a conversation is resumed at to go back before `asks[index]`, the messages its thread shows in order (matched
+ * from the last one: Atrium adds notes around their text): the answer before it, null when nothing came before, undefined
+ * when that message is not found. `until`: the conversation is read up to that message only.
+ */
+export async function messageBefore(cwd: string, id: string, asks: readonly string[], index: number, until?: string, home = os.homedir()): Promise<string | null | undefined> {
+  if (!CONVERSATION_ID.test(id)) return undefined;
+  const prompts: { text: string; before: string | null }[] = [];
+  let answer: string | null = null;
+  try {
+    const lines = readline.createInterface({ input: createReadStream(await transcriptOf(cwd, id, home), { encoding: 'utf8' }), crlfDelay: Infinity });
+    for await (const line of lines) {
+      const [record] = records(line);
+      if (!record || record.isSidechain === true) continue;
+      const text = promptText(record);
+      if (text !== null) prompts.push({ text, before: answer });
+      if (record.type === 'assistant') answer = asString(record.uuid) || answer;
+      if (until && record.uuid === until) break;
+    }
+  } catch {
+    return undefined;
+  }
+  let last = prompts.length;
+  for (let ask = asks.length - 1; ask >= index; ask--) {
+    const wanted = asks[ask].trim();
+    const found = prompts.findLastIndex((prompt, at) => at < last && (wanted ? prompt.text.includes(wanted) : true));
+    if (found === -1) { if (ask === index) return undefined; continue; }
+    last = found;
+  }
+  return prompts[last]?.before;
 }
 
 /** The name a session of Open Space last gave the conversation (its custom title, claude --name), or null. */

@@ -3,11 +3,11 @@ import type { AsideRunner } from './aside.ts';
 import assert from 'node:assert/strict';
 import { agentsAtLimit } from '../shared/providers.ts';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it, mock } from 'node:test';
-import type { AccountsBrowser, GitPending, PullRequestLink, ServerMessage, SessionInfo, WorkerCli } from '../shared/protocol.ts';
+import type { LoggedEvent, AccountsBrowser, GitPending, PullRequestLink, ServerMessage, SessionInfo, WorkerCli } from '../shared/protocol.ts';
 import type { CatalogProbe, ElicitationAnswer, LaunchOptions, PermissionAnswer, ProcessFactory, ProcessHandle, ProcessHandlers } from './claude-process.ts';
 import type { Config } from './config.ts';
 import type { SavedTag } from '../shared/tags.ts';
@@ -20,6 +20,8 @@ import { st } from './i18n/index.ts';
 import { SessionManager, type SessionManagerDeps } from './sessions.ts';
 import { Seats } from './seats.ts';
 import { sharedPlaces } from '../shared/places.ts';
+import { visibleEvents } from '../shared/cuts.ts';
+import { TRACKED_TOTAL_LIMIT } from './checkpoints.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { browserMcpConfig } from './browser.ts';
 import { computerMcpConfig } from './computer-mcp.ts';
@@ -1180,7 +1182,16 @@ describe('what the user has seen of a session, on every screen', () => {
     const second = setup({}, dataDir);
     await second.manager.init();
     assert.equal(second.find(id).seenSeq, last);
+    second.manager.markUnread(id);
+    assert.equal(second.find(id).unread, true);
     await second.manager.shutdown();
+    const third = setup({}, dataDir);
+    await third.manager.init();
+    assert.equal(third.find(id).unread, true, 'still unread after a restart');
+    third.manager.markSeen(id, last);
+    assert.equal(third.find(id).unread, undefined);
+    assert.equal(third.find(id).seenSeq, last);
+    await third.manager.shutdown();
   });
 });
 
@@ -1941,6 +1952,25 @@ describe('a normal turn', () => {
     manager.compactIdle(30);
     assert.equal(processes.length, 4, 'a turn ended well: compacting again');
     await manager.shutdown();
+  });
+
+  it('tells back on a session the id a page gave its request, never on a copy of it', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const { id, ref } = await manager.create({ cwd: projectA(), text: 'hi', ref: 'asked-1' });
+    assert.equal(ref, 'asked-1');
+    assert.equal(find(id).ref, 'asked-1');
+    processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'Hello', duration_ms: 9 });
+    assert.equal((await manager.duplicate(id)).ref, undefined);
+  });
+
+  it('never tells that id on a session refused for want of a place: the page would take it as started and drop what was typed', async () => {
+    const { manager, messages } = setup({ maxLive: 1 });
+    await manager.init();
+    await manager.create({ cwd: projectA(), text: 'busy' });
+    await assert.rejects(manager.create({ cwd: projectA(), text: 'one more', ref: 'asked-2' }), /1/);
+    assert.deepEqual(messages.filter((message) => message.t === 'session' && message.session.ref), []);
   });
 
   it('duplicates a session: same folder and settings, its conversation forked at the first message, the original left alone', async () => {
@@ -3814,6 +3844,32 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     await manager.shutdown();
   });
 
+  it('the last words of a session are its own agent\'s, not those of a sub-agent still talking', async () => {
+    const { manager, processes } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('simple-turn');
+    const own = manager.lastSaid(id);
+    assert.ok(own);
+    manager.workerHost(id)?.record(workerHire);
+    manager.workerHost(id)?.record({ k: 'say', who: workerHire.id, text: 'still reading the files' });
+    assert.equal(manager.lastSaid(id), own);
+    await manager.shutdown();
+  });
+
+  it('tells of a picture an agent generated, for the room of its pipeline', async () => {
+    const heard: unknown[] = [];
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { onFiles: (...sent: unknown[]) => heard.push(sent) });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('simple-turn');
+    const generated = { by: 'codex' as const, prompt: 'un phare' };
+    const files = [{ title: 'p.png', stored: 'p.png', image: true, size: 9 }];
+    manager.workerHost(id)?.record({ k: 'files', who: 'chef', caption: 'Générée par Codex', generated, files });
+    assert.deepEqual(heard, [[id, 'Générée par Codex', files, undefined, generated]]);
+    await manager.shutdown();
+  });
+
   it('a picture an agent generated goes into the conversation\'s thread', async () => {
     const { manager, processes, messages } = setup();
     await manager.init();
@@ -5349,6 +5405,269 @@ describe('the apps of the Mac', () => {
     await manager.create({ cwd: projectA(), text: 'bonjour', provider: 'codex' });
     await until(() => agents.length === 1);
     assert.deepEqual(serversOf(agents[0].launch), ['playwright']);
+    await manager.shutdown();
+  });
+});
+
+describe('going back in a session', () => {
+  const eventsOf = (messages: readonly ServerMessage[], id: string): LoggedEvent[] => messages.flatMap((m) => (m.t === 'ev' && m.sessionId === id ? [{ seq: m.seq, at: m.at, ev: m.ev }] : []));
+  const checkpoints = (messages: readonly ServerMessage[], id: string) => eventsOf(messages, id).flatMap(({ ev }) => (ev.k === 'checkpoint' ? [ev] : []));
+  const thread = (messages: readonly ServerMessage[], id: string) => visibleEvents(eventsOf(messages, id)).flatMap(({ ev }) => (ev.k === 'start' || ev.k === 'say' ? [ev.text] : []));
+  const seqOf = (messages: readonly ServerMessage[], id: string, text: string) => eventsOf(messages, id).findLast(({ ev }) => ev.k === 'start' && ev.text === text)!.seq;
+
+  const repository = () => {
+    const folder = path.join(root, `project-rewind-${++counter}`);
+    mkdirSync(path.join(folder, 'web'), { recursive: true });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: folder, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    git('config', 'core.autocrlf', 'false');
+    writeFileSync(path.join(folder, 'app.ts'), 'start\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'init');
+    return { folder, git };
+  };
+  const appOf = (folder: string) => readFileSync(path.join(folder, 'app.ts'), 'utf8');
+
+  async function talking(deps: Partial<SessionManagerDeps> = {}) {
+    const { folder, git } = repository();
+    const home = path.join(base, `home-${++counter}`);
+    const all = setup({}, undefined, undefined, home, undefined, deps);
+    await all.manager.init();
+    const { id } = await all.manager.create({ cwd: folder });
+    const transcripts = projectFolder(folder, home);
+    mkdirSync(transcripts, { recursive: true });
+    const turn = async (sessionId: string, answer: string, app?: string) => {
+      const process = all.processes.at(-1)!;
+      const conversation = process.launch.sessionId;
+      const done = all.find(sessionId).turns;
+      const kept = checkpoints(all.messages, sessionId).filter((ev) => ev.undo === undefined && ev.turn > 0).length;
+      const line = (record: object) => appendFileSync(path.join(transcripts, `${conversation}.jsonl`), `${JSON.stringify(record)}\n`);
+      line({ type: 'user', uuid: `ask-${answer}`, message: { role: 'user', content: process.sent.at(-1) } });
+      line({ type: 'assistant', uuid: `uuid-${answer}`, message: { role: 'assistant', content: [{ type: 'text', text: answer }] } });
+      process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: conversation });
+      process.handlers.onMessage({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: answer }] } });
+      if (app !== undefined) writeFileSync(path.join(folder, 'app.ts'), app);
+      process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: answer, duration_ms: 9 });
+      await until(() => all.find(sessionId).turns > done);
+      if (deps.keepCheckpoints?.() !== false) await until(() => checkpoints(all.messages, sessionId).filter((ev) => ev.undo === undefined && ev.turn > 0).length > kept);
+    };
+    const started = async (sessionId: string, text: string) => {
+      all.manager.send(sessionId, text);
+      if (!all.find(sessionId).turns && deps.keepCheckpoints?.() !== false) await until(() => checkpoints(all.messages, sessionId).some((ev) => ev.turn === 0));
+    };
+    return { ...all, folder, git, id, turn, started };
+  }
+
+  async function threeTurns() {
+    const all = await talking();
+    await all.started(all.id, 'one');
+    await all.turn(all.id, 'A1', 'after one\n');
+    await all.started(all.id, 'two');
+    await all.turn(all.id, 'A2', 'after two\n');
+    await all.started(all.id, 'three');
+    await all.turn(all.id, 'A3', 'after three\n');
+    return all;
+  }
+
+  it('goes back before a message with its files, undoes it, and never touches git', async () => {
+    const { manager, processes, messages, find, id, folder, git } = await threeTurns();
+    const before = seqOf(messages, id, 'two');
+    assert.deepEqual(await manager.previewRewind(id, before), { exchanges: 2, files: ['app.ts'] });
+    assert.equal(appOf(folder), 'after three\n', 'a preview changes nothing');
+    await manager.rewind(id, before, true);
+    assert.deepEqual(thread(messages, id), ['one', 'A1']);
+    assert.equal(appOf(folder), 'after one\n');
+    assert.deepEqual([find(id).forkOf, find(id).forkAt, find(id).resumable], [id, 'uuid-A1', false]);
+    await manager.undoRewind(id);
+    assert.deepEqual(thread(messages, id), ['one', 'A1', 'two', 'A2', 'three', 'A3']);
+    assert.equal(appOf(folder), 'after three\n');
+    manager.send(id, 'four');
+    assert.deepEqual([processes.at(-1)!.launch.sessionId, processes.at(-1)!.launch.resume, processes.at(-1)!.launch.forkOf], [id, true, undefined]);
+    assert.equal(git('log', '--oneline').trim().split('\n').length, 1);
+    await manager.shutdown();
+  });
+
+  it('goes on from there in a conversation of its own, and can go back again in that one', async () => {
+    const { manager, processes, messages, find, id, turn, started, folder } = await threeTurns();
+    await manager.rewind(id, seqOf(messages, id, 'two'), true);
+    await started(id, 'other');
+    const launch = processes.at(-1)!.launch;
+    assert.deepEqual([launch.forkOf, launch.forkAt, launch.resume], [id, 'uuid-A1', false]);
+    assert.deepEqual(find(id).leftConversations, [id]);
+    assert.deepEqual(await manager.conversations(folder), [], 'what it left is not one more conversation to resume');
+    assert.notEqual(launch.sessionId, id);
+    assert.equal(find(id).rewound, undefined, 'a message sent: nothing to undo any more');
+    await turn(id, 'B2', 'after other\n');
+    await assert.rejects(manager.undoRewind(id), { message: st.rewind.gone });
+    await started(id, 'more');
+    await turn(id, 'B3', 'after more\n');
+    await manager.rewind(id, seqOf(messages, id, 'more'), true);
+    assert.deepEqual([find(id).forkOf, find(id).forkAt], [launch.sessionId, 'uuid-B2']);
+    assert.deepEqual(thread(messages, id), ['one', 'A1', 'other', 'B2']);
+    assert.equal(appOf(folder), 'after other\n');
+    await manager.shutdown();
+  });
+
+  it('leaves the files when asked to, and tells the session they moved on', async () => {
+    const { manager, processes, messages, id, folder } = await threeTurns();
+    await manager.rewind(id, seqOf(messages, id, 'three'), false);
+    assert.equal(appOf(folder), 'after three\n');
+    manager.send(id, 'go on');
+    assert.ok(processes.at(-1)!.sent.at(-1)!.includes(st.prompt.filesMovedOn));
+    await manager.shutdown();
+  });
+
+  it('goes back before the first message: a new conversation, the files as they were', async () => {
+    const { manager, processes, messages, id, folder } = await threeTurns();
+    await manager.rewind(id, seqOf(messages, id, 'one'), true);
+    assert.deepEqual(thread(messages, id), []);
+    assert.equal(appOf(folder), 'start\n');
+    manager.send(id, 'again');
+    assert.deepEqual([processes.at(-1)!.launch.forkOf, processes.at(-1)!.launch.resume], [undefined, false]);
+    assert.notEqual(processes.at(-1)!.launch.sessionId, id);
+    await manager.shutdown();
+  });
+
+  it('refuses while it works, and before a summary or a cleared conversation', async () => {
+    const { manager, processes, messages, find, id } = await threeTurns();
+    const before = seqOf(messages, id, 'two');
+    manager.send(id, 'four');
+    await assert.rejects(manager.rewind(id, before, true), { message: st.checkpoints.working(find(id).name) });
+    processes.at(-1)!.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: '11111111-2222-4333-8444-555555555555' });
+    processes.at(-1)!.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 9 });
+    await until(() => find(id).turns === 4);
+    await assert.rejects(manager.rewind(id, before, false), { message: st.rewind.compacted });
+    await manager.shutdown();
+  });
+
+  it('keeps the files when another session worked in the repository since, not when it only waits there', async () => {
+    const { manager, processes, messages, find, id, folder } = await threeTurns();
+    const other = await manager.create({ cwd: path.join(folder, 'web') });
+    const before = seqOf(messages, id, 'three');
+    assert.deepEqual((await manager.previewRewind(id, before)).files, ['app.ts']);
+    manager.send(other.id, 'hi');
+    processes.at(-1)!.feed('simple-turn');
+    await until(() => find(other.id).turns === 1);
+    const preview = await manager.previewRewind(id, before);
+    assert.deepEqual([preview.files, preview.why], [null, st.checkpoints.shared([find(other.id).name])]);
+    await assert.rejects(manager.rewind(id, before, true), { message: st.checkpoints.shared([find(other.id).name]) });
+    assert.equal(appOf(folder), 'after three\n');
+    assert.equal(thread(messages, id).length, 6, 'refused: the thread stays whole');
+    await manager.rewind(id, before, false);
+    assert.deepEqual(thread(messages, id), ['one', 'A1', 'two', 'A2']);
+    await manager.shutdown();
+  });
+
+  it('goes back in the conversation alone when no state of the files is kept', async () => {
+    const { manager, messages, id, turn, started } = await talking({ keepCheckpoints: () => false });
+    await started(id, 'one');
+    await turn(id, 'A1');
+    await started(id, 'two');
+    await turn(id, 'A2');
+    const before = seqOf(messages, id, 'two');
+    assert.deepEqual(await manager.previewRewind(id, before), { exchanges: 1, files: null, why: st.rewind.noFiles });
+    await assert.rejects(manager.rewind(id, before, true), { message: st.rewind.noFiles });
+    await manager.rewind(id, before, false);
+    assert.deepEqual(thread(messages, id), ['one', 'A1']);
+    await manager.shutdown();
+  });
+
+  it('asks again with another model, and goes from one answer to the other with their files', async () => {
+    const { manager, processes, messages, find, id, turn, folder } = await threeTurns();
+    await manager.retry(id, 'sonnet');
+    const launch = processes.at(-1)!.launch;
+    assert.deepEqual([launch.model, launch.forkOf, launch.forkAt], ['sonnet', id, 'uuid-A2']);
+    assert.match(processes.at(-1)!.sent[0], /three$/);
+    assert.equal(appOf(folder), 'after two\n', 'asked again on the files it started from');
+    await turn(id, 'B3', 'other three\n');
+    assert.deepEqual(thread(messages, id), ['one', 'A1', 'two', 'A2', 'three', 'B3']);
+    assert.deepEqual([find(id).versions?.shown, find(id).versions?.list.length], [1, 2]);
+    await manager.showVersion(id, 0);
+    assert.deepEqual(thread(messages, id).slice(-2), ['three', 'A3']);
+    assert.deepEqual([appOf(folder), find(id).model, find(id).conversationId ?? id], ['after three\n', '', id]);
+    await manager.showVersion(id, 1);
+    assert.deepEqual(thread(messages, id).slice(-2), ['three', 'B3']);
+    assert.deepEqual([appOf(folder), find(id).model, find(id).conversationId], ['other three\n', 'sonnet', launch.sessionId]);
+    manager.send(id, 'four');
+    assert.equal(find(id).versions, undefined, 'the conversation goes on from the one shown');
+    assert.deepEqual([processes.at(-1)!.launch.sessionId, processes.at(-1)!.launch.resume], [launch.sessionId, true]);
+    await manager.shutdown();
+  });
+
+  it('forks from a message: the thread up to there, the original and the files left alone', async () => {
+    const { manager, processes, messages, find, id, folder } = await threeTurns();
+    const copy = await manager.fork(id, seqOf(messages, id, 'two'));
+    const { events } = await manager.readLog(copy.id, 0);
+    assert.deepEqual(events.flatMap(({ ev }) => (ev.k === 'start' || ev.k === 'say' ? [ev.text] : [])), ['one', 'A1']);
+    assert.deepEqual(events.at(-1)?.ev, { k: 'forked', from: id, name: find(id).title ?? find(id).name });
+    assert.match(copy.title ?? '', / 2$/);
+    assert.equal(appOf(folder), 'after three\n');
+    assert.equal(thread(messages, id).length, 6);
+    manager.send(copy.id, 'elsewhere');
+    assert.deepEqual([processes.at(-1)!.launch.forkOf, processes.at(-1)!.launch.forkAt, processes.at(-1)!.launch.sessionId], [id, 'uuid-A1', copy.id]);
+    assert.ok(processes.at(-1)!.sent[0].includes(st.prompt.filesMovedOn));
+    await manager.shutdown();
+  });
+
+  it('forks a session that went back: what is said in the copy shows', async () => {
+    const { manager, messages, id, turn, started, folder } = await threeTurns();
+    await manager.rewind(id, seqOf(messages, id, 'two'), true);
+    await started(id, 'other');
+    await turn(id, 'B2', 'after other\n');
+    const copy = await manager.fork(id, null);
+    for (const text of ['x', 'y', 'z']) { await started(copy.id, text); await turn(copy.id, `C-${text}`, `${text}\n`); }
+    const { events } = await manager.readLog(copy.id, 0);
+    assert.deepEqual(visibleEvents(events).flatMap(({ ev }) => (ev.k === 'start' || ev.k === 'say' ? [ev.text] : [])), ['one', 'A1', 'other', 'B2', 'x', 'C-x', 'y', 'C-y', 'z', 'C-z']);
+    const x = events.find(({ ev }) => ev.k === 'start' && ev.text === 'x')!;
+    await manager.rewind(copy.id, x.seq, true);
+    assert.equal(appOf(folder), 'after other\n', 'its files as they were when it started');
+    await manager.shutdown();
+  });
+
+  it('keeps what can be undone over a restart of the server', async () => {
+    const { manager, messages, id, dataDir, config } = await threeTurns();
+    await manager.rewind(id, seqOf(messages, id, 'two'), true);
+    await manager.shutdown();
+    const again = setup({ roots: config.roots }, dataDir);
+    await again.manager.init();
+    assert.equal(again.find(id).rewound?.place.resumable, true);
+    await again.manager.undoRewind(id);
+    const { events } = await again.manager.readLog(id, 0);
+    assert.equal(visibleEvents(events).filter(({ ev }) => ev.k === 'start').length, 3);
+    await again.manager.shutdown();
+  });
+
+  it('keeps no state of the files while the settings turn it off, and says once when they are too big', async () => {
+    const { folder } = repository();
+    let on = false;
+    const { manager, processes, messages, find } = setup({}, undefined, undefined, undefined, undefined, { keepCheckpoints: () => on });
+    await manager.init();
+    const { id } = await manager.create({ cwd: folder, text: 'hi' });
+    processes[0].feed('simple-turn');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(find(id).turns, 1);
+    assert.deepEqual(checkpoints(messages, id), []);
+    on = true;
+    writeFileSync(path.join(folder, 'app.ts'), 'x'.repeat(TRACKED_TOTAL_LIMIT + 1));
+    const notes = () => messages.filter((m) => m.t === 'ev' && m.sessionId === id && m.ev.k === 'note' && m.ev.text === st.checkpoints.tooBigToKeep(TRACKED_TOTAL_LIMIT / 1024 / 1024)).length;
+    manager.send(id, 'again');
+    processes[0].feed('simple-turn');
+    await until(() => notes() === 1);
+    manager.send(id, 'and again');
+    processes[0].feed('simple-turn');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.equal(notes(), 1);
+    await manager.shutdown();
+  });
+
+  it('keeps none for a folder outside git', async () => {
+    const { manager, processes, messages, find } = setup({});
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'hi' });
+    processes[0].feed('simple-turn');
+    await until(() => find(id).turns === 1);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual(checkpoints(messages, id), []);
     await manager.shutdown();
   });
 });

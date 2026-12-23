@@ -601,7 +601,7 @@
   notice('os-error');
   // <os-connect>: what to do before the mod's service answers, with the button that opens Open Space's dialog; hidden
   // once connected. `refused`: the service no longer takes the key, set by the page when a call says so
-  const SERVICES = { jira: 'Jira', linear: 'Linear', sentry: 'Sentry' };
+  const SERVICES = { jira: 'Jira', linear: 'Linear', sentry: 'Sentry', github: 'GitHub' };
   const CONNECT_WORDS = {
     fr: { title: (service) => `Connecte ${service}`, connect: 'Quelques secondes, et tout s\'affiche ici.', refused: (service) => `${service} refuse la connexion: elle a expiré ou n'a pas les droits.`, computer: 'Ce mod se consulte depuis l\'ordinateur.', action: 'Connecter', again: 'Reconnecter' },
     en: { title: (service) => `Connect ${service}`, connect: 'A few seconds, and everything shows up here.', refused: (service) => `${service} refuses the connection: it has expired or lacks the rights.`, computer: 'This mod is read from the computer.', action: 'Connect', again: 'Reconnect' },
@@ -617,8 +617,7 @@
     draw() {
       const known = this.#connection, refused = this.hasAttribute('refused');
       this.hidden = !!known?.connected && !refused;
-      this.toggleAttribute('data-waiting', !known);
-      if (!known) { this.fill(h('os-loading', { rows: 4, shape: this.getAttribute('shape') })); return; }
+      if (!known) { this.fill(h('os-loading', { rows: 4 })); return; }
       const words = CONNECT_WORDS[language.startsWith('fr') ? 'fr' : 'en'], service = SERVICES[known.service] ?? '';
       const here = known.problem !== 'computer';
       const button = here && h('button', { class: 'os-button', type: 'button', 'data-variant': 'primary' }, icon('link'), refused ? words.again : words.action);
@@ -626,32 +625,27 @@
       this.fill(h('span', { class: 'os-empty__icon', 'aria-hidden': 'true' }, icon('link')), h('span', { class: 'os-empty__title' }, words.title(service)), h('span', {}, refused ? words.refused(service) : words[known.problem] ?? words.connect), button);
     }
   });
-  // <os-loading shape="board">: the outline of what is coming (bar, stats, filters, chart, list, sections, board, tasks, detail), one under the other to outline a page
-  const bone = (width, height, round) => h('span', { class: 'os-bone', style: `--w: ${width}; --h: ${height}`, 'data-round': round });
-  const bones = (name, ...children) => h('div', { class: `os-bones__${name}` }, ...children);
-  const times = (count, make) => Array.from({ length: count }, (_, index) => make(index));
-  const TITLES = ['88%', '64%', '76%', '94%', '58%'], BARS = [34, 52, 18, 62, 74, 60, 86, 42, 26, 70, 90, 58, 66, 98, 48, 30, 78, 56, 88, 64];
-  const boneCard = (index, keyed) => bones('card', keyed && bones('line', bone('3.5rem', '0.5rem'), bone('0.75rem', '0.75rem')), bone(TITLES[index % 5], '0.625rem'), index % 3 !== 1 && bone('46%', '0.625rem'), bones('foot', bone('3.25rem', '1rem'), bone('1.125rem', '1.125rem')));
-  const boneBoard = (keyed) => [5, 4, 5, 3].map((count, column) => bones('column', bones('head', bone('0.875rem', '0.875rem', true), bone('4.5rem', '0.625rem')), ...times(count, (index) => boneCard(index * 2 + column, keyed))));
-  const SHAPES = {
-    bar: () => [bones('line', bone('8.5rem', '1.75rem', true), bone('4rem', '0.5rem'))],
-    stats: (count = 4) => times(count, () => bones('stat', bone('55%', '0.5rem'), bone('38%', '1rem'), bone('70%', '0.5rem'))),
-    chart: () => BARS.map((height) => bone('100%', `${height}%`)),
-    list: () => times(12, (index) => bones('row', bone('1.75rem', '1.75rem', true), bones('text', bone(TITLES[index % 5], '0.625rem'), bone(TITLES[(index + 1) % 5].replace(/\d+/, (width) => width / 2), '0.5rem')), bone('3rem', '0.5rem'))),
-    filters: () => times(5, () => bone('100%', '2rem', true)),
-    sections: () => times(6, (index) => bones('section', bones('line', bone('6rem', '0.625rem'), bone('3rem', '0.5rem')), ...times(3, (row) => bones('gauge', bones('line', bone(['7rem', '5rem', '6rem'][(index + row) % 3], '0.5rem'), bone('2.5rem', '0.5rem')), bone('100%', '0.375rem'))))),
-    board: () => boneBoard(true),
-    tasks: () => boneBoard(false),
-    detail: () => [bones('text', bone('5rem', '0.5rem'), bone('92%', '0.875rem'), bone('58%', '0.875rem')), bone('8.5rem', '2rem', true),
-      bones('part', bone('5rem', '0.625rem'), bone('100%', '0.5rem'), bone('94%', '0.5rem'), bone('68%', '0.5rem')),
-      bones('part', bone('4rem', '0.625rem'), ...times(4, (index) => bones('field', bone('60%', '0.5rem'), bone(TITLES[index], '0.625rem')))),
-      bones('part', bone('6.5rem', '0.625rem'), bones('row', bone('1.5rem', '1.5rem', true), bones('text', bone('40%', '0.5rem'), bone('86%', '0.5rem'))))],
+  const bone = (kind, wide) => h('span', { class: 'os-skeleton', 'data-bone': kind, style: wide && `--wide: ${wide}` });
+  const times = (count, make) => Array.from({ length: count }, (_, at) => make(at));
+  const WIDTHS = ['90%', '65%', '80%', '55%'];
+  const ghostCard = (at) => h('span', { class: 'os-ghost-card' }, h('span', { class: 'os-ghost-line' }, bone('square'), bone('text', '45%')), bone('text', WIDTHS[at % 4]), h('span', { class: 'os-ghost-line' }, bone('pill', '5rem'), bone('text', '2.5rem')));
+  const GHOSTS = {
+    board: (rows, columns) => times(columns, (column) => h('span', { class: 'os-ghost-column' }, h('span', { class: 'os-ghost-line' }, bone('dot'), bone('text', '5rem')), ...times(Math.max(1, rows - (column % 2)), (at) => ghostCard(at + column)))),
+    cards: (rows) => times(rows, ghostCard),
+    list: (rows) => times(rows, (at) => h('span', { class: 'os-ghost-line' }, bone('tile'), h('span', { class: 'os-ghost-text' }, bone('text', WIDTHS[at % 4]), bone('text', '35%')), bone('text', '2.5rem'))),
+    detail: (rows) => [bone('text', '40%'), bone('title', '80%'), bone('pill', '9rem'), ...times(rows, (at) => h('span', { class: 'os-ghost-line' }, bone('text', '4.5rem'), bone('text', ['3.5rem', '6rem', '4.5rem'][at % 3])))],
+    stats: (rows) => times(rows, () => h('span', { class: 'os-ghost-card' }, bone('text', '45%'), bone('title', '65%'))),
   };
-  define('os-loading', { attributes: ['rows', 'block', 'shape'] }, class extends Part {
+  define('os-loading', { attributes: ['rows', 'block', 'shape', 'columns'] }, class extends Part {
     draw() {
       this.setAttribute('aria-busy', 'true');
-      const shape = SHAPES[this.getAttribute('shape')];
-      if (shape) { this.fill(...shape(Number(this.getAttribute('rows')) || undefined)); return; }
+      const shape = this.getAttribute('shape');
+      if (Object.hasOwn(GHOSTS, shape ?? '')) {
+        const columns = Number(this.getAttribute('columns')) || 3;
+        this.style.setProperty('--columns', columns);
+        this.fill(...GHOSTS[shape](Number(this.getAttribute('rows')) || 3, columns));
+        return;
+      }
       this.fill(this.hasAttribute('block') && h('div', { class: 'os-skeleton', 'data-block': true }), ...Array.from({ length: Number(this.getAttribute('rows')) || 3 }, () => h('div', { class: 'os-skeleton' })));
     }
   });

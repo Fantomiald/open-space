@@ -492,6 +492,7 @@ describe('a phone linked under the Tailscale name', () => {
   /** the sessions "Refuser" may answer (index.ts denyFromDevice), and the requests it denied */
   const asking = new Map<string, SessionInfo>();
   const denied: string[] = [];
+  const resubscribed: string[] = [];
   const allowed: string[] = [];
 
   /** A request as `tailscale serve` hands it over: the phone's name as Host. */
@@ -537,11 +538,13 @@ describe('a phone linked under the Tailscale name', () => {
       policy, distDir: path.join(phoneBase, 'dist'), soundsDir: phoneBase, attachmentsDir: phoneBase, uploadsDir: phoneBase, dev: false, devPort: 5174, onConnection: () => {}, log: () => {},
       sessionFile: (sessionId, relative, fromDevice) => { explorers.push(fromDevice); return sessionId === 's1' ? resolveInside(path.join(phoneBase, 'dist'), relative) : null; },
       devicePermissions: () => permissions,
+      // tells what it was told of the caller (the files themselves: machine-files.test.ts)
+      machineFiles: (_req, res, _url, may) => { res.end(JSON.stringify(may)); },
       simulators: { follow: (deviceId, cut) => { watchers.set(deviceId, cut); return () => { watchers.delete(deviceId); }; }, watch: async () => {}, stream: async (id, socket) => { socket.send(`video ${id}`); }, capture: async () => Buffer.from('png'), film: () => filmed, drop: async () => false },
       mcp: { key: (sessionId) => `key-of-${sessionId}`, known: (sessionId) => sessionId === 's1', external: () => 'k'.repeat(43), messenger: () => null, handle: async (caller) => ({ status: 200, json: { caller } }) },
       devices: {
         authenticate: (value, via) => devices.authenticate(value, via)?.id ?? null, challenge: (id) => devices.challenge(id), proofValid: (id, given) => devices.proofValid(id, given),
-        offerOpen: (via) => devices.offerOpen(via), link: (input, via) => devices.link(input, via), claim: (requestId, code, via) => devices.claim(requestId, code, via),
+        offerOpen: (via, kind) => devices.offerOpen(via, kind), link: (input, via, kind) => devices.link(input, via, kind), claim: (requestId, code, via) => devices.claim(requestId, code, via),
         deny: (deviceId, sessionId, requestId) => {
           if (!deniable(asking.get(sessionId), requestId)) return false;
           denied.push(`${deviceId} ${sessionId} ${requestId}`);
@@ -554,9 +557,10 @@ describe('a phone linked under the Tailscale name', () => {
           asking.delete(sessionId);
           return true;
         },
-        resubscribe: () => {},
+        resubscribe: (deviceId) => { resubscribed.push(deviceId); },
         trusted: (login) => login.toLowerCase() === 'me@example.com',
         linkTrusted: (name, publicKey, via) => devices.linkTrusted(name, publicKey, via),
+        computer: (deviceId) => devices.list().some((device) => device.id === deviceId && device.kind === 'computer'),
       },
     }).server;
     await new Promise<void>((resolve) => phoneServer.listen(phonePort, '127.0.0.1', resolve));
@@ -629,6 +633,21 @@ describe('a phone linked under the Tailscale name', () => {
     assert.equal((await photo()).status, 200, 'full access reads them too');
     assert.deepEqual(explorers, [true, false], 'its explorer is the computer’s with full access only');
     permissions = { ...permissions, full: false };
+  });
+
+  it('asks who is there before the files of a machine, and gives a phone its files under the files permission only', async () => {
+    const target = '/machines/abcd1234/files/s1/photo.png';
+    assert.equal((await request('GET', target)).status, 401);
+    const told = async (headers: Record<string, string> = {}) => JSON.parse((await request('GET', target, { Cookie: cookie, ...headers })).body) as unknown;
+    permissions = { ...permissions, files: false, full: false };
+    assert.deepEqual(await told(), { files: false, ownPage: false });
+    assert.deepEqual(await told({ Origin: ORIGIN }), { files: false, ownPage: true });
+    assert.deepEqual(await told({ Origin: 'https://evil.example' }), { files: false, ownPage: false });
+    for (const granted of [{ files: true }, { full: true }]) {
+      permissions = { ...DEFAULT_DEVICE_PERMISSIONS, ...granted };
+      assert.deepEqual(await told(), { files: true, ownPage: false });
+    }
+    permissions = { ...DEFAULT_DEVICE_PERMISSIONS };
   });
 
   it('denies a permission from a notification with the device’s cookie and a fresh proof only, and never allows', async () => {
@@ -730,6 +749,71 @@ describe('a phone linked under the Tailscale name', () => {
     for (let i = 0; i < 10; i++) assert.equal((await ask('A'.repeat(12), 'B'.repeat(43))).status, 404);
     const offer = devices.createOffer('tailscale')!;
     assert.equal((await ask(offer.id, offer.code)).status, 200);
+  });
+
+  it('opens a computer offer on /link/computer alone, and a phone offer everywhere but there', async () => {
+    devices.revokeAll();
+    const computer = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const { kty, crv, x, y } = await subtle.exportKey('jwk', computer.publicKey);
+    const body = (offer: { id: string; code: string }) => ({ id: offer.id, code: offer.code, nonce: 'c'.repeat(22), name: 'Laptop', publicKey: { kty, crv, x, y } });
+    const trusted = (json: unknown) => request('POST', '/link/tailscale', { Origin: ORIGIN, 'Content-Type': 'application/json', 'Tailscale-User-Login': 'me@example.com' }, JSON.stringify(json));
+
+    const offer = devices.createOffer('tailscale', 'computer')!;
+    assert.equal((await postJson('/link', body(offer))).status, 404);
+    // Tailscale trust takes no offer at all: the one of a computer is refused there, and links nobody
+    assert.equal((await trusted(body(offer))).status, 400);
+    assert.equal(devices.list().length, 0);
+    assert.equal((await request('GET', '/link/computer')).status, 404);
+    const asked = await postJson('/link/computer', body(offer));
+    assert.equal(asked.status, 200);
+    const { requestId } = JSON.parse(asked.body) as { requestId: string };
+    devices.decide(requestId, true);
+    assert.equal((await postJson('/link/claim', { requestId, code: offer.code })).status, 200);
+    assert.deepEqual(devices.list().map((device) => device.kind), ['computer']);
+
+    const phone = devices.createOffer('tailscale')!;
+    assert.equal((await postJson('/link/computer', body(phone))).status, 404);
+    assert.equal((await postJson('/link', body(phone))).status, 200);
+
+    // and Tailscale trust only ever links a phone, whatever offer is open
+    devices.createOffer('tailscale', 'computer');
+    assert.equal((await trusted({ name: 'iPad', publicKey: { kty, crv, x, y } })).status, 200);
+    assert.deepEqual(devices.list().map((device) => device.kind), ['computer', 'mobile']);
+  });
+
+  it('lets a linked computer read a session’s files whatever the phones may do, and none of the phones’ endpoints', async () => {
+    devices.revokeAll();
+    keys = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const { kty, crv, x, y } = await subtle.exportKey('jwk', keys.publicKey);
+    const offer = devices.createOffer('tailscale', 'computer')!;
+    const { requestId } = JSON.parse((await postJson('/link/computer', { id: offer.id, code: offer.code, nonce: 'l'.repeat(22), name: 'Laptop', publicKey: { kty, crv, x, y } })).body) as { requestId: string };
+    devices.decide(requestId, true);
+    cookie = (await postJson('/link/claim', { requestId, code: offer.code })).cookies.find((each) => each.startsWith('os_device='))!.split(';')[0]!;
+    assert.equal(await socket(cookie, await proof()), 'open');
+
+    explorers.length = 0;
+    const photo = () => request('GET', '/files/s1/photo.png', { Cookie: cookie });
+    for (const full of [false, true]) {
+      permissions = { ...permissions, files: false, full };
+      assert.equal((await photo()).status, 200);
+    }
+    assert.deepEqual(explorers, [true, true], 'never Atrium’s own files, the phones’ full access or not');
+    // the simulators are seen at this computer and on its phones only
+    for (const kind of ['view', 'shot', 'film']) assert.equal((await request('GET', `/simulator/s1/${kind}`, { Cookie: cookie })).status, 404, kind);
+    const live = new WebSocket(`ws://127.0.0.1:${phonePort}/simulator/s1/live?proof=${encodeURIComponent(await proof())}`, { headers: { Host: NAME, Origin: ORIGIN, Cookie: cookie } });
+    assert.equal(await new Promise((resolve) => { live.once('open', () => resolve('open')); live.once('error', () => resolve('rejected')); }), 'rejected');
+    // no chains: a linked computer reaches none of this computer's machines
+    assert.equal((await request('GET', '/machines/abcd1234/files/s1/photo.png', { Cookie: cookie })).status, 404);
+
+    asking.set('s1', { id: 's1', permissions: [{ requestId: 'r1', who: 'chef', tool: 'Bash', detail: 'npm test', canAlways: true }] } as unknown as SessionInfo);
+    const before = [denied.length, allowed.length];
+    for (const target of ['/device/deny', '/device/allow']) {
+      assert.equal((await postJson(target, { sessionId: 's1', requestId: 'r1', proof: await proof() }, cookie)).status, 403, target);
+    }
+    assert.equal((await postJson('/device/push', { subscription: null, proof: await proof() }, cookie)).status, 403);
+    assert.deepEqual([denied.length, allowed.length, resubscribed.length], [...before, 0]);
+    assert.equal((await postJson('/transcribe?locale=fr-FR', {}, cookie)).status, 403);
+    permissions = { ...DEFAULT_DEVICE_PERMISSIONS };
   });
 });
 
@@ -961,7 +1045,7 @@ describe('the computer server’s addresses', () => {
         watch: (sessionId, res, deviceId) => { watched.push(sessionId); watchers.push(deviceId); res.writeHead(200).end(); },
         icon: async (sessionId, bundleId) => (sessionId === 's1' && bundleId === 'com.apple.Notes' ? Buffer.from('png') : null),
       },
-      devices: { authenticate: (value: string) => (value === 'phone-cookie' ? 'phone' : null) } as unknown as NonNullable<Parameters<typeof createWebServer>[0]['devices']>,
+      devices: { authenticate: (value: string) => ({ 'phone-cookie': 'phone', 'laptop-cookie': 'laptop' })[value] ?? null, computer: (deviceId: string) => deviceId === 'laptop' } as unknown as NonNullable<Parameters<typeof createWebServer>[0]['devices']>,
     }).server;
     await new Promise<void>((resolve) => computerServer.listen(computerPort, '127.0.0.1', resolve));
   });
@@ -997,5 +1081,14 @@ describe('the computer server’s addresses', () => {
     const phone = await rawRequest('/computer/s1/view', 'box.example.ts.net', computerPort, { Cookie: deviceCookie('phone-cookie').split(';')[0] });
     assert.equal(phone.status, 200);
     assert.deepEqual(watchers, [null, 'phone']);
+  });
+
+  it('shows neither the picture nor the app to another computer linked here', async () => {
+    watched.length = 0;
+    for (const target of ['/computer/s1/view', '/computer/s1/icon?app=com.apple.Notes']) {
+      const laptop = await rawRequest(target, 'box.example.ts.net', computerPort, { Cookie: deviceCookie('laptop-cookie').split(';')[0] });
+      assert.equal(laptop.status, 404, target);
+    }
+    assert.deepEqual(watched, []);
   });
 });

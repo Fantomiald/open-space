@@ -825,14 +825,12 @@
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__effort input[type='range']::-webkit-slider-thumb { width: 0.75rem; height: 0.75rem; margin-top: -0.25rem; background: var(--knob); box-shadow: none; }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__effort-labels { --thumb: 0.75rem; font-size: var(--text-2xs); }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__page > .cp-prefs__content > .cp-prefs__group.cp-devices > .cp-devices__step { margin: 0 1.5rem; padding: 1.25rem 0 0.25rem; }
-.cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__page > .cp-prefs__content > .cp-prefs__group.cp-devices > :is(.cp-devices__accesses, .cp-keys__storage) { margin: 0.5rem 1.5rem 0; padding: 0; }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-connections__guide > summary { color: var(--color-text-secondary); font-size: var(--text-xs); cursor: pointer; }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-connections__guide ol { font-size: var(--text-xs); color: var(--color-text-secondary); }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-usage .cp-usage__card { padding: 1rem 0 0; border: 0; border-top: var(--border-width) solid var(--tint-2); border-radius: 0; background: none; box-shadow: none; }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-usage .cp-usage__split { column-gap: 2rem; }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-usage .cp-usage__bar { padding: 0; border: 0; background: none; box-shadow: none; min-height: 0; }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-prefs__row[data-wide='true'] .cp-prefs__row-text + .cp-prefs__row-control { margin-top: 0.5rem; }
-.cp-app[data-mode='focus'][data-view] .cp-settings .cp-devices__accesses .cp-prefs__card .cp-prefs__row { padding-inline: 0; }
 .cp-app[data-mode='focus'][data-view] .cp-detail__menu.cp-context-meter__panel { width: min(22rem, calc(100vw - 1rem)); grid-template-columns: minmax(0, 1fr); padding: 0.875rem 1rem 1rem; overflow-x: hidden; }
 .cp-app[data-mode='focus'][data-view] .cp-context-meter__panel .cp-context-meter__head { margin: 0 0 0.625rem; font-size: var(--text-xs); }
 .cp-app[data-mode='focus'][data-view] .cp-context-meter__panel .cp-context-meter__head strong { font-size: var(--text-sm); }
@@ -1370,6 +1368,20 @@
 }
 .cp-find[data-short] { height: auto; max-height: min(34rem, calc(100dvh - 2 * var(--gutter))); }
 
+/* A session of a machine (MachineBadge.tsx): the machine's name, cut before anything else gives way, and since when it
+   is out of reach. Its row is then dimmed, all but what says so: on a line of its own, so the tags keep theirs. */
+.cp-app[data-mode='focus'] .cp-machine { display: inline-flex; align-items: center; gap: 0.25rem; flex: 0 1 auto; min-width: 0; max-width: 100%; color: var(--color-text-muted); font-size: var(--text-2xs); font-weight: var(--weight-medium); line-height: 1.125rem; }
+.cp-app[data-mode='focus'] .cp-machine .cp-icon { flex: none; width: 0.75rem; height: 0.75rem; }
+.cp-app[data-mode='focus'] .cp-machine__name { min-width: 1.5rem; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-app[data-mode='focus'] .cp-machine__since { flex: none; white-space: nowrap; color: var(--color-text-secondary); }
+.cp-app[data-mode='focus'] .cp-machine__since::before { content: '·'; margin-right: 0.25rem; }
+.cp-app[data-mode='focus'][data-view] .cp-list .cp-list__line.cp-list__meta > .cp-machine { flex: 0 4 auto; min-width: 3.5rem; }
+.cp-app[data-mode='focus'][data-view] .cp-list .cp-list__item[data-resting] > .cp-machine { flex: 0 100 auto; min-width: 3.5rem; }
+.cp-app[data-mode='focus'] .cp-list .cp-list__offline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-secondary); font-size: var(--text-2xs); }
+.cp-app[data-mode='focus'][data-view] .cp-list .cp-list__item[data-away] :is(.cp-pin, .cp-list__line:first-child, .cp-list__name, .cp-list__time) { opacity: 0.5; }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head .cp-detail__title > .cp-machine { flex: 0 1 auto; }
+.cp-app[data-mode='focus'][data-view] .cp-detail .cp-machine-away { display: flex; align-items: center; gap: 0.5rem; flex: none; margin: 0.375rem 1rem 0.5rem; padding: 0.375rem 0.625rem; border-radius: var(--radius-sm); background: var(--tint-1); color: var(--color-text-secondary); font-size: var(--text-xs); line-height: 1.4; }
+.cp-app[data-mode='focus'] .cp-machine-away .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; }
 /* a session's iOS simulator (SimulatorView): its bar, the devices to pick from, its states, then its screen in a body of its own */
 .cp-sim { container-type: inline-size; }
 .cp-sim__picked { display: inline-flex; align-items: center; gap: 0.375rem; min-width: 0; height: 1.75rem; padding: 0 0.5rem; border: 0; border-radius: var(--radius-md); background: none; font-size: var(--text-xs); color: var(--color-text-muted); white-space: nowrap; }

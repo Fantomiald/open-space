@@ -10,6 +10,7 @@ import { limitWindowName, liveLimits } from '../state/agent-usage.ts';
 import { useNow } from '../lib/useNow.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
+import { homeOf, machineOf } from '../state/machines.ts';
 import { LineCounts } from './LineCounts.tsx';
 import { PanelFrame } from './PanelFrame.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -63,7 +64,7 @@ export function McpView({ sessionId, cwd, onBack }: ViewProps & { cwd: string })
   const [working, setWorking] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState<ReadonlySet<string>>(new Set());
   // a linked phone sees the MCP servers, it never connects nor turns one on or off (server/device-scope.ts)
-  const acts = useCan('mcpAction');
+  const acts = useCan('mcpAction', { machine: machineOf(sessionId) ?? undefined });
   useEffect(() => { setWorking(null); }, [servers]);
 
   // asked again while a server is connecting or a sign-in is under way, for two minutes at most
@@ -148,7 +149,7 @@ export function ContextMeter({ sessionId, context }: { sessionId: string; contex
   // a session on an agent: what Open Space knows, the bridge's meter and what the agent said it spent, never Claude Code asked
   const asks = useSessions((s) => providerCan(s.sessions[sessionId]?.provider, 'views'));
   const spent = useSessions((s) => s.sessions[sessionId]?.agentCostUsd);
-  const limits = useSessions((s) => { const provider = s.sessions[sessionId]?.provider; return provider ? s.workerDetails[provider]?.limits : undefined; });
+  const limits = useSessions((s) => { const session = s.sessions[sessionId]; return session?.provider ? homeOf(s, session).workerDetails[session.provider]?.limits : undefined; });
   const now = useNow(60_000);
   const level = contextLevel(context) ?? 'calm';
   const words = t.session.context;

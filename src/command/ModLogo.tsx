@@ -9,13 +9,13 @@ const logoOf = (official: string | null | undefined) => (official && Object.hasO
 
 export const hasLogo = (mod: Pick<ModInfo, 'catalog'>) => logoOf(mod.catalog?.id) !== null;
 
-export function ModLogo({ official, icon }: { official: string | null; icon: ModIcon }) {
-  const Icon = MOD_ICONS[icon], logo = logoOf(official);
+export function ModLogo({ official, icon, chosen }: { official: string | null; icon: ModIcon; chosen: string | null }) {
+  const Icon = MOD_ICONS[icon], logo = logoOf(official) ?? chosen;
   return <span className="cp-tool-logo" aria-hidden="true">{logo ? <ToolMark id={logo} /> : <Icon />}</span>;
 }
 
-export function ModMark({ mod }: { mod: Pick<ModInfo, 'catalog' | 'icon'> }) {
-  const Icon = MOD_ICONS[mod.icon], logo = logoOf(mod.catalog?.id);
+export function ModMark({ mod }: { mod: Pick<ModInfo, 'catalog' | 'icon' | 'logo'> }) {
+  const Icon = MOD_ICONS[mod.icon], logo = logoOf(mod.catalog?.id) ?? mod.logo;
   if (!logo) return <Icon />;
   const { image, oneColor } = toolMarkLook(logo, true);
   return <span className="cp-icon cp-tool-mark" data-mono={oneColor || undefined} style={{ '--mark': image } as CSSProperties} aria-hidden="true" />;

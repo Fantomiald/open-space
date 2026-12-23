@@ -36,11 +36,8 @@ import { NoticeCards } from './command/NoticeCards.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
-import { runningDrawings, runningShells } from './state/feed.ts';
-import { runSessions } from './state/teams.ts';
-import { can } from './state/scope.ts';
+import { stopOnEscape } from './command/stopOnEscape.ts';
 import { dashboardsClosed } from './state/dashboards-shown.ts';
-import { isRunning } from './state/labels.ts';
 import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
 import { tabTitle } from './state/queue.ts';
@@ -194,29 +191,7 @@ export function App() {
         if (state.launcherOpen) { e.preventDefault(); state.closeLauncher(); return; }
         const session = state.selectedId ? state.sessions[state.selectedId] : undefined;
         // the side question (/btw), then a side view (changes, browser...), close before the session is interrupted
-        if (session && state.asides[session.id]) { e.preventDefault(); state.send({ t: 'asideClose', sessionId: session.id }); return; }
-        // in the files, Escape belongs to the editor (its search) and the tree's fields
-        if (session && state.panelView !== 'thread' && !(e.target instanceof Element && e.target.closest('.cp-files'))) { e.preventDefault(); state.showPanel('thread'); return; }
-        const drawings = runningDrawings(session);
-        if (session && drawings.length) {
-          e.preventDefault();
-          for (const workerId of drawings) state.send({ t: 'stopWorker', sessionId: session.id, workerId });
-          return;
-        }
-        const group = session?.team && (state.teamView[session.team.runId] ?? 'salon') === 'salon' ? state.teams.runs.find((run) => run.id === session.team!.runId) : undefined;
-        if (group && !group.ended && !group.halted && runSessions(group, state.sessions).some((each) => isRunning(each) && each.state !== 'starting')) {
-          e.preventDefault();
-          state.haltTeamRun(group.id);
-          return;
-        }
-        const shells = session ? runningShells(state.logs[session.id] ?? []) : [];
-        const working = session && isRunning(session) && session.state !== 'starting';
-        if (session && (working || shells.length)) {
-          e.preventDefault();
-          if (can(state.scope, 'stopShell')) for (const shellId of shells) state.send({ t: 'stopShell', sessionId: session.id, shellId });
-          if (working) state.send({ t: 'interrupt', sessionId: session.id });
-          return;
-        }
+        if (session && stopOnEscape(e, session)) return;
         if (state.zoomedId) { e.preventDefault(); state.zoom(null); return; }
         if (session && !isTyping(target)) { state.closeOpen(session.id); return; }
       }
@@ -227,7 +202,7 @@ export function App() {
       const digit = /^Digit([1-9])$/.exec(e.code);
       if (digit && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && !isTyping(target) && !dialogOpen()) {
         const project = projectsOf(Object.values(state.sessions), state.seen, state.teams.runs)[Number(digit[1]) - 1];
-        if (project) { e.preventDefault(); state.openNewSession({ folder: project.folder }); }
+        if (project) { e.preventDefault(); state.openNewSession({ folder: project.path, ...(project.machine ? { machine: project.machine } : {}) }); }
         return;
       }
     };

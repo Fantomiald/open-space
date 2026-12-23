@@ -2,10 +2,13 @@
 // its panel is open, and what a code block's Run button pastes into it. The server owns the tabs (`terminalTabs`); the
 // page only keeps which one it shows. A panel's views (src/command/TerminalPanel.tsx) hear their tab's output here.
 import { create } from 'zustand';
+import { machineOf } from '../../shared/machines.ts';
 import type { ServerMessage } from '../../shared/protocol.ts';
 import { actionOf, comboOf, resolveShortcuts } from '../../shared/shortcuts.ts';
 import { MAX_TERMINAL_INPUT, type TerminalTab } from '../../shared/terminal.ts';
+import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
+import { reachOf } from './machines.ts';
 import { useSessions } from './sessions.ts';
 
 /** Text for a tab's shell, pasted as the user would (bracketed, so several lines wait together); `run`: Enter after it. */
@@ -133,11 +136,17 @@ export const useTerminals = create<TerminalsState>((set, get) => ({
   receive: (message) => {
     if (message.t === 'terminalOutput') { listeners.get(message.terminalId)?.(message.data, message.replay === true); return; }
     if (message.t === 'terminalOpened') {
+      // an answer counts from the computer asked only: a machine says nothing for this one, nor for another
+      const asked = get().opening[message.requestId];
+      if ((machineOf(asked?.sessionId ?? '') ?? undefined) !== message.machine) return;
       if ('error' in message) useSessions.getState().toast('error', message.error);
       set(afterOpened(get(), message.requestId, 'error' in message ? null : message.terminalId));
       return;
     }
-    const book = afterTabs(get(), message.tabs);
+    // each computer lists its own tabs (this one, or a machine): the others' stay
+    const others = get().tabs.filter((tab) => (machineOf(tab.id) ?? undefined) !== message.machine);
+    const book = afterTabs(get(), [...others, ...message.tabs]);
+    if (message.machine) { set(book); return; }
     // without a terminal on the server, nothing asked for will come
     set({ ...book, available: message.available, ...(message.available ? {} : { opening: {} }) });
   },
@@ -159,6 +168,14 @@ export const useTerminals = create<TerminalsState>((set, get) => ({
   close: (terminalId) => { send({ t: 'terminalClose', terminalId }); },
 
   run: (sessionId, paste) => {
+    // nothing is kept for a machine that is away: it would run by itself once it is back
+    const sessions = useSessions.getState();
+    const machine = machineOf(sessionId);
+    if (machine && reachOf(sessions, machine) === null) {
+      // this computer's own connection is down: the machine is not to blame
+      sessions.toast('error', sessions.connection === 'live' ? t.common.notices.machineOffline(sessions.machines[machine]?.name ?? machine) : t.common.notices.notConnected);
+      return;
+    }
     const s = get();
     const mine = tabsOf(s.tabs, sessionId).filter((tab) => tab.exitCode === undefined);
     const target = mine.find((tab) => tab.id === s.active[sessionId]) ?? mine[0];
@@ -182,19 +199,40 @@ export const useTerminals = create<TerminalsState>((set, get) => ({
 
 /**
  * The room's screen, Ctrl/Cmd+Alt+T, the palette and a session's menu open a terminal: the session's panel (its first
- * tab made if it has none, closed if open) when the settings put the terminal in Open Space and it can, else a window
+ * tab made if it has none, closed if open) when the settings put the terminal in Open Space and it can, or when the
+ * session is on a machine (no window of this computer reaches it), else a window
  * of the computer in the session's folder, as before (`sessionId` null: the default folder). `panelFor`: the session
  * whose panel opens, when it is not the one whose folder the window opens in (the room's screen is the user's own).
  */
 export function openTerminal(sessionId: string | null | undefined, panelFor: string | null | undefined = sessionId) {
   const sessions = useSessions.getState();
   const terminals = useTerminals.getState();
-  if (panelFor && terminals.available && sessions.preferences.terminalMode === 'internal') terminals.show(panelFor, !terminals.shown[panelFor]);
+  const builtIn = !!panelFor && (machineOf(panelFor) !== null || (terminals.available && sessions.preferences.terminalMode === 'internal'));
+  if (panelFor && builtIn) terminals.show(panelFor, !terminals.shown[panelFor]);
   else sessions.openTerminal(sessionId);
 }
 
 // a connection lost or made again: the answers to what was asked before will not come
 useSessions.subscribe((state, previous) => { if (state.connection !== previous.connection) useTerminals.setState({ opening: {} }); });
+
+// a machine lost: what waited for its terminals (a tab asked for, a command to paste or run) is dropped, and said
+useSessions.subscribe((state, previous) => {
+  if (state.machines === previous.machines && state.connection === previous.connection) return;
+  const lost = Object.keys(previous.machines).filter((id) => reachOf(previous, id) !== null && reachOf(state, id) === null);
+  if (!lost.length) return;
+  const there = (id: string) => lost.includes(machineOf(id) ?? '');
+  const { opening, pastes } = useTerminals.getState();
+  const kept = {
+    opening: Object.fromEntries(Object.entries(opening).filter(([, asked]) => !there(asked.sessionId))),
+    pastes: Object.fromEntries(Object.entries(pastes).filter(([terminalId]) => !there(terminalId))),
+  };
+  const dropped = Object.keys(opening).find((id) => !(id in kept.opening));
+  const unpasted = Object.keys(pastes).find((id) => !(id in kept.pastes));
+  if (!dropped && !unpasted) return;
+  useTerminals.setState(kept);
+  const machine = machineOf(unpasted ?? opening[dropped ?? ''].sessionId) ?? '';
+  state.toast('error', t.focus.machineDropped(state.machines[machine]?.name ?? machine));
+});
 
 /** The shortcut that shows and hides the terminal (Settings > Shortcuts): the one key a focused terminal leaves to the page. */
 export const isTerminalShortcut = (event: KeyboardEvent) => {

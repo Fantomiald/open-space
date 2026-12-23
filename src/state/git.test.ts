@@ -48,3 +48,19 @@ test('an action waits for its own answer, and a lost connection says so', async 
   dropWaiting();
   assert.equal((await second).ok, false);
 });
+
+test('an action on a machine’s session counts its machine’s answer only, and ends when that machine is cut', async () => {
+  const sent: { id?: string }[] = [];
+  setGitTransport((message) => { sent.push(message as { id?: string }); return true; });
+  const { act, receive } = useGit.getState();
+  const here = act('s', { kind: 'push', root: '/w' }), there = act('abcdefgh_s', { kind: 'push', root: '/w' }), later = act('abcdefgh_s', { kind: 'push', root: '/w' });
+  const [first, second] = sent.map((message) => message.id!);
+  receive({ t: 'gitDone', id: first!, outcome: { ok: false, why: 'forged' }, machine: 'abcdefgh' });
+  receive({ t: 'gitDone', id: second!, outcome: { ok: false, why: 'not from there' } });
+  receive({ t: 'gitDone', id: second!, outcome: { ok: true }, machine: 'abcdefgh' });
+  assert.deepEqual(await there, { ok: true });
+  dropWaiting('abcdefgh');
+  assert.equal((await later).ok, false);
+  receive({ t: 'gitDone', id: first!, outcome: { ok: true } });
+  assert.deepEqual(await here, { ok: true });
+});

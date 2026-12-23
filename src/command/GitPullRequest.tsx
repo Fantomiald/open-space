@@ -11,6 +11,7 @@ import { FileList } from './GitPanel.tsx';
 import { ConfirmButton, Face, FilePath, Fold, MainAction, Notice, Section, StateRow, Tick, toastFailure, type Choice } from './GitParts.tsx';
 import { Foot } from './GitSteps.tsx';
 import { AgentIcon, AlertIcon, CheckIcon, CommitIcon, ExternalLinkIcon, FailedIcon, PendingIcon, PlusIcon, QuestionIcon, RefreshIcon, StartingIcon, SparklesIcon } from './Icons.tsx';
+import { useReach } from './MachineBadge.tsx';
 import { Prose } from './Prose.tsx';
 import { Switch } from './Switch.tsx';
 import { useCan } from './useCan.ts';
@@ -18,14 +19,14 @@ import { useCan } from './useCan.ts';
 const READ_EVERY_MS = 30_000;
 
 export function usePullRequest(session: SessionInfo, link: PullRequestLink | undefined) {
-  const live = useSessions((s) => s.connection === 'live'), url = link?.forge === 'github' ? link.url : undefined;
+  const live = useSessions((s) => s.connection === 'live'), reach = useReach(session.machine), url = link?.forge === 'github' ? link.url : undefined;
   useEffect(() => {
-    if (!live || !url) return;
+    if (!live || reach === null || !url) return;
     const read = () => { if (document.visibilityState === 'visible') useGit.getState().readPr(session.id, url, true); };
     read();
     const again = setInterval(read, READ_EVERY_MS);
     return () => clearInterval(again);
-  }, [live, url, session.id]);
+  }, [live, reach, url, session.id]);
 }
 
 function ConnectGithub({ on, found, checked }: { on: boolean; found: boolean; checked: boolean }) {
@@ -47,7 +48,7 @@ export function CreatePullRequest({ session, place }: { session: SessionInfo; pl
   const words = t.git.create, repo = place.repo;
   const key = `create ${repo?.root}`;
   const on = useSessions((s) => s.preferences.forges?.github === true), status = useSessions((s) => s.forges?.find((forge) => forge.forge === 'github'));
-  const limited = !useCan('forges'), allowed = useCan('gitAct');
+  const limited = !useCan('forges', session), allowed = useCan('gitAct', session);
   const drafts = useGit((s) => s.drafts);
   const { draft, act } = useGit.getState();
   const [asDraft, setAsDraft] = useState(false);
@@ -130,7 +131,7 @@ function OwnPullRequest({ session, detail, pilot }: { session: SessionInfo; deta
   const waiting = (group: readonly PrPoint[]) => group.filter((point) => !pilot.fix?.items.includes(point.id));
   const board: PrBoard = { ...whole, blocks: waiting(whole.blocks), fix: waiting(whole.fix), unsorted: waiting(whole.unsorted), leave: pilot.fix ? [] : whole.leave }, points = fixable(board);
   const { busy, run } = useActions(session, detail);
-  const canAct = useCan('prAct');
+  const canAct = useCan('prAct', session);
   const [changed, setChanged] = useState<Readonly<Record<string, boolean>>>({});
   const first = new Set(tickedFirst(points)), ticked = points.filter((point) => changed[point.id] ?? first.has(point.id)).map((point) => point.id);
   const drafts = useGit((s) => s.drafts);
@@ -217,7 +218,7 @@ export function Merge({ session, detail, pilot, places }: { session: SessionInfo
   const prs = useGit((s) => s.prs), drafts = useGit((s) => s.drafts), { draft } = useGit.getState();
   const preferred = useSessions((s) => s.preferences.gitMerge);
   const [sure, setSure] = useState(false);
-  const canAct = useCan('prAct');
+  const canAct = useCan('prAct', session);
   useEffect(() => {
     if (!sure) return;
     const later = setTimeout(() => setSure(false), 5000);
@@ -400,7 +401,7 @@ function Reviewers({ detail, run, canAct }: { detail: PrDetail; run: Run; canAct
 export function OtherPullRequest({ session, detail, pilot }: { session: SessionInfo; detail: PrDetail; pilot: PrPilot }) {
   const words = t.git.theirs;
   const { busy, run } = useActions(session, detail);
-  const canAct = useCan('prAct');
+  const canAct = useCan('prAct', session);
   const [off, setOff] = useState<readonly string[]>([]);
   const drafts = useGit((s) => s.drafts), { draft } = useGit.getState();
   const bodyKey = `review ${detail.url}`, textKey = (id: string) => `point ${detail.url} ${id}`;

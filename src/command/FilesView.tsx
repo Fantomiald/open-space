@@ -5,6 +5,7 @@ import { formatSize } from '../lib/format.ts';
 import { IS_WINDOWS, shortcut } from '../lib/platform.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { EMPTY_EXPLORER, fileKind, parentOf, previewOf, previewUrl, treeRows, useFiles, type FileKind, type OpenFile, type Preview, type TreeRow } from '../state/files.ts';
+import { machineOf } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useCan } from './useCan.ts';
 import {
@@ -12,6 +13,7 @@ import {
   FileTableIcon, FileTextIcon, FileVideoIcon, FolderIcon, FolderOpenIcon, NewFileIcon, NewFolderIcon, PencilIcon, RefreshIcon, RemoveIcon, SaveIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
+import { AwayNote, useReach } from './MachineBadge.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { MenuItems } from './MenuItems.tsx';
 
@@ -48,10 +50,11 @@ export function FilesView({ session }: { session: SessionInfo }) {
   const [pane, setPane] = useState<'tree' | 'file'>(explorer.file ? 'file' : 'tree');
   const [width, setWidth] = useState(() => readPreference(TREE_WIDTH.key, TREE_WIDTH.fallback));
   const box = useRef<HTMLElement>(null);
+  const reach = useReach(session.machine);
   const asked = explorer.goTo?.asked;
   useEffect(() => { if (asked) setPane('file'); }, [asked]);
-  // shown again on opening, and at the end of each turn of the session
-  useEffect(() => { refresh(session.id); }, [session.id, session.turns, refresh]);
+  // shown again on opening, at the end of each turn of the session, and once its machine is back
+  useEffect(() => { if (reach !== null) refresh(session.id); }, [session.id, session.turns, reach, refresh]);
   const words = t.session.explorer;
   const resize = (next: number) => {
     const most = (box.current?.clientWidth ?? 800) * 0.6;
@@ -108,10 +111,12 @@ function Placeholder() {
 function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }: { session: SessionInfo; rows: TreeRow[]; listed: boolean; expanded: string[]; openPath: string | null; dirty: string | null; onOpened: () => void }) {
   const { toggle, open, act, refresh } = useFiles.getState();
   // a linked phone reads the files, it never makes, renames nor deletes one (server/device-scope.ts)
-  const writes = useCan('fileAction');
+  const writes = useCan('fileAction', session);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [removing, setRemoving] = useState<TreeRow | null>(null);
-  const reveals = useCan('revealFile');
+  // a machine's files are in no Finder of this computer: its paths are copied
+  const reveals = useCan('revealFile', session);
+  const away = useReach(session.machine) === null;
   const { menu, close, triggers } = useContextMenu<TreeRow | null>();
   const aimed = menu?.target ?? null;
   const home = aimed ? (aimed.folder ? aimed.path : parentOf(aimed.path) ?? '') : '';
@@ -175,9 +180,10 @@ function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }
           <button type="button" className="cp-icon-button" data-size="small" aria-label={t.session.panel.refresh} title={t.session.panel.refresh} onClick={() => refresh(session.id)}><RefreshIcon /></button>
         </span>
       </header>
+      <AwayNote machine={session.machine} className="cp-files__note" />
       <ul ref={list} className="cp-files__list" role="tree" aria-label={words.tree} aria-busy={!listed}>
         {newField('', 0)}
-        {!listed && [58, 72, 40, 66, 50].map((width) => <li key={width} className="cp-files__skeleton" style={{ '--line': `${width}%` } as CSSProperties} aria-hidden="true" />)}
+        {!listed && !away && [58, 72, 40, 66, 50].map((width) => <li key={width} className="cp-files__skeleton" style={{ '--line': `${width}%` } as CSSProperties} aria-hidden="true" />)}
         {listed && rows.length === 0 && !naming && <li className="cp-files__note">{words.empty}</li>}
         {rows.map((row, index) => {
           if (naming?.kind === 'rename' && naming.path === row.path) return field(row.depth, row.name, row.folder);
@@ -256,7 +262,8 @@ function FilePane({ sessionId, file, goTo, onBack, onReveal }: { sessionId: stri
   const asCode = svg && (codeOf === file.path || dirty);
   const reveal = () => useSessions.getState().send({ t: 'revealFile', sessionId, path: file.path });
   // on a linked phone: read only, and no Finder to show it in
-  const writes = useCan('writeFile'), reveals = useCan('revealFile');
+  const there = { machine: machineOf(sessionId) ?? undefined };
+  const writes = useCan('writeFile', there), reveals = useCan('revealFile', there);
   const revealLabel = IS_WINDOWS ? words.revealWindows : words.reveal;
   return (
     <>

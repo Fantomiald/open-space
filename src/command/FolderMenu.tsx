@@ -26,8 +26,8 @@ export function useMenuUnder(open: boolean, button: RefObject<HTMLElement | null
 
 interface Option { key: string; path: string | null; label: string; hint: string; icon: 'folder' | 'default' | 'browse' }
 
-export function FolderMenu({ directories, recent, value, startFolder, quickKeys, onChange, disabled, title }: {
-  directories: readonly string[]; recent: readonly string[]; value: string; startFolder: string; quickKeys: string; onChange: (folder: string) => void; disabled?: boolean; title?: string;
+export function FolderMenu({ directories, recent, value, startFolder, quickKeys, onChange, disabled, title, local = true }: {
+  directories: readonly string[]; recent: readonly string[]; value: string; startFolder: string; quickKeys: string; onChange: (folder: string) => void; disabled?: boolean; title?: string; /** folders of this computer: its own picker is offered */ local?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -40,7 +40,7 @@ export function FolderMenu({ directories, recent, value, startFolder, quickKeys,
   useMenuUnder(open, box, menu);
   const words = t.composer.folderMenu;
   const cwd = homeRelative(value.trim() || startFolder);
-  const picker = window.openSpaceDesktop?.pickFolder;
+  const picker = local ? window.openSpaceDesktop?.pickFolder : undefined;
   const wanted = query.trim();
 
   const groups = useMemo(() => {
@@ -53,7 +53,7 @@ export function FolderMenu({ directories, recent, value, startFolder, quickKeys,
     const recentOptions = recent.filter((path) => homeRelative(path) !== homeRelative(startFolder)).slice(0, 5).map(folder);
     return [
       ...(recentOptions.length ? [{ title: words.recent, options: recentOptions }] : []),
-      { title: words.byDefault, options: [{ key: 'default', path: startFolder, label: folderName(startFolder), hint: words.quickHint(quickKeys), icon: 'default' as const }] },
+      { title: words.byDefault, options: [{ key: 'default', path: startFolder, label: folderName(startFolder), hint: quickKeys ? words.quickHint(quickKeys) : '', icon: 'default' as const }] },
       ...(picker ? [{ title: '', options: [{ key: 'browse', path: null, label: words.browse, hint: '', icon: 'browse' as const }] }] : []),
     ];
   }, [wanted, directories, recent, startFolder, quickKeys, picker, words]);

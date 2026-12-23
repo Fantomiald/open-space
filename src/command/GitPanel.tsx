@@ -7,6 +7,7 @@ import { homeRelative } from '../lib/format.ts';
 import { agentName } from '../state/agent-name.ts';
 import { batchesOf, countsOf, isTicked, pathKey, placesOf, prKey, rangeKey, toneOf, useGit, viewOf, type FileSource, type GitPlace } from '../state/git.ts';
 import { flowOf, liveLink, type GitFlow, type GitStatus, type GitStep } from '../state/git-steps.ts';
+import { homeOf } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
 import { gitSummary } from '../state/pending.ts';
 import { usePendingLater } from '../state/pending-later.ts';
@@ -16,6 +17,7 @@ import { CreatePullRequest, Ended, Feedback, Merge, OtherPullRequest, PullReques
 import { AutopilotSwitch, Foot, GitFootContext, LiveLog, statusWords, Timeline, useAutopilot, type AutopilotControl } from './GitSteps.tsx';
 import { BranchIcon, ChevronDownIcon, CommitIcon, DownloadIcon, PlanIcon, RefreshIcon, SparklesIcon, TuneIcon, UndoIcon } from './Icons.tsx';
 import { LineCounts } from './LineCounts.tsx';
+import { AwayNote, useReach } from './MachineBadge.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Segmented } from './Segmented.tsx';
 import { useCan, useCanSet } from './useCan.ts';
@@ -32,8 +34,9 @@ export function useGitCount(session: SessionInfo | undefined): number | undefine
 }
 
 export function useGitState(session: SessionInfo | undefined, shown: boolean) {
+  const reach = useReach(session?.machine);
   const id = session?.id, turns = session?.turns, live = useSessions((s) => s.connection === 'live'), stale = useGit((s) => (id ? s.stale[id] ?? 0 : 0));
-  useEffect(() => { if (id && live && shown) useGit.getState().read(id); }, [id, live, shown, turns, stale]);
+  useEffect(() => { if (id && live && shown && reach !== null) useGit.getState().read(id); }, [id, live, shown, reach, turns, stale]);
 }
 
 export function GitPanel({ session, center = false }: { session: SessionInfo; center?: boolean }) {
@@ -46,13 +49,14 @@ export function GitPanel({ session, center = false }: { session: SessionInfo; ce
   const places = useMemo(() => placesOf((state ?? EMPTY).repos, session.pullRequests ?? []), [state, session.pullRequests]);
   const [first, setFirst] = useState<string | null>(null);
   const place = places.find((each) => each.key === (view.root ?? view.url ?? first)) ?? places.find((each) => each.repo?.files.some((file) => file.mine)) ?? places[0];
-  const canAct = useCan('gitAct');
+  const canAct = useCan('gitAct', session), reach = useReach(session.machine);
   const shownKey = place?.key ?? null, link = place && liveLink(place);
   useEffect(() => { setFirst(shownKey); }, [shownKey]);
   usePullRequest(session, link);
   const entry = link && prs[prKey(session.id, link.url)];
   const flow = useMemo(() => (state && place ? flowOf(state, place, entry) : null), [state, place, entry]);
   const control = useAutopilot(session, place, link, flow);
+  if (!state && reach === null) return <section className="cp-git" aria-label={t.git.title}><AwayNote machine={session.machine} className="cp-git__away" /></section>;
   if (open && !center) return <GitCode session={session} open={open} />;
   const words = t.git, repo = place?.repo, theirs = !!entry?.detail && !entry.detail.mine;
   const refresh = () => { read(session.id); if (link) readPr(session.id, link.url); };
@@ -72,6 +76,7 @@ export function GitPanel({ session, center = false }: { session: SessionInfo; ce
           <span className="cp-git__end">{canAct && flow && !flow.over && !theirs && link?.state !== 'closed' && (link ? link.forge === 'github' : !!repo?.remote) && <AutopilotSwitch control={control} />}</span>
         </header>
       )}
+      <AwayNote machine={session.machine} className="cp-git__away" />
       {places.length > 1 && place && <div className="cp-git__where"><Places places={places} current={place} session={session} onSelect={select} /></div>}
       {!state ? <div className="cp-git__body"><EmptyState halo="busy" icon={<BranchIcon />} title={words.reading} /></div>
         : !place || !flow ? <div className="cp-git__body"><EmptyState halo="calm" icon={<BranchIcon />} title={words.work.noRepository} text={words.work.noRepositoryText} /><Outside files={state.outside} /></div>
@@ -85,7 +90,7 @@ function Flow({ session, state, place, link, flow, control, places, onRefresh }:
   const words = t.git, { repo } = place;
   const entry = useGit((s) => (link ? s.prs[prKey(session.id, link.url)] : undefined)), detail = entry?.detail;
   const reading = useGit((s) => !!s.open[session.id]);
-  const canAct = useCan('gitAct');
+  const canAct = useCan('gitAct', session);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [opened, setOpened] = useState<{ at: GitStep; step: GitStep | null } | null>(null);
   const open = opened?.at === flow.step ? opened.step : flow.over ? null : flow.step;
@@ -166,7 +171,7 @@ function Places({ places, current, session, onSelect }: { places: readonly GitPl
 function Changes({ session, state, repo }: { session: SessionInfo; state: GitState; repo: GitRepo }) {
   const ticks = useGit((s) => s.ticks[session.id]);
   const batches = useMemo(() => batchesOf(state.repos, ticks), [state.repos, ticks]);
-  const canAct = useCan('gitAct');
+  const canAct = useCan('gitAct', session);
   return (
     <>
       <FilesSection session={session} repo={repo} />
@@ -180,7 +185,7 @@ function Changes({ session, state, repo }: { session: SessionInfo; state: GitSta
 
 function Review({ session, state, repo, current }: { session: SessionInfo; state: GitState; repo: GitRepo; current: boolean }) {
   const words = t.git.review;
-  const preferences = useSessions((s) => s.preferences), status = useSessions((s) => s.workerStatus);
+  const mine = useSessions((s) => s.preferences), preferences = useSessions((s) => homeOf(s, session).preferences) ?? mine, status = useSessions((s) => homeOf(s, session).workerStatus);
   const { act, openFile } = useGit.getState();
   const [busy, setBusy] = useState(false);
   const ready = agentClis(preferences).filter((cli) => status[cli] === 'ready' && cli !== session.provider && agentOn(cli, preferences));
@@ -243,7 +248,7 @@ export function FileList({ session, root, files, source, ticks = false }: { sess
   const words = t.git.work;
   const ticked = useGit((s) => s.ticks[session.id]);
   const open = useGit((s) => s.open[session.id]);
-  const canAct = useCan('gitAct') && ticks;
+  const canAct = useCan('gitAct', session) && ticks;
   const [undone, setUndone] = useState<{ path: string; undo: string } | null>(null);
   const [all, setAll] = useState(false);
   const shown = all || files.length <= FEW + 1 ? files : files.slice(0, FEW);
@@ -312,7 +317,7 @@ function CommitBox({ session, repo, batches }: { session: SessionInfo; repo: Git
   const draftKey = `commit ${session.id}`;
   const draft = useGit((s) => s.drafts[draftKey]);
   const { act, draft: setDraft } = useGit.getState();
-  const suggests = useSessions((s) => s.preferences.gitSuggest), canTune = useCanSet('gitStyle');
+  const suggests = useSessions((s) => (homeOf(s, session).preferences ?? s.preferences).gitSuggest), canTune = useCanSet('gitStyle');
   const [busy, setBusy] = useState<'commit' | 'write' | null>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);

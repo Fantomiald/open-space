@@ -74,7 +74,7 @@ function OfferedMod({ entry }: { entry: CatalogMod }) {
     <li className="cp-mod-card">
       <img className="cp-mod-card__shot" src={`/mod-catalog/${entry.id}/preview.${language}.webp`} alt="" width={960} height={600} draggable={false} />
       <div className="cp-mod-card__caption">
-        <ModLogo official={entry.id} icon={entry.icon} />
+        <ModLogo official={entry.id} icon={entry.icon} chosen={null} />
         <span className="cp-tool__text"><strong>{name}</strong><small title={description}>{description}</small></span>
         <button type="button" className="cp-icon-button cp-addons__add" disabled={asked} aria-label={words.installTitle(name)} title={words.installTitle(name)} onClick={() => useSessions.getState().installMod(entry.id)}>{asked ? <StartingIcon /> : <PlusIcon />}</button>
       </div>
@@ -83,7 +83,7 @@ function OfferedMod({ entry }: { entry: CatalogMod }) {
 }
 
 function OwnMod({ mod, entry }: { mod: ModInfo; entry?: CatalogMod }) {
-  const making = useSessions((s) => mod.draft && Object.values(s.sessions).some((session) => session.cwd === mod.folder && isRunning(session)));
+  const making = useSessions((s) => mod.draft && Object.values(s.sessions).some((session) => !session.machine && session.cwd === mod.folder && isRunning(session)));
   const shown = useSessions((s) => isModShown(s, mod.id));
   const lit = useSessions((s) => s.modSettings === mod.id);
   const { deleteMod, openModSettings, updateMod } = useSessions.getState();
@@ -100,7 +100,7 @@ function OwnMod({ mod, entry }: { mod: ModInfo; entry?: CatalogMod }) {
   return (
     <li className="cp-own-mod" data-open={lit || undefined} onPointerLeave={() => setRemoving(false)} {...triggers(mod.id)}>
       <button type="button" className="cp-tool__open" aria-label={`${t.addons.mods.open} ${mod.name}`} onClick={open} />
-      <ModLogo official={mod.catalog?.id ?? null} icon={mod.icon} />
+      <ModLogo official={mod.catalog?.id ?? null} icon={mod.icon} chosen={mod.logo} />
       <span className="cp-tool__text">
         <strong><span>{mod.making?.request ?? mod.name}</span>{mod.catalog && <em title={words.catalog.officialTitle}>{words.catalog.official}</em>}{fresh && <em>{t.addons.mods.fresh}</em>}{mod.unread && !shown && <i title={words.unread} />}</strong>
         <small title={mod.description}>{line}</small>

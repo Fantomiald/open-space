@@ -200,7 +200,7 @@ function MediaRow({ contacts, act }: { contacts: boolean; act: Act }) {
     if (files.length > MAX_MEDIA) toast('info', words.tooMany(MAX_MEDIA, files.length - MAX_MEDIA));
     setAdding(true);
     try {
-      act({ kind: 'media', uploads: await Promise.all(files.slice(0, MAX_MEDIA).map(uploadFile)) });
+      act({ kind: 'media', uploads: await Promise.all(files.slice(0, MAX_MEDIA).map((file) => uploadFile(file))) });
     } catch {
       toast('error', words.mediaFailed);
     } finally {

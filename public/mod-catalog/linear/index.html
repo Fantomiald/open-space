@@ -59,7 +59,7 @@
   .os-button[data-over] { background: var(--tint-3); }
 </style>
 
-<os-connect id="gate" shape="board"></os-connect>
+<os-connect id="gate"></os-connect>
 <os-split id="split" hidden>
   <div>
     <div class="bar"><os-tabs id="views"></os-tabs><span class="side"><os-updated id="updated"></os-updated></span></div>
@@ -81,7 +81,7 @@
     </form>
     <div id="hiding" class="side" hidden></div>
     <p id="trouble" class="problem" role="alert" hidden></p>
-    <os-loading id="waiting" shape="board"></os-loading>
+    <os-loading id="waiting" shape="board" columns="3" rows="3"></os-loading>
     <os-board id="board" hidden></os-board>
     <div id="groups" class="groups" hidden></div>
     <os-empty id="nothing" hidden></os-empty>
@@ -418,7 +418,7 @@
       drawn = ticket?.id ?? null;
       if (!ticket) {
         if (readProblem) detail.show(h('os-error', { title: words.cannotReadOne, text: readProblem }), h('div', { class: 'os-actions' }, button(words.retry, 'refresh-cw', () => read())));
-        else if (chosen || !tickets) detail.show(h('os-loading', { shape: 'detail' }));
+        else if (chosen || !tickets) detail.show(h('os-loading', { shape: 'detail', rows: 5 }));
         else detail.show(h('os-empty', { title: words.noDetail, text: words.noDetailText }));
         return;
       }
@@ -512,7 +512,7 @@
     saving.append(words.save);
     leaving.append(words.cancel);
 
-    views.addEventListener('change', (event) => { view = event.detail === words.list ? 'list' : 'board'; waiting.setAttribute('shape', view); drawList(); });
+    views.addEventListener('change', (event) => { view = event.detail === words.list ? 'list' : 'board'; drawList(); });
     scopes.addEventListener('change', (event) => { mine = event.detail === words.mine; kept = null; load(); });
     let typing = null;
     searching.addEventListener('input', () => {

@@ -10,8 +10,8 @@ const on = (more: Partial<ComputerState> = {}): ComputerState => ({ on: true, ph
 describe('who may have the switch of the Mac’s apps', () => {
   it('a session the user opened', () => assert.equal(maySwitch(session()), true));
 
-  it('not a trigger’s, a pipeline’s, another agent’s, one on another agent, nor in an untrusted folder', () => {
-    for (const more of [{ trigger: {} }, { team: {} }, { spawned: true }, { fromRun: true }, { provider: 'codex' }, { untrusted: true }]) {
+  it('not a trigger’s, a pipeline’s, another agent’s, one on another agent, one of another computer, nor in an untrusted folder', () => {
+    for (const more of [{ trigger: {} }, { team: {} }, { spawned: true }, { fromRun: true }, { provider: 'codex' }, { machine: 'abcdefgh' }, { untrusted: true }]) {
       assert.equal(maySwitch(session(more as Partial<SessionInfo>)), false, JSON.stringify(more));
     }
   });

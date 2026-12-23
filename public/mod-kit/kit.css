@@ -188,7 +188,7 @@ os-table :is(th, td):last-child { padding-right: 0; }
 os-table :is(th, td)[data-align='right'] { text-align: right; }
 os-table td[data-wide] { width: 100%; min-width: 6rem; max-width: none; white-space: normal; overflow-wrap: anywhere; }
 
-@container (max-width: 22rem) { os-loading[shape='filters'] { grid-template-columns: repeat(2, minmax(0, 1fr)); } os-loading[shape='filters'] > .os-bone:first-child { grid-column: 1 / -1; } os-table :is(th, td):not([data-wide]) { max-width: 6.5rem; } os-table :is(th, td):not(:last-child) { padding-right: var(--space-2); } }
+@container (max-width: 22rem) { os-table :is(th, td):not([data-wide]) { max-width: 6.5rem; } os-table :is(th, td):not(:last-child) { padding-right: var(--space-2); } }
 
 /* small things: a toned badge is a dot and its word, a plain one a quiet label */
 os-badge { display: inline-block; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 100%; height: 1.125rem; padding: 0 0.375rem; border-radius: var(--radius-sm); background: var(--tint-2); color: var(--color-text-secondary); font-size: var(--text-2xs); font-weight: var(--weight-medium); line-height: 1.125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -240,7 +240,7 @@ os-head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--sp
 .os-head__title { display: block; font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.4; letter-spacing: -0.01em; text-wrap: balance; overflow-wrap: anywhere; }
 .os-head__sub { display: block; margin-top: 1px; font-size: var(--text-xs); color: var(--color-text-muted); overflow-wrap: anywhere; }
 os-head > .os-button { flex: none; }
-@container (max-width: 22rem) { os-loading[shape='filters'] { grid-template-columns: repeat(2, minmax(0, 1fr)); } os-loading[shape='filters'] > .os-bone:first-child { grid-column: 1 / -1; } os-head > .os-button { flex: 1 1 100%; } }
+@container (max-width: 22rem) { os-head > .os-button { flex: 1 1 100%; } }
 
 /* icons, and the squares and words that wear a colour (--paint) */
 .os-icon { display: block; flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
@@ -372,8 +372,6 @@ os-connect { display: grid; justify-items: center; align-content: center; gap: v
 os-connect[hidden] { display: none; }
 os-connect > .os-button { margin-top: var(--space-3); }
 os-connect > os-loading { width: 100%; }
-os-connect[data-waiting] { flex: 1 1 auto; justify-items: stretch; align-content: stretch; padding: 0; text-align: left; }
-os-connect[data-waiting] > os-loading { width: auto; }
 os-empty, os-error { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: center; gap: var(--space-1); flex: 1 1 auto; min-height: 5rem; padding: var(--space-3); text-align: center; color: var(--color-text-muted); font-size: var(--text-xs); }
 :root[data-measuring] :is(os-empty, os-error) { flex-grow: 0; }
 .os-empty__icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin-bottom: var(--space-1); border-radius: var(--radius-md); background: var(--tint-1); box-shadow: inset 0 0 0 1px var(--color-border-strong); color: var(--color-text-secondary); }
@@ -382,45 +380,38 @@ os-empty, os-error { display: grid; grid-template-columns: minmax(0, 1fr); justi
 :is(os-empty, os-error) > span { max-width: 100%; }
 os-error .os-empty__icon { color: var(--tone-bad); }
 os-loading { display: grid; gap: var(--space-2); }
-os-loading[hidden] { display: none; }
 .os-skeleton { height: 0.625rem; border-radius: 4px; background: var(--tint-2); animation: os-breathe 1.4s ease-in-out infinite; }
 .os-skeleton:nth-child(3n + 1) { width: 92%; }
 .os-skeleton:nth-child(3n + 2) { width: 68%; }
 .os-skeleton:nth-child(3n) { width: 80%; }
 .os-skeleton[data-block] { height: 4.5rem; width: 100%; border-radius: var(--radius-md); }
-/* the outline of what is coming: same places and sizes as the real thing, fading out towards the bottom */
-.os-bone { display: block; flex: none; width: var(--w); height: var(--h); max-width: 100%; border-radius: 4px; background: var(--tint-3); animation: os-breathe 1.8s ease-in-out infinite; }
-.os-bone[data-round] { border-radius: var(--radius-sm); }
-.os-bones__line, .os-bones__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.os-bones__text { display: grid; gap: var(--space-2); min-width: 0; }
-.os-bones__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding-block: var(--space-2); }
-.os-bones__row:nth-child(2n) .os-bone, .os-bones__column:nth-child(2n) .os-bone { animation-delay: 160ms; }
-.os-bones__row:nth-child(3n) .os-bone, .os-bones__column:nth-child(3n) .os-bone { animation-delay: 320ms; }
-os-loading:is([shape='list'], [shape='board'], [shape='tasks'], [shape='sections']) { flex: 1 1 0; min-height: 20rem; overflow: hidden; align-content: start; mask-image: linear-gradient(#000 35%, transparent 96%); }
-os-loading[shape='list'] { gap: 1px; }
-os-loading[shape='list'] > .os-bones__row { min-height: 3.375rem; }
-os-loading:is([shape='board'], [shape='tasks']) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin-inline: calc(var(--space-3) * -1); padding: var(--space-3); background: radial-gradient(var(--tint-2) 1px, transparent 1px) 0 0 / 20px 20px, var(--shade-1); }
-.os-bones__column { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
-.os-bones__head { display: flex; align-items: center; gap: var(--space-2); height: 1.75rem; }
-.os-bones__card { display: grid; gap: 0.625rem; padding: var(--space-3) var(--space-3) 0; border-radius: 10px; background: color-mix(in srgb, var(--color-text) 1%, var(--menu-solid)); box-shadow: inset 0 0 0 1px var(--tint-3), 0 1px 2px var(--shade-2); }
-.os-bones__foot { height: 2.375rem; margin-inline: calc(var(--space-3) * -1); padding-inline: var(--space-3); border-top: 1px solid var(--tint-2); }
-os-loading[shape='stats'] { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; border-radius: 10px; background: var(--tint-1); box-shadow: inset 0 0 0 1px var(--tint-2); }
-.os-bones__stat { display: grid; gap: 0.5rem; padding: 0.75rem var(--space-3); }
-.os-bones__stat + .os-bones__stat { border-left: 1px solid var(--tint-2); }
-os-loading[shape='chart'] { display: flex; align-items: flex-end; gap: clamp(2px, 1cqw, 10px); height: 11rem; border-bottom: 1px solid var(--tint-2); }
-os-loading[shape='chart'] > .os-bone { flex: 1 1 0; border-radius: 3px 3px 0 0; }
-os-loading[shape='filters'] { grid-template-columns: 2fr repeat(4, minmax(0, 1fr)); }
-os-loading[shape='sections'] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: var(--space-4) var(--space-5); }
-.os-bones__section, .os-bones__gauge { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
-.os-bones__section { gap: var(--space-4); }
-os-loading[shape='detail'] { gap: var(--space-4); }
-.os-bones__part { display: grid; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--tint-2); }
-.os-bones__field { display: grid; grid-template-columns: minmax(4.5rem, 0.6fr) minmax(0, 1fr); align-items: center; gap: var(--space-3); height: 1.25rem; }
-@container (max-width: 38rem) { os-loading:is([shape='board'], [shape='tasks']) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .os-bones__column:nth-child(n + 3) { display: none; } }
-@container (max-width: 22rem) { os-loading[shape='filters'] { grid-template-columns: repeat(2, minmax(0, 1fr)); } os-loading[shape='filters'] > .os-bone:first-child { grid-column: 1 / -1; } os-loading:is([shape='board'], [shape='tasks']) { grid-template-columns: minmax(0, 1fr); } .os-bones__column:nth-child(n + 2) { display: none; } .os-bones__stat:nth-child(n + 3) { display: none; } }
+/* the shape of what is coming: a board, a list, cards, a detail or key numbers */
+.os-skeleton[data-bone] { flex: none; display: block; width: var(--wide, 100%); }
+.os-skeleton[data-bone='text'] { flex: 0 1 var(--wide, 100%); min-width: 0; }
+.os-skeleton[data-bone='title'] { height: 1rem; }
+.os-skeleton[data-bone='pill'] { height: 1.25rem; border-radius: var(--radius-sm); }
+.os-skeleton[data-bone='square'] { width: 1.25rem; height: 1.25rem; border-radius: var(--radius-sm); }
+.os-skeleton[data-bone='tile'] { width: 1.75rem; height: 1.75rem; border-radius: var(--radius-md); }
+.os-skeleton[data-bone='dot'] { width: 0.875rem; height: 0.875rem; border-radius: 50%; }
+.os-ghost-line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.os-ghost-card > .os-ghost-line:last-child:not(:first-child), os-loading[shape='detail'] > .os-ghost-line { justify-content: space-between; }
+.os-ghost-text { flex: 1; min-width: 0; display: grid; gap: var(--space-2); }
+.os-ghost-card { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-3); border-radius: 10px; background: var(--tint-1); box-shadow: inset 0 0 0 1px var(--tint-2); }
+.os-ghost-column { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
+.os-ghost-column > .os-ghost-line { height: 1.75rem; }
+os-loading[shape='board'] { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: var(--space-3); }
+os-loading[shape='cards'] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); }
+os-loading[shape='stats'] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); }
+os-loading[shape='list'] { gap: var(--space-4); }
+os-loading[shape='list'] > .os-ghost-line { gap: var(--space-3); }
+os-loading[shape='detail'] { gap: var(--space-3); }
+@container mod (max-width: 32rem) {
+  os-loading[shape='board'] { grid-template-columns: minmax(0, 1fr); }
+  .os-ghost-column:not(:first-child) { display: none; }
+}
 @keyframes os-breathe { 50% { opacity: 0.45; } }
-@media (prefers-reduced-motion: reduce) { .os-skeleton, .os-bone { animation: none; } * { transition: none !important; } }
-:root[data-reduced-motion] :is(.os-skeleton, .os-bone) { animation: none; }
+@media (prefers-reduced-motion: reduce) { .os-skeleton { animation: none; } * { transition: none !important; } }
+:root[data-reduced-motion] .os-skeleton { animation: none; }
 :root[data-reduced-motion] * { transition: none !important; }
 
 @media (pointer: coarse) {

@@ -15,9 +15,16 @@ export function writeDraft(sessionId: string, text: string) {
   writePreference(KEY, text.trim() ? { ...others, [sessionId]: text } : others);
 }
 
-/** Forgets the drafts of the sessions that are gone. */
-export function keepDrafts(sessionIds: readonly string[]) {
+const RUN_DRAFT = 'run:';
+export const runDraft = (runId: string) => `${RUN_DRAFT}${runId}`;
+
+function keepOnly(stays: (key: string) => boolean) {
   const drafts = all();
-  const kept = Object.fromEntries(Object.entries(drafts).filter(([id]) => id === LAUNCHER_DRAFT || sessionIds.includes(id)));
+  const kept = Object.fromEntries(Object.entries(drafts).filter(([key]) => stays(key)));
   if (Object.keys(kept).length !== Object.keys(drafts).length) writePreference(KEY, kept);
 }
+
+/** Forgets the drafts of the sessions that are gone. */
+export const keepDrafts = (keeps: (sessionId: string) => boolean) => keepOnly((key) => key === LAUNCHER_DRAFT || key.startsWith(RUN_DRAFT) || keeps(key));
+
+export const keepRunDrafts = (runIds: readonly string[]) => keepOnly((key) => !key.startsWith(RUN_DRAFT) || runIds.includes(key.slice(RUN_DRAFT.length)));

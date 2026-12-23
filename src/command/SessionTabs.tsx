@@ -4,6 +4,7 @@ import type { ComputerSignal } from '../state/computer.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { AgentFace, AgentTitle, type Subagent } from './Feed.tsx';
 import { AgentIcon, ChevronDownIcon, CloseIcon, DiffIcon, FolderIcon, GlobeIcon, MacAppsIcon, MessageIcon, PhoneIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
+import { useBrowserTab } from './MachineBadge.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useCan } from './useCan.ts';
 import { useHasSimulator } from './useSimulator.ts';
@@ -16,36 +17,56 @@ const computerTitle = (signal: ComputerSignal) => ({ quiet: t.computer.tab, acti
 /** Long enough to cross the gap between the button and its menu without it closing. */
 const LEAVE_DELAY_MS = 200;
 
+interface ViewsProps { session: SessionInfo | undefined; pages: number; driving: boolean; /** the tab of the Mac's apps: absent without it */ computer?: ComputerSignal; flow?: 'first' | 'last'; changes?: number }
+interface WorkView { view: PanelView; label: string; title: string; icon: ReactNode; count?: number; live?: boolean; asks?: boolean }
+
+export function useWorkViews({ session, pages, driving, computer, flow, changes = 0 }: ViewsProps): WorkView[] {
+  const browser = useBrowserTab(session?.machine);
+  const simulates = useHasSimulator(session);
+  const touching = useSessions((s) => !!session && !!s.simulators[session.id]?.act);
+  // a linked phone browses the files only when the desktop allows it (server/device-scope.ts)
+  const browsesFiles = useCan('listFolder');
+  const words = t.focus.tabs;
+  const live = t.session.feed;
+  const follow: WorkView = { view: 'flow', label: words.flow, title: words.flow, icon: <PipelineIcon /> };
+  return [
+    ...(flow === 'first' ? [follow] : []),
+    { view: 'changes', label: words.changes, title: words.changes, icon: <DiffIcon />, count: changes },
+    ...(browsesFiles ? [{ view: 'files' as const, label: words.files, title: words.files, icon: <FolderIcon /> }] : []),
+    ...(browser.shown ? [{ view: 'browser' as const, label: words.browser, title: browser.missing ?? (driving ? live.browserLive : words.browser), icon: <GlobeIcon />, live: driving }] : []),
+    ...(simulates ? [{ view: 'simulator' as const, label: words.simulator, title: touching ? live.simulatorLive : words.simulator, icon: <PhoneIcon />, live: touching }] : []),
+    ...(computer === undefined ? [] : [{ view: 'computer' as const, label: t.computer.tab, title: computerTitle(computer), icon: <MacAppsIcon />, live: computer === 'acting', asks: computer === 'asks' }]),
+    ...(pages > 0 || window.openSpaceDesktop ? [{ view: 'pages' as const, label: words.pages, title: words.pages, icon: <PagesIcon />, count: pages }] : []),
+    ...(flow === 'last' ? [follow] : []),
+  ];
+}
+
 /**
  * The views of a session's window, in tabs: its conversation, its files, its browser, its published pages; then its sub-agents behind one
  * button, with how many are at work, whose menu opens on hover (a click on a touch screen) and opens one's thread.
  */
-export function SessionTabs({ session, view, pages, driving, computer, agents, agent, setAgent, flow = false, changes = 0 }: { session: SessionInfo; view: PanelView; pages: number; driving: boolean; /** the tab of the Mac's apps: absent without it */ computer?: ComputerSignal; agents: readonly Subagent[]; agent: string | null; setAgent: (agentId: string | null) => void; flow?: boolean; changes?: number }) {
+export function SessionTabs({ view, views, agents = [], agent = null, setAgent }: { view: PanelView; views: readonly WorkView[]; agents?: readonly Subagent[]; agent?: string | null; setAgent?: (agentId: string | null) => void }) {
   const showPanel = useSessions((s) => s.showPanel);
-  const browserAvailable = useSessions((s) => s.browserAvailable);
-  const simulates = useHasSimulator(session);
-  const touching = useSessions((s) => !!s.simulators[session.id]?.act);
-  // a linked phone browses the files only when the desktop allows it (server/device-scope.ts)
-  const browsesFiles = useCan('listFolder');
   const words = t.session.feed;
   const shownAgent = view === 'thread' ? agents.find((each) => each.agentId === agent) : undefined;
-  const show = (target: PanelView) => { setAgent(null); showPanel(target); };
+  const show = (target: PanelView) => { setAgent?.(null); showPanel(target); };
+  const thread: WorkView = { view: 'thread', label: t.focus.tabs.thread, title: words.conversation, icon: <MessageIcon /> };
   return (
     <div className="cp-tabs">
       <div className="cp-tabs__list" role="tablist" aria-label={words.tabs}>
-        <button type="button" role="tab" aria-selected={view === 'thread' && !shownAgent} aria-label={t.focus.tabs.thread} title={words.conversation} onClick={() => show('thread')}><MessageIcon /><span>{t.focus.tabs.thread}</span></button>
-        <button type="button" role="tab" aria-selected={view === 'changes'} aria-label={t.focus.tabs.changes} title={t.focus.tabs.changes} onClick={() => show('changes')}><DiffIcon /><span>{t.focus.tabs.changes}</span>{changes > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{changes}</span>}</button>
-        {browsesFiles && <button type="button" role="tab" aria-selected={view === 'files'} aria-label={words.filesTab} title={words.filesTab} onClick={() => show('files')}><FolderIcon /><span>{words.filesTab}</span></button>}
-        {browserAvailable && <button type="button" role="tab" aria-selected={view === 'browser'} data-live={driving} aria-label={words.browserTab} title={driving ? words.browserLive : words.browserTab} onClick={() => show('browser')}>{driving ? <span className="cp-tabs__pulse"><GlobeIcon /></span> : <GlobeIcon />}<span>{words.browserTab}</span></button>}
-        {simulates && <button type="button" role="tab" aria-selected={view === 'simulator'} data-live={touching} aria-label={words.simulatorTab} title={touching ? words.simulatorLive : words.simulatorTab} onClick={() => show('simulator')}><span className="cp-tabs__pulse"><PhoneIcon /></span><span>{words.simulatorTab}</span></button>}
-        {computer !== undefined && <button type="button" role="tab" aria-selected={view === 'computer'} data-live={computer === 'acting'} data-asks={(computer === 'asks' && view !== 'computer') || undefined} aria-label={computerTitle(computer)} title={computerTitle(computer)} onClick={() => show('computer')}>{computer === 'acting' ? <span className="cp-tabs__pulse"><MacAppsIcon /></span> : <MacAppsIcon />}<span>{t.computer.tab}</span></button>}
-        {(pages > 0 || !!window.openSpaceDesktop) && <button type="button" role="tab" aria-selected={view === 'pages'} aria-label={words.pagesTab} title={words.pagesTab} onClick={() => show('pages')}><PagesIcon /><span>{words.pagesTab}</span>{pages > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{pages}</span>}</button>}
-        {flow && <button type="button" role="tab" aria-selected={view === 'flow'} aria-label={words.flowTab} title={words.flowTab} onClick={() => show('flow')}><PipelineIcon /><span>{words.flowTab}</span></button>}
+        {[thread, ...views].map((each) => (
+          <button key={each.view} type="button" role="tab" aria-selected={view === each.view && !(each === thread && shownAgent)} data-live={each.live || undefined} data-asks={(each.asks && view !== each.view) || undefined} aria-label={each.label} title={each.title} onClick={() => show(each.view)}>
+            <TabIcon {...each} /><span>{each.label}</span><TabCount {...each} />
+          </button>
+        ))}
       </div>
-      {agents.length > 0 && <AgentsMenu agents={agents} shown={shownAgent} onOpen={(agentId) => { showPanel('thread'); setAgent(agentId); }} />}
+      {agents.length > 0 && <AgentsMenu agents={agents} shown={shownAgent} onOpen={(agentId) => { showPanel('thread'); setAgent?.(agentId); }} />}
     </div>
   );
 }
+
+const TabIcon = ({ live, icon }: WorkView) => (live ? <span className="cp-tabs__pulse">{icon}</span> : icon);
+const TabCount = ({ count = 0 }: WorkView) => (count > 0 ? <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{count}</span> : null);
 
 /** The sub-agents behind one button: those at work first, then the others, the last one first. */
 function AgentsMenu({ agents, shown, onOpen }: { agents: readonly Subagent[]; shown: Subagent | undefined; onOpen: (agentId: string) => void }) {
@@ -98,31 +119,21 @@ function AgentsMenu({ agents, shown, onOpen }: { agents: readonly Subagent[]; sh
   );
 }
 
-export function WorkTabs({ session, view, pages, driving, computer, agents, flow, changes, onClose }: { session: SessionInfo; view: PanelView; pages: number; driving: boolean; computer?: ComputerSignal; agents: readonly Subagent[]; flow: boolean; changes: number; onClose: () => void }) {
+export function WorkTabs({ view, views, agents, onClose }: { view: PanelView; views: readonly WorkView[]; agents?: readonly Subagent[]; onClose?: () => void }) {
   const showPanel = useSessions((s) => s.showPanel);
-  const browserAvailable = useSessions((s) => s.browserAvailable);
-  const simulates = useHasSimulator(session);
-  const touching = useSessions((s) => !!s.simulators[session.id]?.act);
-  const browsesFiles = useCan('listFolder');
   const words = t.focus.tabs;
-  const working = agents.filter((each) => each.status === 'working').length;
-  const tab = (target: PanelView, label: string, icon: ReactNode, count = 0, live = false, asks = false, title = label) => (
-    <button key={target} type="button" role="tab" aria-selected={view === target} data-live={live || undefined} data-asks={(asks && view !== target) || undefined} title={title} onClick={() => showPanel(target)}>
-      {live ? <span className="cp-tabs__pulse">{icon}</span> : icon}<span className="cp-work__label">{label}</span>{count > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{count}</span>}
-    </button>
-  );
+  const working = agents?.filter((each) => each.status === 'working').length;
+  const shown: readonly WorkView[] = agents ? [...views, { view: 'agents', label: words.agents, title: words.agents, icon: <AgentIcon />, count: working || agents.length }] : views;
   return (
     <div className="cp-work__tabs">
       <div className="cp-segmented" role="tablist" aria-label={t.focus.panelTabs}>
-        {tab('changes', words.changes, <DiffIcon />, changes)}
-        {browsesFiles && tab('files', words.files, <FolderIcon />)}
-        {browserAvailable && tab('browser', words.browser, <GlobeIcon />, 0, driving)}
-        {simulates && tab('simulator', words.simulator, <PhoneIcon />, 0, touching)}
-        {computer !== undefined && tab('computer', t.computer.tab, <MacAppsIcon />, 0, computer === 'acting', computer === 'asks', computerTitle(computer))}
-        {(pages > 0 || !!window.openSpaceDesktop) && tab('pages', words.pages, <PagesIcon />, pages)}
-        {flow ? tab('flow', words.flow, <PipelineIcon />) : tab('agents', words.agents, <AgentIcon />, working || agents.length)}
+        {shown.map((each) => (
+          <button key={each.view} type="button" role="tab" aria-selected={view === each.view} data-live={each.live || undefined} data-asks={(each.asks && view !== each.view) || undefined} title={each.title} onClick={() => showPanel(each.view)}>
+            <TabIcon {...each} /><span className="cp-work__label">{each.label}</span><TabCount {...each} />
+          </button>
+        ))}
       </div>
-      <button type="button" className="cp-icon-button cp-work__close" aria-label={t.focus.panelClose} title={t.focus.panelClose} onClick={onClose}><CloseIcon /></button>
+      {onClose && <button type="button" className="cp-icon-button cp-work__close" aria-label={t.focus.panelClose} title={t.focus.panelClose} onClick={onClose}><CloseIcon /></button>}
     </div>
   );
 }

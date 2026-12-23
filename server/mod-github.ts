@@ -15,6 +15,7 @@ const STATES: Record<string, string> = { open: 'is:open', closed: 'is:closed', m
 const COMMON = 'number title url state createdAt updatedAt repository { nameWithOwner } author { login avatarUrl } labels(first: 10) { nodes { name color } } comments { totalCount }';
 const PULLS = `query($search: String!, $first: Int!) { search(query: $search, type: ISSUE, first: $first) { issueCount nodes { ... on PullRequest {
   ${COMMON} isDraft headRefName baseRefName additions deletions changedFiles reviewDecision mergeable
+  reviewThreads(first: 100) { nodes { isResolved } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }`;
 const ISSUES = `query($search: String!, $first: Int!) { search(query: $search, type: ISSUE, first: $first) { issueCount nodes { ... on Issue { ${COMMON} assignees(first: 10) { nodes { login } } } } } }`;
 
@@ -54,6 +55,7 @@ function pullOf(raw: Json) {
     ...common(raw), draft: raw.isDraft === true, branch: asString(raw.headRefName), base: asString(raw.baseRefName),
     added: asNumber(raw.additions), removed: asNumber(raw.deletions), files: asNumber(raw.changedFiles), conflicts: raw.mergeable === 'CONFLICTING',
     checks: CHECKS[asString(asJson(commit.statusCheckRollup).state)] ?? null, review: REVIEWS[asString(raw.reviewDecision)] ?? null,
+    threads: nodesOf(raw.reviewThreads).filter((thread) => thread.isResolved === false).length,
   };
 }
 

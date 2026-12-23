@@ -15,7 +15,7 @@ export const MEMORY_LIMIT = 5000;
 
 const SAID: ReadonlySet<OfficeEvent['k']> = new Set(['start', 'say', 'report', 'end', 'peer']);
 /** What a released log keeps in memory: what people said, and what a handoff to another provider reads. */
-const kept = (ev: OfficeEvent) => SAID.has(ev.k) || relayed(ev);
+const kept = (ev: OfficeEvent) => SAID.has(ev.k) || ev.k === 'cut' || ev.k === 'uncut' || relayed(ev);
 
 export class SessionLog {
   private events: LoggedEvent[] = [];

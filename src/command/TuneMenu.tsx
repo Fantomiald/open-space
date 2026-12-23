@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, createContext, use, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { runsClaude } from '../../shared/api-accounts.ts';
 import { accountMoved, needsSignIn, EFFORTS, PERMISSION_MODES, providerCan, agentClis, agentOn, agentModel, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli, type WorkerLimit, type WorkerOption } from '../../shared/protocol.ts';
 import { isEffortOption, isSpeedOption, switchOf } from '../../shared/agent-options.ts';
@@ -7,7 +7,8 @@ import { t } from '../i18n/index.ts';
 import { usageLevel } from '../lib/format.ts';
 import { SMALL_SCREEN, useMedia } from '../lib/media.ts';
 import { modeLabel, models } from '../state/labels.ts';
-import { useSessions } from '../state/sessions.ts';
+import { commandsIn, useSessions } from '../state/sessions.ts';
+import { homeOf } from '../state/machines.ts';
 import { BackIcon, BranchIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FastIcon, PlusIcon, SearchIcon, TuneIcon, UltracodeIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { amountText, uncountedMark } from '../state/account-spend.ts';
@@ -43,23 +44,27 @@ export interface ProviderChoice { value: WorkerCli | 'claude'; onChange: (value:
 const NO_LIMITS: readonly WorkerLimit[] = [];
 const limitPercent = (limit: WorkerLimit) => (limit.resetsAt <= Date.now() ? 0 : Math.round(limit.percent));
 const NO_MODELS: readonly { id: string; name: string }[] = [];
+const NO_ACCOUNTS: readonly AccountInfo[] = [];
+/** The machine of the session the menu is for (none: this computer): its models and agents, and no account. */
+export const TuneMachine = createContext<string | undefined>(undefined);
 const NO_OPTIONS: readonly WorkerOption[] = [];
 /** how many values an option shows side by side; more open a list */
 const INLINE_VALUES = 6;
 const INLINE_NAME = 9;
 type Side = 'account' | 'model' | `option:${string}`;
 export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, account, provider, title }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation; account?: AccountChoice; provider?: ProviderChoice; title?: string }) {
-  const workerStatus = useSessions((s) => s.workerStatus);
-  const preferences = useSessions((s) => s.preferences);
+  const machine = use(TuneMachine);
+  const workerStatus = useSessions((s) => homeOf(s, { machine }).workerStatus);
+  const preferences = useSessions((s) => homeOf(s, { machine }).preferences ?? s.preferences);
   const who = provider?.value;
   const agents = provider ? agentClis(preferences).filter((cli) => (workerStatus[cli] && agentOn(cli, preferences)) || cli === who) : [];
-  const catalog = useSessions((s) => s.models);
-  const accounts = useSessions((s) => s.accounts);
+  const catalog = useSessions((s) => homeOf(s, { machine }).models);
+  const accounts = useSessions((s) => (machine ? NO_ACCOUNTS : s.accounts));
   const sheeted = useMedia(SMALL_SCREEN);
   const agent = who && who !== 'claude' ? who : null;
-  const agentModels = useSessions((s) => (agent ? s.workerDetails[agent]?.models : undefined)) ?? NO_MODELS;
-  const settingModel = useSessions((s) => (agent ? agentModel(agent, s.preferences) : ''));
-  const knownOptions = useSessions((s) => (agent ? s.workerDetails[agent]?.options : undefined)) ?? NO_OPTIONS;
+  const agentModels = useSessions((s) => (agent ? homeOf(s, { machine }).workerDetails[agent]?.models : undefined)) ?? NO_MODELS;
+  const settingModel = useSessions((s) => (agent ? agentModel(agent, homeOf(s, { machine }).preferences ?? s.preferences) : ''));
+  const knownOptions = useSessions((s) => (agent ? homeOf(s, { machine }).workerDetails[agent]?.options : undefined)) ?? NO_OPTIONS;
   const agentOptions = agent ? tuning.agentOptions ?? knownOptions : NO_OPTIONS;
   const currentOf = (option: WorkerOption) => {
     const chosen = tuning.agentOptions ? undefined : tuning.chosen?.[option.id];
@@ -76,7 +81,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const api = agent ? undefined : ownAccount?.api;
   const ownModels = api && !runsClaude(api) ? keyModels(api.models) : null;
   // Claude Code names ultracode in /effort's hint only when it is offered (dynamic workflows on, in its /config)
-  const effortHint = useSessions((s) => (s.folderCommands[cwd] ?? s.commands).find((command) => command.name === 'effort')?.argumentHint);
+  const effortHint = useSessions((s) => commandsIn(s, cwd, machine).find((command) => command.name === 'effort')?.argumentHint);
   const ultracodeOffered = !!tuning.ultracode || effortHint === undefined || effortHint.includes('ultracode');
   const [open, setOpen] = useState(false);
   const [side, setSide] = useState<Side | null>(null);
@@ -131,7 +136,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const effort = tuning.effort && model.efforts.includes(tuning.effort) ? tuning.effort : '';
   const effortName = (value: Effort | '') => (value ? words.efforts[value] : words.defaultEffort);
   const stepName = (value: Effort | '') => (value ? words.effortSteps[value] : words.defaultEffort);
-  const agentLimit = useSessions((s) => (agent ? shortestLimit(s.workerDetails[agent]?.limits ?? NO_LIMITS) : null));
+  const agentLimit = useSessions((s) => (agent ? shortestLimit(homeOf(s, { machine }).workerDetails[agent]?.limits ?? NO_LIMITS) : null));
   const agentUsage = agentLimit ? `${limitWindowShort(agentLimit.windowMinutes)} · ${t.common.percent(limitPercent(agentLimit))}` : '';
   const mode = words.modes[tuning.permissionMode].toLowerCase();
   const efforts = providerCan(who, 'effort'), fastModes = providerCan(who, 'fastMode'), ultracodes = providerCan(who, 'ultracode');
@@ -197,6 +202,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           </button>
         </section>
       )}
+      {machine && provider && <RunsOn provider={provider} agents={agents} />}
       {agent && agentModels.length === 0 && (
         <section className="cp-tune__section">
           <p className="cp-tune__heading">{words.model}</p>
@@ -333,6 +339,32 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
         </div>
       )}
     </div>
+  );
+}
+
+/** A machine shows no account: its agents are picked here. */
+function RunsOn({ provider, agents }: { provider: ProviderChoice; agents: readonly WorkerCli[] }) {
+  const machine = use(TuneMachine);
+  const status = useSessions((s) => homeOf(s, { machine }).workerStatus);
+  const preferences = useSessions((s) => homeOf(s, { machine }).preferences ?? s.preferences);
+  const id = useId();
+  if (!agents.length) return null;
+  const words = t.composer.tune;
+  return (
+    <section className="cp-tune__section">
+      <p className="cp-tune__heading" id={id}>{words.runsOn}</p>
+      <div className="cp-tune__modes" role="radiogroup" aria-labelledby={id}>
+        {(['claude', ...agents] as const).map((each) => (
+          <button
+            key={each} type="button" role="radio" aria-checked={provider.value === each}
+            disabled={each !== 'claude' && (!!provider.blocked || status[each] !== 'ready')} onClick={() => { if (provider.value !== each) provider.onChange(each); }}
+          >
+            {agentName(each, preferences)}
+          </button>
+        ))}
+      </div>
+      {provider.blocked && <p className="cp-tune__note">{provider.blocked}</p>}
+    </section>
   );
 }
 

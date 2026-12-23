@@ -9,7 +9,7 @@ describe('mods', () => {
   });
 
   it('reads a manifest half written, or wrong, as a mod that still shows', () => {
-    assert.deepEqual(readManifest(null, 'ventes'), { name: 'ventes', description: '', icon: 'puzzle', width: MOD_SIZE.width.initial, height: MOD_SIZE.height.initial, draft: false, refresh: 0, env: [], trigger: null, pipeline: null, refreshTrigger: null, catalog: null, connection: null });
+    assert.deepEqual(readManifest(null, 'ventes'), { name: 'ventes', description: '', icon: 'puzzle', logo: null, width: MOD_SIZE.width.initial, height: MOD_SIZE.height.initial, draft: false, refresh: 0, env: [], trigger: null, pipeline: null, refreshTrigger: null, catalog: null, connection: null });
     const read = readManifest({ name: '  Mes   apps ', description: 'x'.repeat(500), icon: 'rocket', width: 5000, height: 10, draft: true }, 'apps');
     assert.equal(read.name, 'Mes apps');
     assert.equal(read.description.length, 120);
@@ -18,6 +18,11 @@ describe('mods', () => {
     assert.equal(read.height, MOD_SIZE.height.min);
     assert.equal(read.draft, true);
     assert.equal(readManifest({ icon: 'chart', width: '300' }, 'x').width, MOD_SIZE.width.initial, 'a size as text is not a size');
+  });
+
+  it('takes as a logo a shipped one or a PNG of the mod’s folder', () => {
+    for (const good of ['github', 'logo.png', 'icons/cv.png']) assert.equal(readManifest({ logo: good }, 'x').logo, good);
+    for (const bad of ['rocket', 'constructor', '../x.png', '/x.png', 'icons/../../x.png', '.store/x.png', 'x.svg', 'https://x.y/z.png', 4]) assert.equal(readManifest({ logo: bad }, 'x').logo, null, String(bad));
   });
 
   it('refreshes only at the paces the settings offer, and asks only for variables with a usable name', () => {

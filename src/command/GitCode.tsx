@@ -5,8 +5,10 @@ import { t } from '../i18n/index.ts';
 import { diffRows, type DiffRow } from '../state/diff.ts';
 import { entryAt, filesKey, pathKey, prKey, rangeKey, replyKey, threadsAt, useGit, type FileSource, type OpenFile } from '../state/git.ts';
 import { commentKey, composeReview, lineKey, rowTarget, useLineComments, useSessionComments, type LineComment } from '../state/line-comments.ts';
+import { machineOf } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Face, FileCounts, FilePath, toastFailure } from './GitParts.tsx';
+import { useReach } from './MachineBadge.tsx';
 import { AgentIcon, BackIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, MessageIcon, PencilIcon, RemoveIcon } from './Icons.tsx';
 import { Prose } from './Prose.tsx';
 import { Segmented } from './Segmented.tsx';
@@ -23,7 +25,8 @@ export function useSourceFiles(sessionId: string, root: string, source: FileSour
   const files = useGit((s) => (source.kind === 'work' ? undefined : s.files[key]));
   const asked = useRef(source);
   asked.current = source;
-  useEffect(() => { useGit.getState().readFiles(sessionId, root, asked.current); }, [sessionId, root, key, stale]);
+  const reach = useReach(machineOf(sessionId));
+  useEffect(() => { if (reach !== null) useGit.getState().readFiles(sessionId, root, asked.current); }, [sessionId, root, key, reach, stale]);
   return source.kind === 'work' ? work : files;
 }
 
@@ -91,7 +94,7 @@ function Answer({ sessionId, url, thread }: { sessionId: string; url: string; th
 }
 
 function ThreadCard({ thread, sessionId, url }: { thread: PrThread; sessionId: string; url: string | undefined }) {
-  const canAnswer = useCan('prAct') && !!url && !thread.resolved;
+  const canAnswer = useCan('prAct', useSessions((s) => s.sessions[sessionId])) && !!url && !thread.resolved;
   return (
     <div className="cp-line-comment cp-git-thread" data-resolved={thread.resolved || undefined}>
       {thread.comments.map((comment, index) => (
@@ -120,7 +123,7 @@ function Diff({ session, file, open, threads, url }: { session: SessionInfo; fil
   const words = t.session.changes;
   const rows = useMemo(() => diffRows(file.patch), [file.patch]);
   const colours = useColours(rows, file.path);
-  const canSend = useCan('send') && open.root !== '';
+  const canSend = useCan('send', session) && open.root !== '';
   const absolute = pathKey(open.root, file.path);
   const pending = useSessionComments(session.id);
   const [editing, setEditing] = useState<string | null>(null);
