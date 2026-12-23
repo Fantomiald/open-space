@@ -15,9 +15,8 @@ const LEVELS = 14;
 const SPREAD = 0.55;
 const FULL_TURN = Math.PI * 2;
 
-const HOLE = 1.6;
-const HOLE_EDGE = 1.4;
-const FADE = 0.6;
+const NEAREST = 4;
+const FADE = 0.3;
 const HALO_LARGEST = 4;
 const FAINTEST = 0.03;
 
@@ -32,10 +31,13 @@ function hill(x: number, y: number, centerX: number, centerY: number, width: num
 
 const grain = (row: number, column: number) => { const mixed = Math.sin(row * 12.9898 + column * 78.233) * 43758.5453; return mixed - Math.floor(mixed); };
 
-export function haloLight({ x, y, reach, hole, time, row, column }: { x: number; y: number; reach: number; hole: number; time: number; row: number; column: number }): number {
-  const away = Math.hypot(x, y);
-  const open = smooth(clamp((away - hole) / (SPACING * HOLE_EDGE)));
-  const fade = smooth(clamp((1 - away / reach) / FADE));
+const fromSquare = (x: number, y: number, half: number) => Math.hypot(Math.max(0, Math.abs(x) - half), Math.max(0, Math.abs(y) - half));
+
+export function haloLight({ x, y, reach, half, time, row, column }: { x: number; y: number; reach: number; half: number; time: number; row: number; column: number }): number {
+  const near = fromSquare(x, y, half), far = Math.hypot(x, y);
+  const open = smooth(clamp((near - NEAREST) / NEAREST));
+  const fade = smooth(clamp((1 - far / reach) / FADE)) * between(1, 0.45, clamp(near / (reach - half)));
+  const away = between(near, far - half, clamp(near / (SPACING * 3)));
   const wave = 0.5 + 0.5 * Math.sin(away * 0.075 - time * 1.5 + 0.9 * Math.sin(Math.atan2(y, x) * 2 + time * 0.35));
   return open * fade * (0.4 + 0.6 * wave) * between(0.6, 1, grain(row, column));
 }
@@ -89,7 +91,7 @@ export function createDotField(canvas: HTMLCanvasElement, seed: number, halo?: {
 
   const sortHalo = (seconds: number, energy: number) => {
     for (const bucket of buckets) bucket.length = 0;
-    const around = { reach: Math.min(width, height) / 2, hole: (halo!.around / 2) + SPACING * (HOLE - 1), time: seconds + offset };
+    const around = { reach: Math.min(width, height) / 2, half: halo!.around / 2, time: seconds + offset };
     for (let row = 0; row < rows; row++) {
       const y = (row - (rows - 1) / 2) * SPACING;
       for (let column = 0; column < columns; column++) {

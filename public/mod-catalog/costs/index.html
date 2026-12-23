@@ -13,7 +13,7 @@
   .pair > :is(.os-input, .os-select) { flex: none; width: 6.5rem; }
 </style>
 
-<os-loading id="loading" rows="3" block></os-loading>
+<div id="loading" class="view"><os-loading shape="bar"></os-loading><os-loading shape="stats"></os-loading><os-loading shape="chart"></os-loading><os-loading shape="sections"></os-loading></div>
 <script>
   const WORDS = {
     fr: {

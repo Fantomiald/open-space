@@ -1682,7 +1682,7 @@ button.cp-sim__status:hover { background: var(--tint-2); }
   .cp-app[data-mode='focus'][data-view] .cp-result__strip:not([data-fit]) { --thumb: 8rem; }
 }
 
-/* a view empty as a whole, or busy: the dots of a picture being drawn, in a ring around its icon (Halo) */
-.cp-halo { position: relative; display: grid; place-items: center; width: 15rem; height: 15rem; margin-block: -1.5rem -2.25rem; }
+/* a view empty as a whole, or busy: the dots of a picture being drawn, square around its icon, round at the edge (Halo) */
+.cp-halo { position: relative; display: grid; place-items: center; width: 15rem; height: 15rem; margin-block: -1.5rem -0.75rem; }
 .cp-halo > .cp-picture__field { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .cp-halo > :not(.cp-picture__field) { position: relative; }

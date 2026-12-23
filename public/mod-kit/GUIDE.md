@@ -149,7 +149,7 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 
 ### États
 
-- `<os-loading rows="3" block>` : des lignes qui respirent (et un bloc pour un graphique).
+- `<os-loading shape="board">` : la silhouette de ce qui arrive, à préférer aux lignes grises. Formes : `bar`, `stats`, `filters`, `chart`, `list`, `sections`, `board`, `tasks`, `detail`, à empiler (et à poser dans un `os-split`) pour dessiner toute la page. `<os-connect shape="…">` prend les mêmes. Sans forme, `<os-loading rows="3" block>` : des lignes qui respirent (et un bloc pour un graphique).
 - `<os-empty title="Pas encore de ventes" text="Elles s'afficheront ici.">`, `<os-error title="Impossible de lire les ventes" text="…">`.
 
 ### JavaScript : `window.OpenSpace`

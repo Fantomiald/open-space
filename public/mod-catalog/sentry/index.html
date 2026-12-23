@@ -50,8 +50,11 @@
   @container (max-width: 26rem) { .wide { display: none; } }
 </style>
 
-<os-connect id="connecting"></os-connect>
-<os-loading id="loading" rows="5" block hidden></os-loading>
+<os-connect id="connecting" shape="list"></os-connect>
+<os-split id="loading" hidden>
+  <div><os-loading shape="bar"></os-loading><os-loading shape="stats" rows="3"></os-loading><os-loading shape="filters"></os-loading><os-loading shape="list"></os-loading></div>
+  <os-detail><os-loading shape="detail"></os-loading></os-detail>
+</os-split>
 <div id="trouble" class="trouble" hidden></div>
 <os-split id="split" hidden>
   <div>

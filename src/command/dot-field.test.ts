@@ -2,15 +2,19 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { haloLight } from './dot-field.ts';
 
-const at = (x: number, y = 0, time = 0) => haloLight({ x, y, time, reach: 120, hole: 30, row: 3, column: 5 });
+const at = (x: number, y = 0, time = 0) => haloLight({ x, y, time, reach: 120, half: 20, row: 3, column: 5 });
 
-describe('the ring of dots around an icon', () => {
-  it('leaves the icon alone and fades out before the edge, all around', () => {
+describe('the dots around an icon', () => {
+  it('starts square, right around the icon', () => {
+    for (const [x, y] of [[20, 0], [20, 20], [0, 20], [22, 22]] as const) assert.equal(at(x, y), 0);
+    for (const [x, y] of [[28, 0], [28, 14], [28, 28], [0, 28]] as const) assert.ok(at(x, y) > 0);
+  });
+
+  it('ends round, before the edge', () => {
     for (let turn = 0; turn < 8; turn++) {
       const x = Math.cos(turn * Math.PI / 4), y = Math.sin(turn * Math.PI / 4);
-      assert.equal(at(x * 20, y * 20), 0);
       assert.equal(at(x * 121, y * 121), 0);
-      assert.ok(at(x * 60, y * 60) > 0);
+      assert.ok(at(x * 95, y * 95) > 0);
     }
   });
 

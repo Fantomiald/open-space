@@ -44,7 +44,7 @@
   os-split[data-bare] > os-detail { display: none; }
 </style>
 
-<os-loading id="waiting" rows="3" block></os-loading>
+<os-loading id="waiting" shape="tasks"></os-loading>
 <script>
   const WORDS = {
     fr: {
@@ -195,7 +195,7 @@
     const priorityFilter = h('select', { class: 'os-select', 'aria-label': words.priorityFilter });
     const reset = h('button', { class: 'os-button', type: 'button', 'data-variant': 'quiet', hidden: true }, words.reset);
     const filters = h('div', { class: 'filters', hidden: true }, search, tagFilter, priorityFilter, reset);
-    const loading = h('os-loading', { rows: 3, block: true });
+    const loading = h('os-loading', { shape: 'tasks' });
     const begin = h('div', { class: 'start', hidden: true });
     const board = h('os-board', { hidden: true });
     const detail = h('os-detail');
