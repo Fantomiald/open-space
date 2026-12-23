@@ -14,6 +14,7 @@ describe('the file explorer', () => {
   });
 
   it('opens a file at a line, asked again too, and never over changes not saved', () => {
+    useSessions.setState({ send: () => true });
     const { openAt } = useFiles.getState(), shown = () => useFiles.getState().explorers.s9;
     assert.equal(openAt('s9', 'src/a.swift', 24), true);
     assert.equal(openAt('s9', 'src/a.swift', 24), true);
