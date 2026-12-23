@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { DEVICE_IDLE_MS, MAX_DEVICES, OFFER_TTL_MS, verificationCode } from '../shared/devices.ts';
-import { CHALLENGE_TTL_MS, Devices, MAX_LINK_MISSES, parseLinkInput, RateLimit, TOUCH_WRITE_MS, type DeviceKey } from './devices.ts';
+import { CHALLENGE_TTL_MS, Devices, MAX_LINK_MISSES, offerUrl, parseLinkInput, RateLimit, TOUCH_WRITE_MS, type DeviceKey } from './devices.ts';
 
 const { subtle } = globalThis.crypto;
 
@@ -124,6 +124,74 @@ describe('linking a phone', () => {
     assert.equal(parseLinkInput({ ...input, name: '\u0007 ' }), null);
     assert.equal(parseLinkInput({ ...input, publicKey: { ...publicKey, x: publicKey.y } }), null);
     assert.equal(parseLinkInput({ ...input, publicKey: { ...publicKey, crv: 'P-384' } }), null);
+  });
+});
+
+describe('linking a computer', () => {
+  /** A request on a computer offer, sent through the door of `door`. */
+  async function askOn(devices: Devices, offer: { id: string; code: string }, door: 'mobile' | 'computer') {
+    const key = await phoneKey();
+    return devices.link({ id: offer.id, code: offer.code, nonce: randomBytes(16).toString('base64url'), name: 'Laptop', publicKey: key.publicKey }, 'tailscale', door);
+  }
+
+  it('closes a computer offer to a phone, and a phone offer to a computer, without counting the try', async () => {
+    const { devices } = clock();
+    const computer = devices.createOffer('tailscale', 'computer')!;
+    assert.equal(devices.offerOpen('tailscale', 'mobile'), false);
+    for (let i = 0; i < MAX_LINK_MISSES + 1; i++) assert.equal((await askOn(devices, computer, 'mobile')).kind, 'closed');
+    assert.equal((await askOn(devices, computer, 'computer')).kind, 'requested');
+    const phone = devices.createOffer('tailscale', 'mobile')!;
+    assert.equal(devices.offerOpen('tailscale', 'computer'), false);
+    assert.equal((await askOn(devices, phone, 'computer')).kind, 'closed');
+    assert.equal((await askOn(devices, phone, 'mobile')).kind, 'requested');
+  });
+
+  it('shows the kind of the offer, keeps it on the device, and reads it back after a restart', async () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'office-computer-'));
+    const file = path.join(folder, 'devices.json');
+    try {
+      const devices = new Devices({ file });
+      const offer = devices.createOffer('tailscale', 'computer')!;
+      assert.equal(devices.pairing()?.kind, 'computer');
+      const asked = await askOn(devices, offer, 'computer');
+      const requestId = asked.kind === 'requested' ? asked.requestId : '';
+      devices.decide(requestId, true);
+      assert.equal(devices.claim(requestId, offer.code, 'tailscale').kind, 'linked');
+      await linked(devices);
+      assert.deepEqual(devices.list().map((device) => device.kind), ['computer', 'mobile']);
+      assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).devices.map((device: { scope: string }) => device.scope), ['computer', 'mobile']);
+      assert.deepEqual(new Devices({ file }).list().map((device) => device.kind), ['computer', 'mobile']);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('drops a stored device of a kind it does not know', async () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'office-kind-'));
+    const file = path.join(folder, 'devices.json');
+    try {
+      await linked(new Devices({ file }));
+      const stored = JSON.parse(readFileSync(file, 'utf8'));
+      writeFileSync(file, JSON.stringify({ devices: [{ ...stored.devices[0], scope: 'server' }] }));
+      assert.equal(new Devices({ file }).list().length, 0);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('cancels a computer offer two requests used, and links nobody', async () => {
+    const { devices } = clock();
+    const offer = devices.createOffer('tailscale', 'computer')!;
+    assert.equal((await askOn(devices, offer, 'computer')).kind, 'requested');
+    assert.equal((await askOn(devices, offer, 'computer')).kind, 'cancelled');
+    assert.equal(devices.pairing(), null);
+    assert.equal(devices.list().length, 0);
+  });
+
+  it('gives a computer its own address to paste, the phone keeps /link', () => {
+    const offer = { offerId: 'id', code: 'code' };
+    assert.equal(offerUrl('https://box.example.ts.net', { ...offer, kind: 'computer' }), 'https://box.example.ts.net/computer#id.code');
+    assert.equal(offerUrl('https://box.example.ts.net', { ...offer, kind: 'mobile' }), 'https://box.example.ts.net/link#id.code');
   });
 });
 

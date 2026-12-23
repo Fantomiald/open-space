@@ -237,6 +237,7 @@ export const common = {
     claudeMissingAgents: (names: string) => `Claude Code est introuvable sur cet ordinateur: les sessions tournent sur ${names}. Ce qui demande Claude Code (ses comptes, l’usage et les tags) reste coupé.`,
     notConnected: 'Pas connecté au serveur: réessaie dans un instant.',
     notFromPhone: 'Pas autorisé depuis un téléphone.',
+    machineOffline: (name: string) => `${name} n’est pas connectée : rien n’a été envoyé.`,
     tooLong: (max: number) => `Trop long pour partir: ${max.toLocaleString('fr')} caractères au plus. Ton texte est resté dans le champ.`,
     waitingForYou: (name: string) => `${name} attend ta réponse`,
   },

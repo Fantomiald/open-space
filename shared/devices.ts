@@ -1,5 +1,5 @@
-// The phones (and any other browser) linked to this computer (server/devices.ts), through Tailscale (shared/access.ts):
-// what the desktop's Settings > Devices shows, and the verification code both screens compute
+// The phones (and any other browser) linked to this computer (server/devices.ts), and the other computers running Atrium,
+// through Tailscale (shared/access.ts): what the desktop's Settings > Devices shows, and the verification code both screens compute
 // during a pairing. Each device has a token of its own, never the master secret, and a key of its own kept by its
 // browser (WebCrypto, not extractable).
 import { ACCESS_OFF, type AccessState } from './access.ts';
@@ -22,18 +22,26 @@ export type DeviceVia = 'tailscale';
 export const DEVICE_VIAS: readonly DeviceVia[] = ['tailscale'];
 
 /**
+ * What a linked device is: a phone (or any browser) showing the page, or another computer's Atrium. Set by the offer it
+ * was linked with, each kind through its own address, and kept in devices.json (`scope`).
+ */
+export type DeviceKind = 'mobile' | 'computer';
+export const DEVICE_KINDS: readonly DeviceKind[] = ['mobile', 'computer'];
+
+/**
  * A device as the desktop's page sees it: never its token, its key nor its subscription. `lastAddress`: '' until it
  * first connected; `notifications`: whether it subscribed to them (server/push.ts).
  */
-export interface DeviceInfo { id: string; name: string; via: DeviceVia; createdAt: number; lastSeenAt: number; lastAddress: string; notifications: boolean }
+export interface DeviceInfo { id: string; name: string; kind: DeviceKind; via: DeviceVia; createdAt: number; lastSeenAt: number; lastAddress: string; notifications: boolean }
 
 /**
- * The pairing under way, through one access (`via`): the offer behind the QR code (`url`, https://<name>/link#<id>.<code>),
- * until `expiresAt`, and the request a phone made on it, with its verification code; `approved` once the desktop said
- * yes, until the phone takes its token.
+ * The pairing under way, through one access (`via`), of one `kind` of device: the offer behind the QR code (`url`,
+ * https://<name>/link#<id>.<code>, /computer# for a computer), until `expiresAt`, and the request made on it, with its
+ * verification code; `approved` once the desktop said yes, until the device takes its token.
  */
 export interface PairingState {
   via: DeviceVia;
+  kind: DeviceKind;
   url: string;
   expiresAt: number;
   request: { id: string; name: string; code: string; approved?: true } | null;

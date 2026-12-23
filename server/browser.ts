@@ -36,7 +36,7 @@ const START_TIMEOUT_MS = 15_000;
 const IDLE_MS = 10 * 60_000;
 /** a page that does not read its pictures fast enough skips some rather than piling them up */
 const MAX_PENDING_BYTES = 2_000_000;
-const BOUNDARY = 'frame';
+export const BOUNDARY = 'frame';
 /** The headers of a picture of the stream, written as soon as the one before ends (picturePart). */
 export const PICTURE_HEAD = `--${BOUNDARY}\r\nContent-Type: image/jpeg\r\n\r\n`;
 /**

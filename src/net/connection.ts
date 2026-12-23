@@ -3,9 +3,11 @@
 // socket opens with a proof signed by the key its browser keeps (lib/device-key.ts), and a device the server no longer
 // knows goes to /link. It reconnects on its own and tells apart a stopped server from a browser that is not
 // authorised, and lets the store resynchronise after each (re)connection.
+import { QUIET } from '../../shared/machines.ts';
 import { MAX_TEXT, type ClientMessage, type ServerMessage } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useFiles } from '../state/files.ts';
+import { offlineName, unheard } from '../state/machines.ts';
 import { can } from '../state/scope.ts';
 import { batched } from '../state/batch.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -38,6 +40,12 @@ function send(message: ClientMessage): boolean {
     return false;
   }
   if (socket?.readyState === WebSocket.OPEN) {
+    // a machine that is away takes nothing: said here, by its name, and the text stays in the field
+    const away = offlineName(useSessions.getState().machines, message);
+    if (away !== null) {
+      if (!QUIET.has(message.t)) useSessions.getState().toast('error', t.common.notices.machineOffline(away));
+      return false;
+    }
     socket.send(JSON.stringify(message));
     return true;
   }
@@ -85,7 +93,7 @@ export function connect() {
     socket = ws;
     ws.onopen = () => {
       attempts = 0;
-      useSessions.setState({ connection: 'live' });
+      useSessions.setState((s) => ({ connection: 'live', machines: unheard(s.machines) }));
     };
     ws.onmessage = (event) => {
       let message: ServerMessage;

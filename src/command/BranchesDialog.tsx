@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n/index.ts';
 import { folderName, formatAge } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
+import { placeOf } from '../state/machines.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { branchLines, checkedByDefault, keyOf, loss, type BranchLine } from '../state/worktrees.ts';
 import { CheckIcon, CleanIcon, CloseIcon, BranchIcon } from './Icons.tsx';
+import { AwayNote, MachineBadge, useReach } from './MachineBadge.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Modal } from './Modal.tsx';
 import { SessionPin, StatusPin } from './SessionFace.tsx';
@@ -23,26 +25,36 @@ function LineFace({ line }: { line: BranchLine }) {
  * lose. Nothing goes before the click on Clean.
  */
 export function BranchesDialog() {
-  const cwd = useSessions((s) => s.branchesFor);
-  return cwd ? <BranchesPanel cwd={cwd} /> : null;
+  const asked = useSessions((s) => s.branchesFor);
+  return asked ? <BranchesPanel key={placeOf(asked.machine, asked.cwd)} {...asked} /> : null;
 }
 
-function BranchesPanel({ cwd }: { cwd: string }) {
-  const list = useSessions((s) => s.branchLists[cwd]);
+function BranchesPanel({ cwd, machine }: { cwd: string; machine?: string }) {
+  const list = useSessions((s) => s.branchLists[placeOf(machine, cwd)]);
   const sessions = useSessions((s) => s.sessions);
   const openBranches = useSessions((s) => s.openBranches);
   const send = useSessions((s) => s.send);
   // a phone lists the branches; cleaning them needs the desktop's leave (Settings > Devices)
-  const cleans = useCan('cleanBranches');
+  const cleans = useCan('cleanBranches', { machine });
+  const reach = useReach(machine);
+  // a machine back after a cut is asked again; one removed takes its panel with it
+  const reached = useRef(reach);
+  useEffect(() => {
+    if (!reach || reach === reached.current) return;
+    reached.current = reach;
+    send({ t: 'branches', cwd, machine });
+  }, [reach, cwd, machine, send]);
+  const removed = useSessions((s) => !!machine && !s.machines[machine]);
+  useEffect(() => { if (removed) openBranches(null); }, [removed, openBranches]);
   const now = useNow(60_000);
-  const lines = useMemo(() => (list ? branchLines(list.rows, Object.values(sessions)) : []), [list, sessions]);
+  const lines = useMemo(() => (list ? branchLines(list.rows, Object.values(sessions), machine) : []), [list, sessions, machine]);
   const [checked, setChecked] = useState<Set<string> | null>(null);
   const [cleaning, setCleaning] = useState(false);
   // refused as a whole (the error shows as a toast): the button can be used again
   const refused = useSessions((s) => s.toasts.findLast((toast) => toast.kind === 'error')?.id);
   useEffect(() => { setCleaning(false); }, [refused]);
   // a new answer (opened, or after cleaning): the merged ones are checked again
-  useEffect(() => { if (list) { setChecked(checkedByDefault(branchLines(list.rows, Object.values(useSessions.getState().sessions)))); setCleaning(false); } }, [list]);
+  useEffect(() => { if (list) { setChecked(checkedByDefault(branchLines(list.rows, Object.values(useSessions.getState().sessions), machine))); setCleaning(false); } }, [list, machine]);
   const words = t.branches.panel;
   const repo = list?.root ? folderName(list.root) : folderName(cwd);
   const close = () => openBranches(null);
@@ -60,7 +72,7 @@ function BranchesPanel({ cwd }: { cwd: string }) {
     if (!picked.length) return;
     setCleaning(true);
     // what was seen of each: one that got work since is left by the server
-    send({ t: 'cleanBranches', cwd, branches: picked.map(({ row }) => ({ branch: row.branch, folder: row.folder, head: row.head, dirty: row.dirty })) });
+    send({ t: 'cleanBranches', cwd, machine, branches: picked.map(({ row }) => ({ branch: row.branch, folder: row.folder, head: row.head, dirty: row.dirty })) });
   };
 
   return (
@@ -68,9 +80,11 @@ function BranchesPanel({ cwd }: { cwd: string }) {
       <div className="cp-branches">
         <header className="cp-branches__head">
           <h2>{words.title(repo)}</h2>
+          <MachineBadge session={{ machine }} since={false} />
           <button type="button" className="cp-icon-button cp-own-close" aria-label={words.close} title={words.close} onClick={close}><CloseIcon /></button>
         </header>
-        {!list ? <p className="cp-muted cp-branches__empty">{words.loading}</p>
+        <AwayNote machine={machine} className="cp-muted cp-branches__empty" />
+        {!list ? reach !== null && <p className="cp-muted cp-branches__empty">{words.loading}</p>
           : !list.root ? <EmptyState icon={<BranchIcon />} title={t.common.empty.notRepo} text={words.notRepo} />
             : lines.length === 0 ? <EmptyState icon={<CleanIcon />} title={t.common.empty.branches} text={words.empty} /> : (
               <ul className="cp-branches__list" aria-label={words.list}>

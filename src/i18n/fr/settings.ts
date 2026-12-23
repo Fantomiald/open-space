@@ -67,8 +67,8 @@ export const settings = {
     },
   },
   devices: {
-    step1: 'Comment ton téléphone rejoint cet ordinateur',
-    step2: 'Téléphones liés',
+    step1: 'Comment ton téléphone ou un autre ordinateur rejoint celui-ci',
+    step2: 'Appareils liés',
     tailscale: {
       title: 'Tailscale',
       hint: 'Tailscale doit être installé sur cet ordinateur et sur le téléphone, dans le même réseau Tailscale. Ça marche aussi sur le même Wi-Fi, en connexion directe, et en 4G.',
@@ -99,6 +99,12 @@ export const settings = {
     },
     reason: (detail: string) => `Raison: ${detail}`,
     add: 'Ajouter un téléphone',
+    addComputer: 'Lier un ordinateur',
+    paste: 'Sur l’autre ordinateur, colle cette adresse dans Réglages > Machines. Elle ne marche qu’une fois.',
+    may: 'Un ordinateur lié peut faire ici autant qu’une session SSH, terminal compris. Les clés et les comptes enregistrés dans Atrium lui restent fermés.',
+    compareComputer: 'Vérifie que l’autre ordinateur affiche le même code:',
+    linkingComputer: 'Autorisé: l’ordinateur se connecte…',
+    kinds: { mobile: 'Téléphone', computer: 'Ordinateur' },
     missingStep: 'Tailscale n’est pas prêt: active-le d’abord à l’étape 1, et suis ce qu’il demande.',
     full: (max: number) => `${max} appareils au plus: révoque-en un pour en ajouter un autre.`,
     scan: 'Scanne ce code avec l’appareil photo du téléphone. Il ne marche qu’une fois.',
@@ -117,8 +123,8 @@ export const settings = {
     notificationsOn: 'Activées',
     notificationsOff: 'Désactivées',
     never: 'jamais',
-    emptyTitle: 'Aucun téléphone lié',
-    empty: 'Un téléphone lié voit et pilote tes sessions, sans toucher aux réglages ni aux clés.',
+    emptyTitle: 'Aucun appareil lié',
+    empty: 'Un téléphone lié voit et pilote tes sessions, sans toucher aux réglages ni aux clés. Un autre ordinateur peut aussi être lié, pour lancer des sessions ici.',
     rename: 'Renommer',
     nameLabel: 'Nom de l’appareil',
     save: 'Enregistrer',
@@ -142,8 +148,40 @@ export const settings = {
       branches: { title: 'Branches', hint: 'Fusionner et nettoyer les branches d’une session.' },
       triggers: { title: 'Déclencheurs', hint: 'Lancer ou arrêter un déclencheur.' },
       preferences: { title: 'Affichage', hint: 'Changer l’affichage du fil (heures, durée des tours, détail des actions), qui s’applique aussi à l’ordinateur.' },
-      full: { title: 'Accès complet', hint: 'Il fait tout comme l’ordinateur: réglages, clés, terminal, mises à jour. Seulement pour un téléphone à toi.' },
+      full: { title: 'Accès complet', hint: 'Il fait tout comme l’ordinateur: réglages, clés, terminal, mises à jour. Lier un autre ordinateur se fait seulement ici. Seulement pour un téléphone à toi.' },
     },
+  },
+  machines: {
+    add: 'Ajouter une machine',
+    how: 'Sur l’autre ordinateur, obtiens son adresse avec « Lier un ordinateur » dans Réglages > Appareils, ou avec npm run machine -- link, et colle-la ici.',
+    link: 'Lier',
+    reaching: 'Connexion à la machine…',
+    compare: 'Vérifie que la machine affiche le même code, puis autorise-le là-bas:',
+    cancel: 'Annuler',
+    stopped: 'La liaison s’est arrêtée avant la réponse de la machine. Réessaie.',
+    one: 'Une seule machine pour l’instant: retire celle-ci pour en lier une autre.',
+    states: {
+      connecting: 'Connexion…',
+      online: 'En ligne',
+      offline: 'Hors ligne',
+      revoked: 'Elle ne connaît plus cet ordinateur: retire-la, ou lie-la à nouveau avec une nouvelle adresse.',
+    },
+    offlineSince: (when: string) => `Hors ligne depuis ${when}`,
+    older: (theirs: string | undefined, ours: string) => {
+      const its = theirs ? `Son Atrium (${theirs})` : 'Son Atrium';
+      return `${its} est plus ancien que celui d’ici (${ours}): mets à jour Atrium sur la machine.`;
+    },
+    newer: (theirs: string | undefined, ours: string) => {
+      const its = theirs ? `Son Atrium (${theirs})` : 'Son Atrium';
+      return `${its} est plus récent que celui d’ici (${ours}): mets à jour Atrium sur cet ordinateur.`;
+    },
+    retry: 'Réessayer',
+    rename: 'Renommer',
+    nameLabel: 'Nom de la machine',
+    save: 'Enregistrer',
+    remove: 'Retirer',
+    removeAsk: (name: string) => `Retirer ${name} ? Ses sessions quittent cette liste, et continuent là-bas.`,
+    revokeThere: (name: string) => `${name} ne peut pas être prévenue maintenant: révoque aussi cet ordinateur là-bas (dans ses Réglages > Appareils, ou avec npm run machine -- revoke).`,
   },
   prefs: {
     open: 'Ouvrir',
@@ -156,11 +194,11 @@ export const settings = {
     close: 'Fermer les réglages',
     searchKeys: (keys: string) => `Chercher un réglage (${keys})`,
     sections: {
-      general: 'Général', sessions: 'Nouvelles sessions', claude: 'Claude Code', accounts: 'Comptes', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', devices: 'Appareils', keys: 'Clés',
+      general: 'Général', sessions: 'Nouvelles sessions', claude: 'Claude Code', accounts: 'Comptes', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', devices: 'Appareils', machines: 'Machines', keys: 'Clés',
       usage: 'Usage et coûts', shortcuts: 'Raccourcis', logs: 'Journaux', about: 'À propos', tags: 'Tags et sections',
     },
     /** more words the search finds a whole section by */
-    keywords: { devices: 'téléphone mobile tailscale QR code iPhone Android appairer lier' },
+    keywords: { devices: 'téléphone mobile ordinateur tailscale QR code iPhone Android appairer lier', machines: 'distante ordinateur serveur server VPS SSH tailscale ajouter lier' },
     intros: {
       general: 'La langue, l’affichage des fils, les sons et les notifications.',
       tags: 'Ce que tes sessions portent et où elles se rangent. À la main avec la touche T, ou tout seul avec les règles.',
@@ -170,7 +208,8 @@ export const settings = {
       folders: 'Les sessions ne peuvent travailler que dans ces dossiers et leurs sous-dossiers. Plus le dossier des notes du tableau.',
       office: 'Les fenêtres, les couleurs et le fil.',
       connections: 'Déclencheurs automatiques, bots de messagerie et programmes qui pilotent Atrium.',
-      devices: 'Les téléphones liés à Atrium. Chaque navigateur se lie à part.',
+      devices: 'Les téléphones et ordinateurs liés à Atrium. Chacun se lie à part.',
+      machines: 'D’autres ordinateurs qui font tourner Atrium, pilotés d’ici. Leurs sessions tournent là-bas, avec leurs clés et leurs comptes.',
       keys: 'Collées une fois, données aux agents par leur nom. Personne ne voit leur valeur, toi compris.',
       usage: 'Ce que tes agents ont consommé sur cet ordinateur.',
       shortcuts: 'Tout se fait aussi au clavier. Clique sur un raccourci pour le changer.',

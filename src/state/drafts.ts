@@ -16,8 +16,8 @@ export function writeDraft(sessionId: string, text: string) {
 }
 
 /** Forgets the drafts of the sessions that are gone. */
-export function keepDrafts(sessionIds: readonly string[]) {
+export function keepDrafts(keeps: (sessionId: string) => boolean) {
   const drafts = all();
-  const kept = Object.fromEntries(Object.entries(drafts).filter(([id]) => id === LAUNCHER_DRAFT || sessionIds.includes(id)));
+  const kept = Object.fromEntries(Object.entries(drafts).filter(([id]) => id === LAUNCHER_DRAFT || keeps(id)));
   if (Object.keys(kept).length !== Object.keys(drafts).length) writePreference(KEY, kept);
 }

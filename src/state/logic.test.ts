@@ -6,7 +6,7 @@ import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, 
 import { asideQuestion, commandSuggestions, findCommands, ownCommand, sessionCommands, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
 import { diffRows } from './diff.ts';
 import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placement, removeFrom, replaceIn, retile } from './stack.ts';
-import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningDrawings, runningShells, type FeedItem } from './feed.ts';
+import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, pageCopy, threadOf, currentTurn, turnPhase, turnWord, runningDrawings, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
 import { attentionKind, attentionQueue, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, relaysAtLimit, sessionsSignal, tabTitle } from './queue.ts';
@@ -353,6 +353,10 @@ describe('buildFeed', () => {
     ];
     const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
     assert.deepEqual(publishedPages(items), [{ url: 'https://claude.ai/artifact/a', title: 'Plan v2', copy: '/attachments/f00.html' }, { url: 'https://claude.ai/artifact/b', title: 'Report', copy: null }]);
+    // a page of a machine: its single stored copy, fetched through this computer
+    assert.equal(publishedPages(items, 'abcd1234_s1')[0].copy, '/machines/abcd1234/attachments/f00.html');
+    assert.equal(pageCopy({ bundle: 'f00.site', stored: 'f00.html' }, 'abcd1234_s1'), '/machines/abcd1234/attachments/f00.html');
+    assert.equal(pageCopy({ bundle: 'f00.site', stored: 'f00.html' }, 's1'), '/pages/f00/');
   });
 
   it('lists the claude.ai pages the messages link to, and the last one the user sent or the session published', () => {

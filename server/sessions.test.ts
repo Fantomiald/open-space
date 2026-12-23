@@ -1891,6 +1891,25 @@ describe('a normal turn', () => {
     await manager.shutdown();
   });
 
+  it('tells back on a session the id a page gave its request, never on a copy of it', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const { id, ref } = await manager.create({ cwd: projectA(), text: 'hi', ref: 'asked-1' });
+    assert.equal(ref, 'asked-1');
+    assert.equal(find(id).ref, 'asked-1');
+    processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'Hello', duration_ms: 9 });
+    assert.equal((await manager.duplicate(id)).ref, undefined);
+  });
+
+  it('never tells that id on a session refused for want of a place: the page would take it as started and drop what was typed', async () => {
+    const { manager, messages } = setup({ maxLive: 1 });
+    await manager.init();
+    await manager.create({ cwd: projectA(), text: 'busy' });
+    await assert.rejects(manager.create({ cwd: projectA(), text: 'one more', ref: 'asked-2' }), /1/);
+    assert.deepEqual(messages.filter((message) => message.t === 'session' && message.session.ref), []);
+  });
+
   it('duplicates a session: same folder and settings, its conversation forked at the first message, the original left alone', async () => {
     const { manager, processes, find } = setup();
     await manager.init();

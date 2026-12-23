@@ -1,4 +1,4 @@
-// The devices linked to this computer (a phone, through `tailscale serve`): each with a token of its own, of which only
+// The devices linked to this computer (a phone or another computer, through `tailscale serve`): each with a token of its own, of which only
 // the hash is kept, and the public half of a key its browser keeps (WebCrypto P-256, not extractable). The token rides
 // in a cookie; before each WebSocket the browser also signs a nonce the server just gave it, so a copied cookie is not
 // enough. Linking goes through an offer the desktop shows as a QR code (2 min, single use), a request the phone makes on
@@ -6,7 +6,7 @@
 // Offers, requests and nonces live in memory; the devices in OFFICE_DIR/devices.json (0600). Everything here is pure
 // but the file, which a null `file` leaves out (the tests).
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
-import { DEVICE_IDLE_MS, DEVICE_VIAS, deviceName, MAX_DEVICES, OFFER_TTL_MS, verificationCode, type DeviceInfo, type DeviceVia } from '../shared/devices.ts';
+import { DEVICE_IDLE_MS, DEVICE_KINDS, DEVICE_VIAS, deviceName, MAX_DEVICES, OFFER_TTL_MS, verificationCode, type DeviceInfo, type DeviceKind, type DeviceVia } from '../shared/devices.ts';
 import { isJson } from './json.ts';
 import { isApnsRegistration, parseActivityToken, type ApnsRegistration } from './apns.ts';
 import { isPushSubscription, type PushSubscription } from './push.ts';
@@ -19,7 +19,7 @@ export interface DeviceKey { kty: 'EC'; crv: 'P-256'; x: string; y: string }
  * `push`: its subscription to notifications (server/push.ts), one at most; `apns`: the native app's token for Apple's
  * push service instead (server/apns.ts). Both go with the device.
  */
-export interface Device extends Omit<DeviceInfo, 'notifications'> { tokenHash: string; publicKey: DeviceKey; scope: 'mobile'; push?: PushSubscription; apns?: ApnsRegistration; /** the token of the native app's running Live Activity (server/glance-sender.ts) */ activity?: string }
+export interface Device extends Omit<DeviceInfo, 'notifications' | 'kind'> { tokenHash: string; publicKey: DeviceKey; scope: DeviceKind; push?: PushSubscription; apns?: ApnsRegistration; /** the token of the native app's running Live Activity (server/glance-sender.ts) */ activity?: string }
 
 /** How long a nonce given before a WebSocket may be signed and used, once. */
 export const CHALLENGE_TTL_MS = 30_000;
@@ -93,20 +93,24 @@ export type ClaimOutcome = { kind: 'pending' } | { kind: 'linked'; cookie: strin
 
 interface Request { id: string; name: string; publicKey: DeviceKey; code: string; status: 'pending' | 'approved' | 'refused' | 'cancelled'; expiresAt: number; polls: RateLimit }
 /**
- * `via`: the access the QR code leads to, the only one its requests and claims are taken from. `misses`: the wrong
+ * `via`: the access the QR code leads to, the only one its requests and claims are taken from. `kind`: what it links, a
+ * request for the other kind finds no offer. `misses`: the wrong
  * tries on it (a wrong code, a malformed body); at MAX_LINK_MISSES the offer is cancelled.
  */
-interface Offer { id: string; code: string; via: DeviceVia; expiresAt: number; burned: boolean; misses: number; request: Request | null }
+interface Offer { id: string; code: string; via: DeviceVia; kind: DeviceKind; expiresAt: number; burned: boolean; misses: number; request: Request | null }
 
 /** What the desktop is shown of the pairing under way (shared/devices.ts PairingState, without its address). */
-export interface Pairing { offerId: string; code: string; via: DeviceVia; expiresAt: number; request: { id: string; name: string; code: string; approved?: true } | null }
+export interface Pairing { offerId: string; code: string; via: DeviceVia; kind: DeviceKind; expiresAt: number; request: { id: string; name: string; code: string; approved?: true } | null }
+
+/** The address an offer is given at (the QR code, or what is pasted on the other computer): each kind has its page. */
+export const offerUrl = (address: string, { kind, offerId, code }: Pick<Pairing, 'kind' | 'offerId' | 'code'>) => `${address}/${kind === 'computer' ? 'computer' : 'link'}#${offerId}.${code}`;
 
 const isDevice = (raw: unknown): raw is Device => isJson(raw) && typeof raw.id === 'string' && ID.test(raw.id) && deviceName(raw.name) === raw.name
   && typeof raw.tokenHash === 'string' && /^[0-9a-f]{64}$/.test(raw.tokenHash) && parseDeviceKey(raw.publicKey) !== null
-  && typeof raw.createdAt === 'number' && typeof raw.lastSeenAt === 'number' && typeof raw.lastAddress === 'string' && raw.scope === 'mobile'
+  && typeof raw.createdAt === 'number' && typeof raw.lastSeenAt === 'number' && typeof raw.lastAddress === 'string' && DEVICE_KINDS.includes(raw.scope as DeviceKind)
   && (raw.via === undefined || DEVICE_VIAS.includes(raw.via as DeviceVia));
 
-const infoOf = ({ id, name, via, createdAt, lastSeenAt, lastAddress, push, apns }: Device): DeviceInfo => ({ id, name, via, createdAt, lastSeenAt, lastAddress, notifications: !!push || !!apns });
+const infoOf = ({ id, name, scope, via, createdAt, lastSeenAt, lastAddress, push, apns }: Device): DeviceInfo => ({ id, name, kind: scope, via, createdAt, lastSeenAt, lastAddress, notifications: !!push || !!apns });
 
 export class Devices {
   private readonly file: string | null;
@@ -140,10 +144,10 @@ export class Devices {
   }
 
   /** A new offer for the QR code, leading to one access; null when MAX_DEVICES are linked already. */
-  createOffer(via: DeviceVia): { id: string; code: string; expiresAt: number } | null {
+  createOffer(via: DeviceVia, kind: DeviceKind = 'mobile'): { id: string; code: string; expiresAt: number } | null {
     this.forgetIdle();
     if (this.devices.length >= MAX_DEVICES) return null;
-    this.offer = { id: newId(), code: newSecret(), via, expiresAt: this.now() + OFFER_TTL_MS, burned: false, misses: 0, request: null };
+    this.offer = { id: newId(), code: newSecret(), via, kind, expiresAt: this.now() + OFFER_TTL_MS, burned: false, misses: 0, request: null };
     return { id: this.offer.id, code: this.offer.code, expiresAt: this.offer.expiresAt };
   }
 
@@ -155,18 +159,18 @@ export class Devices {
     if (!offer || (offer.request && offer.request.status !== 'pending' && offer.request.status !== 'approved')) return null;
     const { request } = offer;
     return {
-      offerId: offer.id, code: offer.code, via: offer.via, expiresAt: request?.expiresAt ?? offer.expiresAt,
+      offerId: offer.id, code: offer.code, via: offer.via, kind: offer.kind, expiresAt: request?.expiresAt ?? offer.expiresAt,
       request: request && { id: request.id, name: request.name, code: request.code, ...(request.status === 'approved' ? { approved: true as const } : {}) },
     };
   }
 
   /**
-   * Whether an offer is open (shown, or its request waiting), through this access: without one, /link answers at once
-   * and counts nothing (an offer for the other access is none here).
+   * Whether an offer is open (shown, or its request waiting), through this access and for this kind of device: without
+   * one, /link and /link/computer answer at once and count nothing (an offer for the other one is none here).
    */
-  offerOpen(via: DeviceVia): boolean {
+  offerOpen(via: DeviceVia, kind: DeviceKind = 'mobile'): boolean {
     const offer = this.liveOffer();
-    return !!offer && offer.via === via && (!offer.request || offer.request.status === 'pending' || offer.request.status === 'approved');
+    return !!offer && offer.via === via && offer.kind === kind && (!offer.request || offer.request.status === 'pending' || offer.request.status === 'approved');
   }
 
   /**
@@ -174,9 +178,9 @@ export class Devices {
    * second one cancels both (someone else holds the QR code), and so do MAX_LINK_MISSES wrong tries: the desktop is told,
    * nothing is linked. A stranger can thus cancel the offer open, never keep the next one from working.
    */
-  async link(input: LinkInput | null, via: DeviceVia): Promise<LinkOutcome> {
+  async link(input: LinkInput | null, via: DeviceVia, kind: DeviceKind = 'mobile'): Promise<LinkOutcome> {
     const offer = this.liveOffer();
-    if (!offer || !this.offerOpen(via)) return { kind: 'closed' };
+    if (!offer || !this.offerOpen(via, kind)) return { kind: 'closed' };
     if (!input || offer.id !== input.id || !secretsMatch(offer.code, input.code)) {
       if (++offer.misses < MAX_LINK_MISSES) return { kind: 'refused' };
       this.cancel(offer);
@@ -222,13 +226,13 @@ export class Devices {
     if (this.devices.length >= MAX_DEVICES) return { kind: 'full' };
     const token = newSecret();
     const at = this.now();
-    const device: Device = { id: newId(), name: request.name, via, tokenHash: digest(token).toString('hex'), publicKey: request.publicKey, createdAt: at, lastSeenAt: at, lastAddress: '', scope: 'mobile' };
+    const device: Device = { id: newId(), name: request.name, via, tokenHash: digest(token).toString('hex'), publicKey: request.publicKey, createdAt: at, lastSeenAt: at, lastAddress: '', scope: offer.kind };
     this.devices.push(device);
     this.save();
     return { kind: 'linked', cookie: `${device.id}.${token}`, device };
   }
 
-  /** A device of the computer's own Tailscale account, linked without an offer (Preferences.tailscaleTrust). */
+  /** A device of the computer's own Tailscale account, linked without an offer (Preferences.tailscaleTrust): a phone, never a computer. */
   linkTrusted(name: string, publicKey: DeviceKey, via: DeviceVia): ClaimOutcome {
     this.forgetIdle();
     if (this.devices.length >= MAX_DEVICES) return { kind: 'full' };

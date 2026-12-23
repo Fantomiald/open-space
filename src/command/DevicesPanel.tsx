@@ -1,15 +1,16 @@
-// Settings > Devices, in two steps. 1: how a phone reaches this computer, Tailscale (on the same Wi-Fi as on 4G),
+// Settings > Devices, in two steps. 1: how a phone or another computer reaches this one, Tailscale (on the same Wi-Fi as on 4G),
 // switched on here and shown as it really is (shared/access.ts): off, on but waiting with the step that fixes it, or
 // ready with its address. 2: "Add a phone", never silently disabled: while Tailscale is not ready it says which step is
 // missing and takes the user there; once it is, the pairing's QR code. The phone that scans it asks for access with a name and a 6-digit code it computed, which this screen shows too: the user allows it only when
-// both match. Then the list: each device's name, when it was added and last seen, from where, and the way to
+// both match. "Link a computer" does the same for another computer running Atrium, with an
+// address to copy instead of the QR code. Then the list: each device's name, phone or computer, when it was added and last seen, from where, and the way to
 // rename or revoke one, or all of them. Last, what the phones may do beyond following and driving the sessions
 // (Preferences.devicePermissions, server/device-scope.ts), and what their notifications say (Preferences.pushDetail,
 // server/push.ts): each phone turns its own on, the list shows which did. Only the browsers of this computer get this panel (and the
-// messages behind it), and a phone the desktop gave full access, without the permissions: they are set at the computer only.
+// messages behind it), and a phone the desktop gave full access, without the permissions nor "Link a computer": both are the computer's only.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { accessShown, type AccessState } from '../../shared/access.ts';
-import { DEVICE_PERMISSIONS, MAX_DEVICE_NAME, spacedCode, type DeviceInfo, type DevicePermission, type DevicePermissions, type PairingState } from '../../shared/devices.ts';
+import { DEVICE_PERMISSIONS, MAX_DEVICE_NAME, spacedCode, type DeviceInfo, type DeviceKind, type DevicePermission, type DevicePermissions, type PairingState } from '../../shared/devices.ts';
 import type { ClientMessage, Preferences } from '../../shared/protocol.ts';
 import { PUSH_DETAILS, type PushDetail } from '../../shared/push.ts';
 import { locale, t } from '../i18n/index.ts';
@@ -17,7 +18,7 @@ import { formatAgo } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 import { isDevice } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, AutomatonIcon, BellIcon, BranchIcon, FolderIcon, GlobeIcon, KeyIcon, LockIcon, NotesIcon, OffIcon, PaletteIcon, PhoneIcon, PlusIcon, ReadyIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
+import { AlertIcon, AutomatonIcon, BellIcon, BranchIcon, FolderIcon, GlobeIcon, KeyIcon, LockIcon, MachineIcon, NotesIcon, OffIcon, PaletteIcon, PhoneIcon, PlusIcon, ReadyIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { Choice, EmptyCard, Row } from './PrefsRow.tsx';
 import { QrCode } from './QrCode.tsx';
@@ -42,7 +43,7 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
   // the missing step done, its notice goes
   useEffect(() => { if (ready && notice === 'missing') setNotice(null); }, [ready, notice]);
 
-  const add = () => {
+  const add = (kind: DeviceKind) => {
     if (full) { setNotice('full'); return; }
     if (!ready) {
       setNotice('missing');
@@ -51,7 +52,7 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
       return;
     }
     setNotice(null);
-    send({ t: 'deviceOffer', via: 'tailscale' });
+    send({ t: 'deviceOffer', via: 'tailscale', kind });
   };
 
   return (
@@ -65,7 +66,7 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
       {devices.length > 0 && (
         <div className="cp-keys__tools">
           {devices.length > 1 && !revokingAll && <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={() => setRevokingAll(true)}>{words.revokeAll}</button>}
-          {!pairing && <button type="button" className="cp-button" data-size="small" onClick={add}><PlusIcon />{words.add}</button>}
+          {!pairing && <AddButtons add={add} size="small" />}
         </div>
       )}
       {notice && !pairing && <p className="cp-keys__warning" role="status"><AlertIcon />{notice === 'full' ? words.full(max) : words.missingStep}</p>}
@@ -90,15 +91,29 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
         </div>
       ) : (
         <EmptyCard icon={<PhoneIcon />} title={words.emptyTitle} text={words.empty}>
-          {!pairing && <button type="button" className="cp-button" onClick={add}><PlusIcon />{words.add}</button>}
+          {!pairing && <AddButtons add={add} />}
         </EmptyCard>
       )}
+      {/* the card of a computer being linked says it already */}
+      {pairing?.kind !== 'computer' && <p className="cp-keys__storage"><LockIcon />{words.may}</p>}
       <p className="cp-keys__storage"><PhoneIcon />{words.expiry}</p>
 
       <PushDetailChoice detail={wanted.pushDetail} onChange={(pushDetail) => change({ pushDetail })} />
 
       {!onDevice && <Permissions permissions={wanted.devicePermissions} onChange={(devicePermissions) => change({ devicePermissions })} />}
     </section>
+  );
+}
+
+/** The two things to link: a phone (or any browser), or another computer that runs Atrium (from this computer only: the server refuses it to a phone). */
+function AddButtons({ add, size }: { add: (kind: DeviceKind) => void; size?: 'small' }) {
+  const words = t.settings.devices;
+  const onDevice = useSessions((s) => isDevice(s.scope));
+  return (
+    <span className="cp-keys__confirm-buttons">
+      <button type="button" className="cp-button" data-size={size} onClick={() => add('mobile')}><PlusIcon />{words.add}</button>
+      {!onDevice && <button type="button" className="cp-button" data-size={size} onClick={() => add('computer')}><MachineIcon />{words.addComputer}</button>}
+    </span>
   );
 }
 
@@ -187,14 +202,29 @@ const countdown = (ms: number) => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };
 
-/** The QR code while no phone has scanned it, then the request: its name and code, to refuse or allow. */
+/** The QR code, or for a computer the address to copy, while nothing asked; then the request: its name and code, to refuse or allow. */
 function Pairing({ pairing }: { pairing: PairingState }) {
   const now = useNow(1000);
   // the link is a secret good for one phone and two minutes: it stays hidden until asked for
   const [linkShown, setLinkShown] = useState(false);
   const words = t.settings.devices;
   const { request } = pairing;
+  const computer = pairing.kind === 'computer';
   const left = <span className="cp-devices__left">{words.expiresIn(countdown(pairing.expiresAt - now))}</span>;
+  const cancel = <button type="button" className="cp-button" data-size="small" onClick={() => send({ t: 'deviceOfferCancel' })}>{words.cancel}</button>;
+  if (!request && computer) {
+    return (
+      <div className="cp-prefs__card cp-devices__pairing">
+        <div className="cp-devices__steps">
+          <p>{words.paste}</p>
+          <div className="cp-devices__link"><Copyable text={pairing.url} /></div>
+          <p>{words.may}</p>
+          {left}
+          {cancel}
+        </div>
+      </div>
+    );
+  }
   if (!request) {
     return (
       <div className="cp-prefs__card cp-devices__pairing">
@@ -210,7 +240,7 @@ function Pairing({ pairing }: { pairing: PairingState }) {
           )}
           <span className="cp-keys__confirm-buttons">
             <button type="button" className="cp-button" data-size="small" data-variant="quiet" aria-expanded={linkShown} onClick={() => setLinkShown(!linkShown)}>{linkShown ? words.hideLink : words.showLink}</button>
-            <button type="button" className="cp-button" data-size="small" onClick={() => send({ t: 'deviceOfferCancel' })}>{words.cancel}</button>
+            {cancel}
           </span>
         </div>
       </div>
@@ -220,9 +250,10 @@ function Pairing({ pairing }: { pairing: PairingState }) {
     <div className="cp-prefs__card cp-devices__pairing" role="alert">
       <div className="cp-devices__steps">
         <p>{words.asks(request.name)}</p>
-        {request.approved ? <p>{words.linking}</p> : (
+        {request.approved ? <p>{computer ? words.linkingComputer : words.linking}</p> : (
           <>
-            <p>{words.compare}</p>
+            {computer && <p>{words.may}</p>}
+            <p>{computer ? words.compareComputer : words.compare}</p>
             <output className="cp-devices__code">{spacedCode(request.code)}</output>
             {left}
             <span className="cp-keys__confirm-buttons">
@@ -272,11 +303,14 @@ function DeviceRow({ device }: { device: DeviceInfo }) {
   }
   return (
     <tr>
-      <td className="cp-keys__name">{device.name}</td>
+      <td className="cp-keys__name">{device.name} <span className="cp-devices__kind">{words.kinds[device.kind]}</span></td>
       <td className="cp-keys__scope"><span className="cp-devices__label">{words.columns.added} </span>{new Date(device.createdAt).toLocaleDateString(locale())}</td>
       <td className="cp-keys__when"><span className="cp-devices__label">{words.columns.seen} </span>{device.lastAddress ? formatAgo(now - device.lastSeenAt) : words.never}</td>
       <td className="cp-keys__used"><code>{device.lastAddress}</code></td>
-      <td className="cp-devices__push" data-on={device.notifications}><BellIcon muted={!device.notifications} />{device.notifications ? words.notificationsOn : words.notificationsOff}</td>
+      {/* a computer gets no notification */}
+      {device.kind === 'computer'
+        ? <td />
+        : <td className="cp-devices__push" data-on={device.notifications}><BellIcon muted={!device.notifications} />{device.notifications ? words.notificationsOn : words.notificationsOff}</td>}
       <td className="cp-keys__actions">
         <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={() => setMode('rename')}>{words.rename}</button>
         <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={() => setMode('revoke')}>{words.revoke}</button>

@@ -2,13 +2,14 @@
 // malformed messages are dropped (null), strings are bounded.
 import { isAccountColor } from '../shared/account-colors.ts';
 import { apiKeyFor, MAX_KEY, parseAccountApi } from '../shared/api-accounts.ts';
+import { MACHINE_ID } from '../shared/machines.ts';
 import { MESSENGER_ID, parseMessengerInput } from '../shared/messengers.ts';
 import { RUN_ID } from '../shared/automata.ts';
 import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
 import { MAX_TEAM_TASK, MEMBER_ID, parseTeamInput, TEAM_ID } from '../shared/teams.ts';
 import { AGENT_ID, parseAgent } from '../shared/agents.ts';
 import { choiceChanges, storedChoices } from '../shared/agent-options.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type SessionOptions } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type ServerMessage, type SessionOptions } from '../shared/protocol.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
 import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
@@ -21,7 +22,7 @@ import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/ter
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
 import { asArray, asJson, asNumber, isJson } from './json.ts';
-import { DEVICE_VIAS, deviceName, type DeviceVia } from '../shared/devices.ts';
+import { DEVICE_KINDS, DEVICE_VIAS, deviceName, type DeviceKind, type DeviceVia } from '../shared/devices.ts';
 import { ID as DEVICE_ID, SECRET as DEVICE_SECRET } from './devices.ts';
 import { parseActivityToken, parseApnsRegistration } from './apns.ts';
 import { browserSubscription, parsePushSubscription } from './push.ts';
@@ -29,6 +30,8 @@ import { isLimitChoice } from './limit-question.ts';
 import { isWorkerCli } from '../shared/protocol.ts';
 
 export const MAX_NAME = 40;
+/** A machine's link as printed: an address and the offer after it. */
+const MAX_LINK = 500;
 /** The search over every session's threads takes a few words. */
 const MAX_QUERY = 200;
 /** Pictures per message, and the size of one in base64 (Claude takes 5 MB a picture; the page shrinks them first). */
@@ -95,6 +98,12 @@ function parseImages(raw: unknown): ImageUpload[] | undefined | null {
   return images.length ? images : undefined;
 }
 
+/** What is told when `message` is refused: a request for a session is named, so that the page stops waiting for that one. */
+export function refusal(message: ClientMessage, text: string): Extract<ServerMessage, { t: 'toast' }> {
+  const ref = message.t === 'create' ? message.options.ref : undefined;
+  return { t: 'toast', kind: 'error', text, ...(ref ? { ref } : {}) };
+}
+
 function parseOptions(raw: unknown): SessionOptions | null {
   const options = asJson(raw);
   const cwd = boundedString(options.cwd, 1000);
@@ -127,6 +136,10 @@ function parseOptions(raw: unknown): SessionOptions | null {
   if (options.permissionMode !== undefined) {
     if (!isPermissionMode(options.permissionMode)) return null;
     result.permissionMode = options.permissionMode;
+  }
+  if (options.ref !== undefined) {
+    if (typeof options.ref !== 'string' || !/^[\w-]{1,64}$/.test(options.ref)) return null;
+    result.ref = options.ref;
   }
   if (options.name !== undefined) {
     const name = boundedString(options.name, MAX_NAME);
@@ -209,6 +222,12 @@ function parseAnswers(raw: unknown): Record<string, string> | null {
   return answers;
 }
 
+/** A message about a folder, with the machine it names; null when that is none: without the field the message would run here. */
+function aboutFolder(raw: { machine?: unknown }, message: ClientMessage): ClientMessage | null {
+  if (raw.machine === undefined) return message;
+  return typeof raw.machine === 'string' && MACHINE_ID.test(raw.machine) ? { ...message, machine: raw.machine } as ClientMessage : null;
+}
+
 /** The user's bust is 20 x 21 pixels: a few kilobytes at most. */
 
 export function parseClientMessage(raw: unknown): ClientMessage | null {
@@ -217,7 +236,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
   switch (raw.t) {
     case 'create': {
       const options = parseOptions(raw.options);
-      return options ? { t: 'create', options } : null;
+      return options ? aboutFolder(raw, { t: 'create', options }) : null;
     }
     case 'send': {
       const text = boundedString(raw.text, MAX_TEXT);
@@ -307,12 +326,12 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'folderInfo': {
       const cwd = boundedString(raw.cwd, 4096);
-      return cwd ? { t: 'folderInfo', cwd } : null;
+      return cwd ? aboutFolder(raw, { t: 'folderInfo', cwd }) : null;
     }
     case 'branch': return sessionId && BRANCH_ACTIONS.some((action) => action === raw.action) ? { t: 'branch', sessionId, action: raw.action as BranchAction } : null;
     case 'branches': {
       const cwd = boundedString(raw.cwd, 4096);
-      return cwd ? { t: 'branches', cwd } : null;
+      return cwd ? aboutFolder(raw, { t: 'branches', cwd }) : null;
     }
     case 'cleanBranches': {
       const cwd = boundedString(raw.cwd, 4096);
@@ -326,7 +345,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
         if (typeof item.head !== 'string' || !COMMIT.test(item.head) || !Number.isInteger(item.dirty) || (item.dirty as number) < 0) return null;
         branches.push({ branch, folder, head: item.head, dirty: item.dirty as number });
       }
-      return { t: 'cleanBranches', cwd, branches };
+      return aboutFolder(raw, { t: 'cleanBranches', cwd, branches });
     }
     case 'rename': {
       const name = boundedString(raw.name, MAX_NAME);
@@ -350,7 +369,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && browser ? { t: 'accountsBrowser', sessionId, browser } : null;
     }
     case 'log': return sessionId ? { t: 'log', sessionId, after: Math.max(0, Math.floor(asNumber(raw.after))) } : null;
-    case 'directories': return { t: 'directories' };
+    case 'directories': return aboutFolder(raw, { t: 'directories' });
     case 'getLogs': return { t: 'getLogs' };
     case 'stopLogs': return { t: 'stopLogs' };
     case 'clearLogs': return { t: 'clearLogs' };
@@ -409,9 +428,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const id = asNumber(raw.id, -1);
       if (query === null || !Number.isInteger(id) || id < 0) return null;
       // a session's folder (its own, on the server) or a folder of the launcher, never both
-      if (raw.sessionId !== undefined) return sessionId && raw.cwd === undefined ? { t: 'findPaths', id, query, sessionId } : null;
+      // a session's id says its machine itself
+      if (raw.sessionId !== undefined) return sessionId && raw.cwd === undefined && raw.machine === undefined ? { t: 'findPaths', id, query, sessionId } : null;
       const cwd = boundedString(raw.cwd, 4096);
-      return cwd ? { t: 'findPaths', id, query, cwd } : null;
+      return cwd ? aboutFolder(raw, { t: 'findPaths', id, query, cwd }) : null;
     }
     case 'writeFile': {
       const at = relativePath(raw.path);
@@ -464,7 +484,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'conversations': {
       const cwd = boundedString(raw.cwd, 4096);
       const query = boundedString(raw.query, 200);
-      return cwd ? { t: 'conversations', cwd, ...(query ? { query } : {}) } : null;
+      return cwd ? aboutFolder(raw, { t: 'conversations', cwd, ...(query ? { query } : {}) }) : null;
     }
     case 'saveAgent': {
       const agent = parseAgent(raw.agent);
@@ -608,14 +628,25 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const input = parseBrowserInput(raw.input);
       return sessionId && input ? { t: 'browserInput', sessionId, lane: laneNumber(raw.lane), input } : null;
     }
-    case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) ? { t: 'deviceOffer', via: raw.via as DeviceVia } : null;
-    case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': return { t: raw.t };
+    case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) && DEVICE_KINDS.includes(raw.kind as DeviceKind) ? { t: 'deviceOffer', via: raw.via as DeviceVia, kind: raw.kind as DeviceKind } : null;
+    case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': case 'unlinkMe': return { t: raw.t };
     case 'deviceDecide': return typeof raw.requestId === 'string' && DEVICE_SECRET.test(raw.requestId) && typeof raw.allow === 'boolean' ? { t: 'deviceDecide', requestId: raw.requestId, allow: raw.allow } : null;
     case 'deviceRename': {
       const name = deviceName(raw.name);
       return typeof raw.id === 'string' && DEVICE_ID.test(raw.id) && name ? { t: 'deviceRename', id: raw.id, name } : null;
     }
     case 'deviceRevoke': return typeof raw.id === 'string' && DEVICE_ID.test(raw.id) ? { t: 'deviceRevoke', id: raw.id } : null;
+    case 'machineLink': {
+      const address = boundedString(raw.address, MAX_LINK);
+      return address ? { t: 'machineLink', address } : null;
+    }
+    case 'machineLinkCancel': return { t: 'machineLinkCancel' };
+    case 'machineRename': case 'machineRemove': case 'machineRetry': {
+      if (typeof raw.id !== 'string' || !MACHINE_ID.test(raw.id)) return null;
+      if (raw.t !== 'machineRename') return { t: raw.t, id: raw.id };
+      const name = deviceName(raw.name);
+      return name ? { t: raw.t, id: raw.id, name } : null;
+    }
     case 'terminalOpen': {
       const size = terminalSize(raw), requestId = identifier(raw.requestId);
       return sessionId && requestId && size ? { t: 'terminalOpen', sessionId, requestId, ...size } : null;

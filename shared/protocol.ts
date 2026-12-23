@@ -24,7 +24,8 @@ import type { ShortcutAction } from './shortcuts.ts';
 import type { ModInfo, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
 import type { CostReport } from './usage.ts';
-import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
+import type { MachineInfo, MachineKnown, MachineLinking, MachineSnapshot } from './machines.ts';
+import type { DeviceKind, DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
 import type { PushDetail } from './push.ts';
 import type { SavedTag, TagFallback, TagsByHand } from './tags.ts';
 
@@ -388,6 +389,10 @@ export const ISOLATE_MODES = ['busy', 'always', 'never'] as const;
 export type IsolateMode = (typeof ISOLATE_MODES)[number];
 
 export interface SessionInfo {
+  /** the machine it runs on (shared/machines.ts), set by this computer: its id then carries that prefix */
+  machine?: string;
+  /** SessionOptions.ref of the request that started it */
+  ref?: string;
   /** also the Claude Code session id (the same UUID is used for --session-id and --resume) */
   id: string;
   name: string;
@@ -718,6 +723,8 @@ export interface SessionOptions {
   provider?: WorkerCli | 'claude';
   /** the model of that agent for this session ('' or absent: the setting's); `model` stays Claude's */
   providerModel?: string;
+  /** a page's own id for this request, told back on the session and on what refuses it: how it knows which one it asked for */
+  ref?: string;
   /** that agent's own options for this session, by id (effort, speed…) */
   providerOptions?: Record<string, string>;
 }
@@ -990,9 +997,9 @@ export interface LogEntry { at: number; level: 'error' | 'info'; source: 'server
 export const MAX_SERVER_LOG = 500;
 
 export type ClientMessage =
-  | { t: 'create'; options: SessionOptions }
+  | { t: 'create'; options: SessionOptions; /** a machine this computer drives (shared/machines.ts), instead of it */ machine?: string }
   /** the Claude Code conversations of a folder, to resume one; with `query`, those whose messages contain its words */
-  | { t: 'conversations'; cwd: string; query?: string }
+  | { t: 'conversations'; cwd: string; query?: string; machine?: string }
   | { t: 'send'; sessionId: string; text: string; images?: ImageUpload[]; files?: string[] }
   | { t: 'answer'; sessionId: string; requestId: string; decision: PermissionDecision }
   /** answers to an AskUserQuestion call: question text -> chosen label(s) or the user's own text */
@@ -1062,23 +1069,23 @@ export type ClientMessage =
    */
   | { t: 'forget'; sessionId: string; branch?: 'merge' | 'keep' | 'discard' }
   /** what a folder is in git, for the launcher (answered with `folderInfo`) */
-  | { t: 'folderInfo'; cwd: string }
+  | { t: 'folderInfo'; cwd: string; machine?: string }
   /**
    * an isolated session's branch: merge it into its base (asked of the session, then checked), open a pull request
    * (asked of the session), throw it away, look at it again, or put a failed merge aside
    */
   | { t: 'branch'; sessionId: string; action: BranchAction }
   /** the branches of a folder's repository (answered with `branches`) */
-  | { t: 'branches'; cwd: string }
+  | { t: 'branches'; cwd: string; machine?: string }
   /** removes these branches of a folder's repository and their worktrees; a session left on one goes back to the main checkout */
-  | { t: 'cleanBranches'; cwd: string; branches: CleanedBranch[] }
+  | { t: 'cleanBranches'; cwd: string; branches: CleanedBranch[]; machine?: string }
   /** events of a session after a sequence number (0 = from the start) */
   | { t: 'log'; sessionId: string; after: number }
   /** the server's lines of Settings > Logs (answered with `logs`), or none of them any more */
   | { t: 'getLogs' }
   | { t: 'stopLogs' }
   | { t: 'clearLogs' }
-  | { t: 'directories' }
+  | { t: 'directories'; machine?: string }
   /** a new session that goes on from this one's conversation, which stays as it is */
   | { t: 'duplicate'; sessionId: string }
   /** runs `claude update`; the answer comes as claudeUpdate */
@@ -1122,7 +1129,7 @@ export type ClientMessage =
    * folder, or in a folder of the launcher before its session exists (answered with `paths` carrying the same `id`)
    */
   | { t: 'findPaths'; id: number; query: string; sessionId: string }
-  | { t: 'findPaths'; id: number; query: string; cwd: string }
+  | { t: 'findPaths'; id: number; query: string; cwd: string; machine?: string }
   /** turns Remote Control on or off for a session (its process starts if needed, and stays while it is on) */
   /** changes the model, the effort, ultracode, fast mode or the permission mode of a session, at once if its process runs, else from its next launch ('' : the default) */
   | ({ t: 'tune'; sessionId: string } & TuneChange)
@@ -1228,16 +1235,27 @@ export type ClientMessage =
   | { t: 'browserInput'; sessionId: string; lane: number; input: BrowserInput }
   /**
    * Settings > Devices (shared/devices.ts), from a browser of this computer only (never a device, server/device-scope.ts):
-   * a new offer for the QR code, through one access (it replaces the one shown), the offer put away, the yes or no to a
-   * phone's request, a device renamed, one unlinked, or all of them; Tailscale tried again now
+   * a new offer for the QR code, through one access and for one kind of device, a phone or another computer (it replaces
+   * the one shown), the offer put away, the yes or no to the request made on it, a device renamed, one unlinked, or all of them; Tailscale tried again now
    */
-  | { t: 'deviceOffer'; via: DeviceVia }
+  | { t: 'deviceOffer'; via: DeviceVia; kind: DeviceKind }
   | { t: 'accessRetry' }
   | { t: 'deviceOfferCancel' }
   | { t: 'deviceDecide'; requestId: string; allow: boolean }
   | { t: 'deviceRename'; id: string; name: string }
   | { t: 'deviceRevoke'; id: string }
   | { t: 'deviceRevokeAll' }
+  /** from a linked computer only (server/computer-scope.ts): it unlinks itself */
+  | { t: 'unlinkMe' }
+  /**
+   * The machines this computer drives (shared/machines.ts), from a browser of this computer only: link the one that
+   * printed `address` (the link to paste), give up, rename one, forget one, try one again now
+   */
+  | { t: 'machineLink'; address: string }
+  | { t: 'machineLinkCancel' }
+  | { t: 'machineRename'; id: string; name: string }
+  | { t: 'machineRemove'; id: string }
+  | { t: 'machineRetry'; id: string }
   /** the integrated terminal (shared/terminal.ts): a new tab with a shell in the session's folder, answered by `terminalTabs` */
   | { t: 'terminalOpen'; sessionId: string; cols: number; rows: number; /** echoed back to this page only, by terminalOpened */ requestId: string }
   /** this page shows the tab: it gets its recent output once (`replay`), then what follows; `terminalDetach` stops that */
@@ -1250,12 +1268,21 @@ export type ClientMessage =
   /** kills the tab's shell and removes the tab */
   | { t: 'terminalClose'; terminalId: string };
 
-export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+/** `machine`: on what a machine sent that no prefixed id says it of (an answer about one of its folders, its models). */
+export type ServerMessage = OwnMessage & { machine?: string };
+
+type OwnMessage =
+  /** the machines this computer drives, and the link being made to one; a phone gets no address */
+  | { t: 'machines'; machines: (Omit<MachineInfo, 'address'> & { address?: string })[]; linking: MachineLinking | null }
+  /** a machine's sessions and what it says of itself, told anew at each connection of this page's link to it */
+  | MachineSnapshot
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** the machines this computer drives, each with its last sessions known */ machines?: (Omit<MachineKnown, 'address'> & { address?: string })[]; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** to a linked computer only: the version of Atrium here */ version?: string; /** to a linked computer only: a random id of this run of the server */ boot?: string; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
   | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[] }
   /** the questions Claude's usage limit asks now (server/limit-question.ts), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
   | { t: 'absence'; absence: Absence }
+  /** to a linked computer only: the message it sent with this `mid` is done with here (server/once.ts), not to be sent again */
+  | { t: 'took'; mid: string }
   /** a linked device's scope changed (the desktop's Settings > Devices): to that device only */
   | { t: 'deviceScope'; scope: DeviceScope }
   /** whether the server holds this device's subscription now: to that device only */
@@ -1345,7 +1372,8 @@ export type ServerMessage =
   | { t: 'modEnv'; id: string; env: Record<string, string> }
   /** a value a mod's page saved (null: none) */
   | { t: 'modStore'; id: string; name: string; value: unknown }
-  | { t: 'toast'; kind: 'info' | 'error'; text: string }
+  /** `ref`: an error that refuses the request for a session of that id (SessionOptions.ref) */
+  | { t: 'toast'; kind: 'info' | 'error'; text: string; ref?: string }
   /** the server's lines of Settings > Logs, oldest first, redacted (server/server-log.ts); `cleared`: emptied from a page, every page empties its own toasts too */
   | { t: 'logs'; entries: LogEntry[]; cleared?: true }
   /** a line the server just kept for Settings > Logs, redacted */

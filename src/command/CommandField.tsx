@@ -5,9 +5,10 @@ import { providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from
 import { fold, foldQuery } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
+import { homeOf, machineOf, onComputer } from '../state/machines.ts';
 import { usePhone } from '../lib/phone.ts';
 import { commandAt, commandSuggestions, sessionCommands, typedName, withOwnCommands } from '../state/commands.ts';
-import type { PathScope } from '../state/path-mentions.ts';
+import { machineOfScope, type PathScope } from '../state/path-mentions.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { agentName } from '../state/agent-name.ts';
 import { FileIcon, FolderIcon } from './Icons.tsx';
@@ -22,20 +23,21 @@ const MAX_SUGGESTIONS = 8;
 export interface Mentionable { name: string; detail: string; session: SessionInfo; run?: string }
 
 /** The sessions to name with "@" (the server introduces them to Claude, see Sessions.introduceMentioned), but `exceptId`. */
-export function useMentionable(exceptId?: string): Mentionable[] {
+export function useMentionable(exceptId?: string, machine = machineOf(exceptId ?? '') ?? undefined): Mentionable[] {
   const sessions = useSessions((s) => s.sessions);
   const runs = useSessions((s) => s.teams.runs);
   return useMemo(() => {
     const own = exceptId ? sessions[exceptId]?.team?.runId : undefined;
-    const pipelines = runs.flatMap((run) => {
+    // a session names those of its own computer: a machine knows none of this one's, and pipelines are this one's
+    const pipelines = machine ? [] : runs.flatMap((run) => {
       const lead = run.leadSessionId ? sessions[run.leadSessionId] : undefined;
       if (run.ended || !lead || run.id === own) return [];
       return [{ name: run.teamName, run: run.id, session: { ...lead, name: run.teamName, title: run.teamName, tags: run.tags ?? [] }, detail: t.composer.composer.pipeline(lead.name) }];
     });
-    const others = Object.values(sessions).filter((other) => other.id !== exceptId)
+    const others = onComputer(Object.values(sessions), machine).filter((other) => other.id !== exceptId)
       .map((other) => ({ name: other.name, session: other, detail: [folderName(other.cwd), other.resting ? t.composer.composer.resting : ''].filter(Boolean).join(' · ') }));
     return [...pipelines, ...others];
-  }, [sessions, runs, exceptId]);
+  }, [sessions, runs, exceptId, machine]);
 }
 
 /**
@@ -129,8 +131,10 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   useImperativeHandle(ref, () => area.current!, []);
   /** where the caret is in the value, as the user moves it */
   const [caret, setCaret] = useState(value.length);
-  const claudeCommands = useSessions((s) => commandsIn(s, cwd));
-  const agents = useSessions((s) => s.preferences.agents);
+  // a session or a folder of a machine has that machine's commands
+  const home = machineOfScope(paths);
+  const claudeCommands = useSessions((s) => commandsIn(s, cwd, home));
+  const agents = useSessions((s) => homeOf(s, { machine: home ?? undefined }).preferences?.agents);
   const agentLabel = provider && provider !== 'claude' ? agentName(provider, { agents }) : null;
   const searchKeys = useShortcutText('search');
   const commands = useMemo(() => {

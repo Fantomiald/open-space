@@ -68,8 +68,8 @@ export function withCondition({ cwd, team }: TriggerInput, on: boolean, folder: 
 }
 
 /** The folders a trigger is likely to be made for: those of the sessions, then the allowed roots, each once. */
-export function folderChoices(sessions: readonly Pick<SessionInfo, 'cwd' | 'worktree'>[], roots: readonly string[]): string[] {
-  return [...new Set([...sessions.filter((session) => !session.worktree).map((session) => session.cwd), ...roots])].sort((a, b) => a.localeCompare(b));
+export function folderChoices(sessions: readonly Pick<SessionInfo, 'cwd' | 'worktree' | 'machine'>[], roots: readonly string[]): string[] {
+  return [...new Set([...sessions.filter((session) => !session.worktree && !session.machine).map((session) => session.cwd), ...roots])].sort((a, b) => a.localeCompare(b));
 }
 
 const NAMED_FIELDS = ['name', 'cwd', 'prompt', 'kind', 'cron', 'permissionMode', 'team', 'model', 'effort', 'role', 'once', 'script'] as const;

@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { FileChange, SessionChanges, SessionInfo } from '../../shared/protocol.ts';
 import { gitSummary } from '../state/pending.ts';
 import { usePendingLater } from '../state/pending-later.ts';
 import { ExternalLinkIcon, PlanIcon, PullRequestIcon, DiffIcon, CheckIcon, RefreshIcon, MessageIcon, PencilIcon, RemoveIcon } from './Icons.tsx';
+import { AwayNote, useReach } from './MachineBadge.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { t } from '../i18n/index.ts';
 import { formatShortCount, homeRelative, splitPath } from '../lib/format.ts';
@@ -232,7 +233,8 @@ export function ChangesView({ session, changes, onRefresh }: { session: SessionI
   const pending = useSessionComments(session.id);
   const { put, drop, clear, type, keepDraft, dropDraft } = useLineComments.getState();
   const sendText = useSessions((s) => s.sendText);
-  const canSend = useCan('send');
+  const canSend = useCan('send', session);
+  const reach = useReach(session.machine);
   const [editing, setEditing] = useState<{ sessionId: string; key: string } | null>(null);
   const byKey = useMemo(() => new Map(pending.map((comment) => [commentKey(comment), comment])), [pending]);
   const left = useMemo(() => {
@@ -258,9 +260,9 @@ export function ChangesView({ session, changes, onRefresh }: { session: SessionI
     sendAll,
   } : null;
   const settled = changes ? changes.touched - files.length : 0;
-  const summary = !changes ? t.session.changes.computing : files.length === 0 ? null : (
-    <>{t.session.files(files.length)} · <LineCounts added={changes.added} removed={changes.removed} /></>
-  );
+  // nothing to announce as being computed while the machine does not answer
+  let summary: ReactNode = !changes && reach !== null ? t.session.changes.computing : null;
+  if (files.length > 0 && changes) summary = <>{t.session.files(files.length)} · <LineCounts added={changes.added} removed={changes.removed} /></>;
   const refresh = <button type="button" className="cp-button" data-variant="quiet" onClick={onRefresh}><RefreshIcon />{t.session.panel.refresh}</button>;
   const footer = commenting && pending.length > 0 ? <ReviewBar count={pending.length} fileCount={new Set(pending.map((comment) => comment.path)).size} onClear={() => { clear(session.id); close(); }} onSend={sendAll} /> : null;
   return (
@@ -272,6 +274,7 @@ export function ChangesView({ session, changes, onRefresh }: { session: SessionI
         sendAll();
       }}
     >
+        <AwayNote machine={session.machine} />
         <PullRequestCard session={session} />
         {changes && files.length === 0 && (
           changes.touched === 0

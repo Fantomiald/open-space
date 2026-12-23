@@ -13,7 +13,7 @@ import { relativePath } from './messages.ts';
 import { resolveInside } from './paths.ts';
 import { MAX_UPLOAD_BYTES, saveUpload, uploadPath } from './uploads.ts';
 import { principalOf, checkUpgrade, clearedSessionCookie, clientAddress, deviceCookie, hasSessionCookie, hostAllowed, hostKind, originAllowed, parseRequestUrl, phoneModsHost, secretsMatch, sessionCookie, viaOf, type AccessPolicy, type DeviceOf, type Principal } from './security.ts';
-import type { DevicePermissions, DeviceVia } from '../shared/devices.ts';
+import type { DeviceKind, DevicePermissions, DeviceVia } from '../shared/devices.ts';
 import { parseClaimInput, parseLinkInput, parseTrustedInput, type ClaimOutcome, type DeviceKey, type LinkInput, type LinkOutcome } from './devices.ts';
 import { ID_PATTERN } from '../shared/push.ts';
 import { parsePushSubscription, type PushSubscription } from './push.ts';
@@ -35,6 +35,9 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
 };
 
+/** What who asks for a file of a machine may do here: read a session's files, send a file from Atrium's own page. */
+export interface MachineCaller { files: boolean; ownPage: boolean }
+
 export interface WebServerOptions {
   policy: AccessPolicy;
   distDir: string;
@@ -55,10 +58,12 @@ export interface WebServerOptions {
     authenticate: DeviceOf;
     challenge: (deviceId: string) => string;
     proofValid: (deviceId: string, proof: string | null) => boolean;
-    /** whether an offer is open through that access: without one, /link answers 404 at once */
-    offerOpen: (via: DeviceVia) => boolean;
+    /** whether that device is another computer (server/computer-scope.ts), not a phone: asked before the phones' permissions */
+    computer: (deviceId: string) => boolean;
+    /** whether an offer for that kind of device is open through that access: without one, its path answers 404 at once */
+    offerOpen: (via: DeviceVia, kind: DeviceKind) => boolean;
     /** a request on the open offer, through that access; null: a body that is not one, counted as a wrong try */
-    link: (input: LinkInput | null, via: DeviceVia) => Promise<LinkOutcome>;
+    link: (input: LinkInput | null, via: DeviceVia, kind: DeviceKind) => Promise<LinkOutcome>;
     claim: (requestId: string, code: string, via: DeviceVia) => ClaimOutcome;
     /** whether `tailscale serve` names the computer's own Tailscale account (its Tailscale-User-Login) while the user trusts it */
     trusted: (login: string) => boolean;
@@ -72,6 +77,8 @@ export interface WebServerOptions {
   };
   /** the real path of a file of a session's folder (see files.ts), previewed by its explorer under /files/ */
   sessionFile?: (sessionId: string, relative: string, fromDevice: boolean) => string | null;
+  /** /machines/<id>/…: the files of a linked machine, for a caller let in here (server/machine-files.ts) */
+  machineFiles?: (req: http.IncomingMessage, res: http.ServerResponse, url: URL, may: MachineCaller) => void;
   /** what Settings > Devices lets the phones do now (Preferences.devicePermissions): a device reads /files/ only with `files` or `full` */
   devicePermissions?: () => DevicePermissions;
   log: (message: string, error?: unknown) => void;
@@ -160,6 +167,8 @@ const SVG_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src
 
 /** The /link page (src/link/): its own script and style, its own endpoints, the installed app's manifest, nothing else. */
 const LINK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** Where a request on an offer goes, for each kind of device: a path finds no offer of the other kind. */
+const OFFER_PATHS = new Map<string, DeviceKind>([['/link', 'mobile'], ['/link/computer', 'computer']]);
 /** What the /link endpoints take: a few short fields. */
 const MAX_LINK_BODY = 4096;
 /** POST /device/deny and /device/allow: the proof, a session and its request, nothing else (the path is the decision, never "always"). */
@@ -174,6 +183,54 @@ const PAGE_SKELETON = '<!doctype html><meta charset="utf-8"><meta name="viewport
  * viewer closes on it, Viewer.tsx).
  */
 const ESCAPE_RELAY = "<script>addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('open-space:escape','*')})</script>";
+
+const typeOf = (file: string) => TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+const IMMUTABLE = 'private, max-age=31536000, immutable';
+const pageHeaders = (csp: string) => ({
+  'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': IMMUTABLE,
+  'Content-Security-Policy': csp, 'Referrer-Policy': 'no-referrer',
+});
+
+/**
+ * How a file is answered, decided by the name it is asked by: here, and for the files of a machine (machine-files.ts).
+ * `ranged`: a part of it may be asked for; `page`: it is shown as one.
+ */
+export interface Served { headers: http.OutgoingHttpHeaders; ranged?: boolean; page?: boolean }
+
+/** /attachments/<name>: what a session sent or published, `title` the name to download it under (?name=), null to show it. */
+export function attachmentAnswer(name: string, title: string | null): Served {
+  const extension = path.extname(name).slice(1);
+  const shown = title === null;
+  const headers = { 'Content-Type': typeOf(name), 'Cache-Control': IMMUTABLE };
+  // a page (an artifact, or an HTML file sent) is shown when asked without a name to download it under, sandboxed (see PAGE_CSP)
+  if (name.endsWith('.html') && shown) return { page: true, headers: pageHeaders(PAGE_CSP) };
+  // a video is played, by ranges: the browser asks for the parts it needs to start, then to jump ahead
+  if (VIDEO_EXTENSIONS.has(extension) && shown) return { ranged: true, headers };
+  // a sound too, played in the thread's small player
+  const sound = PREVIEW_TYPES[extension.toLowerCase()];
+  if (sound?.startsWith('audio/') && shown) return { ranged: true, headers: { ...headers, 'Content-Type': sound } };
+  if (TEXT_EXTENSIONS.has(extension) && shown) return { headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': 'sandbox' } };
+  // pictures are shown; any other file a session sent never runs in the page: it is downloaded
+  const saved = (title ?? name).replace(/[^\w.\- ]/g, '_').slice(0, 120) || name;
+  return {
+    headers: {
+      ...headers,
+      ...(extension === 'svg' ? { 'Content-Security-Policy': SVG_CSP } : {}),
+      ...(shown && SHOWN_EXTENSIONS.has(extension) ? {} : { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${saved}"` }),
+    },
+  };
+}
+
+/** /uploads/<id>: a file the user sent: a picture, a PDF, a video or a sound played, a text read, anything else downloaded. */
+export function uploadAnswer(fileName: string, download: boolean): Served {
+  const extension = path.extname(fileName).slice(1).toLowerCase(), type = PREVIEW_TYPES[extension];
+  if (type && !download) return { ranged: true, headers: { 'Content-Type': type, 'Cache-Control': IMMUTABLE, ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) } };
+  if (TEXT_EXTENSIONS.has(extension) && !download) return { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': 'sandbox' } };
+  return { ranged: true, headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': IMMUTABLE, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}` } };
+}
+
+/** /files/<session>/<path>: the file changes as the session works: asked again each time; an SVG never runs anything (see SVG_CSP). */
+export const previewAnswer = (type: string): Served => ({ ranged: true, headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) } });
 
 type McpOptions = NonNullable<WebServerOptions['mcp']>;
 
@@ -209,6 +266,16 @@ export function createWebServer(options: WebServerOptions) {
   /** a browser of this computer with the master cookie, or a linked device under the phone's name (security.ts principalOf) */
   const principalOfRequest = (req: http.IncomingMessage) => principalOf(policy, req, deviceOf);
   const authorised = (req: http.IncomingMessage) => principalOfRequest(req) !== null;
+  const fromComputer = (caller: Principal | null) => caller?.kind === 'device' && !!options.devices?.computer(caller.deviceId);
+  /**
+   * A session's files: a linked computer reads them; a phone only while the desktop lets phones read them or gave them
+   * full access (asked again on each request).
+   */
+  const mayReadFiles = (caller: Principal) => {
+    if (caller.kind !== 'device' || fromComputer(caller)) return true;
+    const permissions = options.devicePermissions?.();
+    return !!(permissions?.files || permissions?.full);
+  };
   // the WebSocket under each name the page may be opened by (wss for the phone's https): Safari does not count it as 'self'
   const appCsp = () => [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", `img-src 'self' data: blob:`,
@@ -278,7 +345,8 @@ export function createWebServer(options: WebServerOptions) {
 
   async function transcribe(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
-    if (!originAllowed(policy, req) || !authorised(req)) { res.writeHead(403).end(); return; }
+    const caller = principalOfRequest(req);
+    if (!originAllowed(policy, req) || !caller || fromComputer(caller)) { res.writeHead(403).end(); return; }
     if (!options.transcribe) { res.writeHead(404).end(); return; }
     const locale = url.searchParams.get('locale') ?? '';
     if (!/^[a-z]{2,3}(-[A-Z]{2})?$/.test(locale)) { res.writeHead(400).end(); return; }
@@ -301,10 +369,7 @@ export function createWebServer(options: WebServerOptions) {
   }
 
   function sendPage(res: http.ServerResponse, page: string, csp: string) {
-    res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable',
-      'Content-Security-Policy': csp, 'Referrer-Policy': 'no-referrer',
-    });
+    res.writeHead(200, pageHeaders(csp));
     res.end(`${/^\s*<!doctype/i.test(page) ? page : `${PAGE_SKELETON}${page}`}${ESCAPE_RELAY}`);
   }
 
@@ -500,7 +565,7 @@ export function createWebServer(options: WebServerOptions) {
 
   /**
    * The phone linking itself (server/devices.ts), under the phone's Tailscale name only and from the /link page only
-   * (its Origin):
+   * (its Origin); another computer links the same way, through POST /link/computer and /link/claim:
    * GET /link, the page (no cookie needed); POST /link, its request on the offer scanned; POST /link/claim, asked until
    * the desktop decides, which hands it its device cookie; POST /device/challenge, the nonce a linked device signs
    * before each WebSocket. Bodies are short JSON, checked field by field (devices.ts parseLinkInput), wrong tries counted per offer (5 cancel it), a request's claims bounded.
@@ -539,6 +604,8 @@ export function createWebServer(options: WebServerOptions) {
       // a nonce it was just given, signed by its key, as before a WebSocket
       const caller = principalOfRequest(req);
       if (caller?.kind !== 'device') { res.writeHead(401, headers).end(); req.resume(); return; }
+      // a phone's notifications, which a linked computer has none of
+      if (fromComputer(caller)) { res.writeHead(403, headers).end(); req.resume(); return; }
       const raw = await readJson(req, res);
       if (raw === undefined) return;
       if (!isJson(raw) || !devices.proofValid(caller.deviceId, typeof raw.proof === 'string' ? raw.proof : null)) { res.writeHead(401, headers).end(); return; }
@@ -568,14 +635,15 @@ export function createWebServer(options: WebServerOptions) {
       else sendJson(res, 403, { reason: outcome.kind }, headers);
       return;
     }
-    if (url.pathname !== '/link' && url.pathname !== '/link/claim') { res.writeHead(404).end(); req.resume(); return; }
+    const kind = OFFER_PATHS.get(url.pathname);
+    if (!kind && url.pathname !== '/link/claim') { res.writeHead(404).end(); req.resume(); return; }
     // no offer open: nothing to try, nothing counted (the tries are counted per offer, devices.ts link)
-    if (url.pathname === '/link' && !devices.offerOpen(via)) { res.writeHead(404, headers).end(); req.resume(); return; }
+    if (kind && !devices.offerOpen(via, kind)) { res.writeHead(404, headers).end(); req.resume(); return; }
     const raw = await readJson(req, res);
     if (raw === undefined) return;
-    if (url.pathname === '/link') {
+    if (kind) {
       // a malformed body is a wrong try on the open offer too
-      const outcome = await devices.link(parseLinkInput(raw), via);
+      const outcome = await devices.link(parseLinkInput(raw), via, kind);
       if (outcome.kind === 'requested') sendJson(res, 200, { requestId: outcome.requestId }, headers);
       else if (outcome.kind === 'closed') res.writeHead(404, headers).end();
       else sendJson(res, 403, { reason: outcome.kind }, headers);
@@ -608,16 +676,26 @@ export function createWebServer(options: WebServerOptions) {
     await serveFile(file, res, { 'Cache-Control': 'public, max-age=31536000, immutable' });
   }
 
+  /** The files of a linked machine, under this computer's rules: a linked computer reaches none (no chains). */
+  function serveMachine(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    const caller = principalOfRequest(req);
+    if (!caller) { res.writeHead(401).end(); req.resume(); return; }
+    if (!options.machineFiles || fromComputer(caller)) { res.writeHead(404).end(); req.resume(); return; }
+    options.machineFiles(req, res, url, { files: mayReadFiles(caller), ownPage: originAllowed(policy, req) });
+  }
+
   async function route(req: http.IncomingMessage, res: http.ServerResponse) {
     const url = parseRequestUrl(req.url);
     // a webhook comes through the user's tunnel, under another Host (see serveHook)
     if (url?.pathname.startsWith('/hooks/')) { await serveHook(req, res, url); return; }
     if (!hostAllowed(policy, req)) { res.writeHead(403).end('Forbidden host.'); return; }
     if (!url) { res.writeHead(400).end('Bad request.'); return; }
+    // by the address as written: one that climbs out of a machine is refused there, never resolved to a path of ours
+    if (req.url?.startsWith('/machines/')) { serveMachine(req, res, url); return; }
     if (url.pathname.startsWith('/mcp/')) { await serveMcp(req, res, url); return; }
     if (url.pathname === '/pair') { pair(req, res, url); return; }
     if (url.pathname.startsWith('/mobile-updates/')) { await serveMobileUpdates(req, res, url); return; }
-    if (url.pathname === '/link' || url.pathname === '/link/claim' || url.pathname === '/link/tailscale' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
+    if (OFFER_PATHS.has(url.pathname) || url.pathname === '/link/claim' || url.pathname === '/link/tailscale' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
     if (url.pathname === '/upload') { await upload(req, res, url); return; }
     if (url.pathname === '/transcribe') { await transcribe(req, res, url); return; }
     if (url.pathname.startsWith('/attachments/')) {
@@ -626,26 +704,10 @@ export function createWebServer(options: WebServerOptions) {
       if (!authorised(req)) { res.writeHead(401).end(); return; }
       const stored = ATTACHMENT_NAME.test(name) ? resolveInside(attachmentsDir, name) : null;
       if (!stored || !statSync(stored).isFile()) { res.writeHead(404).end(); return; }
-      const title = (url.searchParams.get('name') ?? name).replace(/[^\w.\- ]/g, '_').slice(0, 120) || name;
-      // a page (an artifact, or an HTML file sent) is shown when asked without a name to download it under, sandboxed (see PAGE_CSP)
-      if (name.endsWith('.html') && !url.searchParams.has('name')) { sendPage(res, await readFile(stored, 'utf8'), PAGE_CSP); return; }
-      const extension = path.extname(name).slice(1);
-      // a video is played, by ranges: the browser asks for the parts it needs to start, then to jump ahead
-      if (VIDEO_EXTENSIONS.has(extension) && !url.searchParams.has('name')) { serveRanges(stored, req, res); return; }
-      // a sound too, played in the thread's small player
-      const sound = PREVIEW_TYPES[extension.toLowerCase()];
-      if (sound?.startsWith('audio/') && !url.searchParams.has('name')) { serveRanges(stored, req, res, { 'Content-Type': sound }); return; }
-      if (TEXT_EXTENSIONS.has(extension) && !url.searchParams.has('name')) {
-        await serveFile(stored, res, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, max-age=31536000, immutable', 'Content-Security-Policy': 'sandbox' });
-        return;
-      }
-      // pictures are shown; any other file a session sent never runs in the page: it is downloaded
-      const shown = SHOWN_EXTENSIONS.has(extension) && !url.searchParams.has('name');
-      await serveFile(stored, res, {
-        'Cache-Control': 'private, max-age=31536000, immutable',
-        ...(extension === 'svg' ? { 'Content-Security-Policy': SVG_CSP } : {}),
-        ...(shown ? {} : { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${title}"` }),
-      });
+      const answer = attachmentAnswer(name, url.searchParams.get('name'));
+      if (answer.page) sendPage(res, await readFile(stored, 'utf8'), PAGE_CSP);
+      else if (answer.ranged) serveRanges(stored, req, res, answer.headers);
+      else await serveFile(stored, res, answer.headers);
       return;
     }
     if (url.pathname.startsWith('/uploads/')) {
@@ -655,20 +717,18 @@ export function createWebServer(options: WebServerOptions) {
       try { id = decodeURIComponent(url.pathname.slice('/uploads/'.length)); } catch { /* a bad escape: not found */ }
       const file = uploadPath(uploadsDir, id);
       if (!file) { res.writeHead(404).end(); return; }
-      const extension = path.extname(file).slice(1).toLowerCase(), type = PREVIEW_TYPES[extension];
-      const download = url.searchParams.has('download');
-      if (type && !download) { serveRanges(file, req, res, { 'Content-Type': type, ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) }); return; }
-      if (TEXT_EXTENSIONS.has(extension) && !download) { await serveFile(file, res, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return; }
-      serveRanges(file, req, res, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}` });
+      const answer = uploadAnswer(path.basename(file), url.searchParams.has('download'));
+      if (answer.ranged) serveRanges(file, req, res, answer.headers);
+      else await serveFile(file, res, answer.headers);
       return;
     }
     if (url.pathname.startsWith('/files/')) {
       // a picture, a PDF, a video or a sound of a session's folder, previewed by its explorer: /files/<session>/<path>
       const caller = principalOfRequest(req);
       if (!caller) { res.writeHead(401).end(); return; }
-      // a phone, while the desktop does not let phones read the files nor gave them full access (asked again on each request)
-      const permissions = options.devicePermissions?.();
-      if (caller.kind === 'device' && !permissions?.files && !permissions?.full) { res.writeHead(404).end(); return; }
+      if (!mayReadFiles(caller)) { res.writeHead(404).end(); return; }
+      // a linked computer never reads Atrium's own files, nor a phone without full access
+      const computer = fromComputer(caller);
       let relative: string | null = null, sessionId = '';
       try {
         const [id = '', ...names] = url.pathname.slice('/files/'.length).split('/').map(decodeURIComponent);
@@ -676,10 +736,9 @@ export function createWebServer(options: WebServerOptions) {
         relative = relativePath(names.join('/'));
       } catch { /* a bad escape: not found */ }
       const type = relative ? PREVIEW_TYPES[path.extname(relative).slice(1).toLowerCase()] : undefined;
-      const file = relative && type ? options.sessionFile?.(sessionId, relative, caller.kind === 'device' && !permissions?.full) : null;
+      const file = relative && type ? options.sessionFile?.(sessionId, relative, computer || (caller.kind === 'device' && !options.devicePermissions?.().full)) : null;
       if (!file || !type) { res.writeHead(404).end(); return; }
-      // the file changes as the session works: asked again each time; an SVG never runs anything (see SVG_CSP)
-      serveRanges(file, req, res, { 'Content-Type': type, 'Cache-Control': 'no-cache', ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) });
+      serveRanges(file, req, res, previewAnswer(type).headers);
       return;
     }
     if (url.pathname.startsWith('/pages/')) { await servePage(req, res, url); return; }

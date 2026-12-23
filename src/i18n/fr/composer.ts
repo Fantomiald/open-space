@@ -78,6 +78,7 @@ export const composer = {
     pipeline: (lead: string) => `pipeline, va à ${lead}`,
   },
   tune: {
+    runsOn: 'Tourne sur',
     title: 'Modèle, effort, permissions, ultracode et mode rapide',
     provider: 'Tourne sur',
     providerUntrusted: 'Un autre agent ne tourne que dans un dossier approuvé. Celui-ci tourne sans ses réglages, la session reste donc sur Claude.',
@@ -150,6 +151,20 @@ export const composer = {
     startPipeline: 'Lancer le pipeline',
     pipelineFolder: 'Le pipeline travaille dans son dossier, choisi dans ses réglages',
     pipelineTask: 'Écris d’abord la demande du pipeline',
+    computer: 'Ordinateur',
+    thisComputer: 'Cet ordinateur',
+    machineOption: { offline: 'hors ligne', connecting: 'connexion', older: 'à mettre à jour', newer: 'version plus récente', revoked: 'déliée' },
+    offline: (name: string, since: string) => {
+      const when = since ? ` depuis ${since}` : '';
+      return `${name} est hors ligne${when} : aucune session ne peut y démarrer pour le moment.`;
+    },
+    connecting: (name: string) => `Connexion à ${name}…`,
+    older: (name: string) => `Mettez à jour Atrium sur ${name} pour y démarrer des sessions.`,
+    newer: (name: string) => `Mettez à jour Atrium sur cet ordinateur pour démarrer des sessions sur ${name}.`,
+    revoked: (name: string) => `${name} ne connaît plus cet ordinateur : reliez la machine à nouveau dans les réglages.`,
+    startingOn: (name: string) => `Démarrage sur ${name}… Votre texte reste ici jusqu’à l’arrivée de la session.`,
+    startingAway: (name: string) => `${name} est hors ligne : la session démarrera à son retour, sauf si la machine a redémarré entre-temps. Votre texte reste ici.`,
+    mayNotHaveStarted: (name: string) => `La session demandée à ${name} n’a peut-être pas démarré. Votre texte est toujours dans le champ.`,
   },
   folderMenu: {
     search: 'Chercher un dossier ou un chemin',
@@ -196,6 +211,7 @@ export const composer = {
     tooBig: (name: string) => `${name} est trop gros: 200 Mo au plus.`,
     unreadable: (name: string) => `Impossible de joindre ${name || 'ce fichier'}.`,
     screenshotName: 'capture',
+    notSent: (name: string, machine: string) => `Impossible d’envoyer ${name || 'ce fichier'} à ${machine}.`,
   },
   permission: {
     label: (tool: string) => `Autorisation demandée pour ${tool}`,
@@ -275,6 +291,7 @@ export const composer = {
   },
   trust: {
     title: 'Ce dossier exécute son propre code',
+    onMachine: (name: string) => `sur ${name}`,
     neverTrusted: 'n’a jamais été approuvé, ni ici ni dans Claude Code. Une session lancerait automatiquement:',
     hooks: 'Des hooks',
     mcpServers: 'Des serveurs MCP',
