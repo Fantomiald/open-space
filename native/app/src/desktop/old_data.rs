@@ -44,6 +44,25 @@ pub fn folder() -> Option<PathBuf> {
     given(&var, "ATRIUM_DATA").or_else(|| Some(system(&var)?.join(NEW)))
 }
 
+/// Where this run remembers what is open: the app's folder once installed, `ATRIUM_DATA` when it names one; none
+/// for a build run from its sources without it, which touches nothing of this computer's.
+pub fn own_folder() -> Option<PathBuf> {
+    let var = |name: &str| std::env::var_os(name);
+    own(&std::env::current_exe().ok()?, &var)
+}
+
+fn own(exe: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    given(var, "ATRIUM_DATA").or_else(|| installed(exe).then(|| system(var)).flatten().map(|system| system.join(NEW)))
+}
+
+fn installed(exe: &Path) -> bool {
+    if cfg!(target_os = "macos") {
+        exe.ancestors().nth(3).is_some_and(|app| app.extension().is_some_and(|end| end == "app"))
+    } else {
+        cfg!(windows) && exe.with_file_name("Uninstall Atrium.exe").exists()
+    }
+}
+
 /// Reads the folder of the installed app, never writes there; a second run writes nothing new. To be called before
 /// the preferences are opened.
 pub fn carry_over() {
@@ -60,13 +79,8 @@ pub fn carry_over() {
 /// Where to read and where to write. A build run from its sources touches neither folder of this computer: it takes
 /// both from `ATRIUM_OLD_DATA` and `ATRIUM_DATA`, or does nothing.
 fn places(exe: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Option<(PathBuf, PathBuf)> {
-    let installed = if cfg!(target_os = "macos") {
-        exe.ancestors().nth(3).is_some_and(|app| app.extension().is_some_and(|end| end == "app"))
-    } else {
-        cfg!(windows) && exe.with_file_name("Uninstall Atrium.exe").exists()
-    };
-    let place = |name: &str, own: &str| given(var, name).or_else(|| installed.then(|| system(var)).flatten().map(|system| system.join(own)));
-    Some((place("ATRIUM_OLD_DATA", OLD)?, place("ATRIUM_DATA", NEW)?))
+    let old = given(var, "ATRIUM_OLD_DATA").or_else(|| installed(exe).then(|| system(var)).flatten().map(|system| system.join(OLD)))?;
+    Some((old, own(exe, var)?))
 }
 
 fn given(var: &dyn Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
@@ -86,7 +100,7 @@ fn system(var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 }
 
 /// On the terminal and in the server's `server.log`, where the installed app wrote its own lines.
-fn say(line: &str) {
+pub(crate) fn say(line: &str) {
     eprintln!("{line}");
     let data = std::env::var_os("OFFICE_DIR").map(PathBuf::from).or_else(|| Some(std::env::home_dir()?.join(".open-space")));
     if let Some(data) = data

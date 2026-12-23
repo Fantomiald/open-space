@@ -126,7 +126,8 @@ fn types(rt: &mut Runtime<Atrium>, box_: &str, words: &str) {
 #[test]
 fn two_sessions_side_by_side_each_have_their_draft_and_their_scroll() {
     let mut rt = side_by_side();
-    let [left, right] = ["s-a", "s-b"].map(|key| rt.presented(key).expect(key).0);
+    // the newest on the left, as in the page
+    let [right, left] = ["s-a", "s-b"].map(|key| rt.presented(key).expect(key).0);
     assert!(left[0] + left[2] <= right[0] && left[2] > 250.0 && right[2] > 250.0, "side by side: {left:?} {right:?}");
 
     types(&mut rt, "s-a/composer/scroll/message", "for a");
@@ -136,7 +137,7 @@ fn two_sessions_side_by_side_each_have_their_draft_and_their_scroll() {
     let at_end = |rt: &Runtime<Atrium>| (rt.scroll_at_bottom("feed-a"), rt.scroll_at_bottom("feed-b"));
     assert_eq!(at_end(&rt), (Some(true), Some(true)));
     rt.set_wheel_glide(false);
-    rt.wheel(left[0] + left[2] / 2.0, left[1] + left[3] / 2.0, 900.0);
+    rt.wheel(right[0] + right[2] / 2.0, right[1] + right[3] / 2.0, 900.0);
     draw(&mut rt);
     assert_eq!(at_end(&rt), (Some(false), Some(true)), "one scrolls without the other");
     assert!(rt.find("s-a/feed/latest").is_some() && rt.find("s-b/feed/latest").is_none());
@@ -269,4 +270,31 @@ fn a_window_of_its_own_leaves_the_main_one_its_keyboard() {
     .expect("the second window");
     draw(&mut rt);
     assert_eq!((opened(&rt), rt.state.message_box.text("a")), (Some("b"), "there"));
+}
+
+#[test]
+fn closed_and_opened_again_the_window_comes_back_as_it_was_left() {
+    let folder = std::env::temp_dir().join(format!("atrium-remembers-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let start = || {
+        let (mut rt, _send) = window(None);
+        rt.update(|app, _| app.remember(&folder));
+        hears(&mut rt, json!({ "t": "hello", "sessions": [session("a"), session("b"), session("c")] }));
+        rt
+    };
+
+    let mut rt = start();
+    rt.update(|app, tx| {
+        app.show("c", tx);
+        app.act(tx, |desk| desk.set_project("/work"));
+    });
+    draw(&mut rt);
+    let left = (rt.state.state.desk.shown().to_vec(), opened(&rt).map(str::to_owned));
+    assert_eq!(left.0, ["c", "a"]);
+    drop(rt);
+
+    let rt = start();
+    assert_eq!((rt.state.state.desk.shown().to_vec(), opened(&rt).map(str::to_owned)), left);
+    assert_eq!(rt.state.state.desk.ui().project, "/work");
+    let _ = std::fs::remove_dir_all(&folder);
 }

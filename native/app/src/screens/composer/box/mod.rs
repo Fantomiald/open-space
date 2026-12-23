@@ -422,21 +422,23 @@ mod tests {
         let server = Server::start();
         let mut window = window(&server.outbox);
         type_(&mut window, "for a");
-        window.rt.click("b");
-        window.frame();
+        // one session at a time, so that "message" is the box of the one opened
+        let alone = |window: &mut Window, id: &str| {
+            window.rt.update(|app, tx| app.act(tx, |desk| desk.select(Some(id))));
+            window.frame();
+        };
+        alone(&mut window, "b");
         assert_eq!(text(&window), "");
         window.rt.click("message");
         window.frame();
         type_(&mut window, "for b");
-        window.rt.click("a");
-        window.frame();
+        alone(&mut window, "a");
         assert_eq!(text(&window), "for a");
         window.rt.click("message");
         window.frame();
         window.key(Key::Enter, false);
         assert_eq!(server.sent(), one("a", "for a"));
-        window.rt.click("b");
-        window.frame();
+        alone(&mut window, "b");
         assert_eq!(text(&window), "for b");
     }
 

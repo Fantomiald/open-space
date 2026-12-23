@@ -1022,7 +1022,7 @@ mod tests {
     fn another_conversation_is_not_searched_with_the_words_of_the_last() {
         let mut rt = window(vec![say("needle")]);
         find_in(&mut rt, "needle");
-        rt.update(|app, tx| app.show("b", tx));
+        rt.update(|app, tx| app.act(tx, |desk| desk.select(Some("b"))));
         draw(&mut rt);
         assert!(!drawn(&rt, "query") && marks(&rt).is_empty());
         server(&mut rt, log("b", vec![say("needle")]));

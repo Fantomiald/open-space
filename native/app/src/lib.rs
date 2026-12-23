@@ -8,6 +8,7 @@ pub mod desktop;
 pub mod icons;
 pub mod keys;
 pub mod kit;
+mod memory;
 pub mod screens;
 pub mod sound;
 pub mod theme;
@@ -17,12 +18,14 @@ mod frame_tests;
 #[cfg(test)]
 pub(crate) mod testing;
 
+use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
 
 use atrium_core::Part;
+use atrium_core::help::preferences::{Preferences, Problem};
 use atrium_core::net::link::{Link, News, Outbox};
 use atrium_core::protocol::Message;
-use atrium_core::state::{Change, Effects, State};
+use atrium_core::state::{Change, Effects, State, desk};
 use atrium_core::words::t;
 use futures::channel::mpsc::UnboundedReceiver;
 use rune::{App, AppSpec, Cx, El, Ime, KeyEvent, SharedWindowSpec, Tx, Waker, col, el};
@@ -102,13 +105,15 @@ macro_rules! places {
             news: Option<UnboundedReceiver<News>>,
             queue: Sender<News>,
             inbox: Receiver<News>,
+            /// where what is open is remembered between two starts; none for a build run without a folder of its own
+            memory: Option<memory::Memory>,
             $(pub $field: $place),*
         }
 
         impl Atrium {
             pub fn new(outbox: Outbox, news: UnboundedReceiver<News>, link: Option<Link>, part: Option<Part>) -> Self {
                 let (queue, inbox) = std::sync::mpsc::channel();
-                Self { state: State::default(), outbox, link, part, connected: false, waker: None, news: Some(news), queue, inbox, $($field: Default::default()),* }
+                Self { state: State::default(), outbox, link, part, connected: false, waker: None, news: Some(news), queue, inbox, memory: None, $($field: Default::default()),* }
             }
         }
 
@@ -176,6 +181,30 @@ places! {
 }
 
 impl Atrium {
+    /// Remembers what is open in `folder`, and gives back what was at the last start: before the server speaks.
+    pub fn remember(&mut self, folder: &Path) {
+        let (memory, problem) = Preferences::open(folder);
+        match problem {
+            Some(Problem::SetAside(kept)) => desktop::old_data::say(&format!("the damaged preferences are now {}", kept.display())),
+            Some(Problem::Unreadable(why)) => desktop::old_data::say(&format!("the preferences cannot be read, nothing will be remembered: {why}")),
+            None => {}
+        }
+        self.state.restore(memory.all().map(|(key, value)| (key.to_owned(), value.clone())).collect());
+        self.memory = Some(memory::Memory::new(memory));
+    }
+
+    /// Writes all that is left to remember: before the app ends.
+    pub fn flush(&mut self) {
+        self.memory = None;
+    }
+
+    /// What the user does: one of the functions of [`desk::Click`], and the places told what it changed.
+    pub fn act<R>(&mut self, tx: &mut Tx, click: impl FnOnce(&mut desk::Click) -> R) -> R {
+        let (answer, effects) = self.state.act(click);
+        self.apply(effects, tx);
+        answer
+    }
+
     /// Shows a session in the place of the one that has the keyboard.
     pub fn show(&mut self, id: &str, tx: &mut Tx) {
         let effects = self.state.show(id);
@@ -196,6 +225,11 @@ impl Atrium {
     /// Tells the places what changed and the server what is asked of it.
     fn apply(&mut self, effects: Effects, tx: &mut Tx) {
         for change in &effects.changes {
+            if let Change::Desk(desk::Change::Keep(key)) = change
+                && let Some(memory) = &self.memory
+            {
+                memory.keep(key, self.state.remembered(key));
+            }
             for place in PLACES {
                 (place.changed)(self, change, tx);
             }

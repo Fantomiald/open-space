@@ -58,7 +58,8 @@ fn headless_flags(args: &Args) -> Vec<String> {
 
 /// Every way of quitting. A hook rather than lines after `run`: macOS ends the process from inside it on Cmd+Q. A second
 /// `on_quit` would replace this one, so what else quitting has to do is added here.
-fn quit(_: &mut Atrium, _: &mut Tx) {
+fn quit(atrium: &mut Atrium, _: &mut Tx) {
+    atrium.flush();
     server::stop();
     // the sessions are closed: a new version can take this one's place
     update::after_quit();
@@ -89,6 +90,9 @@ fn main() -> ExitCode {
     atrium_core::words::follow(None);
     let mut atrium = Atrium::new(connected.outbox, connected.news, connected.link, args.part);
     atrium.server = connected.server;
+    if let Some(folder) = old_data::own_folder() {
+        atrium.remember(&folder);
+    }
     // never the process's own arguments: the ones above are all it takes
     window::setup(background::setup(app(atrium))).on_quit(quit).args(headless_flags(&args)).run();
     ExitCode::SUCCESS
