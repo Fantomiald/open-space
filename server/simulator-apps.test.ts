@@ -50,7 +50,7 @@ function engine(root: string | null, { code = 0, errors = [] as object[], hold =
       const fake: Fake = { what, args, stopped: false, say: onLine, end: (value) => { fake.stopped = true; end(value); } };
       started.push(fake);
       if (what === 'build' && !hold) end(code);
-      if (what === 'app') setTimeout(() => { onLine('com.exemple.randos: 4242'); if (codeStarts) started.findLast((each) => each.what === 'log')?.say(CODE_STARTS); }, 0);
+      if (what === 'app') setTimeout(() => { onLine('com.exemple.randos: 4242'); if (codeStarts) for (const each of started) if (each.what === 'log' && !each.stopped) each.say(CODE_STARTS); }, 0);
       if (what === 'log') setTimeout(() => onLine('Filtering the log data using "process"'), 0);
       return { child: {} as Started['child'], done, stop: () => { fake.stopped = true; end(143); } };
     },
@@ -439,6 +439,16 @@ describe('Metro', { skip: process.platform === 'win32' }, () => {
     system.say(cycle('c.ts'));
     assert.deepEqual(apps.logs('s1').map(({ level }) => level), ['warn', 'warn', 'info']);
     assert.equal(state().warned, 2);
+  });
+
+  it('is seen on the port of one just closed', async () => {
+    const first = await served(xcodeApp()), root = expoApp();
+    assert.notEqual(await metroAt(first.port), null);
+    await new Promise((resolve) => { first.server.close(resolve); first.server.closeAllConnections(); });
+    const next = http.createServer((_req, res) => { res.setHeader('X-React-Native-Project-Root', encodeURI(root)); res.end('packager-status:running'); });
+    await new Promise<void>((resolve) => { next.listen(first.port, '127.0.0.1', resolve); });
+    after(() => next.close());
+    assert.equal(await metroAt(first.port), root);
   });
 
   it('is asked for nothing in Release, and packages must be installed', async () => {
