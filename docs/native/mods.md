@@ -67,13 +67,35 @@ The hidden window is not quite a shown one: Rune draws no frame there (tried: th
 - The mod in a browser build is not written: the panel says it cannot be shown. Rune gives a `<div>` there where a frame could go (read, `rune-shell/src/native_view/mod.rs`, `attach_element`).
 - The `wasm32` build still passes (tried).
 
-## The other systems (all read, nothing built)
+## Linux
 
-Rune files are under `crates/rune-shell/src/native_view/`, wry files under `src/` of wry 0.57.4.
+The page is drawn by a second program, `atrium-webview` (`native/app/src/bin/`), which Atrium starts for each page and finds beside itself. It puts a WebKitGTK view (wry) in the X11 window Rune holds for the panel, so Rune's cut, hiding and clipping apply to it. One JSON a line goes each way (`desktop/webview.rs`); the page's address is given on its input, not among its arguments.
 
-- **Windows.** Rune's holder is a child `HWND` and cuts what is above it with `SetWindowRgn` (`windows/backend.rs`, `apply_region`); wry makes a WebView2 inside a Win32 handle (`webview2/mod.rs`, `new_as_child`). The code should allow the same panel with the same cut. To redo: wry tells of a dead page process on Apple systems only (`lib.rs`, `WebViewBuilderExtDarwin`), and the GPUI report says scripts given to WebView2 reach its frames too, so the stand-in needs a guard.
-- **Linux X11.** Rune gives an Xlib window when the display is Xlib and cuts with the X SHAPE extension (`linux/x11.rs`); wry accepts that handle (`webkitgtk/mod.rs`, `new_x11`). But wry wants `gtk::init` and GTK's loop pumped beside the window's (`lib.rs`, `build_as_child`), and Rune pumps none: a `gtk` dependency and a call at each frame, plus WebKitGTK installed.
-- **Linux Wayland.** No mod. wry refuses any handle but Xlib (`webkitgtk/mod.rs`), and Rune says WebKitGTK cannot attach to its surface (`linux/mod.rs`). Even another engine would be hidden whole, not cut, while anything is drawn above it (`linux/plan.rs`, `WaylandHideReason::Occluded`). A window with mods would have to run through XWayland.
+Why a program of its own and not a loop of GTK turned at each frame:
+
+- Atrium then asks the system for no GTK and no WebKitGTK to start, and says in the panel which library is missing (release build: `libc`, `libm`, `libgcc_s` only; a debug build still links them, rustc sharing generic code with wry's own objects).
+- A page that dies or hangs takes nothing with it, and a window left alone is not woken to turn another toolkit's loop.
+
+On a Wayland desktop with X11 beside it (XWayland), the window is drawn through X11 when pages can be drawn (`choose_display`), and `WAYLAND_DISPLAY` is kept as `ATRIUM_WAYLAND_DISPLAY`. Without X11 the panel says mods need it. The helper runs with `WEBKIT_DISABLE_DMABUF_RENDERER=1`: with that renderer, what the menu had covered stayed black (tried under Xvfb, not on a real GPU).
+
+Tried in a container, under Xvfb with Openbox, against the throwaway server, release build, mouse and keys sent by `xdotool`: the page gets theme and sessions; a click and keys reach it and the keyboard goes back to Atrium's message box; the menu is cut out of the page and closes by its button, Escape or a press in the page; hide, show, reload, window resize, mod removed and put back; its web process killed and the helper frozen are both said; a link goes to the browser and a redirect out of the mod is refused; the helper ends with its page and with Atrium; without WebKitGTK the panel says so and the rest works; with a Weston session beside Xvfb the window takes X11. At 192 dpi the page follows the window, but fields and buttons with no style of their own come out bigger (WebKitGTK's).
+
+Not tried: a real desktop and GPU, a real compositor's XWayland, input methods and dead keys in the page, a screen reader.
+
+The packaged app must install `atrium-webview` beside `atrium-rune` and ask for `libwebkit2gtk-4.1-0` as a recommended package.
+
+## Windows
+
+The panel makes the WebView2 itself, as on macOS. What differs is in `desktop/webview.rs`:
+
+- WebView2 gives the window's scripts to every frame: they do nothing outside the mod's own page.
+- A dead browser or page process is said, from `ProcessFailed`.
+- A child WebView2 does not follow its holder: it is given the size of its place, as the page on Linux is.
+- Its files go under `%LOCALAPPDATA%\Atrium\WebView2`; without the runtime the panel says so.
+
+Unlike macOS, a frame from another site inside a mod is not refused (WebView2's navigation handler hears the page only), as in the browser.
+
+Built and linted for `x86_64-pc-windows-msvc` from a container; never run.
 
 ## Checks for a person, on a lit screen
 

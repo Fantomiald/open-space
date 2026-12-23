@@ -11,7 +11,7 @@ Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyc
 | `tools/tests-carried.ts` | the titles of the page's tests that no Rust test bears |
 | `tools/convert-words.ts` | writes `core/src/words` from `src/i18n`, the only source of the words: run it after a change there, the tests fail until then |
 
-It has the list of sessions, their conversations side by side in Markdown with selection and search (Cmd+F), a message box each and one mod with a menu above it. Every other screen has its folder, still empty. The pipeline graph is shown alone, with `--part graph`. A line at the top says when the server is not there. Tried on macOS only.
+It has the list of sessions, their conversations side by side in Markdown with selection and search (Cmd+F), a message box each and one mod with a menu above it. Every other screen has its folder, still empty. The pipeline graph is shown alone, with `--part graph`. A line at the top says when the server is not there. Tried on macOS; the mod also on Linux in a container, and built but never run on Windows ([mods](../docs/native/mods.md)).
 
 ## Build and test
 
@@ -23,7 +23,7 @@ From the root of the repository, `npm run check`, `npm run lint` and `npm test` 
 cd native && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-On Linux the build needs the headers of GTK 3 and WebKitGTK 4.1 (`libgtk-3-dev libwebkit2gtk-4.1-dev`).
+On Linux the build needs the headers of GTK 3 and WebKitGTK 4.1 (`libgtk-3-dev libwebkit2gtk-4.1-dev`). Mods are drawn there by a second program, `atrium-webview`, looked for beside the first: `cargo run` alone does not build it, `cargo build -p atrium-rune` builds both.
 
 The libraries are declared once, in the two `Cargo.toml`; their licences are in [NOTICES.md](NOTICES.md).
 
