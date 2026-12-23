@@ -151,7 +151,10 @@ mod tests {
     use crate::i18n::set_server_language;
 
     fn worktree() -> WorktreeInfo {
-        serde_json::from_value(serde_json::json!({ "branch": "os/lina-pay", "base": "main", "root": "/w/garden/.claude/worktrees/os-lina-pay", "mainRoot": "/w/garden", "home": "/w/garden" })).unwrap()
+        serde_json::from_value(
+            serde_json::json!({ "branch": "os/lina-pay", "base": "main", "root": "/w/garden/.claude/worktrees/os-lina-pay", "mainRoot": "/w/garden", "home": "/w/garden" }),
+        )
+        .unwrap()
     }
 
     fn words(list: &[&str]) -> Vec<String> {

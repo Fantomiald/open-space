@@ -354,8 +354,26 @@ mod tests {
         let prompt = identity_prompt(&told("Iris"));
         assert_eq!(
             build_claude_args(&base()),
-            words(&["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--forward-subagent-text",
-                "--permission-prompt-tool", "stdio", "--permission-mode", "auto", "--session-id", ID, "--name", "Iris", "--append-system-prompt", &prompt])
+            words(&[
+                "-p",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--forward-subagent-text",
+                "--permission-prompt-tool",
+                "stdio",
+                "--permission-mode",
+                "auto",
+                "--session-id",
+                ID,
+                "--name",
+                "Iris",
+                "--append-system-prompt",
+                &prompt
+            ])
         );
         assert!(prompt.contains("« Iris »"));
         assert!(!prompt.contains("finish_run"));
@@ -380,7 +398,8 @@ mod tests {
     fn gives_the_servers_and_the_role() {
         let browser = json!({ "mcpServers": { "playwright": { "command": "npx" } } }).to_string();
         let open_space = json!({ "mcpServers": { "open-space": { "type": "http", "url": "http://127.0.0.1:1/mcp/s/k" } } }).to_string();
-        let args = build_claude_args(&LaunchOptions { mcp_config: Some(browser.clone()), open_space_mcp: Some(open_space.clone()), agent: Some("security-reviewer".into()), ..base() });
+        let args =
+            build_claude_args(&LaunchOptions { mcp_config: Some(browser.clone()), open_space_mcp: Some(open_space.clone()), agent: Some("security-reviewer".into()), ..base() });
         let at = args.iter().position(|arg| arg == "--mcp-config").unwrap();
         assert_eq!(args[at..at + 3], ["--mcp-config".to_owned(), browser, open_space.clone()]);
         assert_eq!(after(&args, "--agent"), "security-reviewer");

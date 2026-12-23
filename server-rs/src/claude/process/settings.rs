@@ -141,7 +141,8 @@ mod tests {
     #[test]
     fn tells_only_what_changed() {
         let read = |value| parse_claude_settings(&value);
-        let changed = changed_settings(&read(json!({ "outputStyle": "Concis", "enableArtifact": false })), &read(json!({ "outputStyle": "Concis", "alwaysThinkingEnabled": false })));
+        let changed =
+            changed_settings(&read(json!({ "outputStyle": "Concis", "enableArtifact": false })), &read(json!({ "outputStyle": "Concis", "alwaysThinkingEnabled": false })));
         assert_eq!(Value::Object(changed), json!({ "enableArtifact": null, "alwaysThinkingEnabled": false }));
         assert!(changed_settings(&read(json!({})), &read(json!({}))).is_empty());
     }
