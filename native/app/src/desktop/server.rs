@@ -163,7 +163,12 @@ impl Place for Server {
 struct Cipher {
     seal: fn(&str) -> Option<Vec<u8>>,
     open: fn(&[u8]) -> Option<String>,
+    /// none: no vault, and the keys stay in the server's memory
+    storage: fn() -> Option<&'static str>,
 }
+
+/// A server of the repository asks nothing of the system's keys, as one started by `npm start`.
+const NO_KEYS: Cipher = Cipher { seal: |_| None, open: |_| None, storage: || None };
 
 /// How the server is run.
 #[derive(Clone)]
@@ -217,7 +222,7 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
         inherit: true,
         steady: STEADY,
         patience: PATIENCE,
-        cipher: Cipher { seal: keys::seal, open: keys::open },
+        cipher: if own { Cipher { seal: keys::seal, open: keys::open, storage: keys::storage } } else { NO_KEYS },
         login_path: own && cfg!(target_os = "macos"),
     };
     // a server of the repository, to try the app's way of running it: never on the everyday data
@@ -286,16 +291,7 @@ impl Plan {
         if !self.inherit {
             command.env_clear();
         }
-        // where the system keeps no key there is no vault: the keys stay in the server's memory
-        let storage = (self.cipher.seal)("atrium").map(|_| {
-            if cfg!(target_os = "macos") {
-                "keychain"
-            } else if cfg!(windows) {
-                "windows"
-            } else {
-                "linux"
-            }
-        });
+        let storage = (self.cipher.storage)();
         command.envs(self.env.iter().map(|(name, value)| (name, value)));
         command.env("OPEN_SPACE_APP", "stdio");
         command.env("OPEN_SPACE_VAULT", storage.map_or_else(Default::default, |_| self.vault.as_os_str()));
@@ -608,7 +604,7 @@ mod tests {
     }
 
     /// A stand-in for the system's keys: enough to see that what is written is not what was given.
-    const CIPHER: Cipher = Cipher { seal: |clear| Some(reverse(clear.as_bytes())), open: |sealed| String::from_utf8(reverse(sealed)).ok() };
+    const CIPHER: Cipher = Cipher { seal: |clear| Some(reverse(clear.as_bytes())), open: |sealed| String::from_utf8(reverse(sealed)).ok(), storage: || Some("keychain") };
 
     /// The variables of a server that reads nothing of the person who runs the tests.
     fn variables(folder: &Folder, port: u16) -> HashMap<&'static str, OsString> {
@@ -730,12 +726,12 @@ mod tests {
         static OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
         let folder = Folder::new("keys");
         let cipher = Cipher {
-            seal: CIPHER.seal,
             open: |sealed| {
                 let clear = (CIPHER.open)(sealed)?;
                 OPENED.lock().unwrap().push(clear.clone());
                 Some(clear)
             },
+            ..CIPHER
         };
         let vault = folder.0.join("office/keys-vault.json");
         let (watch, give) = Watch::start(Plan { cipher, ..plan(&folder) });
@@ -760,7 +756,7 @@ mod tests {
     fn where_the_system_keeps_no_key_the_server_is_given_no_vault() {
         let folder = Folder::new("novault");
         let plan = made_up(&folder, "console.log(`vault[${process.env.OPEN_SPACE_VAULT}][${process.env.OPEN_SPACE_VAULT_STORAGE}]`);");
-        let (watch, _give) = Watch::start(Plan { cipher: Cipher { seal: |_| None, open: |_| None }, ..plan });
+        let (watch, _give) = Watch::start(Plan { cipher: NO_KEYS, ..plan });
         until("the line", || folder.log().contains("vault[][]").then_some(()));
         watch.stop();
     }
@@ -959,6 +955,7 @@ mod tests {
         let Ok(How::Run(relative)) = how(&[("ATRIUM_SERVER", "s.ts"), ("PORT", "5000"), ("OFFICE_DIR", "data")], nowhere) else { panic!("run") };
         assert_eq!(relative.data, home.join("data"), "as the server reads it");
         assert_eq!(plan.vault, home.join("made-up/keys-vault.json"), "never the installed app's keys");
+        assert_eq!((plan.cipher.storage)(), None, "a throwaway server asks nothing of the system's keys");
 
         let folder = Folder::new("laid");
         let exe = if cfg!(target_os = "macos") { folder.0.join("Contents/MacOS/Atrium") } else { folder.0.join("atrium-rune") };
