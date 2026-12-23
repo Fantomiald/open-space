@@ -302,6 +302,10 @@ fn pump(news: UnboundedReceiver<News>, queue: Sender<News>, waker: Waker) {
 /// The main window reads the news, so that every place hears it once; then each place has its turn.
 fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
     let waiting: Vec<News> = app.inbox.try_iter().collect();
+    // a server this app starts has a link once it listens: had before anything it says is heard
+    if app.link.is_none() {
+        app.link = app.server.link();
+    }
     let changed = !waiting.is_empty();
     app.hear_all(waiting.into_iter(), tx);
     changed | places_poll(app, now, tx)

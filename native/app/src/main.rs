@@ -65,8 +65,6 @@ fn quit(_: &mut Atrium, _: &mut Tx) {
 }
 
 fn main() -> ExitCode {
-    use atrium_core::net::link;
-
     // before any other thread, and before the window picks how it is drawn
     webview::choose_display();
 
@@ -77,9 +75,9 @@ fn main() -> ExitCode {
             return Ok(None);
         }
         old_data::carry_over();
-        Ok(Some((args, server::link()?)))
+        Ok(Some((args, server::connect()?)))
     });
-    let (args, link) = match started {
+    let (args, connected) = match started {
         Ok(Some(started)) => started,
         Ok(None) => return ExitCode::SUCCESS,
         Err(why) => {
@@ -89,10 +87,10 @@ fn main() -> ExitCode {
     };
     // the system's language until the settings say another
     atrium_core::words::follow(None);
-    let (outbox, news) = link::start(link.clone());
-    let atrium = app(Atrium::new(outbox, news, Some(link), args.part));
+    let mut atrium = Atrium::new(connected.outbox, connected.news, connected.link, args.part);
+    atrium.server = connected.server;
     // never the process's own arguments: the ones above are all it takes
-    window::setup(background::setup(atrium)).on_quit(quit).args(headless_flags(&args)).run();
+    window::setup(background::setup(app(atrium))).on_quit(quit).args(headless_flags(&args)).run();
     ExitCode::SUCCESS
 }
 
