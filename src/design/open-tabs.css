@@ -51,3 +51,8 @@
 .cp-open-tabs__mark > i { width: 0.4375rem; height: 0.4375rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--color-text-muted); }
 .cp-open-tabs__row-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
 .cp-open-tabs__list small { flex: none; max-width: 7rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-2xs); color: var(--color-text-muted); }
+
+/* a new session asked for in the window in use: the window keeps its tabs, with one more */
+.cp-stack__slot[data-asking] { z-index: 50; }
+.cp-stack__slot[data-asking] > .cp-open-bar { position: absolute; inset: var(--border-width) var(--border-width) auto; z-index: 1; box-sizing: border-box; height: 3rem; padding: 0 0.625rem 0 0.5rem; border-bottom: var(--border-width) solid var(--tint-2); }
+.cp-app .cp-stack__slot[data-asking] > .cp-launcher.cp-launcher { box-sizing: border-box; padding-top: 3rem; }

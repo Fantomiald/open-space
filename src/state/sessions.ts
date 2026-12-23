@@ -1463,7 +1463,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       const beside = s.openIds.includes(id) && !next ? null : addTo(left, id, maxColumnsHere(), TILING);
       if (!beside) { s.openTab(id, true); return; }
       s.setTabs(apart(s.tabs, id));
-      set({ zoomedId: null });
+      set({ zoomedId: null, launcherOpen: false });
       s.arrange(beside);
       s.focus(id);
       return;
@@ -1491,6 +1491,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const group = groupOf(s.tabs, id);
     const here = group ? shownIn(group, s.openIds) : (s.selectedId && s.openIds.includes(s.selectedId) ? s.selectedId : s.openIds[0]);
     s.setTabs(withTab(s.tabs, id, here ?? null, !stays));
+    set({ launcherOpen: false });
     if (s.zoomedId && s.zoomedId !== here) s.zoom(null);
     if (here === id) s.focus(id);
     else if (here) swapWindow(here, id, true);

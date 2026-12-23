@@ -71,6 +71,14 @@ describe('the sessions open as tabs', () => {
     assert.equal(get().selectedId, 'a');
   });
 
+  it('going to a tab leaves the new session being asked for', () => {
+    get().openTab('a', true);
+    get().openNewSession({});
+    assert.equal(get().launcherOpen, true);
+    get().show('a');
+    assert.equal(get().launcherOpen, false);
+  });
+
   it('a tab closed gives way to the next, then to none', () => {
     for (const id of ['a', 'b', 'c']) get().openTab(id, true);
     get().show('b');

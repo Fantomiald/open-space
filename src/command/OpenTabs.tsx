@@ -30,6 +30,8 @@ const MARK = 20;
 const GAP = 2;
 const MORE = 50;
 const BUTTON = 30;
+/** the tab of the session being asked for */
+const NEW_TAB = 140;
 
 /** Whether this page shows the open sessions as tabs. */
 export function useTabbed(): boolean {
@@ -92,9 +94,11 @@ function closeTabs(ids: readonly string[]) {
 
 /**
  * The sessions open in a window, as tabs in place of its title: gathered by section of the session list, those that do
- * not fit behind a button. Their order changes only when one is dragged.
+ * not fit behind a button. Their order changes only when one is dragged. `adding`: a new session is being asked for in
+ * this window, in a tab of its own.
  */
-export function OpenTabs({ sessionId }: { sessionId: string }) {
+export function OpenTabs({ sessionId, adding = false }: { sessionId: string; adding?: boolean }) {
+  const current = adding ? undefined : sessionId;
   const tabs = useSessions((s) => s.tabs);
   const sessions = useSessions((s) => s.sessions);
   const seen = useSessions((s) => s.seen);
@@ -107,7 +111,7 @@ export function OpenTabs({ sessionId }: { sessionId: string }) {
   const [over, setOver] = useState<{ id: string | null; after: boolean } | null>(null);
   const { menu, close: closeMenu, triggers } = useContextMenu<string>();
   const words = t.focus.openTabs;
-  const { show, keepTab, setTabs, moveTab, toggleOpen, openTab, openNewSession } = useSessions.getState();
+  const { show, keepTab, setTabs, moveTab, toggleOpen, openTab, openNewSession, closeLauncher } = useSessions.getState();
 
   useLayoutEffect(() => {
     const element = bar.current;
@@ -129,16 +133,16 @@ export function OpenTabs({ sessionId }: { sessionId: string }) {
       id, session, name: run?.teamName || session.team?.name || session.title || displayName(session),
       status: run && !run.ended ? statuses.get(run.id) ?? null : sessionStatus(session, seen),
       need: needOf(session, seen, statuses), preview: tabs.previews.includes(id),
-      draft: id !== sessionId && readDraft(session.team ? runDraft(session.team.runId) : id) !== '',
+      draft: id !== current && readDraft(session.team ? runDraft(session.team.runId) : id) !== '',
     };
   };
   const group = groupOf(tabs, sessionId) ?? [sessionId];
   const sections = tabsInOrder({ sessions, preferences, teams }, group)
     .map((section) => ({ ...section, foldable: section.name !== null, folded: section.name !== null && tabs.folded.includes(section.key), tabs: section.ids.map(faceOf) }));
-  const laidOut = sections.flatMap((section) => section.tabs.filter((tab) => !section.folded || tab.id === sessionId));
+  const laidOut = sections.flatMap((section) => section.tabs.filter((tab) => !section.folded || tab.id === current));
   const chips = sections.reduce((sum, { name, folded }, index) => sum + (index ? 13 : 0) + (name === null ? 0 : 24 + name.length * CHAR + (folded ? 28 : 0)), 0);
   const closed = tabs.closed.filter((id) => sessions[id] && sessions[id].state !== 'closed');
-  const fit = fittingTabs(laidOut.map((tab) => ({ id: tab.id, need: Math.min(MIN_TAB, widthOf(tab)) + GAP })), sessionId, room - chips - BUTTON * (closed.length ? 2 : 1), MORE);
+  const fit = fittingTabs(laidOut.map((tab) => ({ id: tab.id, need: Math.min(MIN_TAB, widthOf(tab)) + GAP })), current, room - chips - BUTTON * (closed.length ? 2 : 1) - (adding ? NEW_TAB : 0), MORE);
   const hidden = laidOut.filter((tab) => !fit.has(tab.id));
   const order = laidOut.filter((tab) => fit.has(tab.id)).map((tab) => tab.id);
   const calm = group.filter((id) => id !== sessionId && isCalm({ sessions, seen }, id));
@@ -186,7 +190,7 @@ export function OpenTabs({ sessionId }: { sessionId: string }) {
   };
 
   const tabButton = (tab: Tab) => {
-    const shown = tab.id === sessionId;
+    const shown = tab.id === current;
     const { onKeyDown: menuKey, ...others } = triggers(tab.id);
     return (
       <div
@@ -214,7 +218,7 @@ export function OpenTabs({ sessionId }: { sessionId: string }) {
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(null); }}
     >
       {sections.map((section) => {
-        const inBar = section.tabs.filter((tab) => fit.has(tab.id) && (!section.folded || tab.id === sessionId));
+        const inBar = section.tabs.filter((tab) => fit.has(tab.id) && (!section.folded || tab.id === current));
         const away = section.tabs.filter((tab) => !inBar.includes(tab));
         if (!inBar.length && !section.folded) return null;
         return (
@@ -242,9 +246,16 @@ export function OpenTabs({ sessionId }: { sessionId: string }) {
           )}
         </BarMenu>
       )}
-      <Tooltip text={words.add(newKeys)}>
-        <button type="button" className="cp-icon-button" aria-label={t.focus.newSession} onClick={() => openNewSession({})}><PlusIcon /></button>
-      </Tooltip>
+      {adding ? (
+        <div className="cp-open-tab" data-shown="true" data-new="true">
+          <span className="cp-open-tab__name"><span className="cp-open-tab__text">{t.focus.newSession}</span></span>
+          <button type="button" className="cp-open-tab__close" aria-label={words.closeOne(t.focus.newSession)} title={words.close} onClick={closeLauncher}><CloseIcon /></button>
+        </div>
+      ) : (
+        <Tooltip text={words.add(newKeys)}>
+          <button type="button" className="cp-icon-button" aria-label={t.focus.newSession} onClick={() => openNewSession({})}><PlusIcon /></button>
+        </Tooltip>
+      )}
       {closed.length > 0 && (
         <BarMenu label={words.closed} button={<HistoryIcon />}>
           {(close) => (
