@@ -42,6 +42,9 @@ const STEADY: Duration = Duration::from_secs(10);
 const PATIENCE: Duration = Duration::from_secs(60);
 /// What the server has to stop by itself: its own shutdown gives up after 10 s.
 const GRACE: Duration = Duration::from_secs(12);
+/// How long a joined server is watched. One that was closing is gone by then: its own shutdown gives up after 10 s, and
+/// port.mjs leaves after 12 s.
+const CLOSING: Duration = Duration::from_secs(15);
 /// How long the login shell has to say its PATH.
 const SHELL_PATIENCE: Duration = Duration::from_secs(5);
 /// The port of the server, when `PORT` names none (server/config.ts).
@@ -190,6 +193,8 @@ struct Plan {
     inherit: bool,
     steady: Duration,
     patience: Duration,
+    /// how long a joined server is watched: one that goes meanwhile was closing
+    closing: Duration,
     cipher: Cipher,
     /// an app opened from the Dock gets a bare PATH: the login shell is asked for its own
     login_path: bool,
@@ -222,6 +227,7 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
         inherit: true,
         steady: STEADY,
         patience: PATIENCE,
+        closing: CLOSING,
         cipher: if own { Cipher { seal: keys::seal, open: keys::open, storage: keys::storage } } else { NO_KEYS },
         login_path: own && cfg!(target_os = "macos"),
     };
@@ -313,6 +319,10 @@ impl Plan {
     }
 }
 
+fn answers(port: u16) -> bool {
+    TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_secs(1)).is_ok()
+}
+
 fn open_log(data: &Path) -> std::io::Result<std::fs::File> {
     let mut folder = std::fs::DirBuilder::new();
     let mut file = std::fs::OpenOptions::new();
@@ -381,8 +391,13 @@ impl Watch {
     }
 
     fn run(self: &Arc<Self>, plan: &Plan, give: &Sender<Link>) -> Result<(), String> {
-        if TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, plan.port)), Duration::from_secs(1)).is_ok() {
-            return self.join(plan, give);
+        if answers(plan.port) {
+            self.join(plan, give)?;
+            // not ours to stop; but one that was closing leaves the port, and the window then has nobody
+            if !self.left(plan.port, plan.closing) {
+                return Ok(());
+            }
+            self.note("the server that was joined has gone: one is started");
         }
         let path = if plan.login_path { login_path() } else { None };
         while !self.stopping.load(Ordering::SeqCst) {
@@ -428,6 +443,18 @@ impl Watch {
         self.change(|said| said.link = Some(link.clone()));
         let _ = give.send(link);
         Ok(())
+    }
+
+    /// Watches the port for `long`: true once nothing answers there, unless a stop was asked.
+    fn left(&self, port: u16, long: Duration) -> bool {
+        let until = Instant::now() + long;
+        while Instant::now() < until && !self.stopping.load(Ordering::SeqCst) {
+            if !answers(port) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        false
     }
 
     /// Until the server has gone. A stop that takes too long kills it.
@@ -639,6 +666,7 @@ mod tests {
             inherit: false,
             steady: STEADY,
             patience: PATIENCE,
+            closing: CLOSING,
             cipher: CIPHER,
             login_path: false,
         }
@@ -660,10 +688,6 @@ mod tests {
             assert!(Instant::now() < deadline, "waited too long for {what}");
             std::thread::sleep(Duration::from_millis(20));
         }
-    }
-
-    fn answers(port: u16) -> bool {
-        TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_ok()
     }
 
     /// The window's connection to the server, once it is up.
@@ -900,6 +924,46 @@ mod tests {
         drop(window);
         watch.stop();
         assert!(answers(port) && by_hand.0.try_wait().unwrap().is_none());
+    }
+
+    /// The app was killed and opened again at once: the server it left still answers, and is about to go.
+    #[test]
+    fn a_server_that_was_closing_as_it_was_joined_is_replaced() {
+        let folder = Folder::new("closing");
+        let plan = plan(&folder);
+        let port = plan.port;
+        let mut old = Owned(Command::new(&plan.node).arg(&plan.entry).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        until("the old server", || answers(port).then_some(()));
+        let (watch, give) = Watch::start(plan);
+        let mut window = Connection::to(give);
+        old.0.kill().unwrap();
+        old.0.wait().unwrap();
+        until("a server of its own", || watch.pid());
+        window.hears("the loss", |news| matches!(news, News::Gone));
+        window.hears("hello again", |news| matches!(news, News::Message(message) if matches!(**message, Message::Hello { .. })));
+        assert!(!watch.broken());
+        watch.stop();
+        assert!(!answers(port), "what it started, it stops");
+    }
+
+    /// Whoever stops a server they have run for a while may start it again: the port is left to them.
+    #[test]
+    fn a_server_joined_for_long_is_left_to_whoever_runs_it() {
+        let folder = Folder::new("theirs");
+        let plan = Plan { closing: Duration::from_millis(300), ..plan(&folder) };
+        let port = plan.port;
+        let mut theirs = Owned(Command::new(&plan.node).arg(&plan.entry).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        until("the server", || answers(port).then_some(()));
+        let (watch, give) = Watch::start(plan);
+        let window = Connection::to(give);
+        std::thread::sleep(Duration::from_millis(600));
+        theirs.0.kill().unwrap();
+        theirs.0.wait().unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        assert_eq!(watch.pid(), None);
+        assert!(!answers(port) && !watch.broken());
+        drop(window);
+        watch.stop();
     }
 
     #[test]
