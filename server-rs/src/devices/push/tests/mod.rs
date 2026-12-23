@@ -1,6 +1,7 @@
 //! server/push.test.ts, apns.test.ts, glance.test.ts and notifier.test.ts.
 
 mod apns;
+mod glance;
 mod http2;
 mod sender;
 mod web;

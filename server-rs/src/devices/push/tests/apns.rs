@@ -209,6 +209,7 @@ async fn keeps_every_token_when_they_are_for_another_app() {
     assert_eq!(outcome, ApnsOutcome { kind: ApnsKind::Failed, status: Some(400), reason: Some("DeviceTokenNotForTopic".to_owned()) });
 }
 
+/// is hex and nothing else, null once there is none
 #[test]
 fn takes_the_token_of_a_live_activity_as_hex_only() {
     assert_eq!(parse_activity_token(&json!("AB".repeat(40))), Some(Secret::from("ab".repeat(40))));
