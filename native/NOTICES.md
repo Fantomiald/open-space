@@ -6,6 +6,7 @@ The libraries `native/` asks for, and their licences. What each of them brings i
 | --- | --- |
 | aes, cbc, aes-gcm, pbkdf2, sha1 (RustCrypto) | MIT or Apache-2.0 |
 | alacritty_terminal | Apache-2.0 |
+| base64 | MIT or Apache-2.0 |
 | block2, objc2, objc2-foundation | MIT |
 | objc2-app-kit, objc2-web-kit | Zlib, Apache-2.0 or MIT |
 | fancy-regex | MIT |

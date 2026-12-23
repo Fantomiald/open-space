@@ -41,6 +41,7 @@ cbc = "0.1"
 aes-gcm = "0.10"
 pbkdf2 = "0.12"
 sha1 = "0.10"
+base64 = "0.22"
 
 # the mod's web view: its snapshot, and what has to be said to macOS
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -54,6 +55,8 @@ objc2-web-kit = "0.3"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 webkit2gtk = "=2.0.2"
+# the keyring that seals the saved keys
+rune-dbus = { git = "https://github.com/anomalyco/rune", rev = "42a2073936bd98a4bc24c3029bb7245ebdb3808e" }
 
 # what wry leaves to its user: saying that the process of a WebView2 is gone
 [target.'cfg(target_os = "windows")'.dependencies]
