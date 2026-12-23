@@ -215,8 +215,8 @@ pub fn run_refusal(current: Option<&Trigger>, fired: &Trigger, tune: &RunTune, p
 /// One run, shared by the list and by what carries it out.
 type Run = Rc<RefCell<TriggerRun>>;
 
-/// A webhook call waiting its turn.
-struct Queued {
+/// What one firing carries, kept with it while a webhook call waits its turn.
+struct Call {
     run: Run,
     payload: Option<String>,
     tune: RunTune,
@@ -237,7 +237,7 @@ struct State {
     /// the scripts at work, by their run: what stops each
     scripts: Vec<(Run, watch::Sender<bool>)>,
     /// the webhook calls waiting their turn, by trigger, oldest first
-    queues: Vec<(String, VecDeque<Queued>)>,
+    queues: Vec<(String, VecDeque<Call>)>,
     checked_at: f64,
     clock_saved_at: f64,
 }
@@ -251,7 +251,7 @@ impl State {
         self.runs.iter().any(|each| Rc::ptr_eq(each, run))
     }
 
-    fn queue(&mut self, id: &str) -> Option<&mut VecDeque<Queued>> {
+    fn queue(&mut self, id: &str) -> Option<&mut VecDeque<Call>> {
         self.queues.iter_mut().find(|(each, _)| each == id).map(|(_, queue)| queue)
     }
 
@@ -516,8 +516,8 @@ impl Triggers {
                     Some(run)
                 }
                 None => state.queues.iter_mut().find_map(|(_, queue)| {
-                    let at = queue.iter().position(|queued| queued.run.borrow().id == run_id)?;
-                    queue.remove(at).map(|queued| queued.run)
+                    let at = queue.iter().position(|call| call.run.borrow().id == run_id)?;
+                    queue.remove(at).map(|call| call.run)
                 }),
             };
             run.inspect(|run| run.borrow_mut().outcome = TriggerRunOutcome::Cancelled).is_some()
@@ -621,14 +621,15 @@ impl Triggers {
             return failed(run, st().triggers.disabled);
         }
         let queued = self.state.borrow_mut().queue(id).map_or(0, |queue| queue.len());
+        let call = |run| Call { run: Rc::new(RefCell::new(run)), payload, tune, choices };
         if queued == 0 && self.room(&trigger) > 0 {
-            return self.launch(trigger, Rc::new(RefCell::new(run)), payload, tune, choices);
+            return self.launch(trigger, call(run));
         }
         if trigger.input.kind != TriggerKind::Webhook {
             // the user's own run of a cron trigger is never turned away: it starts beside the one still at work, and counts
             // like it in room(), so the clock waits for both
             if source == TriggerRunSource::Manual {
-                return self.launch(trigger, Rc::new(RefCell::new(run)), payload, tune, choices);
+                return self.launch(trigger, call(run));
             }
             if !trigger.input.team.is_empty() && source != TriggerRunSource::Agent && !self.held_already(id) {
                 self.host.on_held(&trigger);
@@ -639,14 +640,15 @@ impl Triggers {
             return skipped(run, st().triggers.queue_full);
         }
         run.outcome = TriggerRunOutcome::Queued;
-        let run = Rc::new(RefCell::new(run));
+        let call = call(run);
+        let run = call.run.clone();
         {
             let mut state = self.state.borrow_mut();
             if state.queue(id).is_none() {
                 state.queues.push((id.to_owned(), VecDeque::new()));
             }
             if let Some(queue) = state.queue(id) {
-                queue.push_back(Queued { run: run.clone(), payload, tune, choices });
+                queue.push_back(call);
             }
         }
         answered(self.record(&run))
@@ -670,7 +672,7 @@ impl Triggers {
             if let Some(trigger) = self.get(&id) {
                 while self.get(&id).is_some_and(|now| now.input.enabled) && self.state.borrow_mut().queue(&id).is_some_and(|queue| !queue.is_empty()) && self.room(&trigger) > 0 {
                     let Some(next) = self.state.borrow_mut().queue(&id).and_then(VecDeque::pop_front) else { break };
-                    drop(self.launch(trigger.clone(), next.run, next.payload, next.tune, next.choices));
+                    drop(self.launch(trigger.clone(), next));
                 }
             }
             let mut state = self.state.borrow_mut();
@@ -805,8 +807,9 @@ impl Triggers {
 
     /// Starts the session of a run (counted at once, so the room is right before it is up); a queued run is updated in
     /// place. A trigger's script runs first: the run is answered at once, and what follows the script goes on by itself.
-    fn launch(self: &Rc<Self>, saved: Trigger, run: Run, payload: Option<String>, tune: RunTune, choices: Vec<LaunchChoice>) -> LocalBoxFuture<'static, TriggerRun> {
-        let mut trigger = tuned(&saved, &tune);
+    fn launch(self: &Rc<Self>, saved: Trigger, call: Call) -> LocalBoxFuture<'static, TriggerRun> {
+        let mut trigger = tuned(&saved, &call.tune);
+        let run = call.run.clone();
         // a test changes nothing: plan mode, and none of the rules that let it act without asking
         let test = run.borrow().source == TriggerRunSource::Test;
         if test {
@@ -824,7 +827,7 @@ impl Triggers {
                     state.runs.insert(0, run.clone());
                 }
             }
-            self.follow(trigger, script, saved.input.enabled, run.clone(), payload, tune, choices);
+            self.follow(trigger, script, saved.input.enabled, call);
             // said in the log
             let _ = self.store(true);
             let now = run.borrow().clone();
@@ -833,9 +836,9 @@ impl Triggers {
         if !test {
             self.state.borrow_mut().turn_off_if_once(&trigger.id);
         }
-        let prompt = run_prompt(&trigger.input.prompt, payload.as_deref());
+        let prompt = run_prompt(&trigger.input.prompt, call.payload.as_deref());
         let id = trigger.id.clone();
-        let opening = self.open(trigger, run.clone(), prompt, tune, choices);
+        let opening = self.open(trigger, prompt, call);
         let triggers = self.clone();
         let task = spawn_local(async move {
             opening.await;
@@ -859,7 +862,8 @@ impl Triggers {
     }
 
     /// The session or pipeline of a run, asked for at once; why it did not start is kept on the run.
-    fn open(self: &Rc<Self>, trigger: Trigger, run: Run, prompt: String, tune: RunTune, choices: Vec<LaunchChoice>) -> impl Future<Output = ()> + 'static {
+    fn open(self: &Rc<Self>, trigger: Trigger, prompt: String, call: Call) -> impl Future<Output = ()> + 'static {
+        let Call { run, tune, choices, .. } = call;
         let test = run.borrow().source == TriggerRunSource::Test;
         let name = trigger.input.name.clone();
         let starting = if test && !trigger.input.team.is_empty() {
@@ -891,8 +895,8 @@ impl Triggers {
     }
 
     /// Runs a run's script, then what it says: the result of a script run alone, or the start of a condition that says go.
-    #[allow(clippy::too_many_arguments)]
-    fn follow(self: &Rc<Self>, trigger: Trigger, script: TriggerScript, was_enabled: bool, run: Run, payload: Option<String>, tune: RunTune, choices: Vec<LaunchChoice>) {
+    fn follow(self: &Rc<Self>, trigger: Trigger, script: TriggerScript, was_enabled: bool, call: Call) {
+        let run = call.run.clone();
         let (stopper, stop) = watch::channel(false);
         {
             let mut state = self.state.borrow_mut();
@@ -904,7 +908,7 @@ impl Triggers {
         let running = self.host.run_script(ScriptRequest {
             script: script.script.clone(),
             cwd: if script.cwd.is_empty() { trigger.input.cwd.clone() } else { script.cwd.clone() },
-            input: Some(payload.clone().unwrap_or_default()),
+            input: Some(call.payload.clone().unwrap_or_default()),
             stop: Some(stop),
             owner: ScriptOwner::Trigger(trigger.id.clone()),
         });
@@ -918,7 +922,7 @@ impl Triggers {
                 match result {
                     Ok(result) if result.outcome.stopped => run.borrow_mut().outcome = TriggerRunOutcome::Cancelled,
                     Ok(result) if script.only => triggers.conclude(&trigger, &script, &run, result.outcome),
-                    Ok(result) => triggers.decide(&trigger, &script, was_enabled, &run, payload, result, tune, choices).await,
+                    Ok(result) => triggers.decide(&trigger, &script, was_enabled, result, call).await,
                     Err(refused) => {
                         triggers.host.log(&format!("trigger {}: {refused}", trigger.input.name));
                         let reason = match refused {
@@ -940,18 +944,8 @@ impl Triggers {
 
     /// What a condition's script says. On go, the trigger is looked at again: it may have been deleted, paused, turned off
     /// or changed while the script ran.
-    #[allow(clippy::too_many_arguments)]
-    async fn decide(
-        self: &Rc<Self>,
-        trigger: &Trigger,
-        script: &TriggerScript,
-        was_enabled: bool,
-        run: &Run,
-        payload: Option<String>,
-        result: ScriptResult,
-        tune: RunTune,
-        choices: Vec<LaunchChoice>,
-    ) {
+    async fn decide(self: &Rc<Self>, trigger: &Trigger, script: &TriggerScript, was_enabled: bool, result: ScriptResult, call: Call) {
+        let run = &call.run;
         match condition_of(&result.outcome) {
             ScriptCondition::Nothing => return self.found_nothing(run),
             ScriptCondition::Go => {}
@@ -959,16 +953,16 @@ impl Triggers {
         }
         let current = self.get(&trigger.id);
         let turned_off = was_enabled && !current.as_ref().is_some_and(|current| current.input.enabled);
-        let refusal = run_refusal(current.as_ref(), trigger, &tune, self.host.paused()).or_else(|| turned_off.then(|| st().triggers.disabled.to_owned()));
+        let refusal = run_refusal(current.as_ref(), trigger, &call.tune, self.host.paused()).or_else(|| turned_off.then(|| st().triggers.disabled.to_owned()));
         if let Some(refusal) = refusal {
             let mut run = run.borrow_mut();
             (run.outcome, run.error) = (TriggerRunOutcome::Failed, Some(refusal));
             return;
         }
         self.state.borrow_mut().turn_off_if_once(&trigger.id);
-        let prompt = run_prompt(&trigger.input.prompt, payload.as_deref());
+        let prompt = run_prompt(&trigger.input.prompt, call.payload.as_deref());
         let prompt = if script.give { with_output(prompt, &result.stdout) } else { prompt };
-        self.open(trigger.clone(), run.clone(), prompt, tune, choices).await;
+        self.open(trigger.clone(), prompt, call).await;
     }
 
     /// The end of a script run alone: its result is the run's, and a failed one is told like a session's.
