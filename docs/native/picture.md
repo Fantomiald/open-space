@@ -6,14 +6,16 @@ Measured on macOS (Apple silicon), Rust 1.100.1, Rune at `42a2073936bd98a4bc24c3
 
 ## Figures (tried)
 
-One minute of a page that redraws at every frame (1920 × 1080, 300 moving boxes with text), a window of 1200 × 800 points at scale 2 drawn on the GPU without a screen, while the computer was busy with other builds (load average 25 to 45).
+One minute of a page that redraws at every frame (1920 × 1080, 300 moving boxes with text), a window of 1200 × 800 points at scale 2 drawn on the GPU without a screen. The computer was busy with other work (load average 13 to 15).
 
 | | |
 | --- | --- |
-| Pictures shown in 60 s | 3,536 |
-| Drawing a new picture (upload and draw) | median 4.3 ms, 95th 9.5 ms, worst 28.8 ms |
-| From the page's own drawing to the window's | median 37 ms, 95th 60 ms, worst 190 ms (Chrome's screencast, the server, the decoding and the drawing) |
-| Memory of the window's process, the GPU's included | 282 MB after 6 s, 290 MB after 24 s, 291 MB from 36 to 54 s |
+| Pictures shown in 60 s | 3,550 |
+| Drawing a new picture (upload and draw) | median 3.4 ms, 95th 7.2 ms, worst 28.4 ms |
+| From the page's own drawing to the window's | median 17 ms, 95th 39 ms, worst 208 ms: 2 pictures in 100 took over 50 ms (Chrome's screencast, the server, the decoding and the drawing) |
+| Memory of the window's process, the GPU's included (another run) | 282 MB after 6 s, 290 MB after 24 s, 291 MB from 36 to 54 s |
+
+At a load average of 30, one run had a single drawing of 79 ms: the test fails above 50 ms, so read its figures with the load beside them.
 
 ## What Rune gave (tried)
 
