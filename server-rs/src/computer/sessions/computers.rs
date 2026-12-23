@@ -394,21 +394,29 @@ impl Computers {
     }
 
     /// Only from a click of the user: macOS asks.
-    pub async fn ask(&self, permission: Permission) {
-        let asked = self.driver.ask(permission).await;
-        self.said_of(asked);
+    pub fn ask(&self, permission: Permission) -> impl Future<Output = ()> + use<> {
+        self.on_click(move |driver| async move { driver.ask(permission).await })
     }
 
-    pub async fn open_pane(&self, permission: Permission) {
-        let opened = self.driver.open_pane(permission).await;
-        self.said_of(opened);
+    pub fn open_pane(&self, permission: Permission) -> impl Future<Output = ()> + use<> {
+        self.on_click(move |driver| async move { driver.open_pane(permission).await })
     }
 
-    /// Why a click of the user did nothing, for the page.
-    fn said_of(&self, done: Result<(), DriverError>) {
-        if let Err(error) = done {
-            self.state.borrow_mut().failure = Some(error.message);
-            self.publish();
+    /// A task of its own, as for the install: the page that sent the click may go away. Why it did nothing is told.
+    fn on_click<A, F>(&self, action: A) -> impl Future<Output = ()> + use<A, F>
+    where
+        A: FnOnce(Rc<dyn ComputerDriver>) -> F,
+        F: Future<Output = Result<(), DriverError>> + 'static,
+    {
+        let (me, action) = (self.me.clone(), action(self.driver.clone()));
+        let clicked = spawn_local(async move {
+            if let (Err(error), Some(computers)) = (action.await, me.upgrade()) {
+                computers.state.borrow_mut().failure = Some(error.message);
+                computers.publish();
+            }
+        });
+        async move {
+            let _ = clicked.await;
         }
     }
 

@@ -156,29 +156,38 @@ fn refused_before(session: &SessionRef, request: &ComputerRequest, app: &Compute
 }
 
 impl Computers {
-    /// The call runs in a task of its own, to its end, whether or not its caller stays (a connection that closed): only
+    /// The call is made at once, not when what is returned is first awaited: an end of the turn right after it ends it
+    /// too. It runs in a task of its own, to its end, whether or not its caller stays (a connection that closed): only
     /// the session ends it (Stop, off, the end of the turn). Dropped half way, a yes for one action would be served
     /// again, and the driver would go on with nobody to end it.
-    pub async fn act(&self, session_id: &str, request: ComputerRequest) -> ComputerOutcome {
-        let Some(computers) = self.me.upgrade() else { return ComputerOutcome::Off };
-        let session_id = session_id.to_owned();
-        let call = spawn_local(async move { computers.run(&session_id, request).await });
-        // none only when the server's tasks are dropped
-        call.await.unwrap_or(ComputerOutcome::Stopped)
+    pub fn act(&self, session_id: &str, request: ComputerRequest) -> impl Future<Output = ComputerOutcome> + use<> {
+        let call = self.me.upgrade().zip(self.session(session_id).filter(|session| session.borrow().on)).map(|(computers, session)| {
+            let (signal, lane) = {
+                let mut session = session.borrow_mut();
+                session.calls += 1;
+                (session.cancel.subscribe(), session.lane.clone())
+            };
+            if self.holds(session_id) {
+                self.disarm_mouse();
+            }
+            let deadline = self.server.now() + self.limits.wait.as_secs_f64() * 1000.0;
+            let id = session_id.to_owned();
+            spawn_local(async move {
+                let call = Call { id: &id, session, request, signal, deadline, app: None, typed: 0, confirmed: true };
+                computers.run(call, &lane).await
+            })
+        });
+        async move {
+            match call {
+                // an error only when the server's tasks are dropped
+                Some(call) => call.await.unwrap_or(ComputerOutcome::Stopped),
+                None => ComputerOutcome::Off,
+            }
+        }
     }
 
-    async fn run(&self, session_id: &str, request: ComputerRequest) -> ComputerOutcome {
-        let Some(session) = self.session(session_id).filter(|session| session.borrow().on) else { return ComputerOutcome::Off };
-        let (mut signal, lane) = {
-            let mut session = session.borrow_mut();
-            session.calls += 1;
-            (session.cancel.subscribe(), session.lane.clone())
-        };
-        if self.holds(session_id) {
-            self.disarm_mouse();
-        }
-        let deadline = self.server.now() + self.limits.wait.as_secs_f64() * 1000.0;
-        let mut call = Call { id: session_id, session, request, signal: signal.clone(), deadline, app: None, typed: 0, confirmed: true };
+    async fn run(&self, mut call: Call<'_>, lane: &tokio::sync::Mutex<()>) -> ComputerOutcome {
+        let mut signal = call.signal.clone();
         // ended calls are dropped where they wait: nothing of them goes on
         let done = tokio::select! {
             biased;
@@ -194,7 +203,7 @@ impl Computers {
             Ok(Err(failure)) => self.failed(&call, failure),
         };
         call.session.borrow_mut().calls -= 1;
-        if self.holds(session_id) {
+        if self.holds(call.id) {
             self.arm_mouse();
         }
         {

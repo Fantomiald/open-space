@@ -1754,6 +1754,41 @@ async fn ends_the_driver_at_the_end_of_the_turn_after_its_caller_left() {
     .await;
 }
 
+/// A call listens from the moment it is made: what ends the session's calls right after it ends that one too.
+#[tokio::test]
+async fn ends_a_call_made_just_before_its_session_ended_them() {
+    local(async {
+        let at = computer(Over::default()).await;
+        at.opened().await;
+        let before = at.tools();
+        let ended = ComputerOutcome::Failed { why: "turnEnded".into(), typed: 0 };
+        let ways: [(fn(&Computers), _); 3] = [(|mac| mac.turn_ended("a"), ended), (|mac| mac.turn_off("a"), ComputerOutcome::Off), (|mac| mac.stop("a"), ComputerOutcome::Stopped)];
+        for (end, outcome) in ways {
+            at.mac.turn_on("a").await;
+            let call = at.mac.act("a", typed("x"));
+            end(&at.mac);
+            assert_eq!(call.await, outcome);
+        }
+        assert_eq!(at.tools(), before, "nothing is typed");
+        vec![at]
+    })
+    .await;
+}
+
+/// A click on a permission is carried out even when the page that sent it goes away at once.
+#[tokio::test]
+async fn asks_for_a_permission_whose_caller_left() {
+    local(async {
+        let at = computer(Over::default()).await;
+        drop(at.mac.ask(Permission::Screen));
+        until(|| at.tools() == ["permissions"]).await;
+        drop(at.mac.open_pane(Permission::Screen));
+        until(|| at.tools() == ["permissions", "open"]).await;
+        vec![at]
+    })
+    .await;
+}
+
 // ── a driver or a watcher that dies ──
 
 /// fails the action under way and frees the mouse
