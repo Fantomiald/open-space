@@ -74,7 +74,7 @@ impl Place for Thread {
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         match change {
             // the search is of the conversation left behind: it closes with it
-            Change::Desk(desk::Change::Shown) => app.thread.views.retain(|id, _| app.state.desk.shown().contains(id)),
+            Change::Desk(desk::Change::Shown) => app.thread.views.retain(|id, _| app.state.desk.held().contains(id)),
             Change::Thread(thread::Change::Rows(id, from)) => {
                 // asked before reading: the new message may hold the first match
                 let looking = app.thread.find(id).is_some_and(|find| find.search.current().is_some());

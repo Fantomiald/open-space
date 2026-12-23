@@ -107,9 +107,9 @@ impl State {
         effects
     }
 
-    /// Brings the logs and their rows up to what is shown and what was heard.
+    /// Brings the logs and their rows up to what the windows draw and what was heard.
     fn follow(&mut self, effects: &mut Effects) {
-        self.store.keep(self.desk.shown(), effects);
+        self.store.keep(self.desk.held(), effects);
         self.thread.follow(&self.store, effects);
     }
 

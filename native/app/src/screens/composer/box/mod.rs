@@ -101,7 +101,7 @@ impl Place for MessageBox {
         if *change != Change::Desk(desk::Change::Shown) {
             return;
         }
-        let shown = app.state.desk.shown().to_vec();
+        let shown = app.state.desk.held().to_vec();
         let boxes = &mut app.message_box;
         // what was typed while there was no session is for the first one
         if let Some(first) = app.state.opened()

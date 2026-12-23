@@ -4,19 +4,26 @@ Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyc
 
 | | |
 | --- | --- |
-| `core` | the connection to the server, what it said, and the logic of each place, without any interface library |
-| `app` | the window |
+| `core` | the connection to the server, what it said, and the logic of each place, without any interface library: `net`, `protocol`, `state/<piece>`, `help`, `rules`, `words` |
+| `app` | the window: `screens/<screen>`, `desktop/<subject>` (the side of the system), `theme`, `kit`, `icons`, `sound`, `keys`, `access` |
 | `tools/serve.ts` | a throwaway server with made up data, two pipelines, a demo mod and changed files in its first conversation |
+| `tools/tests-carried.ts` | the titles of the page's tests that no Rust test bears |
 
-It has the list of sessions, one conversation in Markdown with selection and search (Cmd+F), the message box and one mod with a menu above it. The pipeline graph is shown alone, with `--part graph`. A line at the top says when the server is not there. Tried on macOS only.
+It has the list of sessions, their conversations side by side in Markdown with selection and search (Cmd+F), a message box each and one mod with a menu above it. Every other screen has its folder, still empty. The pipeline graph is shown alone, with `--part graph`. A line at the top says when the server is not there. Tried on macOS only.
 
 ## Build and test
 
 A recent stable Rust (tried with 1.100). Rune is pre-release and pinned to one git revision in `app/Cargo.toml`.
 
+From the root of the repository, `npm run check`, `npm run lint` and `npm test` run `cargo clippy`, `cargo fmt --check` and `cargo test` here with the rest. Without Rust they say so in one line and go on (they fail under CI); `ATRIUM_NATIVE=skip` leaves this folder out. By hand:
+
 ```sh
 cd native && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings
 ```
+
+On Linux the build needs the headers of GTK 3 and WebKitGTK 4.1 (`libgtk-3-dev libwebkit2gtk-4.1-dev`).
+
+The libraries are declared once, in the two `Cargo.toml`; their licences are in [NOTICES.md](NOTICES.md).
 
 ## Run
 
@@ -41,3 +48,38 @@ ATRIUM_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree.j
 | `--part <name>` | one piece alone: `graph` (the pipelines, [what was tried](../docs/native/graph.md)), `terminal` (a shell of the first session, [notes](../docs/native/terminal.md)), `picture` (a session's browser, [how it works](../docs/native/picture.md)) or `diff` ([written](../docs/native/diff.md)) |
 
 `headless.sh` builds a release with Rune's headless tools and runs it in a sandbox that cannot reach the window server. Use it rather than `cargo run`, which opens a window: a release build without those tools ignores Rune's headless flags, which is why the program refuses `--shot` and `--tree` there.
+
+## How a screen is written
+
+A screen is a folder of `app/src/screens/`, and it is written without touching anything outside it: every screen is already listed in `lib.rs`, with its field of `Atrium` (named after the folder) and its hooks.
+
+- Its struct keeps what is its own (the cursor of a list, the text being typed). It is made with `Default`. What the server said, and what is open, is read from `app.state`.
+- `Place` is the hooks, all doing nothing until written: `view`, `overlay` (a dialog, a menu or a toast over the window, which positions itself), `changed` (the state changed), `heard` (a message the state does not read), `poll`, `key`, `ime` and `paste`. The first place that returns true takes a key, a composition or a paste.
+- `changed` and `heard` run in the main window. `poll` runs in every window: check `tx.window_key()` when only one should act (`MAIN` is the main one).
+- `Panel` is for what there is once per session, several being open side by side and in windows of their own: `of(app, id, cx)`. What it keeps is by id (a map), never one field for "the session".
+- A screen never tells another what to do. It calls a function of the state (show a session, close it) and draws from it; the screen concerned does the same. The only calls between screens are the functions that draw, declared as `pub fn` in the folder that owns them. Their signatures are a contract: add one, do not change one.
+- What several screens draw the same way is in `kit`, `screens/shared` and `screens/menus`.
+- The words, colours, sizes and behaviour are those of the page ([docs/DESIGN.md](../docs/DESIGN.md)). Every control has a name and a role in the accessibility tree and works from the keyboard.
+- Tests are headless, in the screen's folder. `testing.rs` has the whole window on news the test gives; `tools/serve.ts` is a real server with made up data.
+
+## How a piece of state is written
+
+A piece is a folder of `core/src/state/`: a struct with `hear(&Message, &mut Effects)`.
+
+- A message changes only what it touches, and each change is said with `effects.changed(..)`, with a `Change` of the piece's own, so that the places draw no more than that. What the server must be told goes in `effects.send`.
+- What a click does is a function of the piece that takes `Effects`; fields stay private.
+- Pure Rust: no interface library, no clock and no disk read inside, they are given. Lengths and cuts count UTF-16 units, as JavaScript does.
+- `protocol` grows: a message or a field is added, one that is read is not renamed.
+- A logic taken from the page brings the cases of its TypeScript test, each with the title in the doc comment of the Rust test, and `node native/tools/tests-carried.ts <file.test.ts> ...` names the missing ones. A case that cannot apply is excused in the Rust with `// not carried: <title>` then `// because: <why>`.
+
+## Traps of Rune, already met
+
+- `text()` wraps only with `.wrap()`.
+- `virtual_rows` needs `.growth(..)` on the same element.
+- Keep the same elements around a scroll view: one added beside it mounts it again, at its end.
+- Give `.key(..)` to siblings that come and go: an element without one takes the identity of its place.
+- A selector of keys names every keyed ancestor, those a library adds included: the field of `auto_grow` is `s-<id>/composer/scroll/message`. In code, `tx.focus_in("s-<id>", "query", ..)`.
+- A `native_view` enters the window after the frame is drawn, waking nobody: ask with `tx.after_presented`.
+- In tests, tap with `pointer_down` and `pointer_up` (`click` settles animations first), scroll with `set_wheel_glide(false)` and `wheel`, or `wheel_event` to reach `on_wheel`.
+- Keys are named as the DOM names them (`Enter`, `ArrowDown`).
+- Never a release build without the `tooling` feature for anything headless: it ignores the headless flags and opens a window.

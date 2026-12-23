@@ -25,10 +25,18 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "42a2073936bd98a4bc24c
     "spellcheck", "svg", "svg-raster", "terminal-grid", "text-edit", "text-full", "text-selection", "tt-hinting", "uber-shaders", "virtual-list",
     "wayland-csd-frame", "wayland-csd-title", "web-browser", "web-video", "webp", "wgsl-compiler", "windows-media", "x11",
 ] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "42a2073936bd98a4bc24c3029bb7245ebdb3808e", default-features = false, features = ["markdown", "mermaid", "node-graph", "syntax"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "42a2073936bd98a4bc24c3029bb7245ebdb3808e", default-features = false, features = ["chart", "code-editor", "extra-widgets", "markdown", "media-viewer", "menu", "mermaid", "node-graph", "shell-layout", "sortable", "syntax", "table", "zoom-pan"] }
 
 # the mod's web view
 wry = "0.57.3"
+ureq = { version = "3.6.0", default-features = false }
+qrcode = { version = "0.15.0", default-features = false }
+rusty-leveldb = "4.0.2"
+aes = "0.8"
+cbc = "0.1"
+aes-gcm = "0.10"
+pbkdf2 = "0.12"
+sha1 = "0.10"
 
 # the mod's web view: its snapshot, and what has to be said to macOS
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -37,6 +45,9 @@ objc2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-foundation = "0.3"
 objc2-web-kit = "0.3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
 
 # a made up server for the tests of the live picture, WebSocket included
 [dev-dependencies]

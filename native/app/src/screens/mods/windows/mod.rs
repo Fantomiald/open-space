@@ -324,6 +324,7 @@ mod web {
         /// the page came
         Loaded,
         /// the process that draws the page is gone
+        #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only macOS says it so far
         Stopped,
     }
 

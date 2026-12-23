@@ -22,6 +22,11 @@ impl Desk {
         &self.shown
     }
 
+    /// The sessions some window draws: their logs are held. A window of its own counts, whatever the main one shows.
+    pub fn held(&self) -> &[String] {
+        &self.shown
+    }
+
     pub fn focused(&self) -> Option<&str> {
         self.focused.as_deref()
     }

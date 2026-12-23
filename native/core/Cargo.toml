@@ -20,3 +20,7 @@ zune-jpeg = "0.5"
 zune-png = "0.5"
 alacritty_terminal = "0.26"
 tungstenite = "0.30"
+fancy-regex = "0.22.0"
+jiff = "1.1.1"
+unicode-segmentation = "1.14.0"
+ureq = { version = "3.6.0", default-features = false }
