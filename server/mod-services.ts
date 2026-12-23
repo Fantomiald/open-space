@@ -3,11 +3,14 @@
 // refuses a browser's calls.
 // Linear and Sentry answer directly the page of a mod with a key of its own: nothing of that goes through here. A mod given a
 // connection of the Tools page has no key: its calls go through the tool, by the operations named in mod-sentry.ts.
-import type { ModAnswer, ModInfo } from '../shared/mods.ts';
+import { GH_ACCOUNT, type ModAnswer, type ModInfo } from '../shared/mods.ts';
 import { st } from './i18n/index.ts';
 import type { Json } from './json.ts';
+import { githubOperations, type GhRunner } from './mod-github.ts';
 import { jiraOperations } from './mod-jira.ts';
-import { sentryOperations } from './mod-sentry.ts';
+import { jiraAccountOperations } from './mod-jira-account.ts';
+import { linearOperations } from './mod-linear.ts';
+import { sentryOperations, type ToolAccess } from './mod-sentry.ts';
 import type { ToolCalls } from './tool-calls.ts';
 
 /** Why a call did not go through: nobody is connected (or the service refuses who asks), or anything else. */
@@ -25,11 +28,18 @@ export type ServiceOperations = Record<string, (args: Json) => Promise<unknown>>
 export interface ServiceDeps {
   envOf: (id: string) => Record<string, string>;
   tools: Pick<ToolCalls, 'names' | 'call' | 'forget'>;
+  gh: GhRunner;
 }
 
-function operationsFor(mod: ModInfo, { envOf, tools }: ServiceDeps): ServiceOperations {
+function operationsFor(mod: ModInfo, { envOf, tools, gh }: ServiceDeps): ServiceOperations {
   const { uses } = mod;
-  if (mod.connection === 'sentry' && uses) return sentryOperations({ names: () => tools.names(uses), call: (name, args) => tools.call(uses, name, args), forget: () => tools.forget(uses) });
+  if (mod.connection === 'github' && uses === GH_ACCOUNT) return githubOperations(gh);
+  if (uses) {
+    const tool: ToolAccess = { names: () => tools.names(uses), call: (name, args) => tools.call(uses, name, args), act: (name, args) => tools.call(uses, name, args, true), forget: () => tools.forget(uses) };
+    if (mod.connection === 'sentry') return sentryOperations(tool);
+    if (mod.connection === 'jira') return jiraAccountOperations(uses, tool);
+    if (mod.connection === 'linear') return linearOperations(tool);
+  }
   if (mod.connection === 'jira') return jiraOperations(envOf(mod.id));
   throw new ServiceError('disconnected', st.mods.services.disconnected);
 }

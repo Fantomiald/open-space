@@ -4,11 +4,12 @@ import { agentRunner, hiddenOn, hideServer, TOOLS, type ToolServer } from '../..
 import { language, t } from '../i18n/index.ts';
 import { IS_WINDOWS } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
-import { type GithubState, isGithub, type ShownTool, toolName } from '../state/tools.ts';
+import { type GithubState, isGithub, shownLogo, type ShownTool, toolName } from '../state/tools.ts';
 import { AccountBadge, accountName, useDefaultAccount } from './Accounts.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AlertIcon, CloseIcon, ExternalLinkIcon, GuardIcon, LogoutIcon, PlayIcon, RefreshIcon, RemoveIcon, SendIcon, StartingIcon } from './Icons.tsx';
 import { Switch } from './Switch.tsx';
+import { OwnToolLogo } from './OwnToolLogo.tsx';
 import { ToolLogo } from './ToolLogo.tsx';
 import { ToolConnections } from './ToolConnections.tsx';
 import { installTool, signIn, type Runner, ToolState, useTools } from './ToolsTab.tsx';
@@ -21,6 +22,7 @@ export function ToolPanel({ opened, onClose }: { opened: string; onClose: () => 
   const { state, installed, github, summary, accounts, runners, live, serves } = useTools();
   const claude = useSessions((s) => s.claude?.found !== false);
   const shown: ShownTool | null = installed.find((each) => each.key === opened) ?? offeredTool(opened);
+  const logos = useSessions((s) => s.preferences.toolLogos);
   const adding = !!shown?.tool && !shown.server && !!state?.working.includes(shown.tool.id);
   const name = shown ? toolName(shown) : opened.replace(/^server:/, '');
   const waited = !shown && !!state?.working.includes(name);
@@ -41,12 +43,13 @@ export function ToolPanel({ opened, onClose }: { opened: string; onClose: () => 
       </PanelHead>
       <div className="cp-tool-panel">
         <header className="cp-tool-panel__who">
-          <ToolLogo tool={tool} local={server?.kind === 'local'} size="large" />
+          <ToolLogo logo={shownLogo(shown, logos)} local={server?.kind === 'local'} size="large" />
           <div>
             <h3>{name}</h3>
             {isIn && !(isForge && github.account) ? <ToolState summary={summary(shown)} /> : <span className="cp-tool__state" data-tone={github.account && isForge ? 'on' : undefined}>{isForge && github.account ? words.github.as(github.account) : tool?.line[language]}</span>}
           </div>
         </header>
+        {!tool && <OwnToolLogo key={opened} name={connected?.name ?? server?.name ?? ''} />}
         {tool && <p className="cp-tool-panel__about">{tool.about[language]}</p>}
         {tool && !isIn && (
           <div className="cp-tool-panel__start">

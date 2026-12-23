@@ -86,6 +86,16 @@ describe('mods folder', () => {
     assert.equal(made.url, `http://mes-ventes-jour.localhost:4850/mods/${modKey('secret', made.id)}/mes-ventes-jour/`);
     assert.match(readFileSync(path.join(made.folder, 'index.html'), 'utf8'), /os-loading/);
     assert.equal(readFileSync(path.join(made.folder, '.address'), 'utf8').trim(), made.url);
+    assert.equal(made.making?.request, 'Mes ventes du jour');
+    assert.equal(made.making?.written, false);
+    writeFileSync(path.join(made.folder, 'index.html'), '<p>12</p>');
+    assert.equal(mods.list()[0].making?.written, true, 'its page is no longer the starter');
+    writeFileSync(path.join(made.folder, 'mod.json'), '{"name":"Ventes"}');
+    const ready = mods.list()[0];
+    assert.equal(ready.making, undefined);
+    assert.equal(typeof ready.madeIn, 'number');
+    writeFileSync(path.join(made.folder, 'mod.json'), '{"name":"Ventes","refresh":60}');
+    assert.equal(mods.list()[0].madeIn, ready.madeIn, 'its settings do not change how long it took');
     assert.equal(mods.create('Mes ventes du jour').id, 'mes-ventes-jour-2');
     assert.equal(changes.at(-1)?.length, 2, 'the pages are told');
   });
@@ -125,6 +135,18 @@ describe('mods folder', () => {
     assert.equal(mods.update(own.id, 'en'), false, 'not from the catalogue');
     mkdirSync(path.join(base, 'catalog-taken', 'mods', 'kanban'), { recursive: true });
     assert.equal((await prepared('catalog-taken')).install('kanban', 'fr')?.id, 'kanban-2', 'a folder of that name is left alone');
+  });
+
+  it('leaves no empty folder behind when a mod cannot be copied', { skip: process.platform === 'win32' }, async () => {
+    const mods = await prepared('half-installed');
+    const page = path.join(catalogDir, 'unreadable', 'index.html');
+    mkdirSync(path.dirname(page), { recursive: true });
+    writeFileSync(path.join(catalogDir, 'unreadable', 'mod.json'), readFileSync(path.join(catalogDir, 'kanban', 'mod.json')));
+    writeFileSync(page, 'page', { mode: 0o000 });
+    try {
+      assert.throws(() => mods.install('unreadable', 'fr'));
+      assert.equal(existsSync(path.join(base, 'half-installed', 'mods', 'unreadable')), false);
+    } finally { rmSync(path.dirname(page), { recursive: true, force: true }); }
   });
 
   it('connects a mod to its service with the keys it asks for, and forgets them', async () => {

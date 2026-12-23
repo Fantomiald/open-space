@@ -22,8 +22,9 @@ import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
 import type { ShortcutAction } from './shortcuts.ts';
+import type { ToolLogos } from './tool-logos.ts';
 import type { HiddenServers, ToolsState, ToolUses } from './tools.ts';
-import type { CatalogMod, ModAnswer, ModInfo, ModSettings } from './mods.ts';
+import type { CatalogMod, ModAnswer, ModInfo, ModSort, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
 import type { CostReport } from './usage.ts';
 import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
@@ -840,11 +841,14 @@ export interface Preferences extends WorkerPreferences {
   listSections?: ListSections;
   tagRules?: TagRules;
   railMods?: string[];
+  modSort?: ModSort;
   railShortcuts?: RailShortcut[];
   /** the user's MCP servers each account's sessions start without (Tools page); absent: every account sees them all */
   hiddenServers?: HiddenServers;
   /** the connection each account or agent uses of each tool (Tools page); absent: the first one */
   toolUses?: ToolUses;
+  /** the pictures chosen for the user's own servers (Tools page) */
+  toolLogos?: ToolLogos;
   automataPaused: boolean;
   runPermissionMinutes: number;
   /** when an agent hits its usage limit, the sessions it stopped go on with another one, and back, without asking */

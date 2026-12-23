@@ -7,6 +7,7 @@
 import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { redact } from '../shared/redact.ts';
+import { knownLogo } from '../shared/tool-logos.ts';
 import { isServerName, TOOLS, toolOfUrl, type ToolOnAccount, type ToolProblem, type ToolServer, type ToolsState, type ToolStatus } from '../shared/tools.ts';
 import { isOwnServer } from '../shared/triggers.ts';
 import { claudeCommand } from './claude-process.ts';
@@ -42,9 +43,11 @@ export function readServers(file: string): Omit<ToolServer, 'accounts'>[] {
   return Object.entries(asJson(found)).flatMap(([name, raw]): Omit<ToolServer, 'accounts'>[] => {
     if (!isServerName(name) || isOwnServer(name) || !isJson(raw)) return [];
     const url = asString(raw.url);
-    if (!url) return [{ name, kind: 'local', tool: null }];
+    const tool = url ? toolOfUrl(url) : null, logo = tool ? null : knownLogo(name, url);
+    const shown = { name, tool, ...(logo ? { logo } : {}) };
+    if (!url) return [{ ...shown, kind: 'local' }];
     const keyed = Object.keys(asJson(raw.headers)).length > 0 || typeof raw.headersHelper === 'string';
-    return [{ name, kind: 'remote', tool: toolOfUrl(url), ...(keyed ? { keyed: true } : {}) }];
+    return [{ ...shown, kind: 'remote', ...(keyed ? { keyed: true } : {}) }];
   });
 }
 

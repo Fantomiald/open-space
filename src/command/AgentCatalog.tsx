@@ -13,7 +13,7 @@ import { useSessions } from '../state/sessions.ts';
 import { signInLine, installCommand } from '../state/setup-agents.ts';
 import { AgentBadge } from './AgentBadge.tsx';
 import { Copyable } from './Copyable.tsx';
-import { CheckIcon, ExternalLinkIcon, RefreshIcon, SearchIcon, TerminalIcon } from './Icons.tsx';
+import { CheckIcon, ExternalLinkIcon, RefreshIcon, StartingIcon, SearchIcon, TerminalIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 
 function useKnown() {
@@ -104,7 +104,7 @@ function RecheckButton() {
   const words = t.common.accounts.agents;
   return (
     <button type="button" className="cp-button" data-variant="primary" disabled={busy} onClick={() => { if (useSessions.getState().send({ t: 'checkSetup' })) setChecked(status); }}>
-      <RefreshIcon />{busy ? words.checking : words.recheck}
+      {busy ? <StartingIcon /> : <RefreshIcon />}{busy ? words.checking : words.recheck}
     </button>
   );
 }

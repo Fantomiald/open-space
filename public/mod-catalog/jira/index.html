@@ -494,7 +494,7 @@
       if (!connected) return;
       drawList();
       drawDetail();
-      await source.connect();
+      await source.connect(connection);
       await load();
       if (chosen && chosen === ticket?.id) await read({ quiet: true });
     });

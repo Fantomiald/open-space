@@ -22,16 +22,14 @@ const ANSWERS: Record<string, Json> = {
 function access(over: { names?: string[]; fails?: Record<string, ToolCallError> } = {}) {
   const calls: [string, Json][] = [];
   const names = new Set(over.names ?? [...Object.keys(ANSWERS), 'find_projects', 'update_issue', 'add_issue_note']);
-  const tool: ToolAccess = {
-    names: async () => names, forget: () => {},
-    call: async (name, args) => {
+  const answer = async (name: string, args: Json) => {
       calls.push([name, args]);
       const failure = over.fails?.[name];
       if (failure) throw failure;
       if (name === 'find_projects') return args.cursor ? { projects: [{ slug: 'api' }], hasMore: false, nextCursor: null } : { projects: [{ slug: 'web' }], hasMore: true, nextCursor: 'more' };
       return ANSWERS[name] ?? {};
-    },
   };
+  const tool: ToolAccess = { names: async () => names, forget: () => {}, call: answer, act: answer };
   return { operations: sentryOperations(tool), calls };
 }
 const inAcme = { organization: 'acme' };

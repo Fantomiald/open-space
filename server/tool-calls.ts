@@ -37,7 +37,7 @@ export class ToolCalls {
   async names(connection: string) { return (await this.session(connection)).names; }
 
   /** What the tool's `name` gives, as JSON. */
-  async call(connection: string, name: string, args: Json): Promise<Json> {
+  async call(connection: string, name: string, args: Json, prose = false): Promise<Json> {
     const ask = async (session: Session) => this.ask(connection, 'tools/call', { name, arguments: args }, session);
     const opened = this.session(connection);
     const session = await opened;
@@ -50,7 +50,10 @@ export class ToolCalls {
     const text = asArray(result.content).filter(isJson).filter((part) => part.type === 'text').map((part) => asString(part.text)).join('\n');
     if (result.isError === true) throw new ToolCallError('refused', text);
     if (isJson(result.structuredContent)) return result.structuredContent;
-    try { return asJson(JSON.parse(text)); } catch { throw new ToolCallError('refused'); }
+    try {
+      const said: unknown = JSON.parse(text);
+      return Array.isArray(said) ? { items: said } : asJson(said);
+    } catch { if (prose) return {}; throw new ToolCallError('refused'); }
   }
 
   /** The user signed in again, or signed out: what the tool allows may have changed. */

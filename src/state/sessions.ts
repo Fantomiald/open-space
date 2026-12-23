@@ -19,7 +19,6 @@ import { appendRunEvents, type RunLog } from './automata.ts';
 import type { CatalogMod, ModInfo, ModSettings } from '../../shared/mods.ts';
 import { heardModEnv, heardModStore } from './mods.ts';
 import { heardModAnswer } from './mod-services.ts';
-import { type ModWriter, newModWriter, withMods, withSession } from './mod-writer.ts';
 import type { ToolsState } from '../../shared/tools.ts';
 import { heardPaths } from './path-mentions.ts';
 import { keepToast } from './logs.ts';
@@ -150,7 +149,7 @@ export interface CommandPostState {
   addons: AddonsPage | null;
   openAddons: (page: AddonsPage | null) => void;
   tools: ToolsState | null;
-  modWriter: ModWriter | null;
+  modsAsked: number;
   describeMod: (request: string) => boolean;
   /** the user's automatons, as the server last told them (shared/automata.ts) */
   automata: AutomataState;
@@ -329,6 +328,7 @@ export interface CommandPostState {
   madeHere: string | null;
   /** the catalogue's mod being installed for the dashboard shown: placed there once it is in the list */
   installHere: string | null;
+  modsInstalling: string[];
   modsInMaking: readonly string[];
   teamWriters: Readonly<Record<string, TeamWriter>>;
   teamRevisions: Readonly<Record<string, number>>;
@@ -399,6 +399,8 @@ export interface CommandPostState {
   installMod: (entry: string, here?: boolean) => void;
   /** one more copy of an installed mod, for another account */
   installAnother: (entry: string) => void;
+  installBeside: (id: string) => void;
+  besideOf: { id: string; entry: string; known: readonly string[] } | null;
   updateMod: (id: string) => void;
   /** shows the session that works in a mod's folder, or starts one there */
   editMod: (id: string) => void;
@@ -656,10 +658,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     set({ addons: page, modSettings: null });
   },
   tools: null,
-  modWriter: null,
+  modsAsked: 0,
   describeMod: (request) => {
-    if (isWriting(get().modWriter) || !get().send({ t: 'createMod', text: request, background: true })) return false;
-    set({ modWriter: newModWriter(request) });
+    if (!get().send({ t: 'createMod', text: request, background: true })) return false;
+    set((s) => ({ modsAsked: s.modsAsked + 1 }));
     return true;
   },
   modSettings: null,
@@ -734,6 +736,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   modHere: false,
   madeHere: null,
   installHere: null,
+  modsInstalling: [],
   modsInMaking: [],
   teamWriters: {},
   teamRevisions: {},
@@ -804,7 +807,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (seenElsewhere !== s.seen) writePreference('seen', seenElsewhere);
         set({ sessions: { ...previous, [message.session.id]: message.session }, seen: seenElsewhere });
         followTeamWriter(previous[message.session.id], message.session);
-        if (s.modWriter) set({ modWriter: withSession(s.modWriter, previous[message.session.id], message.session) });
         if (s.awaitingNew && !previous[message.session.id]) {
           // a new session with several open joins them when there is room, else takes the place of the one in use
           // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
@@ -975,13 +977,21 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         const ready = message.mods.filter((mod) => !mod.draft && s.modsInMaking.includes(mod.id));
         const gone = s.modsInMaking.filter((id) => !message.mods.some((mod) => mod.id === id));
         const installed = s.installHere ? message.mods.find((mod) => mod.catalog?.id === s.installHere) : undefined;
-        set({ mods: message.mods, modWriter: withMods(s.modWriter, message.mods), ...(installed ? { installHere: null, madeHere: installed.id } : {}), ...(ready.length || gone.length ? { modsInMaking: s.modsInMaking.filter((id) => !gone.includes(id) && !ready.some((mod) => mod.id === id)) } : {}) });
+        set({ mods: message.mods, modsInstalling: s.modsInstalling.filter((id) => !message.mods.some((mod) => mod.catalog?.id === id)), ...(installed ? { installHere: null, madeHere: installed.id } : {}), ...(ready.length || gone.length ? { modsInMaking: s.modsInMaking.filter((id) => !gone.includes(id) && !ready.some((mod) => mod.id === id)) } : {}) });
+        const beside = s.besideOf && message.mods.find((mod) => mod.catalog?.id === s.besideOf?.entry && !s.besideOf?.known.includes(mod.id));
+        if (s.besideOf && beside) {
+          const { id } = s.besideOf, { openModPage, closeMod, openMod } = get();
+          set({ besideOf: null });
+          openModPage(null);
+          if (!get().columns.flat().includes(modSlot(id))) { closeMod(id); openMod(id); }
+          openMod(beside.id);
+        }
         for (const mod of ready) s.toast('success', t.mods.ready(mod.name));
         break;
       }
       case 'modCreated':
         if (s.modHere) set({ modHere: false, madeHere: message.id, modsInMaking: [...s.modsInMaking, message.id] });
-        else if (s.modWriter && !s.modWriter.modId) set({ modWriter: { ...s.modWriter, modId: message.id, sessionId: message.sessionId }, modsInMaking: [...s.modsInMaking, message.id] });
+        else if (s.modsAsked) set({ modsAsked: s.modsAsked - 1, modsInMaking: [...s.modsInMaking, message.id] });
         else get().openMod(message.id);
         break;
       case 'modEnv': heardModEnv(message.id, message.env); break;
@@ -989,7 +999,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'modStore': heardModStore(message.id, message.name, message.value); break;
       case 'toast':
         s.toast(message.kind, message.text, true);
-        if (message.kind === 'error') set({ awaitingNew: false, teamWriters: withoutPending(s.teamWriters), ...(s.modWriter && !s.modWriter.modId ? { modWriter: null } : {}) });
+        if (message.kind === 'error') set({ awaitingNew: false, modsInstalling: [], modsAsked: 0, besideOf: null, teamWriters: withoutPending(s.teamWriters) });
         break;
       // emptied from a page (this one or another): this page's own toasts go too
       case 'logs': set({ serverLogs: message.entries, ...(message.cleared ? { shownToasts: [] } : {}) }); break;
@@ -1250,7 +1260,14 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     get().send({ t: 'deleteMod', id });
   },
 
-  installMod: (entry, here = false) => { if (get().send({ t: 'installMod', entry }) && here) set({ installHere: entry }); },
+  installMod: (entry, here = false) => {
+    if (get().send({ t: 'installMod', entry })) set((s) => ({ modsInstalling: [...s.modsInstalling, entry], ...(here ? { installHere: entry } : {}) }));
+  },
+  besideOf: null,
+  installBeside: (id) => {
+    const mods = get().mods ?? [], entry = mods.find((mod) => mod.id === id)?.catalog?.id;
+    if (entry && get().send({ t: 'installMod', entry, another: true })) set({ besideOf: { id, entry, known: mods.map((mod) => mod.id) } });
+  },
   installAnother: (entry) => { get().send({ t: 'installMod', entry, another: true }); },
   updateMod: (id) => { get().send({ t: 'updateMod', id }); },
 

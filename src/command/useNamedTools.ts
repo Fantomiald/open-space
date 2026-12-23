@@ -1,17 +1,21 @@
 import { useEffect, useMemo } from 'react';
 import type { WorkerCli } from '../../shared/protocol.ts';
 import { agentRunner, connectionFor, namedTools, serversOf, TOOLS, type NamedTool } from '../../shared/tools.ts';
+import { logoOf, type ToolLogos } from '../../shared/tool-logos.ts';
 import { language, t } from '../i18n/index.ts';
 import { can } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 
-export interface MentionableTool extends NamedTool { detail: string }
+export interface MentionableTool extends NamedTool { detail: string; shownLogo: string }
+
+export const namedLogo = ({ name, server, tool, logo }: NamedTool, chosen: ToolLogos | undefined) => logoOf({ name: server ?? name, tool, logo }, chosen) ?? 'server';
 
 export function useNamedTools(account: string, agent: WorkerCli | null): readonly MentionableTool[] {
   const tools = useSessions((s) => s.tools);
   const uses = useSessions((s) => s.preferences.toolUses);
   const github = useSessions((s) => !!s.preferences.forges?.github);
   const hidden = useSessions((s) => s.preferences.hiddenServers);
+  const logos = useSessions((s) => s.preferences.toolLogos);
   const live = useSessions((s) => s.connection === 'live');
   const unknown = !tools;
   useEffect(() => {
@@ -27,7 +31,7 @@ export function useNamedTools(account: string, agent: WorkerCli | null): readonl
       const tool = TOOLS.find((each) => each.id === named.tool);
       const words = t.addons.tools;
       const line = (tool?.mentions?.find((each) => each.name === named.name) ?? tool)?.line[language] ?? (server?.kind === 'local' ? words.ownLocal : words.ownRemote);
-      return { ...named, detail: status === 'signedOut' ? `${line} · ${words.states.signedOut}` : line };
+      return { ...named, shownLogo: namedLogo(named, logos), detail: status === 'signedOut' ? `${line} · ${words.states.signedOut}` : line };
     });
-  }, [tools, uses, github, hidden, account, agent]);
+  }, [tools, uses, github, hidden, logos, account, agent]);
 }
