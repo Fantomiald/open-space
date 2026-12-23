@@ -225,7 +225,7 @@ impl Call {
 }
 
 /// `decodeURIComponent`: None where it would throw.
-fn decode_uri_component(text: &str) -> Option<String> {
+pub(crate) fn decode_uri_component(text: &str) -> Option<String> {
     let mut parts = text.split('%');
     let mut bytes = parts.next().unwrap_or_default().as_bytes().to_vec();
     for part in parts {

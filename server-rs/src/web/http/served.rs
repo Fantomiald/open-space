@@ -172,7 +172,7 @@ pub fn attachment_answer(name: &str, title: Option<&str>) -> Served {
 }
 
 /// `encodeURIComponent(text)`.
-fn encoded(text: &str) -> String {
+pub(crate) fn encoded(text: &str) -> String {
     text.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
 }
 
