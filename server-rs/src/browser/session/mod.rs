@@ -29,6 +29,8 @@ pub use relay::{CdpFilter, Forward, FromClient, FromUpstream, relay};
 
 #[cfg(all(test, unix))]
 mod browsers_tests;
+#[cfg(all(test, unix))]
+mod real_tests;
 #[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]
