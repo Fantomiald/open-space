@@ -294,16 +294,25 @@ Electron: `ipcMain.handle`, `ipcRenderer.invoke`, `contextBridge`, preload. Atri
 ## Moving the sealed keys
 
 `server/vault.ts` keeps each value as base64 of what `safeStorage` returned. Electron uses Chromium's format, so a
-native app can open it, but it has to do what Chromium does. Read in the source, **not tried** on any system.
+native app can open it, but it has to do what Chromium does: `native/app/src/desktop/keys.rs`. Every name below is
+the one of `package.json` (`open-space`), which Electron takes over the product's (`Atrium`).
 
 | System | Where the key is | Format |
 | --- | --- | --- |
-| macOS | Keychain password, service `Atrium Safe Storage`, account `Atrium` ([Electron](https://github.com/electron/electron/blob/v44.5.1/shell/browser/electron_browser_main_parts.cc#L692)) | `v10`, then AES-128-CBC, key from PBKDF2-HMAC-SHA1 with salt `saltysalt` and 1003 rounds ([source](https://chromium.googlesource.com/chromium/src/+/refs/tags/152.0.7977.130/components/os_crypt/async/browser/keychain_key_provider.mm#61)), IV of 16 spaces ([source](https://chromium.googlesource.com/chromium/src/+/refs/tags/152.0.7977.130/components/os_crypt/async/common/encryptor.cc#38)) |
+| macOS | Keychain password, service `open-space Safe Storage`, account `open-space Key` ([Electron](https://github.com/electron/electron/blob/v44.5.1/shell/browser/electron_browser_main_parts.cc#L692) sets both names, then its [patch](https://github.com/electron/electron/blob/v44.5.1/patches/chromium/feat_ensure_mas_builds_of_the_same_application_can_use_safestorage.patch) adds ` Key` to the account) | `v10`, then AES-128-CBC, key from PBKDF2-HMAC-SHA1 with salt `saltysalt` and 1003 rounds ([source](https://chromium.googlesource.com/chromium/src/+/refs/tags/152.0.7977.130/components/os_crypt/async/browser/keychain_key_provider.mm#61)), IV of 16 spaces ([source](https://chromium.googlesource.com/chromium/src/+/refs/tags/152.0.7977.130/components/os_crypt/async/common/encryptor.cc#38)) |
 | Windows | `os_crypt.encrypted_key` in the app's `Local State` file, wrapped by DPAPI ([source](https://chromium.googlesource.com/chromium/src/+/refs/tags/152.0.7977.130/components/os_crypt/async/browser/dpapi_key_provider.cc#29)) | `v10`, then AES-256-GCM with a 12 byte nonce ([source](https://chromium.googlesource.com/chromium/src/+/refs/tags/152.0.7977.130/components/os_crypt/async/browser/dpapi_key_provider.cc#105)) |
-| Linux | Secret Service or KWallet password | `v11`, then AES-128-CBC, PBKDF2 with 1 round ([source](https://chromium.googlesource.com/chromium/src/+/refs/tags/152.0.7977.130/components/os_crypt/async/browser/freedesktop_secret_key_provider.cc#864)) |
+| Linux | Secret Service item with the attribute `application: open-space`, or KWallet entry `open-space Safe Storage` in the folder `open-space Keys`; the desktop says which of the two | `v11`, then AES-128-CBC, PBKDF2 with 1 round ([source](https://chromium.googlesource.com/chromium/src/+/refs/tags/152.0.7977.130/components/os_crypt/async/browser/freedesktop_secret_key_provider.cc#864)) |
+
+**Tried** against Electron 44.5.1, with made up keys and names:
+
+| System | What was tried | Not tried |
+| --- | --- | --- |
+| macOS | Values sealed by each open in the other (Electron with its mock Keychain); the real Keychain entry Electron makes is found under these names and refused to another program | The system's question answered "allow", and an app signed like the published one |
+| Linux | Both ways with a real GNOME Keyring and a real KWallet 5, in a container | KWallet 4 and 6 |
+| Windows | Vectors made from Chromium's constants; the code compiles | A real Windows: DPAPI never ran |
 
 On macOS another program reading that Keychain entry makes the system ask the user. An app signed with the same
-identity should be let through; this has to be tried with a made-up key before anything is promised. A value that
+identity should be let through; this has to be tried with the signed app before anything is promised. A value that
 cannot be opened already counts as missing in the vault, so the worst case is that keys are typed again.
 
 ## The published app
