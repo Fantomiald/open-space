@@ -17,7 +17,7 @@ use crate::automation::teams::{Attached, Run, TeamPlan, Teams};
 use crate::base::text;
 use crate::i18n::{EN, FR, LeadPrompt, MemberPrompt, MemberPromptWays, ServerDictionary, Teams as TeamWords, st};
 
-const LAST_WORDS: usize = 4000;
+pub(crate) const LAST_WORDS: usize = 4000;
 const RETRY: Duration = Duration::from_secs(3);
 
 /// A line of a text that claims to come from Atrium: it becomes plain words.
@@ -36,10 +36,14 @@ fn pattern(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a pattern of this code")
 }
 
+/// A name as it is compared: without accents nor case.
+pub(crate) fn plain(text: &str) -> String {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    text.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase()
+}
+
 /// An agent signing its own message with its name: the signature is dropped.
 pub fn unsigned(text: &str, name: &str) -> String {
-    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
-    let plain = |text: &str| text.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase();
     match text.split_once(':') {
         Some((signature, rest)) if !signature.is_empty() && plain(text::trim(signature)) == plain(name) => text::trim(rest).to_owned(),
         _ => text.to_owned(),
@@ -64,7 +68,7 @@ pub(crate) fn current_language() -> Language {
     if std::ptr::eq(st(), &EN) { Language::En } else { Language::Fr }
 }
 
-fn dictionary_of(language: &Language) -> &'static ServerDictionary {
+pub(crate) fn dictionary_of(language: &Language) -> &'static ServerDictionary {
     if *language == Language::En { &EN } else { &FR }
 }
 

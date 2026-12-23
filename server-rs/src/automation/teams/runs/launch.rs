@@ -25,7 +25,7 @@ use crate::i18n::st;
 
 /// Runs `work` as a promise of the old server runs: at once up to its first wait, and then to its end even if nobody
 /// waits for it any more.
-fn whole(work: impl Future<Output = ()> + 'static) -> LocalBoxFuture<'static, ()> {
+pub(crate) fn whole(work: impl Future<Output = ()> + 'static) -> LocalBoxFuture<'static, ()> {
     async move {
         let mut work = Box::pin(work);
         if futures_util::poll!(work.as_mut()).is_pending() {
