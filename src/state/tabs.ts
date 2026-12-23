@@ -3,7 +3,8 @@
 import { NO_SECTIONS, placementOf, type ListSections } from '../../shared/list-sections.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 
-const MAX_CLOSED = 20;
+/** far more than are ever open: what closes or changes layout all at once must be found again */
+const MAX_CLOSED = 200;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface TabsState {
@@ -147,10 +148,14 @@ export const apart = (tabs: TabsState, id: string): TabsState =>
 /**
  * The groups once the windows changed, `before` and `shown` being the sessions they showed and show. A session that
  * took the place of another in its window takes its tab; one shown in a window of its own leaves its group; the tabs
- * of a window that closed join the window before it. With no window left, every tab is closed.
+ * of a window that closed join the window before it. With no window left, the tabs of those that closed close, but
+ * those that wait (`waits`: their machine is not back yet).
  */
-export function settled(tabs: TabsState, before: readonly string[], shown: readonly string[]): TabsState {
-  if (!shown.length) return tabs.groups.length ? tidy({ ...tabs, groups: [], closed: remember(tabs.closed, tabs.groups.flat()) }) : tabs;
+export function settled(tabs: TabsState, before: readonly string[], shown: readonly string[], waits: (id: string) => boolean = () => false): TabsState {
+  if (!shown.length) {
+    const gone = tabs.groups.filter((group) => group.some((id) => before.includes(id))).flat().filter((id) => !waits(id));
+    return gone.length ? tidy({ ...tabs, groups: tabs.groups.map((group) => group.filter((id) => !gone.includes(id))), closed: remember(tabs.closed, gone) }) : tabs;
+  }
   const groups = tabs.groups.map((group) => [...group]);
   let { previews } = tabs;
   const shows = (group: readonly string[]) => group.some((id) => shown.includes(id));
@@ -181,6 +186,19 @@ export function settled(tabs: TabsState, before: readonly string[], shown: reado
   kept[0].push(...early);
   const next = tidy({ ...tabs, groups: kept, previews });
   return JSON.stringify(next) === JSON.stringify(tabs) ? tabs : next;
+}
+
+/** A pipeline run has one tab, that of its agent shown: the others another way of showing it left go. */
+export function oneTabPerRun(tabs: TabsState, sessions: Readonly<Record<string, SessionInfo>>, shown: readonly string[]): TabsState {
+  const all = tabs.groups.flat();
+  const runOf = (id: string) => sessions[id]?.team?.runId;
+  const extra = all.filter((id, at) => {
+    const run = runOf(id);
+    if (!run || shown.includes(id)) return false;
+    const same = all.filter((other) => runOf(other) === run);
+    return same.some((other) => shown.includes(other)) || all.indexOf(same[0]) < at;
+  });
+  return extra.length ? tidy({ ...tabs, groups: tabs.groups.map((group) => group.filter((id) => !extra.includes(id))) }) : tabs;
 }
 
 /** For each session shown that is gone, the other tab of its window that takes its place. */

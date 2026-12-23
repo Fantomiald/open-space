@@ -44,11 +44,11 @@ describe('closing a tab', () => {
     assert.equal(neighbour(['a', 'b', 'c'], 'c'), 'b');
     assert.equal(neighbour(['a'], 'a'), null);
   });
-  it('remembers the latest first, twenty at most', () => {
-    const many = Array.from({ length: 25 }, (_, index) => `s${index}`);
+  it('remembers the latest first, two hundred at most', () => {
+    const many = Array.from({ length: 205 }, (_, index) => `s${index}`);
     const next = many.reduce((state, id) => withoutTabs(state, [id]), tabs([['stays', ...many]]));
-    assert.equal(next.closed.length, 20);
-    assert.equal(next.closed[0], 's24');
+    assert.equal(next.closed.length, 200);
+    assert.equal(next.closed[0], 's204');
   });
   it('a session that no longer exists leaves the closed ones too', () => assert.deepEqual(keepTabs(tabs([['a', 'b']], { closed: ['c'] }), (id) => id === 'a').closed, []));
 });

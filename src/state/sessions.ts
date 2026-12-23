@@ -51,7 +51,7 @@ import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
-import { apart, fixed, gathered, groupOf, inTabOf, keepTabs, leftNow, movedTab, neighbour, NO_TABS, parseTabs, quietTabs, recentTabs, reopened, setAside, settled, shownIn, tabFor, tabSections, withoutTabs, standIns, visitedNow, withTab, type TabsState } from './tabs.ts';
+import { apart, fixed, gathered, groupOf, inTabOf, keepTabs, leftNow, movedTab, neighbour, NO_TABS, oneTabPerRun, parseTabs, quietTabs, recentTabs, reopened, setAside, settled, shownIn, tabFor, tabSections, withoutTabs, standIns, visitedNow, withTab, type TabsState } from './tabs.ts';
 import { canArrange } from '../lib/drag.ts';
 import { isTyping } from '../lib/typing.ts';
 import { afterEvent, withPartial, type Partials } from './partials.ts';
@@ -621,6 +621,10 @@ export function tabsInOrder(s: Pick<CommandPostState, 'preferences' | 'sessions'
     sections: listSections, byTag: sectionsByTag ?? true, grouped: tabsBySection ?? true, tagsOfRun: (runId) => s.teams.runs.find((run) => run.id === runId)?.tags,
   });
 }
+
+/** The tabs once the windows went from showing `before` to what they show now. */
+const tabsOnceShown = ({ tabs, sessions, openIds }: Pick<CommandPostState, 'tabs' | 'sessions' | 'openIds'>, before: readonly string[]) =>
+  oneTabPerRun(settled(tabs, before, openIds, (id) => !sessions[id]), sessions, openIds);
 
 /** Whether nothing goes on in a session, its background work included, and it asks or leaves nothing to the user. */
 const isIdle = (session: SessionInfo) => !isRunning(session) && !isWorking(session) && !session.permissions.length && !session.pending?.length;
@@ -1205,11 +1209,12 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         });
         // after a reconnection the windows stay; after a reload they come back as they were
         const saved = s.selectedId ? null : readLayout();
-        const kept = s.selectedId ? { columns: s.columns as string[][], selectedId: s.selectedId } : saved;
+        const layout = s.selectedId ? { columns: s.columns as string[][], selectedId: s.selectedId } : saved;
+        const kept = layout && { ...layout, columns: (Array.isArray(layout.columns) ? layout.columns : []).map((column) => (Array.isArray(column) ? column.filter((id) => typeof id === 'string') : [])) };
         // the windows of a machine's sessions not known yet wait for it
         const awaited = only(readAwaited(), away);
-        for (const id of [...(Array.isArray(kept?.columns) ? kept.columns.flat() : []), ...Object.keys(s.free.boxes)]) {
-          if (typeof id === 'string' && !sessions[id] && away(id)) awaited[id] = s.free.boxes[id] ?? null;
+        for (const id of [...(kept?.columns.flat() ?? []), ...Object.keys(s.free.boxes)]) {
+          if (!sessions[id] && away(id)) awaited[id] = s.free.boxes[id] ?? null;
         }
         writeAwaited(awaited);
         // the floating windows of sessions still there (none when the layout is gone), out of the grid
@@ -1218,7 +1223,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           return { boxes, order: layout.order.filter((id) => id in boxes) };
         };
         const launch = isLaunch();
-        const inTabs = tabbed(s), shownBefore = new Set(kept ? [...(Array.isArray(kept.columns) ? kept.columns.flat() : []), ...Object.keys(s.free.boxes)] : []);
+        const inTabs = tabbed(s), shownBefore = new Set(kept ? [...kept.columns.flat(), ...Object.keys(s.free.boxes)] : []);
         const stays = (id: string) => (id in sessions || away(id)) && (!launch || message.preferences.restoreTabs !== false || shownBefore.has(id));
         const replaced = inTabs ? standIns([...shownBefore], s.tabs, (id) => modOfSlot(id) !== null || (id in sessions && stays(id))) : new Map<string, string>();
         const free = prune([...replaced].reduce((layout, [gone, other]) => withBoxOf(layout, gone, other), s.free));
@@ -1226,7 +1231,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         const keeps = (id: string) => { const mod = modOfSlot(id); return mod !== null ? s.openMods.includes(mod) : !!sessions[id] && !floating.boxes[id]; };
         if (inTabs) get().setTabs(keepTabs(s.tabs, stays));
         const waiting = get().tabs;
-        const columns = (Array.isArray(kept?.columns) ? kept.columns : []).map((column) => (Array.isArray(column) ? column.map((id) => replaced.get(id) ?? id).filter((id) => typeof id === 'string' && keeps(id)) : [])).filter((column) => column.length > 0);
+        const columns = (kept?.columns ?? []).map((column) => column.map((id) => replaced.get(id) ?? id).filter(keeps)).filter((column) => column.length > 0);
         set({ free });
         get().arrange(columns, floating);
         const open = get().openIds;
@@ -1714,7 +1719,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       columns, openIds, zoomedId: state.zoomedId && openIds.includes(state.zoomedId) && openIds.length > 1 ? state.zoomedId : null,
       launcherOpen: state.launcherOpen && columns.length > 0,
     }));
-    if (tabbed(get())) get().setTabs(settled(get().tabs, before, openIds));
+    if (tabbed(get())) get().setTabs(tabsOnceShown(get(), before));
     if (get().tabs.on) get().setTabs(leftNow(get().tabs, before.filter((id) => !openIds.includes(id)), Date.now()));
     writeLayout(columns, get().selectedId);
     writeWindows(get());
@@ -1786,7 +1791,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       return;
     }
     if (tabbed(s)) {
-      s.setTabs(settled(s.tabs, s.openIds, s.openIds));
+      s.setTabs(tabsOnceShown(s, s.openIds));
       if (JSON.stringify(columns) === JSON.stringify(s.columns)) return;
       s.arrange(columns);
       const { selectedId, openIds } = get();

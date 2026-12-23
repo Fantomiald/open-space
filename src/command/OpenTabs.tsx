@@ -11,6 +11,7 @@ import { displayName, isWorking } from '../state/queue.ts';
 import { isCalm, tabsInOrder, useSessions } from '../state/sessions.ts';
 import { runStatuses, sessionStatus, type Status } from '../state/status.ts';
 import { fittingTabs, fixed, groupOf, neighbour } from '../state/tabs.ts';
+import { focusSession } from './focusSession.ts';
 import { ContextMenu, moveInMenu, useContextMenu } from './ContextMenu.tsx';
 import { BackIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, HistoryIcon, PencilIcon, PlusIcon, SendIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
@@ -34,6 +35,8 @@ const MORE = 60;
 const MAX_SECTION = 140;
 const BUTTON = 30;
 const SEPARATOR = 13;
+/** a tab being renamed: room to read what is typed */
+const RENAMING = 160;
 /** the tab of the session being asked for */
 const NEW_TAB = 140;
 
@@ -99,7 +102,7 @@ function BarMenu({ label, className, button, children }: { label: string; classN
   );
 }
 
-function SessionRow({ session, name, status, onOpen, onMenu }: { session: SessionInfo; name: string; status: Status; onOpen: () => void; onMenu: (event: MouseEvent) => void }) {
+function SessionRow({ session, name, status, onOpen, onMenu }: { session: SessionInfo; name: string; status: Status; onOpen: (event: MouseEvent) => void; onMenu: (event: MouseEvent) => void }) {
   return (
     <button type="button" role="menuitem" onClick={onOpen} onContextMenu={onMenu}>
       <span className="cp-open-tabs__mark">{status ? <StatusMark status={status} label={t.focus.openTabs.states[status]} /> : <i />}</span>
@@ -150,6 +153,7 @@ export function ClosedTabs() {
 
 function ClosedMenu({ ids, onMenu }: { ids: readonly string[]; onMenu?: (id: string, event: MouseEvent) => void }) {
   const faceOf = useFaces();
+  const touch = useMedia(TOUCH);
   const words = t.focus.openTabs;
   return (
     <BarMenu label={words.closed} button={<HistoryIcon />}>
@@ -158,7 +162,7 @@ function ClosedMenu({ ids, onMenu }: { ids: readonly string[]; onMenu?: (id: str
           <h3>{words.closed}</h3>
           {ids.map((id) => (
             <SessionRow
-              key={id} {...faceOf(id)} onOpen={() => { close(); useSessions.getState().openTab(id, true); focusTab(id); }}
+              key={id} {...faceOf(id)} onOpen={(event) => { close(); useSessions.getState().openTab(id, true); if (event.detail > 0 && !touch) focusSession(id); else focusTab(id); }}
               onMenu={(event) => { event.preventDefault(); if (onMenu) { onMenu(id, event); close(); } }}
             />
           ))}
@@ -209,11 +213,12 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
     .map((section) => ({ ...section, foldable: section.name !== null, folded: section.name !== null && tabs.folded.includes(section.key), tabs: section.ids.map(faceOf) }));
   const laidOut = sections.flatMap((section) => section.tabs.filter((tab) => !section.folded || tab.id === current));
   const closed = tabs.closed.filter((id) => sessions[id] && sessions[id].state !== 'closed');
+  const needed = (tab: Tab) => (tab.id === renaming ? RENAMING : leastWidth(tab));
   const fitting = (among: typeof sections) => {
     const chips = among.reduce((sum, section, index) => sum + sectionWidth(section, index === 0), 0);
     const ids = new Set(among.flatMap((section) => section.ids));
     return fittingTabs(
-      laidOut.filter((tab) => ids.has(tab.id)).map((tab) => ({ id: tab.id, need: leastWidth(tab) + GAP, visited: tabs.visited[tab.id] })), current,
+      laidOut.filter((tab) => ids.has(tab.id)).map((tab) => ({ id: tab.id, need: needed(tab) + GAP, visited: tab.id === renaming ? Infinity : tabs.visited[tab.id] })), current,
       room - chips - BUTTON * (closed.length ? 2 : 1) - (adding ? NEW_TAB : 0) - (ids.size < group.length ? MORE : 0), MORE,
     );
   };
@@ -224,7 +229,8 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
   const calm = group.filter((id) => id !== sessionId && isCalm({ sessions, seen, teams }, id, drafted));
 
   const fold = (key: string) => setTabs({ ...tabs, folded: tabs.folded.includes(key) ? tabs.folded.filter((each) => each !== key) : [...tabs.folded, key] });
-  const openHidden = (id: string) => { show(id); focusTab(id); };
+  /** Clicked with a mouse, a tab hands the keyboard to its session; from the keyboard, or under a finger, it keeps it. */
+  const openHidden = (id: string, event: MouseEvent) => { show(id); if (event.detail > 0 && !touch) focusSession(id); else focusTab(id); };
   const renameTab = (id: string) => {
     if (order.includes(id)) { setRenaming(id); return; }
     renameNext = id;
@@ -238,7 +244,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
   // the arrows go along the tabs, Enter opens: showing one reads it, which would take it out of what waits
   const onKeyDown = (id: string) => (event: KeyboardEvent<HTMLElement>) => {
     if (event.metaKey || event.altKey || event.ctrlKey) return;
-    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); closeFromKeyboard(id); return; }
+    if (event.key === 'Delete') { event.preventDefault(); closeFromKeyboard(id); return; }
     const at = order.indexOf(id);
     const to = { ArrowRight: (at + 1) % order.length, ArrowLeft: (at - 1 + order.length) % order.length, Home: 0, End: order.length - 1 }[event.key];
     if (to === undefined) return;
@@ -249,24 +255,32 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
   // in its own window a tab keeps to its section: the bar follows the list's
   const lands = (id: string | null) => id === null || !carried || !group.includes(carried) || sectionOf(carried)?.ids.includes(id);
   const carries = (event: DragEvent, id: string | null) => event.dataTransfer.types.includes(TAB_TYPE) && lands(id);
-  const isAfter = (event: DragEvent<HTMLElement>) => { const box = event.currentTarget.getBoundingClientRect(); return event.clientX > box.left + box.width / 2; };
-  const dropOn = (id: string | null) => ({
+  /** Where a tab carried over the bar would land: beside the tab under the pointer, or the nearest one from a gap; last past them all. */
+  const spotOf = (event: DragEvent<HTMLElement>): { id: string | null; after: boolean } => {
+    const boxes = [...bar.current?.querySelectorAll<HTMLElement>('[data-tab]') ?? []].map((element) => ({ id: element.dataset.tab!, box: element.getBoundingClientRect() }));
+    const x = event.clientX;
+    if (!boxes.some(({ box }) => x <= box.right)) return { id: null, after: false };
+    const away = ({ left, right }: DOMRect) => Math.max(left - x, x - right, 0);
+    const { id, box } = boxes.reduce((nearest, each) => (away(each.box) < away(nearest.box) ? each : nearest));
+    return { id, after: x > box.left + box.width / 2 };
+  };
+  const dropTarget = {
     onDragOver: (event: DragEvent<HTMLElement>) => {
-      if (!carries(event, id)) return;
+      const { id, after } = spotOf(event);
+      if (!carries(event, id)) { if (over) setOver(null); return; }
       event.preventDefault();
       event.stopPropagation();
-      const after = id !== null && isAfter(event);
       if (over?.id !== id || over.after !== after) setOver({ id, after });
     },
     onDrop: (event: DragEvent<HTMLElement>) => {
+      const { id, after } = spotOf(event);
       if (!carries(event, id)) return;
       event.preventDefault();
       event.stopPropagation();
-      const after = id !== null && isAfter(event);
       setOver(null);
       moveTab(event.dataTransfer.getData(TAB_TYPE), sessionId, after ? group[group.indexOf(id!) + 1] ?? null : id);
     },
-  });
+  };
 
   const tabItems = (id: string): MenuItem[] => {
     if (!group.includes(id)) return [{ label: words.reopen, icon: <HistoryIcon />, run: () => { openTab(id, true); focusTab(id); } }];
@@ -309,13 +323,13 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
     const { onKeyDown: menuKey, ...others } = triggers(tab.id);
     return (
       <div
-        key={tab.id} className="cp-open-tab" style={{ minWidth: leastWidth(tab) }} data-tab={tab.id} data-renaming={renaming === tab.id || undefined} data-shown={shown || undefined} data-preview={tab.preview || undefined} data-drop={over?.id === tab.id ? (over.after ? 'after' : 'before') : undefined}
-        draggable={!touch && renaming !== tab.id} onDragStart={(event) => { carried = tab.id; event.dataTransfer.setData(TAB_TYPE, tab.id); event.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => { carried = null; setOver(null); }} {...dropOn(tab.id)} {...others}
+        key={tab.id} className="cp-open-tab" style={{ minWidth: needed(tab) }} data-tab={tab.id} data-renaming={renaming === tab.id || undefined} data-shown={shown || undefined} data-preview={tab.preview || undefined} data-drop={over?.id === tab.id ? (over.after ? 'after' : 'before') : undefined}
+        draggable={!touch && renaming !== tab.id} onDragStart={(event) => { carried = tab.id; event.dataTransfer.setData(TAB_TYPE, tab.id); event.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => { carried = null; setOver(null); }} {...others}
         onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); closeTabs([tab.id]); } }}
       >
         {renaming === tab.id ? nameField(tab) : <button
           type="button" role="tab" className="cp-open-tab__name" aria-selected={shown} aria-keyshortcuts="Delete" tabIndex={shown || (adding && tab.id === order[0]) ? 0 : -1} title={`${tab.name}${tab.status ? `\n${words.states[tab.status]}` : ''}${tab.preview ? `\n${words.previewHint}` : ''}`}
-          onClick={(event) => { if (event.metaKey || event.ctrlKey) toggleOpen(tab.id); else if (!shown) openHidden(tab.id); }} onDoubleClick={(event) => { event.stopPropagation(); keepTab(tab.id); }}
+          onClick={(event) => { if (event.metaKey || event.ctrlKey) toggleOpen(tab.id); else openHidden(tab.id, event); }} onDoubleClick={(event) => { event.stopPropagation(); keepTab(tab.id); }}
           onKeyDown={(event) => { menuKey(event); onKeyDown(tab.id)(event); }}
         >
           {tab.status && <span className="cp-open-tabs__mark"><StatusMark status={tab.status} label={words.states[tab.status]} /></span>}
@@ -330,7 +344,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
 
   return (
     <div
-      className="cp-open-tabs" ref={bar} data-drop={over && over.id === null ? 'end' : undefined} {...dropOn(null)}
+      className="cp-open-tabs" ref={bar} data-drop={over && over.id === null ? 'end' : undefined} {...dropTarget}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(null); }}
     >
       {sections.map((section) => {
@@ -355,7 +369,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
           {(close) => (
             <>
               <h3>{words.noRoom}</h3>
-              {hidden.map((tab) => <SessionRow key={tab.id} {...tab} onOpen={() => { close(); openHidden(tab.id); }} onMenu={(event) => { openAt(tab.id, event); close(); }} />)}
+              {hidden.map((tab) => <SessionRow key={tab.id} {...tab} onOpen={(event) => { close(); openHidden(tab.id, event); }} onMenu={(event) => { openAt(tab.id, event); close(); }} />)}
               {calm.length > 0 && <hr className="cp-detail__separator" />}
               {calm.length > 0 && <MenuItems close={close} items={[{ label: words.closeAllCalm, icon: <CloseIcon />, run: () => closeTabs(calm) }]} />}
             </>

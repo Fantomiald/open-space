@@ -21,7 +21,6 @@
 .cp-open-tabs__section > small { flex: none; font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 
 .cp-open-tab { position: relative; flex: 0 40000 auto; min-width: 3.5rem; max-width: 11.5rem; height: 1.75rem; border-radius: var(--radius-md); }
-.cp-open-tab[data-renaming] { flex-basis: 10rem; }
 .cp-open-tab:hover, .cp-open-tab[data-menu='open'] { background: var(--tint-1); }
 .cp-open-tab[data-shown] { flex-shrink: 10000; background: var(--tint-3); }
 .cp-open-tab__name { display: flex; align-items: center; gap: 0.375rem; width: 100%; max-width: 11.5rem; height: 100%; min-width: 0; padding: 0 0.625rem; border: 0; border-radius: inherit; background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium); cursor: pointer; }
@@ -57,7 +56,7 @@
 .cp-open-tabs__menu { flex: none; }
 .cp-open-tabs__more { display: flex; align-items: center; gap: 0.375rem; height: 1.75rem; padding: 0 0.5rem; border: 0; border-radius: var(--radius-md); background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-xs); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; cursor: pointer; }
 .cp-open-tabs__more:is(:hover, [aria-expanded='true']) { background: var(--tint-1); color: var(--color-text); }
-.cp-open-tabs__list { grid-template-columns: minmax(0, 1fr); width: 18.75rem; }
+.cp-open-tabs__list { grid-template-columns: minmax(0, 1fr); width: 18.75rem; max-height: min(30rem, 70vh); overflow-y: auto; }
 .cp-open-tabs__list > h3 { margin: 0; padding: 0.375rem 0.625rem; font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--color-text-muted); }
 .cp-open-tabs__mark { display: grid; flex: none; place-items: center; width: 0.875rem; }
 .cp-open-tabs__mark > i { width: 0.4375rem; height: 0.4375rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--color-text-muted); }

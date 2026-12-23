@@ -11,6 +11,7 @@ const launched = new Map<string, string>();
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: (key: string) => launched.get(key) ?? null, setItem: (key: string, value: string) => launched.set(key, value) } });
 const { isCalm, putAway, useSessions } = await import('./sessions.ts');
 const { NO_TABS } = await import('./tabs.ts');
+const { countUnderWay, keepFiles } = await import('./waiting-files.ts');
 const { usePendingLater } = await import('./pending-later.ts');
 const { runDraft, writeDraft } = await import('./drafts.ts');
 
@@ -443,6 +444,93 @@ describe('the sessions open as tabs', () => {
     putAway('a');
     putAway('c');
     assert.deepEqual([get().tabs.groups, get().openIds, get().tabs.closed], [[['b']], ['b'], ['a']]);
+  });
+
+  it('a new session asked for with nothing shown leaves the tabs that wait, and so does closing the last one known', () => {
+    useSessions.setState({ tabs: { ...NO_TABS, on: true, groups: [['machine1_x', 'machine1_y']] } });
+    get().openNewSession({});
+    assert.deepEqual(get().tabs.groups, [['machine1_x', 'machine1_y']]);
+    useSessions.setState({ tabs: { ...NO_TABS, on: true, groups: [['a', 'machine1_x']] }, columns: [['a']], openIds: ['a'], selectedId: 'a' });
+    get().closeOpen('a');
+    assert.deepEqual([get().tabs.groups, get().tabs.closed, get().openIds], [[['machine1_x']], ['a'], []]);
+    useSessions.setState({ tabs: { ...NO_TABS, on: true, groups: [['a', 'b', 'machine1_x']] }, columns: [['a']], openIds: ['a'], selectedId: 'a' });
+    get().clearDesk();
+    assert.deepEqual([get().tabs.groups, get().tabs.closed], [[['machine1_x']], ['a', 'b']]);
+  });
+
+  it('thirty tabs that become windows are all still there, among the closed ones', () => {
+    const many = Array.from({ length: 30 }, (_, index) => `n${index}`);
+    useSessions.setState({ sessions: Object.fromEntries(many.map((id) => [id, session(id)])) });
+    for (const id of many) get().openTab(id, true);
+    useSessions.setState({ preferences: { ...get().preferences, sessionLayout: 'windows' } });
+    get().applyLayout();
+    assert.deepEqual([...get().openIds, ...get().tabs.closed].toSorted(), many.toSorted());
+  });
+
+  it('a pipeline has one tab, however another of its agents comes to be shown', () => {
+    const team = (member: string) => ({ team: { runId: 'run', teamId: 't', name: 'Team', member } });
+    const runs = [{ id: 'run', teamId: 't', teamName: 'Team', at: 0, task: '', members: [], leadSessionId: 'd' }] as never;
+    const start = () => useSessions.setState({
+      sessions: { ...get().sessions, d: session('d', team('lead')), e: session('e', team('m1')) }, teams: { ...get().teams, runs },
+      columns: [], openIds: [], selectedId: null, tabs: { ...NO_TABS, on: true },
+    });
+    const tabsOfRun = () => get().tabs.groups.flat().filter((id) => id === 'd' || id === 'e');
+    const eThenA = () => { start(); get().openTab('e', true); get().openTab('a', true); };
+    eThenA();
+    get().showAlone('d');
+    assert.deepEqual([tabsOfRun(), get().openIds], [['d'], ['d']], 'shown alone');
+    eThenA();
+    wide = false;
+    get().show('d');
+    wide = true;
+    get().fitOpen();
+    assert.deepEqual([tabsOfRun(), get().selectedId], [['d'], 'd'], 'shown while the page was narrow');
+    start();
+    useSessions.setState({ tabs: NO_TABS, columns: [['d'], ['e'], ['a']], openIds: ['d', 'e', 'a'], selectedId: 'a' });
+    get().applyLayout();
+    assert.equal(tabsOfRun().length, 1, 'both open in windows before');
+    assert.deepEqual(get().tabs.closed, []);
+  });
+
+  it('a layout kept with something else than sessions in it opens the others', () => {
+    stored.set('poste:layout', JSON.stringify({ columns: [[null, 'a'], 'x', [3]], selectedId: 'a' }));
+    useSessions.setState({ tabs: { ...NO_TABS, on: true, groups: [['a', 'b']] } });
+    get().receive(hello(ids.map((id) => session(id))));
+    assert.deepEqual([get().openIds, get().selectedId], [['a'], 'a']);
+  });
+
+  it('a tab with a file waiting, or on its way, is not calm', () => {
+    for (const id of ids) get().openTab(id, true);
+    const long = Date.now() - 8 * DAY;
+    useSessions.setState({ preferences: { ...get().preferences, quietTabs: 7 }, tabs: { ...get().tabs, visited: Object.fromEntries(ids.map((id) => [id, long])) } });
+    keepFiles('a', [{ id: 1, kind: 'image', name: 'x.png', preview: '', upload: {} as never }]);
+    countUnderWay('b', 1);
+    get().closeQuietTabs();
+    assert.deepEqual(get().tabs.groups, [['a', 'b', 'e']]);
+    keepFiles('a', []);
+    countUnderWay('b', -1);
+  });
+
+  it('a machine that leaves while its session shows gives the window to another tab, its own waiting where it is', () => {
+    const far = session('machine1_x', { machine: 'machine1' });
+    useSessions.setState({ sessions: { ...get().sessions, machine1_x: far }, machines: { machine1: { id: 'machine1', name: 'M', state: 'online', heard: 1 } } as never });
+    const shut = () => get().receive({ t: 'machines', machines: [{ id: 'machine1', name: 'M', state: 'older' }], linking: null } as unknown as ServerMessage);
+    for (const id of ['a', 'machine1_x']) get().openTab(id, true);
+    shut();
+    assert.deepEqual([get().tabs.groups, ...shown()], [[['a', 'machine1_x']], ['a'], 'a']);
+    useSessions.setState({ sessions: { machine1_x: far }, columns: [['machine1_x']], openIds: ['machine1_x'], selectedId: 'machine1_x', tabs: { ...NO_TABS, on: true, groups: [['machine1_x']] } });
+    shut();
+    assert.deepEqual([get().tabs.groups, get().tabs.closed, get().openIds], [[['machine1_x']], [], []], 'the only tab waits too');
+    useSessions.setState({ machines: {} });
+  });
+
+  it('a server older than the tabs changes nothing to how this browser shows the sessions', () => {
+    for (const on of [true, false]) {
+      const tabs = { ...NO_TABS, on, groups: on ? [['a', 'b']] : [] };
+      useSessions.setState({ tabs, preferences: { ...get().preferences, sessionLayout: undefined as never } });
+      get().applyLayout();
+      assert.equal(get().tabs, tabs);
+    }
   });
 
   it('are kept in the browser as they change', () => {

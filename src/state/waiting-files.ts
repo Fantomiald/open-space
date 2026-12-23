@@ -16,8 +16,8 @@ const fields = new Map<string, FilesField>();
 
 export const filesOf = (key: string): readonly Attachment[] => kept.get(key) ?? [];
 export const underWayFor = (key: string): number => onTheirWay.get(key) ?? 0;
-/** The fields with a file waiting in them. */
-export const keysWithFiles = (): string[] => [...kept.keys()];
+/** The fields with a file waiting in them, or on its way. */
+export const keysWithFiles = (): string[] => [...kept.keys(), ...onTheirWay.keys()];
 
 export function keepFiles(key: string, items: readonly Attachment[]) {
   if (items.length) kept.set(key, items);

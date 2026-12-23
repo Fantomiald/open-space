@@ -2,14 +2,15 @@
 // back finds it again. A session switched off takes its draft with it, so a new session for the same person starts empty.
 // The new session field keeps its own under LAUNCHER_DRAFT: the launcher goes away while a session is open.
 import { readPreference, writePreference } from '../lib/preferences.ts';
+import { keysWithFiles } from './waiting-files.ts';
 
 const KEY = 'drafts';
 /** the new session field's draft, among the sessions' ones */
 export const LAUNCHER_DRAFT = 'launcher';
 const all = () => readPreference<Record<string, string>>(KEY, {});
 
-/** The fields with something typed in them, read once for many. */
-export const draftedKeys = (): ReadonlySet<string> => new Set(Object.keys(all()));
+/** The fields with something typed in them, or a file waiting, read once for many. */
+export const draftedKeys = (): ReadonlySet<string> => new Set([...Object.keys(all()), ...keysWithFiles()]);
 
 export const readDraft = (sessionId: string) => all()[sessionId] ?? '';
 

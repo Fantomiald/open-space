@@ -39,6 +39,7 @@ import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
 import { isTyping } from './lib/typing.ts';
 import { stopOnEscape } from './command/stopOnEscape.ts';
+import { focusSession } from './command/focusSession.ts';
 import { dashboardsClosed } from './state/dashboards-shown.ts';
 import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, tabbed, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
@@ -52,15 +53,6 @@ import { TAG_PICKER_EVENT } from './command/TagEditor.tsx';
 /** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
 const RECAP_WAIT_MS = 1500;
 const QUIET_CHECK_MS = 60 * 60 * 1000;
-
-/** The frames a window just shown takes to find its layout, which puts its field in place again. */
-const SETTLING_FRAMES = 12;
-
-/** The keyboard goes to a session's field, unless what it asks took it already. */
-function focusField(sessionId: string | null, frames = SETTLING_FRAMES) {
-  if (!document.activeElement || document.activeElement === document.body) document.getElementById(`composer-field-${sessionId}`)?.focus({ preventScroll: true });
-  if (frames > 0) requestAnimationFrame(() => focusField(sessionId, frames - 1));
-}
 
 const ONBOARDED_BEFORE = readPreference('onboarded-2', false);
 
@@ -186,12 +178,12 @@ export function App() {
             if (dialogOpen()) return false;
             e.preventDefault();
             if (!state.showNextWaiting()) state.toast('info', t.focus.openTabs.noneWaiting);
-            else requestAnimationFrame(() => focusField(useSessions.getState().selectedId));
+            else focusSession(useSessions.getState().selectedId);
             return true;
           case 'lastTab':
             if (dialogOpen() || !state.showLastTab()) return false;
             e.preventDefault();
-            requestAnimationFrame(() => focusField(useSessions.getState().selectedId));
+            focusSession(useSessions.getState().selectedId);
             return true;
           case 'windowLeft': case 'windowRight': {
             if (!state.selectedId || state.zoomedId || selectSessionsCovered(state) || dialogOpen()) return false;
