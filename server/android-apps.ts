@@ -91,10 +91,10 @@ export function builtApk(module: string, configuration: AppConfiguration, abi: s
 /** What Android's own code says inside of every app: nothing the app wrote. */
 const NOISE = /^(?:art|ashmem|chromium|cr_\w+|dalvikvm|zygote\w*|Zygote|libEGL|libGLESv\w*|EGL_emulation|HWUI|OpenGLRenderer|Choreographer|ViewRootImpl.*|InsetsController|InputMethodManager|ImeTracker|ImeFocusController|WindowOnBackDispatcher|CompatChangeReporter|ActivityThread|ResourcesManager|AssetManager2?|ApplicationLoaders|nativeloader|GraphicsEnvironment|DesktopModeFlags\w*|DesktopExperienceFlags|Gralloc\w*|BufferQueue\w*|BLASTBufferQueue|SurfaceView|Surface\w*|VRI\[.*|InteractionJankMonitor|ProfileInstaller|studio\.deploy|System|LoadedApk|FrameTracker|OnBackInvokedCallback|WM-\w+|AppCompatDelegate|ziparchive|linker|cutils-trace|DecorView|AutofillManager|Compatibility\w*|QUIC|TetheringManager|ConnectivityManager|NetworkSecurityConfig|SoLoader|ReactNative|unknown:\w+|hw-ProcessState|Process|HWComposer|PerformanceTracer|InputTransport|InputEventReceiver)$/;
 
-/** A line of `logcat -v tag` ("W/Randos( ...): text", "W/Randos: text"): the app's own, or how it fell; of a JavaScript app, its console alone. */
 /** Whether a line of logcat says that an app's JavaScript starts: at its launch, and at each reload. */
 export const startsCodeOnAndroid = (line: string): boolean => new RegExp(`^\\w/ReactNativeJS\\s*: ?${CODE_STARTS}`).test(line);
 
+/** A line of `logcat -v tag` ("W/Randos( ...): text", "W/Randos: text"): the app's own, or how it fell; of a JavaScript app, its console alone. */
 export function logcatLine(line: string, script: boolean): Said | null {
   const [, mark, tag, words] = /^([VDIWEF])\/(unknown:\S+?|.+?)\s*: ?(.*)$/.exec(line.replace(/\r$/, '')) ?? [];
   if (!mark || !words.trim()) return null;

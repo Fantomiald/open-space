@@ -2170,9 +2170,29 @@ describe('the simulator tool', () => {
     assert.match((await over).content[0].text!, /"state": "launching"/);
   });
 
-  it('says what is on the screen once the app runs, and nothing of it when it does not', async () => {
+  it('leaves what changed on the screen to the answer that is still awaited', async (context) => {
+    const { api } = withSimulator(), { apps } = fakeApps(), running = { ...apps.states().s1, phase: 'running' } as SimulatorApp;
+    let end = () => {}, settled = 0;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    const use = { ...api.simulators.use, settle: async () => { settled += 1; return settled === 1 ? 'screen: Welcome' : 'screen: nothing changed'; } };
+    const long = { ...api, simulators: { ...api.simulators, use, apps: { ...apps, look: () => running, states: () => ({ s1: running }), launch: () => ended.then(() => running), ended: () => ended } } } satisfies OpenSpaceApi;
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const late = [run(long, { action: 'launch' }), read(long, { action: 'wait' }), read(long, { action: 'wait' })];
+    context.mock.timers.tick(50_000);
+    for (const told of await Promise.all(late)) assert.equal(told.content[0].text, st.simulator.stillBuilding);
+    const awaited = read(long, { action: 'wait' });
+    end();
+    assert.match((await awaited).content[0].text!, /screen: Welcome$/);
+    assert.equal(settled, 1);
+  });
+
+  it('says what is on the screen once the app runs, as data, and nothing of it when it does not', async () => {
     const at = (apps: OpenSpaceApi['simulators']['apps']) => ({ ...withSimulator().api, simulators: { ...withSimulator().api.simulators, apps } }) satisfies OpenSpaceApi;
-    for (const action of ['launch', 'reload']) assert.match((await run(at(fakeApps().apps), { action })).content[0].text!, /"running".*screen: stable$/s);
+    for (const action of ['launch', 'reload']) {
+      const told = (await run(at(fakeApps().apps), { action })).content[0].text!;
+      assert.match(told, /"running".*screen: stable$/s);
+      assert.ok(told.endsWith(`${st.simulator.screenIsData}\nscreen: stable`), action);
+    }
     assert.doesNotMatch((await run(at(fakeApps(true).apps), { action: 'launch' })).content[0].text!, /screen/);
   });
 

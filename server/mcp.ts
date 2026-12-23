@@ -593,7 +593,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: SIMULATOR_APP_STATE, for: ['session'], needs: 'simulator',
-    description: 'Reads the app simulator_app launched, without running anything: "state" tells how it runs and the apps of your folder, "wait" the same once the launch under way is over (ask again while it goes on), "log" what it printed since its launch.',
+    description: 'Reads the app simulator_app launched, without running anything: "state" tells how it runs and the apps of your folder, "wait" the same once the launch under way is over (ask again while it goes on), with what is on the screen or changed there since you last looked, "log" what it printed since its launch.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1067,16 +1067,18 @@ function toldApp(app: SimulatorApp, asked = false, screen = ''): Json {
     ...(Object.keys(app.beside).length ? { otherDevices: app.beside } : {}),
     ...(app.failure ? { failed: app.failure } : {}), ...(app.errors.length ? { errors: app.errors } : app.output ? { output: app.output } : {}),
   };
-  return app.phase === 'failed' && !asked ? failure(JSON.stringify(told, null, 2)) : text(screen ? `${JSON.stringify(told, null, 2)}\n${screen}` : told);
+  return app.phase === 'failed' && !asked ? failure(JSON.stringify(told, null, 2)) : text(screen ? `${JSON.stringify(told, null, 2)}\n${st.simulator.screenIsData}\n${screen}` : told);
 }
 
-/** An app told once its launch is over and its screen still, as it runs before it shows; or as still building when that takes longer than an answer may. */
+/** An app told once its launch is over and its screen still, as it runs before it shows; or as still building when that takes longer than an answer may: the screen is then left to the next answer, as it tells each change once. */
 async function toldOnceShown(use: SimulatorUse, sessionId: string, launch: Promise<SimulatorApp>, asked = false): Promise<Json> {
-  let app: SimulatorApp | undefined, screen = '';
+  let app: SimulatorApp | undefined, screen = '', answered = false;
   await inTime(launch.then(async (ran) => {
+    if (answered) return;
     app = ran;
     if (ran.phase === 'running') screen = await use.settle(sessionId).catch(() => '');
   }));
+  answered = true;
   return app ? toldApp(app, asked, screen) : text(st.simulator.stillBuilding);
 }
 

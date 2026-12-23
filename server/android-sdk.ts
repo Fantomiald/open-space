@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AndroidSupport } from '../shared/simulator.ts';
+import { st } from './i18n/index.ts';
 
 const MAX_FILE = 200_000;
 
@@ -27,7 +28,7 @@ export interface Avd {
   tablet: boolean;
   /** its system image is there: without it, it cannot start */
   whole: boolean;
-  /** its system image, as sdkmanager names the package to install; its folder when it is none of the SDK's */
+  /** its system image, as sdkmanager names the package to install; said unknown when it is none of the SDK's */
   image: string;
 }
 
@@ -64,10 +65,13 @@ export function readIni(file: string): Record<string, string> {
   } catch { return {}; }
 }
 
-/** "system-images/android-36/default/arm64-v8a/" as the package it comes in: "system-images;android-36;default;arm64-v8a". */
+/** A package of system images, as sdkmanager names them. */
+const IMAGE_PACKAGE = /^system-images(?:;[A-Za-z0-9_.-]{1,100}){3}$/;
+
+/** "system-images/android-36/default/arm64-v8a/" as the package it comes in: "system-images;android-36;default;arm64-v8a". Nothing else a file says is repeated to the agent or the page. */
 function imagePackage(folder: string): string {
-  const parts = folder.split(/[\\/]/).filter(Boolean);
-  return parts[0] === 'system-images' && parts.length === 4 ? parts.join(';') : folder;
+  const name = folder.split(/[\\/]/).filter(Boolean).join(';');
+  return IMAGE_PACKAGE.test(name) ? name : st.simulator.unknownImage;
 }
 
 /** The emulators made on this computer, the newest Android first: phones and tablets, no watch, television nor car. */
