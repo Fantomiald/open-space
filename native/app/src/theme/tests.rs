@@ -579,7 +579,18 @@ fn a_terminal_wears_the_style() {
 
 /// What the server sends when a setting changed.
 fn settings(preferences: &Value) -> News {
-    News::Other(json!({ "t": "preferences", "preferences": preferences, "roots": [], "onboarded": true }).to_string())
+    let message = json!({ "t": "preferences", "preferences": preferences, "roots": [], "onboarded": true });
+    News::Message(Box::new(atrium_core::protocol::parse(&message.to_string()).expect("a message")))
+}
+
+#[test]
+fn a_saved_style_is_there_from_the_first_words_of_the_server() {
+    let mut window = Window::new(nowhere().0);
+    window.hears(&json!({ "t": "hello", "sessions": [], "preferences": { "windowStyle": "light" } }));
+    assert_eq!(ground(&window.rt), Color::srgb(0xeeeef0));
+    // a machine's settings are its own
+    window.hears(&json!({ "t": "preferences", "machine": "abcd1234", "preferences": { "windowStyle": "nord" } }));
+    assert_eq!(ground(&window.rt), Color::srgb(0xeeeef0));
 }
 
 fn ground(rt: &Runtime<Atrium>) -> Color {
@@ -643,7 +654,7 @@ fn only_the_settings_change_the_look() {
     let nord = Choice::read(&json!({ "windowStyle": "nord" }));
     window.rt.update(|app, tx| app.look.choose(nord.clone(), tx));
     for said in [r#"{"t":"toast","text":"\"preferences\" {\"windowStyle\":\"light\"}"}"#, r#"{"t":"preferences","#, "", r#"["preferences"]"#] {
-        window.rt.update(|app, tx| app.hear(News::Other(said.to_owned()), tx));
+        window.rt.update(|app, tx| atrium_core::net::link::news(said).for_each(|one| app.hear(one, tx)));
         assert_eq!(*window.rt.state.look.choice(), nord, "{said}");
     }
     // the server gone, what is shown stays

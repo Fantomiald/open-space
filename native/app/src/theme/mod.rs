@@ -14,6 +14,7 @@ mod tests;
 use std::sync::{Arc, OnceLock};
 
 use atrium_core::state::workspace::terminal::Palette;
+use atrium_core::state::{Change, store};
 use rune::tok::{Family, TextStyle};
 use rune::{App, AppHandle, Color, ColorScheme, Cx, Shadow, Tx};
 use serde_json::Value;
@@ -223,15 +224,13 @@ impl Look {
 }
 
 impl Place for Look {
-    fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
-        // most messages are not for here, and some are long: they are read only when they can be
-        if !message.contains("\"preferences\"") {
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        if *change != Change::Store(store::Change::Preferences) {
             return;
         }
-        if let Ok(message) = serde_json::from_str::<Value>(message)
-            && message["t"] == "preferences"
-        {
-            app.look.choose(Choice::read(&message["preferences"]), tx);
+        // this computer's, as the state keeps them: from the first words of the server, never a machine's
+        if let Some(settings) = app.state.store.preferences().and_then(|settings| serde_json::to_value(settings).ok()) {
+            app.look.choose(Choice::read(&settings), tx);
         }
     }
 }
