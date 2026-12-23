@@ -99,6 +99,7 @@ export const fr = {
     worktree: (worktree: Place) => worktreeNote(worktree),
     intoWorktree: (worktree: Place) => `(Note d'Atrium: tu as changé de dossier. ${worktreeNote(worktree)})\n\n`,
     backHome: (folder: string) => `(Note d'Atrium: ta branche et son dossier n’existent plus. Tu travailles maintenant dans le dossier principal du projet, ${folder}, avec les autres sessions.)\n\n`,
+    filesMovedOn: `(Note d'Atrium: l’utilisateur est revenu en arrière dans cette conversation, mais les fichiers ont pu changer depuis ce que tu en as vu. Relis un fichier avant de le modifier.)\n\n`,
     /** what an isolated session is asked to do when the user merges its branch */
     merge: ({ branch, base, root, mainRoot }: { branch: string; base: string; root: string; mainRoot: string }) =>
       `Atrium te demande de fusionner ta branche « ${branch} » dans « ${base} ». Travaille seulement dans ton dossier (${root}) :\n` +
@@ -160,6 +161,7 @@ export const fr = {
     },
     refusedUnanswered: (minutes: number) => `Demande refusée toute seule: personne n’a répondu en ${minutes} min.`,
     stopped: {
+      rewound: 'Processus relâché: la conversation repart d’un autre endroit.',
       byUser: 'Fermée par toi.',
       serverStopped: 'Le serveur s’est arrêté pendant qu’elle travaillait.',
       ended: 'L’agent s’est terminé.',
@@ -228,6 +230,28 @@ export const fr = {
     alreadyOpen: 'Cette conversation est déjà ouverte ici.',
     emptyName: 'Le nom ne peut pas être vide.',
     trustNeeded: 'Ce dossier fait tourner du code à lui: confirme d’abord.',
+  },
+  rewind: {
+    gone: 'Ce message n’est plus dans le fil.',
+    compacted: 'La conversation a été résumée ou vidée après ce message: impossible d’y revenir.',
+    notFound: 'Claude Code n’a pas gardé ce message: impossible d’y revenir.',
+    team: 'Pas de retour en arrière dans un pipeline: les autres agents comptent sur ce travail.',
+    noFiles: 'L’état des fichiers à ce moment n’a pas été gardé.',
+    filesStay: (why: string) => `Les fichiers restent comme ils sont. ${why}`,
+  },
+  checkpoints: {
+    working: (name: string) => `${name} travaille encore: attends la fin de son tour pour revenir en arrière.`,
+    gone: 'Ce point de retour n’existe plus (seuls les 50 derniers sont gardés).',
+    elsewhere: 'Ce point de retour a été gardé dans un autre dossier que celui où la session travaille maintenant: rien n’a été changé.',
+    interrupted: (reason: string) => `Le retour des fichiers s’est arrêté en route: ${reason}. Une partie a pu changer, regarde ce qui n’est pas commité.`,
+    undone: (reason: string) => `Les fichiers n’ont pas pu être ramenés, ils sont comme avant: ${reason}`,
+    tooBig: (megabytes: number) => `Les fichiers suivis modifiés pèsent plus de ${megabytes} Mo: leur état actuel ne peut pas être gardé, rien n’a été changé. Commite-les d’abord.`,
+    tooBigToKeep: (megabytes: number) => `Pas de point de retour pour ce tour: les fichiers suivis modifiés pèsent plus de ${megabytes} Mo. Il y en aura de nouveau une fois ces fichiers commités.`,
+    notRepo: 'Ce dossier n’est pas dans un repo git: pas de point de retour.',
+    failed: (reason: string) => `Les fichiers n’ont pas pu être ramenés: ${reason}`,
+    off: 'Pas de point de retour pour cette session: son dossier n’est pas approuvé, elle tourne restreinte, ou son repo est le dossier personnel, contient les données d’Atrium ou lance des filtres git.',
+    shared: (names: readonly string[]) => `${names.join(', ')} ${names.length > 1 ? 'ont' : 'a'} travaillé dans le même dépôt depuis: ${names.length > 1 ? 'leurs' : 'ses'} fichiers reviendraient en arrière aussi.`,
+    notKept: (paths: readonly string[], total: number) => `Revenir en arrière écraserait ou supprimerait des fichiers que les points de retour ne gardent pas (ignorés, trop gros, ou cachés à git): ${paths.join(', ')}${total > paths.length ? ` et ${total - paths.length} autres` : ''}. Rien n’a été changé.`,
   },
   /** a session on a branch of its own (server/worktrees.ts) */
   worktree: {

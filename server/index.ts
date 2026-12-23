@@ -725,6 +725,7 @@ const sessions = new SessionManager({
   // otherwise start sessions or triggers elsewhere
   openSpaceMcp: (sessionId, untrusted) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${config.port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
   secrets: { store: secretStore, env: secretsEnv },
+  keepCheckpoints: () => settings.preferences.keepCheckpoints !== false,
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
   onTurnEnd: (sessionId, how) => {
     simulatorApps.turnEnded(sessionId).catch((error: unknown) => log('cannot launch the app again', error));
@@ -2338,6 +2339,12 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       }
       break;
     case 'changes': send({ t: 'changes', sessionId: message.sessionId, changes: await sessions.changes(message.sessionId) }); break;
+    case 'fork': await sessions.fork(message.sessionId, message.before, fromDevice); break;
+    case 'previewRewind': send({ t: 'rewindPreview', sessionId: message.sessionId, before: message.before, ...await sessions.previewRewind(message.sessionId, message.before) }); break;
+    case 'rewind': await sessions.rewind(message.sessionId, message.before, message.files); break;
+    case 'undoRewind': await sessions.undoRewind(message.sessionId); break;
+    case 'retry': await sessions.retry(message.sessionId, message.model); break;
+    case 'showVersion': await sessions.showVersion(message.sessionId, message.version); break;
     case 'listFolder': send({ t: 'folder', sessionId: message.sessionId, folder: message.folder, entries: await listFolder(filesRoot(message.sessionId), message.folder, closed) }); break;
     case 'revealFile': revealFile(filesRoot(message.sessionId), message.path, closed); break;
     // the session's own folder, as the server knows it, never one from the page

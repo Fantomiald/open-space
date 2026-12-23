@@ -223,6 +223,8 @@ function parseAnswers(raw: unknown): Record<string, string> | null {
 
 /** The user's bust is 20 x 21 pixels: a few kilobytes at most. */
 
+const isSeq = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+
 export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (!isJson(raw) || typeof raw.t !== 'string') return null;
   const sessionId = identifier(raw.sessionId);
@@ -442,6 +444,15 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && id && url && action ? { t: 'prAct', sessionId, url, id, action } : null;
     }
     case 'changes': return sessionId ? { t: 'changes', sessionId } : null;
+    case 'fork': return sessionId && (raw.before === null || isSeq(raw.before)) ? { t: 'fork', sessionId, before: raw.before } : null;
+    case 'previewRewind': return sessionId && isSeq(raw.before) ? { t: 'previewRewind', sessionId, before: raw.before } : null;
+    case 'rewind': return sessionId && isSeq(raw.before) && typeof raw.files === 'boolean' ? { t: 'rewind', sessionId, before: raw.before, files: raw.files } : null;
+    case 'undoRewind': return sessionId ? { t: 'undoRewind', sessionId } : null;
+    case 'retry': {
+      if (!sessionId || (raw.model !== undefined && !(typeof raw.model === 'string' && (raw.model === '' || MODEL_PATTERN.test(raw.model))))) return null;
+      return { t: 'retry', sessionId, ...(raw.model === undefined ? {} : { model: raw.model }) };
+    }
+    case 'showVersion': return sessionId && typeof raw.version === 'number' && Number.isSafeInteger(raw.version) && raw.version >= 0 ? { t: 'showVersion', sessionId, version: raw.version } : null;
     case 'listFolder': {
       const folder = relativePath(raw.folder);
       return sessionId && folder !== null ? { t: 'listFolder', sessionId, folder } : null;

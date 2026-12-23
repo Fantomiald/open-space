@@ -35,6 +35,17 @@ describe('parseClientMessage', () => {
     assert.equal(parseClientMessage({ t: 'openTerminal', sessionId: 5 }), null);
   });
 
+  it('reads going back before a message, by its number only', () => {
+    assert.deepEqual(parseClientMessage({ t: 'rewind', sessionId: 's1', before: 3, files: true, ref: 'x' }), { t: 'rewind', sessionId: 's1', before: 3, files: true });
+    for (const before of [0, 1.5, '2', null]) assert.equal(parseClientMessage({ t: 'rewind', sessionId: 's1', before, files: true }), null);
+    assert.equal(parseClientMessage({ t: 'rewind', sessionId: 's1', before: 3 }), null);
+    assert.deepEqual(parseClientMessage({ t: 'fork', sessionId: 's1', before: null }), { t: 'fork', sessionId: 's1', before: null });
+    assert.equal(parseClientMessage({ t: 'fork', sessionId: 's1' }), null);
+    assert.deepEqual(parseClientMessage({ t: 'retry', sessionId: 's1' }), { t: 'retry', sessionId: 's1' });
+    assert.equal(parseClientMessage({ t: 'retry', sessionId: 's1', model: '--evil' }), null);
+    assert.equal(parseClientMessage({ t: 'showVersion', sessionId: 's1', version: -1 }), null);
+  });
+
   it('reads a request to stop a background task of a session', () => {
     assert.deepEqual(parseClientMessage({ t: 'stopTask', sessionId: 's1', taskId: 'bgj07aynt' }), { t: 'stopTask', sessionId: 's1', taskId: 'bgj07aynt' });
     assert.equal(parseClientMessage({ t: 'stopTask', sessionId: 's1' }), null);

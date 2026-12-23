@@ -30,7 +30,7 @@ const ALWAYS: readonly MessageType[] = [
   // stopping a session's use of the Mac's apps: turning it on and agreeing to an app are the computer's (deviceMay)
   'computerStop',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
-  'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
+  'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate', 'fork',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
   'create', 'directories', 'folderInfo', 'conversations',
   // what a session changed, a folder's branches, what Claude Code spent: read only
@@ -47,7 +47,8 @@ export const PERMISSION_MESSAGES = {
   notes: ['notes', 'readNote', 'writeNote', 'deleteNote', 'renameNote', 'searchNotes'],
   // reading only: never writeFile, fileAction nor revealFile
   files: ['listFolder', 'readFile', 'inspect', 'findPaths'],
-  branches: ['branch', 'cleanBranches', 'gitAct', 'prAct'],
+  // going back in a session brings its files back too, like throwing a branch away
+  branches: ['branch', 'cleanBranches', 'gitAct', 'prAct', 'previewRewind', 'rewind', 'undoRewind', 'retry', 'showVersion'],
   triggers: ['runTrigger', 'cancelTriggerRun'],
   preferences: ['preferences'],
   // everything: deviceMay and forDevice let it all through
@@ -136,6 +137,7 @@ const DEVICE_SEES = {
   teamError: 'deny',
   teams: 'redact', triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact', preferences: 'redact',
   notes: 'notes', note: 'notes', noteMatches: 'notes',
+  rewindPreview: 'branches',
   folder: 'files', file: 'files', inspection: 'files',
   devices: 'deny', places: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modAnswer: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny',
   // the answer to `simulator`, which a device does not send: it only watches

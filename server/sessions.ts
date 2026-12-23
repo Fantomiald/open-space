@@ -14,7 +14,7 @@ import { AGENT_ID } from '../shared/agents.ts';
 import { accountRelay, agentsAtLimit, isProvider, type Relay, relayAccount, relayList, relayOrder, savedRelays, signInCommand } from '../shared/providers.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type SpawnedPolicy, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
 import { roleText } from './agent-roles.ts';
-import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
+import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, readAttachment, saveAttachment, sweepAttachments } from './attachments.ts';
 import { sweepUploads, UPLOAD_PATTERN, uploadPath, uploadsFolder } from './uploads.ts';
 import { modsFolder } from './mods.ts';
 import { ConversationTags } from './conversation-tags.ts';
@@ -28,7 +28,8 @@ import { agentRunner, type NamedTool, type ToolRunner, toolsNotSessions } from '
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
 import { displayName, isNumberedName } from '../shared/session-names.ts';
 import type { AgentTurn } from '../shared/agent-usage.ts';
-import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, ResultInfo, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import { isAsk, visibleEvents } from '../shared/cuts.ts';
+import type { AnswerVersions, ConversationPlace, Rewound, LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, ResultInfo, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import { awaitsResult, RESULT_TRIES, type ResultWriter } from './turn-result.ts';
@@ -39,7 +40,7 @@ import { choiceAccount, type LimitDetails, limitQuestionText, LimitQuestions } f
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { desktopArchived, desktopSourceBranch } from './claude-desktop.ts';
 import type { Config } from './config.ts';
-import { importConversation, lastExchanges, lastUse, lastName, listConversations, searchConversations, worktreeTranscript } from './conversations.ts';
+import { importConversation, lastExchanges, messageBefore, lastUse, lastName, listConversations, searchConversations, worktreeTranscript } from './conversations.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson } from './json.ts';
 import { mayRestWhenDone } from './spawned.ts';
@@ -53,6 +54,7 @@ import { parsePullRequestLinks } from './forges.ts';
 import { draftTitle, pickSessionName } from './names.ts';
 import type { Titler } from './auto-title.ts';
 import { loggedFiles, sessionChanges, writtenFiles } from './changes.ts';
+import { CHECKPOINT_LIMIT, type CheckpointGuard, CheckpointTooBig, dropCheckpoints, inTurn, previewCheckpoint, repositoryOf, restoreCheckpoint, RestoreBlocked, RestoreInterrupted, type Restored, takeCheckpoint, TRACKED_TOTAL_LIMIT } from './checkpoints.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { MAX_FIRST_MESSAGE, Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
@@ -110,6 +112,8 @@ export interface SessionManagerDeps {
   onSubagentLeft?: (sessionId: string, type: string) => void;
   /** a turn ended (after the manager's own work on it) */
   onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
+  /** whether a checkpoint is kept at the end of each turn (Preferences.keepCheckpoints); absent: yes */
+  keepCheckpoints?: () => boolean;
   /** a turn ended on a session run on another agent than Claude Code, with what the agent reported for it (the usage report's second block) */
   agentTurn?: (turn: AgentTurn) => void;
   /** a session launched by an automaton or a pipeline rested on its own once done (its browser goes with it) */
@@ -235,6 +239,8 @@ export class SessionManager {
   private sweeping = false;
   private releaseTimer: NodeJS.Timeout | null = null;
   private sweepAgain = false;
+  /** the sessions told that their last turns had no checkpoint, their modified files being too big: said once, until one is kept again */
+  private readonly toldTooBig = new Set<string>();
   /** wakes the sessions the usage limit paused, a minute after the nearest reset */
   private limitTimer: NodeJS.Timeout | null = null;
   /** what the usage limit asks the user: go on with Codex or Gemini, then back to Claude (server/limit-question.ts) */
@@ -1041,6 +1047,7 @@ export class SessionManager {
       graceMs: this.deps.graceMs,
       runShell: this.deps.runShell,
       onTurnEnd: (session, how) => this.onTurnEnd(session.id, how),
+      onCheckpoint: (turn) => { void this.checkpoint(info.id, turn); },
       onAutoCompactFailed: () => { this.idleCompactPaused = true; },
       runPermissionMs: this.deps.runPermissionMs,
     });
@@ -1189,6 +1196,213 @@ export class SessionManager {
   /** Whether the pushes of the session's own shell ask the user first (server/pilot.ts). */
   holdPushes(id: string, on: boolean) { this.sessions.get(id)?.holdPushes(on); }
 
+  /**
+   * Keeps what a session's repository holds at the end of turn `turn` (server/checkpoints.ts), and says so in its
+   * thread; nothing for a folder outside git, nor for a session whose folder is not trusted or that runs restricted
+   * (git would read a repository config that may run code), nor when the settings turn them off. One left out because
+   * the modified files are too big is said in the thread; one that fails is only logged: the turn is not the worse for it.
+   */
+  async checkpoint(id: string, turn: number): Promise<void> {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    const info = session.snapshot();
+    if (this.deps.keepCheckpoints?.() === false || !this.checkpointsAllowed(info)) return;
+    const cwd = info.cwd;
+    const here = () => this.sessions.get(id) === session && session.snapshot().cwd === cwd;
+    try {
+      const taken = await inTurn(id, () => takeCheckpoint(cwd, id, CHECKPOINT_LIMIT, this.checkpointGuard(), () => this.lastCheckpoint(id)));
+      this.toldTooBig.delete(id);
+      if (taken && here()) session.recordCheckpoint({ k: 'checkpoint', n: taken.number, turn, files: taken.files }, taken.oldest);
+    } catch (error) {
+      if (error instanceof CheckpointTooBig) {
+        if (here() && !this.toldTooBig.has(id)) session.announce({ k: 'note', text: st.checkpoints.tooBigToKeep(TRACKED_TOTAL_LIMIT / 1024 / 1024) });
+        this.toldTooBig.add(id);
+        return;
+      }
+      this.deps.log(`cannot keep a checkpoint of ${session.snapshot().name}`, error);
+    }
+  }
+
+  /**
+   * Brings a session's files back to its checkpoint `checkpoint` (the state just before is kept as a new one, to come
+   * back to it, even when the return fails halfway). Throws with the reason for the user.
+   */
+  private async restoreFiles(id: string, checkpoint: number): Promise<{ before: number; files: number }> {
+    const session = this.session(id);
+    const info = session.snapshot();
+    const { turn } = await this.filesFrom(id, checkpoint);
+    const say = ({ before, files }: Restored) => session.recordCheckpoint({ k: 'checkpoint', n: before.number, turn: info.turns, files, undo: turn }, before.oldest);
+    try {
+      const restored = await inTurn(id, () => restoreCheckpoint(info.cwd, id, checkpoint, CHECKPOINT_LIMIT, this.checkpointGuard()));
+      say(restored);
+      return { before: restored.before.number, files: restored.files };
+    } catch (error) {
+      if (!(error instanceof RestoreInterrupted)) throw this.whyNotRestored(error);
+      say(error.restored);
+      const back = await inTurn(id, () => restoreCheckpoint(info.cwd, id, error.restored.before.number, CHECKPOINT_LIMIT, this.checkpointGuard())).catch(() => null);
+      if (!back) throw this.whyNotRestored(error);
+      say(back);
+      throw new Error(st.checkpoints.undone(error.message), { cause: error });
+    }
+  }
+
+  /** A checkpoint the files may come back to now; throws with the reason when they may not. */
+  private async filesFrom(id: string, checkpoint: number): Promise<{ turn: number }> {
+    const info = this.session(id).snapshot();
+    if (!this.checkpointsAllowed(info)) throw new Error(st.checkpoints.off);
+    const { events } = await this.readLog(id, 0);
+    const kept = events.findLast(({ ev }) => ev.k === 'checkpoint' && ev.n === checkpoint);
+    if (kept?.ev.k !== 'checkpoint') throw new Error(st.checkpoints.gone);
+    const sharing = await this.workedInRepository(id, info.cwd, kept.at);
+    if (sharing.length) throw new Error(st.checkpoints.shared(sharing));
+    return { turn: kept.ev.turn };
+  }
+
+  private whyNotRestored(error: unknown): Error {
+    if (error instanceof RestoreInterrupted) return new Error(st.checkpoints.interrupted(error.message));
+    if (error instanceof CheckpointTooBig) return new Error(st.checkpoints.tooBig(TRACKED_TOTAL_LIMIT / 1024 / 1024));
+    if (error instanceof RestoreBlocked) return new Error(st.checkpoints.notKept(error.paths.slice(0, 3), error.paths.length));
+    const reason = error instanceof Error ? error.message : String(error);
+    const known: Record<string, string> = { 'checkpoint gone': st.checkpoints.gone, 'checkpoint elsewhere': st.checkpoints.elsewhere, 'not a git repository': st.checkpoints.notRepo, 'checkpoints off': st.checkpoints.off };
+    return new Error(known[reason] ?? st.checkpoints.failed(reason));
+  }
+
+  private async pointBefore(id: string, before: number): Promise<{ place: ConversationPlace; ask: LoggedEvent; exchanges: number; checkpoint?: number; earlier: LoggedEvent[] }> {
+    const info = this.session(id).snapshot();
+    const { events } = await this.readLog(id, 0);
+    const visible = visibleEvents(events);
+    const at = visible.findIndex((logged) => logged.seq === before && isAsk(logged));
+    if (at === -1) throw new Error(st.rewind.gone);
+    const restarts = ({ ev }: LoggedEvent) => ev.k === 'cleared' || ev.k === 'compact';
+    if (visible.slice(at).some(restarts)) throw new Error(st.rewind.compacted);
+    const asks = visible.slice(visible.slice(0, at).findLastIndex(restarts) + 1).filter(isAsk);
+    const source = info.forkOf ?? info.conversationId ?? info.id;
+    const message = await messageBefore(info.cwd, source, asks.map(({ ev }) => (ev.k === 'start' ? ev.text : '')), asks.findIndex(({ seq }) => seq === before), info.forkAt, this.deps.home);
+    if (message === undefined) throw new Error(st.rewind.notFound);
+    const earlier = visible.slice(0, at);
+    const lastEnd = earlier.findLastIndex(({ ev }) => ev.k === 'end');
+    const kept = lastEnd === -1
+      ? visible.find(({ ev }) => ev.k === 'checkpoint' && ev.turn === 0 && ev.undo === undefined)
+      : earlier.slice(lastEnd).find(({ ev }) => ev.k === 'checkpoint' && ev.undo === undefined);
+    return {
+      place: { conversationId: randomUUID(), resumable: false, ...(message === null ? {} : { forkOf: source, forkAt: message }) },
+      ask: visible[at], exchanges: visible.slice(at).filter(isAsk).length, earlier,
+      ...(kept?.ev.k === 'checkpoint' ? { checkpoint: kept.ev.n } : {}),
+    };
+  }
+
+  private async whileStill<T>(id: string, work: (session: Session) => Promise<T>): Promise<T> {
+    const session = this.session(id);
+    const info = session.snapshot();
+    this.requireCan(id, 'duplicate');
+    if (info.team) throw new Error(st.rewind.team);
+    if (!session.restorable) throw new Error(st.checkpoints.working(info.name));
+    session.hold();
+    try {
+      return await work(session);
+    } finally {
+      session.finishPreparing(true);
+      this.save();
+    }
+  }
+
+  async previewRewind(id: string, before: number): Promise<{ exchanges: number; files: string[] | null; why?: string }> {
+    const { exchanges, checkpoint } = await this.pointBefore(id, before);
+    if (checkpoint === undefined) return { exchanges, files: null, why: st.rewind.noFiles };
+    try {
+      await this.filesFrom(id, checkpoint);
+    } catch (error) {
+      return { exchanges, files: null, why: error instanceof Error ? error.message : String(error) };
+    }
+    const { cwd } = this.session(id).snapshot();
+    return inTurn(id, () => previewCheckpoint(cwd, id, checkpoint, this.checkpointGuard()))
+      .then((files) => ({ exchanges, files }), (error: unknown) => ({ exchanges, files: null, why: this.whyNotRestored(error).message }));
+  }
+
+  /** Back before the message `before`, in a conversation of its own: the one it leaves stays whole, for undoRewind. */
+  rewind(id: string, before: number, files: boolean): Promise<void> {
+    return this.whileStill(id, async (session) => {
+      const { place, exchanges, checkpoint } = await this.pointBefore(id, before);
+      if (files && checkpoint === undefined) throw new Error(st.rewind.noFiles);
+      const restored = files && checkpoint !== undefined ? await this.restoreFiles(id, checkpoint) : undefined;
+      await session.stopForMove(st.sessions.stopped.rewound);
+      session.goBack(before, place, exchanges, restored);
+    });
+  }
+
+  undoRewind(id: string): Promise<void> {
+    return this.whileStill(id, async (session) => {
+      const rewound = session.snapshot().rewound;
+      if (!rewound) throw new Error(st.rewind.gone);
+      if (rewound.checkpoint !== undefined) await this.restoreFiles(id, rewound.checkpoint);
+      await session.stopForMove(st.sessions.stopped.rewound);
+      session.undoBack();
+    });
+  }
+
+  private async filesIfPossible(session: Session, checkpoint: number | undefined): Promise<{ before: number; files: number } | undefined> {
+    if (checkpoint === undefined) return undefined;
+    return this.restoreFiles(session.id, checkpoint).catch((error: unknown) => {
+      session.announce({ k: 'note', text: st.rewind.filesStay(error instanceof Error ? error.message : String(error)) });
+      return undefined;
+    });
+  }
+
+  retry(id: string, model?: string): Promise<void> {
+    return this.whileStill(id, async (session) => {
+      const { events } = await this.readLog(id, 0);
+      const last = visibleEvents(events).findLast(isAsk);
+      if (!last) throw new Error(st.rewind.gone);
+      const { place, checkpoint } = await this.pointBefore(id, last.seq);
+      const restored = await this.filesIfPossible(session, checkpoint);
+      await session.stopForMove(st.sessions.stopped.rewound);
+      const ask = last as LoggedEvent & { ev: { k: 'start' } };
+      const images = (ask.ev.images ?? []).flatMap((name) => readAttachment(attachmentsFolder(this.deps.config.dataDir), name) ?? []);
+      session.askAgain(ask, place, images, restored, model);
+    });
+  }
+
+  showVersion(id: string, version: number): Promise<void> {
+    return this.whileStill(id, async (session) => {
+      const versions = session.snapshot().versions;
+      const target = versions?.list[version];
+      if (!target || version === versions.shown) return;
+      const restored = await this.filesIfPossible(session, target.checkpoint);
+      await session.stopForMove(st.sessions.stopped.rewound);
+      session.showVersion(version, restored);
+    });
+  }
+
+  /** Whether git may run for a session's checkpoints: its folder trusted, and no restriction of a trigger on it. */
+  private checkpointsAllowed(info: SessionInfo): boolean {
+    return !info.untrusted && this.sessionTrusted(info) && !info.restrict;
+  }
+
+  /** Where checkpoints are never kept: a repository that is the home folder, or that holds Atrium's data folder. */
+  private checkpointGuard(): CheckpointGuard {
+    return { home: this.deps.home ?? os.homedir(), dataDir: this.deps.config.dataDir };
+  }
+
+  /** The names of the other sessions at work in the same repository as `cwd`, or that worked in it since `since`. */
+  private async workedInRepository(id: string, cwd: string, since: number): Promise<string[]> {
+    const top = await repositoryOf(cwd);
+    if (!top) return [];
+    const names: string[] = [];
+    for (const session of this.sessions.values()) {
+      const other = session.snapshot();
+      if (other.id === id || (other.cwd !== top && !other.cwd.startsWith(top + path.sep))) continue;
+      const worked = session.isBusy || (this.logs.get(other.id)?.inMemory.some(({ at, ev }) => at > since && (ev.k === 'start' || ev.k === 'end')) ?? false);
+      if (worked && await repositoryOf(other.cwd) === top) names.push(other.name);
+    }
+    return names;
+  }
+
+  /** The highest checkpoint number a session's thread names: one switched off then resumed goes on past its old ones. */
+  private async lastCheckpoint(id: string): Promise<number> {
+    const { events } = await this.readLog(id, 0);
+    return events.reduce((highest, { ev }) => (ev.k === 'checkpoint' ? Math.max(highest, ev.n) : highest), 0);
+  }
+
   /** The Claude Code conversations of an allowed folder that are not open here yet; with `query`, those that contain its words. */
   async conversations(directory: string, query?: string, signal?: AbortSignal): Promise<Conversation[]> {
     const cwd = resolveAllowedDirectory(directory, this.roots());
@@ -1264,8 +1478,9 @@ export class SessionManager {
   address(id: string): string | undefined { return this.sessions.get(id)?.otherAddress; }
 
   lastSaid(id: string): string {
-    const said = this.logs.get(id)?.inMemory.findLast(({ ev }) => ev.k === 'say');
-    return said?.ev.k === 'say' ? said.ev.text : '';
+    const said = this.logs.get(id)?.inMemory;
+    const last = said && visibleEvents(said).findLast(({ ev }) => ev.k === 'say');
+    return last?.ev.k === 'say' ? last.ev.text : '';
   }
 
   private releaseIdleLogs() {
@@ -1277,7 +1492,7 @@ export class SessionManager {
 
   /** The threads of every session (what is in memory) searched for `query`. */
   search(query: string): SearchHit[] {
-    return searchSessions([...this.logs].map(([id, log]): [string, readonly LoggedEvent[]] => [id, log.inMemory]), query);
+    return searchSessions([...this.logs].map(([id, log]): [string, readonly LoggedEvent[]] => [id, visibleEvents(log.inMemory)]), query);
   }
 
   // ── commands ──
@@ -1944,30 +2159,58 @@ export class SessionManager {
    * `recheck` (a linked device's copy): its folder must still be in the roots, as for `create`, and a folder no longer
    * trusted runs without its settings, the answer a device can give to `create`'s question of trust.
    */
-  async duplicate(id: string, name?: string, recheck = false): Promise<SessionInfo> {
+  duplicate(id: string, name?: string, recheck = false): Promise<SessionInfo> { return this.copyOf(id, name, recheck); }
+
+  /** Like `duplicate`, from before the message `before` (null: from now), its thread up to there copied. */
+  async fork(id: string, before: number | null, recheck = false): Promise<SessionInfo> {
+    const info = this.session(id).snapshot();
+    if (info.team) throw new Error(st.rewind.team);
+    const point = before === null ? null : await this.pointBefore(id, before);
+    const events = point?.earlier ?? visibleEvents((await this.readLog(id, 0)).events);
+    return this.copyOf(id, undefined, recheck, { place: point?.place ?? { forkOf: info.forkOf ?? info.conversationId ?? info.id, forkAt: info.forkAt, resumable: false }, events });
+  }
+
+  private nextTitle(title: string): string {
+    const base = title.replace(/ \d+$/, '');
+    const taken = new Set([...this.sessions.values()].map((session) => session.titleShown));
+    let number = 2;
+    while (taken.has(`${base} ${number}`)) number++;
+    return `${base} ${number}`;
+  }
+
+  private async copyOf(id: string, name?: string, recheck = false, from?: { place: ConversationPlace; events: readonly LoggedEvent[] }): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
     this.requireCan(id, 'duplicate');
     const source = this.session(id).snapshot();
-    if (!source.resumable) throw new Error(st.sessions.nothingToDuplicate);
+    if (!from && !source.resumable && !source.forkOf) throw new Error(st.sessions.nothingToDuplicate);
     const cwd = recheck ? resolveAllowedDirectory(source.cwd, this.roots()) : source.cwd;
     if (!cwd) throw new Error(st.sessions.outsideRoots);
     const untrusted = source.untrusted || (recheck && !this.folderTrusted(cwd));
-    const conversation = source.conversationId ?? source.id;
+    const conversation = source.forkOf ?? source.conversationId ?? source.id;
     const taken = new Set([...this.sessions.values()].map((session) => session.snapshot().name));
     const chosen = name?.trim() ? this.freeName(name.trim().slice(0, MAX_NAME)) : null;
     const info = newSessionInfo({ id: randomUUID(), name: chosen ?? pickSessionName(taken), cwd, model: source.model, permissionMode: source.permissionMode }, this.now());
     Object.assign(info, {
       ...(chosen ? { named: true as const } : {}),
-      forkOf: conversation, introducedAs: source.introducedAs ?? source.name, context: source.context, ...(source.toldSharedBrowser ? { toldSharedBrowser: true as const } : {}), ...(source.toldChrome ? { toldChrome: true as const } : {}), ...(source.toldSecrets ? { toldSecrets: true as const } : {}), ...(source.toldWorkers ? { toldWorkers: true as const } : {}),
+      forkOf: conversation, forkAt: source.forkAt, introducedAs: source.introducedAs ?? source.name, context: source.context, ...(source.toldSharedBrowser ? { toldSharedBrowser: true as const } : {}), ...(source.toldChrome ? { toldChrome: true as const } : {}), ...(source.toldSecrets ? { toldSecrets: true as const } : {}), ...(source.toldWorkers ? { toldWorkers: true as const } : {}),
       ...(source.effort ? { effort: source.effort } : {}), ...(source.ultracode ? { ultracode: true } : {}), ...(source.fastMode ? { fastMode: true } : {}), ...(untrusted ? { untrusted: true } : {}), ...(source.project ? { project: source.project } : {}), ...(source.spawned ? { spawned: true as const } : {}), ...(source.fromRun ? { fromRun: true as const } : {}), ...(source.tags ? { tags: [...source.tags] } : {}), ...(source.role ? { role: source.role } : {}), ...(source.allowedTools ? { allowedTools: [...source.allowedTools] } : {}), ...(source.restrict ? { restrict: source.restrict } : {}),
     });
+    if (from) {
+      const { forkOf, forkAt } = from.place;
+      Object.assign(info, {
+        forkOf, forkAt, filesMovedOn: true, context: undefined, title: this.nextTitle(source.title ?? source.name),
+        toldSharedBrowser: undefined, toldChrome: undefined, toldSecrets: undefined, toldWorkers: undefined,
+      });
+    }
     const log = await this.openLog(info.id);
+    for (const { at, ev } of from?.events ?? []) if (ev.k !== 'state' && ev.k !== 'checkpoint') log.append(at, ev);
     const session = this.createSession(info, log);
     this.logs.set(info.id, log);
     this.sessions.set(info.id, session);
     this.deps.broadcast({ t: 'session', session: session.snapshot() });
     this.save();
-    session.showHistory(st.sessions.duplicateOf(source.name), await lastExchanges(source.cwd, conversation, 8, this.deps.home));
+    if (from) session.forkedFrom(source.id, source.title ?? source.name);
+    else session.showHistory(st.sessions.duplicateOf(source.name), await lastExchanges(source.cwd, conversation, 8, this.deps.home));
     this.remoteByDefault(session);
     return session.snapshot();
   }
@@ -2025,7 +2268,7 @@ export class SessionManager {
   }
 
   private saidInLastTurn(id: string): string {
-    const events = this.logs.get(id)?.inMemory ?? [];
+    const events = visibleEvents(this.logs.get(id)?.inMemory ?? []);
     const start = events.findLastIndex(({ ev }) => ev.k === 'start');
     return events.slice(start + 1).flatMap(({ ev }) => (ev.k === 'say' && ev.who === 'chef' ? [ev.text] : [])).join('\n\n');
   }
@@ -2179,6 +2422,9 @@ export class SessionManager {
     }
     this.closeAside(id);
     this.sessions.delete(id);
+    this.toldTooBig.delete(id);
+    const repository = worktree?.mainRoot ?? session.snapshot().cwd;
+    void inTurn(id, () => dropCheckpoints(repository, id)).catch((error) => this.deps.log(`cannot drop the checkpoints of ${session.snapshot().name}`, error));
     this.limitQuestions.drop(id);
     this.launchedBrowsers.delete(id);
     this.launchedAccounts.delete(id);
@@ -2285,6 +2531,27 @@ export class TrustNeeded extends Error {
 const storedCommands = (raw: unknown): SlashCommand[] => asArray(raw).map(asJson).filter((c) => asString(c.name))
   .map((c) => ({ name: asString(c.name), description: asString(c.description) || undefined, argumentHint: asString(c.argumentHint) || undefined }));
 
+/** A stored checkpoint or turn number: a whole number from 1. */
+const storedTurn = (value: unknown) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined);
+
+const storedId = (value: unknown) => (/^[\w-]{1,100}$/.test(asString(value)) ? asString(value) : undefined);
+const storedPlace = (raw: unknown): ConversationPlace => {
+  const place = asJson(raw);
+  return { conversationId: storedId(place.conversationId), forkOf: storedId(place.forkOf), forkAt: storedId(place.forkAt), resumable: place.resumable === true };
+};
+function storedRewound(raw: unknown): Rewound | undefined {
+  const cut = isJson(raw) ? storedTurn(raw.cut) : undefined;
+  return isJson(raw) && cut ? { cut, place: storedPlace(raw.place), checkpoint: storedTurn(raw.checkpoint) } : undefined;
+}
+function storedVersions(raw: unknown): AnswerVersions | undefined {
+  if (!isJson(raw)) return undefined;
+  const list = asArray(raw.list).filter(isJson).map((version) => ({
+    from: asNumber(version.from), to: asNumber(version.to), model: asString(version.model), place: storedPlace(version.place), cut: storedTurn(version.cut), checkpoint: storedTurn(version.checkpoint),
+  }));
+  const shown = asNumber(raw.shown);
+  return list.length > 1 && list[shown] ? { list, shown } : undefined;
+}
+
 function parseStoredSession(raw: unknown): StoredInfo | null {
   if (!isJson(raw)) return null;
   const id = asString(raw.id);
@@ -2306,6 +2573,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     titleDraft: title && raw.titleDraft === true ? true : undefined,
     named: raw.named === true || (!title && asNumber(raw.turns) > 0) || undefined,
     forkOf: /^[\w-]{1,100}$/.test(asString(raw.forkOf)) ? asString(raw.forkOf) : undefined,
+    forkAt: storedId(raw.forkAt),
     quietFrom: typeof raw.quietFrom === 'number' && Number.isInteger(raw.quietFrom) && raw.quietFrom >= 0 ? raw.quietFrom : undefined,
     conversationId: /^[\w-]{1,100}$/.test(asString(raw.conversationId)) ? asString(raw.conversationId) : undefined,
     context: isJson(raw.context) && asNumber(raw.context.max) > 0 ? { used: asNumber(raw.context.used), max: asNumber(raw.context.max) } : undefined,
@@ -2334,6 +2602,10 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     pausedCrons: typeof raw.pausedCrons === 'number' && Number.isInteger(raw.pausedCrons) && raw.pausedCrons > 0 ? raw.pausedCrons : undefined,
     worktree: parseWorktree(raw.worktree),
     toldPlace: asString(raw.toldPlace) || undefined,
+    checkpointFrom: storedTurn(raw.checkpointFrom),
+    filesMovedOn: raw.filesMovedOn === true || undefined,
+    rewound: storedRewound(raw.rewound),
+    versions: storedVersions(raw.versions),
     toldSharedBrowser: raw.toldSharedBrowser === true || undefined,
     toldChrome: raw.toldChrome === true || undefined,
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,

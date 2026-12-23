@@ -11,6 +11,7 @@ import type { LaunchOptions, ProcessFactory, ProcessHandle, ProcessHandlers } fr
 import type { Config } from './config.ts';
 import { projectFolder } from './conversations.ts';
 import { asJson } from './json.ts';
+import { st } from './i18n/index.ts';
 import { SessionManager } from './sessions.ts';
 
 const FIXTURE_ID = 'b40531d7-8ea6-4c7f-875e-058a07dcfee9';
@@ -210,6 +211,21 @@ describe('an isolated session', () => {
     assert.ok(!existsSync(worktree.root));
     assert.equal(find(id).cwd, repo);
     assert.ok(events(id).some((ev) => ev.k === 'branch' && ev.what === 'discarded'));
+    await manager.shutdown();
+  });
+
+  it('back in the main checkout, none of its worktree\'s checkpoints can be brought back there', async () => {
+    const { manager, processes, find, events, repo, id } = await isolated();
+    const worktree = find(id).worktree!;
+    const checkpoints = () => events(id).filter((ev) => ev.k === 'checkpoint');
+    write(path.join(worktree.root, 'app.ts'), 'in the worktree\n');
+    processes[0].turn(id);
+    await until(() => checkpoints().length === 1, 'the checkpoint');
+    await manager.discardBranch(id);
+    assert.equal(find(id).checkpointFrom, undefined);
+    commit(repo, 'later.ts', 'mine\n');
+    assert.equal(find(id).rewound, undefined);
+    assert.equal(git(repo, 'status', '--short'), '');
     await manager.shutdown();
   });
 

@@ -74,6 +74,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   accountsBrowser: 'shared',
   // Google's sites are kept without being listed: these are the user's own
   keptSites: [],
+  keepCheckpoints: true,
   defaultAccount: '',
   accountFallback: true,
   automataAccount: '',
@@ -126,7 +127,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (TERMINAL_MODES.includes(raw.terminalMode as TerminalMode)) found.terminalMode = raw.terminalMode as TerminalMode;
   if (typeof raw.notifications === 'boolean') found.notifications = raw.notifications;
   if (typeof raw.maxLive === 'number' && Number.isInteger(raw.maxLive) && raw.maxLive >= MIN_MAX_LIVE && raw.maxLive <= MAX_MAX_LIVE) found.maxLive = raw.maxLive;
-  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'sectionsByTag', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
+  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'keepCheckpoints', 'reduceMotion', 'autoTag', 'sectionsByTag', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   if (raw.effort === '' || EFFORTS.some((effort) => effort === raw.effort)) found.effort = raw.effort as Preferences['effort'];
   if (RUN_PERMISSION_MINUTES.some((minutes) => minutes === raw.runPermissionMinutes)) found.runPermissionMinutes = raw.runPermissionMinutes as number;
   if (IDLE_COMPACT_MINUTES.some((minutes) => minutes === raw.idleCompact)) found.idleCompact = raw.idleCompact as number;

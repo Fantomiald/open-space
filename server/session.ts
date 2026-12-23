@@ -8,7 +8,7 @@ import { cut, permissionDetail, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, ResultCheck, ResultInfo, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { AnswerVersion, ConversationPlace, LoggedEvent, AccountsBrowser, AttentionKind, ResultCheck, ResultInfo, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import { effortOption, speedOption, switchOf } from '../shared/agent-options.ts';
 import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
@@ -18,6 +18,7 @@ import type { KeysCard } from '../shared/secrets.ts';
 import { foldTag, renamedTags, renamedTagsByHand, tagsByHand } from '../shared/tags.ts';
 import type { CodeRepo } from '../shared/tag-rules.ts';
 import { agentLaunch } from './conversations.ts';
+import { type CutReason, visibleEvents } from '../shared/cuts.ts';
 import { handoffText, type Provider } from './handoff.ts';
 import { agentLabel } from './workers/registry.ts';
 import { st } from './i18n/index.ts';
@@ -113,6 +114,8 @@ export interface SessionDeps {
    * what a merge under way waits for
    */
   onTurnEnd?: (session: SessionInfo, how: TurnEnd) => void;
+  /** a turn was recorded as ended (`turn`: its number), queued messages or not: what its files are now is kept (server/checkpoints.ts) */
+  onCheckpoint?: (turn: number) => void;
   /** every turn that ends on a session run on another agent than Claude Code, queued messages or not (the usage ledger) */
   onAgentTurn?: (tokens?: number) => void;
   /** a compaction asked by autoCompact ended without compacting (the session limit reached, most often) */
@@ -523,7 +526,7 @@ export class Session {
     const from = this.info.provider ?? 'claude';
     const paused = this.paused;
     const since = this.seenBy(to);
-    const text = handoffText(this.deps.log.inMemory, { since, from, to, lost: this.deps.log.droppedUpTo });
+    const text = handoffText(visibleEvents(this.deps.log.inMemory), { since, from, to, lost: this.deps.log.droppedUpTo });
     this.switchedFrom ??= from;
     this.info.provider = to === 'claude' ? undefined : to;
     this.info.commands = undefined;
@@ -685,6 +688,99 @@ export class Session {
 
   get isPreparing() { return this.preparing; }
 
+  /**
+   * Whether its files may be brought back to a checkpoint now: nothing runs (no turn, no sub-agent, no background task,
+   * no compaction), nothing waits to leave, its folder is not being made or moved.
+   */
+  get restorable(): boolean {
+    return !this.busy && !this.preparing && !this.stopRequest && !this.autoCompaction && !this.info.queued?.length && !this.info.subagents.length && !this.info.background && !this.requests.size;
+  }
+
+  /** A checkpoint of its files was kept (or its files were brought back to one): in the thread, and the oldest still kept. */
+  recordCheckpoint(ev: Extract<OfficeEvent, { k: 'checkpoint' }>, oldest: number) {
+    this.record(ev);
+    this.info.checkpointFrom = oldest || undefined;
+    this.publish();
+  }
+
+  get place(): ConversationPlace {
+    const { conversationId, forkOf, forkAt, resumable } = this.info;
+    return { conversationId, forkOf, forkAt, resumable };
+  }
+
+  private moveTo(place: ConversationPlace, filesFollow: boolean) {
+    Object.assign(this.info, { conversationId: undefined, forkOf: undefined, forkAt: undefined }, place);
+    this.info.filesMovedOn = filesFollow ? undefined : true;
+    this.info.context = undefined;
+    this.info.cache = undefined;
+    this.info.result = undefined;
+    this.info.toldSharedBrowser = undefined;
+    this.info.toldChrome = undefined;
+    this.info.toldSecrets = undefined;
+    this.info.toldWorkers = undefined;
+    this.shellNotes = [];
+    this.suggestion = undefined;
+  }
+
+  private hide(why: CutReason, from: number, more: { to?: number; exchanges?: number; files?: number } = {}): number {
+    this.record({ k: 'cut', why, from, to: this.deps.log.lastSeq, ...more });
+    return this.deps.log.lastSeq;
+  }
+
+  goBack(before: number, place: ConversationPlace, exchanges: number, restored?: { before: number; files: number }) {
+    const was = this.place;
+    const cut = this.hide('rewind', before, { exchanges, ...(restored ? { files: restored.files } : {}) });
+    this.moveTo(place, !!restored);
+    this.info.rewound = { cut, place: was, ...(restored ? { checkpoint: restored.before } : {}) };
+    this.info.versions = undefined;
+    this.publish();
+  }
+
+  undoBack() {
+    const rewound = this.info.rewound;
+    if (!rewound) return;
+    this.record({ k: 'uncut', of: rewound.cut });
+    this.moveTo(rewound.place, true);
+    this.info.rewound = undefined;
+    this.publish();
+  }
+
+  askAgain(ask: LoggedEvent & { ev: { k: 'start' } }, place: ConversationPlace, images: readonly ImageUpload[], restored?: { before: number }, model = this.info.model) {
+    const { list, shown } = this.info.versions ?? { list: [{ from: ask.seq, to: 0, model: this.info.model, place: this.place }], shown: 0 };
+    const left = { ...list[shown], to: list[shown].to || this.deps.log.lastSeq, place: this.place, ...(restored ? { checkpoint: restored.before } : {}) };
+    left.cut = this.hide('retry', left.from, { to: left.to });
+    const next: AnswerVersion = { from: this.deps.log.lastSeq + 1, to: 0, model, place };
+    this.moveTo(place, !!restored);
+    this.info.model = model;
+    try {
+      this.deliver(ask.ev.text, images, ask.ev.files?.map((file) => file.id) ?? []);
+    } catch (error) {
+      this.record({ k: 'uncut', of: left.cut });
+      this.moveTo(left.place, false);
+      this.info.model = left.model;
+      this.publish();
+      throw error;
+    }
+    this.info.versions = { list: [...list.map((version, at) => (at === shown ? left : version)), next], shown: list.length };
+    this.publish();
+  }
+
+  showVersion(at: number, restored?: { before: number }) {
+    const versions = this.info.versions;
+    const target = versions?.list[at];
+    if (!versions || !target) return;
+    const current = versions.list[versions.shown];
+    const left = { ...current, to: current.to || this.deps.log.lastSeq, model: this.info.model, place: this.place, ...(restored ? { checkpoint: restored.before } : {}) };
+    left.cut = this.hide('version', left.from, { to: left.to });
+    if (target.cut !== undefined) this.record({ k: 'uncut', of: target.cut });
+    this.moveTo(target.place, !!restored);
+    this.info.model = target.model;
+    this.info.versions = { list: versions.list.map((version, index) => (index === versions.shown ? left : index === at ? { ...version, cut: undefined } : version)), shown: at };
+    this.publish();
+  }
+
+  forkedFrom(from: string, name: string) { this.record({ k: 'forked', from, name }); }
+
   /** A note of Open Space in the thread, or the news of its branch. */
   announce(ev: Extract<OfficeEvent, { k: 'note' } | { k: 'branch' }>) { this.record(ev); }
 
@@ -717,6 +813,7 @@ export class Session {
   /**
    * Moves the session to another folder (into its worktree, or back to the main checkout), its process stopped first
    * (see stopForMove): its conversation goes on there, and is told where it now is with the next message (placeNote).
+   * Its checkpoints are of the folder it leaves: none is offered any more.
    */
   relocate(cwd: string, worktree: WorktreeInfo | undefined) {
     if (this.process?.alive) throw new Error(st.sessions.closing);
@@ -724,16 +821,19 @@ export class Session {
     if (this.info.resumable || this.info.forkOf) this.info.toldPlace ??= this.info.cwd;
     this.info.cwd = cwd;
     this.info.worktree = worktree;
+    this.info.checkpointFrom = undefined;
+    this.info.rewound = undefined;
+    this.info.versions = undefined;
     this.checkout = checkoutHome(cwd) ?? this.deps.projectHome?.(cwd) ?? null;
     this.publish();
   }
 
   /** Stops the process (and Remote Control, the "!" commands) without closing the session: it waits, and its next message starts one again. */
-  async stopForMove() {
+  async stopForMove(note = st.sessions.stopped.moved) {
     await Promise.all([this.setRemote(false), this.stopShells()]);
     this.clearIdleTimer();
     if (!this.process?.alive) return;
-    this.stopRequest = { reason: 'idle', note: st.sessions.stopped.moved };
+    this.stopRequest = { reason: 'idle', note };
     await this.process.stop(2000);
   }
 
@@ -809,6 +909,8 @@ export class Session {
     // a message calls a resting session back from the break room, and is news to read again
     this.info.resting = undefined;
     this.info.quietFrom = undefined;
+    this.info.rewound = undefined;
+    this.info.versions = undefined;
     const command = /^\/(\S+)/.exec(clean)?.[1];
     if (command) this.info.command = command;
     if (command === 'compact') this.info.compacting = 'manual';
@@ -848,6 +950,10 @@ export class Session {
       outgoing = workersNote(workers, this.deps.imageWorkers?.()) + outgoing;
       this.info.toldWorkers = true;
     }
+    if (this.info.filesMovedOn && !command) {
+      outgoing = st.prompt.filesMovedOn + outgoing;
+      this.info.filesMovedOn = undefined;
+    }
     if (this.shellNotes.length && !command) {
       outgoing = `${this.shellNotes.join('\n\n')}\n\n${outgoing}`;
       this.shellNotes = [];
@@ -856,7 +962,7 @@ export class Session {
     const pending = command || handoff ? undefined : this.info.pendingHandoff ?? this.lostThread(provider);
     this.carried = handoff ?? pending ?? null;
     if (pending) {
-      const thread = handoffText(this.deps.log.inMemory, { since: pending.since, from: pending.from, to: provider, lost: this.deps.log.droppedUpTo });
+      const thread = handoffText(visibleEvents(this.deps.log.inMemory), { since: pending.since, from: pending.from, to: provider, lost: this.deps.log.droppedUpTo });
       if (thread) outgoing = `${thread}\n\n${outgoing}`;
     }
     this.lastAsk = shown && !handoff ? null : { text: clean, images, files, ...(handoff ? { handoff: provider, relay: handoff } : {}), ...(quiet ? { quiet: true as const } : {}) };
@@ -874,6 +980,7 @@ export class Session {
     this.askedAfter = this.deps.log.lastSeq;
     this.record({ k: 'start', text: shown ?? clean, ...(handoff ? { handoff: true as const } : {}), ...(quiet ? { quiet: true as const } : {}), ...(names.length ? { images: names } : {}), ...(uploaded.length ? { files: uploaded.map(({ id, name, size }) => ({ id, name, size })) } : {}) });
     if (uploaded.length < files.length) this.record({ k: 'note', text: st.sessions.uploadsGone(files.length - uploaded.length) });
+    if (!this.info.turns && !this.info.checkpointFrom) this.deps.onCheckpoint?.(0);
     this.apply({ type: spawning ? 'spawn' : 'send' });
     const mentioned = command ? '' : this.deps.mentioned?.(clean);
     this.normalizer?.prompted();
@@ -936,7 +1043,7 @@ export class Session {
     const provider = this.info.provider;
     const acp = provider ? { acp: { provider, ...(this.info.providerConversations?.[provider] ? { conversation: this.info.providerConversations[provider] } : {}), onConversation: (id: string) => this.onProviderConversation(provider, id), history: () => this.lostHistory(provider) } } : {};
     const handle: ProcessHandle = this.deps.spawnProcess(
-      { ...acp, cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, ...(this.pushesHeld ? { holdPushes: true } : {}), name: this.launchedName, ...this.deps.identity?.(), ...(this.info.agent && this.deps.agentWays?.(this.info.agent) ? { ways: this.deps.agentWays(this.info.agent) } : {}), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
+      { ...acp, cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, ...(this.pushesHeld ? { holdPushes: true } : {}), name: this.launchedName, ...this.deps.identity?.(), ...(this.info.agent && this.deps.agentWays?.(this.info.agent) ? { ways: this.deps.agentWays(this.info.agent) } : {}), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf, ...(this.info.forkAt ? { forkAt: this.info.forkAt } : {}) } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
       {
         onMessage: (message) => {
           if (this.process !== handle) return; // a previous process still talking
@@ -967,7 +1074,7 @@ export class Session {
    */
   private lostHistory(provider: WorkerCli): string {
     const until = this.carried ? this.carried.since : this.askedAfter;
-    return until === null ? '' : handoffText(this.deps.log.inMemory, { since: null, from: provider, to: provider, until, lost: this.deps.log.droppedUpTo });
+    return until === null ? '' : handoffText(visibleEvents(this.deps.log.inMemory), { since: null, from: provider, to: provider, until, lost: this.deps.log.droppedUpTo });
   }
 
   /** A context use found on disk, kept unless the session reported one meanwhile. */
@@ -1015,6 +1122,7 @@ export class Session {
     this.info.activeModel = init.model;
     this.info.claudeVersion = init.version || undefined;
     this.info.forkOf = undefined;
+    this.info.forkAt = undefined;
     if (!this.info.provider) this.info.resumable = true;
     if (!this.info.provider) this.deps.onInitCommands(init.commands);
     this.apply({ type: 'init' });
@@ -1425,6 +1533,7 @@ export class Session {
     this.cancelRequests();
     const stopped = this.interrupted;
     this.record({ k: 'end', ok: result.ok, text: result.text.slice(0, 20000), ms: result.ms, stopped: stopped || undefined });
+    this.deps.onCheckpoint?.(this.info.turns);
     this.info.turnFailed = !result.ok && !stopped ? true : undefined;
     this.interrupted = false;
     const signIn = this.info.provider || this.deps.onKey?.() ? undefined : result.signedOut ? false : result.ok && result.answered ? true : undefined;

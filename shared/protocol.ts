@@ -2,6 +2,7 @@
 // Everything goes through one JSON WebSocket. Erasable syntax only: Node reads this file as is
 // (no compilation step), and so does Vite.
 import type { GitAction, GitFile, GitOutcome, GitRange, GitState, PrAction, PrDetail, PrPilot } from './git.ts';
+import type { CutReason } from './cuts.ts';
 import type { RailShortcut } from './rail.ts';
 import type { Absence } from './absence.ts';
 import type { AccountColor } from './account-colors.ts';
@@ -106,7 +107,19 @@ export type OfficeEvent =
    */
   | { k: 'branch'; what: BranchNews; branch: string; base: string; behind?: number }
   /** the session changed state (see SessionState) */
-  | { k: 'state'; state: SessionState; reason?: string };
+  | { k: 'state'; state: SessionState; reason?: string }
+  /**
+   * what its git repository held at the end of turn `turn`, kept as checkpoint `n` (server/checkpoints.ts), with the
+   * `files` that changed since the state before; with `undo`, the files were brought back to the end of turn `undo`
+   * (`files` written or removed) and `n` keeps what they were just before
+   */
+  | { k: 'checkpoint'; n: number; turn: number; files: number; undo?: number }
+  /** the events `from` to `to` are out of the thread (shared/cuts.ts), kept in the log: gone back before them, or another version of the last answer shown */
+  | { k: 'cut'; why: CutReason; from: number; to: number; exchanges?: number; files?: number }
+  /** the cut `of` no longer holds: what it hid is back */
+  | { k: 'uncut'; of: number }
+  /** a new session that goes on from a message of the session `from` */
+  | { k: 'forked'; from: string; name: string };
 
 /**
  * A file a session sent: `title` its own name; `stored` the copy under /attachments/ (null when it could not be kept: too
@@ -405,6 +418,13 @@ export interface FolderRepo {
 export const ISOLATE_MODES = ['busy', 'always', 'never'] as const;
 export type IsolateMode = (typeof ISOLATE_MODES)[number];
 
+/** Where a session is in its Claude Code conversations: `resumable` once that one exists on disk. */
+export interface ConversationPlace { conversationId?: string; forkOf?: string; forkAt?: string; resumable: boolean }
+/** A rewind that can still be undone: its cut in the thread, where the session was, and the checkpoint of its files then. */
+export interface Rewound { cut: number; place: ConversationPlace; checkpoint?: number }
+export interface AnswerVersion { from: number; to: number; model: string; place: ConversationPlace; /** its cut, while another one is shown */ cut?: number; checkpoint?: number }
+export interface AnswerVersions { shown: number; list: AnswerVersion[] }
+
 export interface SessionInfo {
   /** also the Claude Code session id (the same UUID is used for --session-id and --resume) */
   id: string;
@@ -416,6 +436,8 @@ export interface SessionInfo {
   activeModel: string;
   /** a duplicate, until it first starts: the Claude Code conversation it goes on from (--resume … --fork-session) */
   forkOf?: string;
+  /** with `forkOf`: the message of that conversation it goes on from (--resume-session-at); absent: its end */
+  forkAt?: string;
   /** the version of Claude Code its process runs (none without a process) */
   claudeVersion?: string;
   /** its conversation is being compacted: on its own (Claude Code near the limit, or Open Space after a pause) or asked with /compact */
@@ -569,6 +591,12 @@ export interface SessionInfo {
   accountChosen?: true;
   /** it works on a branch of its own, in a worktree */
   worktree?: WorktreeInfo;
+  /** the oldest of its checkpoints still kept (server/checkpoints.ts); absent when it has none */
+  checkpointFrom?: number;
+  /** it went back before a message and has not worked since: what undoing it brings back */
+  rewound?: Rewound;
+  /** the versions of its last answer, once it was asked again (absent: only one) */
+  versions?: AnswerVersions;
   /**
    * its folder is in a worktree made outside Open Space (git worktree add): the same place in the repository's main
    * checkout, the project it works for. Worked out from the folder, never stored.
@@ -576,6 +604,8 @@ export interface SessionInfo {
   checkout?: string;
   /** the folder its conversation was last told it works in (see Session.placeNote); absent for sessions older than worktrees */
   toldPlace?: string;
+  /** it went back in its conversation without its files, or was forked: its next message says the files moved on */
+  filesMovedOn?: true;
   /** its conversation knows the rules of the shared browser (system prompt or Session.sharedBrowserNote) */
   toldSharedBrowser?: true;
   /** its conversation knows the rules of the user's own Chrome (system prompt or Session.chromeNote); never with toldSharedBrowser */
@@ -835,6 +865,8 @@ export interface Preferences extends WorkerPreferences {
   isolate: IsolateMode;
   /** where the sessions of trusted folders reach the user's signed-in accounts (see AccountsBrowser) */
   accountsBrowser: AccountsBrowser;
+  /** a checkpoint of the repository's files kept at the end of each turn (server/checkpoints.ts); absent: on */
+  keepCheckpoints?: boolean;
   /** the sites whose logins the shared browser keeps, with their subdomains, on top of Google's (shared/browser.ts keptSiteOf) */
   keptSites: string[];
   /** when an account is at its usage limit, new sessions and the sessions it stopped go on on another signed-in account */
@@ -1123,6 +1155,16 @@ export type ClientMessage =
   | { t: 'directories' }
   /** a new session that goes on from this one's conversation, which stays as it is */
   | { t: 'duplicate'; sessionId: string }
+  /** a new session that goes on from this one's conversation as it was before the message `before` (its event's seq; null: as it is now) */
+  | { t: 'fork'; sessionId: string; before: number | null }
+  /** what going back before the message `before` would take out; the answer comes as rewindPreview */
+  | { t: 'previewRewind'; sessionId: string; before: number }
+  /** the session goes back before the message `before`, its files too with `files`; undone until its next message */
+  | { t: 'rewind'; sessionId: string; before: number; files: boolean }
+  | { t: 'undoRewind'; sessionId: string }
+  /** asks the last message again, with another model when given; the answer before stays as another version */
+  | { t: 'retry'; sessionId: string; model?: string }
+  | { t: 'showVersion'; sessionId: string; version: number }
   /** runs `claude update`; the answer comes as claudeUpdate */
   | { t: 'updateClaude' }
   /** runs `claude auth login` (it opens the browser) or `claude auth logout`; the answer comes as claudeAccount */
@@ -1434,6 +1476,8 @@ export type ServerMessage =
   | { t: 'modEnv'; id: string; env: Record<string, string> }
   /** a value a mod's page saved (null: none) */
   | { t: 'modStore'; id: string; name: string; value: unknown }
+  /** `files`: those that would change (null: they cannot come back, `why` says it) */
+  | { t: 'rewindPreview'; sessionId: string; before: number; exchanges: number; files: string[] | null; why?: string }
   | { t: 'toast'; kind: 'info' | 'error'; text: string }
   /** the server's lines of Settings > Logs, oldest first, redacted (server/server-log.ts); `cleared`: emptied from a page, every page empties its own toasts too */
   | { t: 'logs'; entries: LogEntry[]; cleared?: true }

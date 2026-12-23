@@ -83,6 +83,7 @@ export const en: ServerDictionary = {
     worktree: (worktree: Place) => worktreeNote(worktree),
     intoWorktree: (worktree: Place) => `(Note from Atrium: you moved to another folder. ${worktreeNote(worktree)})\n\n`,
     backHome: (folder: string) => `(Note from Atrium: your branch and its folder are gone. You now work in the project's main folder, ${folder}, with the other sessions.)\n\n`,
+    filesMovedOn: `(Note from Atrium: the user went back in this conversation, but the files may have changed since you saw them. Read a file again before editing it.)\n\n`,
     merge: ({ branch, base, root, mainRoot }: { branch: string; base: string; root: string; mainRoot: string }) =>
       `Atrium asks you to merge your branch "${branch}" into "${base}". Work in your own folder only (${root}):\n` +
       `1. Squash all your work into one commit on your branch, with a clear message saying what it brings (git add -A, git reset --soft $(git merge-base ${base} HEAD), then a single git commit).\n` +
@@ -139,6 +140,7 @@ export const en: ServerDictionary = {
     },
     refusedUnanswered: (minutes: number) => `Request refused on its own: nobody answered in ${minutes} min.`,
     stopped: {
+      rewound: 'Process released: the conversation goes on from another place.',
       byUser: 'Closed by you.',
       serverStopped: 'The server stopped while they were working.',
       ended: 'The agent ended.',
@@ -207,6 +209,28 @@ export const en: ServerDictionary = {
     alreadyOpen: 'This conversation is already open here.',
     emptyName: 'The name can’t be empty.',
     trustNeeded: 'This folder runs code of its own: confirm first.',
+  },
+  rewind: {
+    gone: 'This message is no longer in the thread.',
+    compacted: 'The conversation was summarised or cleared after this message: there is no going back to it.',
+    notFound: 'Claude Code did not keep this message: there is no going back to it.',
+    team: 'No going back in a pipeline: the other agents rely on this work.',
+    noFiles: 'The state of the files at that point was not kept.',
+    filesStay: (why: string) => `The files stay as they are. ${why}`,
+  },
+  checkpoints: {
+    working: (name: string) => `${name} is still working: wait for the end of its turn to go back.`,
+    gone: 'This checkpoint no longer exists (only the last 50 are kept).',
+    elsewhere: 'This checkpoint was kept in another folder than the one the session works in now: nothing was changed.',
+    interrupted: (reason: string) => `Bringing the files back stopped halfway: ${reason}. Some may have changed, look at what is not committed.`,
+    undone: (reason: string) => `The files could not be brought back, they are as before: ${reason}`,
+    tooBig: (megabytes: number) => `The modified tracked files weigh more than ${megabytes} MB: their current state cannot be kept, nothing was changed. Commit them first.`,
+    tooBigToKeep: (megabytes: number) => `No checkpoint for this turn: the modified tracked files weigh more than ${megabytes} MB. There will be some again once these files are committed.`,
+    notRepo: 'This folder is not in a git repository: no checkpoints.',
+    failed: (reason: string) => `The files could not be brought back: ${reason}`,
+    off: 'No checkpoints for this session: its folder is not trusted, it runs restricted, or its repository is the home folder, holds Atrium’s data or runs git filters.',
+    shared: (names: readonly string[]) => `${names.join(', ')} worked in the same repository since then: ${names.length > 1 ? 'their' : 'its'} files would go back too.`,
+    notKept: (paths: readonly string[], total: number) => `Going back would overwrite or remove files the checkpoints do not keep (ignored, too big, or hidden from git): ${paths.join(', ')}${total > paths.length ? ` and ${total - paths.length} more` : ''}. Nothing was changed.`,
   },
   worktree: {
     preparing: 'Getting the branch ready…',

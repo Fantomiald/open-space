@@ -178,7 +178,7 @@ export const settings = {
       about: 'La version d’Atrium et de Claude Code.',
     },
     groups: {
-      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', tags: 'Tags', rules: 'Règles', yourTags: 'Tes tags', autoTag: 'Tag automatique', byTag: 'Ranger par tag', branches: 'Branches', browser: 'Navigateur', computer: 'Apps du Mac', places: 'Dossiers de travail', system: 'Système', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'Autres agents', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand un agent atteint sa limite',
+      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', tags: 'Tags', rules: 'Règles', yourTags: 'Tes tags', autoTag: 'Tag automatique', byTag: 'Ranger par tag', branches: 'Branches', checkpoints: 'Points de retour', browser: 'Navigateur', computer: 'Apps du Mac', places: 'Dossiers de travail', system: 'Système', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'Autres agents', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand un agent atteint sa limite',
     },
     inherit: (value: string) => `Comme Claude Code (${value})`,
     inheritAction: 'Comme Claude Code',
@@ -302,6 +302,7 @@ export const settings = {
       computerApps: { title: 'Apps toujours autorisées', hint: 'L’agent s’en sert sans te demander, dans les sessions où tu actives les apps du Mac.', none: 'Aucune', remove: 'Retirer', removeLabel: (name: string): string => `Retirer ${name}` },
       keptSites: { title: 'Sites gardés connectés', hint: 'Le navigateur partagé y reste connecté, sous-domaines compris. Un site par ligne, Google et YouTube le sont déjà.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Mini-fenêtre automatique', hint: 'Le navigateur d’un testeur s’ouvre en mini-fenêtre quand tu quittes la vue Navigateur.' },
+      keepCheckpoints: { title: 'Garder un point de retour par tour', hint: 'Les fichiers du repo à la fin de chaque tour, 50 par session, rangés dans son .git : c’est ce que « Revenir ici » ramène. Éteint, les prochains tours n’en gardent plus.' },
       agentCursor: { title: 'Curseur de l’agent', hint: 'Quand un agent travaille dans un navigateur ou un simulateur, son curseur et un liseré à sa couleur montrent où il agit.' },
       roots: { title: 'Dossiers autorisés', hint: 'Coche ceux où tu ranges tes projets.' },
       defaultFolder: { title: 'Dossier par défaut', hint: 'Maj+N lance une session dedans.' },

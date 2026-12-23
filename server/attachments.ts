@@ -2,7 +2,7 @@
 // (its SendUserFile tool): stored once in OFFICE_DIR/attachments, named by their content, so the thread can show them
 // again even once the original changed. Served under /attachments/ to paired browsers only (http.ts).
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -145,4 +145,10 @@ export async function sweepAttachments(folder: string, named: ReadonlySet<string
     removed++;
   }
   return removed;
+}
+
+export function readAttachment(folder: string, name: string): ImageUpload | null {
+  const type = (Object.keys(IMAGE_EXTENSIONS) as ImageType[]).find((each) => name.endsWith(`.${IMAGE_EXTENSIONS[each]}`));
+  if (!type || !ATTACHMENT_PATTERN.test(name)) return null;
+  try { return { mediaType: type, data: readFileSync(path.join(folder, name)).toString('base64') }; } catch { return null; }
 }

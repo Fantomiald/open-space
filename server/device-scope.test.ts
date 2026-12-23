@@ -79,7 +79,7 @@ const OPENS: Record<Exclude<DevicePermission, 'full'>, ClientMessage[]> = {
     { t: 'renameNote', name: 'a.md', newName: 'b.md' }, { t: 'searchNotes', query: 'x' },
   ],
   files: [{ t: 'listFolder', sessionId: 's1', folder: '' }, { t: 'readFile', sessionId: 's1', path: 'a.ts' }, { t: 'inspect', sessionId: 's1', view: 'mcp' }, { t: 'findPaths', id: 0, query: 'src', sessionId: 's1' }],
-  branches: [{ t: 'branch', sessionId: 's1', action: 'merge' }, { t: 'cleanBranches', cwd: '/work/app', branches: [] }, { t: 'forget', sessionId: 's1', branch: 'discard' }],
+  branches: [{ t: 'branch', sessionId: 's1', action: 'merge' }, { t: 'cleanBranches', cwd: '/work/app', branches: [] }, { t: 'forget', sessionId: 's1', branch: 'discard' }, { t: 'rewind', sessionId: 's1', before: 2, files: true }, { t: 'previewRewind', sessionId: 's1', before: 2 }, { t: 'undoRewind', sessionId: 's1' }, { t: 'retry', sessionId: 's1' }, { t: 'showVersion', sessionId: 's1', version: 0 }],
   triggers: [{ t: 'runTrigger', id: 'abcdef1234' }, { t: 'cancelTriggerRun', id: 'abcdef1234' }],
   preferences: [{ t: 'preferences', preferences: { timestamps: true, turnDuration: false } }],
 };
