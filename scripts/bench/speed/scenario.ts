@@ -1,0 +1,121 @@
+// One round of the speed scenario on one checkout: eight sessions writing, one long conversation open, keys typed.
+// It knows a screen and a server, not what draws them, so that another kind of screen is measured by the same round.
+//   node scripts/bench/speed/scenario.ts [folder]    prints the figures of one round (the folder's page already built)
+import type { ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { sleep, until } from '../chrome.ts';
+import { seed } from '../seed.ts';
+import { connectDesk, startServer } from '../server.ts';
+import { assertUnderTemporary, type Throwaway, throwaway } from '../throwaway.ts';
+import { openPage } from './page.ts';
+import { cpuSecondsBetween, megabytes, readProcesses, stopTree } from './processes.ts';
+
+const SESSIONS = 2300;
+const KEYS = 120;
+
+export interface Screen {
+  /** its first process, which leads the group of the others */
+  pid: number;
+  /** from asking for the conversation to the last change of what is drawn of it */
+  startedMs: number;
+  press(key: string): Promise<void>;
+  /** for each key shown so far, the time it took */
+  keys(): Promise<number[]>;
+  /** the gaps between two beats of the screen since the last call */
+  pauses(): Promise<number[]>;
+  close(): Promise<void>;
+}
+
+type OpenScreen = (here: Throwaway, pair: string, sessionId: string) => Promise<Screen>;
+
+const quantile = (list: number[], at: number) => {
+  const sorted = [...list].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * at))];
+};
+const tenth = (value: number) => Math.round(value * 10) / 10;
+
+export async function measureRound(here: Throwaway, project: string, openScreen: OpenScreen = openPage): Promise<Record<string, number>> {
+  mkdirSync(here.root, { recursive: true });
+  // the server's OFFICE_DIR is made there: never a real one
+  assertUnderTemporary(path.join(realpathSync(here.root), 'office'), realpathSync(os.tmpdir()), realpathSync(os.homedir()));
+  const data = seed(here.root, SESSIONS);
+  const children: ChildProcess[] = [];
+  const run: Throwaway['run'] = (...args) => {
+    const child = here.run(...args);
+    children.push(child);
+    return child;
+  };
+  const round = { ...here, run };
+  let screen: Screen | undefined;
+  try {
+    const server = await startServer(round, project, data);
+    screen = await openScreen(round, server.pair, data.open[0]);
+    const paired = await fetch(server.pair, { redirect: 'manual' });
+    const desk = await connectDesk(server.port, paired.headers.getSetCookie().map((cookie) => cookie.split(';')[0]).join('; '));
+    for (const sessionId of data.writers) desk.send({ t: 'send', sessionId, text: 'write for 900s' });
+    await sleep(5000);
+
+    const take = () => ({ at: performance.now(), screen: readProcesses(screen!.pid, { group: true }), server: readProcesses(server.pid, { group: false }) });
+    await screen.pauses();
+    desk.reset();
+    const from = take();
+    const pressed: Promise<void>[] = [];
+    for (let i = 0; i < KEYS; i++) {
+      // not waited for: a slow screen does not slow the typist down
+      const press = screen.press('abcdefghij '[i % 11]);
+      // a refusal is reported once all are sent
+      press.catch(() => {});
+      pressed.push(press);
+      await sleep(90);
+    }
+    await Promise.all(pressed);
+    // a key left out would flatter the figures
+    await until(`the ${KEYS} keys to be shown`, 60, async () => (await screen!.keys()).length >= KEYS);
+    const to = take();
+    const keys = await screen.keys();
+    const pauses = await screen.pauses();
+    const writers = data.writers.filter((id) => desk.heard.writers.has(id)).length;
+    if (writers < data.writers.length) throw new Error(`only ${writers} of the ${data.writers.length} sessions wrote`);
+
+    const percent = (side: 'screen' | 'server') => tenth((cpuSecondsBetween(from[side], to[side]) / ((to.at - from.at) / 1000)) * 100);
+    return {
+      'typing-p50': tenth(quantile(keys, 0.5)),
+      'typing-p95': tenth(quantile(keys, 0.95)),
+      'longest-pause': tenth(Math.max(...pauses)),
+      'pauses-over-50': pauses.filter((ms) => ms > 50).length,
+      processor: percent('screen'),
+      memory: megabytes(to.screen),
+      start: Math.round(screen.startedMs),
+      'server-start': Math.round(server.startedMs),
+      'server-processor': percent('server'),
+      'server-memory': megabytes(to.server),
+    };
+  } finally {
+    await screen?.close();
+    // the last started first: the screen before the server it shows
+    for (const child of children.reverse()) await stopTree(child);
+  }
+}
+
+if (import.meta.main) {
+  const project = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, '..', '..', '..'));
+  const missing = ['server/index.ts', 'node_modules', 'dist/index.html'].find((file) => !existsSync(path.join(project, file)));
+  if (missing || process.platform === 'win32') {
+    console.error(missing ? `${project} has no ${missing}: it takes a checkout after npm ci and npm run build` : 'the bench runs on macOS and Linux');
+    process.exit(1);
+  }
+  const here = throwaway();
+  try {
+    console.log(JSON.stringify(await measureRound({ ...here, root: path.join(here.root, 'round-1') }, project), null, 2));
+  } catch (error) {
+    // after Ctrl+C everything fails at once: that is no news
+    if (!here.interrupted()) console.error(error);
+    process.exitCode = 1;
+  } finally {
+    await here.remove();
+  }
+  // the sockets to what was stopped would hold the process open
+  if (!here.interrupted()) process.exit();
+}
