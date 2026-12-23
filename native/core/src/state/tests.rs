@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Change, Effects, Row, State, desk, thread};
+use super::{Change, Effects, State, desk, thread};
 use crate::protocol::parse;
 
 fn hear(state: &mut State, message: Value) -> Effects {
@@ -40,7 +40,7 @@ fn two_sessions_side_by_side_each_keep_their_own() {
     let mut state = two();
     assert_eq!(state.desk.shown(), ["a", "b"]);
     assert_eq!(state.opened(), Some("b"));
-    assert_eq!((state.rows("a"), state.rows("b")), (&[Row::Say("of a".into())][..], &[Row::Say("of b".into())][..]));
+    assert_eq!((state.said("a"), state.said("b")), (vec!["of a"], vec!["of b"]));
     let effects = hear(&mut state, json!({ "t": "partial", "sessionId": "a", "who": "chef", "text": "going on" }));
     assert_eq!(effects.changes, [Change::Store(super::store::Change::Writing("a".into()))]);
     assert_eq!((state.writing("a"), state.writing("b")), (Some("going on"), None));

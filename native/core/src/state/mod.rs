@@ -19,8 +19,9 @@ use std::collections::HashSet;
 use serde_json::Value;
 
 use crate::protocol::{Message, Mod, Session};
+use thread::path_mentions::PathScope;
 
-pub use thread::Row;
+pub use thread::{Item, Kind, Row};
 
 /// Everything, one for all the windows.
 #[derive(Default)]
@@ -148,6 +149,21 @@ impl State {
         self.thread.follow(&self.store, effects);
     }
 
+    /// What was said in a session's conversation, by anyone.
+    #[cfg(test)]
+    pub(crate) fn said(&self, session: &str) -> Vec<&str> {
+        self.rows(session)
+            .iter()
+            .filter_map(|row| match row {
+                Row::Item(at) => match &self.items(session)[*at].kind {
+                    Kind::Assistant { text, .. } => Some(text.as_str()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn sessions(&self) -> &[Session] {
         self.store.sessions()
     }
@@ -163,6 +179,18 @@ impl State {
 
     pub fn rows(&self, session: &str) -> &[Row] {
         self.thread.rows(session)
+    }
+
+    /// The items the entries of a session point into.
+    pub fn items(&self, session: &str) -> &[Item] {
+        self.thread.items(session)
+    }
+
+    /// Asks the server for the files and folders "@" offers in `scope`.
+    pub fn ask_paths(&mut self, scope: &PathScope, query: &str) -> Effects {
+        let mut effects = Effects::default();
+        self.thread.paths.ask(scope, query, &mut effects);
+        effects
     }
 
     /// The text of the message being written, until its `say` replaces it.

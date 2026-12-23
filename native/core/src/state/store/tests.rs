@@ -4,7 +4,7 @@ use crate::protocol::{Message, parse};
 use crate::state::store::Connection;
 use crate::state::store::drafts::Drafts;
 use crate::state::store::log::CLIENT_LOG_LIMIT;
-use crate::state::{Change, Effects, Row, State, desk, store};
+use crate::state::{Change, Effects, State, desk, store};
 use serde_json::{Value, json};
 
 fn said(state: &mut State, message: Value) -> Effects {
@@ -93,7 +93,7 @@ fn a_live_event_before_the_log_does_not_hide_it() {
     live(&mut state, 2, say("two"));
     let events = json!([{ "seq": 1, "at": 0, "ev": say("one") }, { "seq": 2, "at": 0, "ev": say("two") }]);
     said(&mut state, json!({ "t": "log", "sessionId": "a", "events": events, "truncated": false }));
-    assert_eq!(state.rows("a"), [Row::Say("one".into()), Row::Say("two".into())]);
+    assert_eq!(state.said("a"), ["one", "two"]);
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn what_is_not_known_is_ignored() {
     let mut state = open(vec![]);
     assert!(parse("not json").is_none());
     assert_eq!(said(&mut state, json!({ "t": "quota", "quota": null })), Effects::default());
-    assert_eq!(live(&mut state, 1, json!({ "k": "artifact", "title": "x" })), Effects::default());
+    assert_eq!(live(&mut state, 1, json!({ "k": "a kind to come", "title": "x" })), Effects::default());
     assert_eq!(state.store.log("a").unwrap().last_seq(), 1);
     assert!(state.rows("a").is_empty());
 }
@@ -233,7 +233,7 @@ fn keeps_a_full_log_at_its_bound_when_a_live_event_comes() {
     let kept = seqs(&state, "a");
     assert_eq!((kept.len(), kept[0], kept[kept.len() - 1]), (CLIENT_LOG_LIMIT, 2, full + 1));
     // and its row is made, though the log did not grow
-    assert_eq!(state.rows("a").last(), Some(&Row::Say("next".into())));
+    assert_eq!(state.said("a").last(), Some(&"next"));
 }
 
 /// A state on sessions "s1" to "s5", "s1" shown.
@@ -356,7 +356,7 @@ fn the_server_gone_and_back_in_the_middle_of_a_message_loses_nothing() {
     let effects = said(&mut state, json!({ "t": "hello", "sessions": [session("a")] }));
     assert_eq!(effects.send, [ask("a", 2)]);
     said(&mut state, json!({ "t": "log", "sessionId": "a", "events": [{ "seq": 3, "ev": say("Half a sentence, whole.") }] }));
-    assert_eq!(state.rows("a").last(), Some(&Row::Say("Half a sentence, whole.".into())));
+    assert_eq!(state.said("a").last(), Some(&"Half a sentence, whole."));
     assert_eq!(state.writing("a"), None);
 }
 

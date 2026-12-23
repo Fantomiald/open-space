@@ -3,7 +3,8 @@
 use atrium_core::state::thread::search::{Found, Search};
 use std::collections::HashMap;
 
-use atrium_core::state::{Change, Row, desk, store, thread};
+use atrium_core::state::thread::feed::Notice;
+use atrium_core::state::{Change, Item, Kind, Row, desk, store, thread};
 use rune::tok::{self, type_};
 use rune::{Color, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, TextHighlight, Tx, col, row, text, text_input};
 use rune_kit::markdown::{Block, Dialect, Highlight, Rendered, parse_cached_with};
@@ -81,10 +82,11 @@ impl Place for Thread {
                 reread(app, id, *from);
                 // a message of the user's own brings the view back down, as the page does, unless a match is
                 // being looked at
-                let rows = app.state.rows(id);
+                let rows = app.state.rows(id).len();
+                let own = rows.checked_sub(1).is_some_and(|last| matches!(drawn(app, id, last), Some(Drawn::User(_))));
                 let view = app.thread.views.entry(id.clone()).or_default();
-                let sent = rows.len() > view.rows && matches!(rows.last(), Some(Row::User(_)));
-                view.rows = rows.len();
+                let sent = rows > view.rows && own;
+                view.rows = rows;
                 if sent && !looking {
                     tx.scroll_to_bottom(list(id));
                 }
@@ -203,6 +205,46 @@ fn error(message: &str) -> String {
     format!("Error: {message}")
 }
 
+/// What this list draws of an entry.
+enum Drawn<'a> {
+    User(&'a str),
+    Say(&'a str),
+    /// a run of tool calls, or one on its own: `tool` and `detail` are the last one's
+    Actions {
+        count: usize,
+        failed: usize,
+        tool: &'a str,
+        detail: &'a str,
+    },
+    Error(&'a str),
+    /// the kinds that have no drawing yet
+    Nothing,
+}
+
+/// None past the last entry: the message being written.
+fn drawn<'a>(app: &'a Atrium, session: &str, index: usize) -> Option<Drawn<'a>> {
+    let items = app.state.items(session);
+    let calls = |all: &[usize]| {
+        let call = |at: usize| match &items[at] {
+            Item { kind: Kind::Tool(call), .. } => Some(call),
+            _ => None,
+        };
+        let failed = all.iter().filter(|&&at| call(at).is_some_and(|call| call.ok == Some(false))).count();
+        all.last().and_then(|&at| call(at)).map_or(Drawn::Nothing, |last| Drawn::Actions { count: all.len(), failed, tool: &last.tool, detail: &last.detail })
+    };
+    Some(match app.state.rows(session).get(index)? {
+        Row::Tools(all) => calls(all),
+        Row::Action(at) => calls(&[*at]),
+        Row::Item(at) => match &items[*at].kind {
+            Kind::User { text, .. } => Drawn::User(text),
+            Kind::Assistant { text, .. } => Drawn::Say(text),
+            Kind::Notice(Notice::Error(message)) => Drawn::Error(message),
+            _ => Drawn::Nothing,
+        },
+        Row::Pictures(_) => Drawn::Nothing,
+    })
+}
+
 /// The texts row `index` shows, in the order they are read: what is searched. A block of Markdown keeps its place,
 /// empty when it shows no text, since it is by its place that a match is marked.
 fn shown(app: &Atrium, session: &str, index: usize) -> Vec<String> {
@@ -215,11 +257,12 @@ fn shown(app: &Atrium, session: &str, index: usize) -> Vec<String> {
         diagrams(&blocks, &mut drawn);
         Rendered::new_with(source, dialect()).texts().map(|text| if drawn.contains(&text) { String::new() } else { text.to_owned() }).collect()
     };
-    match app.state.rows(session).get(index) {
-        Some(Row::User(said)) => vec![said.clone()],
-        Some(Row::Say(said)) => markdown(said),
-        Some(Row::Actions { count, failed, tool, detail, .. }) => vec![command(tool, detail), counts(*count, *failed)],
-        Some(Row::Error(message)) => vec![error(message)],
+    match drawn(app, session, index) {
+        Some(Drawn::User(said)) => vec![said.to_owned()],
+        Some(Drawn::Say(said)) => markdown(said),
+        Some(Drawn::Actions { count, failed, tool, detail }) => vec![command(tool, detail), counts(count, failed)],
+        Some(Drawn::Error(message)) => vec![error(message)],
+        Some(Drawn::Nothing) => vec![],
         None => app.state.writing(session).map(markdown).unwrap_or_default(),
     }
 }
@@ -378,20 +421,20 @@ fn said(app: &Atrium, session: &str, index: usize, dark: bool) -> El {
     let article = |label: String| row().role("article").label(label).w_full();
     let search = app.thread.find(session).map(|find| &find.search);
     let marks = Marks { found: search.map_or(&[], |search| search.in_row(index)), current: search.and_then(Search::current) };
-    match app.state.rows(session).get(index) {
-        Some(Row::User(said)) => {
+    match drawn(app, session, index) {
+        Some(Drawn::User(said)) => {
             let bubble = col().key(format!("said-{index}")).min_w(0.0).shrink().px(12.0).py(8.0).radius(10.0).fill(t.separator).child(marks.on(
                 0,
-                text(said.clone()).font(type_::BODY).color(t.text).selectable(true).wrap().wrap_anywhere(),
+                text(said.to_owned()).font(type_::BODY).color(t.text).selectable(true).wrap().wrap_anywhere(),
                 dark,
             ));
             article(format!("You: {said}")).justify_end().pl(64.0).child(bubble)
         }
-        Some(Row::Say(said)) => article("Answer".into()).child(markdown(index, said, false, &marks, dark)),
-        Some(Row::Actions { count, failed, tool, detail, .. }) => {
+        Some(Drawn::Say(said)) => article("Answer".into()).child(markdown(index, said, false, &marks, dark)),
+        Some(Drawn::Actions { count, failed, tool, detail }) => {
             let command = command(tool, detail);
-            let counts = counts(*count, *failed);
-            let color = if *failed > 0 { Color::srgb(DANGER) } else { t.text_secondary };
+            let counts = counts(count, failed);
+            let color = if failed > 0 { Color::srgb(DANGER) } else { t.text_secondary };
             // one line: a long command is cut, what follows it is not
             let label = if counts.is_empty() { command.clone() } else { format!("{command} {counts}") };
             let line = article(label).child(col().min_w(0.0).shrink().child(marks.on(0, text(command).font(type_::LABEL).color(color).max_lines(1), dark)));
@@ -400,7 +443,8 @@ fn said(app: &Atrium, session: &str, index: usize, dark: bool) -> El {
             }
             line.child(row().key(format!("counts-{index}")).pl(4.0).child(marks.on(1, text(counts).font(type_::LABEL).color(color), dark)))
         }
-        Some(Row::Error(message)) => {
+        Some(Drawn::Nothing) => col(),
+        Some(Drawn::Error(message)) => {
             let said = error(message);
             article(said.clone()).child(col().key(format!("failed-{index}")).w_full().min_w(0.0).child(marks.on(
                 0,

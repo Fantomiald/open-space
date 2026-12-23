@@ -1,122 +1,152 @@
-//! The conversation of each session shown, as rows made from its events.
+//! The conversation of each session shown: the items of its thread (`feed`) and the entries of the conversation, kept
+//! up to date as events come; and the paths "@" was offered.
 
 pub mod cache;
 pub mod commands;
 pub mod composer;
 pub mod dictation;
 pub mod diff;
+pub mod feed;
 pub mod hints;
+pub mod path_mentions;
 pub mod questions;
 pub mod search;
 
 use std::collections::HashMap;
 
-use super::Effects;
-use super::store::{Log, MAIN, Store};
-use crate::protocol::{Event, Message};
+pub use feed::{Item, Kind, Row};
 
-/// One row of the conversation.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Row {
-    User(String),
-    /// Markdown
-    Say(String),
-    /// a run of consecutive tool calls; `tool` and `detail` are the last one's
-    Actions {
-        count: usize,
-        failed: usize,
-        tool: String,
-        detail: String,
-        ids: Vec<String>,
-    },
-    Error(String),
-}
+use super::Effects;
+use super::store::log::CLIENT_LOG_LIMIT;
+use super::store::{Log, Store};
+use crate::protocol::{Event, Logged, Message, PlanItem};
+use feed::Feed;
+use path_mentions::Paths;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {
-    /// the rows of this session from this one on were added or changed
+    /// the items of this session changed: its conversation's entries from this one on, those of its agents' tabs
     Rows(String, usize),
+    /// the plan of this session
+    Plan(String),
+    /// the paths "@" offers
+    Paths,
 }
+
+/// How far behind the log a thread may fall before it lets go of what the log dropped: not at every event, since
+/// every entry moves when it does.
+const BEHIND: u64 = CLIENT_LOG_LIMIT as u64 / 4;
 
 #[derive(Default)]
 struct Thread {
+    feed: Feed,
     rows: Vec<Row>,
-    /// up to which event of the log the rows were made
+    /// up to which event of the log the items were made
     read: u64,
+    /// the first event they were made from
+    oldest: u64,
 }
 
 #[derive(Default)]
 pub struct Threads {
     threads: HashMap<String, Thread>,
+    /// each tool call on its own (`Preferences.detailedActions`)
+    detailed: bool,
+    pub(super) paths: Paths,
 }
 
 impl Threads {
+    /// The entries of a session's conversation; each one's items are places in [`Self::items`].
     pub fn rows(&self, session: &str) -> &[Row] {
         self.threads.get(session).map_or(&[], |thread| &thread.rows)
     }
 
-    pub fn hear(&mut self, _: &Message, _: &mut Effects) {}
+    pub fn items(&self, session: &str) -> &[Item] {
+        self.threads.get(session).map_or(&[], |thread| thread.feed.items())
+    }
 
-    /// Reads what came into the logs, and drops the rows of the logs let go of.
+    pub fn plan(&self, session: &str) -> &[PlanItem] {
+        self.threads.get(session).map_or(&[], |thread| thread.feed.plan())
+    }
+
+    /// The answer to what "@" asked.
+    pub fn paths(&self) -> &Paths {
+        &self.paths
+    }
+
+    pub fn hear(&mut self, message: &Message, effects: &mut Effects) {
+        if let Message::Paths { id, query, paths, machine } = message
+            && self.paths.heard(*id, query, paths, machine.as_deref())
+        {
+            effects.changed(Change::Paths);
+        }
+    }
+
+    /// Reads what came into the logs, and drops the threads of the logs let go of.
     pub(super) fn follow(&mut self, store: &Store, effects: &mut Effects) {
+        let detailed = store.preferences().and_then(|preferences| preferences.detailed_actions).unwrap_or(false);
+        if detailed != self.detailed {
+            self.detailed = detailed;
+            for (id, thread) in &mut self.threads {
+                thread.rows = feed::thread_of(thread.feed.items(), None, detailed);
+                effects.changed(Change::Rows(id.clone(), 0));
+            }
+        }
         self.threads.retain(|id, _| store.log(id).is_some());
         for (id, log) in store.logs() {
             let thread = self.threads.entry(id.clone()).or_default();
-            // many events change many rows: told as one, from the first of them
-            if let Some(from) = thread.read(log) {
+            // many events change many entries: told as one, from the first of them
+            let (from, planned) = thread.read(log, detailed);
+            if let Some(from) = from {
                 effects.changed(Change::Rows(id.clone(), from));
+            }
+            if planned {
+                effects.changed(Change::Plan(id.clone()));
             }
         }
     }
 }
 
 impl Thread {
-    /// The first row the new events of `log` added or changed.
-    fn read(&mut self, log: &Log) -> Option<usize> {
-        let new = &log.events()[log.events().partition_point(|logged| logged.seq <= self.read)..];
-        self.read = log.last_seq();
-        new.iter().filter_map(|logged| self.add(&logged.ev)).min()
+    fn read(&mut self, log: &Log, detailed: bool) -> (Option<usize>, bool) {
+        self.take(log.events(), detailed)
     }
 
-    /// The row an event added or changed.
-    fn add(&mut self, event: &Event) -> Option<usize> {
-        match event {
-            Event::Start { text, handoff: false, quiet: false, .. } => self.push(Row::User(text.clone())),
-            Event::Say { who, text, .. } if who == MAIN => self.push(Row::Say(text.clone())),
-            Event::Error { message } => self.push(Row::Error(message.clone())),
-            Event::Act { who, id, tool, detail } if who == MAIN => {
-                if let Some(Row::Actions { count, tool: last, detail: said, ids, .. }) = self.rows.last_mut() {
-                    *count += 1;
-                    last.clone_from(tool);
-                    said.clone_from(detail);
-                    ids.push(id.clone());
-                    Some(self.rows.len() - 1)
-                } else {
-                    self.push(Row::Actions { count: 1, failed: 0, tool: tool.clone(), detail: detail.clone(), ids: vec![id.clone()] })
-                }
-            }
-            Event::ActDone { id, ok: false, .. } => {
-                let index = self.rows.iter().rposition(|row| matches!(row, Row::Actions { ids, .. } if ids.contains(id)))?;
-                if let Row::Actions { failed, .. } = &mut self.rows[index] {
-                    *failed += 1;
-                }
-                Some(index)
-            }
-            _ => None,
+    /// The first entry the new events added or changed (none when they are not of the thread), and whether the plan
+    /// changed.
+    fn take(&mut self, events: &[Logged], detailed: bool) -> (Option<usize>, bool) {
+        let new = &events[events.partition_point(|logged| logged.seq <= self.read)..];
+        let (Some(first), Some(last)) = (events.first(), new.last()) else { return (None, false) };
+        if self.read == 0 {
+            self.oldest = first.seq;
         }
-    }
-
-    fn push(&mut self, row: Row) -> Option<usize> {
-        self.rows.push(row);
-        Some(self.rows.len() - 1)
+        self.read = last.seq;
+        let mut planned = false;
+        let mut from = new
+            .iter()
+            .filter_map(|logged| {
+                planned |= matches!(logged.ev, Event::Plan { .. } | Event::Cleared {});
+                self.feed.push(logged)
+            })
+            .min();
+        if first.seq.saturating_sub(self.oldest) > BEHIND {
+            self.feed.forget_before(first.seq);
+            self.oldest = first.seq;
+            from = Some(0);
+        }
+        (from.map(|from| feed::regroup(&mut self.rows, self.feed.items(), from, detailed)), planned)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::Thread;
+    use crate::protocol::Logged;
     use crate::protocol::parse;
-    use crate::state::{Change, Effects, Row, State, store, thread};
+    use crate::state::thread::{Kind, Row};
+    use crate::state::{Change, Effects, State, store, thread};
     use serde_json::{Value, json};
+    use std::time::{Duration, Instant};
 
     fn said(state: &mut State, message: Value) -> Effects {
         state.hear(&parse(&message.to_string()).expect("a message"))
@@ -174,14 +204,38 @@ mod tests {
         Change::Store(store::Change::Writing(session.into()))
     }
 
+    /// Each entry of the conversation, said in a few words.
+    fn entries(state: &State, session: &str) -> Vec<String> {
+        let items = state.items(session);
+        let text = |at: usize| match &items[at].kind {
+            Kind::User { text, .. } => format!("user {text}"),
+            Kind::Assistant { text, .. } => format!("say {text}"),
+            Kind::Turn { .. } => "turn".into(),
+            Kind::Notice(notice) => format!("notice {}", notice.text()),
+            Kind::Peer { from, .. } => format!("peer {from}"),
+            Kind::Tool(call) => format!("call {}", call.call_id),
+            other => format!("{other:?}"),
+        };
+        let failed = |at: &usize| matches!(&items[*at].kind, Kind::Tool(call) if call.ok == Some(false));
+        state
+            .rows(session)
+            .iter()
+            .map(|row| match row {
+                Row::Item(at) => text(*at),
+                Row::Tools(calls) => format!("tools {} failed {}", calls.len(), calls.iter().filter(|at| failed(at)).count()),
+                Row::Action(at) => format!("action {}", text(*at)),
+                Row::Pictures(runs) => format!("pictures {}", runs.len()),
+            })
+            .collect()
+    }
+
     #[test]
     fn a_long_log_gives_its_rows_in_order() {
         let state = open(real_log(130));
-        assert_eq!(state.rows("a").len(), 130 * 7);
-        assert_eq!(state.rows("a")[0], Row::User("Please look at part 0".into()));
-        assert_eq!(state.rows("a")[1], Row::Actions { count: 2, failed: 0, tool: "Bash".into(), detail: "npm test".into(), ids: vec!["t0_0_0".into(), "t0_0_1".into()] });
-        assert_eq!(state.rows("a")[2], Row::Say("## Part 0.0".into()));
-        assert_eq!(state.rows("a")[909], Row::Say("## Part 129.2".into()));
+        let rows = entries(&state, "a");
+        assert_eq!(rows.len(), 130 * 8);
+        assert_eq!(rows[..4], ["user Please look at part 0", "tools 2 failed 0", "say ## Part 0.0", "tools 2 failed 0"]);
+        assert_eq!(rows[1038..], ["say ## Part 129.2", "turn"]);
         assert_eq!(state.store.log("a").unwrap().last_seq(), 130 * 17);
     }
 
@@ -189,8 +243,43 @@ mod tests {
     fn a_failed_action_is_counted_on_its_row() {
         let mut state = open(vec![json!({ "k": "act", "who": "chef", "id": "1", "tool": "Read", "detail": "a.ts" }), say("between")]);
         let effects = live(&mut state, 3, json!({ "k": "act_done", "who": "chef", "id": "1", "ok": false }));
-        assert!(matches!(&state.rows("a")[0], Row::Actions { failed: 1, .. }));
+        assert_eq!(entries(&state, "a"), ["tools 1 failed 1", "say between"]);
         assert_eq!(effects.changes, vec![rows("a", 0)]);
+    }
+
+    #[test]
+    fn only_the_entries_from_the_first_that_changed_are_told() {
+        let call = |id: &str| json!({ "k": "act", "who": "chef", "id": id, "tool": "Read", "detail": "a.ts" });
+        let mut state = open(vec![json!({ "k": "start", "text": "go" }), call("1")]);
+        // the run grows: that entry, and none before it
+        assert_eq!(live(&mut state, 3, call("2")).changes, vec![rows("a", 1)]);
+        // a new entry after it: the run is as it was
+        assert_eq!(live(&mut state, 4, say("done")).changes, vec![rows("a", 2)]);
+        // nothing of the thread in it
+        assert_eq!(live(&mut state, 5, json!({ "k": "init", "model": "m" })).changes, vec![]);
+        // a message of another session heads the turn it started
+        assert_eq!(live(&mut state, 6, json!({ "k": "peer", "from": "M", "text": "hi" })).changes, vec![rows("a", 1)]);
+        assert_eq!(entries(&state, "a"), ["user go", "peer M", "tools 2 failed 0", "say done"]);
+        assert_eq!(live(&mut state, 7, json!({ "k": "cleared" })).changes, vec![rows("a", 0), Change::Thread(thread::Change::Plan("a".into()))]);
+        assert_eq!(state.rows("a").len(), 1);
+    }
+
+    #[test]
+    fn a_plan_is_told_apart_from_the_entries() {
+        let mut state = open(vec![json!({ "k": "start", "text": "go" })]);
+        let effects = live(&mut state, 2, json!({ "k": "plan", "items": [{ "text": "a", "status": "pending" }] }));
+        assert_eq!(effects.changes, vec![Change::Thread(thread::Change::Plan("a".into()))]);
+        assert_eq!(state.thread.plan("a").len(), 1);
+    }
+
+    #[test]
+    fn each_call_stands_on_its_own_once_asked_for() {
+        let call = |id: &str| json!({ "k": "act", "who": "chef", "id": id, "tool": "Read", "detail": "a.ts" });
+        let mut state = open(vec![call("1"), call("2")]);
+        assert_eq!(entries(&state, "a"), ["tools 2 failed 0"]);
+        let effects = said(&mut state, json!({ "t": "preferences", "preferences": { "detailedActions": true } }));
+        assert!(effects.changes.contains(&rows("a", 0)), "{:?}", effects.changes);
+        assert_eq!(entries(&state, "a"), ["action call 1", "action call 2"]);
     }
 
     #[test]
@@ -202,7 +291,7 @@ mod tests {
     #[test]
     fn an_error_is_a_row() {
         let state = open(vec![json!({ "k": "error", "message": "it broke" })]);
-        assert_eq!(state.rows("a"), [Row::Error("it broke".into())]);
+        assert_eq!(entries(&state, "a"), ["notice it broke"]);
     }
 
     #[test]
@@ -213,7 +302,7 @@ mod tests {
         assert_eq!(state.writing("a"), Some("Hello"));
         assert_eq!(live(&mut state, 2, say("Hello.")).changes, vec![writing("a"), rows("a", 1)]);
         assert_eq!(state.writing("a"), None);
-        assert_eq!(state.rows("a"), [Row::User("go".into()), Row::Say("Hello.".into())]);
+        assert_eq!(entries(&state, "a"), ["user go", "say Hello."]);
     }
 
     #[test]
@@ -224,5 +313,120 @@ mod tests {
         partial(&mut state, "Half a");
         live(&mut state, 3, json!({ "k": "start", "text": "again", "quiet": true }));
         assert_eq!(state.writing("a"), None);
+    }
+
+    #[test]
+    fn what_the_log_dropped_leaves_the_thread_in_time() {
+        let log: Vec<Value> = (0..3000).map(|i| say(&format!("{i}"))).collect();
+        let mut state = open(log);
+        assert_eq!(state.rows("a").len(), 3000);
+        for seq in 3001..=3750 {
+            live(&mut state, seq, say("more"));
+        }
+        // not at each event: the entries would all move each time
+        assert_eq!(state.rows("a").len(), 3750);
+        let effects = live(&mut state, 3751, say("more"));
+        assert_eq!(state.rows("a").len(), 3000);
+        assert!(effects.changes.contains(&rows("a", 0)));
+        assert_eq!(entries(&state, "a")[0], "say 751");
+    }
+
+    /// Turns of calls and messages, with a sub-agent in each, `count` events in all.
+    fn busy(count: u64) -> Vec<Logged> {
+        (1..=count)
+            .map(|seq| {
+                let turn = (seq - 1) / 10;
+                let ev = match (seq - 1) % 10 {
+                    0 => json!({ "k": "start", "text": format!("turn {turn}") }),
+                    1 => json!({ "k": "hire", "id": format!("s{turn}"), "type": "x", "name": "Mila", "task": "look" }),
+                    2 => json!({ "k": "act", "who": format!("s{turn}"), "id": format!("a{turn}"), "tool": "Read", "detail": "a.ts" }),
+                    3 => json!({ "k": "act", "who": "chef", "id": format!("b{turn}"), "tool": "Bash", "detail": "ls" }),
+                    4 => json!({ "k": "act_done", "who": "chef", "id": format!("b{turn}"), "ok": true }),
+                    5 => json!({ "k": "say", "who": "chef", "text": "a word about it https://claude.ai/artifact/a" }),
+                    6 => json!({ "k": "report", "who": format!("s{turn}"), "text": "found" }),
+                    7 => json!({ "k": "leave", "who": format!("s{turn}"), "ok": true }),
+                    8 => json!({ "k": "peer", "from": "Margot", "text": "hello" }),
+                    _ => json!({ "k": "end", "ok": true, "text": "", "ms": 1 }),
+                };
+                serde_json::from_value(json!({ "seq": seq, "at": seq, "ev": ev })).expect("an event")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_long_thread_is_built_once_and_one_more_event_costs_under_a_millisecond() {
+        let mut log = busy(20_000);
+        let mut long = Thread::default();
+        assert_eq!(long.take(&log, false).0, Some(0));
+        assert!(long.rows.len() > 10_000, "{}", long.rows.len());
+        // one of each kind that comes at the end of a turn under way, the message that heads it included
+        let more = [
+            json!({ "k": "start", "text": "again" }),
+            json!({ "k": "act", "who": "chef", "id": "last", "tool": "Bash", "detail": "ls" }),
+            json!({ "k": "act_done", "who": "chef", "id": "last", "ok": false }),
+            json!({ "k": "say", "who": "chef", "text": "done" }),
+            json!({ "k": "peer", "from": "Margot", "text": "hello" }),
+        ];
+        let mut slowest = Duration::ZERO;
+        for ev in more {
+            let seq = log.len() as u64 + 1;
+            log.push(serde_json::from_value(json!({ "seq": seq, "ev": ev })).expect("an event"));
+            let started = Instant::now();
+            long.take(&log, false);
+            slowest = slowest.max(started.elapsed());
+        }
+        assert!(slowest < Duration::from_millis(1), "{slowest:?}");
+        // and the same entries as built in one go
+        assert_eq!(long.rows, crate::state::thread::feed::thread_of(long.feed.items(), None, false));
+        let mut whole = Thread::default();
+        whole.take(&log, false);
+        assert_eq!((whole.feed.items(), &whole.rows), (long.feed.items(), &long.rows));
+    }
+
+    #[test]
+    fn what_only_a_sub_agents_tab_shows_is_told_too() {
+        let mut state = open(vec![json!({ "k": "hire", "id": "t1", "type": "x", "name": "Mila", "task": "look" })]);
+        let effects = live(&mut state, 2, json!({ "k": "act", "who": "t1", "id": "1", "tool": "Read", "detail": "a.ts" }));
+        // no entry of the conversation is new: it is told past the last one
+        assert_eq!(effects.changes, vec![rows("a", 1)]);
+        assert_eq!(state.rows("a").len(), 1);
+    }
+
+    #[test]
+    fn the_entries_kept_up_to_date_are_those_built_in_one_go() {
+        // every way an entry can change after it was made, one event at a time
+        let events = [
+            json!({ "k": "start", "text": "go" }),
+            json!({ "k": "act", "who": "chef", "id": "1", "tool": "Read", "detail": "a" }),
+            json!({ "k": "act", "who": "chef", "id": "2", "tool": "mcp__x__generate_image", "detail": "a" }),
+            json!({ "k": "hire", "id": "w", "type": "image", "name": "Codex", "task": "a", "worker": "codex" }),
+            json!({ "k": "hire", "id": "v", "type": "image", "name": "Gemini", "task": "a", "worker": "gemini" }),
+            json!({ "k": "act_done", "who": "chef", "id": "2", "ok": false }),
+            json!({ "k": "act", "who": "chef", "id": "3", "tool": "Bash", "detail": "ls" }),
+            json!({ "k": "ask", "who": "chef", "requestId": "r", "tool": "Bash", "detail": "ls", "callId": "3" }),
+            json!({ "k": "start", "text": "a report", "quiet": true }),
+            json!({ "k": "act", "who": "chef", "id": "4", "tool": "Bash", "detail": "ls" }),
+            json!({ "k": "peer", "from": "M", "text": "hi" }),
+            json!({ "k": "ask_done", "requestId": "r", "allow": true }),
+            json!({ "k": "files", "who": "chef", "files": [{ "title": "p" }], "generated": { "by": "codex", "run": "w" } }),
+            json!({ "k": "act_done", "who": "chef", "id": "2", "ok": true }),
+            json!({ "k": "say", "who": "w", "text": "over to you" }),
+            json!({ "k": "end", "ok": true, "ms": 1 }),
+            json!({ "k": "cleared" }),
+            json!({ "k": "act", "who": "chef", "id": "5", "tool": "Bash", "detail": "ls" }),
+        ];
+        for detailed in [false, true] {
+            let mut thread = Thread::default();
+            let mut log: Vec<Logged> = vec![];
+            for (seq, ev) in events.iter().enumerate() {
+                log.push(serde_json::from_value(json!({ "seq": seq + 1, "ev": ev })).expect("an event"));
+                let before = thread.rows.clone();
+                let from = thread.take(&log, detailed).0;
+                assert_eq!(thread.rows, crate::state::thread::feed::thread_of(thread.feed.items(), None, detailed), "after {ev}");
+                // nothing before what is told has moved
+                let from = from.unwrap_or(before.len());
+                assert_eq!(before.get(..from), thread.rows.get(..from), "after {ev}");
+            }
+        }
     }
 }
