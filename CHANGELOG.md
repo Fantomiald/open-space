@@ -1,5 +1,19 @@
 # Versions
 
+## 2.10.0
+
+- Apps du Mac: un agent peut se servir des vraies apps de ton Mac. Il ouvre Notes, Slack ou Figma, regarde la fenêtre, clique et tape. C'est éteint au départ, et s'active session par session (macOS 15 ou plus récent, sessions sur Claude). Merci à JbPons.
+- Il demande avant chaque app: pour cette session, toujours, ou refuser. Les apps en « Toujours » se retirent dans Réglages > Nouvelles sessions.
+- Terminal, éditeurs de code, gestionnaires de mots de passe et Réglages Système redemandent à chaque action. La carte montre la commande entière, la touche, ou l'endroit du clic sur l'image.
+- Bouge la souris et l'agent se met en pause. Stop coupe tout. Rien n'est tapé ni montré quand un champ de mot de passe est actif.
+- À savoir: macOS donne ses deux autorisations à tout Atrium. Une session qui lance des commandes pourrait s'en servir aussi. Tu peux les reprendre dans les réglages de macOS.
+- Les mods Jira et Linear passent par un compte de la page Outils, et GitHub par `gh`. Tu choisis le compte à l'ouverture du mod, ou tu en gardes deux côte à côte.
+- Un mod en fabrication montre ses étapes, son temps et le temps habituel. Tu peux en fabriquer plusieurs à la fois et trier tes mods.
+- 56 logos d'outils de plus, et ton image pour les autres.
+- Les vues vides ou en attente ont un halo de points autour de leur icône: Navigateur, Pages, Git, Automates, Récap.
+- Les dashboards passent en bas du rail, et n'y sont que si tu as un mod ou un dashboard.
+- Corrections: les mods du catalogue s'installent à nouveau depuis l'app Mac, et les réglages perdent les cadres apparus en 2.9.0.
+
 ## 2.9.0
 
 - Panneau Git, à côté de chaque session: ce qui a changé, fichier par fichier, avec le diff. Tu choisis les fichiers, l'IA peut écrire le message, et tu commites, pousses ou prépares la PR d'ici.

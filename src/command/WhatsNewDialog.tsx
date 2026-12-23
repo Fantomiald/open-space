@@ -4,7 +4,7 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { AtIcon, BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, McpIcon, ModsIcon, PersonIcon, PullRequestIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, GuardIcon, HandIcon, MacAppsIcon, McpIcon, ModsIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -16,13 +16,13 @@ type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys'
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '2.9': {
+  '2.10': {
     items: [
-      { id: 'git', icon: PullRequestIcon },
-      { id: 'tools', icon: McpIcon, action: 'tools' },
-      { id: 'accounts', icon: PersonIcon },
+      { id: 'computer', icon: MacAppsIcon },
+      { id: 'agree', icon: GuardIcon },
+      { id: 'stop', icon: HandIcon },
       { id: 'mods', icon: ModsIcon, action: 'mods' },
-      { id: 'mentions', icon: AtIcon },
+      { id: 'logos', icon: McpIcon, action: 'tools' },
     ],
   },
 };

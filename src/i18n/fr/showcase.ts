@@ -10,14 +10,14 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.9': {
-        title: 'Ta pull request, sans quitter Atrium',
+      '2.10': {
+        title: 'Ton agent se sert de ton Mac',
         items: {
-          git: { title: 'Le panneau Git', text: 'À côté de la session: ce qui a changé, le commit, le push, puis la PR avec sa CI et ses commentaires. Un clic demande à l’agent de réparer.' },
-          tools: { title: 'Une connexion, tous tes agents', text: 'Linear, Jira, Notion, Sentry et d’autres: connecte-toi une fois, l’outil marche avec Claude, Codex, Gemini et les autres.' },
-          accounts: { title: 'Deux boîtes, deux comptes', text: 'Le même outil peut avoir plusieurs connexions. Tu choisis quel compte ou quel agent ouvre laquelle.' },
-          mods: { title: 'Des mods prêts à installer', text: 'Kanban, coûts, Jira, Linear, Sentry. Ou décris l’écran que tu veux, un agent le construit.' },
-          mentions: { title: '@ un outil', text: 'Tape @Linear ou @Sentry dans un message: l’agent sait duquel se servir.' },
+          computer: { title: 'Les apps du Mac', text: 'Active-les dans une session: l’agent ouvre Notes, Slack ou Figma, regarde la fenêtre, clique et tape. Tu le suis en direct.' },
+          agree: { title: 'Rien sans ton accord', text: 'Il demande avant chaque app. Pour Terminal ou VS Code, il montre ce qu’il va taper, à chaque fois.' },
+          stop: { title: 'Bouge la souris, il s’arrête', text: 'Tu reprends la main quand tu veux, et Stop coupe tout.' },
+          mods: { title: 'Tes mods sur tes comptes', text: 'Jira et Linear passent par la page Outils. Un mod en fabrication montre ses étapes et son temps.' },
+          logos: { title: '56 logos de plus', text: 'Presque tous tes outils ont le leur. Pour les autres, mets ton image.' },
         },
       },
     },

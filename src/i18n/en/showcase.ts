@@ -11,14 +11,14 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.9': {
-        title: 'Your pull request, without leaving Atrium',
+      '2.10': {
+        title: 'Your agent uses your Mac',
         items: {
-          git: { title: 'The Git panel', text: 'Beside the session: what changed, the commit, the push, then the PR with its CI and comments. One click asks the agent to fix them.' },
-          tools: { title: 'Sign in once, for every agent', text: 'Linear, Jira, Notion, Sentry and more: sign in once, and the tool works with Claude, Codex, Gemini and the others.' },
-          accounts: { title: 'Two companies, two accounts', text: 'The same tool can have several connections. You choose which account or agent opens which.' },
-          mods: { title: 'Mods ready to install', text: 'Kanban, costs, Jira, Linear, Sentry. Or describe the screen you want, and an agent builds it.' },
-          mentions: { title: '@ a tool', text: 'Type @Linear or @Sentry in a message: the agent knows which one to use.' },
+          computer: { title: 'Mac apps', text: 'Turn them on in a session: the agent opens Notes, Slack or Figma, looks at the window, clicks and types. You follow it live.' },
+          agree: { title: 'Nothing without your yes', text: 'It asks before each app. For Terminal or VS Code, it shows what it is about to type, every time.' },
+          stop: { title: 'Move the mouse, it stops', text: 'You take over whenever you want, and Stop ends everything.' },
+          mods: { title: 'Your mods on your accounts', text: 'Jira and Linear go through the Tools page. A mod being made shows its steps and its time.' },
+          logos: { title: '56 more logos', text: 'Almost all your tools have theirs. For the others, use your own picture.' },
         },
       },
     },
