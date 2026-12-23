@@ -26,6 +26,8 @@ const GRID: f32 = 20.0;
 /// How near a card's input dot a link dropped beside it still takes it.
 const REACH: f32 = 28.0;
 const HANDLE: f32 = 20.0;
+/// The room a wait takes before its card, where the links end: a step of the grid.
+const WAIT: f32 = 40.0;
 
 /// A link being pulled from a handle.
 struct Pull {
@@ -52,7 +54,10 @@ pub struct Graph {
     /// what is drawn is behind: it waits for the pointer to let go
     stale: bool,
     pull: Option<Pull>,
+    /// why the last link pulled was not made
     note: Option<&'static str>,
+    /// the server's pipeline took the place of what was changed here: said until another one is shown
+    lost: bool,
 }
 
 fn new_canvas(edit: bool) -> NodeGraphState {
@@ -102,6 +107,17 @@ struct Card {
     input: bool,
     outs: Vec<Out>,
     height: f32,
+}
+
+impl Card {
+    /// How far before the card its node begins: the wait stands there.
+    fn lead_in(&self, sideways: bool) -> [f32; 2] {
+        match (&self.gate, sideways) {
+            (None, _) => [0.0, 0.0],
+            (Some(_), false) => [0.0, WAIT],
+            (Some(_), true) => [WAIT, 0.0],
+        }
+    }
 }
 
 fn wait_name(wait: &graph::Wait) -> String {
@@ -182,10 +198,10 @@ impl Graph {
             let mut card = card(&member.id, &member.name, &line);
             card.input = true;
             let (back, forward) = graph::sends_to(&team.members, &member.id);
-            if member.after_any && member.after.len() > 1 {
+            if edit && member.after_any && member.after.len() > 1 {
                 card.routes.push("Once any is done".into());
             }
-            if !back.is_empty() {
+            if edit && !back.is_empty() {
                 let names: Vec<&str> = back.iter().map(|target| target.name.as_str()).collect();
                 card.routes.push(format!("If KO, back to {}", names.join(", ")));
             } else if edit {
@@ -229,7 +245,8 @@ impl Graph {
 
     fn node(card: &Card, at: [f32; 2], sideways: bool, edit: bool) -> GraphNode {
         let (input, output) = if sideways { (PortSide::Left, PortSide::Right) } else { (PortSide::Top, PortSide::Bottom) };
-        let mut node = GraphNode::new(card.id.as_str(), card.name.clone(), at).size(NODE_WIDTH, card.height).draggable(edit);
+        let [x, y] = card.lead_in(sideways);
+        let mut node = GraphNode::new(card.id.as_str(), card.name.clone(), [at[0] - x, at[1] - y]).size(NODE_WIDTH + x, card.height + y).draggable(edit);
         if card.input {
             node = node.port(PortSpec::input("in", "Link").side(input).offset(0.5));
         }
@@ -326,6 +343,7 @@ impl Graph {
         self.placed = false;
         self.pull = None;
         self.note = None;
+        self.lost = false;
         self.sync();
         self.frame(tx);
     }
@@ -416,8 +434,10 @@ impl Graph {
         match change {
             NodeGraphChange::MoveNodes { phase: ChangePhase::Commit, moves } => {
                 let Some(mut team) = self.draft() else { return };
+                let cards = self.cards(&team);
                 for moved in moves {
-                    graph::place(&mut team, moved.id.as_str(), moved.to);
+                    let [x, y] = cards.iter().find(|card| card.id == moved.id.as_str()).map_or([0.0, 0.0], |card| card.lead_in(false));
+                    graph::place(&mut team, moved.id.as_str(), [moved.to[0] + x, moved.to[1] + y]);
                 }
                 self.edit(team);
             }
@@ -468,9 +488,7 @@ impl Place for Graph {
         } else {
             graph.sync();
         }
-        if lost {
-            graph.note = Some("The pipeline changed on the server: what was changed here is gone.");
-        }
+        graph.lost |= lost;
     }
 
     fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
@@ -549,40 +567,73 @@ fn card_body(card: &Card, selected: bool, sideways: bool, edit: bool, t: tok::Th
             _ => (1.0, t.card_border),
         }
     };
-    let radius = if card.id == START { card.height / 2.0 } else { 12.0 };
+    let (radius, ground) = match card.id.as_str() {
+        START => (card.height / 2.0, t.card),
+        // the lead is not a step: its card is an outline
+        LEAD => (12.0, t.bg),
+        _ => (12.0, t.card),
+    };
+    let [left, top] = card.lead_in(sideways);
     let mut head = row().w_full().gap(6.0).child(text(card.title.clone()).font(type_::TITLE).color(t.text).grow(1.0).shrink().truncate().unselectable());
     if let Some((of, said)) = card.status {
         head = head.child(pill(said, tone(of), soft(of)));
     }
-    let mut body = col().size(NODE_WIDTH, card.height).radius(radius).fill(t.card).border(border.0, border.1).px(12.0).py(9.0).gap(3.0).paint_order(1).a11y_hidden().child(head);
+    let start = card.id == START;
+    let mut face = col()
+        .absolute(left, top)
+        .size(NODE_WIDTH, card.height)
+        .radius(radius)
+        .fill(ground)
+        .border(border.0, border.1)
+        .px(if start { 20.0 } else { 12.0 })
+        .py(if start { 4.0 } else { 9.0 })
+        .gap(if start { 0.0 } else { 3.0 })
+        .child(head);
     if !card.line.is_empty() {
-        body = body.child(text(card.line.clone()).font(type_::LABEL).color(t.text_secondary).truncate().unselectable());
+        face = face.child(text(card.line.clone()).font(type_::LABEL).color(t.text_secondary).truncate().unselectable());
     }
     for route in &card.routes {
-        body = body.child(el().pt(3.0).child(text(route.clone()).font(type_::LABEL).color(t.text_secondary).truncate().unselectable()));
+        face = face.child(el().pt(3.0).child(text(route.clone()).font(type_::LABEL).color(t.text_secondary).truncate().unselectable()));
     }
     if let Some(reason) = &card.reason {
-        body = body.child(el().pt(4.0).child(text(reason.clone()).font(type_::LABEL).color(tone(Tone::Ko)).truncate().unselectable()));
+        face = face.child(el().pt(4.0).child(text(reason.clone()).font(type_::LABEL).color(tone(Tone::Ko)).truncate().unselectable()));
     }
+    let mut body = el().size(NODE_WIDTH + left, card.height + top).paint_order(1).a11y_hidden().child(face);
+    let dot = |color: Color| el().size(9.0, 9.0).radius(4.5).fill(color).border(2.0, t.bg);
     if let Some(wait) = &card.gate {
-        let (x, y) = if sideways { (-90.0, card.height / 2.0 - 10.0) } else { (NODE_WIDTH / 2.0 + 8.0, -26.0) };
-        body = body.child(pill(wait, tone(Tone::Ask), soft(Tone::Ask)).absolute(x, y));
+        // the links end on a ring before the card, and one line goes on to it
+        let ring = el().size(16.0, 16.0).radius(8.0).fill(soft(Tone::Ask)).border(1.5, tone(Tone::Ask));
+        let line = el().fill(t.text_secondary.alpha(0.6));
+        body = if sideways {
+            let y = card.height / 2.0;
+            body.child(line.absolute(0.0, y).size(WAIT, 1.5)).child(ring.absolute(-8.0, y - 8.0)).child(pill(wait, tone(Tone::Ask), soft(Tone::Ask)).absolute(-24.0, y + 12.0))
+        } else {
+            let x = NODE_WIDTH / 2.0;
+            body.child(line.absolute(x, 0.0).size(1.5, WAIT)).child(ring.absolute(x - 8.0, -8.0)).child(pill(wait, tone(Tone::Ask), soft(Tone::Ask)).absolute(x + 14.0, -10.0))
+        };
     }
-    // the dots links are pulled from
+    // the dots links are pulled from, and those they reach
     if edit {
+        if card.input && card.gate.is_none() {
+            body = body.child(dot(t.text_secondary).absolute(NODE_WIDTH / 2.0 - 4.5, -4.5));
+        }
         for out in &card.outs {
             let (x, y) = if sideways { (NODE_WIDTH, card.height * out.sideways) } else { (NODE_WIDTH * out.upright, card.height) };
             let (id, ko) = (card.id.clone(), out.ko);
-            let color = if out.ko { tone(Tone::Ko) } else { tone(Tone::Ok) };
-            let dot = el().size(9.0, 9.0).radius(4.5).fill(color).border(2.0, t.bg);
+            let color = match (ko, out.upright > 0.7) {
+                (false, _) => t.text_secondary,
+                // out of the way until a KO link leaves it
+                (true, true) => tone(Tone::Ko).alpha(0.55),
+                (true, false) => tone(Tone::Ko),
+            };
             body = body.child(
                 el().key(format!("pull:{}:{id}", if ko { "ko" } else { "ok" }))
-                    .absolute(x - HANDLE / 2.0, y - HANDLE / 2.0)
+                    .absolute(left + x - HANDLE / 2.0, top + y - HANDLE / 2.0)
                     .size(HANDLE, HANDLE)
                     .center()
                     .cursor(Cursor::Crosshair)
                     .on_drag(move |app: &mut Atrium, drag: &mut Drag, _: &mut Tx| app.graph.pull(&id, ko, drag))
-                    .child(dot),
+                    .child(dot(color)),
             );
         }
     }
@@ -675,7 +726,8 @@ fn view(graph: &Graph, cx: &mut Cx<Atrium>) -> El {
         pane = pane.child(el().role("status").label(line.clone()).absolute(12.0, 12.0).child(pill(&line, t.text, t.card).a11y_hidden()));
     }
     let unsaved = graph.team.as_ref().is_some_and(|id| graph.edited.contains_key(id)).then_some("Changes stay in this window: nothing is saved yet.");
-    if let Some(note) = graph.note.or(unsaved) {
+    let lost = graph.lost.then_some("The pipeline changed on the server: what was changed here before is gone.");
+    if let Some(note) = graph.note.or(lost).or(unsaved) {
         pane = pane.child(el().role("status").label(note).absolute(12.0, size[1] - 40.0).child(pill(note, t.text_secondary, t.card).a11y_hidden()));
     }
     let tools = row()
@@ -696,6 +748,7 @@ mod tests {
     use atrium_core::link::{self, Link, News};
     use futures::channel::mpsc::{UnboundedSender, unbounded};
     use rune::{Env, Key, KeyEvent, MagnifyEvent, Mods, Runtime, WheelEvent};
+    use rune_kit::headless::node_graph::PortEndpoint;
     use rune_kit::headless::node_graph::node_el_key;
     use serde_json::{Value, json};
     use std::time::Duration;
@@ -1031,7 +1084,9 @@ mod tests {
 
     #[test]
     fn a_run_says_its_states_on_the_cards_lies_sideways_and_is_read_only() {
-        let mut window = Window::new(&three(), &[run()]);
+        let mut members = three();
+        members[0]["onKo"] = json!("lead");
+        let mut window = Window::new(&members, &[run()]);
         let at = window.middle("run:r1");
         window.click(at);
         let tree = window.tree();
@@ -1039,6 +1094,7 @@ mod tests {
             assert!(tree.contains(said), "{said}: {tree}");
         }
         assert!(window.card("a")[0] < window.card("b")[0], "a column after the other");
+        assert!(!tree.contains("if KO"), "a run says what happened, not what would: {tree}");
         assert!(window.rt.find("pull:ok:c").is_none(), "no handle to pull");
         let (from, before) = (window.card("c"), window.spot("c"));
         window.drag(from, [from[0] + 100.0, from[1] + 100.0]);
@@ -1082,6 +1138,99 @@ mod tests {
         window.rt.pointer_up(from[0] + 100.0, from[1]);
         window.frames();
         assert!(window.spot("c")[0] > before[0] + 80.0, "{before:?} {:?}", window.spot("c"));
+    }
+
+    #[test]
+    fn a_wait_before_a_step_with_two_links_stands_above_its_card_where_the_links_end() {
+        let mut gated = member("c", &["a", "b"]);
+        gated["wait"] = json!({ "kind": "you" });
+        let mut window = Window::new(&[member("a", &[]), member("b", &[]), gated], &[]);
+        let spot = window.graph().spots()["c"];
+        let input = window.graph().canvas.port_world_position(&PortEndpoint::new("c", "in")).unwrap();
+        assert_eq!(input[1], spot[1] - 40.0, "the links end at the wait, above the card");
+        assert!(window.tree().contains("Agent c, waits: Your go"));
+        let from = window.card("c");
+        window.drag(from, [from[0], from[1] + 80.0]);
+        let kept = window.graph().shown().unwrap().member("c").unwrap().upright_spot.expect("kept");
+        assert_eq!(kept.y % 20.0, 0.0);
+        assert!((kept.y - spot[1] - 80.0 / window.graph().canvas.scale()).abs() <= 10.0, "{spot:?} {}", kept.y);
+        assert_eq!(window.graph().spots()["c"], [kept.x, kept.y], "the card is where it was put");
+    }
+
+    /// Frames drawn on the GPU, without a window: `cargo test --release -p atrium-rune --features tooling pan_over`.
+    #[cfg(all(feature = "tooling", not(debug_assertions)))]
+    #[test]
+    fn a_pan_over_forty_cards_stays_under_16_ms_a_frame() {
+        let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
+        let (_send, news) = unbounded();
+        let atrium = app(Atrium::new(outbox, news, None, Some(Part::Graph)));
+        let mut stepper = atrium.headless_stepper(rune::tooling::HeadlessStepperConfig { size: Some(SIZE), scale: 2.0, ..Default::default() }).expect("a GPU");
+        let teams = message(&forty(), &[]);
+        stepper.update(|app, tx| Graph::heard(app, &teams, tx));
+        for scale in [0.3, 1.0] {
+            stepper.update(|app, tx| {
+                app.graph.canvas.camera_mut().zoom_at(scale, [600.0, 400.0], tx);
+                app.graph.canvas.sync_live_shapes();
+            });
+            stepper.step_frames(10).expect("frames");
+            let before = stepper.state().graph.canvas.screen_to_world([0.0, 0.0]);
+            let mut frames: Vec<f64> = (0..300)
+                .map(|step| {
+                    let way = if (step / 50) % 2 == 0 { 1.0 } else { -1.0 };
+                    let started = std::time::Instant::now();
+                    stepper.runtime_mut().wheel_event(WheelEvent::new(12.0 * way, 7.0 * way).at(600.0, 400.0));
+                    stepper.step_frame().expect("a frame");
+                    started.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            stepper.runtime_mut().wheel_event(WheelEvent::new(30.0, 0.0).at(600.0, 400.0));
+            stepper.step_frame().expect("a frame");
+            assert_ne!(stepper.state().graph.canvas.screen_to_world([0.0, 0.0]), before, "it pans");
+            frames.sort_by(f64::total_cmp);
+            let [middle, high, worst] = [frames[150], frames[284], frames[299]];
+            println!("pan over 40 cards at zoom {scale}: p50 {middle:.2} ms, p95 {high:.2} ms, worst {worst:.2} ms");
+            assert!(high < 16.0, "p95 {high} ms at zoom {scale}");
+        }
+    }
+
+    #[test]
+    fn that_the_server_won_stays_said_when_the_card_in_hand_is_let_go() {
+        let mut window = Window::new(&three(), &[]);
+        let from = window.card("a");
+        window.drag(from, [from[0] + 100.0, from[1]]);
+        let from = window.card("c");
+        window.rt.pointer_down(from[0], from[1]);
+        window.frames();
+        window.rt.pointer_move(from[0] + 60.0, from[1]);
+        window.frames();
+        let mut changed = three();
+        changed.push(member("d", &[]));
+        window.tell(message(&changed, &[]));
+        window.rt.pointer_up(from[0] + 60.0, from[1]);
+        window.frames();
+        assert!(window.graph().shown().unwrap().member("d").is_some());
+        assert!(window.tree().contains("changed on the server"), "{}", window.tree());
+    }
+
+    #[test]
+    fn a_link_is_made_by_the_keys_from_one_dot_to_another() {
+        let mut window = Window::new(&three(), &[]);
+        let mut card = String::new();
+        let mut started = false;
+        for _ in 0..80 {
+            window.key(Key::Tab);
+            let Some(name) = window.focused() else { continue };
+            if name.starts_with("Agent ") {
+                card = name;
+            } else if !started && card == "Agent c" && name == "OK output port" {
+                window.key(Key::Enter);
+                started = true;
+            } else if started && card == "Agent b" && name == "Link input port" {
+                window.key(Key::Enter);
+                break;
+            }
+        }
+        assert_eq!(window.after("b"), ["a", "c"]);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //   node native/tools/serve.ts [number of sessions] [--every-change]
 //
 // The first conversation has changed files; --every-change adds a binary one, one outside git and one too long.
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { seed } from '../../scripts/bench/seed.ts';
 import { startServer } from '../../scripts/bench/server.ts';
@@ -36,6 +36,36 @@ const MOD_PAGE = `<!doctype html>
 </script>
 `;
 
+/** A pipeline with every kind of link and card, and a run of it, beside the flat one of the benchmark's data. */
+function release(office: string) {
+  const file = path.join(office, 'teams.json');
+  const { teams, runs } = JSON.parse(readFileSync(file, 'utf8')) as { teams: { cwd: string }[]; runs: object[] };
+  const agent = (id: string, name: string, job: string, after: string[], extra: object = {}) => ({ id, name, job, command: '', prompt: '', model: '', effort: '', after, ...extra });
+  const members = [
+    agent('scout', 'Scout', 'Writes the plan', []),
+    agent('build', 'Builder', 'Builds', ['scout'], { model: 'sonnet', afterKo: ['review'] }),
+    agent('review', 'Reviewer', 'Reads the change', ['build']),
+    agent('checks', 'Checks', '', ['build'], { script: { command: 'npm test', minutes: 10, keys: [] }, onKo: 'lead' }),
+    agent('fix', 'Fixer', 'Takes over', [], { afterKo: ['checks'] }),
+    agent('ship', 'Shipper', 'Releases', ['review', 'checks'], { wait: { kind: 'you', label: 'Your review' } }),
+  ];
+  const id = 'team00000002';
+  const step = (memberId: string, value: object) => ({ memberId, ...value });
+  const run = {
+    id: 'release00001', teamId: id, teamName: 'Release', at: Date.now(), task: 'Ship it', leadSessionId: '', feed: [],
+    members: [
+      step('scout', { step: 'done', verdict: 'ok' }),
+      step('build', { step: 'done', verdict: 'ok' }),
+      step('review', { step: 'done', verdict: 'ko', reason: 'The second test is red' }),
+      step('checks', { step: 'ready' }),
+      step('fix', { step: 'waiting' }),
+      step('ship', { step: 'waiting' }),
+    ],
+  };
+  const team = { id, createdAt: Date.now(), name: 'Release', note: '', cwd: teams[0].cwd, permissionMode: 'auto', lead: { name: 'Lena', prompt: '', model: '', effort: '' }, members };
+  writeFileSync(file, JSON.stringify({ teams: [team, ...teams], runs: [run, ...runs] }));
+}
+
 const here = throwaway();
 try {
   // git names a file by its real path, and macOS reaches its temporary folder through a link
@@ -46,8 +76,9 @@ try {
   mkdirSync(mod, { recursive: true });
   writeFileSync(path.join(mod, 'mod.json'), JSON.stringify({ name: 'Demo', description: 'Says what the window gave it', icon: 'chart', width: 320, height: 400 }));
   writeFileSync(path.join(mod, 'index.html'), MOD_PAGE);
+  release(data.office);
   const server = await startServer(here, path.join(import.meta.dirname, '..', '..'), data);
-  console.log(`A throwaway Atrium with ${count} made up sessions and a demo mod is running. Ctrl+C removes it.
+  console.log(`A throwaway Atrium with ${count} made up sessions, two pipelines and a demo mod is running. Ctrl+C removes it.
 
 Its data is under ${here.root}. In another terminal, from the root of the repository:
 
