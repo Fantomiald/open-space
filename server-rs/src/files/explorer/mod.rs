@@ -1,6 +1,18 @@
 //! File explorer, notes and trash.
 
-pub mod file_mentions files journal trash;
+pub mod file_mentions;
+pub mod files;
+pub mod journal;
+pub mod recent_folders;
+pub mod trash;
 
 #[cfg(test)]
-mod file_mentions files journal trash_tests;
+mod file_mentions_tests;
+#[cfg(test)]
+mod files_tests;
+#[cfg(test)]
+mod journal_tests;
+#[cfg(test)]
+mod recent_folders_tests;
+#[cfg(test)]
+mod trash_tests;
