@@ -102,6 +102,10 @@ export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: s
 /** `resumeIn`: the launcher opens on that folder's conversations (/resume); `folder`: the folder it starts in (a project's +) */
 export type AddonsPage = 'tools' | 'mods';
 /** `machine`: the computer `folder` or `resumeIn` is on (none: this one) */
+export interface AttachedFile { name: string; url: string }
+/** A message of the user's that goes back in the field. */
+export interface OwnMessage { text: string; attached: readonly AttachedFile[] }
+
 export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string; machine?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
@@ -533,12 +537,15 @@ export interface CommandPostState {
   fillDraft: (sessionId: string, text: string) => void;
   rewindPreview: Extract<ServerMessage, { t: 'rewindPreview' }> | null;
   /** the message that comes back in the field once the session went back before it, or was forked there (`fork`) */
-  returning: { sessionId: string; text: string; fork?: true } | null;
+  returning: { sessionId: string; message: OwnMessage; fork?: true } | null;
   /** the one that did, taken back out of the field when that is undone */
   sentBack: { sessionId: string; text: string } | null;
-  rewind: (sessionId: string, before: number, files: boolean, text: string) => void;
+  /** what was attached to it, for its field to attach again (Detail) */
+  returnedFiles: Record<string, readonly AttachedFile[]>;
+  takeReturnedFiles: (sessionId: string) => void;
+  rewind: (sessionId: string, before: number, files: boolean, message: OwnMessage | null) => void;
   undoRewind: (sessionId: string) => void;
-  fork: (sessionId: string, before: number | null, text: string) => void;
+  fork: (sessionId: string, before: number | null, message: OwnMessage | null) => void;
   closeLauncher: () => void;
   /** `fromServer`: a toast the server sent, which it keeps among its own lines (so the page does not) */
   toast: (kind: Toast['kind'], text: string, fromServer?: boolean) => void;
@@ -866,6 +873,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   filledDrafts: {},
   rewindPreview: null,
   returning: null,
+  returnedFiles: {},
   sentBack: null,
   iosFolders: [],
   computers: {},
@@ -1106,8 +1114,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         followTeamWriter(previous[message.session.id], message.session);
         const back = s.returning;
         if (back && (back.fork ? s.awaitingNew && !previous[message.session.id] && message.session.machine === awaitedOn : back.sessionId === message.session.id && message.session.rewound)) {
-          set({ returning: null, sentBack: { sessionId: message.session.id, text: back.text } });
-          get().fillDraft(message.session.id, back.text);
+          const { text, attached } = back.message;
+          set({ returning: null, sentBack: { sessionId: message.session.id, text }, ...(attached.length ? { returnedFiles: { ...s.returnedFiles, [message.session.id]: attached } } : {}) });
+          get().fillDraft(message.session.id, text);
         }
         if (s.awaitingNew && !previous[message.session.id] && message.session.machine === awaitedOn) {
           set({ awaitingNew: false });
@@ -1823,7 +1832,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   openTerminal: (sessionId) => get().send(sessionId ? { t: 'openTerminal', sessionId } : { t: 'openTerminal' }),
-  rewind: (sessionId, before, files, text) => { if (get().send({ t: 'rewind', sessionId, before, files })) set({ returning: text ? { sessionId, text } : null }); },
+  takeReturnedFiles: (sessionId) => set(({ returnedFiles: { [sessionId]: _taken, ...returnedFiles } }) => ({ returnedFiles })),
+  rewind: (sessionId, before, files, message) => { if (get().send({ t: 'rewind', sessionId, before, files })) set({ returning: message && { sessionId, message } }); },
   undoRewind: (sessionId) => {
     if (!get().send({ t: 'undoRewind', sessionId })) return;
     const { sentBack } = get();
@@ -1831,10 +1841,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     writeDraft(sessionId, '');
     set((s) => ({ sentBack: null, filledDrafts: { ...s.filledDrafts, [sessionId]: (s.filledDrafts[sessionId] ?? 0) + 1 } }));
   },
-  fork: (sessionId, before, text) => {
+  fork: (sessionId, before, message) => {
     if (!get().send({ t: 'fork', sessionId, before })) return;
     awaitedOn = machineOf(sessionId) ?? undefined;
-    set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null, returning: text ? { sessionId, text, fork: true } : null });
+    set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null, returning: message && { sessionId, message, fork: true } });
   },
   duplicateSession: (sessionId) => {
     if (!get().send({ t: 'duplicate', sessionId })) return;

@@ -5600,6 +5600,21 @@ describe('going back in a session', () => {
     await manager.shutdown();
   });
 
+  it('forks a session that went back: what is said in the copy shows', async () => {
+    const { manager, messages, id, turn, started, folder } = await threeTurns();
+    await manager.rewind(id, seqOf(messages, id, 'two'), true);
+    await started(id, 'other');
+    await turn(id, 'B2', 'after other\n');
+    const copy = await manager.fork(id, null);
+    for (const text of ['x', 'y', 'z']) { await started(copy.id, text); await turn(copy.id, `C-${text}`, `${text}\n`); }
+    const { events } = await manager.readLog(copy.id, 0);
+    assert.deepEqual(visibleEvents(events).flatMap(({ ev }) => (ev.k === 'start' || ev.k === 'say' ? [ev.text] : [])), ['one', 'A1', 'other', 'B2', 'x', 'C-x', 'y', 'C-y', 'z', 'C-z']);
+    const x = events.find(({ ev }) => ev.k === 'start' && ev.text === 'x')!;
+    await manager.rewind(copy.id, x.seq, true);
+    assert.equal(appOf(folder), 'after other\n', 'its files as they were when it started');
+    await manager.shutdown();
+  });
+
   it('keeps what can be undone over a restart of the server', async () => {
     const { manager, messages, id, dataDir, config } = await threeTurns();
     await manager.rewind(id, seqOf(messages, id, 'two'), true);

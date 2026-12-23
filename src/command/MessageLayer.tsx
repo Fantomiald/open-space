@@ -7,7 +7,8 @@ import { LAUNCHER_DRAFT, readDraft } from '../state/drafts.ts';
 import type { FeedItem } from '../state/feed.ts';
 import { answerOf, goesBack, pointOf } from '../state/message-points.ts';
 import { useQuotes } from '../state/quotes.ts';
-import { useSessions } from '../state/sessions.ts';
+import { fileUrl } from '../state/machines.ts';
+import { type OwnMessage, useSessions } from '../state/sessions.ts';
 import { modelName, retryModels } from '../state/retry-models.ts';
 import type { ThreadMessage } from '../state/thread-message.ts';
 import { ContextMenu } from './ContextMenu.tsx';
@@ -31,7 +32,7 @@ type Open =
   | { kind: 'message'; message: ThreadMessage }
   | { kind: 'retry' }
   | { kind: 'send'; text: string };
-interface Place { at: { x: number; y: number }; keyboard: boolean; anchor: HTMLElement }
+interface Place { at: { x: number; y: number }; keyboard: boolean; anchor: HTMLElement; button?: HTMLElement }
 
 interface Layer { thread: RefObject<ThreadMessages>; open: (what: Open, place: Place) => void }
 const LayerContext = createContext<Layer | null>(null);
@@ -39,9 +40,17 @@ const LayerContext = createContext<Layer | null>(null);
 const DESTINATIONS = 8;
 const DOUBLE_PRESS_MS = 500;
 
+const ownMessage = ({ text, images, files }: FeedItem & { kind: 'user' }, sessionId: string): OwnMessage => ({
+  text,
+  attached: [
+    ...images.map((name) => ({ name, url: fileUrl(sessionId, `/attachments/${name}`) })),
+    ...files.map(({ id, name }) => ({ name, url: fileUrl(sessionId, `/uploads/${id.split('/').map(encodeURIComponent).join('/')}`) })),
+  ],
+});
+
 const below = (event: MouseEvent<HTMLElement>): Place => {
   const box = event.currentTarget.getBoundingClientRect();
-  return { at: { x: box.left, y: box.bottom + 4 }, keyboard: event.detail === 0, anchor: event.currentTarget };
+  return { at: { x: box.left, y: box.bottom + 4 }, keyboard: event.detail === 0, anchor: event.currentTarget.closest('li') ?? event.currentTarget, button: event.currentTarget };
 };
 
 const fieldOf = (id: string) => `composer-field-${id}`;
@@ -103,11 +112,17 @@ function fade(root: HTMLElement | null, message: ThreadMessage | null) {
 
 export function MessageLayer({ thread, scroller, children }: { thread: ThreadMessages; scroller: RefObject<HTMLElement | null>; children: ReactNode }) {
   const [menu, setMenu] = useState<(Place & { what: Open; id: number }) | null>(null);
-  const [rewinding, setRewinding] = useState<{ before: number; text: string; own: boolean } | null>(null);
+  const [rewinding, setRewinding] = useState<{ before: number; message: OwnMessage | null } | null>(null);
   const forks = useCan('fork'), rewinds = useCan('previewRewind');
   const { session, items } = thread;
   const close = useCallback(() => { fade(scroller.current, null); setMenu(null); }, [scroller]);
   const open = useCallback((what: Open, place: Place) => setMenu((last) => ({ ...place, what, id: (last?.id ?? 0) + 1 })), []);
+  const pressed = menu?.button;
+  useEffect(() => {
+    if (!pressed) return;
+    pressed.dataset.menu = 'open';
+    return () => { delete pressed.dataset.menu; };
+  }, [pressed]);
   const latest = useRef(thread);
   latest.current = thread;
   const layer = useMemo(() => ({ thread: latest, open }), [open]);
@@ -143,7 +158,7 @@ export function MessageLayer({ thread, scroller, children }: { thread: ThreadMes
       const mine = items.findLast((item) => item.kind === 'user');
       if (mine?.kind !== 'user' || readDraft(session.id).trim()) return;
       event.preventDefault();
-      setRewinding({ before: mine.id, text: mine.text, own: true });
+      setRewinding({ before: mine.id, message: ownMessage(mine, session.id) });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -152,6 +167,7 @@ export function MessageLayer({ thread, scroller, children }: { thread: ThreadMes
   const words = t.session.message;
   const shown = menu?.what.kind === 'message' ? menu.what.message : null;
   const point = shown && items && back ? pointOf(items, shown.id) : null;
+  const asked = shown?.mine ? items?.find((item): item is FeedItem & { kind: 'user' } => item.id === shown.id && item.kind === 'user') ?? null : null;
   const run = (work: () => void) => () => { close(); work(); };
   return (
     <LayerContext value={layer}>
@@ -167,14 +183,14 @@ export function MessageLayer({ thread, scroller, children }: { thread: ThreadMes
               <Submenu icon={<ForwardIcon />} label={words.sendTo}><Destinations text={shown.text} thread={thread} close={close} /></Submenu>
               {point && session && (forks || (rewinds && point.rewind !== null)) && <hr className="cp-list__menu-line" />}
               {point && session && forks && (
-                <button type="button" role="menuitem" onClick={run(() => useSessions.getState().fork(session.id, point.fork, shown.mine ? shown.text : ''))}><ForkIcon />{words.fork}</button>
+                <button type="button" role="menuitem" onClick={run(() => useSessions.getState().fork(session.id, point.fork, asked && ownMessage(asked, session.id)))}><ForkIcon />{words.fork}</button>
               )}
               {point && point.rewind !== null && rewinds && (
                 <button
                   type="button" role="menuitem" disabled={!idle}
                   onPointerEnter={() => fade(scroller.current, shown)} onPointerLeave={() => fade(scroller.current, null)}
                   onFocus={() => fade(scroller.current, shown)} onBlur={() => fade(scroller.current, null)}
-                  onClick={run(() => setRewinding({ before: point.rewind!, text: shown.text, own: shown.mine }))}
+                  onClick={run(() => setRewinding({ before: point.rewind!, message: asked && ownMessage(asked, session!.id) }))}
                 ><UndoIcon />{shown.mine ? words.rewind.before : words.rewind.after}</button>
               )}
             </>

@@ -47,6 +47,7 @@ import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
 import { SessionMenuItems, useLeaving, type Leaving } from './SessionMenu.tsx';
+import { useReturnedFiles } from './useReturnedFiles.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useCan } from './useCan.ts';
 import { useClaudePageLinks } from './useClaudePageLinks.ts';
@@ -236,6 +237,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   // the pictures of the next message: dropped anywhere on the panel, pasted or picked in the composer (App keys the
   // panel by session, so another session starts without them)
   const attachments = useAttachments(sessionId);
+  useReturnedFiles(sessionId, attachments);
   if (!session) return null;
 
   const back = () => showPanel('thread');

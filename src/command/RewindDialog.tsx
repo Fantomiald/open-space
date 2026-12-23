@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { t } from '../i18n/index.ts';
 import { useCan } from './useCan.ts';
 import { machineOf } from '../state/machines.ts';
-import { useSessions } from '../state/sessions.ts';
+import { type OwnMessage, useSessions } from '../state/sessions.ts';
 import { ForkIcon, MessageIcon, UndoIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 
@@ -15,14 +15,15 @@ function filesLine(files: readonly string[]): string {
   return words.filesBack(names, files.length - names.length);
 }
 
-export function RewindDialog({ sessionId, before, text, own, onClose }: { sessionId: string; before: number; text: string; own: boolean; onClose: () => void }) {
+export function RewindDialog({ sessionId, before, message, onClose }: { sessionId: string; before: number; message: OwnMessage | null; onClose: () => void }) {
   const send = useSessions((s) => s.send);
   const rewind = useSessions((s) => s.rewind);
   const preview = useSessions((s) => (s.rewindPreview?.sessionId === sessionId && s.rewindPreview.before === before ? s.rewindPreview : null));
   const allowed = useCan('rewind');
+  const own = message !== null;
   const words = t.session.message.rewind;
   useEffect(() => { send({ t: 'previewRewind', sessionId, before }); }, [send, sessionId, before]);
-  const go = (files: boolean) => { rewind(sessionId, before, files, own ? text : ''); onClose(); };
+  const go = (files: boolean) => { rewind(sessionId, before, files, message); onClose(); };
   return (
     <Modal title={own ? words.titleOwn : words.title} onClose={onClose}>
       <p className="cp-rewind__what">{preview ? words.what(preview.exchanges, own) : words.reading}</p>

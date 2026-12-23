@@ -29,7 +29,7 @@ import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
 import { displayName, isNumberedName } from '../shared/session-names.ts';
 import type { AgentTurn } from '../shared/agent-usage.ts';
 import { isAsk, visibleEvents } from '../shared/cuts.ts';
-import type { AnswerVersions, ConversationPlace, Rewound, LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, ResultInfo, GeneratedPicture, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { OfficeEvent, AnswerVersions, ConversationPlace, Rewound, LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, ResultInfo, GeneratedPicture, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import { awaitsResult, RESULT_TRIES, type ResultWriter } from './turn-result.ts';
@@ -1283,7 +1283,8 @@ export class SessionManager {
     if (message === undefined) throw new Error(st.rewind.notFound);
     const earlier = visible.slice(0, at);
     const lastEnd = earlier.findLastIndex(({ ev }) => ev.k === 'end');
-    const kept = lastEnd === -1
+    const first = lastEnd === -1 || earlier.slice(lastEnd).some(({ ev }) => ev.k === 'forked');
+    const kept = first
       ? visible.find(({ ev }) => ev.k === 'checkpoint' && ev.turn === 0 && ev.undo === undefined)
       : earlier.slice(lastEnd).find(({ ev }) => ev.k === 'checkpoint' && ev.undo === undefined);
     return {
@@ -2207,7 +2208,7 @@ export class SessionManager {
       });
     }
     const log = await this.openLog(info.id);
-    for (const { at, ev } of from?.events ?? []) if (ev.k !== 'state' && ev.k !== 'checkpoint') log.append(at, ev);
+    for (const { at, ev } of from?.events ?? []) if (!OWN_EVENTS.has(ev.k)) log.append(at, ev);
     const session = this.createSession(info, log);
     this.logs.set(info.id, log);
     this.sessions.set(info.id, session);
@@ -2534,6 +2535,9 @@ export class TrustNeeded extends Error {
 /** Slash commands as stored: a name, maybe a description and an argument hint. */
 const storedCommands = (raw: unknown): SlashCommand[] => asArray(raw).map(asJson).filter((c) => asString(c.name))
   .map((c) => ({ name: asString(c.name), description: asString(c.description) || undefined, argumentHint: asString(c.argumentHint) || undefined }));
+
+/** Events that only mean something in the thread of their own session, left out of a copy of it: `cut` names events by number. */
+const OWN_EVENTS: ReadonlySet<OfficeEvent['k']> = new Set(['state', 'checkpoint', 'cut', 'uncut']);
 
 /** A stored checkpoint or turn number: a whole number from 1. */
 const storedTurn = (value: unknown) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined);
