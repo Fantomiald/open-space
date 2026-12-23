@@ -37,18 +37,14 @@ pub struct Palette {
 impl Palette {
     /// The page's dark tokens: the sunken surface, the text, the accent and its soft form laid over the surface.
     pub const DARK: Palette = Palette {
-        ansi: [
-            0x1d2333, 0xff8f8a, 0x6fdc9b, 0xffb866, 0x8cc2ff, 0xf29bd2, 0x7fd8e0, 0xc9d0e0, 0x5c6580, 0xffb3ae, 0x9cf0bf, 0xffd29e, 0xb5d8ff, 0xf9c1e4, 0xa9ecf1, 0xf3f5fb,
-        ],
+        ansi: [0x1d2333, 0xff8f8a, 0x6fdc9b, 0xffb866, 0x8cc2ff, 0xf29bd2, 0x7fd8e0, 0xc9d0e0, 0x5c6580, 0xffb3ae, 0x9cf0bf, 0xffd29e, 0xb5d8ff, 0xf9c1e4, 0xa9ecf1, 0xf3f5fb],
         foreground: 0xe7e9ec,
         background: 0x0a0c10,
         cursor: 0xe8e8ea,
         selection: 0x2f3135,
     };
     pub const LIGHT: Palette = Palette {
-        ansi: [
-            0x1d2333, 0xc4302b, 0x1f8a4c, 0x9a6700, 0x2563c9, 0xa3329b, 0x0e7c86, 0x6b7280, 0x4b5563, 0xd9443f, 0x22a05a, 0xb07a00, 0x3b7ae0, 0xbb44b2, 0x11929d, 0x374151,
-        ],
+        ansi: [0x1d2333, 0xc4302b, 0x1f8a4c, 0x9a6700, 0x2563c9, 0xa3329b, 0x0e7c86, 0x6b7280, 0x4b5563, 0xd9443f, 0x22a05a, 0xb07a00, 0x3b7ae0, 0xbb44b2, 0x11929d, 0x374151],
         foreground: 0x1d2333,
         background: 0xffffff,
         cursor: 0x1d2333,
@@ -192,8 +188,15 @@ pub struct Tab {
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(tag = "t", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Said {
-    TerminalTabs { available: bool, tabs: Vec<Tab> },
-    TerminalOpened { request_id: String, terminal_id: Option<String>, error: Option<String> },
+    TerminalTabs {
+        available: bool,
+        tabs: Vec<Tab>,
+    },
+    TerminalOpened {
+        request_id: String,
+        terminal_id: Option<String>,
+        error: Option<String>,
+    },
     TerminalOutput {
         terminal_id: String,
         data: String,
@@ -318,9 +321,15 @@ fn cell(column: usize, from: &alacritty_terminal::term::cell::Cell, selected: bo
         foreground = mix(foreground, background, 0.5);
     }
     foreground = if flags.contains(Flags::HIDDEN) { background } else { readable(foreground, background, if dim { CONTRAST / 2.0 } else { CONTRAST }) };
-    let underline = [(Flags::UNDERLINE, Underline::Single), (Flags::DOUBLE_UNDERLINE, Underline::Double), (Flags::UNDERCURL, Underline::Curly), (Flags::DOTTED_UNDERLINE, Underline::Dotted), (Flags::DASHED_UNDERLINE, Underline::Dashed)]
-        .into_iter()
-        .find_map(|(flag, underline)| flags.contains(flag).then_some(underline));
+    let underline = [
+        (Flags::UNDERLINE, Underline::Single),
+        (Flags::DOUBLE_UNDERLINE, Underline::Double),
+        (Flags::UNDERCURL, Underline::Curly),
+        (Flags::DOTTED_UNDERLINE, Underline::Dotted),
+        (Flags::DASHED_UNDERLINE, Underline::Dashed),
+    ]
+    .into_iter()
+    .find_map(|(flag, underline)| flags.contains(flag).then_some(underline));
     Cell {
         column: column as u16,
         width: if flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 },
@@ -994,11 +1003,18 @@ mod tests {
 
     #[test]
     fn the_servers_words_about_its_shells_are_read() {
-        let tabs = r#"{"t":"terminalTabs","available":true,"tabs":[{"id":"t1","sessionId":"a","title":"zsh","shell":"posix"},{"id":"t2","sessionId":"a","title":"zsh 2","exitCode":1}]}"#;
+        let tabs =
+            r#"{"t":"terminalTabs","available":true,"tabs":[{"id":"t1","sessionId":"a","title":"zsh","shell":"posix"},{"id":"t2","sessionId":"a","title":"zsh 2","exitCode":1}]}"#;
         let tab = |id: &str, exit_code| Tab { id: id.into(), session_id: "a".into(), exit_code };
         assert_eq!(said(tabs), Some(Said::TerminalTabs { available: true, tabs: vec![tab("t1", None), tab("t2", Some(1))] }));
-        assert_eq!(said(r#"{"t":"terminalOpened","requestId":"r","error":"no"}"#), Some(Said::TerminalOpened { request_id: "r".into(), terminal_id: None, error: Some("no".into()) }));
-        assert_eq!(said(r#"{"t":"terminalOutput","terminalId":"t1","data":"$ ","replay":true}"#), Some(Said::TerminalOutput { terminal_id: "t1".into(), data: "$ ".into(), replay: true }));
+        assert_eq!(
+            said(r#"{"t":"terminalOpened","requestId":"r","error":"no"}"#),
+            Some(Said::TerminalOpened { request_id: "r".into(), terminal_id: None, error: Some("no".into()) })
+        );
+        assert_eq!(
+            said(r#"{"t":"terminalOutput","terminalId":"t1","data":"$ ","replay":true}"#),
+            Some(Said::TerminalOutput { terminal_id: "t1".into(), data: "$ ".into(), replay: true })
+        );
         assert_eq!(said(r#"{"t":"terminalOutput","terminalId":"t1","data":""}"#), Some(Said::TerminalOutput { terminal_id: "t1".into(), data: String::new(), replay: false }));
         assert_eq!(said(r#"{"t":"costs"}"#), None);
     }

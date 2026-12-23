@@ -10,7 +10,7 @@ use atrium_core::Part;
 use atrium_core::state::Change;
 use atrium_core::terminal::{self as engine, Cursor, Engine, Line, Mods, Palette, Pick, Pointer, Said, Shape, Tab, Underline, chunks, said};
 use rune::tok::{self, Family, TextStyle, type_};
-use rune::{Color, Cx, Drag, El, GridRow, ImePurpose, Ime, Key, KeyEvent, Phase, PointerEvent, Span, TextDecoration, Tx, WheelEvent, col, el, grid, row, text};
+use rune::{Color, Cx, Drag, El, GridRow, Ime, ImePurpose, Key, KeyEvent, Phase, PointerEvent, Span, TextDecoration, Tx, WheelEvent, col, el, grid, row, text};
 use serde_json::json;
 
 use crate::{Atrium, Place};
@@ -23,6 +23,7 @@ const PADDING: f32 = 8.0;
 const PER_FRAME: usize = 256 * 1024;
 /// How long a shell asked for may take before it is said.
 const PATIENCE: f64 = 10.0;
+const GONE: &str = "Not sent: the server is gone.";
 /// The key of what has the keyboard.
 const SCREEN: &str = "screen";
 /// Shaped once to know how wide a cell is.
@@ -49,8 +50,6 @@ enum Shell {
 pub struct Terminal {
     engine: Engine,
     shell: Shell,
-    /// the session the shell is one of
-    session: Option<String>,
     /// as said on this connection
     tabs: Option<(bool, Vec<Tab>)>,
     /// the connection was lost since the shell was attached
@@ -93,7 +92,6 @@ impl Default for Terminal {
         Self {
             engine: Engine::new(80, 24),
             shell: Shell::Waiting,
-            session: None,
             tabs: None,
             lost: false,
             replayed: false,
@@ -139,9 +137,10 @@ fn shown(app: &Atrium) -> bool {
     app.part == Some(Part::Terminal)
 }
 
-/// The colours follow the system, as the rest of the window. A program that asks for one gets the dark ones.
-// ponytail: a colour question is answered for a dark window, keep the theme in the state once one can be chosen
-const ASKED: &Palette = &Palette::DARK;
+/// The colours follow the system, as the rest of the window.
+fn palette(dark: bool) -> &'static Palette {
+    if dark { &Palette::DARK } else { &Palette::LIGHT }
+}
 
 fn running(app: &Atrium) -> Option<&str> {
     match &app.terminal.shell {
@@ -158,13 +157,14 @@ fn send(app: &mut Atrium, data: &str) -> bool {
 
 /// What the user typed or pasted: sent, or said not to be.
 fn typed(app: &mut Atrium, data: &str) {
-    if data.is_empty() {
+    // a shell that is over says so already, and how to get another
+    if data.is_empty() || matches!(app.terminal.shell, Shell::Ended(..) | Shell::Closed | Shell::Failed(_) | Shell::Unanswered(_)) {
         return;
     }
     let sent = !app.state.gone() && send(app, data);
     app.terminal.unsent = match sent {
         true => None,
-        false if app.state.gone() => Some("Not sent: the server is gone."),
+        false if app.state.gone() => Some(GONE),
         false => Some("Not sent: there is no shell to send to yet."),
     };
     app.terminal.engine.to_end();
@@ -205,11 +205,12 @@ fn open(app: &mut Atrium) {
     let (columns, rows) = terminal.engine.size();
     if app.outbox.send(&json!({ "t": "terminalOpen", "sessionId": session, "requestId": request, "cols": columns, "rows": rows })) {
         terminal.shell = Shell::Opening(request, None);
-        terminal.session = Some(session);
         terminal.told = Some((columns, rows));
         terminal.unsent = None;
         terminal.output.clear();
         terminal.engine = Engine::new(columns, rows);
+    } else {
+        terminal.unsent = Some(GONE);
     }
 }
 
@@ -243,7 +244,6 @@ fn settle(app: &mut Atrium) {
     let there = tabs.iter().find(|tab| tab.session_id == session && tab.exit_code.is_none()).map(|tab| tab.id.clone());
     match there {
         Some(id) => {
-            app.terminal.session = app.state.opened().map(str::to_owned);
             app.terminal.told = None;
             attach(app, id);
         }
@@ -260,7 +260,13 @@ fn follow(app: &mut Atrium, available: bool, tabs: Vec<Tab>) {
     let found = ours.as_ref().map(|id| tabs.iter().find(|tab| tab.id == *id).map(|tab| tab.exit_code));
     app.terminal.tabs = Some((available, tabs));
     match (ours, found) {
-        (Some(id), Some(Some(Some(code)))) => app.terminal.shell = Shell::Ended(id, code),
+        (Some(id), Some(Some(Some(code)))) => {
+            // ended while the server was away: what it said last is still to be read
+            if app.terminal.lost {
+                attach(app, id.clone());
+            }
+            app.terminal.shell = Shell::Ended(id, code);
+        }
         (Some(id), Some(Some(None))) if app.terminal.lost => attach(app, id),
         (Some(_), Some(None)) => app.terminal.shell = Shell::Closed,
         _ => settle(app),
@@ -417,7 +423,7 @@ fn drag(app: &mut Atrium, drag: &mut Drag, tx: &mut Tx) {
             engine.select(pick, column, row, right);
         }
         Pointer::Drag => {
-            // ponytail: the history moves only while the pointer does; a timer if holding still has to scroll
+            // the history moves only while the pointer does: holding still would need a timer
             if drag.y < 0.0 {
                 engine.scroll(1);
             } else if drag.y > drag.h {
@@ -564,7 +570,9 @@ fn draw(line: &Line, cursor: Option<Cursor>, width: f32, palette: &Palette) -> G
         drawn = drawn.shape(match cursor.shape {
             Shape::Beam => shape.rect([x, 0.0, 2.0, LINE], colour),
             Shape::Underline => shape.rect([x, LINE - 2.0, width, 2.0], colour),
-            _ => shape.rect([x, 0.0, width, 1.0], colour).rect([x, LINE - 1.0, width, 1.0], colour).rect([x, 0.0, 1.0, LINE], colour).rect([x + width - 1.0, 0.0, 1.0, LINE], colour),
+            _ => {
+                shape.rect([x, 0.0, width, 1.0], colour).rect([x, LINE - 1.0, width, 1.0], colour).rect([x, 0.0, 1.0, LINE], colour).rect([x + width - 1.0, 0.0, 1.0, LINE], colour)
+            }
         });
     }
     drawn
@@ -577,7 +585,7 @@ fn cursor(terminal: &Terminal) -> Option<Cursor> {
 }
 
 fn rows(terminal: &Terminal, dark: bool) -> Vec<Rc<GridRow>> {
-    let palette = if dark { &Palette::DARK } else { &Palette::LIGHT };
+    let palette = palette(dark);
     let cursor = cursor(terminal);
     let mut drawn = terminal.drawn.borrow_mut();
     let look = (dark, terminal.cell.to_bits());
@@ -626,24 +634,18 @@ impl Place for Terminal {
     fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         let dark = cx.system_dark();
         let t = tok::theme(dark);
-        let palette = if dark { &Palette::DARK } else { &Palette::LIGHT };
+        let palette = palette(dark);
         let terminal = &app.terminal;
         let (columns, _) = terminal.engine.size();
         let rows = rows(terminal, dark);
         let at = terminal.engine.cursor();
-        let measure = text(MEASURE)
-            .key("measure")
-            .font(style(400.0))
-            .absolute(0.0, 0.0)
-            .opacity(0.0)
-            .a11y_hidden()
-            .on_layout(|app: &mut Atrium, [_, _, width, _]| {
-                if width > 0.0 {
-                    app.terminal.cell = width / MEASURE.len() as f32;
-                    app.terminal.measured = true;
-                    fit(app);
-                }
-            });
+        let measure = text(MEASURE).key("measure").font(style(400.0)).absolute(0.0, 0.0).opacity(0.0).a11y_hidden().on_layout(|app: &mut Atrium, [_, _, width, _]| {
+            if width > 0.0 {
+                app.terminal.cell = width / MEASURE.len() as f32;
+                app.terminal.measured = true;
+                fit(app);
+            }
+        });
         let mut cells = grid(columns, terminal.cell, LINE, rows).key("grid").absolute(0.0, 0.0).w(f32::from(columns) * terminal.cell + 1.0);
         if let Some(cursor) = at {
             cells = cells.grid_caret(cursor.column, cursor.row);
@@ -676,7 +678,8 @@ impl Place for Terminal {
         if terminal.focused {
             // where the input method shows its choices, and what it composes
             let (column, row) = at.map_or((0, 0), |cursor| (cursor.column, cursor.row));
-            let mut caret = el().key("caret").absolute(f32::from(column) * terminal.cell, f32::from(row) * LINE).w(terminal.cell).h(LINE).ime_cursor().ime_purpose(ImePurpose::Terminal);
+            let mut caret =
+                el().key("caret").absolute(f32::from(column) * terminal.cell, f32::from(row) * LINE).w(terminal.cell).h(LINE).ime_cursor().ime_purpose(ImePurpose::Terminal);
             if !terminal.composing.is_empty() {
                 let composing = row_of_composition(&terminal.composing, palette);
                 caret = caret.child(composing);
@@ -685,34 +688,21 @@ impl Place for Terminal {
         }
         let mut all = col().key("terminal").role("region").label("Terminal").w_full().grow(1.0).min_h(0.0).fill(Color::srgb(palette.background));
         if let Some(words) = status(app) {
-            all = all.child(row().key("terminal-status").role("status").label(words.clone()).w_full().px(PADDING).py(4.0).child(text(words).font(type_::LABEL).color(t.text_secondary)));
+            all = all
+                .child(row().key("terminal-status").role("status").label(words.clone()).w_full().px(PADDING).py(4.0).child(text(words).font(type_::LABEL).color(t.text_secondary)));
         }
         // keyed: the screen is the same element, with the keyboard, whether or not something is said over it
         all.child(col().key("terminal-body").w_full().grow(1.0).min_h(0.0).padding(PADDING).child(screen))
     }
 
     fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
-        match change {
-            Change::Server if app.state.gone() => {
-                app.terminal.lost = true;
-                app.terminal.tabs = None;
-                // asked for and never answered: looked for again once the server is back
-                if matches!(app.terminal.shell, Shell::Opening(..) | Shell::Unanswered(_)) {
-                    app.terminal.shell = Shell::Waiting;
-                }
-            }
-            // another session: its own shell
-            Change::Opened if shown(app) && app.terminal.session.as_deref().is_some_and(|session| Some(session) != app.state.opened()) => {
-                if let Some(id) = running(app) {
-                    app.outbox.send(&json!({ "t": "terminalDetach", "terminalId": id }));
-                }
+        if matches!(change, Change::Server) && app.state.gone() {
+            app.terminal.lost = true;
+            app.terminal.tabs = None;
+            // asked for and never answered: looked for again once the server is back
+            if matches!(app.terminal.shell, Shell::Opening(..) | Shell::Unanswered(_)) {
                 app.terminal.shell = Shell::Waiting;
-                app.terminal.session = None;
-                app.terminal.output.clear();
-                app.terminal.engine.replay("");
-                settle(app);
             }
-            _ => {}
         }
     }
 
@@ -732,12 +722,13 @@ impl Place for Terminal {
             tx.focus_when_shown(SCREEN, false);
         }
         let mut changed = false;
+        let asked = palette(app.terminal.drawn.borrow().look.0);
         let mut left = PER_FRAME;
         while left > 0
             && let Some(piece) = next(&mut app.terminal.output, left)
         {
             left = left.saturating_sub(piece.len());
-            let answers = app.terminal.engine.feed(&piece, ASKED);
+            let answers = app.terminal.engine.feed(&piece, asked);
             send(app, &answers);
             changed = true;
         }
@@ -780,6 +771,7 @@ mod tests {
     use std::sync::mpsc::Receiver;
     use std::time::Instant;
 
+    use super::LINE;
     use atrium_core::Part;
     use atrium_core::link::{News, Outbox};
     use atrium_core::state;
@@ -788,8 +780,6 @@ mod tests {
     use serde_json::{Value, json};
 
     use crate::{Atrium, app};
-
-    const CELL: f32 = super::LINE;
 
     struct Window {
         rt: Runtime<Atrium>,
@@ -882,7 +872,7 @@ mod tests {
         fn cell(&self, column: f32, row: f32) -> (f32, f32) {
             let [x, y, ..] = self.rt.presented("screen").expect("the screen").0;
             let width = self.rt.state.terminal.cell_width();
-            (x + (column + 0.25) * width, y + (row + 0.5) * CELL)
+            (x + (column + 0.25) * width, y + (row + 0.5) * LINE)
         }
 
         fn drag(&mut self, from: (f32, f32), to: (f32, f32)) {
@@ -1034,7 +1024,7 @@ mod tests {
         let at = window.cell(2.0, 1.0);
         window.click(at);
         assert_eq!(window.typed(), "\x1b[<0;3;2M\x1b[<0;3;2m");
-        window.rt.wheel_event(WheelEvent::new(0.0, CELL).at(at.0, at.1));
+        window.rt.wheel_event(WheelEvent::new(0.0, LINE).at(at.0, at.1));
         window.frame();
         assert_eq!(window.typed(), "\x1b[<64;3;2M");
     }
@@ -1045,7 +1035,7 @@ mod tests {
         let mut window = Window::attached(&said);
         assert!(!window.screen().contains("line 100\n"));
         let at = window.cell(1.0, 1.0);
-        window.rt.wheel_event(WheelEvent::new(0.0, 70.0 * CELL).at(at.0, at.1));
+        window.rt.wheel_event(WheelEvent::new(0.0, 70.0 * LINE).at(at.0, at.1));
         window.says("line 100");
         window.text("x");
         assert!(!window.screen().contains("line 100\n"), "{}", window.screen());
@@ -1070,7 +1060,11 @@ mod tests {
         assert!(window.rt.take_url_requests().is_empty());
         // past the time of a double click
         window.rt.frame(1.0);
-        window.rt.physical_input(PhysicalInput::Modifiers(if cfg!(target_os = "macos") { Mods { cmd: true, logo: true, ..Mods::default() } } else { Mods { cmd: true, ctrl: true, ..Mods::default() } }));
+        window.rt.physical_input(PhysicalInput::Modifiers(if cfg!(target_os = "macos") {
+            Mods { cmd: true, logo: true, ..Mods::default() }
+        } else {
+            Mods { cmd: true, ctrl: true, ..Mods::default() }
+        }));
         window.click(at);
         assert_eq!(window.rt.take_url_requests(), ["https://example.com/page"]);
     }
@@ -1112,10 +1106,48 @@ mod tests {
         window.hears(tabs(json!([{ "id": "t1", "sessionId": "a", "title": "zsh", "exitCode": 3 }])));
         window.says("The shell ended (code 3)");
         window.text("ls");
+        window.says("The shell ended (code 3)");
         let sent = window.sent();
         assert!(sent.is_empty(), "{sent:?}");
         window.key(Key::Enter, Mods::default());
         assert_eq!(opens(&window.sent()).len(), 1);
+    }
+
+    #[test]
+    fn a_shell_that_ended_while_the_server_was_away_is_read_to_its_end() {
+        let mut window = Window::attached("$ make");
+        window.gone();
+        window.up.store(true, Ordering::SeqCst);
+        window.hears(hello());
+        window.hears(tabs(json!([{ "id": "t1", "sessionId": "a", "title": "zsh", "exitCode": 0 }])));
+        assert!(window.sent().contains(&json!({ "t": "terminalAttach", "terminalId": "t1" })));
+        window.hears(output("t1", "$ make\r\nmake: done", true));
+        window.says("make: done");
+        window.says("The shell ended (code 0)");
+    }
+
+    #[test]
+    fn enter_with_the_server_gone_says_it_was_not_sent() {
+        let mut window = Window::attached("$ exit");
+        window.hears(tabs(json!([{ "id": "t1", "sessionId": "a", "title": "zsh", "exitCode": 0 }])));
+        window.gone();
+        window.key(Key::Enter, Mods::default());
+        window.says("Not sent: the server is gone.");
+    }
+
+    #[test]
+    fn a_program_that_asks_for_the_background_gets_the_one_on_screen() {
+        let (outbox, up, sent) = Outbox::kept();
+        let (_, news) = unbounded();
+        let rt = app(Atrium::new(outbox, news, None, Some(Part::Terminal))).headless_runtime((1200., 800.), Env { system_dark: false, scale: 1.0 });
+        let mut window = Window { rt, sent, up };
+        window.frame();
+        window.hears(hello());
+        window.hears(tabs(json!([tab("t1")])));
+        window.hears(output("t1", "$ ", true));
+        window.sent();
+        window.hears(output("t1", "\x1b]11;?\x07", false));
+        assert_eq!(window.typed(), "\x1b]11;rgb:ffff/ffff/ffff\x07");
     }
 
     #[test]
