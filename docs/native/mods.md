@@ -69,14 +69,14 @@ The hidden window is not quite a shown one: Rune draws no frame there (tried: th
 
 ## Linux
 
-The page is drawn by a second program, `atrium-webview` (`native/app/src/bin/`), which Atrium starts for each page and finds beside itself. It puts a WebKitGTK view (wry) in the X11 window Rune holds for the panel, so Rune's cut, hiding and clipping apply to it. One JSON a line goes each way (`desktop/webview.rs`); the page's address is given on its input, not among its arguments.
+The page is drawn by a second program, `atrium-webview` (`native/app/src/bin/`), which Atrium starts for each page and finds beside itself. It puts a WebKitGTK view (wry) in the X11 window Rune holds for the panel, so Rune's cut, hiding and clipping apply to it. One JSON a line goes each way (`desktop/webview.rs`); the page's address is given on its input, not among its arguments. On Linux wry does not say which frame sends a message, and every frame has the channel: the window's own scripts, which run in the page only, begin what they send with a secret made for that page, and the rest is not heard.
 
 Why a program of its own and not a loop of GTK turned at each frame:
 
 - Atrium then asks the system for no GTK and no WebKitGTK to start, and says in the panel which library is missing (release build: `libc`, `libm`, `libgcc_s` only; a debug build still links them, rustc sharing generic code with wry's own objects).
 - A page that dies or hangs takes nothing with it, and a window left alone is not woken to turn another toolkit's loop.
 
-On a Wayland desktop with X11 beside it (XWayland), the window is drawn through X11 when pages can be drawn (`choose_display`), and `WAYLAND_DISPLAY` is kept as `ATRIUM_WAYLAND_DISPLAY`. Without X11 the panel says mods need it. The helper runs with `WEBKIT_DISABLE_DMABUF_RENDERER=1`: with that renderer, what the menu had covered stayed black (tried under Xvfb, not on a real GPU).
+On a Wayland desktop with X11 beside it (XWayland), the window is drawn through X11 when pages can be drawn (`choose_display`): `WAYLAND_DISPLAY` is blank while the window chooses and is given back at the first frame, for the browser and the other programs started from Atrium. Without X11 the panel says mods need it. The helper runs with `WEBKIT_DISABLE_DMABUF_RENDERER=1`: with that renderer, what the menu had covered stayed black (tried under Xvfb, not on a real GPU).
 
 Tried in a container, under Xvfb with Openbox, against the throwaway server, release build, mouse and keys sent by `xdotool`: the page gets theme and sessions; a click and keys reach it and the keyboard goes back to Atrium's message box; the menu is cut out of the page and closes by its button, Escape or a press in the page; hide, show, reload, window resize, mod removed and put back; its web process killed and the helper frozen are both said; a link goes to the browser and a redirect out of the mod is refused; the helper ends with its page and with Atrium; without WebKitGTK the panel says so and the rest works; with a Weston session beside Xvfb the window takes X11. At 192 dpi the page follows the window, but fields and buttons with no style of their own come out bigger (WebKitGTK's).
 

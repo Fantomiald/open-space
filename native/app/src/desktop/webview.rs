@@ -5,15 +5,49 @@
 //! without WebKitGTK and can say that it is missing, a page that dies takes nothing with it, and no loop of GTK has to
 //! be turned beside the window's.
 
-use crate::Place;
+use crate::{Atrium, Place};
 
 #[derive(Default)]
 pub struct WebView;
 
-impl Place for WebView {}
+impl Place for WebView {
+    /// The first frame comes after the window has chosen how it is drawn.
+    fn poll(_: &mut Atrium, _: f64, _: &mut rune::Tx) -> bool {
+        #[cfg(any(target_os = "linux", test))]
+        give_back();
+        false
+    }
+}
 
 /// Tells the window of a mouse button going down in the page, so that the menu closes: Rune hears nothing of it.
 pub const PRESS: &str = r#"addEventListener('mousedown', () => window.ipc.postMessage('{"openSpace":"pressed"}'), true)"#;
+
+/// `script`, each thing it sends the window begun with `key`. For WebKitGTK: wry names every message with the address of
+/// the top page, whichever frame sent it, and a frame from elsewhere cannot read a script of the page around it.
+pub fn signed(script: &str, key: &str) -> String {
+    script.replace("window.ipc.postMessage(", &format!("window.ipc.postMessage('{key}'+"))
+}
+
+#[cfg(any(target_os = "linux", test))]
+std::thread_local!(static ASIDE: std::cell::Cell<Option<(&'static str, std::ffi::OsString)>> = const { std::cell::Cell::new(None) });
+
+/// Blanks the variable `name` until [`give_back`], on the same thread. Blank and not removed: its place in the
+/// environment stays, so that giving it back moves nothing under a thread that reads.
+#[cfg(any(target_os = "linux", test))]
+fn set_aside(name: &'static str) {
+    let Some(value) = std::env::var_os(name) else { return };
+    // SAFETY: called while there is one thread
+    unsafe { std::env::set_var(name, "") };
+    ASIDE.set(Some((name, value)));
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn give_back() {
+    if let Some((name, value)) = ASIDE.take() {
+        // SAFETY: the entry is there since `set_aside`, so only its value changes; Rust's own readers take a lock
+        unsafe { std::env::set_var(name, value) };
+    }
+}
 
 /// What a web view tells the window.
 #[derive(Debug, PartialEq)]
@@ -74,20 +108,15 @@ fn has_variable(name: &str) -> bool {
 }
 
 /// Rune draws its window with Wayland when it can, where no web view can be put in it: goes through XWayland when there
-/// is one and pages can be drawn. The desktop's variable is kept in `ATRIUM_WAYLAND_DISPLAY` for the programs started
-/// from here. To call first, while there is one thread.
+/// is one and pages can be drawn. `WAYLAND_DISPLAY` is blank only until the first frame, so that the browser and the
+/// other programs started from here have it. To call first, while there is one thread.
 pub fn choose_display() {
     #[cfg(all(not(test), target_os = "linux"))]
     if wants_xwayland(has_variable) && why_not().is_none() {
-        let kept = std::env::var_os("WAYLAND_DISPLAY");
+        set_aside("WAYLAND_DISPLAY");
+        // a connection already open, which no other program could use
         // SAFETY: nothing else runs yet
-        unsafe {
-            if let Some(kept) = kept {
-                std::env::set_var("ATRIUM_WAYLAND_DISPLAY", kept);
-            }
-            std::env::remove_var("WAYLAND_DISPLAY");
-            std::env::remove_var("WAYLAND_SOCKET");
-        }
+        unsafe { std::env::remove_var("WAYLAND_SOCKET") };
     }
 }
 
@@ -164,10 +193,11 @@ pub mod helper {
                 _ => return Err("this window is not drawn with X11".to_owned()),
             };
             let own = atrium_core::state::workspace::modview::base(url);
-            let scripts = [atrium_core::state::workspace::modview::bridge(own), super::PRESS.to_owned()];
+            let secret = secret();
+            let scripts = [atrium_core::state::workspace::modview::bridge(own), super::PRESS.to_owned()].map(|script| super::signed(&script, &secret));
             // on its input and not among its arguments, which anyone on the computer reads: the address holds a key
             let first = json!({ "parent": parent, "url": url, "scripts": scripts, "size": [size.0, size.1] });
-            Self::start(&program(), &first, move || {
+            Self::start(&program(), &first, secret, move || {
                 if let Some(wake) = &wake {
                     wake();
                 }
@@ -175,12 +205,13 @@ pub mod helper {
             .map_err(|error| error.to_string())
         }
 
-        /// Starts `program`, told `first`; `wake` is called after each thing it says.
-        pub fn start(program: &Path, first: &Value, wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
+        /// Starts `program`, told `first`; `wake` is called after each thing it says. Of what the page sends, only what
+        /// begins with `secret` is heard.
+        pub fn start(program: &Path, first: &Value, secret: String, wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
             let mut command = Command::new(program);
             command.stdin(Stdio::piped()).stdout(Stdio::piped()).env("GDK_BACKEND", "x11").env_remove("ATRIUM_PAIR");
             // WebKitGTK's DMA-BUF renderer leaves black what a menu covered, in the window wry puts the page in
-            command.env("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            command.env("WEBKIT_DISABLE_DMABUF_RENDERER", "1").env_remove("WAYLAND_DISPLAY");
             let mut child = command.spawn()?;
             let (mut input, output) = (child.stdin.take().expect("piped"), child.stdout.take().expect("piped"));
             // written from a thread: a helper that stops reading must not stop the window
@@ -196,7 +227,7 @@ pub mod helper {
             let (say, heard) = channel();
             std::thread::spawn(move || {
                 for line in BufReader::new(output).lines().map_while(Result::ok) {
-                    if let Some(one) = read(&line) {
+                    if let Some(one) = read(&line, &secret) {
                         if say.send(one).is_err() {
                             return;
                         }
@@ -243,11 +274,18 @@ pub mod helper {
         }
     }
 
+    /// What no frame can guess: std seeds these from the system's random numbers.
+    #[cfg(target_os = "linux")]
+    fn secret() -> String {
+        use std::hash::{BuildHasher, RandomState};
+        [0, 1].map(|part| format!("{:016x}", RandomState::new().hash_one(part))).concat()
+    }
+
     /// One line of the helper; a library may write others.
-    fn read(line: &str) -> Option<Heard> {
+    fn read(line: &str, secret: &str) -> Option<Heard> {
         let one: Value = serde_json::from_str(line).ok()?;
         if let Some(said) = one["said"].as_str() {
-            Some(Heard::Said(said.to_owned()))
+            said.strip_prefix(secret).map(|said| Heard::Said(said.to_owned()))
         } else if let Some(left) = one["left"].as_str() {
             Some(Heard::Left(left.to_owned()))
         } else {
@@ -263,7 +301,8 @@ pub mod helper {
 
     /// Why `program` cannot draw a page here, in words for the user.
     pub fn probe(program: &Path, patience: Duration) -> Option<String> {
-        let spawned = Command::new(program).arg("--probe").env("GDK_BACKEND", "x11").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn();
+        let spawned =
+            Command::new(program).arg("--probe").env("GDK_BACKEND", "x11").env_remove("WAYLAND_DISPLAY").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn();
         let Ok(mut child) = spawned else { return Some("Mods cannot be shown: atrium-webview is not beside Atrium.".to_owned()) };
         let end = Instant::now() + patience;
         let status = loop {
@@ -293,7 +332,14 @@ pub mod helper {
 
 #[cfg(test)]
 mod tests {
-    use super::{top_only, wants_xwayland};
+    use atrium_core::Part;
+    use atrium_core::net::link::{self, Link};
+    use atrium_core::state::workspace::modview::bridge;
+    use futures::channel::mpsc::unbounded;
+    use rune::Env;
+
+    use super::{PRESS, set_aside, signed, top_only, wants_xwayland};
+    use crate::{Atrium, app};
 
     #[test]
     fn a_wayland_desktop_with_x11_beside_goes_through_it() {
@@ -303,6 +349,31 @@ mod tests {
         assert!(!wants_xwayland(set(&["DISPLAY"])), "already X11");
         assert!(!wants_xwayland(set(&["WAYLAND_DISPLAY"])), "no X11 to go through");
         assert!(!wants_xwayland(set(&[])));
+    }
+
+    #[test]
+    fn all_that_the_windows_own_scripts_send_is_signed() {
+        for script in [bridge("http://demo.localhost:9/mods/k3y/demo/"), PRESS.to_owned()] {
+            let signed = signed(&script, "k1");
+            assert!(signed.contains("window.ipc.postMessage('k1'+"), "{signed}");
+            assert_eq!(signed.matches("ipc.postMessage(").count(), signed.matches("ipc.postMessage('k1'+").count(), "one goes unsigned: {signed}");
+        }
+    }
+
+    #[test]
+    fn the_desktops_variable_is_given_back_once_the_window_is_drawn() {
+        // no other test reads this name
+        const NAME: &str = "ATRIUM_TEST_SET_ASIDE";
+        // SAFETY: a name of its own, and Rust's own reads of the environment take the same lock
+        unsafe { std::env::set_var(NAME, "wayland-7") };
+        set_aside(NAME);
+        assert_eq!(std::env::var(NAME).as_deref(), Ok(""), "blank while the window chooses");
+        let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
+        let (_send, news) = unbounded();
+        let mut rt = app(Atrium::new(outbox, news, None, None::<Part>)).headless_runtime((800., 600.), Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(std::env::var(NAME).as_deref(), Ok("wayland-7"), "a program started from here has it");
     }
 
     #[test]
@@ -339,7 +410,7 @@ mod helper_tests {
         let end = Instant::now() + Duration::from_secs(5);
         loop {
             let woken = woken.clone();
-            match Web::start(program, &json!({ "url": "u" }), move || {
+            match Web::start(program, &json!({ "url": "u" }), "k1".to_owned(), move || {
                 let _ = woken.send(());
             }) {
                 Ok(web) => return (web, wakes),
@@ -363,9 +434,9 @@ mod helper_tests {
 
     #[test]
     fn it_is_started_to_draw_on_x11_without_what_it_has_no_use_for() {
-        let program = script("env", r#"printf '{"said":"%s %s %s"}\n' "$GDK_BACKEND" "$WEBKIT_DISABLE_DMABUF_RENDERER" "${ATRIUM_PAIR-none}""#);
+        let program = script("env", r#"printf '{"said":"k1%s %s %s %s"}\n' "$GDK_BACKEND" "$WEBKIT_DISABLE_DMABUF_RENDERER" "${ATRIUM_PAIR-none}" "${WAYLAND_DISPLAY-none}""#);
         let (web, wakes) = start(&program);
-        assert_eq!(next(&web, &wakes), Heard::Said("x11 1 none".to_owned()));
+        assert_eq!(next(&web, &wakes), Heard::Said("x11 1 none none".to_owned()));
     }
 
     #[test]
@@ -375,7 +446,8 @@ mod helper_tests {
             r#"read first
 echo '{"loaded":true}'
 echo 'noise of a library'
-echo '{"said":"{\"openSpace\":\"ready\"}"}'
+echo '{"said":"{\"openSpace\":\"size\",\"height\":90}"}'
+echo '{"said":"k1{\"openSpace\":\"ready\"}"}'
 printf '{"left":%s}\n' "$(printf '%s' "$first" | sed 's/.*"url":\("[^"]*"\).*/\1/')""#,
         );
         let (web, wakes) = start(&program);
@@ -387,7 +459,7 @@ printf '{"left":%s}\n' "$(printf '%s' "$first" | sed 's/.*"url":\("[^"]*"\).*/\1
 
     #[test]
     fn scripts_and_sizes_reach_it_as_lines_and_it_ends_with_the_page() {
-        let program = script("lines", r#"read first; while read line; do printf '{"said":%s}\n' "\"$(printf '%s' "$line" | sed 's/"/\\"/g')\""; done"#);
+        let program = script("lines", r#"read first; while read line; do printf '{"said":%s}\n' "\"k1$(printf '%s' "$line" | sed 's/"/\\"/g')\""; done"#);
         let (web, wakes) = start(&program);
         web.resize((640, 480));
         web.tell("a()");

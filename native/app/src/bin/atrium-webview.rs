@@ -95,7 +95,7 @@ mod linux {
         let holder = Holder(open["parent"].as_u64().unwrap_or_default() as std::ffi::c_ulong);
         let url = open["url"].as_str().unwrap_or_default();
         let own = base(url).to_owned();
-        let (spoken, kept, left) = (own.clone(), own.clone(), own);
+        let (kept, left) = (own.clone(), own);
         let mut builder = wry::WebViewBuilder::new()
             .with_url(url)
             .with_on_page_load_handler(|event, _| {
@@ -103,12 +103,8 @@ mod linux {
                     say(&json!({ "loaded": true }));
                 }
             })
-            .with_ipc_handler(move |request| {
-                // every frame has the channel: only the mod's own page is listened to
-                if request.uri().to_string().starts_with(&spoken) {
-                    say(&json!({ "said": request.into_body() }));
-                }
-            })
+            // every frame has the channel and wry does not say which one speaks: the window hears what is signed
+            .with_ipc_handler(|request| say(&json!({ "said": request.into_body() })))
             .with_navigation_handler(move |to| stays(&to, &kept))
             .with_new_window_req_handler(move |to, _| {
                 if leaving(&to, &left) {
