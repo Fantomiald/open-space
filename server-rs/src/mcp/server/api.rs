@@ -1,0 +1,291 @@
+//! What the tools reach of Atrium (`OpenSpaceApi` of server/mcp.ts), and the values only they exchange. The server is
+//! given one by the part that plugs it in; a test gives it `fake::FakeApi`.
+
+use futures_util::future::LocalBoxFuture;
+use serde::Serialize;
+use shared::types::{
+    AccountInfo, AccountsBrowser, Agent, AgentRole, Dashboard, Effort, FollowMode, LaunchChoice, LibraryAgent, ListSections, ModInfo, ModSettings, PermissionDecision, Preferences,
+    PullRequestLink, RunTune, SessionInfo, SpawnedPolicy, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TuneChange, WorkerCli, WorkerInfo,
+    WorkerKind, WorkerModel,
+};
+
+use super::Caller;
+use crate::agents::acp::types::WorkerScope;
+use crate::base::json::{Json, Value};
+
+/// What an `async` method answers: `Err` holds the words of what went wrong, which the agent reads.
+pub type ApiFuture<'a, T> = LocalBoxFuture<'a, Result<T, String>>;
+
+/// The Claude accounts the sessions can run on, the main one first, and the default one's id.
+#[derive(Debug, Clone, Default)]
+pub struct Accounts {
+    pub list: Vec<AccountInfo>,
+    pub default_id: String,
+}
+
+/// How many sessions may be alive at once, how many of them runs and pipeline agents may take, how many are, and who sets
+/// the number.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Places {
+    pub max: u32,
+    pub for_runs: u32,
+    pub live: u32,
+    /// "settings" or "OFFICE_MAX_LIVE"
+    pub set_by: &'static str,
+}
+
+/// A session to start, like the page does.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StartOptions {
+    pub cwd: String,
+    pub prompt: String,
+    pub name: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<Effort>,
+    pub isolate: bool,
+    pub resume_id: Option<String>,
+    pub permission_mode: Option<String>,
+    pub role: Option<String>,
+    /// Remote Control on
+    pub remote: bool,
+    pub account: Option<String>,
+    /// the session that asks
+    pub spawned_by: Option<String>,
+    /// what becomes of the new session once done
+    pub afterwards: Option<SpawnedPolicy>,
+    pub provider: Option<WorkerCli>,
+    pub from_run: bool,
+}
+
+/// An agent a session may run on besides Claude; `refusal`: why it cannot start one now, None when it can. `efforts`:
+/// Claude Code's efforts its own effort option takes, as it last said (None: unknown, or it has no such option).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionAgent {
+    pub cli: WorkerCli,
+    pub name: String,
+    pub refusal: Option<String>,
+    pub models: Vec<WorkerModel>,
+    pub model: String,
+    pub efforts: Option<Vec<Effort>>,
+}
+
+/// What a session hands to an external agent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DelegateRequest {
+    pub worker: WorkerCli,
+    pub kind: WorkerKind,
+    pub task: String,
+    pub model: Option<String>,
+    pub scope: WorkerScope,
+}
+
+/// The external agent a task was handed to.
+#[derive(Debug, Clone, Serialize)]
+pub struct Delegated {
+    pub id: String,
+    pub name: String,
+}
+
+/// A bot of the user, as a tool names it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bot {
+    pub id: String,
+    pub name: String,
+    pub username: Option<String>,
+}
+
+/// The pull request a session names: its address, or its number in the origin repository of its folder.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PullRequestAsked {
+    Url(String),
+    Number(u64),
+}
+
+#[derive(Debug, Clone)]
+pub struct CreatedMod {
+    pub r#mod: ModInfo,
+    /// the session that writes it, when one was started
+    pub session_id: Option<String>,
+}
+
+/// Whether a session is on that browser already, or goes on with it once its turn ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BrowserSwitch {
+    Switching,
+    Same,
+}
+
+/// Where a pipeline agent's words went; `paused`, `halted`: they wait.
+#[derive(Debug, Clone, Default)]
+pub struct TeamSaid {
+    pub to: Vec<String>,
+    pub paused: bool,
+    pub halted: bool,
+}
+
+/// Why a session has no say in a pipeline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TeamGone {
+    NotInTeam,
+    Ended,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SendBackRefusal {
+    Unknown,
+    Ended,
+    Own,
+    NotDone,
+    TooMany,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VerdictRefusal {
+    NotInTeam,
+    Ended,
+    Lead,
+    Done,
+}
+
+/// Names that no pipeline knows, and those it does.
+#[derive(Debug, Clone)]
+pub struct LostTags {
+    pub tags: Vec<String>,
+    pub names: Vec<String>,
+}
+
+/// What the tools reach of Atrium (index.ts). A method that answers a `Result` fails where today's throws, such as for a
+/// session that is unknown.
+pub trait OpenSpaceApi {
+    fn triggers(&self) -> Vec<Trigger>;
+    fn last_runs(&self) -> Vec<TriggerRun>;
+    /// `by`: who changes it; the version it replaces goes in its history, and the user is told
+    fn save_trigger<'a>(&'a self, id: Option<&'a str>, raw: Json, by: TriggerAuthor) -> ApiFuture<'a, Result<Trigger, TriggerError>>;
+    fn run_trigger<'a>(&'a self, id: &'a str, tune: RunTune) -> ApiFuture<'a, TriggerRun>;
+    /// removes the trigger and its keys, kept among the deleted ones (restorable) and told to the user; false when there is
+    /// no such trigger
+    fn delete_trigger<'a>(&'a self, id: &'a str, by: TriggerAuthor) -> ApiFuture<'a, bool>;
+    /// whether a trigger's runs are given keys (only their names are known here)
+    fn trigger_has_keys(&self, id: &str) -> bool;
+    /// starts a session like the page (crew name, trust rules)
+    fn start_session(&self, options: StartOptions) -> ApiFuture<'_, SessionInfo>;
+    fn accounts(&self) -> Accounts;
+    /// the agents a session may run on besides Claude, each with why it cannot start one now
+    fn session_agents(&self) -> Vec<SessionAgent>;
+    /// the models Claude Code lists, empty until it did
+    fn claude_models(&self) -> Vec<String>;
+    /// the session goes on on another account (its next message starts on it); false when it cannot
+    fn set_account(&self, session_id: &str, account: &str) -> Result<bool, String>;
+    fn agents(&self) -> Vec<LibraryAgent>;
+    /// `fields.id` is empty: the library gives one; None when it is full
+    fn create_agent(&self, fields: Agent) -> ApiFuture<'_, Option<LibraryAgent>>;
+    fn roles<'a>(&'a self, cwd: &'a str) -> ApiFuture<'a, Vec<AgentRole>>;
+    fn settings(&self) -> Preferences;
+    fn places(&self) -> Places;
+    /// whether a run may start one more session now (it may let an idle one go to make it room)
+    fn place_for_run(&self) -> bool;
+    fn change_settings(&self, changes: Json) -> ApiFuture<'_, ()>;
+    /// the folder of the calling session, for what is created without one
+    fn caller_folder(&self, caller: &Caller) -> Option<String>;
+    fn sessions(&self) -> Vec<SessionInfo>;
+    /// the name SendMessage reaches the session by, when it is not its `name`
+    fn address(&self, session_id: &str) -> Option<String>;
+    /// what the session said last, "" when nothing yet
+    fn last_words(&self, session_id: &str) -> String;
+    fn send(&self, session_id: &str, text: &str, caller: &Caller) -> Result<(), String>;
+    /// a bot's words as its relay passes them on
+    fn relay(&self, _bot_id: &str, words: &str) -> String {
+        words.to_owned()
+    }
+    fn answer(&self, session_id: &str, request_id: &str, decision: PermissionDecision) -> Result<(), String>;
+    /// `answers`: question text to the label of the option chosen, strings only
+    fn reply(&self, session_id: &str, request_id: &str, answers: Json) -> Result<(), String>;
+    fn interrupt(&self, session_id: &str) -> Result<(), String>;
+    /// puts the session to rest (like Rest in Atrium): its process and browser go, it no longer counts among the live ones
+    fn rest<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, ()>;
+    fn remote(&self, session_id: &str, enabled: bool) -> Result<(), String>;
+    fn rename(&self, session_id: &str, name: &str) -> Result<(), String>;
+    fn set_tags(&self, session_id: &str, tags: &[String]) -> Result<(), String>;
+    fn dismiss_suggested_tag(&self, session_id: &str) -> Result<(), String>;
+    /// renames a tag everywhere: the sessions, the pipeline runs, Your tags and the sections filed by tag
+    fn rename_tag<'a>(&'a self, from: &'a str, to: &'a str) -> ApiFuture<'a, ()>;
+    /// changes the model, effort or permission mode of a session, at once if its process runs
+    fn tune<'a>(&'a self, session_id: &'a str, change: TuneChange) -> ApiFuture<'a, ()>;
+    /// a copy of the session's conversation, as Duplicate in Atrium
+    fn duplicate<'a>(&'a self, session_id: &'a str) -> ApiFuture<'a, SessionInfo>;
+    /// replaces what the session leaves pending with these lines, untrusted (shared pending tidies them); returns those
+    /// the user removed before, left out
+    fn set_pending(&self, session_id: &str, items: &[Value]) -> Result<Vec<String>, String>;
+    /// closes the session once its turn ends (`quiet`: nothing in it for the user, the bots are not told it finished)
+    fn finish(&self, session_id: &str, quiet: bool);
+    /// switch_browser, the user's yes given: the session goes on with that browser once its turn ends
+    fn switch_browser(&self, session_id: &str, browser: AccountsBrowser) -> Result<BrowserSwitch, String>;
+    /// keep_signed_in, the user's yes given: adds the site to the shared browser's kept ones (Preferences.kept_sites)
+    fn keep_site<'a>(&'a self, site: &'a str) -> ApiFuture<'a, ()>;
+    /// the user's bots, to name in a trigger's `messengers`
+    fn bots(&self) -> Vec<Bot>;
+    fn mods(&self) -> Vec<ModInfo>;
+    /// a new mod's folder, and the session that writes it as the Mods panel makes them unless `by_session` is false (the
+    /// caller writes it)
+    fn create_mod<'a>(&'a self, request: &'a str, by_session: bool, from_run: bool) -> ApiFuture<'a, CreatedMod>;
+    /// the rules for writing a mod (the mods folder's CLAUDE.md)
+    fn mod_guide(&self) -> String;
+    /// the change asked of a mod, to its open session or a new one in its folder (that session's id); None when there is no
+    /// such mod
+    fn edit_mod<'a>(&'a self, id: &'a str, request: &'a str, from_run: bool) -> ApiFuture<'a, Option<String>>;
+    /// keeps these dashboards of mods (Preferences.dashboards), every page shown them at once
+    fn save_dashboards(&self, dashboards: Vec<Dashboard>) -> ApiFuture<'_, ()>;
+    fn save_list_sections(&self, sections: ListSections) -> ApiFuture<'_, ()>;
+    /// the mod's name, icon and pace as the settings of its window change them; `env` as given (a name with "" keeps its
+    /// value)
+    fn configure_mod<'a>(&'a self, id: &'a str, settings: ModSettings) -> ApiFuture<'a, ()>;
+    /// puts the mod's folder in the Trash; false when there is no such mod
+    fn delete_mod<'a>(&'a self, id: &'a str) -> ApiFuture<'a, bool>;
+    /// sends a file of an allowed folder to a bot's chat
+    fn send_file<'a>(&'a self, bot_id: &'a str, file: &'a str, caption: &'a str) -> ApiFuture<'a, ()>;
+    /// the model a bot's agent answers with from its next message on, its conversation kept
+    fn set_bot_model(&self, bot_id: &str, model: &str);
+    /// `session_id`: the session that writes, whose name leads the text and whose reply comes back to it; None from the
+    /// external program: plain text, no session to answer
+    fn notify<'a>(&'a self, bot_id: &'a str, session_id: Option<&'a str>, text: &'a str) -> ApiFuture<'a, ()>;
+    fn follow(&self, bot_id: &str, session_id: &str, mode: FollowMode);
+    /// reads a pull request from its forge and links it to the session, or updates it
+    fn link_pull_request<'a>(&'a self, session_id: &'a str, asked: PullRequestAsked, watch: bool) -> ApiFuture<'a, PullRequestLink>;
+    /// watches a pull request linked to the session, or stops; None when it is not linked
+    fn watch_pull_request(&self, session_id: &str, url: &str, watched: bool) -> Option<PullRequestLink>;
+
+    // the external agents a session delegates to
+    fn workers_available(&self) -> Vec<WorkerCli>;
+    /// the available agents that draw, first one first
+    fn image_workers(&self) -> Vec<WorkerCli>;
+    fn delegate(&self, session_id: &str, request: DelegateRequest) -> Result<Delegated, String>;
+    fn list_workers(&self, session_id: &str) -> Vec<WorkerInfo>;
+    /// false when the session has no such worker
+    fn stop_worker(&self, session_id: &str, id: &str) -> bool;
+
+    // pipelines
+    fn teams(&self) -> Vec<Team>;
+    fn team_runs(&self) -> Vec<TeamRun>;
+    fn save_team<'a>(&'a self, id: Option<&'a str>, raw: Json) -> ApiFuture<'a, Result<Team, TeamError>>;
+    /// `auto`: an automaton's run launches it, it closes by itself once done
+    fn launch_team<'a>(&'a self, id: &'a str, task: &'a str, account: Option<&'a str>, choices: Vec<LaunchChoice>, auto: bool) -> ApiFuture<'a, TeamRun>;
+    /// the team run a session belongs to, and who it is in it (the lead, or a member id)
+    fn team_of(&self, session_id: &str) -> Option<(TeamRun, String)>;
+    fn team_status(&self, run_id: &str) -> Value;
+    fn start_teammate<'a>(&'a self, run_id: &'a str, member_id: &'a str) -> ApiFuture<'a, bool>;
+    fn team_lost_tags(&self, _run_id: &str, _text: &str) -> Option<LostTags> {
+        None
+    }
+    fn team_say<'a>(&'a self, session_id: &'a str, text: &'a str, news: bool) -> ApiFuture<'a, Result<TeamSaid, TeamGone>>;
+    /// sends a done member back to work with a note, from a session of its run
+    fn team_send_back<'a>(&'a self, run_id: &'a str, member_id: &'a str, note: &'a str, from: &'a str) -> ApiFuture<'a, Result<(), SendBackRefusal>>;
+    fn tag_team_run<'a>(&'a self, run_id: &'a str, tags: Vec<String>) -> ApiFuture<'a, ()>;
+    /// ends a pipeline run and puts its sessions to rest
+    fn stop_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, ()>;
+    fn halt_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, bool>;
+    fn continue_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, bool>;
+    fn reopen_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, ()>;
+    fn rename_team_run<'a>(&'a self, run_id: &'a str, name: &'a str) -> ApiFuture<'a, ()>;
+    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str) -> ApiFuture<'a, Result<(), VerdictRefusal>>;
+}
