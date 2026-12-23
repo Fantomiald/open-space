@@ -628,6 +628,18 @@ mod tests {
         assert_eq!(changed_fields(&hook(), &other), ["name", "maxCost", "restrict"]);
     }
 
+    /// A field added to a trigger must be compared too, or its change is not kept in the history.
+    #[test]
+    fn compares_every_field_of_a_trigger_but_enabled() {
+        let script = parse_trigger_script(&json!({ "command": "x" }));
+        let full = TriggerInput { provider: Some("codex".into()), at_once: Some(Num(2.0)), script, ..hook() };
+        let mut fields: Vec<String> = object_of(&full).keys().filter(|key| *key != "enabled").cloned().collect();
+        let mut compared = COMPARED.map(str::to_owned).to_vec();
+        fields.sort();
+        compared.sort();
+        assert_eq!(fields, compared);
+    }
+
     fn input(fields: Value) -> Result<TriggerInput, TriggerError> {
         let mut raw = json!({ "name": "News", "cwd": "/work/app", "prompt": "Read them." });
         for (key, value) in fields.as_object().expect("fields") {

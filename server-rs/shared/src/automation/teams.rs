@@ -17,7 +17,7 @@ use crate::accounts::messengers::is_messenger_id;
 use crate::lists::js;
 use crate::lists::mentions::Names;
 use crate::types::{
-    Effort, Finish, KoPolicy, LateAction, MemberStep, Num, OrEmpty, PermissionMode, PostKind, PullRequestEvent, SpawnedPolicy, Team, TeamError, TeamInput, TeamLead, TeamLimit,
+    Effort, Finish, KoPolicy, LateAction, MemberStep, Num, OrEmpty, PermissionMode, PostKind, PullRequestEvent, SpawnedPolicy, TeamError, TeamInput, TeamLead, TeamLimit,
     TeamMember, TeamRun, TeamRunMember, TeamSpot, TeamWait, TeamsState, Verdict, WaitKind,
 };
 
@@ -655,11 +655,6 @@ pub fn last_team_runs(runs: &[TeamRun]) -> HashMap<&str, &TeamRun> {
         }
     }
     last
-}
-
-/// `Omit<Team, 'id' | 'createdAt'>`.
-pub fn input_of_team(team: &Team) -> TeamInput {
-    team.input.clone()
 }
 
 #[cfg(test)]
