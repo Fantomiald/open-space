@@ -741,7 +741,14 @@ mod tests {
         settings.update(changes, Some(true)).unwrap();
         let reloaded = again(&folder);
         assert!(reloaded.onboarded);
-        let expected = Preferences { notifications: false, roots: vec![full("/w")], agent_note: "Tutoie-moi.".into(), ..default_preferences(HOME) };
+        let expected = Preferences {
+            notifications: false,
+            roots: vec![full("/w")],
+            agent_note: "Tutoie-moi.".into(),
+            // saved and read back: on Windows the made-up home gets the drive
+            journal_folder: full(&default_preferences(HOME).journal_folder),
+            ..default_preferences(HOME)
+        };
         assert_eq!(reloaded.preferences, expected);
         let saved: Value = serde_json::from_str(&std::fs::read_to_string(folder.path().join("settings.json")).unwrap()).unwrap();
         assert_eq!((&saved["onboarded"], &saved["onboarding"]), (&json!(true), &json!(2)));

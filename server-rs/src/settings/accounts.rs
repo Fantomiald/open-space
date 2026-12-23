@@ -425,7 +425,9 @@ mod tests {
     /// A home with a main Claude Code folder (a skill, settings, conversations) and its .claude.json, and a data folder.
     fn fake_home() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let base = tempfile::tempdir().unwrap();
-        let home = fs::canonicalize(base.path()).unwrap().join("home");
+        // as the app is given its folders: canonicalize answers `\\?\` paths on Windows, a Mac's temporary folder is a link
+        let base_path = if cfg!(windows) { base.path().to_owned() } else { fs::canonicalize(base.path()).unwrap() };
+        let home = base_path.join("home");
         fs::create_dir_all(home.join(".claude/skills/deploy")).unwrap();
         fs::create_dir_all(home.join(".claude/projects")).unwrap();
         fs::write(home.join(".claude/settings.json"), r#"{"model":"opus"}"#).unwrap();
