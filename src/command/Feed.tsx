@@ -22,6 +22,7 @@ import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
 import { pageTitle } from './PagesView.tsx';
 import { FeedSkeleton } from './Skeleton.tsx';
 import { PictureGallery, SentPictures } from './Pictures.tsx';
+import { isVisual, ResultCard, ResultStrip } from './ResultCard.tsx';
 
 export type Subagent = FeedItem & { kind: 'subagent' };
 
@@ -322,11 +323,14 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
       return <BranchNewsItem item={item} sessionId={sessionId} />;
     case 'files':
       if (item.generated) return <SentPictures files={item.files} generated={item.generated} sessionId={sessionId} onView={onView} />;
+      if (item.result) return <ResultCard item={{ ...item, result: item.result }} onView={onView} />;
       return (
         <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined}>
           <span className="cp-feed__who">{item.author ?? speaker}</span>
           {item.caption && <p className="cp-feed__caption">{item.caption}</p>}
-          <div className="cp-feed__files">{item.files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={item.caption} onView={onView} />)}</div>
+          {item.files.length > 1 && item.files.every(isVisual)
+            ? <div className="cp-result" data-plain="true"><ResultStrip files={item.files} labels={[]} onView={onView} /></div>
+            : <div className="cp-feed__files">{item.files.map((file) => <SentFileView key={`${file.title}:${file.stored ?? ''}`} file={file} caption={item.caption} onView={onView} />)}</div>}
         </li>
       );
     case 'artifact':

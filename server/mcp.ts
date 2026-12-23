@@ -20,7 +20,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
 import { BUILT_IN_CLIS, isBuiltIn } from '../shared/providers.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type ResultCheck, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
@@ -43,6 +43,7 @@ import { agentModelPick, claudeModelPick, findSessionAgent, fromAutomation, list
 import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
 import { agentLabel, isModelName, parseDelegate, type DelegateRequest } from './workers/registry.ts';
 import { RUN_TOOLS } from './claude-process.ts';
+import { MAX_RESULT_CHECKS, MAX_RESULT_ITEMS, readResult, type ResultRequest } from './result-card.ts';
 import { FIND_TOOLS, modeFromSession, specOf } from './workers/agents.ts';
 
 /** The protocol versions known; another asked for gets the newest. */
@@ -156,6 +157,8 @@ export interface OpenSpaceApi {
   /** replaces what the session leaves pending with these lines, untrusted (shared/pending.ts tidies them); returns those the user removed before, left out */
   setPending: (sessionId: string, items: unknown[]) => string[];
   /** closes the session once its turn ends (`quiet`: nothing in it for the user, the bots are not told it finished) */
+  /** shows a result card in the session's thread: its checks as the session's commands really ended, the files not found, or 'oneCard' when the turn already shows another */
+  showResult: (sessionId: string, request: ResultRequest) => Promise<ResultCheck[] | 'oneCard' | 'noProof' | 'sameImage' | { missing: string[] }>;
   finish: (sessionId: string, quiet: boolean) => void;
   /** switch_browser, the user's yes given: the session goes on with that browser once its turn ends ('same': it has it) */
   switchBrowser: (sessionId: string, browser: AccountsBrowser) => 'switching' | 'same';
@@ -225,6 +228,7 @@ interface Tool { name: string; description: string; inputSchema: Json; annotatio
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
 const DELEGATE = 'delegate';
+const SHOW_RESULT = 'show_result';
 const GENERATE_IMAGE = 'generate_image';
 const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session', 'list_pipelines', 'launch_pipeline']);
 
@@ -427,6 +431,20 @@ export const TOOLS: Tool[] = [
     name: WITH_APPROVAL, for: ['session'],
     description: 'Runs run_trigger, launch_pipeline or create_trigger once the user says yes, for a trigger or a pipeline with rights the user gave it or a freer permission mode than your session\'s (needsApproval in list_triggers and list_pipelines). The user sees its name and the arguments, and answers in Atrium, Telegram or the Claude app.',
     inputSchema: { type: 'object', properties: { tool: { type: 'string', enum: [...APPROVED_TOOLS] }, name: { type: 'string', description: 'The exact name of the trigger (run_trigger) or pipeline (launch_pipeline, create_trigger) the arguments are for' }, arguments: { type: 'object', description: 'The arguments of that tool' } }, required: ['tool', 'name', 'arguments'] },
+    annotations: write,
+  },
+  {
+    name: SHOW_RESULT, for: ['session'],
+    description: `Shows the user a result card in the thread, once a change is finished: what can be seen (items) and what proves it (checks). A screen: screenshots, videos or HTML pages side by side (before and after; options to choose from, labels "1 · Name"; a mockup and the result, labels "Mockup", "Result"). No screen (server, API, database, script, bug): checks alone, no items. Once, right before your final answer; the same title again replaces the card. Not for a question, an intermediate step, or a tiny change (a renaming, a comment, a config value): a sentence is enough. Frame the captures on the part that changes, large enough to read in a thumbnail. Real captures only, never a drawing of what it should look like, except for a mockup they asked for.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'What it shows, in a few words ("Export button")' },
+        items: { type: 'array', maxItems: MAX_RESULT_ITEMS, description: 'What can be seen, in reading order; leave out when there is no screen', items: { type: 'object', properties: { path: { type: 'string', description: 'Absolute path of a picture, a video or an HTML page' }, label: { type: 'string', description: 'A word or two ("Before", "After", "Phone")' } }, required: ['path', 'label'] } },
+        checks: { type: 'array', maxItems: MAX_RESULT_CHECKS, items: { type: 'object', properties: { command: { type: 'string' }, label: { type: 'string', description: 'What it checks, in a few plain words ("Tests", "GET /vat answers")' } }, required: ['command', 'label'] }, description: 'Commands you already ran that prove it, exactly as you ran them, alone or chained with &&, without a pipe that hides their exit code ("npm test", a curl of the route, a dry run of the job). Atrium shows how each really ended and what it wrote, and that it failed before when it did' },
+      },
+      required: ['title'],
+    },
     annotations: write,
   },
   {
@@ -1190,6 +1208,16 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (sessionId && !api.sessions().some((each) => each.id === sessionId)) return failure(st.triggers.mcp.noSession(sessionId));
       api.rename(target, named);
       return text('renamed');
+    }
+    case SHOW_RESULT: {
+      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const request = readResult(args);
+      if ('error' in request) return failure(st.triggers.mcp.result[request.error]);
+      const shown = await api.showResult(caller.session, request);
+      if (typeof shown === 'string') return failure(st.triggers.mcp.result[shown]);
+      if (!Array.isArray(shown)) return failure(`${st.triggers.mcp.result.notFound} ${shown.missing.join(', ')}`);
+      const doubtful = shown.filter((check) => check.status !== 'passed');
+      return text(doubtful.length ? `shown; checks not passed: ${doubtful.map((check) => `${check.command} (${check.status})`).join(', ')}. unseen: not run by you, or its exit code was hidden by a pipe or ";"; stale: files changed since` : 'shown');
     }
     case 'finish_run': case 'set_pending': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));

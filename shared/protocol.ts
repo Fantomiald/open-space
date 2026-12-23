@@ -83,7 +83,7 @@ export type OfficeEvent =
   | { k: 'shell_done'; id: string; code: number | null; output: string; ms: number; byUser?: true }
   /** files a session's Claude (or one of its sub-agents) sent the user with its SendUserFile tool, and what it said of them */
   /** `generated`: a picture an agent made for the session (the generate_image tool): who made it, from what, its size in pixels */
-  | { k: 'files'; who: string; caption?: string; files: SentFile[]; generated?: GeneratedPicture }
+  | { k: 'files'; who: string; caption?: string; files: SentFile[]; generated?: GeneratedPicture; result?: ResultInfo }
   /** a page Claude published on claude.ai with its Artifact tool: its address there, and `stored` the copy of its HTML under /attachments/ (null when it could not be kept) */
   | { k: 'artifact'; who: string; title: string; url: string; stored: string | null; /** the page with the files it loads, served under /pages/ */ bundle?: string }
   /** the conversation was summarized to free its context (/compact, or automatically when full): its size before and after, in tokens */
@@ -113,6 +113,13 @@ export const TEXT_EXTENSIONS: ReadonlySet<string> = new Set(['md', 'markdown', '
 export interface GeneratedPicture { by: WorkerCli; prompt: string; width?: number; height?: number; run?: string }
 
 export interface ImageFailure { by: WorkerCli; cause: 'limit' | 'signedOut' | 'noImage' | 'error'; reason: string }
+
+export type CheckStatus = 'passed' | 'failed' | 'stale' | 'unseen';
+/** `status`: read from the session's own commands (server/result-card.ts), never from what the agent says */
+/** `label`: what it checks, in the agent's words; `output`: what it wrote; `fixed`: it failed earlier in the session, and passes now */
+export interface ResultCheck { command: string; label?: string; status: CheckStatus; output?: ToolOutput; fixed?: true }
+/** A result card (the show_result tool): `labels` name its files, in their order; none when only its checks show the work. */
+export interface ResultInfo { title: string; labels: string[]; checks: ResultCheck[] }
 
 export interface SentFile { title: string; stored: string | null; image: boolean; page?: true; video?: true; size: number }
 
@@ -290,7 +297,9 @@ export interface FileDiff { path: string; created: boolean; added: number; remov
 
 /** What a tool call gave back, for the thread: its first lines and how many it had (`read`: a file read, only counted). */
 /** `image`: the stored name (server/attachments.ts) of the picture a Read call gave back, shown with the detailed actions. */
-export interface ToolOutput { lines: string[]; total: number; read?: true; image?: string }
+/** `end`: its last lines, when `lines` stops before them; `tests`: what a test runner counted (server/test-count.ts) */
+export interface ToolOutput { lines: string[]; total: number; read?: true; image?: string; end?: string[]; tests?: TestCount }
+export interface TestCount { passed: number; failed: number }
 /** What a session changed: the files with changes not committed yet, the latest first; `touched`: all the files it wrote. */
 export interface SessionChanges { files: FileChange[]; added: number; removed: number; touched: number }
 
