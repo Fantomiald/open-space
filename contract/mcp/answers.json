@@ -118,6 +118,15 @@
   "answer_permission: refused": [
    "This request no longer waits for an answer."
   ],
+  "answer_permission: refused, a session": [
+   "Unknown tool: answer_permission"
+  ],
+  "answer_permission: refused, a bot": [
+   "Unknown tool: answer_permission"
+  ],
+  "answer_permission: refused, no such decision": [
+   "Answer allow, deny, or always when canAlways allows it."
+  ],
   "answer_permission: good": [
    "allow"
   ],
@@ -144,6 +153,17 @@
   "tune_session: refused": [
    "A session only changes those it started itself with create_session."
   ],
+  "tune_session: good, down to plan": [
+   {
+    "indented": {
+     "id": "<beta>",
+     "permissionMode": "plan"
+    }
+   }
+  ],
+  "tune_session: refused, a mode up": [
+   "From a session, another session's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium."
+  ],
   "duplicate_session: good": [
    {
     "indented": {
@@ -160,6 +180,9 @@
   ],
   "switch_account: refused": [
    "No such account \"nobody\". Accounts: dev@example.com"
+  ],
+  "switch_account: refused, a session it did not start": [
+   "A session only changes those it started itself with create_session."
   ],
   "rename_session: good": [
    "renamed"
@@ -178,6 +201,9 @@
   ],
   "tag_session: refused": [
    "Your session has no such tag. Its tags: draft."
+  ],
+  "tag_session: refused, a session it did not start": [
+   "A session only changes those it started itself with create_session."
   ],
   "rename_tag: good": [
    {
@@ -1355,6 +1381,17 @@
   "pipeline_send_back: good": [
    "sent back to Dev"
   ],
+  "pipeline_run: good, halt": [
+   {
+    "indented": {
+     "runId": "<pipeline run>",
+     "done": "halt"
+    }
+   }
+  ],
+  "start_pipeline_agent: refused, halted by the user": [
+   "The user stopped the pipeline: no agent starts until they continue it."
+  ],
   "pipeline_run: good": [
    {
     "indented": {
@@ -1393,6 +1430,12 @@
    "sent"
   ],
   "send_file: refused": [
+   "This file is not in Atrium's folders."
+  ],
+  "send_file: refused, a link that leaves": [
+   "This file is not in Atrium's folders."
+  ],
+  "send_file: refused, a relative path": [
    "This file is not in Atrium's folders."
   ]
  },
@@ -1492,6 +1535,247 @@
   ],
   "generate_image: refused": [
    "prompt is empty"
+  ]
+ },
+ "keys": {
+  "answer_permission: refused, keys": [
+   "A request for keys is only answered in Atrium."
+  ]
+ },
+ "rights": {
+  "update_trigger: refused, browser": [
+   "A trigger's browser is set in Atrium, not from a session."
+  ],
+  "update_trigger: refused, launchChoices": [
+   "Whether a webhook call may pick the model, effort and account of a pipeline's agents is set in Atrium, not from a session."
+  ],
+  "update_trigger: refused, provider": [
+   "The agent a trigger, one of its runs or a pipeline agent works on is set in Atrium or by the external program, not from a session."
+  ],
+  "update_trigger: refused, mayStart": [
+   "Which triggers a trigger's runs may start is set in Atrium, not from a session."
+  ],
+  "update_trigger: refused, spawned": [
+   "What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Atrium, not from a session."
+  ],
+  "update_trigger: refused, restrict": [
+   "A session may leave out project CLAUDE.md files by their path, not the user's ~/.claude ones nor a glob: set those in Atrium."
+  ],
+  "run_trigger: refused, on another agent": [
+   "The agent a trigger, one of its runs or a pipeline agent works on is set in Atrium or by the external program, not from a session."
+  ],
+  "update_trigger: refused, the message of a trigger with rights": [
+   "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Atrium (Automatons panel), not from a session."
+  ],
+  "update_trigger: refused, to a pipeline with rights": [
+   "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Atrium (Automatons panel), not from a session."
+  ],
+  "update_trigger: refused, to a freer pipeline": [
+   "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium (Automatons panel)."
+  ],
+  "update_trigger: refused, a mode up": [
+   "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium (Automatons panel)."
+  ],
+  "create_trigger: refused, for a pipeline with rights": [
+   "\"Trusted\" has rights the user gave (allowedTools rules, their Chrome, keys, their CLAUDE.md left out, another agent) or a freer permission mode than your session's: with_approval starts it, or creates its trigger, once the user says yes."
+  ],
+  "launch_pipeline: refused, with rights of its own": [
+   "\"Trusted\" has rights the user gave (allowedTools rules, their Chrome, keys, their CLAUDE.md left out, another agent) or a freer permission mode than your session's: with_approval starts it, or creates its trigger, once the user says yes."
+  ],
+  "launch_pipeline: refused, freer than the session": [
+   "\"Free\" has rights the user gave (allowedTools rules, their Chrome, keys, their CLAUDE.md left out, another agent) or a freer permission mode than your session's: with_approval starts it, or creates its trigger, once the user says yes."
+  ],
+  "create_session: good, capped": [
+   {
+    "indented": {
+     "id": "<child>",
+     "name": "Child",
+     "cwd": "<root>/work/app",
+     "provider": "claude",
+     "model": "default",
+     "permissionMode": "manual",
+     "account": "main",
+     "notes": [
+      "Permission mode \"manual\" instead of \"auto\": a session never gives another more rights than its own, nor a mode in which that agent would do more."
+     ]
+    }
+   }
+  ],
+  "create_trigger: good, capped": [
+   {
+    "id": "<capped>",
+    "name": "Capped",
+    "changed": {
+     "cwd": "<root>/work/app",
+     "permissionMode": "manual",
+     "name": "Capped",
+     "prompt": "look around"
+    }
+   }
+  ],
+  "create_pipeline: good, capped": [
+   {
+    "id": "<capped pipeline>",
+    "name": "Capped",
+    "cwd": "<root>/work/app",
+    "permissionMode": "manual",
+    "agents": [
+     "Dev"
+    ]
+   }
+  ],
+  "list_pipelines: good, capped, whole": [
+   {
+    "indented": [
+     {
+      "id": "<capped pipeline>",
+      "name": "Capped",
+      "note": "",
+      "cwd": "<root>/work/app",
+      "permissionMode": "manual",
+      "account": "",
+      "spawned": "keep",
+      "lead": {
+       "name": "Lena",
+       "prompt": "",
+       "model": "",
+       "effort": ""
+      },
+      "members": [
+       {
+        "name": "Dev",
+        "job": "",
+        "command": "",
+        "prompt": "",
+        "model": "",
+        "effort": "",
+        "permissionMode": "manual",
+        "after": []
+       }
+      ],
+      "lastRun": null
+     }
+    ]
+   }
+  ],
+  "update_pipeline: refused, rules of an agent": [
+   "An agent's permission rules (allowedTools) are set in Atrium or by the external program, never from a session."
+  ],
+  "update_pipeline: refused, folder of an agent": [
+   "A mission's folder and permission mode are changed in Atrium (Missions), not from a session."
+  ],
+  "update_pipeline: refused, mode of an agent": [
+   "A mission's folder and permission mode are changed in Atrium (Missions), not from a session."
+  ],
+  "update_pipeline: refused, CLAUDE.md of an agent": [
+   "A session may leave out project CLAUDE.md files by their path, not the user's ~/.claude ones nor a glob: set those in Atrium."
+  ],
+  "update_pipeline: refused, provider of an agent": [
+   "The agent a trigger, one of its runs or a pipeline agent works on is set in Atrium or by the external program, not from a session."
+  ],
+  "update_pipeline: refused, its folder": [
+   "A mission's folder and permission mode are changed in Atrium (Missions), not from a session."
+  ],
+  "update_pipeline: refused, its mode": [
+   "A mission's folder and permission mode are changed in Atrium (Missions), not from a session."
+  ],
+  "update_pipeline: refused, spawned": [
+   "What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Atrium, not from a session."
+  ],
+  "create_trigger: refused, a command": [
+   "A script’s command is written and changed only in Atrium, by the user at the computer: leave script out, or give it back as it is."
+  ],
+  "create_pipeline: refused, a command": [
+   "A script’s command is written and changed only in Atrium, by the user at the computer: leave script out, or give it back as it is."
+  ],
+  "update_trigger: refused, the folder of a command": [
+   "A script runs in this folder: it is changed in Atrium."
+  ],
+  "update_pipeline: refused, the command of a step": [
+   "A script’s command is written and changed only in Atrium, by the user at the computer: leave script out, or give it back as it is."
+  ],
+  "update_pipeline: refused, when a step runs": [
+   "The script step Check is only changed in Atrium: give it back by its name, as list_pipelines shows it."
+  ],
+  "pipeline_send_back: refused, a script": [
+   "Check is a script step: it runs again by itself after a KO, or the user runs it again."
+  ],
+  "start_pipeline_agent: refused, a script": [
+   "Check is a script step: it starts only when it waits for the lead (wait \"lead\")."
+  ],
+  "create_session: refused, an agent turned off": [
+   "Codex is turned off in Settings > Accounts: turn “Use Codex” back on to start a session on it. Nothing was started. Ready now: claude, opencode."
+  ],
+  "create_session: refused, a bot choosing the agent": [
+   "Another agent than Claude for a new session is never chosen by an automaton’s run, a pipeline’s agent, a session one of them started, nor a chat: leave provider out, it starts on Claude."
+  ]
+ },
+ "runs": {
+  "create_trigger: refused, from a run": [
+   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium)."
+  ],
+  "update_trigger: refused, from a run": [
+   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium)."
+  ],
+  "update_trigger: refused, places of a webhook": [
+   "Only the user, or a session they talk to, can change this number."
+  ],
+  "delete_trigger: refused, another one than its own": [
+   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium)."
+  ],
+  "delete_trigger: refused, from a test": [
+   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium)."
+  ],
+  "run_trigger: refused, one its trigger does not list": [
+   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium)."
+  ],
+  "run_trigger: good, one its trigger lists": [
+   {
+    "indented": {
+     "id": "<chained id>",
+     "triggerId": "<chained>",
+     "at": "<time>",
+     "source": "agent",
+     "outcome": "started",
+     "sessionId": "<chained run>"
+    }
+   }
+  ],
+  "update_settings: refused, places, from a run": [
+   "Only the user, or a session they talk to, can change this number."
+  ],
+  "update_settings: refused, pause, from a run": [
+   "An automaton's run never pauses nor resumes the automatons."
+  ],
+  "create_pipeline: refused, from a run": [
+   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+  ],
+  "create_agent: refused, from a run": [
+   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+  ],
+  "create_session: refused, a run choosing the agent": [
+   "Another agent than Claude for a new session is never chosen by an automaton’s run, a pipeline’s agent, a session one of them started, nor a chat: leave provider out, it starts on Claude."
+  ],
+  "launch_pipeline: refused, from a test": [
+   "An automaton's run in plan mode launches no pipeline."
+  ],
+  "create_trigger: refused, from a pipeline": [
+   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+  ],
+  "update_settings: refused, places, from a pipeline": [
+   "Only the user, or a session they talk to, can change this number."
+  ],
+  "create_pipeline: refused, from a pipeline": [
+   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+  ],
+  "create_agent: refused, from a pipeline": [
+   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+  ],
+  "launch_pipeline: refused, from a pipeline": [
+   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+  ],
+  "pipeline_run: refused, from a pipeline": [
+   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
   ]
  }
 }

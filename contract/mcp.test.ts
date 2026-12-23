@@ -3,11 +3,11 @@
 // ATRIUM_CONTRACT_RECORD=1 writes them again, to read in the diff.
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import path from 'node:path';
 import { after, type TestContext, test } from 'node:test';
-import type { ServerMessage } from '../shared/protocol.ts';
+import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
 import { type Page, type Server, start, until } from './harness.ts';
 import { PULL_REQUEST, telegram } from './mcp/world.ts';
 
@@ -252,6 +252,10 @@ test('the tools on sessions', LIMIT, async (t) => {
   await page.wait('session', { session: { id: beta, state: 'perm' } }, from);
   await asks.good(external, 'list_sessions', { ids: ['Beta'] }, 'one that waits');
   await asks.refused(external, 'answer_permission', { sessionId: beta, requestId: 'none', decision: 'allow' });
+  // never a session, which could approve its own requests, nor a bot
+  await asks.refused(me, 'answer_permission', { sessionId: beta, requestId, decision: 'allow' }, 'a session');
+  await asks.refused(messenger, 'answer_permission', { sessionId: beta, requestId, decision: 'allow' }, 'a bot');
+  await asks.refused(external, 'answer_permission', { sessionId: beta, requestId, decision: 'maybe' }, 'no such decision');
   await asks.good(external, 'answer_permission', { sessionId: beta, requestId, decision: 'allow' });
   await turnEnd(page, beta, from);
 
@@ -266,15 +270,20 @@ test('the tools on sessions', LIMIT, async (t) => {
 
   await asks.good(me, 'tune_session', { sessionId: beta, effort: 'low' });
   await asks.refused(me, 'tune_session', { sessionId: gamma, effort: 'low' });
+  // one it started, but in a mode a session never raises
+  await asks.good(me, 'tune_session', { sessionId: beta, permissionMode: 'plan' }, 'down to plan');
+  await asks.refused(me, 'tune_session', { sessionId: beta, permissionMode: 'auto' }, 'a mode up');
   await asks.good(me, 'duplicate_session', { sessionId: beta }, '', (result) => ({ [read(result).id as string]: '<copy>', [read(result).name as string]: '<copy name>' }));
   await asks.refused(me, 'duplicate_session', { sessionId: gamma });
   await asks.good(me, 'switch_account', { account: 'main' });
   await asks.refused(me, 'switch_account', { account: 'nobody' });
+  await asks.refused(me, 'switch_account', { sessionId: gamma, account: 'main' }, 'a session it did not start');
 
   await asks.good(me, 'rename_session', { sessionId: gamma, name: 'Delta' });
   await asks.refused(me, 'rename_session', { name: ' ' });
   await asks.good(me, 'tag_session', { tag: 'draft' });
   await asks.refused(me, 'tag_session', { tag: 'absent', remove: true });
+  await asks.refused(me, 'tag_session', { tag: 'draft', sessionId: gamma }, 'a session it did not start');
   await asks.good(me, 'rename_tag', { from: 'contract', to: 'pact' });
   await asks.refused(me, 'rename_tag', { from: 'pact', to: 'pact' });
 
@@ -455,6 +464,8 @@ test('the tools on pipelines', LIMIT, async (t) => {
   await asks.good(lead, 'pipeline_send_back', { name: 'Dev', note: 'One more case.' });
 
   names.set(runId, '<pipeline run>');
+  await asks.good(external, 'pipeline_run', { runId, action: 'halt' }, 'halt');
+  await asks.refused(lead, 'start_pipeline_agent', { name: 'Quinn' }, 'halted by the user');
   await asks.good(external, 'pipeline_run', { runId, action: 'stop' });
   await asks.refused(external, 'pipeline_run', { runId });
   asks.done();
@@ -476,7 +487,13 @@ test('the tools on the chat of a bot', LIMIT, async (t) => {
   await asks.refused(me, 'notify', { text: ' ' });
   await asks.good(external, 'notify', { text: 'From outside.' }, 'from another program');
   await asks.good(messenger, 'send_file', { path: path.join(server.work, 'report.txt'), caption: 'The report' });
-  await asks.refused(me, 'send_file', { path: path.join(server.home, 'report.txt') });
+  // files that are there, outside the allowed folders: by their own path, through a link in one, from where the server runs
+  const outside = path.join(server.home, 'report.txt');
+  writeFileSync(outside, 'not to be sent');
+  symlinkSync(outside, path.join(server.work, 'link.txt'));
+  await asks.refused(me, 'send_file', { path: outside });
+  await asks.refused(messenger, 'send_file', { path: path.join(server.work, 'link.txt') }, 'a link that leaves');
+  await asks.refused(me, 'send_file', { path: 'package.json' }, 'a relative path');
   // a session's text leads with its name, the other program's goes as it is
   assert.deepEqual(sent.map((message) => message.method), ['sendMessage', 'sendMessage', 'sendDocument']);
   assert.equal((JSON.parse(sent[0].body) as Json).text, 'Alpha : Come and see.');
@@ -509,6 +526,170 @@ test('the tools on pull requests and external agents', LIMIT, async (t) => {
   await until('the agent to be gone', 10, async () => read<unknown[]>(await call(server, me, 'list_workers')).length === 0);
   await asks.good(me, 'generate_image', { prompt: 'a red square' }, '', (result) => ({ [read(result).id as string]: '<painter>' }));
   await asks.refused(me, 'generate_image', { prompt: ' ' });
+  asks.done();
+});
+
+test('a request for keys is answered in the page only', LIMIT, async (t) => {
+  const world = await office(t);
+  const { server, page, doors, alpha, names, stable } = world;
+  const asks = group(world, 'keys');
+  // what the session's os-secret sends during a turn, held until the user answers
+  await page.wait('partial', { sessionId: alpha }, page.send({ t: 'send', sessionId: alpha, text: 'keep writing' }));
+  const key = createHmac('sha256', readFileSync(path.join(server.office, 'secret'), 'utf8').trim()).update(`secrets:${alpha}`).digest('hex').slice(0, 32);
+  const left = new AbortController();
+  const held = fetch(`http://127.0.0.1:${server.port}/secrets/${alpha}/${key}/ask`, { method: 'POST', body: new URLSearchParams({ names: 'API_KEY', why: 'a test' }), signal: left.signal })
+    .then((response) => response.status, () => 'left');
+  await page.wait('ev', { sessionId: alpha, ev: { k: 'ask' } });
+  const waiting = read<{ waitsFor: { requestId: string }[] }[]>(await call(server, doors.external, 'list_sessions', { ids: ['Alpha'], full: false }));
+  const { requestId } = waiting[0].waitsFor[0];
+  names.set(requestId, '<request>');
+  assert.equal((stable(waiting[0].waitsFor[0]) as { kind: string }).kind, 'keys');
+  await asks.refused(doors.external, 'answer_permission', { sessionId: alpha, requestId, decision: 'allow' }, 'keys');
+  left.abort();
+  assert.equal(await held, 'left');
+  asks.done();
+});
+
+/** A trigger's run, started by the external program, once its first turn is over. */
+async function runOf({ server, page, doors }: Office, id: string) {
+  const from = page.messages.length;
+  const { sessionId } = read<{ sessionId: string }>(await call(server, doors.external, 'run_trigger', { id }));
+  await turnEnd(page, sessionId, from);
+  return { sessionId, door: sessionDoor(server, sessionId) };
+}
+
+/** What the external program makes, by its name in the answers. */
+async function make({ server, doors, names }: Office, tool: string, args: object, as: string) {
+  const { id } = read<{ id: string }>(await call(server, doors.external, tool, args));
+  names.set(id, as);
+  return id;
+}
+
+test('a session takes no right that only the user gives', LIMIT, async (t) => {
+  const world = await office(t);
+  const { server, page, doors, names } = world;
+  const { external, messenger, alpha: me } = doors;
+  const asks = group(world, 'rights');
+  const careful = sessionDoor(server, await open(page, server.work, 'Paula', { permissionMode: 'manual' }));
+  const trigger = { prompt: 'look around', kind: 'cron', cron: '0 8 * * 1-5', cwd: server.work };
+  const team = { cwd: server.work, lead: { name: 'Lena' }, members: [{ name: 'Dev', prompt: 'Build it.' }] };
+  const free = await make(world, 'create_pipeline', { ...team, name: 'Free', permissionMode: 'auto' }, '<free>');
+  const trusted = await make(world, 'create_pipeline', { ...team, name: 'Trusted', members: [{ name: 'Dev', allowedTools: ['Bash(echo *)'] }] }, '<trusted>');
+  const slow = await make(world, 'create_pipeline', { ...team, name: 'Slow', permissionMode: 'plan' }, '<slow>');
+  const plain = await make(world, 'create_trigger', { ...trigger, name: 'Plain', permissionMode: 'manual' }, '<plain>');
+  const teamed = await make(world, 'create_trigger', { ...trigger, name: 'Teamed', permissionMode: 'manual', team: slow }, '<teamed>');
+  const widened = await make(world, 'create_trigger', { ...trigger, name: 'Widened', allowedTools: ['Bash(echo *)'] }, '<widened>');
+
+  // the fields of a trigger that are set in Atrium or by the user's own program
+  const claudeMd = { claudeMd: ['**/CLAUDE.md'] };
+  const fields: [string, unknown][] = [['browser', 'chrome'], ['launchChoices', true], ['provider', 'opencode'], ['mayStart', [plain]], ['spawned', 'keep'], ['restrict', claudeMd]];
+  for (const [field, value] of fields) await asks.refused(me, 'update_trigger', { id: plain, [field]: value }, field);
+  await asks.refused(me, 'run_trigger', { id: plain, provider: 'opencode' }, 'on another agent');
+
+  // what the user's rights were given for stays, and nothing runs more freely than before
+  await asks.refused(me, 'update_trigger', { id: widened, prompt: 'something else' }, 'the message of a trigger with rights');
+  await asks.refused(me, 'update_trigger', { id: plain, team: trusted }, 'to a pipeline with rights');
+  await asks.refused(me, 'update_trigger', { id: plain, team: free }, 'to a freer pipeline');
+  await asks.refused(me, 'update_trigger', { id: teamed, permissionMode: 'auto' }, 'a mode up');
+  await asks.refused(me, 'create_trigger', { ...trigger, name: 'Borrowed', team: trusted }, 'for a pipeline with rights');
+  await asks.refused(me, 'launch_pipeline', { id: trusted, task: 'x' }, 'with rights of its own');
+  await asks.refused(careful, 'launch_pipeline', { id: free, task: 'x' }, 'freer than the session');
+
+  // what a session makes is never freer than itself
+  const newId = (as: string) => (result: Result) => ({ [read(result).id as string]: as });
+  const from = page.messages.length;
+  const child = await asks.good(careful, 'create_session', { prompt: 'first', name: 'Child', permissionMode: 'auto' }, 'capped', (result) => ({ [read(result).id as string]: '<child>' }));
+  await turnEnd(page, read(child).id as string, from);
+  await asks.good(careful, 'create_trigger', { ...trigger, name: 'Capped', permissionMode: 'auto' }, 'capped', newId('<capped>'));
+  await asks.good(careful, 'create_pipeline', { ...team, name: 'Capped', permissionMode: 'auto', members: [{ name: 'Dev', permissionMode: 'auto' }] }, 'capped', newId('<capped pipeline>'));
+  await asks.good(external, 'list_pipelines', { ids: ['Capped'] }, 'capped, whole');
+
+  // the agents of a pipeline
+  const change = (member: object) => ({ id: free, members: [{ name: 'Dev', prompt: 'Build it.', ...member }] });
+  await asks.refused(me, 'update_pipeline', change({ allowedTools: ['Bash(rm *)'] }), 'rules of an agent');
+  await asks.refused(me, 'update_pipeline', change({ cwd: server.root }), 'folder of an agent');
+  await asks.refused(me, 'update_pipeline', change({ permissionMode: 'manual' }), 'mode of an agent');
+  await asks.refused(me, 'update_pipeline', change({ restrict: claudeMd }), 'CLAUDE.md of an agent');
+  await asks.refused(me, 'update_pipeline', change({ provider: 'opencode' }), 'provider of an agent');
+  await asks.refused(me, 'update_pipeline', { id: free, cwd: server.root }, 'its folder');
+  await asks.refused(me, 'update_pipeline', { id: free, permissionMode: 'plan' }, 'its mode');
+  await asks.refused(me, 'update_pipeline', { id: free, spawned: 'keep' }, 'spawned');
+
+  // a command Atrium runs itself is written on the page only
+  const script = { command: 'true' };
+  await asks.refused(external, 'create_trigger', { ...trigger, name: 'Command', script }, 'a command');
+  await asks.refused(external, 'create_pipeline', { ...team, name: 'Command', members: [{ name: 'Check', script }] }, 'a command');
+  page.send({ t: 'saveTrigger', trigger: { ...trigger, name: 'Scripted', enabled: false, script } } as ClientMessage);
+  page.send({ t: 'saveTeam', team: { ...team, name: 'Checked', members: [{ id: 'check', name: 'Check', script, after: [] }] } } as unknown as ClientMessage);
+  const saved = async (tool: string, name: string) => {
+    const found = await until(`${name} to be saved`, 10, async () => {
+      const result = await call(server, external, tool, { ids: [name] });
+      return result.isError ? null : result;
+    });
+    return read<{ id: string; members?: object[] }[]>(found)[0];
+  };
+  const scripted = await saved('list_triggers', 'Scripted');
+  names.set(scripted.id, '<scripted>');
+  const checked = await saved('list_pipelines', 'Checked');
+  names.set(checked.id, '<checked>');
+  await asks.refused(external, 'update_trigger', { id: scripted.id, cwd: server.root }, 'the folder of a command');
+  await asks.refused(external, 'update_pipeline', { id: checked.id, members: [{ ...checked.members![0], script: { command: 'false' } }] }, 'the command of a step');
+  await asks.refused(external, 'update_pipeline', { id: checked.id, members: [{ ...checked.members![0], wait: { kind: 'you' } }] }, 'when a step runs');
+  // nor does its lead run it again, or before its time
+  const { leadSessionId } = read<{ leadSessionId: string }>(await call(server, external, 'launch_pipeline', { id: checked.id, task: 'x' }));
+  await turnEnd(page, leadSessionId, 0);
+  names.set(leadSessionId, '<lead>');
+  const lead = sessionDoor(server, leadSessionId);
+  await asks.refused(lead, 'pipeline_send_back', { name: 'Check', note: 'Again.' }, 'a script');
+  await asks.refused(lead, 'start_pipeline_agent', { name: 'Check' }, 'a script');
+
+  await asks.refused(me, 'create_session', { prompt: 'first', provider: 'codex' }, 'an agent turned off');
+
+  await asks.refused(messenger, 'create_session', { prompt: 'first', provider: 'opencode' }, 'a bot choosing the agent');
+  asks.done();
+});
+
+test('a run of an automaton and an agent of a pipeline change nothing of what runs without the user', LIMIT, async (t) => {
+  const world = await office(t);
+  const { server, doors, names } = world;
+  const { external } = doors;
+  const asks = group(world, 'runs');
+  const trigger = { prompt: 'look around', kind: 'cron', cron: '0 8 * * 1-5', cwd: server.work };
+  const chained = await make(world, 'create_trigger', { ...trigger, name: 'Chained' }, '<chained>');
+  const other = await make(world, 'create_trigger', { ...trigger, name: 'Other' }, '<other>');
+  const nightly = await make(world, 'create_trigger', { ...trigger, name: 'Nightly', mayStart: [chained] }, '<nightly>');
+  const rehearsal = await make(world, 'create_trigger', { ...trigger, name: 'Rehearsal', permissionMode: 'plan' }, '<rehearsal>');
+  const team = await make(world, 'create_pipeline', { name: 'Build', cwd: server.work, lead: { name: 'Lena' }, members: [{ name: 'Dev', wait: { kind: 'lead' } }] }, '<build>');
+  const run = await runOf(world, nightly);
+  names.set(run.sessionId, '<run>');
+  const test_ = await runOf(world, rehearsal);
+  names.set(test_.sessionId, '<test run>');
+
+  const pipeline = { name: 'Mine', cwd: server.work, lead: { name: 'Lena' }, members: [] };
+  await asks.refused(run.door, 'create_trigger', { ...trigger, name: 'More' }, 'from a run');
+  await asks.refused(run.door, 'update_trigger', { id: nightly, prompt: 'more' }, 'from a run');
+  await asks.refused(run.door, 'update_trigger', { id: nightly, atOnce: 5 }, 'places of a webhook');
+  await asks.refused(run.door, 'delete_trigger', { id: other }, 'another one than its own');
+  await asks.refused(test_.door, 'delete_trigger', { id: rehearsal }, 'from a test');
+  await asks.refused(run.door, 'run_trigger', { id: other }, 'one its trigger does not list');
+  await asks.good(run.door, 'run_trigger', { id: chained }, 'one its trigger lists', (result) => ({ [read(result).sessionId as string]: '<chained run>', [read(result).id as string]: '<chained id>' }));
+  await asks.refused(run.door, 'update_settings', { settings: { maxLive: 40 } }, 'places, from a run');
+  await asks.refused(run.door, 'update_settings', { settings: { automataPaused: true } }, 'pause, from a run');
+  await asks.refused(run.door, 'create_pipeline', pipeline, 'from a run');
+  await asks.refused(run.door, 'create_agent', { name: 'Ada' }, 'from a run');
+  await asks.refused(run.door, 'create_session', { prompt: 'first', provider: 'opencode' }, 'a run choosing the agent');
+  await asks.refused(test_.door, 'launch_pipeline', { id: team, task: 'x' }, 'from a test');
+
+  const { leadSessionId } = read<{ leadSessionId: string }>(await call(server, external, 'launch_pipeline', { id: team, task: 'x' }));
+  await turnEnd(world.page, leadSessionId, 0);
+  names.set(leadSessionId, '<lead>');
+  const lead = sessionDoor(server, leadSessionId);
+  await asks.refused(lead, 'create_trigger', { ...trigger, name: 'More', team }, 'from a pipeline');
+  await asks.refused(lead, 'update_settings', { settings: { maxLive: 40 } }, 'places, from a pipeline');
+  await asks.refused(lead, 'create_pipeline', pipeline, 'from a pipeline');
+  await asks.refused(lead, 'create_agent', { name: 'Ada' }, 'from a pipeline');
+  await asks.refused(lead, 'launch_pipeline', { id: team, task: 'x' }, 'from a pipeline');
+  await asks.refused(lead, 'pipeline_run', { runId: 'any', action: 'stop' }, 'from a pipeline');
   asks.done();
 });
 
