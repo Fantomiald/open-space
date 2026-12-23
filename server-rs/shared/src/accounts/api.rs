@@ -127,7 +127,7 @@ fn is_endpoint(url: &str) -> bool {
 }
 
 /// `Number(value)` of what a budget may be; anything else gives NaN, which is refused.
-// ponytail: decimal numbers only, no 0x10 nor [5]: the form sends a number or what was typed in a number field
+// ponytail: decimal numbers only, no 0x10: the form sends a number or what was typed in a number field
 fn number_of(value: &Value) -> f64 {
     match value {
         Value::Null => 0.0,
@@ -137,8 +137,12 @@ fn number_of(value: &Value) -> f64 {
             "" => 0.0,
             text => text.parse().unwrap_or(f64::NAN),
         },
-        // Number([]) is 0
-        Value::Array(list) if list.is_empty() => 0.0,
+        // a list is read as its text: Number([]) is 0, a list of one is what it holds
+        Value::Array(list) => match list.as_slice() {
+            [] => 0.0,
+            [one] if !one.is_boolean() => number_of(one),
+            _ => f64::NAN,
+        },
         _ => f64::NAN,
     }
 }
@@ -306,7 +310,9 @@ mod tests {
         assert_eq!(budget(json!("  ")), Ok(0.0));
         assert_eq!(budget(json!(100_000)), Ok(100_000.0));
         assert_eq!(budget(json!([])), Ok(0.0));
-        for bad in [json!("12px"), json!("Infinity"), json!("nan"), json!(100_001), json!({}), json!([5])] {
+        // a list is read as its text: Number([5]) is 5
+        assert_eq!(budget(json!([5])), Ok(5.0));
+        for bad in [json!("12px"), json!("Infinity"), json!("nan"), json!(100_001), json!({}), json!([1, 2]), json!([true])] {
             assert_eq!(budget(bad.clone()), Err(ApiError::Budget), "{bad}");
         }
     }
