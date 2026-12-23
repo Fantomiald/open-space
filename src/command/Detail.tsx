@@ -6,6 +6,7 @@ import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
 import { buildFeed, lastNewPage, publishedPages } from '../state/feed.ts';
 import { isRunning, stateLabel } from '../state/labels.ts';
+import { closedPanels } from '../state/left-off.ts';
 import { useMedia } from '../lib/media.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
@@ -113,8 +114,6 @@ function SessionMenu({ items }: { items: (close: () => void) => ReactNode }) {
     </div>
   );
 }
-/** Whether each session's right panel was closed, for when its tab shows again. */
-const closedPanels = new Map<string, boolean>();
 const NO_DRAFTS: Readonly<Record<string, string>> = {};
 const RING = 2 * Math.PI * 5;
 

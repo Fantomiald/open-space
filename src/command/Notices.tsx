@@ -45,7 +45,7 @@ function Notice({ tone, text }: { tone: 'work' | 'error'; text: string }) {
   return <p className="cp-notice" data-tone={tone} role="status">{text}</p>;
 }
 
-/** Screen-reader announcement when a session starts waiting for the user. */
+/** Screen-reader announcement when a session starts waiting for the user, or comes up by itself after an answer. */
 export function AttentionAnnouncer() {
   const sessions = useSessions((s) => s.sessions);
   const seen = useSessions((s) => s.seen);
@@ -60,5 +60,10 @@ export function AttentionAnnouncer() {
     }
     known.current = ids;
   }, [sessions, seen]);
+  const wentOnTo = useSessions((s) => s.wentOnTo);
+  useEffect(() => {
+    const next = wentOnTo && useSessions.getState().sessions[wentOnTo.sessionId];
+    if (next) setMessage(t.common.notices.wentOn(displayName(next)));
+  }, [wentOnTo]);
   return <div className="cp-sr-only" aria-live="polite">{message}</div>;
 }

@@ -1,4 +1,4 @@
-import type { Dictionary } from '../index.ts';
+import { type Dictionary, plural } from '../index.ts';
 
 export const focus: Dictionary['focus'] = {
   searchEverywhere: 'Search everywhere',
@@ -36,16 +36,18 @@ export const focus: Dictionary['focus'] = {
     closed: 'Closed tabs',
     keep: 'Keep this tab',
     otherWindow: 'Open in a new window',
+    noWindowRoom: 'No room for one more window',
+    moveTo: 'Move to another window',
+    windowOf: (at: number, name: string) => `Window ${at}: ${name}`,
     moveLeft: 'Move left',
     moveRight: 'Move right',
     reopen: 'Reopen the tab',
     preview: 'preview',
-    states: { permission: 'needs your approval', question: 'needs your answer', finished: 'reply to read', error: 'failed', working: 'working', compacting: 'compacting the conversation', paused: 'paused' },
-    more: (count: number) => `${count} more ${count > 1 ? 'tabs' : 'tab'}`,
+    more: (count: number) => plural(count, 'more tab', 'more tabs'),
     noRoom: 'No room to show them',
     fold: (name: string) => `Fold ${name}`,
     unfold: (name: string) => `Unfold ${name}`,
-    draft: 'Message being written',
+    draft: 'Unsent message',
     previewHint: 'The next tab will take its place. Double-click to keep it.',
     goesOn: (name: string) => `${name} keeps working. Closing its tab does not stop it.`,
     closeWindow: 'Close the window, its tabs move to another one',

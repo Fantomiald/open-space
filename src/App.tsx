@@ -99,6 +99,9 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [known, quietTabs]);
 
+  const wentOnTo = useSessions((s) => s.wentOnTo);
+  useEffect(() => { if (wentOnTo) focusSession(wentOnTo.sessionId); }, [wentOnTo]);
+
   useEffect(() => { document.title = tabTitle(attention); }, [attention]);
 
   // what happened in the open session while the tab was hidden is seen once the tab is back

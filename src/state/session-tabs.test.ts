@@ -9,8 +9,10 @@ Object.defineProperty(globalThis, 'localStorage', {
 });
 const launched = new Map<string, string>();
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: (key: string) => launched.get(key) ?? null, setItem: (key: string, value: string) => launched.set(key, value) } });
-const { isCalm, putAway, useSessions } = await import('./sessions.ts');
+const { hasWindowRoom, isCalm, putAway, useSessions } = await import('./sessions.ts');
 const { NO_TABS } = await import('./tabs.ts');
+const { answersBegun, closedPanels } = await import('./left-off.ts');
+const { places } = await import('./thread-place.ts');
 const { countUnderWay, keepFiles } = await import('./waiting-files.ts');
 const { usePendingLater } = await import('./pending-later.ts');
 const { runDraft, writeDraft } = await import('./drafts.ts');
@@ -376,9 +378,13 @@ describe('the sessions open as tabs', () => {
     const answer = (id: string) => { get().show(id); context.mock.timers.tick(1000); get().answerPermission(id, `${id}0`, 'allow'); context.mock.timers.tick(1000); return get().selectedId; };
     useSessions.setState({ sessions: { ...get().sessions, a: asking('a', 1), b: asking('b', 2) } });
     assert.equal(answer('a'), 'a');
+    assert.equal(get().wentOnTo ?? null, null);
     useSessions.setState({ preferences: { ...get().preferences, nextAfterAnswer: true } });
     assert.equal(answer('a'), 'b');
+    assert.deepEqual(get().wentOnTo, { sessionId: 'b' }, 'the page gives it the keyboard and says its name');
+    useSessions.setState({ wentOnTo: null });
     assert.equal(answer('b'), 'b');
+    assert.equal(get().wentOnTo, null);
   });
 
   it('does not go on while the user types, nor over a page opened meanwhile', (context) => {
@@ -531,6 +537,56 @@ describe('the sessions open as tabs', () => {
       get().applyLayout();
       assert.equal(get().tabs, tabs);
     }
+  });
+
+  it('several tabs close in one update, the last one still the first to open again, where it was', () => {
+    for (const id of ids) get().openTab(id, true);
+    get().show('c');
+    let updates = 0;
+    const stop = useSessions.subscribe((s, before) => { if (s.tabs !== before.tabs) updates += 1; });
+    get().closeTabs(['a', 'b', 'd', 'e']);
+    stop();
+    assert.equal(updates, 1);
+    assert.deepEqual([get().tabs.groups, get().tabs.closed], [[['c']], ['e', 'd', 'b', 'a']]);
+    get().openTab('b', true);
+    assert.deepEqual(get().tabs.groups, [['b', 'c']]);
+  });
+
+  it('what was left off in a session is kept while its tab can open again, and forgotten with the session', () => {
+    for (const id of ['a', 'b']) get().openTab(id, true);
+    for (const id of ['a', runDraft('run')]) places.set(id, { entry: '1', offset: 0, top: 10, stuck: false, sentSeen: null, awayFrom: 2 });
+    closedPanels.set('a', true);
+    answersBegun.set('a', { requestId: 'r', chosen: {}, other: {}, step: 1 });
+    const left = () => [places.has('a'), closedPanels.has('a'), answersBegun.has('a')];
+    get().closeOpen('a');
+    assert.deepEqual(left(), [true, true, true]);
+    get().receive({ t: 'forgotten', sessionId: 'a' });
+    assert.deepEqual(left(), [false, false, false]);
+    assert.equal(places.has(runDraft('run')), true);
+    get().receive({ t: 'teams', state: { ...get().teams, runs: [] } } as unknown as ServerMessage);
+    assert.equal(places.size, 0);
+  });
+
+  it('the answers begun go once they are sent, not when another request of the session is answered', (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 5 * DAY });
+    answersBegun.set('a', { requestId: 'r', chosen: {}, other: {}, step: 1 });
+    get().answerPermission('a', 'other', 'allow');
+    assert.equal(answersBegun.has('a'), true);
+    context.mock.timers.tick(1000);
+    get().answerQuestions('a', 'r', {});
+    assert.equal(answersBegun.has('a'), false);
+  });
+
+  it('says beforehand whether a tab has room for a window of its own', () => {
+    const more = ['f', 'g'].map((id) => session(id));
+    useSessions.setState({ sessions: { ...get().sessions, f: more[0], g: more[1] } });
+    for (const id of ['a', 'g']) get().openTab(id, true);
+    assert.equal(hasWindowRoom(get(), 'a'), true);
+    for (const id of ['b', 'c', 'd', 'e', 'f']) get().toggleOpen(id);
+    assert.equal(hasWindowRoom(get(), 'a'), false);
+    const { length } = get().openIds;
+    get().toggleOpen('a');
+    assert.equal(get().openIds.length, length);
   });
 
   it('are kept in the browser as they change', () => {

@@ -20,7 +20,7 @@
 .cp-open-tabs__section > .cp-icon { flex: none; width: 0.75rem; height: 0.75rem; }
 .cp-open-tabs__section > small { flex: none; font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 
-.cp-open-tab { position: relative; flex: 0 40000 auto; min-width: 3.5rem; max-width: 11.5rem; height: 1.75rem; border-radius: var(--radius-md); }
+.cp-open-tab { position: relative; flex: 0 40000 auto; min-width: var(--tab-min, 3.5rem); max-width: 11.5rem; height: 1.75rem; border-radius: var(--radius-md); }
 .cp-open-tab:hover, .cp-open-tab[data-menu='open'] { background: var(--tint-1); }
 .cp-open-tab[data-shown] { flex-shrink: 10000; background: var(--tint-3); }
 .cp-open-tab__name { display: flex; align-items: center; gap: 0.375rem; width: 100%; max-width: 11.5rem; height: 100%; min-width: 0; padding: 0 0.625rem; border: 0; border-radius: inherit; background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium); cursor: pointer; }
@@ -60,8 +60,11 @@
 .cp-open-tabs__list > h3 { margin: 0; padding: 0.375rem 0.625rem; font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--color-text-muted); }
 .cp-open-tabs__mark { display: grid; flex: none; place-items: center; width: 0.875rem; }
 .cp-open-tabs__mark > i { width: 0.4375rem; height: 0.4375rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--color-text-muted); }
-.cp-open-tabs__row-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.cp-open-tabs__row-name { flex: 1 1 auto; min-width: 5rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
 .cp-open-tabs__list small { flex: none; max-width: 7rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-2xs); color: var(--color-text-muted); }
+/* another computer's name gives way before the session's, but for since when it is out of reach */
+.cp-app[data-mode='focus'][data-view] .cp-open-tabs__list .cp-machine { flex: 0 100 auto; min-width: 3.5rem; }
+.cp-app[data-mode='focus'][data-view] .cp-open-tabs__list .cp-machine[data-away] { min-width: 11.5rem; }
 
 /* a new session asked for in the window in use: the window keeps its tabs, with one more */
 .cp-stack__slot[data-asking] { z-index: 50; }

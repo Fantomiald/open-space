@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { PermissionPrompt, Question, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
+import { answersBegun } from '../state/left-off.ts';
 import { questionAnswers } from '../state/questions.ts';
 import { useSessions } from '../state/sessions.ts';
 import { SessionPin } from './SessionFace.tsx';
@@ -9,10 +10,6 @@ import { displayName } from '../state/queue.ts';
 
 /** How long a picked choice stays in view before the next question comes. */
 const ADVANCE_MS = 220;
-
-/** What was picked so far, by session: going to look at another one and back does not lose it. */
-interface Begun { requestId: string; chosen: Record<string, string[]>; other: Record<string, string>; step: number }
-const answersBegun = new Map<string, Begun>();
 
 /**
  * The questions of an AskUserQuestion call, one at a time as in Claude Code: a tab per question and a last one to send

@@ -57,6 +57,22 @@ A session is not released, by the idle timer or to make room, while any of these
 
 These sessions count toward the limit for as long as they run. With **Remote Control by default** on, new sessions start without Remote Control when fewer than 2 slots would remain free. Their button still turns it on.
 
+## Several open sessions
+
+**Settings > Appearance > Several open sessions** chooses between **Windows** (default), side by side, and **Tabs**. On a narrow screen, one session shows at a time.
+
+In tabs:
+
+- A click in the list opens a preview tab, in italics: the next one takes its place. A double-click, a message or an answer keeps it.
+- Closing a tab does not stop its session. The clock in the bar reopens the last ones closed.
+- Tabs follow the sections of the list. A click on a section's name folds it. Those with no room are behind **+N**.
+- A right click moves a tab, sends it to another window or closes several. You can also drag it. Ctrl/Cmd+click opens it in a new window.
+- From the keyboard: the arrows go from tab to tab, Enter opens, Delete closes (fn+⌫ on a Mac).
+
+The same settings can close quiet tabs after a day or a week: those of a session at rest that needs nothing from you and has no unsent message.
+
+**Settings > New sessions > Go through the answers in a row** opens the next session waiting for you once you have answered, unless you are typing.
+
 ## The terminal
 
 **Settings > General > Terminal** chooses where a session's terminal opens (Ctrl/Cmd+Alt+T, the palette, the terminal button of the session):

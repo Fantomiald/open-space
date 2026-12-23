@@ -15,7 +15,7 @@ export interface TabsState {
   previews: string[];
   /** the last ones closed, the latest first */
   closed: string[];
-  /** the tab each closed one was after, to open it again there (null: it was the first) */
+  /** the tab that stayed each closed one was after, to open it again there (null: it was the first) */
   after: Record<string, string | null>;
   /** the sections folded in the bar */
   folded: string[];
@@ -88,7 +88,7 @@ export const fixed = (tabs: TabsState, id: string): TabsState =>
 export function withoutTabs(tabs: TabsState, ids: readonly string[]): TabsState {
   const gone = ids.filter((id) => groupOf(tabs, id));
   if (!gone.length) return tabs;
-  const after = Object.fromEntries(gone.map((id) => { const group = groupOf(tabs, id)!; return [id, group[group.indexOf(id) - 1] ?? null]; }));
+  const after = Object.fromEntries(gone.map((id) => { const group = groupOf(tabs, id)!; return [id, group.slice(0, group.indexOf(id)).findLast((other) => !gone.includes(other)) ?? null]; }));
   return tidy({ ...tabs, groups: tabs.groups.map((group) => group.filter((id) => !gone.includes(id))), closed: remember(tabs.closed, gone), after: { ...tabs.after, ...after } });
 }
 

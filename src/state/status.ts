@@ -27,6 +27,11 @@ export const NO_STATUSES: RunStatuses = new Map();
 export const runStatuses = (runs: readonly TeamRun[], sessions: Readonly<Record<string, SessionInfo>>, seen: SeenSequences): RunStatuses =>
   new Map(runs.filter((run) => !run.ended).map((run) => [run.id, runStatus(runProgress(run, sessions, seen).reason)]));
 
+const TOLD_TOGETHER = ['permission', 'question', 'error', 'finished', 'working', 'compacting'] as const;
+
+/** What several sessions say together: what waits for the user first, then who works. */
+export const mostTelling = (statuses: readonly Status[]): (typeof TOLD_TOGETHER)[number] | null => TOLD_TOGETHER.find((status) => statuses.includes(status)) ?? null;
+
 export const attentionOf = (status: Status): AttentionKind | null => (status === 'working' || status === 'compacting' || status === 'paused' ? null : status);
 
 export function userQueue(all: readonly SessionInfo[], runs: readonly TeamRun[], seen: SeenSequences): AttentionItem[] {

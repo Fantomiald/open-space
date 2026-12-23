@@ -1,3 +1,5 @@
+import { plural } from '../index.ts';
+
 export const focus = {
   searchEverywhere: 'Chercher partout',
   quotaShort: { five_hour: '5 h', seven_day: '7 j', seven_day_opus: '7 j Opus', seven_day_sonnet: '7 j Sonnet', seven_day_fable: '7 j Fable' } as Readonly<Record<string, string>>,
@@ -35,16 +37,18 @@ export const focus = {
     closed: 'Onglets fermés',
     keep: 'Garder cet onglet',
     otherWindow: 'Ouvrir dans une nouvelle fenêtre',
+    noWindowRoom: 'Pas la place pour une fenêtre de plus',
+    moveTo: 'Déplacer dans une autre fenêtre',
+    windowOf: (at: number, name: string) => `Fenêtre ${at}: ${name}`,
     moveLeft: 'Déplacer à gauche',
     moveRight: 'Déplacer à droite',
     reopen: 'Rouvrir l’onglet',
     preview: 'provisoire',
-    states: { permission: 'attend ton accord', question: 'attend ta réponse', finished: 'réponse à lire', error: 'en erreur', working: 'au travail', compacting: 'compacte la conversation', paused: 'en pause' },
-    more: (count: number) => `${count} ${count > 1 ? 'autres onglets' : 'autre onglet'}`,
+    more: (count: number) => plural(count, 'autre onglet', 'autres onglets'),
     noRoom: 'Pas la place de les montrer',
     fold: (name: string) => `Replier ${name}`,
     unfold: (name: string) => `Déplier ${name}`,
-    draft: 'Message en cours d’écriture',
+    draft: 'Message non envoyé',
     previewHint: 'Le prochain onglet prendra sa place. Double-clic pour le garder.',
     goesOn: (name: string) => `${name} continue de travailler. Fermer l’onglet ne l’arrête pas.`,
     closeWindow: 'Fermer la fenêtre, ses onglets vont dans une autre',

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { comboOf, DEFAULT_SHORTCUTS, resolveShortcuts, shortcutProblem, withShortcut, type ShortcutAction, type Shortcuts as Combos } from '../../shared/shortcuts.ts';
 import { t } from '../i18n/index.ts';
-import { MODIFIER, OPTION, SHIFT } from '../lib/platform.ts';
+import { IS_MAC, MODIFIER, OPTION, SHIFT } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
 import { UndoIcon } from './Icons.tsx';
 import { shortcutKeys, shortcutText } from './useShortcut.ts';
@@ -59,6 +59,7 @@ export function Shortcuts() {
     [words.groups.sessions, [
       { action: 'newSession' }, { action: 'quickSession' }, { action: 'tagSession' }, { action: 'nextWaiting' }, { action: 'lastTab' }, { label: words.projectSession, keys: [OPTION, '1…9'] }, { label: words.command, keys: ['/'] },
       { action: 'threadSearch' }, { label: words.interrupt, keys: ['esc'] }, { label: words.openAlone, keys: [SHIFT, words.click] }, { label: words.openBeside, keys: [MODIFIER, words.click] },
+      { label: words.closeTab, keys: IS_MAC ? ['fn', '⌫'] : [words.deleteKey] },
     ]],
     [words.groups.windows, [{ action: 'windowLeft' }, { action: 'windowRight' }, { action: 'windowZoom' }, { label: words.move, keys: [OPTION, words.drag] }, { label: words.magnets, keys: [MODIFIER] }]],
   ];

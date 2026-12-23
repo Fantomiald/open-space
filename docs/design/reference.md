@@ -251,6 +251,16 @@ Aucun liseré sur les cartes de session, les messages assistant ou les listes de
 - Le `order: 10` + `flex 1 1 100%` de F:740 est écrasé par F:853 (order 7, flex 1 1 0).
 - Point d'état: `.cp-badge` 0.875rem × 0.875rem, `.cp-badge__label` clip 1px (F:847-848); dans titre `::before` 6px.
 
+### En onglets (`open-tabs.css`, relevé du 23/12)
+| Élément | Valeurs |
+|---|---|
+| Barre `.cp-open-bar` | height 1.75rem, padding 0 .25rem 0 .5rem, gap --space-2; prend la ligne 1, le reste passe dessous (`[data-under]`) |
+| Onglet `.cp-open-tab` | height 1.75rem, radius --radius-md, max 11.5rem, au moins `--tab-min` (88 px, moins si le nom est court, 160 px pendant un renommage); texte --text-sm/500 muted, survol --tint-1, ouvert --tint-3 + text; croix 1.25rem en absolu, visible au survol; provisoire en italique |
+| Groupes `.cp-open-tabs__group`, `__tabs` | `display: contents`: tous les onglets rétrécissent dans la barre, aucun sous `--tab-min`; filet 1px × 1rem --tint-3, marge .375rem |
+| Nom de section `.cp-open-tabs__section` | --text-xs/500 muted, 8.75rem au plus, cède après les onglets; replié: nombre --text-2xs et icône d'état |
+| État `.cp-status-mark` | icône .875rem à `--status-tone` (permission, reply, error, work), muted en pause |
+| « +N » et menus `.cp-open-tabs__list` | 18.75rem, 30rem ou 70vh de haut au plus; titres --text-2xs/500 muted (la section des onglets); dossier 7rem au plus, remplacé par la machine et depuis quand si elle est hors ligne |
+
 ## 13. États vides, toasts, skeletons
 - Vide `.cp-empty` (F:549-552; base C:333 border 1px dashed border-strong, radius 8px, padding 1rem): border 0, justify-items center; icône 2.5rem carré radius 8px bg #1b1c1f inset .11 color text-secondary; titre .8125rem/600; p max-width 18rem .75rem/1.5. `.cp-empty-state` base: centré padding 2.5rem 1rem, gap .75rem.
 - Notice/toast `.cp-notices .cp-notice` (F:545-548): inline-flex gap .5rem, min-height 2.5rem, padding 0 .875rem, border 1px .11, radius .625rem, bg #1f2024, shadow 0 16px 40px rgb(0 0 0/.55), .78125rem, texte à gauche; point 6px muted ; tone work / error: point #8cc2ff / #ff8f8a. Base C:323: width min(28rem…), radius 1.25rem, anim 180ms translateY(-.4rem). **Plus de fond teinté tone en focus** (bg #1f2024 écrase les gradients tone-soft).

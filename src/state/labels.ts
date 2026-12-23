@@ -73,6 +73,13 @@ export function stateLabel(session: SessionInfo, kind: AttentionKind | null): st
   }
 }
 
+/** A state in the words of the session list, for what speaks for several sessions at once. */
+export function statusLabel(status: AttentionKind | 'working' | 'compacting'): string {
+  const words = t.session.states;
+  if (status === 'working') return words.work;
+  return status === 'compacting' ? words.compacting.manual : words.attention[status];
+}
+
 /**
  * How full a session's context is, as its meter shows it: calm, filling (half the window, or 200k tokens in a very large
  * one: answers get less sharp in a long context, and every message reads it all again, which eats the usage limits),

@@ -826,7 +826,7 @@ export interface Preferences extends WorkerPreferences {
   autoTagFallback: TagFallback;
   /** a session tagged like one of the user's sections goes in it, before where it was put by hand (shared/list-sections.ts) */
   sectionsByTag: boolean;
-  /** several sessions open show side by side, or as tabs of one window (src/state/tabs.ts) */
+  /** several sessions open show side by side, or as tabs, each window holding its own (src/state/tabs.ts) */
   sessionLayout: SessionLayout;
   /** the tabs are gathered by section of the session list */
   tabsBySection: boolean;

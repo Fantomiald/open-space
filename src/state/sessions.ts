@@ -47,6 +47,7 @@ import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { draftedKeys, keepDrafts, keepRunDrafts, readDraft, runDraft, writeDraft } from './drafts.ts';
+import { forgetAnswers, keepLeftOff, keepRunsLeftOff } from './left-off.ts';
 import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
@@ -419,6 +420,8 @@ export interface CommandPostState {
   closeQuietTabs: () => void;
   /** goes to the next session that waits for the user, then to those with something left to finish (`leftovers`); false when no other does */
   showNextWaiting: (leftovers?: boolean) => boolean;
+  /** the session that came up by itself after an answer (Preferences.nextAfterAnswer), a new object each time */
+  wentOnTo: { sessionId: string } | null;
   /** goes back to the tab shown before; false without one */
   showLastTab: () => boolean;
   /** one of the open sessions takes the keyboard (the user clicked in it) */
@@ -626,6 +629,18 @@ export function tabsInOrder(s: Pick<CommandPostState, 'preferences' | 'sessions'
 const tabsOnceShown = ({ tabs, sessions, openIds }: Pick<CommandPostState, 'tabs' | 'sessions' | 'openIds'>, before: readonly string[]) =>
   oneTabPerRun(settled(tabs, before, openIds, (id) => !sessions[id]), sessions, openIds);
 
+/** The windows once a tab has one of its own, on the right, `next` taking its place where it was; null when there is no room. */
+function standingApart(s: Pick<CommandPostState, 'preferences' | 'sessions' | 'teams' | 'tabs' | 'openIds' | 'columns'>, id: string): { columns: string[][]; next: string | null } | null {
+  const shown = s.openIds.includes(id);
+  const next = shown ? neighbour(tabsInOrder(s, groupOf(s.tabs, id) ?? []).flatMap(({ ids }) => ids), id) : null;
+  if (shown && !next) return null;
+  const left = next ? replaceIn(s.columns, id, next) : s.columns;
+  const columns = left.length < maxColumnsHere() && left.length ? [...left.map((column) => [...column]), [id]] : addTo(left, id, maxColumnsHere(), TILING);
+  return columns && { columns, next };
+}
+
+export const hasWindowRoom = (s: Parameters<typeof standingApart>[0], id: string): boolean => standingApart(s, id) !== null;
+
 /** Whether nothing goes on in a session, its background work included, and it asks or leaves nothing to the user. */
 const isIdle = (session: SessionInfo) => !isRunning(session) && !isWorking(session) && !session.permissions.length && !session.pending?.length;
 
@@ -671,8 +686,14 @@ function goOnAfter(sessionId: string) {
   if (!before.preferences.nextAfterAnswer || asked > 1) return;
   setTimeout(() => {
     const s = useSessions.getState();
-    if (roomKey(s, s.selectedId) === room && !selectSessionsCovered(s) && !(typeof document !== 'undefined' && isTyping(document.activeElement))) s.showNextWaiting(false);
+    if (roomKey(s, s.selectedId) === room && !selectSessionsCovered(s) && !(typeof document !== 'undefined' && isTyping(document.activeElement)) && s.showNextWaiting(false)) wentOn(s.selectedId);
   }, NEXT_AFTER_MS);
+}
+
+/** Tells the page which session came up by itself, unless it is in a window of its own. */
+function wentOn(from: string | null) {
+  const { selectedId } = useSessions.getState();
+  if (selectedId && selectedId !== from) useSessions.setState({ wentOnTo: { sessionId: selectedId } });
 }
 
 /** A session put to rest or removed leaves the screen, its tab too when it does not show. */
@@ -842,6 +863,7 @@ function letGo(gone: (id: string) => boolean, forever: boolean) {
   if (forever) {
     state.setTabs(keepTabs(state.tabs, keeps));
     keepDrafts(keeps);
+    keepLeftOff(keeps);
     const comments = useLineComments.getState();
     comments.keep(Object.keys(comments.bySession).filter(keeps));
     writePreference('seen', only(state.seen, keeps));
@@ -1103,6 +1125,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   openIds: [],
   zoomedId: null,
   tabs: savedTabs,
+  wentOnTo: null,
   gridSizes: savedWindows.sizes,
   free: savedWindows.free,
   view: readPreference<string>('view', 'focus') === 'dashboards' ? 'dashboards' : 'focus',
@@ -1187,6 +1210,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         const away = (id: string) => (machineOf(id) ?? '') in machines;
         const held = (id: string) => id in sessions || away(id);
         keepDrafts(held);
+        keepLeftOff(held);
         const comments = useLineComments.getState();
         comments.keep(Object.keys(comments.bySession).filter(held));
         if (message.activeAt) resumeFrom(message.activeAt);
@@ -1420,6 +1444,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'triggers': set({ triggers: { ...message.state, deleted: message.state.deleted ?? [], history: message.state.history ?? {} } }); break;
       case 'teams': {
         keepRunDrafts(message.state.runs.map((run) => run.id));
+        keepRunsLeftOff(message.state.runs.map((run) => run.id));
         const before = new Set(get().teams.runs.map((run) => run.id));
         const changed = changedElsewhere(s.teams.teams, message.state.teams, sentTeams);
         const teamRevisions = { ...s.teamRevisions };
@@ -1543,10 +1568,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (!s.selectedId) { s.select(sessionId); return; }
     if (tabbed(s)) {
       const id = tabFor(s.tabs, s.sessions, sessionId);
-      const next = s.openIds.includes(id) ? neighbour(tabsInOrder(s, groupOf(s.tabs, id) ?? []).flatMap(({ ids }) => ids), id) : null;
-      const left = next ? replaceIn(s.columns, id, next) : s.columns;
-      const beside = s.openIds.includes(id) && !next ? null : left.length < maxColumnsHere() && left.length ? [...left, [id]] : addTo(left, id, maxColumnsHere(), TILING);
-      if (!beside) { s.openTab(id, true); return; }
+      const apartNow = standingApart(s, id);
+      if (!apartNow) { s.openTab(id, true); return; }
+      const { columns: beside, next } = apartNow;
       s.setTabs(apart(s.tabs, id));
       set({ zoomedId: null, launcherOpen: false });
       s.arrange(beside, next ? withBoxOf(s.free, id, next) : s.free);
@@ -1591,7 +1615,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   closeTabs: (sessionIds) => {
-    for (const id of sessionIds.filter((each) => !get().openIds.includes(each))) get().setTabs(withoutTabs(get().tabs, [id]));
+    get().setTabs(withoutTabs(get().tabs, sessionIds.filter((id) => !get().openIds.includes(id)).reverse()));
     for (const id of sessionIds.filter((each) => get().openIds.includes(each))) get().closeOpen(id);
   },
 
@@ -2189,7 +2213,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   sendText: (sessionId, text, images, files) => get().send({ t: 'send', sessionId, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) }),
   answerPermission: (sessionId, requestId, decision) => {
     const sent = answerAllowed() && get().send({ t: 'answer', sessionId, requestId, decision });
-    if (sent) { get().keepTab(sessionId); goOnAfter(sessionId); }
+    if (sent) { forgetAnswers(sessionId, requestId); get().keepTab(sessionId); goOnAfter(sessionId); }
     return sent;
   },
   giveSecrets: (sessionId, requestId, entries, consent) => get().send({ t: 'secrets', sessionId, ...(requestId ? { requestId } : {}), entries, ...(consent?.stored.length ? { stored: consent.stored } : {}), ...(consent?.always ? { always: true as const } : {}) }),
@@ -2199,7 +2223,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   forgetSecrets: (sessionId, names) => { get().send({ t: 'forgetSecrets', sessionId, ...(names ? { names } : {}) }); },
   answerQuestions: (sessionId, requestId, answers) => {
     const sent = answerAllowed() && get().send({ t: 'reply', sessionId, requestId, answers });
-    if (sent) { get().keepTab(sessionId); goOnAfter(sessionId); }
+    if (sent) { forgetAnswers(sessionId, requestId); get().keepTab(sessionId); goOnAfter(sessionId); }
     return sent;
   },
 })));

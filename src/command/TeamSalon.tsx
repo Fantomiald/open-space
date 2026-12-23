@@ -35,7 +35,7 @@ import { useSessions } from '../state/sessions.ts';
 import { OpenTabs, useTabbed } from './OpenTabs.tsx';
 import { MessageButtons, type ThreadMessages } from './MessageLayer.tsx';
 import { Quotes } from './Quotes.tsx';
-import { addressedParts, failedMember, handedIn, koTakenBy, postOutcome, roomPages, runProgress, runSessions, runState, scriptEnd, scriptRuns } from '../state/teams.ts';
+import { addressedParts, failedMember, handedIn, koTakenBy, postOutcome, type RunProgress, roomPages, runProgress, runSessions, runState, scriptEnd, scriptRuns } from '../state/teams.ts';
 import { AgentMark } from './AgentMark.tsx';
 import { AttachmentStrip, DropOverlay } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
@@ -104,6 +104,12 @@ export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly 
       };
     }),
   ];
+}
+
+/** Where a run stands, as the session list says it. */
+export function runLabel(run: TeamRun, team: Team | undefined, { reason, members }: RunProgress): string {
+  const people = peopleOf(run, team);
+  return t.teams.list.progress[reason](members.map((id) => people.find((person) => person.id === id)?.name ?? '').filter(Boolean).join(', '));
 }
 
 export function eventText(post: TeamPost, list: (ids: readonly string[]) => string, isScript: (id: string) => boolean): string {

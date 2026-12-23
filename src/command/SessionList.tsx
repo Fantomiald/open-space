@@ -35,7 +35,7 @@ import { ResizeHandle } from './ResizeHandle.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { SessionPin, StatusPin } from './SessionFace.tsx';
-import { peopleOf } from './TeamSalon.tsx';
+import { peopleOf, runLabel } from './TeamSalon.tsx';
 import { FitTags } from './TagChips.tsx';
 import { MachineBadge, MachineOffline } from './MachineBadge.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
@@ -455,7 +455,7 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen, pin }: {
   const name = run?.teamName || front.team?.name || team?.name || '';
   const progress = run && !run.ended ? runProgress(run, sessions, seen) : null;
   const status = progress ? runStatus(progress.reason) : sessionStatus(front, seen);
-  const state = progress ? words.list.progress[progress.reason](progress.members.map(nameOf).filter(Boolean).join(', ')) : stateLabel(front, attentionKind(front, seen));
+  const state = progress ? runLabel(run!, team, progress) : stateLabel(front, attentionKind(front, seen));
   const goes = !!run && !run.halted && ready.length > 0;
   return (
     <>

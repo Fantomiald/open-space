@@ -247,6 +247,7 @@ export const common = {
     machineOffline: (name: string) => `${name} n’est pas connectée : rien n’a été envoyé.`,
     tooLong: (max: number) => `Trop long pour partir: ${max.toLocaleString('fr')} caractères au plus. Ton texte est resté dans le champ.`,
     waitingForYou: (name: string) => `${name} attend ta réponse`,
+    wentOn: (name: string) => `Session suivante: ${name}`,
   },
   appCard: {
     title: 'Nouvelle version prête',

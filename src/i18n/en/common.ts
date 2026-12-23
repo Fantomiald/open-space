@@ -248,6 +248,7 @@ export const common: Dictionary['common'] = {
     machineOffline: (name: string) => `${name} is not connected: nothing was sent.`,
     tooLong: (max) => `Too long to send: ${max.toLocaleString('en')} characters at most. Your text is still in the field.`,
     waitingForYou: (name) => `${name} is waiting for your answer`,
+    wentOn: (name) => `Next session: ${name}`,
   },
   appCard: {
     title: 'New version ready',
