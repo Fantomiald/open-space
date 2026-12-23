@@ -743,6 +743,21 @@ describe('the user’s own Chrome', () => {
     await manager.shutdown();
   });
 
+  it('goOnRelaunched starts the session again with what it is told, now or once its turn is over', async () => {
+    const { manager, processes } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    manager.goOnRelaunched(id, 'Notion is connected');
+    assert.equal(processes[0].stopCalls.length, 0, 'at work: not yet');
+    turn(processes[0], id);
+    assert.match(processes[1].sent.at(-1)!, /Notion is connected/);
+    turn(processes[1], id);
+    assert.equal(processes[1].stopCalls.length, 0, 'once only');
+    manager.goOnRelaunched(id, 'Linear is connected');
+    assert.match(processes[2].sent.at(-1)!, /Linear is connected/);
+    await manager.shutdown();
+  });
+
   it('a release asked while a relaunch stops the process leaves the relaunch be: it still goes on by itself', async () => {
     const setting = { browser: 'shared' as AccountsBrowser };
     const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, byChoice(setting));

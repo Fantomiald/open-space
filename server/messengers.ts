@@ -18,7 +18,7 @@ import { withoutFormats } from '../shared/plain-formats.ts';
 import type { LimitChoice, LimitQuestion, LoggedEvent, PermissionDecision, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
 import { displayName } from '../shared/session-names.ts';
-import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, WITH_APPROVAL_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
+import { CONNECT_TOOL_TOOL, KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, USE_MAC_APPS_TOOL, WITH_APPROVAL_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
 import type { WholeRequest } from './diffs.ts';
 import { st } from './i18n/index.ts';
 import { readStoredJson, writeWhole } from './stored-file.ts';
@@ -191,7 +191,7 @@ function questionText(head: string, question: Question): string {
 /** What a permission asks about, in words where the tool's name says little. */
 function toolWords(tool = ''): string {
   const words = st.messengers;
-  return new Map([[SWITCH_BROWSER_TOOL, words.switchBrowser], [KEEP_SIGNED_IN_TOOL, words.keepSignedIn], [WITH_APPROVAL_TOOL, words.withApproval]]).get(tool) ?? tool;
+  return new Map([[SWITCH_BROWSER_TOOL, words.switchBrowser], [KEEP_SIGNED_IN_TOOL, words.keepSignedIn], [WITH_APPROVAL_TOOL, words.withApproval], [USE_MAC_APPS_TOOL, words.useMacApps], [CONNECT_TOOL_TOOL, words.connectTool]]).get(tool) ?? tool;
 }
 
 /**

@@ -53,6 +53,36 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
+describe('a session an agent of this computer starts on a machine', () => {
+  const asked = async () => {
+    await until(() => machine.arrived.some((message) => message.t === 'create'), 'create');
+    return (machine.arrived.find((message) => message.t === 'create') as Extract<ClientMessage, { t: 'create' }>).options;
+  };
+
+  it('is told once the machine says it started, among the others', async () => {
+    await online();
+    const started = relays.start(id, { cwd: '/srv/app', text: 'Go' }, 2000);
+    const { ref, text } = await asked();
+    assert.equal(text, 'Go');
+    for (const started of [session('other'), session('mine', { ref })]) machine.raw(JSON.stringify({ t: 'session', session: started }));
+    assert.equal((await started).id, own('mine'));
+  });
+
+  it('gives back why the machine refused it', async () => {
+    await online();
+    const refused = assert.rejects(relays.start(id, { cwd: '/srv/app' }, 2000), { message: 'Not in there' });
+    const { ref } = await asked();
+    machine.raw(JSON.stringify({ t: 'toast', kind: 'error', text: 'Not in there', ref }));
+    await refused;
+  });
+
+  it('says why not: no answer, or a machine that is not there', async () => {
+    await online();
+    await assert.rejects(relays.start(id, { cwd: '/srv/app' }, 20), { message: st.machines.startUnknown(machines.get(id)!.name) });
+    await assert.rejects(relays.start('gone', { cwd: '/srv/app' }));
+  });
+});
+
 describe('the pages of this computer and a machine', () => {
   it('gives each page its own link: the events go to both, a terminal to the page that shows it', async () => {
     const one = page(), two = page();

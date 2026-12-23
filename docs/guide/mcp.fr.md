@@ -54,7 +54,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `get_settings` | Tous | Lit les réglages listés plus bas, et les [places](#les-places) des sessions en vie. |
 | `update_settings` | Tous | Change certains de ces réglages. Toute autre clé fait refuser toute la demande. |
 | `list_sessions` | Tous | Liste les sessions : leur état et le genre de réponse qu'elles attendent, et en entier ce qu'elles attendent exactement et ce qu'elles ont dit en dernier. Une session ne voit pas les masquées qui ne demandent rien. Facultatifs : `ids`, `name`, `cwd`, `state`. Voir [Réponses courtes](#réponses-courtes). |
-| `send_message` | Externe, bot | Envoie un message à une session, comme tapé dans Atrium. Il attend la fin d'un tour en cours. |
+| `send_message` | Tous | Envoie un message à une session. Il attend la fin d'un tour en cours. De l'extérieur ou d'un bot, comme tapé dans Atrium. Depuis une session, il dit qui écrit et que ce n'est pas toi; refusé vers une session au mode de permission plus libre, sauf si elle l'a lancée. Un run ou un agent de pipeline n'écrit qu'aux sessions qu'il a lancées. |
 | `stop_session` | Externe, bot | Interrompt ce que fait une session, comme Interrompre dans Atrium. La session reste ouverte et garde sa place. |
 | `rest_session` | Tous | Met une session au repos, comme Repos dans Atrium : son processus et son navigateur s'arrêtent, ce qui libère sa place. Un tour en cours est coupé, sans demander. Son prochain message la réveille. Une session ne peut y mettre que celles qu'elle a lancées elle-même avec `create_session` ; toute autre est refusée. |
 | `set_remote` | Externe, bot | Active ou coupe Remote Control pour une session. |
@@ -67,6 +67,23 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `rename_tag` | Session, externe | Renomme un tag partout: sessions, lancements de pipeline, tes tags habituels et les sections rangées par tag. |
 | `tune_session` | Session, externe | Change le `model`, l'`effort` ou le `permissionMode` d'une session. Depuis une session, seulement une qu'elle a lancée avec `create_session`, et le mode de permission ne fait que baisser. |
 | `duplicate_session` | Session, externe | Copie la conversation d'une session dans une nouvelle session. Depuis une session, seulement une qu'elle a lancée avec `create_session`. |
+| `switch_account` | Tous | Passe une session sur un autre compte Claude, dès son prochain message. Depuis une session, elle-même ou une qu'elle a lancée. |
+| `launch_pipeline` | Tous | Lance un pipeline sur une tâche maintenant. |
+| `delete_trigger` | Tous sauf un bot | Supprime un déclencheur. Tu es prévenu et tu peux le restaurer. |
+| `move_to_section` | Tous sauf un bot | Range une session ou un run de pipeline dans une de tes sections. |
+| `list_section` | Tous sauf un bot | Liste ce que contient une section. |
+| `link_pull_request` | Session | Lie une pull request à la session, par son adresse ou son numéro, et la surveille. |
+| `notify` | Session, externe | Envoie un texte dans ta discussion Telegram. La réponse revient à la session. |
+| `session_messages` | Session, externe | Liste ce qui a été demandé dans une conversation, avec le `seq` qui désigne chaque message. Depuis une session, la sienne ou une qu'elle a lancée avec `create_session`. |
+| `fork_session` | Session, externe | Lance une nouvelle session à partir d'une conversation telle qu'elle était avant un message (`before`), ou telle qu'elle est maintenant. `prompt` facultatif. Depuis une session, la sienne ou une qu'elle a lancée. |
+| `rewind_session` | Session, externe | Ramène une session avant un message, avec ses fichiers si `files: true`. `preview: true` dit seulement ce qui partirait, `undo: true` annule le retour. Depuis une session, seulement une qu'elle a lancée. |
+| `retry_session` | Session, externe | Repose le dernier message d'une session, avec un autre `model` au besoin. Depuis une session, seulement une qu'elle a lancée. |
+| `mark_unread` | Session, externe | Marque une session non lue dans la liste: `sessionId`, sinon celle qui appelle. |
+| `list_machines` | Session, externe | Liste les autres ordinateurs que tu as liés, avec leur état et leurs sessions. |
+| `start_on_machine` | Session, externe | Lance une session sur un ordinateur lié: `machine`, `cwd` (un dossier de là-bas) et `prompt` sont obligatoires. Jamais dans un mode de permission plus libre que celui de la session qui appelle. |
+| `install_mod` | Tous sauf un bot | Installe un mod du catalogue (`entry`), ou liste le catalogue sans `entry`. |
+| `use_mac_apps` | Session | Te demande d'activer les apps du Mac pour la session. Ton accord ne compte que donné dans Atrium, sur le Mac: ni téléphone, ni Telegram, ni l'app Claude. La session est ensuite relancée avec ces outils et reprend seule. Chaque app reste demandée. Pas proposé à un run, un pipeline ni une session sur un autre agent. |
+| `connect_tool` | Session | Te demande de connecter un outil de la page Outils (Notion, Linear, Sentry...). Une fois ton accord donné, sa page de connexion s'ouvre dans ton navigateur; la session ne voit jamais de clé. Elle est ensuite relancée avec l'outil. Figma et GitHub se connectent depuis la page Outils. |
 | `pin_session` | Tous | Épingle une session (`sessionId`, sinon la sienne) ou un lancement de pipeline (`runId`) en haut de la liste, ou le désépingle (`pinned`). |
 | `manage_section` | Tous | Renomme (`rename`), déplace (`move`: `up` ou `down`) ou supprime (`delete: true`) une section de la liste, trouvée par son nom. Ses sessions retournent dans « À ranger ». |
 | `pipeline_run` | Tous sauf les agents du pipeline | Agit sur un lancement de pipeline: `action` vaut `stop`, `halt`, `continue` ou `reopen`; `name` le renomme. |
@@ -148,4 +165,4 @@ Les scripts que tu as écrits tournent toujours : `run_trigger` et `launch_pipel
 
 ## Les réglages accessibles par MCP
 
-`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `tagColors`, `copyOnSelect`, `autoPip`, `railMods` (6 mods au plus), `automataPaused` (jamais depuis un run d'automate) et `tagRules` (les règles d'un bloc: les outils plus haut sont plus simples).
+`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `modSort`, `railMods` (6 mods au plus), `automataPaused` (jamais depuis un run d'automate) et `tagRules` (les règles d'un bloc: les outils plus haut sont plus simples).

@@ -91,6 +91,9 @@ export class Connections {
   private readonly stopping = new AbortController();
   private readonly named = new Set<string>();
 
+  /** the sign-ins under way that add() or connect() started */
+  private readonly signingIn = new Map<string, Promise<void>>();
+
   constructor(deps: ConnectionsDeps) {
     this.deps = deps;
     this.fetch = deps.fetch ?? fetch;
@@ -165,8 +168,30 @@ export class Connections {
     const connection: Stored = { id: randomBytes(8).toString('hex'), name: given.name, tool: tool?.id ?? null, url: given.url, label: '', access: null };
     this.list.push(connection);
     this.save();
-    void this.login(connection.id);
+    this.startSignIn(connection.id);
     return connection.id;
+  }
+
+  private startSignIn(id: string) {
+    this.signingIn.set(id, this.login(id).finally(() => this.signingIn.delete(id)));
+  }
+
+  /** Has the user sign in to a tool: again to the connection it has, else to a new one. */
+  connect(tool: string): string {
+    const there = this.list.find((each) => each.tool === tool && !this.signed(each));
+    if (!there) return this.add({ tool });
+    if (!this.signingIn.has(there.id)) this.startSignIn(there.id);
+    return there.id;
+  }
+
+  /** Whether the tool has a connection signed in. */
+  connected(tool: string): boolean { return this.list.some((each) => each.tool === tool && this.signed(each)); }
+
+  /** Once the sign-in connect() started is over: whether the user is signed in. */
+  async signedIn(id: string): Promise<boolean> {
+    await this.signingIn.get(id);
+    const each = this.find(id);
+    return !!each && this.signed(each);
   }
 
   name(id: string, label: string) {

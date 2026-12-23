@@ -116,11 +116,11 @@ import { ACCOUNT_KEY, migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShe
 import { projectOf } from './worktrees.ts';
 import { hookChoices } from './hook-choices.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
-import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, type RunTune, type Trigger, type TriggersState } from '../shared/triggers.ts';
+import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, USE_MAC_APPS_TOOL, type RunTune, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
 import type { GhRunner } from './mod-github.ts';
 import { callService, ServiceError } from './mod-services.ts';
-import { toolOfMod } from '../shared/mods.ts';
+import { toolOfMod, type ModInfo } from '../shared/mods.ts';
 import { ToolCalls } from './tool-calls.ts';
 import { Connections } from './connections.ts';
 import { relay, relayKey } from './tool-relay.ts';
@@ -130,7 +130,7 @@ import { modKey, Mods, modsFolder } from './mods.ts';
 import { appCipher, appPort, vaultPlace } from './app-port.ts';
 import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
-import { computerCommand, computerHost, computerKey, computerMcpConfig, computerSupport, followSessions, handleComputer, translatedDriver } from './computer-mcp.ts';
+import { computerCommand, computerHost, computerKey, computerMcpConfig, computerSupport, followSessions, handleComputer, mayUseComputer, translatedDriver } from './computer-mcp.ts';
 import { Computers, macDriver } from './computer.ts';
 import { AgreedApps } from './computer-agreed.ts';
 import { appIcon, appNames, ComputerWatch } from './computer-watch.ts';
@@ -361,6 +361,8 @@ const computers = new Computers({
   log: (message, error) => log(message, error),
 });
 const followComputer = followSessions(computers);
+/** the sessions whose use_mac_apps the user just allowed at the Mac: a yes from a phone, Telegram or the Claude app is none */
+const macAgreed = new Set<string>();
 const computerMcp = (sessionId: string) => (computers.state(sessionId)?.on ? computerMcpConfig(`http://${HOST}:${config.port}/computer/${sessionId}/${computerKey(secret, sessionId)}`) : undefined);
 
 const browsers = new Browsers({
@@ -752,6 +754,7 @@ const sessions = new SessionManager({
     simulatorApps.turnEnded(sessionId).catch((error: unknown) => log('cannot launch the app again', error));
     void teamsLater?.turnEnded(sessionId, how);
     computers.turnEnded(sessionId);
+    macAgreed.delete(sessionId);
     gitTurnEnded(sessionId, how).catch((error: unknown) => log('git panel', error));
     refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
   },
@@ -1737,6 +1740,37 @@ const mcpApi: OpenSpaceApi = {
   renameTag,
   tune: (sessionId, change) => sessions.tune(sessionId, change),
   duplicate: (sessionId) => sessions.duplicate(sessionId),
+  messages: (sessionId) => sessions.messagesOf(sessionId),
+  fork: (sessionId, before) => sessions.fork(sessionId, before),
+  previewRewind: (sessionId, before) => sessions.previewRewind(sessionId, before),
+  rewind: (sessionId, before, files) => sessions.rewind(sessionId, before, files),
+  undoRewind: (sessionId) => sessions.undoRewind(sessionId),
+  retry: (sessionId, model) => sessions.retry(sessionId, model),
+  markUnread: (sessionId) => sessions.markUnread(sessionId),
+  machines: () => machineRelays.list(),
+  startOnMachine: (machine, options) => machineRelays.start(machine, options),
+  catalog: () => mods.catalog(),
+  installMod,
+  macApps: {
+    offeredTo: (sessionId) => {
+      const session = sessionOf(sessionId);
+      return computerSupported === 'yes' && !!session && mayUseComputer(session);
+    },
+    turnOn: async (sessionId) => {
+      const session = sessionOf(sessionId);
+      if (!session || !macAgreed.delete(sessionId)) return 'unconfirmed';
+      await computerCommand(computers, followComputer, computerSupported, session, 'on');
+      return sessions.macAppsOnRequest(sessionId) === 'same' ? 'same' : { missing: computers.state(sessionId)?.missing ?? [] };
+    },
+  },
+  connectTool: (sessionId, tool) => {
+    if (connections.connected(tool)) return 'connected';
+    const name = TOOLS.find((each) => each.id === tool)?.name.en ?? tool;
+    void connections.signedIn(connections.connect(tool))
+      .then((signed) => sessions.goOnRelaunched(sessionId, signed ? st.prompt.toolConnected(name) : st.prompt.toolNotConnected(name)))
+      .catch((error: unknown) => log('connect_tool', error));
+    return 'opened';
+  },
   setPending: (sessionId, items) => {
     const removed = sessions.setPending(sessionId, items);
     teams.pendingChanged(sessionId).catch((error: unknown) => log('teams: cannot free a blocked agent', error));
@@ -1890,14 +1924,15 @@ const mods = new Mods({ folder: modsFolder(config.dataDir), kitDir: MOD_KIT, cat
 }, log });
 await mods.prepare();
 /** Installs a mod of the catalogue, with the connection of its tool when it can only mean one: the user picks among several. */
-function installMod(id: string, another: boolean) {
+function installMod(id: string, another: boolean): ModInfo | null {
   const entry = mods.catalog().find((each) => each.id === id), tool = entry && toolOfMod(entry);
   const copies = mods.list().filter((each) => each.catalog?.id === id).map((each) => each.id);
   const free = tool ? connections.onlyFree(tool, copies) : null;
   const made = mods.install(id, settings.preferences.language ?? 'fr', another ? { called: free?.label ?? '' } : undefined);
-  if (!made || !tool || !free || copies.includes(made.id)) return;
+  if (!made || !tool || !free || copies.includes(made.id)) return made;
   connections.giveMod(made.id, tool, free.id);
   mods.announce();
+  return made;
 }
 await dropClosedFromSections();
 // a key of the vault changed: the sessions it was handed to, Settings > Keys, the triggers' and the mods' names
@@ -2156,6 +2191,8 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
     if (machines.page?.route(message, caller.kind === 'device' && !devicePermissions().full)) return;
     if (ofThisSocket(message)) return;
     if (computer) computerMessages.add(message);
+    if (caller.kind === 'master' && message.t === 'answer' && message.decision === 'allow'
+      && sessionOf(message.sessionId)?.permissions.some((each) => each.requestId === message.requestId && each.tool === USE_MAC_APPS_TOOL)) macAgreed.add(message.sessionId);
     await handle(message, send, terminalListener, caller.kind === 'device' && (computer || !devicePermissions().full)).catch((error: unknown) => send(refusal(message, error instanceof Error ? error.message : String(error))));
   };
   socket.on('message', (data) => {

@@ -226,6 +226,19 @@ function fakeApi() {
     renameTag: async (from, to) => { done.push(`retag ${from} ${to}`); },
     tune: async (id, change) => { done.push(`tune ${id} ${JSON.stringify(change)}`); },
     duplicate: async (id) => { done.push(`duplicate ${id}`); return { id: 's10', name: 'Copy' } as SessionInfo; },
+    messages: async () => [{ seq: 4, at: 0, text: 'First ask' }, { seq: 9, at: 0, text: 'x'.repeat(400) }],
+    fork: async (id, before) => { done.push(`fork ${id} ${before}`); return { id: 's11', name: 'Fork' } as SessionInfo; },
+    previewRewind: async (id, before) => { done.push(`preview ${id} ${before}`); return { exchanges: 2, files: ['a.ts'] }; },
+    rewind: async (id, before, files) => { done.push(`rewind ${id} ${before} ${files}`); },
+    undoRewind: async (id) => { done.push(`undo ${id}`); },
+    retry: async (id, model) => { done.push(`retry ${id} ${model}`); },
+    markUnread: (id) => { done.push(`unread ${id}`); },
+    machines: () => [{ id: 'm1', name: 'Mini', address: 'mini.ts.net', state: 'online', sessions: [{ id: 'm1_a', name: 'Far', cwd: '/srv/app', state: 'work' } as SessionInfo] }],
+    startOnMachine: async (machine, options) => { done.push(`machine ${machine} ${JSON.stringify(options)}`); return { id: 'm1_b', name: 'New', cwd: options.cwd, permissionMode: options.permissionMode } as SessionInfo; },
+    catalog: () => [{ id: 'kanban', name: { fr: 'Kanban', en: 'Kanban' }, description: { fr: 'Tes tâches', en: 'Your tasks' }, version: 1, env: [], connection: null, icon: 'puzzle', width: 1, height: 1, refresh: 0 }],
+    installMod: (entry, another) => { done.push(`install ${entry} ${another}`); return { id: entry, name: 'Kanban' } as ModInfo; },
+    macApps: { offeredTo: (id) => id === 's1', turnOn: async (id) => { done.push(`mac ${id}`); return 'unconfirmed'; } },
+    connectTool: (id, name) => { done.push(`connect ${id} ${name}`); return name === 'linear' ? 'connected' : 'opened'; },
     configureMod: async (id, settings) => { done.push(`configure ${id} ${JSON.stringify(settings)}`); },
     teamVerdict: async () => ({ error: 'notInTeam' as const }),
   };
@@ -269,13 +282,127 @@ describe('show_result', () => {
   });
 });
 
+describe('what the app does and an agent may too', () => {
+  const people = (over: Partial<SessionInfo> = {}) => [
+    { id: 's1', name: 'Ada', cwd: '/work/app', state: 'work', permissions: [], permissionMode: 'acceptEdits', ...over },
+    { id: 'child', name: 'Bob', cwd: '/work/app', state: 'wait', permissions: [], permissionMode: 'auto', spawnedBy: 's1' },
+    { id: 'peer', name: 'Cy', cwd: '/work/app', state: 'wait', permissions: [], permissionMode: 'manual', provider: 'codex' },
+    { id: 'free', name: 'Di', cwd: '/work/app', state: 'wait', permissions: [], permissionMode: 'auto' },
+    { id: 'zoe', name: 'Zoé', cwd: '/work/app', state: 'wait', permissions: [], permissionMode: 'manual', team: { runId: 'r', teamId: 't', name: 'P', member: 'm1' } },
+  ] as unknown as SessionInfo[];
+  const among = (over: Partial<SessionInfo> = {}) => {
+    const fake = fakeApi();
+    return { ...fake, api: { ...fake.api, sessions: () => people(over) } as OpenSpaceApi };
+  };
+  const refused = async (api: OpenSpaceApi, name: string, args: Record<string, unknown>, caller: Caller = S1) => assert.equal((await tool(api, name, args, caller)).isError, true, `${name} ${JSON.stringify(args)}`);
+
+  it('has a session write to another in its own name, never to a freer one, a pipeline\'s agent or itself', async () => {
+    const { api, done } = among();
+    assert.equal((await tool(api, 'send_message', { sessionId: 'peer', text: 'Ready?' })).isError, false);
+    assert.match(done[0], /^send peer \(.*« Ada ».*sessionId "s1".*\)\n\nReady\?$/s);
+    assert.equal((await tool(api, 'send_message', { sessionId: 'child', text: 'Go' })).isError, false, 'one it started, whatever its mode');
+    for (const sessionId of ['free', 'zoe', 's1', 'nope']) await refused(api, 'send_message', { sessionId, text: 'Go' });
+    assert.equal(done.length, 2);
+  });
+
+  it('keeps what runs without the user to the sessions it started', async () => {
+    for (const over of [{ trigger: { id: 'abcdef1234', name: 'Night' } }, { fromRun: true as const }, { team: { runId: 'r2', teamId: 't', name: 'P', member: 'lead' } }]) {
+      const { api, done } = among({ ...over, permissionMode: 'auto' } as Partial<SessionInfo>);
+      await refused(api, 'send_message', { sessionId: 'peer', text: 'Go' });
+      await refused(api, 'fork_session', { prompt: 'Go' });
+      await refused(api, 'list_machines', {});
+      await refused(api, 'start_on_machine', { machine: 'Mini', cwd: '/srv/app', prompt: 'Go' });
+      await refused(api, 'connect_tool', { tool: 'notion' });
+      assert.deepEqual(done, []);
+      assert.equal((await tool(api, 'send_message', { sessionId: 'child', text: 'Go' })).isError, false);
+    }
+  });
+
+  it('reads and forks its own conversation or one it started, from a message', async () => {
+    const { api, done } = among();
+    const messages = JSON.parse((await tool(api, 'session_messages')).text) as { seq: number; text: string }[];
+    assert.deepEqual(messages.map((each) => [each.seq, each.text.length]), [[4, 9], [9, 301]]);
+    assert.equal(JSON.parse((await tool(api, 'fork_session', { before: 4, prompt: 'Other way' })).text).id, 's11');
+    await tool(api, 'fork_session', { sessionId: 'child' });
+    assert.deepEqual(done, ['fork s1 4', 'send s11 Other way', 'fork child null']);
+    await refused(api, 'session_messages', { sessionId: 'peer' });
+    await refused(api, 'fork_session', { sessionId: 'peer' });
+    await refused(api, 'fork_session', { before: 'x' });
+    assert.equal((await tool(api, 'session_messages', { sessionId: 'peer' }, EXTERNAL)).isError, false);
+    await refused(api, 'session_messages', {}, EXTERNAL);
+  });
+
+  it('rewinds and retries only a session it started, and changes nothing in plan mode', async () => {
+    const { api, done } = among();
+    await tool(api, 'rewind_session', { sessionId: 'child', before: 4, preview: true });
+    await tool(api, 'rewind_session', { sessionId: 'child', before: 4 });
+    await tool(api, 'rewind_session', { sessionId: 'child', before: 4, files: true });
+    await tool(api, 'rewind_session', { sessionId: 'child', undo: true });
+    await tool(api, 'retry_session', { sessionId: 'child', model: 'opus' });
+    assert.deepEqual(done, ['preview child 4', 'rewind child 4 false', 'rewind child 4 true', 'undo child', 'retry child opus']);
+    for (const sessionId of ['s1', 'peer', 'nope']) {
+      await refused(api, 'rewind_session', { sessionId, before: 4 });
+      await refused(api, 'retry_session', { sessionId });
+    }
+    await refused(api, 'rewind_session', { sessionId: 'child' });
+    const planning = among({ permissionMode: 'plan' });
+    await refused(planning.api, 'rewind_session', { sessionId: 'child', before: 4, files: true });
+    await refused(planning.api, 'retry_session', { sessionId: 'child' });
+    await refused(planning.api, 'fork_session', {});
+    assert.deepEqual(planning.done, []);
+  });
+
+  it('starts a session on another computer, never freer than itself', async () => {
+    const { api, done } = among();
+    assert.equal(JSON.parse((await tool(api, 'list_machines')).text)[0].sessions[0].id, 'm1_a');
+    const started = JSON.parse((await tool(api, 'start_on_machine', { machine: 'mini', cwd: '/srv/app', prompt: 'Go', permissionMode: 'auto' })).text);
+    assert.equal(started.permissionMode, 'acceptEdits');
+    assert.equal(started.notes.length, 1);
+    assert.match(done[0], /^machine m1 .*"text":"Go".*"permissionMode":"acceptEdits"/);
+    await refused(api, 'start_on_machine', { machine: 'other', cwd: '/srv/app', prompt: 'Go' });
+    await refused(api, 'start_on_machine', { machine: 'mini', prompt: 'Go' });
+  });
+
+  it('marks unread, installs a mod of the catalogue and sets the rail\'s shortcuts', async () => {
+    const { api, done, preferences } = among();
+    await tool(api, 'mark_unread');
+    assert.equal(JSON.parse((await tool(api, 'install_mod')).text)[0].entry, 'kanban');
+    await tool(api, 'install_mod', { entry: 'kanban' });
+    await refused(api, 'install_mod', { entry: 'nope' });
+    assert.deepEqual(done, ['unread s1', 'install kanban false']);
+    const railShortcuts = [{ kind: 'command', id: 'qa' }];
+    assert.equal((await tool(api, 'update_settings', { settings: { railShortcuts } })).isError, false);
+    assert.deepEqual(preferences().railShortcuts, railShortcuts);
+    await refused(api, 'update_settings', { settings: { railShortcuts: [{ kind: 'mod', id: 'x' }] } });
+  });
+
+  it('asks for the Mac\'s apps where a session may have them, and says when the yes did not come from the Mac', async () => {
+    const { api } = among();
+    const names = async (caller: Caller) => ((await call(api, 'tools/list', {}, caller)).result!.tools as { name: string }[]).map((each) => each.name);
+    assert.ok((await names(S1)).includes('use_mac_apps'));
+    assert.ok(!(await names({ session: 'peer' })).includes('use_mac_apps'));
+    assert.match((await tool(api, 'use_mac_apps', { reason: 'Notes' })).text, /sur le Mac/);
+    await refused(api, 'use_mac_apps', {}, { session: 'child' });
+    const on = { ...api, macApps: { ...api.macApps, turnOn: async () => ({ missing: ['screen'] }) } } as OpenSpaceApi;
+    assert.match((await tool(on, 'use_mac_apps', { reason: 'Notes' })).text, /Termine ton tour.*screen/);
+  });
+
+  it('opens the sign-in of a tool of the catalogue, and only of those', async () => {
+    const { api, done } = among();
+    assert.match((await tool(api, 'connect_tool', { tool: 'notion' })).text, /Termine ton tour/);
+    assert.match((await tool(api, 'connect_tool', { tool: 'linear' })).text, /déjà connecté/);
+    for (const id of ['figma', 'github', 'https://evil.example']) await refused(api, 'connect_tool', { tool: id });
+    assert.deepEqual(done, ['connect s1 notion', 'connect s1 linear']);
+  });
+});
+
 describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 29, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers, its simulator and generate_image included');
+    assert.equal(external.length, TOOLS.length - 31, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, its pull requests and its team, its workers, its simulator and generate_image included');
     assert.ok(external.every((each) => !('for' in each)));
-    assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
+    assert.ok(!toolsFor(S1).some((each) => ['answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
     const widened = { name: 'Push', prompt: 'Go', kind: 'cron', allowedTools: ['Bash(git push *)'] };
     assert.equal((await tool(api, 'create_trigger', widened)).isError, true, 'nor give a trigger rights');
@@ -573,7 +700,7 @@ describe('the open-space MCP server', () => {
   it('offers neither switch_browser nor keep_signed_in to a session on another agent, and refuses them', async () => {
     const { api, done } = fakeApi();
     const onCodex: OpenSpaceApi = { ...api, sessions: () => [{ id: 's1', name: 'Ada', cwd: '/work/app', provider: 'codex' } as SessionInfo] };
-    assert.ok(!toolsFor(S1, [], true).some((each) => ['switch_browser', 'keep_signed_in', 'with_approval'].includes(each.name)));
+    assert.ok(!toolsFor(S1, [], true).some((each) => ['switch_browser', 'keep_signed_in', 'with_approval', 'use_mac_apps', 'connect_tool'].includes(each.name)));
     assert.ok(toolsFor(S1, [], true).some((each) => each.name === 'set_pending'));
     const list = await handleMcp(onCodex, S1, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), '1');
     const names = ((list.json as { result: { tools: { name: string }[] } }).result.tools).map((each) => each.name);
@@ -974,7 +1101,7 @@ describe('the open-space MCP server', () => {
     assert.deepEqual((init.result!.serverInfo as { name: string }).name, 'open-space');
     assert.equal((await call(api, 'initialize', { protocolVersion: '1999-01-01' })).result?.protocolVersion, '2025-06-18');
     const list = await call(api, 'tools/list');
-    assert.deepEqual((list.result!.tools as { name: string }[]).map((each) => each.name), toolsFor(S1).map((each) => each.name));
+    assert.deepEqual((list.result!.tools as { name: string }[]).map((each) => each.name), toolsFor(S1, [], false, [], false, true).map((each) => each.name));
     assert.deepEqual(await handleMcp(api, S1, JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), '1'), { status: 202, json: null });
     assert.equal((await call(api, 'resources/list')).error?.code, -32601);
     assert.equal((await handleMcp(api, S1, '{nope', '1')).status, 400);
@@ -1263,7 +1390,7 @@ describe('the open-space MCP server', () => {
     const { api, preferences } = fakeApi();
     const shown = JSON.parse((await tool(api, 'get_settings')).text);
     // the language and the rail's mods are left out until chosen
-    assert.deepEqual(Object.keys(shown), [...MCP_SETTINGS.filter((key) => key !== 'language' && key !== 'railMods' && key !== 'tagRules' && key !== 'maxLive'), 'places']);
+    assert.deepEqual(Object.keys(shown), [...MCP_SETTINGS.filter((key) => key !== 'language' && key !== 'railMods' && key !== 'railShortcuts' && key !== 'modSort' && key !== 'tagRules' && key !== 'maxLive'), 'places']);
     for (const key of ['roots', 'agentNote', 'permissionMode', 'automataFolder', 'claude', 'accountsBrowser', 'keptSites', 'journalFolder']) assert.ok(!(MCP_SETTINGS as readonly string[]).includes(key), key);
     for (const key of ['roots', 'agentNote', 'permissionMode', 'automataFolder', 'claude', 'accountsBrowser', 'keptSites', 'journalFolder', 'agents', 'defaultProvider']) assert.ok(!(MCP_SETTINGS as readonly string[]).includes(key), key);
     const command = await tool(api, 'update_settings', { settings: { agents: [{ id: 'acp-mine', name: 'Mine', command: 'agent --acp' }] } });
@@ -1665,7 +1792,7 @@ describe('the short tool list of an agent that sends every schema to its model',
     ];
     for (const [label, caller, session] of callers) {
       const { api } = onProviders(session ? { s1: session } : {});
-      assert.deepEqual(await listed(api, caller), toolsFor(caller, [], !!session?.provider), label);
+      assert.deepEqual(await listed(api, caller), toolsFor(caller, [], !!session?.provider, [], false, 'session' in caller), label);
       const init = (await rpc(api, caller, 'initialize')).json as { result: { capabilities: unknown } };
       assert.deepEqual(init.result.capabilities, { tools: { listChanged: false } }, label);
       const refused = answered(await find(api, ['notify'], caller));
@@ -1686,7 +1813,7 @@ describe('the short tool list of an agent that sends every schema to its model',
     assert.deepEqual(loader.inputSchema.required, ['names']);
     assert.equal(loader.annotations?.readOnlyHint, true);
     for (const each of everything.filter((tool) => !used.includes(tool.name))) assert.match(loader.description, new RegExp(`\\b${each.name}\\b`));
-    for (const never of ['switch_browser', 'keep_signed_in', 'answer_permission', 'send_message', 'delegate', ...used]) assert.doesNotMatch(loader.description, new RegExp(`\\b${never}\\b`), never);
+    for (const never of ['switch_browser', 'keep_signed_in', 'use_mac_apps', 'connect_tool', 'answer_permission', 'delegate', ...used]) assert.doesNotMatch(loader.description, new RegExp(`\\b${never}\\b`), never);
     const init = (await rpc(api, S1, 'initialize')).json as { result: { capabilities: unknown } };
     assert.deepEqual(init.result.capabilities, { tools: { listChanged: true } });
   });

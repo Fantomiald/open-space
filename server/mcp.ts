@@ -29,26 +29,29 @@ import { ALL_PERMISSIONS, ANDROID_PERMISSIONS, ANSWERS, isRoute, openableUrl, pl
 import { BUILT_IN_CLIS, isBuiltIn } from '../shared/providers.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type ResultCheck, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
-import { isShippedLogo, MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
+import { isShippedLogo, MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type CatalogMod, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
 import { TOOL_LOGOS } from '../shared/tool-logos.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, sectionName, shiftSection, type ListSections } from '../shared/list-sections.ts';
 import { parseScript, parseTriggerScript, sameScript, type Script } from '../shared/scripts.ts';
-import { APPROVED_TOOLS, DEFAULT_HOOK_RUNS, DEFAULT_TRIGGER, KEEP_SIGNED_IN, MAX_HOOK_RUNS, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, WITH_APPROVAL, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
+import { APPROVED_TOOLS, DEFAULT_HOOK_RUNS, DEFAULT_TRIGGER, KEEP_SIGNED_IN, MAX_HOOK_RUNS, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, CONNECT_TOOL, TRIGGER_ID, USE_MAC_APPS, WITH_APPROVAL, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { asksUser, DEFAULT_TEAM, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, waitOf, type LaunchChoice, type Team, type TeamError, type TeamMember, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
 import { changedPipeline, changedTrigger, listAnswer, shortPipeline, shortSession, shortTrigger, type Listing } from './mcp-short.ts';
 import { isSavedTag, MAX_SAVED_TAGS, MAX_TAG, MAX_TAGS, withoutTag, withTags } from '../shared/tags.ts';
+import { MAX_RAIL_SHORTCUTS, parseRailShortcuts } from '../shared/rail.ts';
+import { TOOLS as CATALOG_TOOLS } from '../shared/tools.ts';
+import type { MachineKnown } from '../shared/machines.ts';
 import { homeRelativePath, MAX_RULES, NO_RULES, parseRule, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, seenRepos, STATUS_TAGS, statusRows, type RuleAction, type TagRules } from '../shared/tag-rules.ts';
 import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
 import { KEPT_PLACES, MAX_MAX_LIVE, MIN_MAX_LIVE } from '../shared/places.ts';
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 import { restRefusal, spawnedPolicy } from './spawned.ts';
 import { agentModelPick, claudeModelPick, findSessionAgent, fromAutomation, listedModels, modeNote, readyAgents, type SessionAgent } from './session-agent.ts';
-import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
+import type { SessionOptions, WorkerCli, WorkerInfo } from '../shared/protocol.ts';
 import { agentLabel, isModelName, parseDelegate, type DelegateRequest } from './workers/registry.ts';
 import { RUN_TOOLS } from './claude-process.ts';
 import { MAX_RESULT_CHECKS, MAX_RESULT_ITEMS, readResult, type ResultRequest } from './result-card.ts';
@@ -65,7 +68,7 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 export const MCP_SETTINGS = [
   'language', 'notifications', 'autoTag', 'autoTagRule', 'gitSuggest', 'gitStyle', 'gitRule', 'gitPullRule', 'gitReview', 'gitMerge', 'savedTags', 'autoTagFallback', 'sectionsByTag', 'pipelineNews', 'absenceRecap', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'aquarium',
-  'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount', 'railMods', 'automataPaused', 'tagRules', 'maxLive',
+  'copyOnSelect', 'promptSuggestions', 'isolate', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount', 'railMods', 'railShortcuts', 'modSort', 'automataPaused', 'tagRules', 'maxLive',
 ] as const satisfies readonly (keyof Preferences)[];
 
 /** A session's key to the MCP server, from Open Space's secret. */
@@ -162,6 +165,24 @@ export interface OpenSpaceApi {
   tune: (sessionId: string, change: TuneChange) => Promise<void>;
   /** a copy of the session's conversation, as Duplicate in Atrium; throws why not */
   duplicate: (sessionId: string) => Promise<SessionInfo>;
+  /** what the user asked in the conversation as it stands; `seq` names a message to fork, rewind */
+  messages: (sessionId: string) => Promise<{ seq: number; at: number; text: string }[]>;
+  /** these do as the actions on a message in Atrium, before the message `before`; they throw why not */
+  fork: (sessionId: string, before: number | null) => Promise<SessionInfo>;
+  previewRewind: (sessionId: string, before: number) => Promise<{ exchanges: number; files: string[] | null; why?: string }>;
+  rewind: (sessionId: string, before: number, files: boolean) => Promise<void>;
+  undoRewind: (sessionId: string) => Promise<void>;
+  retry: (sessionId: string, model?: string) => Promise<void>;
+  markUnread: (sessionId: string) => void;
+  /** the other computers this one drives, each with its sessions */
+  machines: () => MachineKnown[];
+  startOnMachine: (machine: string, options: Omit<SessionOptions, 'ref' | 'account' | 'background' | 'trust'>) => Promise<SessionInfo>;
+  catalog: () => CatalogMod[];
+  installMod: (entry: string, another: boolean) => ModInfo | null;
+  /** the Mac's apps, for a session that may have them; `turnOn`, the user's yes given: 'unconfirmed' when it was not given at the Mac */
+  macApps: { offeredTo: (sessionId: string) => boolean; turnOn: (sessionId: string) => Promise<'unconfirmed' | 'same' | { missing: string[] }> };
+  /** connect_tool, the user's yes given: opens the tool's sign-in; the session goes on by itself once it is over */
+  connectTool: (sessionId: string, tool: string) => 'connected' | 'opened';
   /** replaces what the session leaves pending with these lines, untrusted (shared/pending.ts tidies them); returns those the user removed before, left out */
   setPending: (sessionId: string, items: unknown[]) => string[];
   /** closes the session once its turn ends (`quiet`: nothing in it for the user, the bots are not told it finished) */
@@ -237,9 +258,14 @@ export interface OpenSpaceApi {
   teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' | 'done' }>;
 }
 
-interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' | 'images' | 'simulator' }
+interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' | 'images' | 'simulator' | 'mac' }
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
+const NOT_CHATS: readonly Audience[] = ['session', 'external'];
+/** how much of a message session_messages gives */
+const MAX_SHOWN_MESSAGE = 300;
+/** the tools connect_tool signs in to: the others are Claude Code's own to connect, or go through a command */
+const CONNECTABLE = CATALOG_TOOLS.filter((each) => each.url && !each.claudeOnly);
 const DELEGATE = 'delegate';
 const SHOW_RESULT = 'show_result';
 const GENERATE_IMAGE = 'generate_image';
@@ -394,7 +420,7 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   { name: 'list_sessions', for: ['session', 'external', 'messenger'], description: 'Lists the Atrium sessions, one short row each: state (work, perm = waits for an answer, wait = turn done) and the kinds they wait for; `address`, when given, replaces `name` in SendMessage "to". To read one (what it said last, what it waits for and its requestId), call it with ids: ["its name"]. Poll it to relay permissions.', inputSchema: { type: 'object', properties: { ...listFields, state: { type: 'string', enum: ['starting', 'work', 'perm', 'wait', 'done', 'error'] } } }, annotations: read },
-  { name: 'send_message', for: FOLLOWERS, description: 'Sends a message to a session, as if typed in Atrium (it waits for the end of a turn under way).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, text: { type: 'string' } }, required: ['sessionId', 'text'] }, annotations: write },
+  { name: 'send_message', description: 'Sends a message to a session (it waits for the end of a turn under way, and wakes a session at rest). From outside a session, as if typed in Atrium. From a session, it says it comes from you and how to answer you: use it for a session on another agent than Claude, or when you are one (between two sessions of Claude Code, SendMessage does it); never to one in a freer permission mode than yours, unless you started it.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, text: { type: 'string' } }, required: ['sessionId', 'text'] }, annotations: write },
   {
     name: 'answer_permission', for: ['external'],
     description: 'Answers what a session waits for (list_sessions): a permission with decision allow, deny or always (when canAlways), or a question with answers (question text to the label of the option chosen).',
@@ -410,6 +436,24 @@ export const TOOLS: Tool[] = [
   { name: 'rename_tag', for: ['session', 'external'], description: 'Renames a tag everywhere, as the tag menu does: on every session and pipeline run, in the user\'s saved tags and in the sections filed by tag. Case and accents aside, a tag already there merges.', inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'] }, annotations: write },
   { name: 'tune_session', for: ['session', 'external'], description: 'Changes the model, the effort or the permission mode of a session, as the picker of its composer does: at once if it runs, else from its next start. From a session, only one it started with create_session, and its permission mode only goes down (plan, manual, acceptEdits, auto).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: '"" for the default' }, permissionMode: { type: 'string', enum: ['plan', 'manual', 'acceptEdits', 'auto'] } }, required: ['sessionId'] }, annotations: write },
   { name: 'duplicate_session', for: ['session', 'external'], description: 'Makes a copy of a session\'s conversation in a new session, as Duplicate in Atrium (it needs a conversation to copy). From a session, only one it started with create_session. Gives the new session\'s id.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'] }, annotations: write },
+  { name: 'session_messages', for: NOT_CHATS, description: 'Lists what the user asked in a session\'s conversation, oldest first: seq (what `before` takes in fork_session and rewind_session), when, and the start of the text. From a session: your own (sessionId left out) or one you started with create_session.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } } }, annotations: read },
+  { name: 'fork_session', for: NOT_CHATS, description: 'Makes a new session that goes on from a session\'s conversation as it was before one of its messages, as Fork in Atrium; the original and the files stay as they are. From a session: your own (sessionId left out) or one you started with create_session. Gives the new session\'s id; it waits for a message, or starts on `prompt`.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, before: { type: 'integer', description: 'The seq of the message to go back before (session_messages); left out, the conversation as it is now' }, prompt: { type: 'string', description: 'First message of the new session' } } }, annotations: write },
+  { name: 'rewind_session', for: NOT_CHATS, description: 'Takes a session back before one of its messages, as Rewind in Atrium. files: true also brings its files back to what they were then (a git repository no other session worked in since). preview: true changes nothing and says what would go. undo: true takes the last rewind back, until its next message. The session must not be at work. From a session, only one it started with create_session.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, before: { type: 'integer', description: 'The seq of the message to go back before (session_messages)' }, files: { type: 'boolean', description: 'Its files too (default false)' }, preview: { type: 'boolean' }, undo: { type: 'boolean' } }, required: ['sessionId'] }, annotations: { ...write, destructiveHint: true } },
+  { name: 'retry_session', for: NOT_CHATS, description: 'Asks a session\'s last message again, as Retry in Atrium, with another model if given: the answer before stays as another version, and the files go back to before it when they can. The session must not be at work. From a session, only one it started with create_session.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, model: { type: 'string' } }, required: ['sessionId'] }, annotations: { ...write, destructiveHint: true } },
+  { name: 'mark_unread', for: NOT_CHATS, description: 'Marks a session as unread in Atrium\'s list, as its right click does, for the user to come back to it. From a session, sessionId left out marks your own.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } } }, annotations: read },
+  { name: 'list_machines', for: NOT_CHATS, description: 'Lists the other computers linked to Atrium (Settings > Devices): id, name, whether they are online, and their sessions.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  {
+    name: 'start_on_machine', for: NOT_CHATS,
+    description: 'Starts a session on another computer linked to Atrium (list_machines), with a first message: it goes on there when this one sleeps, and shows in the user\'s list. Only when the user asked for that computer. From a session, its permission mode never goes above your own.',
+    inputSchema: {
+      type: 'object', properties: {
+        machine: { type: 'string', description: 'Its name or id' }, cwd: { type: 'string', description: 'Absolute project folder on that computer, inside the folders its Atrium allows' }, prompt: { type: 'string', description: 'First message' },
+        name: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string', enum: ['', ...EFFORTS] }, permissionMode: { type: 'string', enum: ['auto', 'acceptEdits', 'manual', 'plan'] },
+        isolate: { type: 'boolean', description: 'true: on a branch of its own, in a worktree' },
+      }, required: ['machine', 'cwd', 'prompt'],
+    },
+    annotations: writeOut,
+  },
   { name: 'pin_session', description: 'Pins a session or a pipeline run at the top of the session list, or unpins it. From a session, sessionId left out pins your own.', inputSchema: { type: 'object', properties: { pinned: { type: 'boolean' }, sessionId: { type: 'string', description: 'The session (list_sessions); left out, your own' }, runId: { type: 'string', description: 'A pipeline run (list_section), instead of a session' } }, required: ['pinned'] }, annotations: read },
   {
     name: 'manage_section',
@@ -446,6 +490,18 @@ export const TOOLS: Tool[] = [
     description: 'Keeps the user signed in to a site in the shared browser: its cookies and those of its subdomains stay there for every session, and no session can change them. Only when the user asked for it (« garde ça connecté », « keep me signed in »), never on your own. The user confirms it in Atrium, Telegram or the Claude app.',
     inputSchema: { type: 'object', properties: { site: { type: 'string', description: 'The site\'s host name, such as example.com (an address is cut down to it)' }, reason: { type: 'string', description: 'What the user asked for, in a few words (shown to them with the confirmation)' } }, required: ['site'] },
     annotations: write,
+  },
+  {
+    name: USE_MAC_APPS, for: ['session'], needs: 'mac',
+    description: 'Asks the user to turn on the Mac\'s apps for your session: you can then open their real apps (Notes, Slack, Figma), look, click and type. Call it when the user asks for it, or when what they asked can only be done in an app of the Mac: do not tell them to turn it on themselves. They confirm it in Atrium, at the Mac; then end your turn: Atrium relaunches your session with those tools and tells you to go on. Each app is still asked for.',
+    inputSchema: { type: 'object', properties: { reason: { type: 'string', description: 'What it is for, in a few words (shown to them with the confirmation)' } }, required: ['reason'] },
+    annotations: write,
+  },
+  {
+    name: CONNECT_TOOL, for: ['session'],
+    description: `Asks the user to connect a tool of Atrium's Tools page you do not have: ${CONNECTABLE.map((each) => each.id).join(', ')}. Call it when what they asked needs it, or when they ask for it. They confirm, then sign in themselves in their browser: never ask them for a key. Then end your turn: once they are signed in, Atrium relaunches your session with the tool and tells you to go on.`,
+    inputSchema: { type: 'object', properties: { tool: { type: 'string', enum: CONNECTABLE.map((each) => each.id) }, reason: { type: 'string', description: 'What it is for, in a few words (shown to them with the confirmation)' } }, required: ['tool'] },
+    annotations: writeOut,
   },
   {
     name: WITH_APPROVAL, for: ['session'],
@@ -673,6 +729,12 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   {
+    name: 'install_mod',
+    description: 'Installs a mod of Atrium\'s catalogue, as the Mods page does (kanban, costs, Jira, Linear, Sentry…): look there before making one with create_mod. entry left out: lists the catalogue. A mod that needs an account asks the user for it when they open it.',
+    inputSchema: { type: 'object', properties: { entry: { type: 'string', description: 'Its id in the catalogue' }, another: { type: 'boolean', description: 'true: a second copy beside the one installed, for another account' } } },
+    annotations: write,
+  },
+  {
     name: 'configure_mod',
     description: 'Changes a mod\'s settings, as its window\'s settings do: name, icon or logo, how often it refreshes (seconds) and the trigger that refreshes it. Only the fields given change; its variables (keys) are never touched from here.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, icon: { type: 'string', enum: [...MOD_ICONS] }, logo: { type: 'string', enum: ['', ...Object.keys(TOOL_LOGOS)], description: 'A service\'s logo shown instead of the icon; "" for none' }, refresh: { type: 'integer', enum: [...MOD_REFRESH], description: 'Seconds between two refreshes, 0: only when asked' }, refreshTrigger: { type: 'string', description: 'Id of a trigger (list_triggers) its refresh button starts; "" for none' } }, required: ['id'] },
@@ -724,7 +786,7 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   { name: 'get_settings', description: `Reads Atrium settings that are safe to change: ${MCP_SETTINGS.join(', ')}. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to ${MAX_MAX_LIVE}), how many of them runs of triggers and pipeline agents may take (forRuns: ${KEPT_PLACES} are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy).`, inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'update_settings', description: `Changes some of these Atrium settings: ${MCP_SETTINGS.join(', ')}. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, ${MIN_MAX_LIVE} to ${MAX_MAX_LIVE}, ${KEPT_PLACES} of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
+  { name: 'update_settings', description: `Changes some of these Atrium settings: ${MCP_SETTINGS.join(', ')}. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its ${MAX_RAIL_SHORTCUTS} shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, ${MIN_MAX_LIVE} to ${MAX_MAX_LIVE}, ${KEPT_PLACES} of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
 ];
 
 /**
@@ -951,7 +1013,7 @@ function chosenBot(api: OpenSpaceApi, name: unknown): { id: string } | { error: 
   return 'unknown' in found ? { error: st.triggers.mcp.unknownBot(found.unknown, known) } : { id: (found.ids as string[])[0] };
 }
 
-const ALWAYS_ASKED = new Set([SWITCH_BROWSER, KEEP_SIGNED_IN, WITH_APPROVAL]);
+const ALWAYS_ASKED = new Set([SWITCH_BROWSER, KEEP_SIGNED_IN, WITH_APPROVAL, USE_MAC_APPS, CONNECT_TOOL]);
 
 const callingSession = (api: OpenSpaceApi, caller: Caller) => ('session' in caller ? api.sessions().find((each) => each.id === caller.session) : undefined);
 
@@ -960,9 +1022,11 @@ const onAgent = (api: OpenSpaceApi, caller: Caller) => !!callingSession(api, cal
 
 const hasSimulator = (api: OpenSpaceApi, caller: Caller) => 'session' in caller && api.simulators.offeredTo(caller.session);
 
-const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = [], images: readonly WorkerCli[] = [], simulator = false) => {
+const hasMacApps = (api: OpenSpaceApi, caller: Caller) => 'session' in caller && api.macApps.offeredTo(caller.session);
+
+const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = [], images: readonly WorkerCli[] = [], simulator = false, mac = false) => {
   const audience = audienceOf(caller);
-  const needed = tool.needs === 'images' ? images : tool.needs === 'workers' ? workers : tool.needs === 'simulator' && !simulator ? [] : [null];
+  const needed = tool.needs === 'images' ? images : tool.needs === 'workers' ? workers : (tool.needs === 'simulator' && !simulator) || (tool.needs === 'mac' && !mac) ? [] : [null];
   return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name)) && needed.length > 0;
 };
 
@@ -971,11 +1035,11 @@ const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name =
 
 /**
  * The tools a caller is given: a session never gets those that follow or answer the sessions, nor the worker tools without
- * a worker. A session on another agent than Claude (`onAgent`) has no switch_browser nor keep_signed_in: Claude Code always
+ * a worker. A session on another agent than Claude (`onAgent`) has none of ALWAYS_ASKED: Claude Code always
  * asks the user before they run, by a rule of its settings that an agent does not read.
  */
-export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false, images: readonly WorkerCli[] = [], simulator = false) => TOOLS
-  .filter((each) => givenTo(each, caller, workers, images, simulator) && !(onAgent && ALWAYS_ASKED.has(each.name)))
+export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false, images: readonly WorkerCli[] = [], simulator = false, mac = false) => TOOLS
+  .filter((each) => givenTo(each, caller, workers, images, simulator, mac) && !(onAgent && ALWAYS_ASKED.has(each.name)))
   .map(({ for: _for, needs: _needs, ...each }) => ({ ...each, description: describedFor(each, workers) }));
 
 /** How long find_tools waits for the agent to read its list again before it answers all the same. */
@@ -1276,6 +1340,26 @@ function approvalTarget(api: OpenSpaceApi, tool: (typeof APPROVED_TOOLS)[number]
   return api.teams().find((team) => team.id === (tool === 'create_trigger' ? args.team : args.id));
 }
 
+/** The session a tool reads or copies: the caller's own when none is named, or one it started; any for the external program. */
+function ownOrStarted(api: OpenSpaceApi, caller: Caller, asked: string): { found: SessionInfo } | { refusal: string } {
+  const own = 'session' in caller ? caller.session : '';
+  const target = api.sessions().find((each) => each.id === (asked || own));
+  if (!target) return { refusal: asked ? st.triggers.mcp.noSession(asked) : st.triggers.mcp.noTarget };
+  return own && target.id !== own && target.spawnedBy !== own ? { refusal: st.triggers.mcp.onlyOwn } : { found: target };
+}
+
+/**
+ * Why a session may not write to another: what runs without the user never reaches a session of theirs, nor does a
+ * session have one do what its own permission mode would not let it.
+ */
+function writeRefusal(from: SessionInfo, to: SessionInfo): string | null {
+  if (to.id === from.id) return st.triggers.mcp.sendSelf;
+  if (to.spawnedBy === from.id) return null;
+  if (fromAutomation(from)) return st.triggers.mcp.sendFromRun;
+  if (to.team && to.team.member !== LEAD) return st.triggers.mcp.sendToLead;
+  return MODE_RANK[to.permissionMode] > MODE_RANK[from.permissionMode] ? st.triggers.mcp.sendFreer(to.title ?? to.name) : null;
+}
+
 const sessionList = (api: OpenSpaceApi): Listing<SessionInfo> => ({
   tool: 'list_sessions', filter: 'state',
   leftOut: 'since when, trigger, account, agent, model, what they wait for in detail and what they said last',
@@ -1365,7 +1449,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
   const relayed = (words: string) => ('messenger' in caller && api.relay ? api.relay(caller.messenger, words) : words);
   const tool = TOOLS.find((each) => each.name === name);
-  if (!tool || !givenTo(tool, caller, api.workers.available(), api.workers.imageWorkers(), hasSimulator(api, caller))) return failure(st.triggers.mcp.unknownTool(name));
+  if (!tool || !givenTo(tool, caller, api.workers.available(), api.workers.imageWorkers(), hasSimulator(api, caller), hasMacApps(api, caller))) return failure(st.triggers.mcp.unknownTool(name));
   const sessionId = asString(args.sessionId);
   const calling = callingSession(api, caller);
   const fromRun = !!calling?.trigger;
@@ -1384,8 +1468,15 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'send_message': {
       const words = asString(args.text).trim();
       if (!words) return failure(st.triggers.mcp.noText);
-      api.send(session().id, relayed(words), caller);
-      return text('sent');
+      const target = session();
+      if (!('session' in caller)) {
+        api.send(target.id, relayed(words), caller);
+        return text('sent');
+      }
+      const refusal = calling ? writeRefusal(calling, target) : st.triggers.mcp.noSession(caller.session);
+      if (refusal) return failure(refusal);
+      api.send(target.id, `${st.prompt.fromSession(calling!.title ?? calling!.name, caller.session)}${words}`, caller);
+      return text('sent: its answer, if any, comes back to you as a message');
     }
     case 'answer_permission': {
       const wait = session().permissions.find((each) => each.requestId === asString(args.requestId));
@@ -1492,6 +1583,73 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if ('session' in caller && target.spawnedBy !== caller.session) return failure(st.triggers.mcp.notYours);
       const copy = await api.duplicate(target.id);
       return text({ id: copy.id, name: copy.name });
+    }
+    case 'session_messages': {
+      const target = ownOrStarted(api, caller, sessionId);
+      if ('refusal' in target) return failure(target.refusal);
+      const messages = await api.messages(target.found.id);
+      return text(messages.map(({ seq, at, text: said }) => ({ seq, at: new Date(at).toISOString(), text: said.length > MAX_SHOWN_MESSAGE ? `${said.slice(0, MAX_SHOWN_MESSAGE)}…` : said })));
+    }
+    case 'fork_session': {
+      if (fromAutomation(calling)) return failure(st.triggers.mcp.notFromAutomation);
+      if (calling?.permissionMode === 'plan') return failure(st.triggers.mcp.planning);
+      const target = ownOrStarted(api, caller, sessionId);
+      if ('refusal' in target) return failure(target.refusal);
+      if (args.before !== undefined && !Number.isInteger(args.before)) return failure(st.triggers.mcp.noBefore);
+      const forked = await api.fork(target.found.id, typeof args.before === 'number' ? args.before : null);
+      const prompt = asString(args.prompt).trim();
+      if (prompt) api.send(forked.id, prompt, caller);
+      return text({ id: forked.id, name: forked.title ?? forked.name });
+    }
+    case 'rewind_session': case 'retry_session': {
+      const target = session();
+      if ('session' in caller && target.spawnedBy !== caller.session) return failure(st.triggers.mcp.notYours);
+      if (calling?.permissionMode === 'plan' && args.preview !== true) return failure(st.triggers.mcp.planning);
+      if (name === 'retry_session') {
+        await api.retry(target.id, asString(args.model).trim() || undefined);
+        return text('asked again');
+      }
+      if (args.undo === true) {
+        await api.undoRewind(target.id);
+        return text('undone');
+      }
+      if (typeof args.before !== 'number' || !Number.isInteger(args.before)) return failure(st.triggers.mcp.noBefore);
+      if (args.preview === true) return text(await api.previewRewind(target.id, args.before));
+      await api.rewind(target.id, args.before, args.files === true);
+      return text('rewound; undo: true takes it back until its next message');
+    }
+    case 'mark_unread': {
+      const target = sessionId || ('session' in caller ? caller.session : '');
+      if (!api.sessions().some((each) => each.id === target)) return failure(target ? st.triggers.mcp.noSession(target) : st.triggers.mcp.noTarget);
+      api.markUnread(target);
+      return text('unread');
+    }
+    case 'list_machines': {
+      if (fromAutomation(calling)) return failure(st.triggers.mcp.notFromAutomation);
+      return text(api.machines().map((machine) => ({
+        id: machine.id, name: machine.name, state: machine.state, ...(machine.version ? { version: machine.version } : {}),
+        sessions: machine.sessions.filter((each) => each.state !== 'closed').map((each) => ({ id: each.id, name: each.title ?? each.name, cwd: each.cwd, state: each.state })),
+      })));
+    }
+    case 'start_on_machine': {
+      if (fromAutomation(calling)) return failure(st.triggers.mcp.notFromAutomation);
+      const wanted = asString(args.machine).trim().toLowerCase();
+      const machines = api.machines();
+      const matches = machines.filter((each) => wanted && [each.id, each.name].some((known) => known.toLowerCase() === wanted));
+      if (matches.length !== 1) return failure(st.triggers.mcp.noMachine(asString(args.machine), machines.map((each) => each.name)));
+      const cwd = asString(args.cwd).trim(), prompt = asString(args.prompt).trim();
+      if (!cwd || !prompt) return failure(st.triggers.mcp.noStart);
+      const effort = EFFORTS.find((known) => known === args.effort);
+      if (args.effort !== undefined && args.effort !== '' && !effort) return failure(st.triggers.mcp.badEffort);
+      const askedMode = asString(args.permissionMode);
+      const permissionMode = spawnedMode(askedMode, calling, api.settings().permissionMode) || api.settings().permissionMode;
+      if (!isPermissionMode(permissionMode)) return failure(st.triggers.errors.mode);
+      const started = await api.startOnMachine(matches[0].id, {
+        cwd, text: prompt, permissionMode, provider: 'claude', ...(asString(args.name).trim() ? { name: asString(args.name).trim() } : {}),
+        ...(asString(args.model).trim() ? { model: asString(args.model).trim() } : {}), ...(effort ? { effort } : {}), ...(args.isolate === true ? { isolate: {} } : {}),
+      });
+      const note = modeNote(askedMode, permissionMode);
+      return text({ id: started.id, name: started.name, machine: matches[0].name, cwd: started.cwd, permissionMode: started.permissionMode, ...(note ? { notes: [note] } : {}) });
     }
     case 'pin_session': {
       const pinned = asBoolean(args.pinned);
@@ -1631,6 +1789,20 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (kept.length >= MAX_KEPT_SITES) return failure(st.triggers.mcp.tooManySites(MAX_KEPT_SITES));
       await api.keepSite(site);
       return text(st.triggers.mcp.siteKept(site));
+    }
+    case USE_MAC_APPS: {
+      if (!('session' in caller) || onAgent(api, caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const turned = await api.macApps.turnOn(caller.session);
+      if (turned === 'unconfirmed') return failure(st.triggers.mcp.macNotConfirmed);
+      return text(turned === 'same' ? st.triggers.mcp.macAlreadyOn : st.triggers.mcp.macTurningOn(turned.missing));
+    }
+    case CONNECT_TOOL: {
+      if (!('session' in caller) || onAgent(api, caller)) return failure(st.triggers.mcp.unknownTool(name));
+      if (fromAutomation(calling)) return failure(st.triggers.mcp.notFromAutomation);
+      const wanted = CONNECTABLE.find((each) => each.id === args.tool);
+      if (!wanted) return failure(st.triggers.mcp.toolNotOffered(asString(args.tool), CONNECTABLE.map((each) => each.id)));
+      const label = wanted.name.en;
+      return text(api.connectTool(caller.session, wanted.id) === 'connected' ? st.triggers.mcp.toolAlready(label) : st.triggers.mcp.toolOpened(label));
     }
     case WITH_APPROVAL: {
       if (!('session' in caller) || onAgent(api, caller)) return failure(st.triggers.mcp.unknownTool(name));
@@ -1979,6 +2151,13 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (!self) return text({ id: mod.id, folder: mod.folder, sessionId });
       return text({ id: mod.id, folder: mod.folder, next: BUILD_IT_YOURSELF, guide: api.modGuide() });
     }
+    case 'install_mod': {
+      const catalog = api.catalog();
+      const entry = asString(args.entry).trim();
+      if (!entry) return text(catalog.map((each) => ({ entry: each.id, name: each.name.en, description: each.description.en, installed: api.mods().filter((mod) => mod.catalog?.id === each.id).map((mod) => mod.id) })));
+      const made = catalog.some((each) => each.id === entry) ? api.installMod(entry, args.another === true) : null;
+      return made ? text({ id: made.id, name: made.name }) : failure(st.triggers.mcp.noCatalogMod(entry, catalog.map((each) => each.id)));
+    }
     case 'configure_mod': {
       const mod = api.mods().find((each) => each.id === asString(args.id));
       if (!mod) return failure(st.mods.mcp.unknown(api.mods().map((each) => each.id)));
@@ -2107,6 +2286,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         const unknown = ids.filter((id) => !known.includes(id));
         if (unknown.length) return failure(st.triggers.mcp.railUnknown(unknown, known));
       }
+      if (asked.railShortcuts !== undefined && parseRailShortcuts(asked.railShortcuts)?.length !== asArray(asked.railShortcuts).length) return failure(st.triggers.mcp.badShortcuts);
       await api.changeSettings(asked);
       const settings = api.settings();
       return text({ ...Object.fromEntries(Object.keys(asked).map((key) => [key, settings[key as keyof Preferences]])), ...(asked.maxLive === undefined ? {} : { places: api.places() }) });
@@ -2133,7 +2313,7 @@ type Answer = Omit<McpReply, 'status'>;
 
 function listTools(api: OpenSpaceApi, caller: Caller, id: unknown): Answer {
   const short = shortListOf(api, caller);
-  if (!short) return { json: result(id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller), api.workers.imageWorkers(), hasSimulator(api, caller)) }) };
+  if (!short) return { json: result(id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller), api.workers.imageWorkers(), hasSimulator(api, caller), hasMacApps(api, caller)) }) };
   // only those already waiting: an answer made before a tool was added does not show it
   const waiting = short.list.waiting.splice(0);
   return { json: result(id, { tools: shortTools(short) }), ...(waiting.length ? { sent: () => { for (const done of waiting) done(); } } : {}) };
@@ -2181,7 +2361,7 @@ async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, versi
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: !!shortListOf(api, caller) } },
         serverInfo: { name: MCP_SERVER, version },
-        instructions: 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.',
+        instructions: 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, here or on a linked computer, messages between sessions, forks and rewinds, the crew, the mods and their dashboards, the Mac\'s apps and the tools to connect, the pull requests a session links, and a few display settings.',
       }) };
     }
     case 'ping': return { json: result(message.id, {}) };

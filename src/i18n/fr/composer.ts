@@ -221,6 +221,8 @@ export const composer = {
     switchBrowser: 'Changer de navigateur',
     keepSignedIn: 'Garder un site connecté',
     withApproval: 'Lancer avec plus de droits que la session',
+    useMacApps: 'Utiliser les apps du Mac (à autoriser sur le Mac)',
+    connectTool: 'Connecter un outil',
     morePending: (count: number) => `et ${plural(count, 'autre', 'autres')} en attente`,
     yes: 'Autoriser',
     no: 'Refuser',

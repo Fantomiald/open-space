@@ -267,7 +267,8 @@ export class SessionManager {
   /** sessions whose process waits for the end of a turn to be released for other browsers (switchBrowsers) */
   private switchingBrowsers = new Set<string>();
   /** the sessions switch_browser switches: they go on by themselves once relaunched (see switchBrowserOnRequest) */
-  private browserRequests = new Map<string, AccountsBrowser>();
+  /** what each is told once relaunched; `always`: relaunched even with the browsers it has, for what else it gets at launch */
+  private relaunchRequests = new Map<string, { note: string; always?: true }>();
   /** the Codex and Gemini workers the sessions delegated to (attachWorkers): stopped with their session */
   private workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available' | 'imageWorkers'> | null = null;
 
@@ -644,11 +645,11 @@ export class SessionManager {
   private switchBrowsers(id: string) {
     const session = this.sessions.get(id);
     const account = this.accountChanged(id);
-    if (!session?.alive || !(account || this.browsersChanged(id))) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); return; }
-    const asked = this.browserRequests.get(id);
-    const switched = asked ? session.relaunch(st.prompt.browserSwitched(asked), st.sessions.stopped.relaunched)
+    const asked = this.relaunchRequests.get(id);
+    if (!session?.alive || !(account || asked?.always || this.browsersChanged(id))) { this.switchingBrowsers.delete(id); this.relaunchRequests.delete(id); return; }
+    const switched = asked ? session.relaunch(asked.note, st.sessions.stopped.relaunched)
       : session.release(this.releaseNote(id, account));
-    if (switched) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); }
+    if (switched) { this.switchingBrowsers.delete(id); this.relaunchRequests.delete(id); }
     else this.switchingBrowsers.add(id);
   }
 
@@ -672,10 +673,26 @@ export class SessionManager {
   switchBrowserOnRequest(id: string, browser: AccountsBrowser): 'switching' | 'same' {
     // called during the session's turn: setAccountsBrowser leaves the switch for its end
     this.setAccountsBrowser(id, browser);
+    return this.relaunchWithBrowsers(id, st.prompt.browserSwitched(browser));
+  }
+
+  /** use_mac_apps, once the Mac's apps are on for the session: it goes on with them right after its turn. */
+  macAppsOnRequest(id: string): 'switching' | 'same' { return this.relaunchWithBrowsers(id, st.prompt.macAppsOn); }
+
+  private relaunchWithBrowsers(id: string, note: string): 'switching' | 'same' {
     if (!this.browsersChanged(id)) return 'same';
-    this.browserRequests.set(id, browser);
+    this.relaunchRequests.set(id, { note });
     this.switchingBrowsers.add(id);
     return 'switching';
+  }
+
+  /** The session goes on with `note` on a new process, which gets the tools connected meanwhile: now, or once its turn is over. */
+  goOnRelaunched(id: string, note: string) {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    if (!session.alive) { session.send(note); return; }
+    this.relaunchRequests.set(id, { note, always: true });
+    this.switchBrowsers(id);
   }
 
   /**
@@ -957,10 +974,14 @@ export class SessionManager {
       const mention = mentions.find((each) => isNamedBy(each.name, info) && !pipelines.some((named) => named.run.id === info.team?.runId && named.mention === each.name));
       return mention ? [{ session, info, mention: mention.name }] : [];
     });
+    const onAgent = !!this.sessions.get(sessionId)?.snapshot().provider;
+    // SendMessage only joins two sessions of Claude Code
+    const throughAtrium = (to: Session) => onAgent || !!to.snapshot().provider;
+    const writeTo = (to: Session) => (throughAtrium(to) ? `send_message (open-space), sessionId: "${to.id}"` : `SendMessage, to: "${to.addressName}"`);
     return [
-      ...this.introduceTools(tools, text, !this.sessions.get(sessionId)?.snapshot().provider),
-      ...pipelines.map(({ run, lead, mention }) => (lead.wake() ? st.prompt.mentionPipeline(mention, run.name, lead.shownName, lead.addressName) : st.prompt.mentionAsleep(mention, lead.shownName))),
-      ...found.map(({ session, info, mention }) => (session.wake() ? st.prompt.mention(mention, session.titleShown, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title })) : st.prompt.mentionAsleep(mention, session.titleShown))),
+      ...this.introduceTools(tools, text, !onAgent),
+      ...pipelines.map(({ run, lead, mention }) => (lead.wake() ? st.prompt.mentionPipeline(mention, run.name, lead.shownName, writeTo(lead)) : st.prompt.mentionAsleep(mention, lead.shownName))),
+      ...found.map(({ session, info, mention }) => (session.wake() ? st.prompt.mention(mention, session.titleShown, info.cwd.replace(os.homedir(), '~'), writeTo(session), throughAtrium(session) ? session.titleShown : session.addressName, !isNamedBy(mention, { name: info.name, title: info.title })) : st.prompt.mentionAsleep(mention, session.titleShown))),
     ].join('\n');
   }
 
@@ -1355,6 +1376,12 @@ export class SessionManager {
       session.announce({ k: 'note', text: st.rewind.filesStay(error instanceof Error ? error.message : String(error)) });
       return undefined;
     });
+  }
+
+  /** What the user asked in the conversation as it stands, each with the `seq` a fork or a rewind names it by. */
+  async messagesOf(id: string): Promise<{ seq: number; at: number; text: string }[]> {
+    const { events } = await this.readLog(id, 0);
+    return visibleEvents(events).filter(isAsk).map(({ seq, at, ev }) => ({ seq, at, text: ev.k === 'start' ? ev.text : '' }));
   }
 
   retry(id: string, model?: string): Promise<void> {
@@ -2442,7 +2469,7 @@ export class SessionManager {
     this.launchedBrowsers.delete(id);
     this.launchedAccounts.delete(id);
     this.switchingBrowsers.delete(id);
-    this.browserRequests.delete(id);
+    this.relaunchRequests.delete(id);
     const log = this.logs.get(id);
     this.logs.delete(id);
     await log?.close();
