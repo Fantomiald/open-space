@@ -1,5 +1,18 @@
 # Versions
 
+## 2.12.0
+
+- Reviens avant un message, d'un clic droit ou par ses « … »: la conversation repart de là, avec les fichiers comme ils étaient si tu veux, et ton message revient dans le champ. « Annuler » remet tout. Échap deux fois dans le champ vide fait pareil.
+- Repars de n'importe quel message dans une nouvelle session: l'originale et les fichiers ne bougent pas.
+- Réessaie la dernière réponse, avec un autre modèle si tu veux. Tu passes d'une version à l'autre, et les fichiers suivent.
+- Sélectionne un passage pour le citer, ou envoie un message à une autre session. Rien ne part avant que tu l'envoies.
+- Revenir, repartir d'un message et réessayer marchent dans les sessions sur Claude, hors pipelines. Les fichiers reviennent dans un dépôt git, sauf si une autre session y a travaillé depuis.
+- Un deuxième ordinateur: lance des sessions sur un VPS ou un Mac mini et suis-les depuis ton Atrium. Elles continuent quand ton ordinateur dort. Tout se lie dans Réglages > Appareils, par Tailscale. Merci à JbPons.
+- Conversation d'un pipeline: tes pièces jointes s'affichent et arrivent aussi aux agents qui démarrent plus tard, les longs rapports ne sont plus coupés à 6 000 caractères, ton brouillon reste, et tu peux dicter.
+- Pipelines: copier un bloc de code marche, un bouton ramène en bas, les pages publiées par un agent s'affichent, et la raison d'un arrêt est écrite. Sur téléphone, Git, Fichiers, Navigateur et Pages sont là aussi.
+- Clic droit sur une session pour la marquer non lue.
+- Corrections: un agent de pipeline bloqué repart quand plus rien n'est en attente, et un blocage déjà vu se replie.
+
 ## 2.11.0
 
 - Simulateur iOS et émulateur Android dans un onglet, à côté du navigateur: l'appareil s'affiche en direct, tu le touches et l'agent aussi. L'onglet apparaît quand le dossier contient une app iOS, Android ou Expo. Merci à gcazin.
