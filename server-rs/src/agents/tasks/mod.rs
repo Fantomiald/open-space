@@ -5,6 +5,7 @@
 
 pub mod git;
 pub mod guard;
+pub mod registry;
 pub mod reread;
 pub mod run;
 pub mod worker_details;

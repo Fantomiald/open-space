@@ -1,63 +1,14 @@
-//! External agents (workers/registry.ts `parseDelegate`), pull requests and files.
+//! External agents, pull requests and files.
 
-use serde_json::{Value, json};
-use shared::accounts::providers::is_worker_cli;
-use shared::types::{WorkerCli, WorkerKind};
+use serde_json::Value;
+use shared::types::WorkerKind;
 
 use crate::agents::acp::types::WorkerScope;
+use crate::agents::tasks::registry::parse_delegate;
 use crate::automation::watch::session_agent::is_model_name;
 use crate::base::text::trim;
 use crate::i18n::st;
 use crate::mcp::server::{Caller, DelegateRequest, PullRequestAsked, ToolCall, ToolResult, chosen_bot, failure, json_text, text};
-
-/// server/workers/git.ts `isGitRef`: `^[A-Za-z0-9][\w./-]{0,99}(?:[~^]\d{0,4})*$`, and no "..".
-fn is_git_ref(value: &str) -> bool {
-    let mut steps = value.split(['~', '^']);
-    let name = steps.next().unwrap_or_default();
-    name.len() <= 100
-        && name.starts_with(|first: char| first.is_ascii_alphanumeric())
-        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_./-".contains(&byte))
-        && steps.all(|step| step.len() <= 4 && step.bytes().all(|byte| byte.is_ascii_digit()))
-        && !value.contains("..")
-}
-
-fn parse_scope(value: Option<&Value>) -> Result<WorkerScope, String> {
-    let refuse = &st().workers.refuse;
-    let Some(value) = value else { return Ok(WorkerScope::Uncommitted) };
-    if value.as_object().is_none() {
-        return Err(refuse.scope.to_owned());
-    }
-    if value["uncommitted"] == json!(true) {
-        return Ok(WorkerScope::Uncommitted);
-    }
-    let base = value["base"].as_str();
-    let named = base.or_else(|| value["commit"].as_str()).ok_or_else(|| refuse.scope.to_owned())?;
-    if !is_git_ref(named) {
-        return Err((refuse.r#ref)(named));
-    }
-    Ok(if base.is_some() { WorkerScope::Base(named.to_owned()) } else { WorkerScope::Commit(named.to_owned()) })
-}
-
-/// Checks the arguments of the `delegate` tool; the scope defaults to the work not committed yet.
-fn parse_delegate(call: &ToolCall<'_>) -> Result<DelegateRequest, String> {
-    let refuse = &st().workers.refuse;
-    let worker = call.arg("worker").as_str().filter(|worker| is_worker_cli(worker)).ok_or_else(|| refuse.worker.to_owned())?;
-    let kind = match call.string("kind") {
-        "review" => WorkerKind::Review,
-        "task" => WorkerKind::Task,
-        _ => return Err(refuse.kind.to_owned()),
-    };
-    let task = trim(call.string("task"));
-    if task.is_empty() {
-        return Err(refuse.task.to_owned());
-    }
-    let model = match call.args.get("model") {
-        None => None,
-        Some(model) => Some(model.as_str().map(trim).filter(|model| is_model_name(model)).ok_or_else(|| refuse.model.to_owned())?.to_owned()),
-    };
-    let scope = parse_scope(call.args.get("scope"))?;
-    Ok(DelegateRequest { worker: WorkerCli::from(worker), kind, task: task.to_owned(), model, scope })
-}
 
 /// Hands work to an external agent for the calling session.
 fn hand_over(call: &ToolCall<'_>, own: &str, request: DelegateRequest) -> ToolResult {
@@ -66,7 +17,7 @@ fn hand_over(call: &ToolCall<'_>, own: &str, request: DelegateRequest) -> ToolRe
 
 pub(super) async fn delegate(call: ToolCall<'_>) -> ToolResult {
     let Some(own) = call.own_id() else { return call.unknown() };
-    let request = parse_delegate(&call)?;
+    let request = parse_delegate(call.args)?;
     hand_over(&call, own, request)
 }
 
