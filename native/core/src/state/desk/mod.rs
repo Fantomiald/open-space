@@ -592,7 +592,8 @@ impl State {
     pub(super) fn settle(&mut self, effects: &mut Effects) {
         self.say_notices(effects);
         // the terminal's height is kept beside the desk's own values
-        if effects.changes.contains(&workspace::Change::Terminals.into()) {
+        let chosen = self.workspace.tabs.height() != workspace::tabs::Tabs::default().height() || self.desk.kept("terminalHeight").is_some();
+        if chosen && effects.changes.contains(&workspace::Change::Terminals.into()) {
             let height = json!(self.workspace.tabs.height());
             Click { desk: &mut self.desk, store: &mut self.store, effects: &mut *effects }.keep("terminalHeight", height);
         }

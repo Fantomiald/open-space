@@ -785,3 +785,10 @@ fn the_terminals_height_comes_back() {
     file.write(&state, &effects);
     assert_eq!(file.open().workspace.tabs.height(), 333.0);
 }
+
+#[test]
+fn a_height_nobody_chose_is_not_written() {
+    let mut state = greeted(&["a"]);
+    let effects = hear(&mut state, json!({ "t": "terminalTabs", "available": true, "tabs": [] }));
+    assert!(kept(&effects).is_empty(), "{:?}", kept(&effects));
+}
