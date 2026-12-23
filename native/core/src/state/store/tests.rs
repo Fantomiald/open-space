@@ -678,15 +678,19 @@ fn a_burst_of_distinct_sessions_costs_no_more_together_than_one_by_one() {
     let mut state = State::default();
     said(&mut state, json!({ "t": "hello", "sessions": sessions }));
     let messages: Vec<Message> = sessions.iter().map(|session| parse(&json!({ "t": "session", "session": session }).to_string()).expect("a message")).collect();
-    let start = Instant::now();
-    for message in &messages {
-        state.hear(message);
+    // the best of several here too: one measure fails on a loaded machine
+    let (mut apart, mut together) = (Duration::MAX, Duration::MAX);
+    for _ in 0..5 {
+        let start = Instant::now();
+        for message in &messages {
+            state.hear(message);
+        }
+        apart = apart.min(start.elapsed());
+        let start = Instant::now();
+        let effects = state.hear_all(&messages);
+        together = together.min(start.elapsed());
+        assert_eq!(effects.changes.len(), 2300);
     }
-    let apart = start.elapsed();
-    let start = Instant::now();
-    let effects = state.hear_all(&messages);
-    let together = start.elapsed();
-    assert_eq!(effects.changes.len(), 2300);
     assert!(together < apart * 3 + Duration::from_millis(100), "together {together:?}, one by one {apart:?}");
 }
 
