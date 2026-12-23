@@ -210,8 +210,9 @@ async function verdict(server: Server, page: Page, sessionId: string, ok: boolea
 
 test('a pipeline: a script and an agent send work back, verdicts and the go of the user let it on', LIMIT, async (t) => {
   const { server, page } = await office(t);
-  // fails the first time it runs, passes from then on
-  const command = 'echo run >> checks; test "$(grep -c run checks)" -gt 1 || { echo "no tests yet"; exit 1; }';
+  // Fails the first time it runs, passes from then on. It takes a second, as a real check does: one that fails at once
+  // can send the work back before the step it checked is closed, and is then taken for the one it was waiting for.
+  const command = 'sleep 1; echo run >> checks; test "$(grep -c run checks)" -gt 1 || { echo "no tests yet"; exit 1; }';
   const runId = await launch(page, server, [
     member('ada', 'Ada', [], { afterKo: ['check', 'quinn'] }),
     scriptStep(command, ['ada']),
