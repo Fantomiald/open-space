@@ -2,6 +2,7 @@ import type { Dictionary } from '../index.ts';
 
 export const computer: Dictionary['computer'] = {
   tab: 'Mac apps',
+  tabAsks: 'Mac apps, the agent waits for you',
   tabLive: 'Mac apps: the agent is acting',
   offTitle: 'The apps of your Mac',
   offText: 'The agent uses them for you, while you watch.',

@@ -17,7 +17,7 @@ import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
 import { ComputerView } from './ComputerView.tsx';
 import { ComputerCard } from './ComputerCard.tsx';
-import { hasComputerTab } from '../state/computer.ts';
+import { hasComputerTab, tabSignal } from '../state/computer.ts';
 import { SessionPin } from './SessionFace.tsx';
 import { ResizeHandle } from './ResizeHandle.tsx';
 import { useGit } from '../state/git.ts';
@@ -178,8 +178,8 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   // a view a linked phone may no longer open (the desktop took the files back) gives way to the thread
   const browsesFiles = useCan('listFolder'), inspects = useCan('inspect') && providerCan(session?.provider, 'views');
   const computerTab = useSessions((s) => !!session && hasComputerTab(s.computerSupport, session));
-  const acting = useSessions((s) => s.computers[sessionId]?.phase === 'acting');
-  const computer = computerTab ? acting : undefined;
+  const signal = useSessions((s) => tabSignal(s.computers[sessionId]));
+  const computer = computerTab ? signal : undefined;
   const computerCard = useSessions((s) => s.computers[sessionId]?.card);
   const chosenView = (askedView === 'computer' && !computerTab) || (askedView === 'files' && !browsesFiles) || ((askedView === 'mcp' || askedView === 'context' || askedView === 'usage') && !inspects) ? 'thread' : askedView;
   const showPanel = useSessions((s) => s.showPanel);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ComputerState } from '../../shared/computer.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { barSession, computerView, hasComputerTab, maySwitch, phaseWord, goToComputer, keysOf, linesOf, seesComputer, setupSteps, showsPicture, waitsForPermission } from './computer.ts';
+import { barSession, computerView, hasComputerTab, maySwitch, phaseWord, goToComputer, keysOf, linesOf, seesComputer, setupSteps, showsPicture, tabSignal, waitsForPermission } from './computer.ts';
 
 const session = (more: Partial<SessionInfo> = {}) => ({ id: 's', name: 'Ada', ...more }) as SessionInfo;
 const on = (more: Partial<ComputerState> = {}): ComputerState => ({ on: true, phase: 'ready', app: null, card: null, holder: null, hidden: null, missing: [], host: 'Atrium', ...more });
@@ -133,6 +133,18 @@ describe('what a card says the agent would send', () => {
   it('draws a chord as the keys of the Mac', () => {
     assert.deepEqual(keysOf('cmd+shift+s'), ['⌘', '⇧', 'S']);
     assert.deepEqual(keysOf('Return'), ['↵']);
+  });
+});
+
+describe('the tab, seen from another one', () => {
+  it('says when the agent acts, and when it waits for the user', () => {
+    assert.equal(tabSignal(undefined), 'quiet');
+    assert.equal(tabSignal(on()), 'quiet');
+    assert.equal(tabSignal(on({ on: false, phase: 'paused' })), 'quiet');
+    assert.equal(tabSignal(on({ phase: 'waiting' })), 'quiet');
+    assert.equal(tabSignal(on({ phase: 'acting' })), 'acting');
+    assert.equal(tabSignal(on({ phase: 'paused' })), 'asks');
+    assert.equal(tabSignal(on({ card })), 'asks');
   });
 });
 

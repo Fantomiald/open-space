@@ -26,6 +26,14 @@ export function computerView(support: ComputerSupport, state: ComputerState | un
 
 export const phaseWord = (state: ComputerState): ComputerState['phase'] | 'asking' => (state.card && state.phase !== 'paused' ? 'asking' : state.phase);
 
+/** What the tab of the Mac apps says from the other tabs: the agent acts there, or waits for the user (a card, the pause). */
+export type ComputerSignal = 'quiet' | 'acting' | 'asks';
+export function tabSignal(state: ComputerState | undefined): ComputerSignal {
+  if (!state?.on) return 'quiet';
+  if (state.card || state.phase === 'paused') return 'asks';
+  return state.phase === 'acting' ? 'acting' : 'quiet';
+}
+
 export const showsPicture = (view: ComputerViewKind, state: ComputerState | undefined): boolean => (view === 'live' || view === 'paused') && !state?.hidden;
 
 const STEPS = ['install', 'screen', 'accessibility'] as const;

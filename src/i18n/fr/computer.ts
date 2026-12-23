@@ -1,5 +1,6 @@
 export const computer = {
   tab: 'Apps du Mac',
+  tabAsks: 'Apps du Mac, l’agent t’attend',
   tabLive: 'Apps du Mac : l’agent agit',
   offTitle: 'Les apps de ton Mac',
   offText: 'L’agent s’en sert à ta place, sous tes yeux.',

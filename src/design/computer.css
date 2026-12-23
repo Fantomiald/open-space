@@ -38,6 +38,9 @@
 .cp-computer__promises > li { display: flex; align-items: center; gap: var(--space-2); }
 .cp-computer__promises .cp-icon { width: 0.875rem; height: 0.875rem; color: var(--color-text-muted); }
 
+/* from another tab: the agent waits for the user there */
+.cp-app .cp-work__tabs [role='tab'][data-asks]::after, .cp-app .cp-detail__head .cp-tabs__list > button[data-asks]::after { content: ''; flex: none; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--tone-permission); }
+
 /* what the agent asks, at the foot of its view or in the thread */
 .cp-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .cp-app[data-mode='focus'][data-view] .cp-ask[data-docked] { flex: 0 1 auto; min-height: 0; overflow: auto; margin: 0; padding: 0.875rem; border-top: var(--border-width) solid var(--tint-2); background: linear-gradient(color-mix(in srgb, var(--tone-permission) 5%, transparent), transparent); }
@@ -95,6 +98,7 @@
   .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(.cp-main[data-detail='true']) { grid-template-rows: auto minmax(0, 1fr); }
   .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(.cp-main[data-detail='true']) > .cp-computer-bar { grid-row: 1; margin-top: calc(env(safe-area-inset-top, 0px) + var(--float-gap)); }
   .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(.cp-main[data-detail='true']) > .cp-main { grid-row: 2; padding-top: var(--float-gap); }
+  .cp-computer-bar__name { display: none; }
   /* a thumb must not miss Stop */
   .cp-app.cp-app[data-mode='focus'][data-view][data-computer] > .cp-computer-bar > .cp-button.cp-button,
   .cp-app.cp-app[data-mode='focus'][data-view] .cp-computer__bar > .cp-button.cp-computer__stop { height: 2.5rem; min-height: 2.5rem; }
