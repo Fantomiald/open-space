@@ -66,7 +66,7 @@ The places are in `PLACES` of [tools/pictures.ts](tools/pictures.ts): a screen w
 A screen is a folder of `app/src/screens/`, and it is written without touching anything outside it: every screen is already listed in `lib.rs`, with its field of `Atrium` (named after the folder) and its hooks.
 
 - Its struct keeps what is its own (the cursor of a list, the text being typed). It is made with `Default`. What the server said, and what is open, is read from `app.state`.
-- `Place` is the hooks, all doing nothing until written: `view`, `overlay` (a dialog, a menu or a toast over the window, which positions itself), `changed` (the state changed), `heard` (a message the state does not read), `poll`, `key`, `ime` and `paste`. The first place that returns true takes a key, a composition or a paste.
+- `Place` is the hooks, all doing nothing until written: `view`, `overlay` (a dialog, a menu or a toast over the window, which positions itself), `changed` (the state changed), `heard` (a message as text: every one but those the state alone reads), `poll`, `key`, `ime` and `paste`. The first place that returns true takes a key, a composition or a paste.
 - `changed` and `heard` run in the main window. `poll` runs in every window: check `tx.window_key()` when only one should act (`MAIN` is the main one).
 - `Panel` is for what there is once per session, several being open side by side and in windows of their own: `of(app, id, cx)`. What it keeps is by id (a map), never one field for "the session".
 - A screen never tells another what to do. It calls a function of the state (show a session, close it) and draws from it; the screen concerned does the same. The only calls between screens are the functions that draw, declared as `pub fn` in the folder that owns them. Their signatures are a contract: add one, do not change one.
@@ -96,7 +96,7 @@ A piece is a folder of `core/src/state/`: a struct with `hear(&Message, &mut Eff
 - A message changes only what it touches, and each change is said with `effects.changed(..)`, with a `Change` of the piece's own, so that the places draw no more than that. What the server must be told goes in `effects.send`.
 - What a click does is a function of the piece that takes `Effects`; fields stay private.
 - Pure Rust: no interface library, no clock and no disk read inside, they are given. Lengths and cuts count UTF-16 units, as JavaScript does.
-- `protocol` grows: a message or a field is added, one that is read is not renamed.
+- `protocol` holds every message of `shared/protocol.ts`, typed, a file for each domain. It grows: a message or a field is added, one that is read is not renamed. A message the TypeScript gains fails `cargo test` until it is here (or ignored with its reason) and has a sample in `protocol/samples` (`client.jsonl` is also checked against the server, `tools/protocol-samples.test.ts`). What may hold a key is a `Secret`, which prints nothing.
 - A logic taken from the page brings the cases of its TypeScript test, each with the title in the doc comment of the Rust test, and `node native/tools/tests-carried.ts <file.test.ts> ...` names the missing ones. A case that cannot apply is excused in the Rust with `// not carried: <title>` then `// because: <why>`.
 
 ## Traps of Rune, already met
