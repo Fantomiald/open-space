@@ -6,6 +6,7 @@
 pub mod git;
 pub mod guard;
 pub mod reread;
+pub mod run;
 pub mod worker_details;
 
 #[cfg(test)]
