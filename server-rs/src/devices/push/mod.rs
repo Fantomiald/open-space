@@ -4,6 +4,8 @@ pub mod apns;
 pub mod glance;
 pub mod glance_sender;
 pub mod http2;
+pub mod https;
+pub mod notifier;
 pub mod sender;
 pub mod web;
 

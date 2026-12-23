@@ -3,6 +3,8 @@
 mod apns;
 mod glance;
 mod http2;
+mod https;
+mod notifier;
 mod sender;
 mod web;
 
