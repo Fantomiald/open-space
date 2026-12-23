@@ -165,4 +165,4 @@ Scripts you wrote still run: `run_trigger` and `launch_pipeline` start them like
 
 ## Settings reachable over MCP
 
-`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `modSort`, `railMods` (6 mods at most), `automataPaused` (never from an automaton's run) and `tagRules` (the rules, as a whole: the tools above are simpler).
+`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (the pages taken off the rail), `modSort`, `railMods` (6 mods at most), `automataPaused` (never from an automaton's run) and `tagRules` (the rules, as a whole: the tools above are simpler).

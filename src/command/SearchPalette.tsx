@@ -15,8 +15,7 @@ import { MODIFIER } from '../lib/platform.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { settingEntries } from '../state/settings-index.ts';
 import {
-  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, KeyboardIcon, McpIcon, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
-} from './Icons.tsx';
+  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, KeyboardIcon, McpIcon, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon, DashboardIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { runOwnCommand } from './ownCommands.ts';
 import { SessionPin } from './SessionFace.tsx';
@@ -26,6 +25,7 @@ import { Segmented } from './Segmented.tsx';
 import { Snippet } from './Snippet.tsx';
 import { TagChips } from './TagChips.tsx';
 import { useShortcutText } from './useShortcut.ts';
+import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { ModMark } from './ModLogo.tsx';
 
 const NO_MODS: ModInfo[] = [];
@@ -35,7 +35,7 @@ const MOD_ACTION = 'mod:';
 const TYPING_PAUSE_MS = 140;
 
 /** Everything the palette can do on its own, in the order shown when nothing is typed. */
-const ACTION_IDS = ['newSession', 'tools', 'mods', 'usage', 'rewind', 'settings', 'board', 'tidyWindows', 'recap', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
+const ACTION_IDS = ['newSession', 'tools', 'mods', 'pipelines', 'dashboards', 'usage', 'rewind', 'settings', 'board', 'tidyWindows', 'recap', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
 type ActionId = (typeof ACTION_IDS)[number];
 
 const DESKTOP_ONLY: ReadonlySet<ActionId> = new Set(['tidyWindows', 'shortcuts', 'terminal']);
@@ -50,7 +50,7 @@ const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => bool
 };
 
 const ACTION_ICONS: Record<ActionId, () => ReactNode> = {
-  newSession: PlusIcon, tools: McpIcon, mods: ModsIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, board: NotesIcon, tidyWindows: TidyIcon,
+  newSession: PlusIcon, tools: McpIcon, mods: ModsIcon, pipelines: PipelineIcon, dashboards: DashboardIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, board: NotesIcon, tidyWindows: TidyIcon,
   recap: CheckIcon, automata: AutomatonIcon, newAutomaton: PlusIcon, shortcuts: KeyboardIcon, terminal: TerminalIcon, branches: BranchIcon, sound: () => <SoundIcon muted={false} />, notifications: () => <BellIcon muted={false} />,
 };
 
@@ -107,14 +107,15 @@ function PaletteContent() {
   const hits = threadQuery && searchResultsState?.query === threadQuery ? searchResultsState.hits : [];
   const searching = threadQuery !== '' && searchResultsState?.query !== threadQuery;
 
+  const hasDashboards = useSessions(dashboardsShown);
   // a linked phone without a mod has no mods to open (Header.tsx hides their button)
-  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && !(phone && DESKTOP_ONLY.has(id)) && (id !== 'mods' || !isLimited(scope) || mods.length > 0)).map((id): Action => {
+  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && !(phone && DESKTOP_ONLY.has(id)) && (id !== 'mods' || !isLimited(scope) || mods.length > 0) && (id !== 'dashboards' || hasDashboards)).map((id): Action => {
     const label = id === 'sound' ? (sound ? words.actions.soundOff : words.actions.soundOn)
       : id === 'notifications' ? (notifications ? words.actions.notificationsOff : words.actions.notificationsOn) : words.actions[id];
     const more = id === 'sound' ? words.actionWords.soundOn : id === 'notifications' ? words.actionWords.notificationsOn : words.actionWords[id];
     return { id, label, words: more };
     // each mod opens or comes to the front by its name
-  }).concat(mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, scope, phone]);
+  }).concat(mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, scope, phone, hasDashboards]);
   const settings = useMemo(() => settingEntries(scope), [scope]);
   const teams = useSessions((s) => s.teams.teams);
   const pipelines = useMemo(() => (can(scope, 'launchTeam') ? teams.map((team) => ({ id: team.id, name: team.name, agents: team.members.length })) : []), [teams, scope]);
@@ -158,6 +159,8 @@ function PaletteContent() {
       case 'newSession': s.openNewSession({}); break;
       case 'tools': s.openAddons('tools'); break;
       case 'mods': s.openAddons('mods'); break;
+      case 'pipelines': s.openTeams(true); break;
+      case 'dashboards': s.setView('dashboards'); break;
       case 'usage': s.openSettings(true, 'usage'); break;
       case 'rewind': s.openSettings(true, 'usage', 'rewind'); break;
       case 'settings': s.openSettings(true); break;

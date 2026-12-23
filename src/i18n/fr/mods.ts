@@ -7,6 +7,10 @@ export const mods = {
   rail: 'Mods épinglés',
   pin: 'Épingler au rail',
   unpin: 'Retirer du rail',
+  railUp: 'Monter',
+  railDown: 'Descendre',
+  railPages: 'Pages affichées',
+  railHide: 'Masquer du rail',
   railFull: (count: number) => `${count} mods au plus dans le rail`,
   menu: (name: string) => `Actions de ${name}`,
   /** on a linked phone, in place of what invites to make one */

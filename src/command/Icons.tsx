@@ -247,6 +247,8 @@ export const PullRequestDraftIcon = icon(GitPullRequestDraft);
 export const PullRequestClosedIcon = icon(GitPullRequestClosed);
 /** stop watching a pull request */
 export const UnwatchIcon = icon(EyeOff);
+/** Taking a page off the rail. */
+export const HideIcon = icon(EyeOff);
 export const KeepIcon = icon(Archive);
 export const CleanIcon = icon(Eraser);
 

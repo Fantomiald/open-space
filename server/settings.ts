@@ -14,7 +14,7 @@ import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
 import { isModSort, parseRailMods } from '../shared/mods.ts';
-import { parseRailShortcuts } from '../shared/rail.ts';
+import { parseRailHidden, parseRailShortcuts } from '../shared/rail.ts';
 import { parseSavedTags, TAG_FALLBACKS } from '../shared/tags.ts';
 import { parseTagRules } from '../shared/tag-rules.ts';
 import { isStyleId, parseSavedStyles, parseStyleOverrides } from '../shared/custom-style.ts';
@@ -178,6 +178,8 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (isJson(raw.toolLogos)) found.toolLogos = Object.fromEntries(Object.entries(raw.toolLogos).filter((entry): entry is [string, string] => isServerName(entry[0]) && isLogoPicture(entry[1])).slice(0, MAX_HIDDEN_SERVERS));
   const railShortcuts = parseRailShortcuts(raw.railShortcuts);
   if (railShortcuts) found.railShortcuts = railShortcuts;
+  const railHidden = parseRailHidden(raw.railHidden);
+  if (railHidden) found.railHidden = railHidden;
   const customStyles = parseSavedStyles(raw.customStyles);
   if (customStyles) found.customStyles = customStyles;
   if (isStyleId(raw.customStyleId)) found.customStyleId = raw.customStyleId;

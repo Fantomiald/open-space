@@ -633,6 +633,7 @@ export const fr = {
       noMachine: (name: string, known: string[]) => (known.length ? `Pas d’ordinateur « ${name} », ou plusieurs. Les ordinateurs liés: ${known.join(', ')}.` : 'Aucun autre ordinateur n’est lié: l’utilisateur en lie un dans Réglages > Appareils.'),
       noStart: 'Donne cwd (un chemin absolu sur cet ordinateur) et prompt.',
       badShortcuts: 'railShortcuts est une liste de 6 raccourcis au plus, sans doublon: {kind, id}, kind parmi pipeline, trigger, command, session.',
+      badRailHidden: (pages: readonly string[]) => `railHidden est une liste de pages, sans doublon, parmi ${pages.join(', ')}.`,
       macNotConfirmed: 'Pas activées: l’accord ne compte que donné dans Atrium, sur le Mac (ni téléphone, ni Telegram, ni l’app Claude). Dis-le à l’utilisateur.',
       macAlreadyOn: 'Ta session a déjà les apps du Mac.',
       macTurningOn: (missing: string[]) => `Activées. Termine ton tour maintenant: Atrium relance ta session avec leurs outils et te dit de reprendre.${missing.length ? ` Il manque encore: ${missing.join(', ')}. L’utilisateur voit quoi faire dans l’onglet Apps du Mac.` : ''}`,

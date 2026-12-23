@@ -10,6 +10,7 @@ import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, Sett
 import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { modsNews } from '../state/mods-news.ts';
 import { RailMods } from './RailMods.tsx';
+import { RailPageSlot } from './RailPages.tsx';
 import { RailShortcuts, useRailMenu } from './RailShortcuts.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher, useSeveralAccounts } from './Accounts.tsx';
@@ -69,14 +70,26 @@ export function Header() {
           </Tooltip>
           <nav className="cp-header__tabs" aria-label={words.rooms}>
             <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
-            <Tab label={words.teamsTab} pressed={teamsOpen} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
-            <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} signal={!automataOpen && counts.automata > 0 ? 'working' : null} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
-            {managesTools && <Tab label={words.tools} pressed={addons === 'tools'} onClick={() => openAddons('tools')}><McpIcon /></Tab>}
+            <RailPageSlot page="pipelines" label={words.teamsTab} isOpen={teamsOpen}>
+              <Tab label={words.teamsTab} pressed={teamsOpen} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
+            </RailPageSlot>
+            <RailPageSlot page="automata" label={words.automataTab} isOpen={automataOpen}>
+              <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} signal={!automataOpen && counts.automata > 0 ? 'working' : null} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
+            </RailPageSlot>
+            {managesTools && (
+              <RailPageSlot page="tools" label={words.tools} isOpen={addons === 'tools'}>
+                <Tab label={words.tools} pressed={addons === 'tools'} onClick={() => openAddons('tools')}><McpIcon /></Tab>
+              </RailPageSlot>
+            )}
             {modsShown && (
-              <Tab label={words.mods} title={modsUnread ? t.mods.news : undefined} pressed={addons === 'mods'} news={modsUnread} onClick={() => openAddons('mods')}><ModsIcon /></Tab>
+              <RailPageSlot page="mods" label={words.mods} isOpen={addons === 'mods'}>
+                <Tab label={words.mods} title={modsUnread ? t.mods.news : undefined} pressed={addons === 'mods'} news={modsUnread} onClick={() => openAddons('mods')}><ModsIcon /></Tab>
+              </RailPageSlot>
             )}
             {hasDashboards && (
-              <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
+              <RailPageSlot page="dashboards" label={words.dashboards} isOpen={view === 'dashboards'}>
+                <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
+              </RailPageSlot>
             )}
           </nav>
           <RailMods />

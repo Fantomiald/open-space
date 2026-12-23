@@ -1218,7 +1218,7 @@
 }
 @keyframes cp-below-in { from { opacity: 0; transform: translateY(6px); } }
 
-.cp-header__pin { display: flex; }
+.cp-header__pin { display: flex; order: var(--place, 0); }
 .cp-header__pin[data-menu] > .cp-header__tab { background: var(--panel-selected); color: var(--color-text); }
 .cp-launcher__section {
   display: inline-flex; align-items: center; gap: 0.25rem; max-width: 14rem; height: 1.5rem; padding: 0 0.5rem; border: 0; border-radius: var(--radius-sm);

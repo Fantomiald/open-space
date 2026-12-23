@@ -374,6 +374,9 @@ describe('what the app does and an agent may too', () => {
     assert.equal((await tool(api, 'update_settings', { settings: { railShortcuts } })).isError, false);
     assert.deepEqual(preferences().railShortcuts, railShortcuts);
     await refused(api, 'update_settings', { settings: { railShortcuts: [{ kind: 'mod', id: 'x' }] } });
+    assert.equal((await tool(api, 'update_settings', { settings: { railHidden: ['tools'] } })).isError, false);
+    assert.deepEqual(preferences().railHidden, ['tools']);
+    await refused(api, 'update_settings', { settings: { railHidden: ['sessions'] } });
   });
 
   it('asks for the Mac\'s apps where a session may have them, and says when the yes did not come from the Mac', async () => {
@@ -1390,7 +1393,7 @@ describe('the open-space MCP server', () => {
     const { api, preferences } = fakeApi();
     const shown = JSON.parse((await tool(api, 'get_settings')).text);
     // the language and the rail's mods are left out until chosen
-    assert.deepEqual(Object.keys(shown), [...MCP_SETTINGS.filter((key) => key !== 'language' && key !== 'railMods' && key !== 'railShortcuts' && key !== 'modSort' && key !== 'tagRules' && key !== 'maxLive'), 'places']);
+    assert.deepEqual(Object.keys(shown), [...MCP_SETTINGS.filter((key) => key !== 'language' && key !== 'railMods' && key !== 'railShortcuts' && key !== 'railHidden' && key !== 'modSort' && key !== 'tagRules' && key !== 'maxLive'), 'places']);
     for (const key of ['roots', 'agentNote', 'permissionMode', 'automataFolder', 'claude', 'accountsBrowser', 'keptSites', 'journalFolder']) assert.ok(!(MCP_SETTINGS as readonly string[]).includes(key), key);
     for (const key of ['roots', 'agentNote', 'permissionMode', 'automataFolder', 'claude', 'accountsBrowser', 'keptSites', 'journalFolder', 'agents', 'defaultProvider']) assert.ok(!(MCP_SETTINGS as readonly string[]).includes(key), key);
     const command = await tool(api, 'update_settings', { settings: { agents: [{ id: 'acp-mine', name: 'Mine', command: 'agent --acp' }] } });

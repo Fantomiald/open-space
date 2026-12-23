@@ -188,7 +188,7 @@
 .cp-mod-account > .cp-detail__more > .cp-button > :last-child { width: 0.75rem; height: 0.75rem; color: var(--color-text-muted); }
 .cp-mod-account .cp-tool-mark { flex: none; width: 0.875rem; height: 0.875rem; }
 .cp-mod__title:has(+ .cp-mod-account) { flex: 0 1 auto; }
-.cp-detail__menu [role='menuitemradio'] > .cp-icon:last-child { width: 0.875rem; height: 0.875rem; margin-left: auto; }
+.cp-detail__menu :is([role='menuitemradio'], [role='menuitemcheckbox'])[aria-checked='true'] > .cp-icon:last-child { width: 0.875rem; height: 0.875rem; margin-left: auto; }
 
 .cp-making { grid-column: 1 / -1; display: grid; grid-template-columns: 19rem minmax(0, 1fr); overflow: hidden; border: var(--border-width) solid var(--tint-3); border-radius: var(--float-radius); background: var(--float-node); }
 .cp-making__shot { position: relative; box-sizing: border-box; height: 11.5rem; overflow: hidden; border-right: var(--border-width) solid var(--tint-2); background: var(--tint-1); }
