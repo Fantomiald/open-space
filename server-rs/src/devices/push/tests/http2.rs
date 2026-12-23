@@ -1,7 +1,11 @@
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use bytes::Bytes;
-use tokio::{net::TcpListener, task::spawn_local};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    task::spawn_local,
+};
 
 use super::local;
 use crate::devices::push::{
@@ -16,6 +20,58 @@ enum Does {
     Answers(u16, &'static str),
     /// answers, then closes the connection
     AnswersAndLeaves,
+}
+
+async fn frame(stream: &mut TcpStream, kind: u8, flags: u8, id: u32, payload: &[u8]) -> std::io::Result<()> {
+    let length = (payload.len() as u32).to_be_bytes();
+    stream.write_all(&[&length[1..], &[kind, flags], &id.to_be_bytes(), payload].concat()).await
+}
+
+/// HTTP/2 written by hand, to say goodbye on cue: the first connection gets a GOAWAY that covers its first request only,
+/// once its `leaves_at`th request arrived, and answers that first one 300 ms later. Every other request is answered 200.
+async fn leaving_server(leaves_at: usize) -> Server {
+    const HEADERS: u8 = 1;
+    const SETTINGS: u8 = 4;
+    const GOAWAY: u8 = 7;
+    /// END_STREAM and END_HEADERS
+    const WHOLE: u8 = 5;
+    /// `:status: 200`, from HPACK's static table
+    const OK: [u8; 1] = [0x88];
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let connections = Rc::new(Cell::new(0));
+    let count = connections.clone();
+    spawn_local(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            count.set(count.get() + 1);
+            let first = count.get() == 1;
+            spawn_local(async move {
+                let mut preface = [0; 24];
+                stream.read_exact(&mut preface).await.unwrap();
+                frame(&mut stream, SETTINGS, 0, 0, &[]).await.unwrap();
+                let (mut head, mut requests) = ([0; 9], 0);
+                while stream.read_exact(&mut head).await.is_ok() {
+                    let mut payload = vec![0; u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize];
+                    stream.read_exact(&mut payload).await.unwrap();
+                    let (kind, flags, id) = (head[3], head[4], u32::from_be_bytes([head[5], head[6], head[7], head[8]]));
+                    if kind == SETTINGS && flags == 0 {
+                        frame(&mut stream, SETTINGS, 1, 0, &[]).await.unwrap();
+                    } else if kind == HEADERS && !first {
+                        frame(&mut stream, HEADERS, WHOLE, id, &OK).await.unwrap();
+                    } else if kind == HEADERS {
+                        requests += 1;
+                        if requests == leaves_at {
+                            frame(&mut stream, GOAWAY, 0, 0, &[0, 0, 0, 1, 0, 0, 0, 0]).await.unwrap();
+                            tokio::time::sleep(Duration::from_millis(300)).await;
+                            frame(&mut stream, HEADERS, WHOLE, 1, &OK).await.unwrap();
+                        }
+                    }
+                }
+            });
+        }
+    });
+    Server { port, connections, seen: Rc::default() }
 }
 
 struct Server {
@@ -144,6 +200,29 @@ async fn opens_a_new_connection_once_apple_closed_the_one_kept() {
         assert_eq!(server.connections.get(), 2);
     })
     .await;
+}
+
+/// Two requests, the second sent while the first waits; what both got and how many connections it took.
+async fn one_while_another_waits(leaves_at: usize) {
+    let server = leaving_server(leaves_at).await;
+    let apple = transport(&server, LONG);
+    let (held, after) = tokio::join!(apple.send(APNS_PRODUCTION, request()), async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        apple.send(APNS_PRODUCTION, request()).await
+    });
+    let ok = ApnsAnswer { status: 200, reason: None };
+    assert_eq!((held, after), (Ok(ok.clone()), Ok(ok)));
+    assert_eq!(server.connections.get(), 2);
+}
+
+#[tokio::test]
+async fn loses_nothing_when_apple_says_goodbye_while_a_request_waits() {
+    local(one_while_another_waits(1)).await;
+}
+
+#[tokio::test]
+async fn loses_nothing_when_a_request_crosses_apples_goodbye() {
+    local(one_while_another_waits(2)).await;
 }
 
 #[tokio::test]

@@ -134,6 +134,27 @@ fn are_read_from_the_file() {
     assert!(!shown.contains("PRIVATE") && shown.contains("ABC123DEFG"), "{shown}");
 }
 
+#[test]
+fn reads_a_key_file_as_node_does() {
+    let script = r"
+        const { generateKeyPairSync, createPrivateKey } = await import('node:crypto');
+        const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+        const k = privateKey.export({ type: 'pkcs8', format: 'pem' }), sec1 = privateKey.export({ type: 'sec1', format: 'pem' });
+        const variants = {
+          'a blank line after': k + '\n', 'two blank lines after': k + '\n\n', 'a space after': k + ' ', 'a space after the END line': k.trimEnd() + ' \n',
+          'CRLF and a blank line': k.replace(/\n/g, '\r\n') + '\r\n', 'blank lines before': '\n\n' + k, 'words before and after': 'Key of acme\n' + k + 'kept safe\n',
+          'spaces at the end of each line': k.replace(/\n/g, '  \n'), 'no newline at the end': k.trimEnd(), 'indented': k.replace(/^/gm, '  '),
+          'the curve before the key, as openssl writes it': '-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n' + sec1,
+          'cut short': k.slice(0, 80), 'empty': '',
+        };
+        const reads = (key) => { try { return createPrivateKey(key).asymmetricKeyType === 'ec'; } catch { return false; } };
+        console.log(JSON.stringify(Object.entries(variants).map(([name, key]) => [name, key, reads(key)])));
+    ";
+    let cases: Vec<(String, String, bool)> = serde_json::from_slice(&node(script, &[])).unwrap();
+    let wrong: Vec<&str> = cases.iter().filter(|(_, key, reads)| self::read(&settings("ABC123DEFG", key)).is_some() != *reads).map(|(name, ..)| name.as_str()).collect();
+    assert_eq!(wrong, Vec::<&str>::new(), "read otherwise than by node");
+}
+
 /// sign the provider token Apple checks (ES256, the key id, the team)
 #[test]
 fn sign_the_provider_token_apple_checks() {

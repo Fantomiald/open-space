@@ -76,6 +76,21 @@ fn bundle_id(id: &str) -> bool {
     id.contains('.') && id.split('.').all(|name| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }
 
+/// The key of a PEM text, read as Node reads it: what stands before its BEGIN line or after its END line changes
+/// nothing, nor do blanks at the end of a line.
+fn private_key(pem: &str) -> Option<SecretKey> {
+    let begins = |line: &&str| !(line.starts_with("-----BEGIN ") && line.ends_with("PRIVATE KEY-----"));
+    let mut block = String::new();
+    for line in pem.lines().map(str::trim_end).skip_while(begins) {
+        block.push_str(line);
+        block.push('\n');
+        if line.starts_with("-----END ") {
+            break;
+        }
+    }
+    SecretKey::from_pem(&block).ok()
+}
+
 /// The APNs settings of OFFICE_DIR/apns.json, None when there are none (no file, or not usable): then nothing is sent.
 pub fn read_apns_config(file: &Path) -> Option<ApnsConfig> {
     let raw = json::parse(&std::fs::read_to_string(file).ok()?)?;
@@ -84,7 +99,7 @@ pub fn read_apns_config(file: &Path) -> Option<ApnsConfig> {
     if !apple_id(&key_id) || !apple_id(&team_id) || !bundle_id(&topic) {
         return None;
     }
-    let key = SecretKey::from_pem(&text("key")?).ok()?;
+    let key = private_key(&text("key")?)?;
     Some(ApnsConfig { key_id, team_id, topic, key })
 }
 
