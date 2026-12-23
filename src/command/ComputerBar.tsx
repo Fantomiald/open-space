@@ -13,7 +13,6 @@ import { SquareStopIcon } from './Icons.tsx';
 export function ComputerBar({ sessionId }: { sessionId: string }) {
   const state = useSessions((s) => s.computers[sessionId]);
   const session = useSessions((s) => s.sessions[sessionId]);
-  const onDevice = useSessions((s) => s.device !== null);
   const send = useSessions((s) => s.send);
   if (!state || !session) return null;
   const words = t.computer;
@@ -27,9 +26,6 @@ export function ComputerBar({ sessionId }: { sessionId: string }) {
         <ComputerPhase state={state} />
         <span className="cp-computer-bar__name">{name}</span>
       </button>
-      {state.phase === 'paused' && !onDevice && (
-        <button type="button" className="cp-button" data-size="small" data-variant="primary" onClick={() => send({ t: 'computer', sessionId, action: 'resume' })}>{words.resume}</button>
-      )}
       <button type="button" className="cp-button cp-computer__stop" data-size="small" data-variant="danger" onClick={() => send({ t: 'computerStop', sessionId })}><SquareStopIcon />{words.stop}</button>
     </section>
   );

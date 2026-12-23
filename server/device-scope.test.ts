@@ -450,7 +450,6 @@ describe('the Mac apps, from a linked device', () => {
   const stop: ClientMessage = { t: 'computerStop', sessionId: 's1' };
   const computerOnly: ClientMessage[] = [
     { t: 'computer', sessionId: 's1', action: 'on' },
-    { t: 'computer', sessionId: 's1', action: 'resume' },
     { t: 'computerAnswer', sessionId: 's1', cardId: 'c1', answer: 'allow' },
     { t: 'computerForget', bundleId: 'com.apple.Notes' },
   ];

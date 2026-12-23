@@ -143,7 +143,7 @@ describe('the tab, seen from another one', () => {
     assert.equal(tabSignal(on({ on: false, phase: 'paused' })), 'quiet');
     assert.equal(tabSignal(on({ phase: 'waiting' })), 'quiet');
     assert.equal(tabSignal(on({ phase: 'acting' })), 'acting');
-    assert.equal(tabSignal(on({ phase: 'paused' })), 'asks');
+    assert.equal(tabSignal(on({ phase: 'paused' })), 'quiet');
     assert.equal(tabSignal(on({ card })), 'asks');
   });
 });

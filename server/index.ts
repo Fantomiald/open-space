@@ -229,7 +229,7 @@ const logReaders = new Set<WebSocket>();
  * per tab: whether it is in front, and when its user last touched it (a browser of this computer only); no macOS
  * notification while one is in front (the page rings instead), none to the phones while this computer's is in use (server/push.ts)
  */
-const presence = new Map<WebSocket, { active: boolean; inputAt: number; shown: boolean }>();
+const presence = new Map<WebSocket, { active: boolean; inputAt: number; inBrowser: boolean }>();
 /** the phones' notifications for a session's event (pushSender, set up once the devices are): nothing before */
 let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
 /** a session or a phone changed: the native app's Live Activity and widget may have to (glanceSender, set up once the devices are): nothing before */
@@ -336,9 +336,8 @@ const computers = new Computers({
   // read with each state: a terminal without a name is named in the language of the settings
   get host() { return computerHost(!!appPort, process.env); },
   planMode,
-  // a page of this computer: a phone's being in front says nothing of this screen
-  atriumInFront: () => pagesInFront().some((socket) => clients.get(socket)?.kind === 'master'),
-  atriumShown: () => [...presence].some(([socket, page]) => page.shown && clients.get(socket)?.kind === 'master'),
+  atriumInBrowser: () => [...presence].some(([socket, page]) => page.inBrowser && clients.get(socket)?.kind === 'master'),
+  isAtriumPage: (url) => ['127.0.0.1', 'localhost'].some((host) => url.startsWith(`http://${host}:${config.port}/`)),
   inTurn: (sessionId) => ['starting', 'work', 'perm'].includes(sessionOf(sessionId)?.state ?? ''),
   appNames,
   appIcon,
@@ -2100,7 +2099,7 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
     // the user touching a page counts for this computer's pages only: a phone's own counts by being in front
     const inputAt = caller.kind === 'master' && message.input ? Date.now() : presence.get(socket)?.inputAt ?? 0;
     const inFront = presence.get(socket)?.active === true;
-    presence.set(socket, { active: message.active, inputAt, shown: message.shown === true });
+    presence.set(socket, { active: message.active, inputAt, inBrowser: message.inBrowser === true });
     if (caller.kind === 'device') { pushSender.pageMoved(caller.deviceId, inFront, message.active); glanceChanged(); }
     if (caller.kind === 'master' ? message.input : message.active) userActive();
   };
@@ -2928,7 +2927,7 @@ async function shutdown() {
   deadline.unref();
   absences.save();
   terminals.shutdown();
-  computers.shutdown();
+  const windowsBack = computers.shutdown();
   browsers.shutdown();
   simulatorApps.shutdown();
   droppedApps.shutdown();
@@ -2947,6 +2946,7 @@ async function shutdown() {
   for (const id of waiting) { sessions.holdQueue(id); wakes.flush(id); }
   await teams.cutOff(waiting);
   await sessions.shutdown();
+  await windowsBack;
   process.exit(0);
 }
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => { void shutdown(); });

@@ -24,7 +24,7 @@ export function ComputerView({ session }: { session: SessionInfo }) {
   const send = useSessions((s) => s.send);
   const view = computerView(support, state);
   const words = t.computer;
-  const turn = (action: 'on' | 'off' | 'resume') => () => send({ t: 'computer', sessionId: session.id, action });
+  const turn = (action: 'on' | 'off') => () => send({ t: 'computer', sessionId: session.id, action });
   const turnOn = onDevice
     ? <p>{words.turnOnAtComputer}</p>
     : <button type="button" className="cp-button" data-variant="primary" onClick={turn('on')}>{words.turnOn}</button>;
@@ -51,19 +51,14 @@ export function ComputerView({ session }: { session: SessionInfo }) {
       <div className="cp-computer__body">{body}</div>
       {state?.card && <ComputerCard key={state.card.id} session={session} card={state.card} docked />}
       {view === 'paused' && !state?.card && (
-        <div className="cp-ask" data-docked role="alert">
+        <div className="cp-ask" data-docked role="status">
           <div className="cp-ask__head">
             <span className="cp-app-icon" data-size="medium" data-letter aria-hidden="true"><HandIcon /></span>
             <div>
-              <strong className="cp-ask__title">{words.paused}</strong>
+              <strong className="cp-ask__title">{words.paused(state?.app?.name ?? '')}</strong>
               <p className="cp-ask__why">{words.pausedHint}</p>
             </div>
           </div>
-          {!onDevice && (
-            <div className="cp-permission__actions">
-              <button type="button" className="cp-button" data-variant="primary" onClick={turn('resume')}>{words.resume}</button>
-            </div>
-          )}
         </div>
       )}
     </section>

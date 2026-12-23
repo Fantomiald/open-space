@@ -1,6 +1,3 @@
-// Atrium's own eyes on the Mac, apart from the driver: a program that writes one JSON line per tick, what is in front,
-// where the pointer is and whether a password field has the focus. The rules (server/computer-gate.ts) judge each action
-// on the last one. It only looks, and needs no permission of macOS.
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
@@ -17,10 +14,11 @@ export const WATCH_SCRIPT = `
 ObjC.import('CoreGraphics');
 ObjC.import('AppKit');
 ObjC.bindFunction('IsSecureEventInputEnabled', ['bool', []]);
+ObjC.bindFunction('CGEventSourceSecondsSinceLastEventType', ['double', ['int', 'unsigned int']]);
+const HARDWARE = 1, ANY_INPUT = 0xffffffff;
 const out = $.NSFileHandle.fileHandleWithStandardOutput;
 const bundleOf = (app) => (app.isNil() ? '' : ObjC.unwrap(app.bundleIdentifier) || '');
 let bundles = new Map();
-let secureName = ObjC.unwrap($.NSAccessibilityRoleDescription($('AXTextField'), $('AXSecureTextField')));
 for (;;) {
   const kept = new Map();
   const windows = (ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1 | 16, 0))) || []).map((each) => {
@@ -34,17 +32,9 @@ for (;;) {
   bundles = kept;
   const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   const front = app.isNil() ? null : { pid: app.processIdentifier, bundleId: bundleOf(app), name: ObjC.unwrap(app.localizedName) || '' };
-  const screens = $.NSScreen.screens;
-  const usable = [];
-  for (let index = 0; index < screens.count; index += 1) {
-    const { origin, size } = screens.objectAtIndex(index).visibleFrame;
-    const height = screens.objectAtIndex(0).frame.size.height;
-    usable.push({ x: origin.x, y: height - origin.y - size.height, width: size.width, height: size.height });
-  }
-  const point = $.CGEventGetLocation($.CGEventCreate($()));
-  const line = JSON.stringify({ at: Date.now(), pointer: { x: point.x, y: point.y }, front, windows, usable, secure: $.IsSecureEventInputEnabled(), secureName });
+  const idleMs = Math.round($.CGEventSourceSecondsSinceLastEventType(HARDWARE, ANY_INPUT) * 1000);
+  const line = JSON.stringify({ at: Date.now(), front, windows, secure: $.IsSecureEventInputEnabled(), idleMs });
   out.writeData($(line + '\\n').dataUsingEncoding($.NSUTF8StringEncoding));
-  secureName = undefined;
   $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.2));
 }
 `;
@@ -122,19 +112,17 @@ const isWindow = (value: unknown) => hasNumbers(value, 'id', 'pid', 'layer') && 
 const isListOf = (value: unknown, each: (item: unknown) => boolean) => Array.isArray(value) && value.every(each);
 
 /** The line as a reading, or null when anything of it is missing: the rules then refuse. */
-function parse(line: string): { reading: Reading; secureName: unknown } | null {
+function parse(line: string): Reading | null {
   let raw: unknown;
   try { raw = JSON.parse(line); } catch { return null; }
-  if (!hasNumbers(raw, 'at') || !hasNumbers(raw.pointer, 'x', 'y') || typeof raw.secure !== 'boolean') return null;
-  if (!isFront(raw.front) || !isListOf(raw.windows, isWindow) || !isListOf(raw.usable, isBounds)) return null;
-  const { secureName, ...reading } = raw;
-  return { reading: reading as unknown as Reading, secureName };
+  if (!hasNumbers(raw, 'at', 'idleMs') || typeof raw.secure !== 'boolean') return null;
+  if (!isFront(raw.front) || !isListOf(raw.windows, isWindow)) return null;
+  return raw as unknown as Reading;
 }
 
 export class ComputerWatch {
   private child: ChildProcess | null = null;
   private reading: Reading | null = null;
-  private passwordField = '';
   private readonly onReading: (reading: Reading | null) => void;
   private readonly env: NodeJS.ProcessEnv;
 
@@ -151,10 +139,7 @@ export class ComputerWatch {
     createInterface({ input: child.stdout! }).on('line', (line) => {
       // what a stopped one had still to say is dropped
       if (this.child !== child) return;
-      const parsed = parse(line);
-      // macOS's name of a password field, given by the first line
-      if (typeof parsed?.secureName === 'string') this.passwordField = parsed.secureName;
-      this.tell(parsed?.reading ?? null);
+      this.tell(parse(line));
     });
     const ended = () => {
       if (this.child !== child) return;
@@ -176,15 +161,9 @@ export class ComputerWatch {
     return this.reading;
   }
 
-  /** What this Mac calls a password field, '' until the program said it (hasSecureField then withholds the picture). */
-  secureName(): string {
-    return this.passwordField;
-  }
-
   private forget(): void {
     this.child = null;
     this.reading = null;
-    this.passwordField = '';
   }
 
   private tell(reading: Reading | null): void {

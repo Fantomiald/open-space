@@ -74,7 +74,7 @@ Shell code blocks in Claude's replies have a **Run** button next to Copy. A clic
 
 ## Mac apps
 
-On a Mac with macOS 15 or later, a session on Claude can use the apps of your Mac: open one, see its window, click, type and scroll in it. It is off by default.
+On a Mac with macOS 15 or later, a session on Claude can use the apps of your Mac: open one, see its window, click, type and scroll in it. It all happens in the background: the app's window leaves your screen while the agent uses it, then goes back to its place, your mouse and keyboard stay yours, and you follow the agent in the tab. It is off by default.
 
 ### Turn it on
 
@@ -82,7 +82,7 @@ Open the session's **Mac apps** tab and click **Turn on for this session**. The 
 
 The first time, the tab shows what is missing:
 
-1. **The driver.** Click **Install** to download [Peekaboo](https://github.com/openclaw/Peekaboo) (MIT licence, 36 MB) with npm, into `~/.open-space/computer`. Atrium checks the program before it starts it.
+1. **The driver.** Click **Install** to download [Cua Driver](https://github.com/trycua/cua) (MIT licence, 14 MB) from GitHub, into `~/.open-space/computer`. Atrium checks the program before it starts it.
 2. **Screen Recording**, so that the agent can see the windows.
 3. **Accessibility**, so that it can click and type. macOS 27.0 to 27.2 call it **Device Control and Data Access**. Since macOS 27.3, open **System & App Protection Override** in Privacy & Security, click **+**, add Atrium (or your terminal), then **Override System Protections**: not **Choose Apps**, with which it cannot click reliably.
 
@@ -91,18 +91,17 @@ macOS gives these two permissions to the program that runs Atrium: the app, or t
 ### What it asks
 
 - The first time the agent wants an app, a card asks: **For this session**, **Always** or **Refuse**. **Always** holds for every session you turn the Mac apps on for, until you take it back in **Settings > New sessions > Mac apps**. The Finder, web browsers (your accounts are open there) and the apps below never offer it. You answer on the computer. Allowing an app covers all it can do, in all its windows and tabs.
-- These ask at each action: password managers, Keychain Access and Passwords, System Settings, terminals, code editors and coding agents (VS Code, Cursor, Xcode, JetBrains…), automation tools (Script Editor, Automator, Shortcuts, Raycast, Alfred…), an app macOS cannot identify, and Atrium itself (and so does seeing or acting in any app while a page of Atrium on this computer has the focus, or in a web browser while one is on screen). The card then says what it is about to do: the whole text, the key, or the point of the click on the picture. A yes covers that and nothing else.
+- These ask at each action: password managers, Keychain Access and Passwords, System Settings, terminals, code editors and coding agents (VS Code, Cursor, Xcode, JetBrains…), automation tools (Script Editor, Automator, Shortcuts, Raycast, Alfred…), and Atrium itself (and so does a window that shows a page of Atrium, and any web browser while one is open there). The card then says what it is about to do: the whole text, the key, or the point of the click on the picture. A yes covers that and nothing else.
 - The card names the app macOS really opens. When several apps on your Mac bear the same identifier, it names them all: a yes counts for each of them.
 - In plan mode, the agent can only look.
 
 ### What it never does
 
-- Act in a security window of macOS (a password or permission request), or while Spotlight is on screen.
-- Type, press a key or take a picture while a password field has the focus.
-- Type or press a key while a panel of another app (a launcher such as Raycast or Alfred, a terminal's drop-down, a recorder's bar) is over the screen: such a panel can take the keys. The agent names it, close it and it can go on. Menu bar icons, notifications and input methods do not count.
+- Act in a security window of macOS (a password or permission request) or in Spotlight.
+- Type, press a key or take a picture while the window holds a password field.
 - Press a shortcut that leaves the app, such as Cmd+Tab, Cmd+Space, Cmd+H, Cmd+Q or a screenshot.
-- Click in a window of an app that is not in front, in the menu bar or on the Dock.
-- Look at the whole screen: a picture shows the window of the app in front.
+- Act outside the window of the app it opened, in the menu bar or on the Dock.
+- Look at the whole screen: a picture shows the window of that app.
 
 A text you copied can be pasted by the agent in an app you allowed, and it then sees it: do not leave a password in the clipboard.
 
@@ -110,12 +109,12 @@ What the agent sees is part of its conversation with Claude, like any file it re
 
 ### How to stop
 
-- **Stop**, in the tab or in the bar at the top of the window, ends it at once: it cuts the driver, turns the Mac apps off for that session and interrupts its turn. A linked phone can press it too, but cannot turn the Mac apps on, answer a card or resume.
-- **Move the mouse** between two of the agent's actions and it pauses, until you click **Let it go on**. A message to the agent does not lift the pause. For 3 seconds after you answer a card or click that button, moving the mouse pauses nothing.
-- If you go to Atrium while the agent works, it brings its app back in front, unless a password field has the focus or macOS shows a security window or Spotlight. An app it asks for each time, such as a terminal, comes back only after your yes. Only moving the mouse pauses it.
+- **Stop**, in the tab or in the bar at the top of the window, ends it at once: it cuts the driver, turns the Mac apps off for that session and interrupts its turn. A linked phone can press it too, but cannot turn the Mac apps on or answer a card.
+- **Go to the app it uses** (from the Dock): its window comes back to your screen. While you act there it waits, and goes on by itself 2 seconds after you last did something. In the other apps, each of you works on your own.
+- An app the agent starts can come in front for an instant as it opens. Some do it on purpose: Atrium puts them back behind.
 - **Turn off**, at the top of the tab, switches it off for the session. So do putting the session to rest, closing it and restarting Atrium. The apps you allowed for the session are asked again next time.
 
-One session at a time has the mouse. The others wait for their turn.
+One session at a time uses the Mac apps. The others wait for their turn.
 
 ### Take the permissions back
 

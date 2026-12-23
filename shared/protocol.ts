@@ -1075,7 +1075,7 @@ export interface LogEntry { at: number; level: 'error' | 'info'; source: 'server
 export const MAX_SERVER_LOG = 500;
 
 /** What the page asks about the apps of the Mac for a session (shared/computer.ts): the switch, the driver, the two macOS permissions. */
-export type ComputerCommand = 'on' | 'off' | 'resume' | 'install' | 'check' | 'askScreen' | 'askAccessibility' | 'openScreen' | 'openAccessibility';
+export type ComputerCommand = 'on' | 'off' | 'install' | 'check' | 'askScreen' | 'askAccessibility' | 'openScreen' | 'openAccessibility';
 
 export type ClientMessage =
   | { t: 'create'; options: SessionOptions; /** a machine this computer drives (shared/machines.ts), instead of it */ machine?: string }
@@ -1108,7 +1108,7 @@ export type ClientMessage =
    * whether this tab is in front (visible and focused): no macOS notification while one is. `input`: its user just
    * touched it (a browser of this computer only, every 30 s at most): no notification to the phones either (server/push.ts)
    */
-  | { t: 'presence'; active: boolean; input?: true; /** a page in a web browser, on screen whether it has the focus or not */ shown?: true }
+  | { t: 'presence'; active: boolean; input?: true; /** a page in a web browser, on screen or not */ inBrowser?: true }
   /** a linked device's notifications (server/push.ts): its browser's subscription (PushSubscription.toJSON()), or none any more */
   | { t: 'pushSubscribe'; subscription: { endpoint: string; keys: { p256dh: string; auth: string } } }
   | { t: 'pushUnsubscribe' }

@@ -30,7 +30,7 @@ export const phaseWord = (state: ComputerState): ComputerState['phase'] | 'askin
 export type ComputerSignal = 'quiet' | 'acting' | 'asks';
 export function tabSignal(state: ComputerState | undefined): ComputerSignal {
   if (!state?.on) return 'quiet';
-  if (state.card || state.phase === 'paused') return 'asks';
+  if (state.card) return 'asks';
   return state.phase === 'acting' ? 'acting' : 'quiet';
 }
 

@@ -9,13 +9,13 @@ export interface ComputerApp {
 
 export type ComputerPhase = 'off' | 'missing' | 'installing' | 'ready' | 'waiting' | 'acting' | 'paused';
 
-export type ComputerMissing = 'system' | 'npm' | 'install' | 'screen' | 'accessibility';
+export type ComputerMissing = 'system' | 'install' | 'screen' | 'accessibility';
 
 /**
  * Why a card asks: an app not agreed yet ('new'), or one that asks at each action: a password manager, System Settings,
- * a terminal, an automation tool, Atrium itself, an app that runs code, an app macOS cannot identify. 'files' is the Finder: agreed once, but it opens programs too.
+ * a terminal, an automation tool, Atrium itself, an app that runs code. 'files' is the Finder: agreed once, but it opens programs too.
  */
-export type ComputerReason = 'new' | 'files' | 'passwords' | 'system' | 'terminal' | 'code' | 'automation' | 'atrium' | 'unidentified';
+export type ComputerReason = 'new' | 'files' | 'passwords' | 'system' | 'terminal' | 'code' | 'automation' | 'atrium';
 
 /** What the agent wants to do, as its card says it. A click is in the pixels of a picture of this size. */
 export type ComputerAsked =
@@ -41,7 +41,7 @@ export interface ComputerState {
   phase: ComputerPhase;
   app: ComputerApp | null;
   card: ComputerCard | null;
-  /** the session that has the mouse */
+  /** the session that acts */
   holder: string | null;
   /** why the picture is withheld */
   hidden: 'password' | null;

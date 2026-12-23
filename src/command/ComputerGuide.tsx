@@ -7,7 +7,7 @@ import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, CheckIcon, ExternalLinkIcon, StartingIcon } from './Icons.tsx';
 
 const CHECK_MS = 2000;
-const DRIVER_PAGE = 'https://github.com/openclaw/Peekaboo';
+const DRIVER_PAGE = 'https://github.com/trycua/cua';
 const PERMISSIONS = {
   screen: { ask: 'askScreen', open: 'openScreen' },
   accessibility: { ask: 'askAccessibility', open: 'openAccessibility' },

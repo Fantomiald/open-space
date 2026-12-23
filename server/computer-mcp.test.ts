@@ -26,11 +26,11 @@ after(() => {
 
 const APP = { bundleId: 'com.apple.TextEdit', name: 'TextEdit' };
 const PNG = { data: Buffer.from('picture'), type: 'image/png', size: { width: 400, height: 300 } };
-const OK: ComputerOutcome = { done: 'ok', app: APP, confirmed: true, picture: PNG, hidden: null };
+const OK = { done: 'ok', app: APP, confirmed: true, picture: PNG, controls: [{ element: 0, role: 'Button', label: 'Save\nas', value: '' }, { element: 1, role: 'TextField', label: 'Name', value: 'Ada' }], hidden: null } satisfies ComputerOutcome;
 
 interface Result { content: { type: string; text?: string; data?: string; mimeType?: string }[]; isError?: boolean }
 
-async function rpc(method: string, params: object = {}, caller = { act: async (_request: ComputerRequest) => OK, planMode: () => false }) {
+async function rpc(method: string, params: object = {}, caller = { act: async (_request: ComputerRequest): Promise<ComputerOutcome> => OK, planMode: () => false }) {
   const reply = await handleComputer(caller, JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), '1.2.3');
   return reply.json as { result?: Record<string, unknown>; error?: { code: number } };
 }
@@ -46,7 +46,7 @@ async function call(name: string, args: object = {}, outcome: ComputerOutcome = 
 describe('the computer server', () => {
   it('lists its tools: only look reads, the others are marked destructive', async () => {
     const tools = (await rpc('tools/list')).result!.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint?: boolean } }[];
-    assert.deepEqual(tools.map((tool) => tool.name), ['open_app', 'look', 'click', 'type', 'press', 'scroll']);
+    assert.deepEqual(tools.map((tool) => tool.name), ['open_app', 'look', 'click', 'set_value', 'type', 'press', 'scroll']);
     for (const tool of tools) {
       assert.equal(tool.annotations.readOnlyHint, tool.name === 'look', tool.name);
       assert.equal(tool.annotations.destructiveHint, tool.name !== 'look', tool.name);
@@ -71,7 +71,9 @@ describe('the computer server', () => {
     const asked = async (name: string, args: object = {}) => (await call(name, args)).asked[0];
     assert.deepEqual(await asked('open_app', { app: 'TextEdit' }), { kind: 'open', app: 'TextEdit' });
     assert.deepEqual(await asked('look'), { kind: 'look' });
-    assert.deepEqual(await asked('click', { x: 3, y: 4, button: 'right', double: true }), { kind: 'click', x: 3, y: 4, button: 'right', double: true });
+    assert.deepEqual(await asked('click', { x: 3, y: 4, button: 'right', double: true }), { kind: 'click', at: { x: 3, y: 4 }, button: 'right', double: true });
+    assert.deepEqual(await asked('click', { element: 2 }), { kind: 'click', at: { element: 2 } });
+    assert.deepEqual(await asked('set_value', { element: 2, value: 'green' }), { kind: 'set', element: 2, text: 'green' });
     assert.deepEqual(await asked('type', { text: 'héllo 👋\n' }), { kind: 'type', text: 'héllo 👋\n' });
     assert.deepEqual(await asked('press', { keys: 'cmd+s' }), { kind: 'press', keys: ['cmd+s'] });
     assert.deepEqual(await asked('scroll', { direction: 'down', amount: 5, x: 1, y: 2 }), { kind: 'scroll', direction: 'down', amount: 5, x: 1, y: 2 });
@@ -81,7 +83,7 @@ describe('the computer server', () => {
   it('asks nothing of Computers for arguments that are wrong', async () => {
     const wrong: [string, object][] = [
       ['open_app', {}], ['open_app', { app: '  ' }], ['click', { x: 1 }], ['click', { x: '1', y: 2 }], ['click', { x: 1, y: 2, button: 'fourth' }],
-      ['click', { x: 1, y: 2, double: 'yes' }], ['type', {}], ['press', { keys: ['cmd+s'] }], ['press', { keys: '' }],
+      ['click', { x: 1, y: 2, double: 'yes' }], ['click', { element: -1 }], ['click', { element: 1.5 }], ['set_value', { element: 1 }], ['type', {}], ['press', { keys: ['cmd+s'] }], ['press', { keys: '' }],
       ['scroll', { direction: 'sideways' }], ['scroll', { direction: 'up', x: 1 }], ['scroll', { direction: 'up', amount: 0 }], ['drag', {}],
     ];
     for (const [name, args] of wrong) {
@@ -97,14 +99,15 @@ describe('the computer server', () => {
     assert.ok(said.includes(st.computer.done('click', 'TextEdit')));
     assert.ok(said.includes(st.computer.picture(400, 300)));
     assert.ok(said.includes(st.computer.data));
+    assert.ok(said.includes(`${st.computer.elements}\n[0] Button "Save as"\n[1] TextField "Name" = "Ada"`), said);
     assert.deepEqual(result.content.at(-1), { type: 'image', data: PNG.data.toString('base64'), mimeType: 'image/png' });
   });
 
   it('says why there is no picture, and when an effect is not confirmed', async () => {
-    const hidden = await call('look', {}, { ...OK, picture: null, hidden: 'password' });
+    const hidden = await call('look', {}, { ...OK, picture: null, controls: [], hidden: 'password' });
     assert.ok(hidden.said.includes(st.computer.hidden));
     assert.ok(hidden.result.content.every((each) => each.type === 'text'));
-    const none = await call('look', {}, { ...OK, picture: null, confirmed: false });
+    const none = await call('look', {}, { ...OK, picture: null, controls: [], confirmed: false });
     assert.ok(none.said.includes(st.computer.noPicture));
     assert.ok(none.said.includes(st.computer.unconfirmed));
   });
@@ -117,8 +120,8 @@ describe('the computer server', () => {
       [{ done: 'waiting', for: 'card', holder: 'a', app: APP }, st.computer.waiting.card('TextEdit'), false],
       [{ done: 'refused', app: APP }, st.computer.refused('TextEdit'), true],
       [{ done: 'blocked', why: 'password' }, st.computer.blocked.password, true],
-      [{ done: 'blocked', why: 'floating', app: APP }, st.computer.floating('TextEdit'), true],
-      [{ done: 'ok', app: APP, confirmed: true, picture: null, hidden: null, unread: true }, st.computer.unread, false],
+      [{ done: 'blocked', why: 'noElement' }, st.computer.blocked.noElement, true],
+      [{ done: 'ok', app: APP, confirmed: true, picture: null, controls: [], hidden: null, unread: true }, st.computer.unread, false],
       [{ done: 'failed', why: 'noReading' }, st.computer.failed.noReading, true],
       [{ done: 'failed', why: 'The click was refused.' }, st.computer.failed.other('The click was refused.'), true],
       [{ done: 'unknownApp', close: ['TextEdit'] }, st.computer.unknownApp(['TextEdit']), true],
@@ -149,7 +152,7 @@ describe('the computer server', () => {
     const env = { ...process.env, OFFICE_COMPUTER_DRIVER: FAKE, OFFICE_COMPUTER_WATCH: FAKE, FAKE_COMPUTER: fake };
     const computers = new Computers({
       folder: path.join(root, 'computer'), driver: macDriver(path.join(root, 'computer'), env), watch: (onReading) => new ComputerWatch(onReading, env),
-      support: 'yes', host: 'Atrium', planMode: () => false, atriumInFront: () => false, atriumShown: () => false, inTurn: () => true, appNames: async () => [['TextEdit', 'TextEdit']], appIcon: async () => null, always: new AgreedApps(path.join(root, 'apps.json'), assert.fail), onApps: () => {}, interrupt: () => {}, onState: () => {},
+      support: 'yes', host: 'Atrium', planMode: () => false, atriumInBrowser: () => false, isAtriumPage: () => false, inTurn: () => true, appNames: async () => [['TextEdit', 'TextEdit']], appIcon: async () => null, always: new AgreedApps(path.join(root, 'apps.json'), assert.fail), onApps: () => {}, interrupt: () => {}, onState: () => {},
       findApp: async () => ({ app: APP }),
     });
     made.push(computers);
@@ -161,11 +164,11 @@ describe('the computer server', () => {
       assert.ok(Date.now() < limit, 'no card');
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    assert.doesNotMatch(done(), /"open"/);
+    assert.doesNotMatch(done(), /"start"/);
     computers.answer('a', computers.state('a')!.card!.id, 'allow');
     const result = (await opening).result as unknown as Result;
     assert.equal(result.isError, undefined, JSON.stringify(result.content[0]));
-    assert.match(done(), /"open"/);
+    assert.match(done(), /"start"/);
     assert.equal(result.content.at(-1)?.type, 'image');
   });
 });
@@ -194,7 +197,7 @@ function switches() {
   const calls: string[] = [];
   const note = (name: string) => (...args: unknown[]) => { calls.push([name, ...args].join(' ')); };
   const computers = {
-    turnOn: async (id: string) => note('turnOn')(id), turnOff: note('turnOff'), rest: note('rest'), resume: note('resume'),
+    turnOn: async (id: string) => note('turnOn')(id), turnOff: note('turnOff'), rest: note('rest'),
     install: async () => note('install')(), check: async () => note('check')(), ask: async (p: string) => note('ask')(p), openPane: async (p: string) => note('openPane')(p),
   } as unknown as Computers;
   return { calls, computers };
@@ -220,10 +223,10 @@ describe('the switch of a session', () => {
   it('does what each message of the page asks', async () => {
     const { calls, computers } = switches();
     const follow = followSessions(computers);
-    for (const action of ['on', 'resume', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility', 'off'] as const) {
+    for (const action of ['on', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility', 'off'] as const) {
       await computerCommand(computers, follow, 'yes', info(), action);
     }
-    assert.deepEqual(calls, ['turnOn a', 'resume', 'install', 'check', 'ask screen', 'ask accessibility', 'openPane screen', 'openPane accessibility', 'turnOff a']);
+    assert.deepEqual(calls, ['turnOn a', 'install', 'check', 'ask screen', 'ask accessibility', 'openPane screen', 'openPane accessibility', 'turnOff a']);
   });
 
   it('follows the session: off when it rests or closes, once, and when it may no longer have it', () => {
@@ -270,9 +273,9 @@ describe('the Mac it runs on', () => {
 
   it('says in the user’s language why the driver could not be installed or started', async () => {
     const failing = (reason: DriverError['reason']) => async () => { throw new DriverError(reason, 'in English'); };
-    const driver = translatedDriver({ installed: async () => true, install: failing('npm'), start: failing('timeout'), ask: failing('refused'), openPane: failing('checksum') }, () => {});
+    const driver = translatedDriver({ installed: async () => true, install: failing('network'), start: failing('timeout'), ask: failing('refused'), openPane: failing('checksum') }, () => {});
     const rejected = (reason: string, message: string) => (error: unknown) => error instanceof DriverError && error.reason === reason && error.message === message;
-    await assert.rejects(driver.install(), rejected('npm', st.computer.driver.npm));
+    await assert.rejects(driver.install(), rejected('network', st.computer.driver.network));
     await assert.rejects(driver.start(), rejected('timeout', st.computer.driver.timeout));
     await assert.rejects(driver.openPane('screen'), rejected('checksum', st.computer.driver.checksum));
     // the driver's own words say more than a sentence of ours would

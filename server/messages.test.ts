@@ -17,8 +17,8 @@ describe('parseClientMessage', () => {
   it('reads that a tab of this computer was just touched, as true only', () => {
     assert.deepEqual(parseClientMessage({ t: 'presence', active: true, input: true }), { t: 'presence', active: true, input: true });
     assert.deepEqual(parseClientMessage({ t: 'presence', active: true, input: 'yes' }), { t: 'presence', active: true });
-    assert.deepEqual(parseClientMessage({ t: 'presence', active: false, shown: true }), { t: 'presence', active: false, shown: true });
-    assert.deepEqual(parseClientMessage({ t: 'presence', active: false, shown: 1 }), { t: 'presence', active: false });
+    assert.deepEqual(parseClientMessage({ t: 'presence', active: false, inBrowser: true }), { t: 'presence', active: false, inBrowser: true });
+    assert.deepEqual(parseClientMessage({ t: 'presence', active: false, inBrowser: 1 }), { t: 'presence', active: false });
   });
 
   it('takes the browser of the accounts a session uses, a known one only', () => {
@@ -351,7 +351,7 @@ describe('the simulator’s messages', () => {
 
 describe('the messages of the Mac apps', () => {
   it('take each thing the page asks for a session', () => {
-    for (const action of ['on', 'off', 'resume', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']) {
+    for (const action of ['on', 'off', 'install', 'check', 'askScreen', 'askAccessibility', 'openScreen', 'openAccessibility']) {
       assert.deepEqual(parseClientMessage({ t: 'computer', sessionId: 's1', action }), { t: 'computer', sessionId: 's1', action });
     }
     assert.deepEqual(parseClientMessage({ t: 'computerStop', sessionId: 's1' }), { t: 'computerStop', sessionId: 's1' });
@@ -364,6 +364,7 @@ describe('the messages of the Mac apps', () => {
   it('drop an unknown action or answer, and an id that is not one', () => {
     for (const message of [
       { t: 'computer', sessionId: 's1', action: 'click' },
+      { t: 'computer', sessionId: 's1', action: 'resume' },
       { t: 'computer', sessionId: 's1' },
       { t: 'computer', sessionId: 1, action: 'on' },
       { t: 'computerAnswer', sessionId: 's1', cardId: 'c-1', answer: 'forever' },

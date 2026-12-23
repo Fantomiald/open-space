@@ -1,11 +1,7 @@
-// Computer use, between the server and the rest: the MCP server `computer` a session's agent gets while the Mac apps are
-// on for it (over HTTP, server/http.ts), and what server/index.ts needs around Computers (server/computer.ts): who may
-// turn it on, what each message of the page does, what follows the session. Whether an action is done is not decided
-// here: Computers judges each one against the screen.
 import { createHmac } from 'node:crypto';
 import type { ComputerSupport } from '../shared/computer.ts';
 import type { ComputerCommand, SessionInfo } from '../shared/protocol.ts';
-import type { ComputerDriver, ComputerOutcome, ComputerRequest, Computers, Picture } from './computer.ts';
+import type { ComputerDriver, ComputerOutcome, ComputerRequest, Computers, Control, Picture } from './computer.ts';
 import { DriverError } from './computer-driver.ts';
 import { st } from './i18n/index.ts';
 import { asJson, asString, isJson, type Json } from './json.ts';
@@ -43,16 +39,18 @@ const tool = (name: string, description: string, properties: Json, required: str
   annotations: name === 'look' ? { readOnlyHint: true, destructiveHint: false } : { readOnlyHint: false, destructiveHint: true },
 });
 
+const ELEMENT = { type: 'integer', description: 'Its number in the last list' };
 const TOOLS = [
-  tool('open_app', 'Opens an app of the Mac, or brings it to the front.', { app: { ...string, description: 'Its name, as in the Applications folder' } }, ['app']),
-  tool('look', 'A picture of the window in front.', {}),
-  tool('click', 'Clicks at a point of the last picture.', {
-    x: { ...number, description: 'In pixels of the last picture' }, y: { ...number, description: 'In pixels of the last picture' },
+  tool('open_app', 'Opens an app of the Mac in the background, or goes to it when it is open already. The other tools then act in it.', { app: { ...string, description: 'Its name, as in the Applications folder' } }, ['app']),
+  tool('look', 'A picture of the app’s window, and the list of its elements.', {}),
+  tool('click', 'Clicks an element of the last list, or else a point of the last picture. Prefer the element.', {
+    element: ELEMENT, x: { ...number, description: 'In pixels of the last picture' }, y: { ...number, description: 'In pixels of the last picture' },
     button: { type: 'string', enum: ['left', 'right', 'middle'] }, double: { type: 'boolean' },
-  }, ['x', 'y']),
-  tool('type', 'Types a text where the focus is.', { text: string }, ['text']),
+  }),
+  tool('set_value', 'Gives an element of the last list its value: the option of a menu, a slider, a field.', { element: ELEMENT, value: string }, ['element', 'value']),
+  tool('type', 'Types a text where the focus is: click the field first.', { text: string }, ['text']),
   tool('press', 'Presses one key or chord.', { keys: { ...string, description: 'One at a time, as "return", "escape" or "cmd+s"' } }, ['keys']),
-  tool('scroll', 'Scrolls the window in front, or what is at a point of the last picture.', {
+  tool('scroll', 'Scrolls the app’s window, or what is at a point of the last picture.', {
     direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] }, amount: { ...number, description: `1 to ${MAX_SCROLL}, 3 by default` }, x: number, y: number,
   }, ['direction']),
 ];
@@ -65,9 +63,12 @@ const isButton = (value: unknown): value is 'left' | 'right' | 'middle' => value
 const isDirection = (value: unknown): value is 'up' | 'down' | 'left' | 'right' => value === 'up' || value === 'down' || value === 'left' || value === 'right';
 const isAmount = (value: unknown): value is number => isNumber(value) && value >= 1 && value <= MAX_SCROLL;
 
-function clickRequest({ x, y, button, double }: Json): ComputerRequest | null {
-  if (!isNumber(x) || !isNumber(y) || !optional(button, isButton) || !optional(double, isBoolean)) return null;
-  return { kind: 'click', x, y, ...(isButton(button) ? { button } : {}), ...(isBoolean(double) ? { double } : {}) };
+const isElement = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
+
+function clickRequest({ element, x, y, button, double }: Json): ComputerRequest | null {
+  if (!optional(button, isButton) || !optional(double, isBoolean)) return null;
+  const at = isElement(element) ? { element } : isNumber(x) && isNumber(y) ? { x, y } : null;
+  return at && { kind: 'click', at, ...(isButton(button) ? { button } : {}), ...(isBoolean(double) ? { double } : {}) };
 }
 
 function scrollRequest({ direction, amount, x, y }: Json): ComputerRequest | null {
@@ -82,6 +83,7 @@ const REQUESTS: Record<string, (args: Json) => ComputerRequest | null> = {
   open_app: ({ app }) => (isText(app) && app.trim() ? { kind: 'open', app } : null),
   look: () => ({ kind: 'look' }),
   click: clickRequest,
+  set_value: ({ element, value }) => (isElement(element) && isText(value) ? { kind: 'set', element, text: value } : null),
   type: ({ text }) => (isText(text) ? { kind: 'type', text } : null),
   press: ({ keys }) => (isText(keys) && keys ? { kind: 'press', keys: [keys] } : null),
   scroll: scrollRequest,
@@ -96,11 +98,18 @@ const said = (...lines: (string | undefined)[]): Content => ({ type: 'text', tex
 const failure = (...lines: (string | undefined)[]): ToolResult => ({ content: [said(...lines)], isError: true });
 const imageOf = ({ data, type }: Picture): Content => ({ type: 'image', data: data.toString('base64'), mimeType: type });
 
+const LABEL_LENGTH = 80;
+const cut = (text: string) => {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > LABEL_LENGTH ? `${line.slice(0, LABEL_LENGTH)}…` : line;
+};
+const rowOf = ({ element, role, label, value }: Control) => `[${element}] ${role} ${JSON.stringify(cut(label))}${value ? ` = ${JSON.stringify(cut(value))}` : ''}`;
+
 function done(name: string, outcome: Extract<ComputerOutcome, { done: 'ok' }>): ToolResult {
-  const { app, confirmed, picture, hidden, unread } = outcome;
+  const { app, confirmed, picture, controls, hidden, unread } = outcome;
   const none = unread ? st.computer.unread : st.computer.noPicture;
   const seen = picture ? st.computer.picture(picture.size.width, picture.size.height) : none;
-  const text = said(st.computer.done(name, app?.name ?? ''), confirmed ? undefined : st.computer.unconfirmed, hidden ? st.computer.hidden : seen, st.computer.data);
+  const text = said(st.computer.done(name, app?.name ?? ''), confirmed ? undefined : st.computer.unconfirmed, hidden ? st.computer.hidden : seen, st.computer.data, controls.length ? `${st.computer.elements}\n${controls.map(rowOf).join('\n')}` : undefined);
   return { content: picture ? [text, imageOf(picture)] : [text] };
 }
 
@@ -113,7 +122,7 @@ function waitingFor(outcome: Extract<ComputerOutcome, { done: 'waiting' }>): str
 function reasonOf(outcome: Unfinished): string {
   if (outcome.done === 'waiting') return waitingFor(outcome);
   if (outcome.done === 'refused') return st.computer.refused(outcome.app.name);
-  if (outcome.done === 'blocked') return outcome.why === 'floating' ? st.computer.floating(outcome.app?.name ?? '') : st.computer.blocked[outcome.why];
+  if (outcome.done === 'blocked') return st.computer.blocked[outcome.why];
   const { why } = outcome;
   return why === 'turnEnded' || why === 'idle' || why === 'noReading' ? st.computer.failed[why] : st.computer.failed.other(why);
 }
@@ -241,7 +250,6 @@ export async function computerCommand(computers: Computers, follow: ReturnType<t
       // a session already closed or at rest is not taken for one that closes now
       follow(session);
       return computers.turnOn(session.id);
-    case 'resume': computers.resume(); return;
     case 'install': return computers.install();
     case 'check': return computers.check();
     case 'askScreen': return computers.ask('screen');

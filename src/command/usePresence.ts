@@ -18,11 +18,11 @@ export function usePresence(): void {
   useEffect(() => {
     if (!live) return;
     const inFront = () => document.visibilityState === 'visible' && document.hasFocus();
-    const shown = () => !window.openSpaceDesktop && document.visibilityState === 'visible';
+    const inBrowser = !window.openSpaceDesktop;
     let touchedAt = 0;
     const report = (input: boolean) => {
       if (input) touchedAt = Date.now();
-      useSessions.getState().send({ t: 'presence', active: inFront(), ...(input ? { input: true as const } : {}), ...(shown() ? { shown: true as const } : {}) });
+      useSessions.getState().send({ t: 'presence', active: inFront(), ...(input ? { input: true as const } : {}), ...(inBrowser ? { inBrowser: true as const } : {}) });
     };
     const changed = () => {
       if (inFront()) touch();
