@@ -175,7 +175,14 @@ struct Closed {
 
 impl Closed {
     fn of(active: bool, status: u16, apns: Option<ApnsConfig>) -> Self {
-        let state = Rc::new(Phone { sessions: RefCell::new(vec![working()]), active: Cell::new(active), now: Cell::new(NOW), activity: RefCell::new(Some("ab".repeat(40).into())), apns: apns.map(Rc::new), ..Phone::default() });
+        let state = Rc::new(Phone {
+            sessions: RefCell::new(vec![working()]),
+            active: Cell::new(active),
+            now: Cell::new(NOW),
+            activity: RefCell::new(Some("ab".repeat(40).into())),
+            apns: apns.map(Rc::new),
+            ..Phone::default()
+        });
         let apple = Rc::new(Apple::answering(status, None));
         let sender = GlanceSender::new(state.clone(), apple.clone(), Rc::new(ApnsTokens::default()));
         Self { state, apple, sender }
@@ -204,7 +211,10 @@ impl Closed {
     }
 
     fn events(&self) -> Vec<String> {
-        (0..self.apple.sent.borrow().len()).filter(|&call| self.apple.header(call, "apns-push-type") == "liveactivity").map(|call| self.apple.body(call)["aps"]["event"].as_str().unwrap().to_owned()).collect()
+        (0..self.apple.sent.borrow().len())
+            .filter(|&call| self.apple.header(call, "apns-push-type") == "liveactivity")
+            .map(|call| self.apple.body(call)["aps"]["event"].as_str().unwrap().to_owned())
+            .collect()
     }
 }
 
@@ -303,7 +313,8 @@ async fn forgets_a_dead_live_activity_and_tries_again_after_a_failure() {
 /// keeps the content under Apple's 4 KB
 #[test]
 fn keeps_the_content_under_apples_4_kb() {
-    let long: Vec<SessionInfo> = (0..12).map(|n| at(&format!("s{n}"), json!({ "title": "é".repeat(300), "state": "perm", "permissions": [command(json!({ "detail": "x".repeat(4000) }))] }))).collect();
+    let long: Vec<SessionInfo> =
+        (0..12).map(|n| at(&format!("s{n}"), json!({ "title": "é".repeat(300), "state": "perm", "permissions": [command(json!({ "detail": "x".repeat(4000) }))] }))).collect();
     let glance = of(&long, "full", NOW);
     assert!(activity_body(&glance, false, NOW).to_string().len() < 4096);
     assert!(json!({ "aps": { "content-available": 1 }, "body": { "glance": glance } }).to_string().len() < 4096);

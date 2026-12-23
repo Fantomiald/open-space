@@ -153,7 +153,15 @@ async fn makes_one_notification_of_a_burst() {
 async fn sends_the_limit_question_once() {
     local(async {
         let sender = phones(&[503]);
-        let mut question = LimitQuestion { id: "q1".to_owned(), account: String::new(), direction: LimitDirection::Away, resets_at: None, sessions: vec!["s1".to_owned(), "s2".to_owned()], answer: None, agent: None };
+        let mut question = LimitQuestion {
+            id: "q1".to_owned(),
+            account: String::new(),
+            direction: LimitDirection::Away,
+            resets_at: None,
+            sessions: vec!["s1".to_owned(), "s2".to_owned()],
+            answer: None,
+            agent: None,
+        };
         sender.push.limit_question(&question, "Claude a atteint sa limite", "2 sessions arrêtées.");
         pass(Duration::from_secs(60)).await;
         assert_eq!(sender.web_calls(), 1);
@@ -190,7 +198,9 @@ async fn drops_a_subscription_made_for_another_key() {
             debounced().await;
             sender.deps.dropped.borrow().len()
         };
-        for answer in [r#"{"reason":"VapidPkHashMismatch"}"#, "the VAPID credentials in the authorization header do not correspond to the credentials used to create the subscriptions."] {
+        for answer in
+            [r#"{"reason":"VapidPkHashMismatch"}"#, "the VAPID credentials in the authorization header do not correspond to the credentials used to create the subscriptions."]
+        {
             assert_eq!(dropped_after(answer).await, 1, "{answer}");
         }
         for answer in [r#"{"reason":"BadJwtToken"}"#, r#"{"reason":"ExpiredJwtToken"}"#, ""] {

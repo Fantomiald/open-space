@@ -169,7 +169,15 @@ pub trait ApnsWire {
 }
 
 /// One notification to one device, to the host its build speaks to; 10 s at most.
-pub async fn send_apns(registration: &ApnsRegistration, payload: &PushPayload, config: &ApnsConfig, jwt: &str, now: i64, wire: &dyn ApnsWire, glance: Option<&Glance>) -> ApnsOutcome {
+pub async fn send_apns(
+    registration: &ApnsRegistration,
+    payload: &PushPayload,
+    config: &ApnsConfig,
+    jwt: &str,
+    now: i64,
+    wire: &dyn ApnsWire,
+    glance: Option<&Glance>,
+) -> ApnsOutcome {
     let headers = vec![
         ("apns-topic", config.topic.clone()),
         ("apns-push-type", "alert".to_owned()),
@@ -199,7 +207,16 @@ pub fn activity_body(glance: &Glance, ends: bool, now: i64) -> Value {
 
 /// An update of a running Live Activity (`activity`: its own token), at once when `urgent`, else when iOS sees fit.
 #[expect(clippy::too_many_arguments, reason = "what a request to Apple is made of")]
-pub async fn send_apns_activity(activity: &ApnsRegistration, glance: &Glance, ends: bool, urgent: bool, config: &ApnsConfig, jwt: &str, now: i64, wire: &dyn ApnsWire) -> ApnsOutcome {
+pub async fn send_apns_activity(
+    activity: &ApnsRegistration,
+    glance: &Glance,
+    ends: bool,
+    urgent: bool,
+    config: &ApnsConfig,
+    jwt: &str,
+    now: i64,
+    wire: &dyn ApnsWire,
+) -> ApnsOutcome {
     let headers = vec![
         ("apns-topic", format!("{}.push-type.liveactivity", config.topic)),
         ("apns-push-type", "liveactivity".to_owned()),

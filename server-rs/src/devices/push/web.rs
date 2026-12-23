@@ -112,8 +112,7 @@ fn point(bytes: &[u8]) -> Option<PublicKey> {
 /// A subscription as devices.json keeps it, checked like a new one.
 pub fn is_push_subscription(raw: &Value) -> bool {
     let browser = json!({ "endpoint": raw["endpoint"], "keys": { "p256dh": raw["p256dh"], "auth": raw["auth"] } });
-    raw.as_object().is_some_and(|kept| kept.len() == 3)
-        && parse_push_subscription(&browser).is_some_and(|parsed| raw["endpoint"].as_str() == Some(parsed.endpoint.expose()))
+    raw.as_object().is_some_and(|kept| kept.len() == 3) && parse_push_subscription(&browser).is_some_and(|parsed| raw["endpoint"].as_str() == Some(parsed.endpoint.expose()))
 }
 
 pub struct VapidKeys {

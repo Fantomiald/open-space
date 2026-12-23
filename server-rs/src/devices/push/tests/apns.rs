@@ -98,7 +98,13 @@ impl ApnsWire for Apple {
 fn takes_a_hex_token_and_the_sandbox_flag() {
     let parsed = parse_apns_registration(&json!({ "token": token().to_uppercase(), "sandbox": false, "extra": 1 }));
     assert_eq!(parsed, Some(registration(false)));
-    for bad in [json!({ "token": "zz".repeat(32), "sandbox": false }), json!({ "token": "ab", "sandbox": false }), json!({ "token": "a".repeat(201), "sandbox": false }), json!({ "token": token() }), json!("x")] {
+    for bad in [
+        json!({ "token": "zz".repeat(32), "sandbox": false }),
+        json!({ "token": "ab", "sandbox": false }),
+        json!({ "token": "a".repeat(201), "sandbox": false }),
+        json!({ "token": token() }),
+        json!("x"),
+    ] {
         assert_eq!(parse_apns_registration(&bad), None, "{bad}");
     }
     assert!(is_apns_registration(&json!({ "token": token(), "sandbox": true })));

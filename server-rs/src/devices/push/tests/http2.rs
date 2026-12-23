@@ -43,7 +43,12 @@ async fn server(does: &'static [Does]) -> Server {
                     let at = requests.replace(requests.get() + 1);
                     let what = *does.get(at).unwrap_or_else(|| does.last().unwrap());
                     let kept = kept.clone();
-                    let head = format!("{} {} {}", request.method(), request.uri().path(), request.headers().iter().map(|(name, value)| format!("{name}: {}", value.to_str().unwrap())).collect::<Vec<_>>().join("; "));
+                    let head = format!(
+                        "{} {} {}",
+                        request.method(),
+                        request.uri().path(),
+                        request.headers().iter().map(|(name, value)| format!("{name}: {}", value.to_str().unwrap())).collect::<Vec<_>>().join("; ")
+                    );
                     // the body is read on a task of its own: the connection has to go on for it to arrive
                     let read = spawn_local(async move {
                         let mut body = Vec::new();
@@ -76,10 +81,7 @@ async fn server(does: &'static [Does]) -> Server {
 
 fn transport(server: &Server, wait: Duration) -> Http2 {
     let port = server.port;
-    Http2::opening(
-        move |_| Box::pin(async move { Ok(Box::new(tokio::net::TcpStream::connect(("127.0.0.1", port)).await?) as _) }),
-        wait,
-    )
+    Http2::opening(move |_| Box::pin(async move { Ok(Box::new(tokio::net::TcpStream::connect(("127.0.0.1", port)).await?) as _) }), wait)
 }
 
 fn request() -> ApnsRequest {

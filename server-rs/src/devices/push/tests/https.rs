@@ -94,7 +94,10 @@ fn goes_through_the_proxy_node_would_take_for_each_host() {
 mod through_tls {
     use std::{path::Path, sync::Arc};
 
-    use tokio_rustls::{TlsAcceptor, rustls, rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject}};
+    use tokio_rustls::{
+        TlsAcceptor, rustls,
+        rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
+    };
 
     use super::*;
 

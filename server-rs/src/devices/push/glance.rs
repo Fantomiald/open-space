@@ -28,9 +28,8 @@ fn one_line(text: &str) -> String {
 /// The first line of an agent's message, without its Markdown marks.
 fn first_words(text: &str) -> String {
     // `^` as JavaScript reads it with its `m` flag: at the start, or after any of its ends of line
-    static MARKS: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!(r"\*\*|`+|(?<![^\r\n\u{{2028}}\u{{2029}}])[{SPACES}]*(?:#{{1,6}}|[-*])[{SPACES}]+")).expect("a pattern of this code")
-    });
+    static MARKS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!(r"\*\*|`+|(?<![^\r\n\u{{2028}}\u{{2029}}])[{SPACES}]*(?:#{{1,6}}|[-*])[{SPACES}]+")).expect("a pattern of this code"));
     one_line(&MARKS.replace_all(&without_formats(text), ""))
 }
 
@@ -120,7 +119,8 @@ pub fn glance_of(all: &[SessionInfo], detail: &PushDetail, now: i64, zone: &Time
     let mut working = those(&|session| !asks(session) && !broke(session) && works(session));
     working.sort_by(|a, b| working_since(a).total_cmp(&working_since(b)));
     let count = |count: usize| Num(count as f64);
-    let glance = |lines, focus| Glance { waiting: count(asking.len() + broken.len()), asking: count(asking.len()), working: count(working.len()), lines, focus, at: Num(now as f64) };
+    let glance =
+        |lines, focus| Glance { waiting: count(asking.len() + broken.len()), asking: count(asking.len()), working: count(working.len()), lines, focus, at: Num(now as f64) };
     if *detail == PushDetail::Discreet {
         return glance(Vec::new(), discreet_focus(asking.len(), working.len()));
     }
