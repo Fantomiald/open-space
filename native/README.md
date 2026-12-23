@@ -121,6 +121,12 @@ A piece is a folder of `core/src/state/`: a struct with `hear(&Message, &mut Eff
 - `protocol` holds every message of `shared/protocol.ts`, typed, a file for each domain. It grows: a message or a field is added, one that is read is not renamed. A message the TypeScript gains fails `cargo test` until it is here (or ignored with its reason) and has a sample in `protocol/samples` (`client.jsonl` is also checked against the server, `tools/protocol-samples.test.ts`). What may hold a key is a `Secret`, which prints nothing.
 - A logic taken from the page brings the cases of its TypeScript test, each with the title in the doc comment of the Rust test, and `node native/tools/tests-carried.ts <file.test.ts> ...` names the missing ones. A case that cannot apply is excused in the Rust with `// not carried: <title>` then `// because: <why>`.
 
+## Updates
+
+`app/src/desktop/update.rs` reads the releases the Electron app reads (`latest-mac.yml`, `latest.yml`): it looks at launch and every hour, downloads, and replaces the app only when the user restarts from it or quits. It uses the system's own `curl`, `ditto` and `codesign`: the new app must meet the running one's designated requirement (identifier and signing team), so an ad hoc build is never updated. On Windows the installer is started with `--updated /S`, and `--force-run` to restart.
+
+Only an installed app looks: a `.app` bundle on macOS; on Windows the folder of the NSIS install, in a build made with `ATRIUM_VERSION=<the version>` set. There is no update on Linux. To try one, serve `latest/download/latest-mac.yml` and `download/v<version>/<zip>` from this computer and start the installed app with `ATRIUM_UPDATE_FEED=http://127.0.0.1:<port>` (only a server of this computer is accepted).
+
 ## Traps of Rune, already met
 
 - `text()` wraps only with `.wrap()`.
