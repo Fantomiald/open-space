@@ -295,7 +295,8 @@ impl Session {
                 }
             }),
         };
-        let process = self.deps.spawn_process(launch, handlers);
+        // refused: what a process before this one still has to say is heard
+        let process = self.deps.spawn_process(launch, handlers).inspect_err(|_| self.set().generation -= 1)?;
         let mut inner = self.set();
         inner.normalizer = Some(normalizer);
         inner.folder = Path::new(&cwd).to_string_lossy().into_owned();

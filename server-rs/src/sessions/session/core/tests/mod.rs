@@ -121,7 +121,7 @@ impl ShellRunner for FakeShell {
 }
 
 /// A scripted stand-in for the claude process: the tests feed it captured lines and watch what the session writes back.
-pub(in crate::sessions::session) struct FakeProcess {
+pub(crate) struct FakeProcess {
     pub alive: Cell<bool>,
     pub sent: RefCell<Vec<String>>,
     pub sent_images: RefCell<Vec<usize>>,
@@ -139,6 +139,29 @@ pub(in crate::sessions::session) struct FakeProcess {
 }
 
 impl FakeProcess {
+    pub fn new(launch: LaunchOptions, handlers: ProcessHandlers) -> Rc<Self> {
+        Self::answering(launch, handlers, Rc::default())
+    }
+
+    /// The same, its control requests answered as the test says.
+    pub(in crate::sessions::session) fn answering(launch: LaunchOptions, handlers: ProcessHandlers, answers_controls: Rc<Answers>) -> Rc<Self> {
+        Rc::new(Self {
+            alive: Cell::new(true),
+            sent: RefCell::default(),
+            sent_images: RefCell::default(),
+            answers: RefCell::default(),
+            elicitations: RefCell::default(),
+            interrupts: Cell::new(0),
+            controls: RefCell::default(),
+            stop_calls: RefCell::default(),
+            lingers: Cell::new(false),
+            launch,
+            answers_controls,
+            on_message: RefCell::new(Some(handlers.on_message)),
+            on_exit: RefCell::new(Some(handlers.on_exit)),
+        })
+    }
+
     pub fn emit(&self, message: Value) {
         let Value::Object(message) = message else { panic!("a line is an object") };
         let mut handler = self.on_message.borrow_mut().take().expect("no line is read while another is");
@@ -175,7 +198,7 @@ impl FakeProcess {
     }
 }
 
-pub(in crate::sessions::session) struct Fake(Rc<FakeProcess>);
+pub(crate) struct Fake(pub(crate) Rc<FakeProcess>);
 
 impl ProcessHandle for Fake {
     fn alive(&self) -> bool {
@@ -218,7 +241,7 @@ impl ProcessHandle for Fake {
     }
 }
 
-pub(in crate::sessions::session) fn fixture_lines(name: &str) -> Vec<String> {
+pub(crate) fn fixture_lines(name: &str) -> Vec<String> {
     let file = fixture(&format!("{name}.jsonl"));
     std::fs::read_to_string(file).expect("the fixture is there").lines().filter(|line| !line.is_empty()).map(str::to_owned).collect()
 }
@@ -249,24 +272,10 @@ pub(in crate::sessions::session) struct Deps {
 }
 
 impl SessionDeps for Rc<Deps> {
-    fn spawn_process(&self, launch: LaunchOptions, handlers: ProcessHandlers) -> Rc<dyn ProcessHandle> {
-        let process = Rc::new(FakeProcess {
-            alive: Cell::new(true),
-            sent: RefCell::default(),
-            sent_images: RefCell::default(),
-            answers: RefCell::default(),
-            elicitations: RefCell::default(),
-            interrupts: Cell::new(0),
-            controls: RefCell::default(),
-            stop_calls: RefCell::default(),
-            lingers: Cell::new(false),
-            launch,
-            answers_controls: self.claude.clone(),
-            on_message: RefCell::new(Some(handlers.on_message)),
-            on_exit: RefCell::new(Some(handlers.on_exit)),
-        });
+    fn spawn_process(&self, launch: LaunchOptions, handlers: ProcessHandlers) -> Result<Rc<dyn ProcessHandle>, String> {
+        let process = FakeProcess::answering(launch, handlers, self.claude.clone());
         self.processes.borrow_mut().push(process.clone());
-        Rc::new(Fake(process))
+        Ok(Rc::new(Fake(process)))
     }
     fn log(&self) -> SessionLog {
         self.log.clone()
@@ -444,28 +453,28 @@ impl Context {
 }
 
 /// Runs a test on the server's one thread, with time moved by hand.
-pub(in crate::sessions::session) async fn local<T>(test: impl Future<Output = T>) -> T {
+pub(crate) async fn local<T>(test: impl Future<Output = T>) -> T {
     LocalSet::new().run_until(test).await
 }
 
 /// Lets `ms` go by, and every task that was due run.
-pub(in crate::sessions::session) async fn wait(ms: u64) {
+pub(crate) async fn wait(ms: u64) {
     tokio::time::sleep(Duration::from_millis(ms)).await;
 }
 
 /// The words of a result line.
-pub(in crate::sessions::session) fn result(text: &str) -> Value {
+pub(crate) fn result(text: &str) -> Value {
     json!({ "type": "result", "subtype": "success", "is_error": false, "result": text, "duration_ms": 900 })
 }
 
-pub(in crate::sessions::session) fn init(conversation: &str) -> Value {
+pub(crate) fn init(conversation: &str) -> Value {
     json!({ "type": "system", "subtype": "init", "model": "m", "slash_commands": [], "session_id": conversation })
 }
 
-pub(in crate::sessions::session) fn text_message(text: &str) -> Value {
+pub(crate) fn text_message(text: &str) -> Value {
     json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": text }] } })
 }
 
-pub(in crate::sessions::session) fn can_use_tool(request_id: &str, tool: &str, input: Value) -> Value {
+pub(crate) fn can_use_tool(request_id: &str, tool: &str, input: Value) -> Value {
     json!({ "type": "control_request", "request_id": request_id, "request": { "subtype": "can_use_tool", "tool_name": tool, "input": input, "tool_use_id": "t1" } })
 }

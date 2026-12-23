@@ -51,8 +51,9 @@ pub enum TurnEnd {
 /// What a session needs from the rest of the server. A method with a default answers as a server that has nothing of the
 /// kind.
 pub trait SessionDeps {
-    /// The factory of the process: its handlers are never called before it returns.
-    fn spawn_process(&self, launch: LaunchOptions, handlers: ProcessHandlers) -> Rc<dyn ProcessHandle>;
+    /// The factory of the process: its handlers are never called before it returns. Err: none may be started (no Claude
+    /// Code, the server is stopping, the account is out of budget), and the message stays.
+    fn spawn_process(&self, launch: LaunchOptions, handlers: ProcessHandlers) -> Result<Rc<dyn ProcessHandle>, String>;
     fn log(&self) -> SessionLog;
     fn broadcast(&self, message: ServerMessage);
     /// save sessions.json soon

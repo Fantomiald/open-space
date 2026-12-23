@@ -71,8 +71,8 @@ impl ProcessHandle for Refusing {
 struct Shared(Rc<Rig>);
 
 impl SessionDeps for Shared {
-    fn spawn_process(&self, launch: LaunchOptions, handlers: ProcessHandlers) -> Rc<dyn ProcessHandle> {
-        Rc::new(Refusing(self.0.base.spawn_process(launch, handlers), self.0.refused.clone()))
+    fn spawn_process(&self, launch: LaunchOptions, handlers: ProcessHandlers) -> Result<Rc<dyn ProcessHandle>, String> {
+        Ok(Rc::new(Refusing(self.0.base.spawn_process(launch, handlers)?, self.0.refused.clone())))
     }
     fn log(&self) -> SessionLog {
         self.0.base.log()
