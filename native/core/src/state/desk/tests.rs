@@ -6,11 +6,12 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::{Change as Desk, PanelView, TeamView, View};
-use crate::protocol::{ClientMessage, InspectView, LogLevel, PermissionDecision, SessionExtras, SessionOptions, parse};
+use crate::protocol::{ClientMessage, InspectView, LogLevel, LogSource, PermissionDecision, SessionExtras, SessionOptions, parse};
 use crate::state::layout::Rect;
 use crate::state::layout::out::OutTarget;
 use crate::state::layout::stack::{Beside, DropSlot};
 use crate::state::layout::windows::FreeLayout;
+use crate::state::workspace::mods::ModOpening;
 use crate::state::{Change, Effects, State, store};
 
 fn hear(state: &mut State, message: Value) -> Effects {
@@ -83,8 +84,9 @@ fn shown(state: &State) -> Vec<&str> {
     state.desk.shown().iter().map(String::as_str).collect()
 }
 
-fn texts(state: &State) -> Vec<&str> {
-    state.desk.ui().shown_toasts.iter().map(|line| line.text.as_str()).collect()
+/// The toasts Settings > Logs shows of this window's own.
+fn logged(state: &State) -> Vec<String> {
+    state.accounts.log_lines().into_iter().filter(|line| line.source == LogSource::Toast).map(|line| line.text).collect()
 }
 
 /// ask the server for the conversation of each of them, not only of the one with the keyboard
@@ -106,7 +108,7 @@ fn only_the_windows_own_toasts_are_kept_for_the_logs() {
     hear(&mut state, json!({ "t": "toast", "kind": "error", "text": "read ECONNRESET" }));
     state.act(|desk| desk.toast(LogLevel::Info, "copied"));
     state.tick(1000.0);
-    assert_eq!(texts(&state), ["copied"]);
+    assert_eq!(logged(&state), ["copied"]);
     assert_eq!(state.desk.ui().toasts.len(), 2, "both are on screen");
 }
 
@@ -117,9 +119,9 @@ fn the_windows_toasts_go_when_the_server_cleared_the_logs() {
     state.act(|desk| desk.toast(LogLevel::Info, "copied"));
     state.tick(1000.0);
     hear(&mut state, json!({ "t": "logs", "entries": [] }));
-    assert_eq!(texts(&state), ["copied"]);
+    assert_eq!(logged(&state), ["copied"]);
     hear(&mut state, json!({ "t": "logs", "entries": [], "cleared": true }));
-    assert!(texts(&state).is_empty());
+    assert!(logged(&state).is_empty());
 }
 
 /// Sessions "lead" and "dev" of one pipeline run, and "other".
@@ -706,4 +708,47 @@ fn a_screen_remembers_what_is_its_own() {
     });
     assert!(effects.changes.is_empty(), "the same again, or a key of the desk's: nothing");
     assert_eq!(file.open().desk.kept("listWidth"), Some(&json!(420)));
+}
+
+#[test]
+fn what_could_not_be_done_beside_a_conversation_is_said() {
+    let words = &crate::words::t().common.notices;
+    let said = |state: &State| state.desk.ui().toasts.last().map(|toast| toast.text.clone()).unwrap_or_default();
+    let mut state = State::default();
+    let (_, effects) = state.beside(|workspace, store, effects| workspace.tabs.open_tab("a", None, store, effects));
+    assert!(effects.changes.contains(&Change::Desk(Desk::Toasts)), "{effects:?}");
+    assert_eq!(said(&state), words.not_connected);
+}
+
+#[test]
+fn a_mod_opens_the_way_the_user_chose_for_it() {
+    let clock = json!({ "id": "clock", "name": "Clock", "url": "http://clock.localhost:1/", "width": 300 });
+    let mut greeting = hello(&[session("a")]);
+    greeting["mods"] = json!([clock]);
+    let mut state = State::default();
+    hear(&mut state, greeting);
+    state.act(|desk| desk.toggle_mod("clock", 1200.0));
+    assert_eq!(state.desk.ui().mod_page.as_deref(), Some("clock"), "a page until the user chose otherwise");
+    state.act(|desk| desk.toggle_mod("clock", 1200.0));
+    assert_eq!((state.desk.ui().mod_page.as_deref(), state.desk.ui().open_mods.len()), (None, 0));
+
+    let (_, effects) = state.act(|desk| desk.open_mod_as("clock", ModOpening::Floating, 1200.0));
+    assert!(["mod-opening:clock", "mod-placement:clock"].iter().all(|key| kept(&effects).contains(key)), "{:?}", kept(&effects));
+    assert_eq!((state.desk.ui().open_mods.len(), state.desk.ui().columns.concat()), (1, vec!["a".to_owned()]), "floating, not docked");
+    assert_eq!(state.desk.kept("mod-placement:clock").map(|placement| &placement["left"]), Some(&json!(876.0)));
+    state.act(|desk| desk.toggle_mod("clock", 1200.0));
+    state.act(|desk| desk.toggle_mod("clock", 1200.0));
+    assert_eq!(state.desk.ui().mod_page, None, "and floating again the next time");
+    state.act(|desk| desk.open_mod_as("clock", ModOpening::Beside, 1200.0));
+    assert!(state.desk.ui().columns.concat().contains(&"mod:clock".to_owned()));
+}
+
+#[test]
+fn the_terminals_height_comes_back() {
+    let mut file = File::default();
+    let mut state = file.open();
+    let (_, effects) = state.beside(|workspace, _, effects| workspace.tabs.set_height(333.0, effects));
+    assert_eq!(kept(&effects), ["terminalHeight"]);
+    file.write(&state, &effects);
+    assert_eq!(file.open().workspace.tabs.height(), 333.0);
 }

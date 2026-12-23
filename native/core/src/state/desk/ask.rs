@@ -2,15 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use serde_json::Value;
-
 use super::{Change, Click, MachineStart, SearchResults};
-use crate::protocol::{ClientMessage, InspectView, LogLevel, MachineState, PermissionDecision, SessionOptions, Trust};
+use crate::protocol::{ClientMessage, InspectView, LogLevel, PermissionDecision, SessionOptions, Trust};
 use crate::rules::js;
-use crate::rules::machines::{QUIET, machine_of, named_machine};
+use crate::rules::machines::machine_of;
 use crate::rules::providers::{Capability, provider_can};
-use crate::state::store::{Connection, scope};
 use crate::state::thread::composer::MAX_TEXT;
+use crate::state::workspace;
 use crate::words::t;
 
 /// After an answer, every answer button ignores clicks this long: a double click must not answer the next request, in
@@ -18,47 +16,24 @@ use crate::words::t;
 const ANSWER_GUARD_MS: f64 = 400.0;
 
 /// The text the user typed or pasted in a message, which the server bounds.
-fn typed_text(message: &Value) -> &str {
-    let text = match message["t"].as_str() {
-        Some("send") => &message["text"],
-        Some("create") => &message["options"]["text"],
-        Some("aside") => &message["question"],
-        _ => return "",
-    };
-    text.as_str().unwrap_or_default()
+fn typed_text(message: &ClientMessage) -> &str {
+    match message {
+        ClientMessage::Send { text, .. } => text,
+        ClientMessage::Create { options, .. } => options.extras.text.as_deref().unwrap_or_default(),
+        ClientMessage::Aside { question, .. } => question,
+        _ => "",
+    }
 }
 
 impl Click<'_> {
-    fn refuse(&mut self, why: &str) -> bool {
-        self.toast(LogLevel::Error, why);
-        false
-    }
-
     /// Sends what a click asks. False, and the reason said, when it cannot leave: what was typed stays in its field.
     pub fn send(&mut self, message: &ClientMessage) -> bool {
-        let Ok(value) = serde_json::to_value(message) else { return false };
-        let kind = value["t"].as_str().unwrap_or_default();
-        let words = &t().common.notices;
         // longer, the server would drop it without a word
-        if js::len(typed_text(&value)) > MAX_TEXT {
-            return self.refuse(&(words.too_long)(MAX_TEXT as f64));
-        }
-        // the server refuses it anyway: said here without the round trip
-        if !scope::can(self.store.scope(), kind, None) {
-            return self.refuse(words.not_from_phone);
-        }
-        if self.store.connection() != Connection::Live {
-            return self.refuse(words.not_connected);
-        }
-        let away = named_machine(&value).and_then(|id| self.store.machine(&id)).filter(|machine| machine.listed.state != MachineState::Online);
-        if let Some(name) = away.map(|machine| machine.listed.name.clone()) {
-            if !QUIET.contains(&kind) {
-                self.toast(LogLevel::Error, &(words.machine_offline)(&name));
-            }
+        if js::len(typed_text(message)) > MAX_TEXT {
+            self.toast(LogLevel::Error, &(t().common.notices.too_long)(MAX_TEXT as f64));
             return false;
         }
-        self.effects.send.push(value);
-        true
+        workspace::send(message, self.store, self.effects)
     }
 
     /// Asks the server for the events of every session that hold `query`.
@@ -161,14 +136,5 @@ impl Click<'_> {
             self.open_teams(false, None);
         }
         sent
-    }
-
-    /// Empties Settings > Logs, only once the server has the order: else both lists stay as they are.
-    pub fn clear_logs(&mut self) {
-        if self.send(&ClientMessage::ClearLogs) {
-            self.desk.ui.shown_toasts.clear();
-            self.desk.ui.server_logs = Some(vec![]);
-            self.changed(Change::Logs);
-        }
     }
 }

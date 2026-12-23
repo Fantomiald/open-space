@@ -82,7 +82,12 @@ impl State {
             self.list.hear(message, &mut effects);
             self.teams.hear(message, &mut effects);
             self.accounts.hear(message, &mut effects);
+            let heard = effects.changes.len();
             self.workspace.hear(message, &self.store, &mut effects);
+            if let Message::Browser { session_id, lane, browser } = message {
+                let arrived = effects.changes[heard..].iter().any(|change| matches!(change, Change::Workspace(workspace::Change::Browser { arrived: true, .. })));
+                desk::Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects }.browser_told(session_id, *lane, browser.is_some(), arrived);
+            }
             self.follow(&mut effects);
         }
         // once, at the end: a backlog holds thousands of changes
@@ -95,6 +100,7 @@ impl State {
         let mut effects = Effects::default();
         self.store.lost(store::Connection::Stopped, &mut effects);
         self.workspace.lost(&self.store, &mut effects);
+        self.settle(&mut effects);
         effects
     }
 
@@ -103,6 +109,7 @@ impl State {
         let mut effects = Effects::default();
         self.store.lost(store::Connection::Unpaired, &mut effects);
         self.workspace.lost(&self.store, &mut effects);
+        self.settle(&mut effects);
         effects
     }
 

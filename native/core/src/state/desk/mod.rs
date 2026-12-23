@@ -25,8 +25,10 @@ pub use super::layout::windows::GridSizes;
 use super::layout::windows::{FreeLayout, sanitize_windows};
 use super::store::drafts::Drafts;
 use super::store::{self, Store};
+use super::workspace::{self, Notice, Workspace};
 use super::{Effects, State};
-use crate::protocol::{Absence, BrowserState, FolderCode, InspectView, Inspection, LogEntry, LogLevel, Note, NoteFile, NoteMatch, NoteOutcome, SearchHit, SessionOptions};
+use crate::protocol::{Absence, FolderCode, InspectView, Inspection, LogLevel, Note, NoteFile, NoteMatch, NoteOutcome, SearchHit, SessionOptions};
+use crate::words::t;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Change {
@@ -49,7 +51,6 @@ pub enum Change {
     PopOut(String),
     Project,
     Toasts,
-    Logs,
     Absence,
     /// what a dialog asked the server for has arrived: notes, a view of Claude Code
     Answer,
@@ -298,10 +299,6 @@ pub struct Ui {
     /// when the user was away, as the server last said
     pub absence: Option<Absence>,
     pub toasts: Vec<Toast>,
-    /// the toasts this window raised itself, for Settings > Logs
-    pub shown_toasts: Vec<LogEntry>,
-    /// the server's lines there, once asked for
-    pub server_logs: Option<Vec<LogEntry>>,
 }
 
 impl Ui {
@@ -357,8 +354,8 @@ pub struct Desk {
     /// the view under the recap: view, automations, pipelines
     under_recap: Option<(View, bool, bool)>,
     runs: HashSet<String>,
-    /// the browsers as last told, to see one go to a page
-    browsers: BTreeMap<String, BrowserState>,
+    /// the toasts raised and not yet in the logs: the next tick says when
+    unlogged: Vec<(LogLevel, String)>,
 }
 
 impl Desk {
@@ -497,7 +494,22 @@ impl State {
 
     /// The time, in milliseconds, for what goes by itself.
     pub fn tick(&mut self, now: f64) -> Effects {
-        self.act(|desk| desk.tick(now)).1
+        let mut effects = Effects::default();
+        Click { desk: &mut self.desk, store: &mut self.store, effects: &mut effects }.expire(now);
+        for (kind, text) in std::mem::take(&mut self.desk.unlogged) {
+            self.accounts.keep_toast(kind, &text, now, &mut effects);
+        }
+        self.settle(&mut effects);
+        effects
+    }
+
+    /// What the user does beside a conversation (files, terminals, browsers, Mac apps, mods' pages): its functions
+    /// are called here, so that what they say is told and said.
+    pub fn beside<R>(&mut self, act: impl FnOnce(&mut Workspace, &Store, &mut Effects) -> R) -> (R, Effects) {
+        let mut effects = Effects::default();
+        let answer = act(&mut self.workspace, &self.store, &mut effects);
+        self.settle(&mut effects);
+        (answer, effects)
     }
 
     /// Whether the window is in front, and whether the user is at the computer.
@@ -511,6 +523,9 @@ impl State {
         let seen = read("seen").and_then(|seen| serde_json::from_value(seen).ok()).unwrap_or_default();
         let drafts: Drafts = read("drafts").and_then(|drafts| serde_json::from_value(drafts).ok()).unwrap_or_default();
         self.store.restore(seen, drafts);
+        if let Some(height) = read("terminalHeight").as_ref().and_then(Value::as_f64) {
+            self.workspace.tabs.set_height(height, &mut Effects::default());
+        }
         self.desk.restore(kept);
     }
 
@@ -524,8 +539,37 @@ impl State {
         }
     }
 
-    /// Says what is to be remembered anew, and tells each change once.
+    /// What could not be done beside a conversation, on screen.
+    fn say_notices(&mut self, effects: &mut Effects) {
+        let notices: Vec<Notice> = effects
+            .changes
+            .iter()
+            .filter_map(|change| match change {
+                super::Change::Workspace(workspace::Change::Notice(notice)) => Some(notice.clone()),
+                _ => None,
+            })
+            .collect();
+        for notice in notices {
+            let words = &t().common.notices;
+            let text = match notice {
+                Notice::NotConnected => words.not_connected.to_owned(),
+                Notice::NotFromPhone => words.not_from_phone.to_owned(),
+                Notice::MachineOffline(name) => (words.machine_offline)(&name),
+                Notice::MachineDropped(name) => (t().focus.machine_dropped)(&name),
+                Notice::Server(said) => said,
+            };
+            Click { desk: &mut self.desk, store: &mut self.store, effects: &mut *effects }.toast(LogLevel::Error, &text);
+        }
+    }
+
+    /// Says what could not be done and what is to be remembered anew, and tells each change once.
     pub(super) fn settle(&mut self, effects: &mut Effects) {
+        self.say_notices(effects);
+        // the terminal's height is kept beside the desk's own values
+        if effects.changes.contains(&workspace::Change::Terminals.into()) {
+            let height = json!(self.workspace.tabs.height());
+            Click { desk: &mut self.desk, store: &mut self.store, effects: &mut *effects }.keep("terminalHeight", height);
+        }
         let mut told = HashSet::new();
         effects.changes.retain(|change| told.insert(change.clone()));
         for (change, key) in [(store::Change::Seen, "seen"), (store::Change::Drafts, "drafts")] {

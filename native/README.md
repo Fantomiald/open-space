@@ -91,6 +91,7 @@ A screen is a folder of `app/src/screens/`, and it is written without touching a
 `core/src/state/desk` holds it, for every screen. Read it from `app.state.desk`: `shown()`, `focused()`, `ui()`. Change it with `app.act(tx, |desk| desk.open_settings(true, None, None))`; the functions are those of `desk::Click`.
 
 - A message for the server that needs nothing more is `desk.send(&ClientMessage::..)`: false, with the reason said, when it cannot leave, and what was typed stays.
+- The functions of `state.workspace` are called through `state.beside(|workspace, store, effects| ..)`: what they could not do is then said in a toast.
 - A screen remembers something of its own (a width, a fold) with `desk.keep(key, value)` and reads it with `app.state.desk.kept(key)`, under the page's key.
 - The time is given, in milliseconds: `tick(now)` makes toasts go, and answering takes `now` too.
 - `PopOut(key)`, `Chime` and `ErrorChime` are changes for the place concerned to act on in `changed`. `presence(visible, here)` says when nobody is looking.

@@ -3,7 +3,6 @@
 use std::collections::HashSet;
 
 use super::super::layout::docking::mod_of_slot;
-use super::super::layout::pip::went_to_page;
 use super::super::layout::stack::{self, FOCUS_TILING as TILING};
 use super::{Change, Click, Desk, PanelView, SearchResults, TrustRequest, saved_layout};
 use crate::protocol::{ClientMessage, LogLevel, Message, Preferences, Session, SessionState};
@@ -12,10 +11,6 @@ use crate::rules::machines::machine_of;
 use crate::state::store::Store;
 use crate::state::store::machines::place_of;
 use crate::words::t;
-
-const MAX_SERVER_LOG: usize = 500;
-/// The lane of the shared browser (`shared/browser.ts`): its own agent drives it, as it drives its own (lane 0).
-const SHARED_LANE: u64 = 99;
 
 /// Why a session waits for the user (`attentionKind`, src/state/queue.ts).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -79,14 +74,8 @@ impl Desk {
 impl Click<'_> {
     pub(in crate::state) fn hear(&mut self, message: &Message, before: Option<Glance>) {
         match message {
-            Message::Hello { browsers, .. } => {
-                self.desk.browsers.clone_from(browsers);
-                self.hello();
-            }
-            Message::Machine { id, hello, .. } => {
-                self.desk.browsers.extend(hello.browsers.clone());
-                self.machine_spoke(id);
-            }
+            Message::Hello { .. } => self.hello(),
+            Message::Machine { id, .. } => self.machine_spoke(id),
             Message::Machines { .. } => self.machines_listed(),
             Message::Session { session } => self.session_changed(&session.id, before),
             Message::Forgotten { session_id } => self.forget(session_id, true),
@@ -140,21 +129,6 @@ impl Click<'_> {
                     }
                 }
             }
-            Message::Logs { entries, cleared } => {
-                self.desk.ui.server_logs = Some(entries.clone());
-                if *cleared == Some(true) {
-                    self.desk.ui.shown_toasts.clear();
-                }
-                self.changed(Change::Logs);
-            }
-            // only once the list was asked for: before, the list it asks for will hold this line
-            Message::LogEntry { entry } => {
-                if let Some(lines) = &mut self.desk.ui.server_logs {
-                    lines.push(entry.clone());
-                    lines.drain(..lines.len().saturating_sub(MAX_SERVER_LOG));
-                    self.changed(Change::Logs);
-                }
-            }
             // an answer to an older query, overtaken by the one typed since, is dropped
             Message::SearchResults { id, query, hits } if *id == self.desk.search_id => {
                 self.desk.ui.search_results = Some(SearchResults { id: *id, query: query.clone(), hits: hits.clone() });
@@ -178,7 +152,6 @@ impl Click<'_> {
                 self.desk.ui.note_matches = Some((query.clone(), matches.clone()));
                 self.changed(Change::Answer);
             }
-            Message::Browser { session_id, lane, browser } => self.browser_told(session_id, *lane, browser.as_ref()),
             Message::Absence { absence } => {
                 self.desk.ui.absence = Some(absence.clone());
                 self.changed(Change::Absence);
@@ -422,24 +395,20 @@ impl Click<'_> {
         }
     }
 
-    fn browser_told(&mut self, session: &str, lane: u64, browser: Option<&crate::protocol::BrowserState>) {
-        let id = if lane == 0 { session.to_owned() } else { format!("{session}.{lane}") };
-        let previous = self.desk.browsers.remove(&id);
-        if let Some(browser) = browser {
-            self.desk.browsers.insert(id, browser.clone());
-        } else if self.desk.ui.pip.as_ref().is_some_and(|pip| pip.session_id == session && pip.lane == lane) {
+    /// A browser was told of, after the workspace heard it. `arrived`: a tester took it to a page.
+    pub(in crate::state) fn browser_told(&mut self, session: &str, lane: u64, running: bool, arrived: bool) {
+        if !running && self.desk.ui.pip.as_ref().is_some_and(|pip| pip.session_id == session && pip.lane == lane) {
             // its browser closed: nothing left to float
             self.close_pip();
         }
-        // a tester takes its browser to a page out of sight: it floats. A session's own agent only lights its globe
-        let testing = lane != 0 && lane != SHARED_LANE;
+        // out of sight, a tester's page floats; a session's own agent only lights its globe
         let auto = self.store.preferences().and_then(|preferences| preferences.auto_pip).unwrap_or(true);
-        if !auto || !testing || self.desk.ui.pip.is_some() || !went_to_page(previous.as_ref(), browser) {
+        if !arrived || !auto || self.desk.ui.pip.is_some() {
             return;
         }
         let Some(state) = self.session(session).map(|session| session.state.clone()) else { return };
-        let running = matches!(state, SessionState::Starting | SessionState::Work | SessionState::Perm);
-        let dismissed = running && self.desk.pip_dismissed.iter().any(|dismissed| dismissed == session);
+        let turning = matches!(state, SessionState::Starting | SessionState::Work | SessionState::Perm);
+        let dismissed = turning && self.desk.pip_dismissed.iter().any(|dismissed| dismissed == session);
         let shown = self.desk.focused.as_deref() == Some(session) || self.is_open(session);
         if !dismissed && !(shown && self.desk.ui.panel(session) == PanelView::Browser) {
             self.open_pip(session, lane);

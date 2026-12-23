@@ -1,11 +1,15 @@
 //! What is shown over and beside the sessions: panels, pages, dialogs, mods, the floating browser, windows taken out.
 
+use serde::Deserialize;
+use serde_json::{Value, json};
+
 use super::super::layout::docking::mod_slot;
 use super::super::layout::out::{OutTarget, out_key, parse_out};
 use super::super::layout::stack::{self, FOCUS_TILING as TILING};
 use super::{Change, Click, NewSessionDraft, PanelView, PipTarget, RuleDraft, SettingsSection, View};
 use crate::protocol::{ClientMessage, Preferences, Session, SessionExtras, SessionOptions};
 use crate::state::store::scope;
+use crate::state::workspace::mods::{self, ModOpening, ModPlacement, ModStep};
 
 impl Click<'_> {
     pub(super) fn session(&self, id: &str) -> Option<&Session> {
@@ -394,6 +398,39 @@ impl Click<'_> {
     pub fn delete_mod(&mut self, id: &str) {
         self.close_mod(id);
         self.send(&ClientMessage::DeleteMod { id: id.to_owned() });
+    }
+
+    /// Opens a mod the way the user chose for it, and keeps the choice.
+    pub fn open_mod_as(&mut self, id: &str, how: ModOpening, window_width: f64) {
+        self.keep(&mods::opening_key(id), json!(how.as_str()));
+        let kept = self.desk.kept(&mods::placement_key(id)).and_then(|kept| ModPlacement::deserialize(kept).ok()).unwrap_or_default();
+        let width = self.store.mods().iter().find(|found| found.id == id).map_or(0, |found| found.width);
+        let out = self.is_out(&format!("mod:{id}"));
+        for step in mods::open_as(id, how, out, kept, width as f64, window_width) {
+            self.mod_step(id, step);
+        }
+    }
+
+    /// The mod's button: closed when it is shown, else opened as usual.
+    pub fn toggle_mod(&mut self, id: &str, window_width: f64) {
+        match mods::toggle_mod(&self.desk.ui.open_mods, self.desk.ui.mod_page.as_deref(), id) {
+            Some(step) => self.mod_step(id, step),
+            None => {
+                let kept = self.desk.kept(&mods::opening_key(id)).and_then(Value::as_str);
+                self.open_mod_as(id, mods::mod_opening(kept), window_width);
+            }
+        }
+    }
+
+    /// One step of what opening or closing the mod `id` does.
+    fn mod_step(&mut self, id: &str, step: ModStep) {
+        match step {
+            ModStep::Page(page) => self.open_mod_page(page.as_deref()),
+            ModStep::Close(id) => self.close_mod(&id),
+            ModStep::Open(id) => self.open_mod(&id),
+            ModStep::Place(placement) => self.keep(&mods::placement_key(id), json!(placement)),
+            ModStep::Undock(id) => self.undock_mod(&id),
+        }
     }
 
     /// Shows the session that works in a mod's folder, or starts one there.

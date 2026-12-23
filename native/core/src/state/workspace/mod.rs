@@ -83,7 +83,7 @@ fn quiet_send(message: &ClientMessage, store: &Store, effects: &mut Effects) -> 
 
 /// Asks the server, as the page's `send` does (src/net/connection.ts): false when it cannot leave, and why is said.
 /// Nothing is kept to be sent later.
-fn send(message: &ClientMessage, store: &Store, effects: &mut Effects) -> bool {
+pub(super) fn send(message: &ClientMessage, store: &Store, effects: &mut Effects) -> bool {
     let message = serde_json::to_value(message).unwrap_or_default();
     let kind = message["t"].as_str().unwrap_or_default();
     let away = || {
