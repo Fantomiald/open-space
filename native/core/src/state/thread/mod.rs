@@ -1,7 +1,12 @@
 //! The conversation of each session shown, as rows made from its events.
 
+pub mod cache;
+pub mod commands;
 pub mod composer;
+pub mod dictation;
 pub mod diff;
+pub mod hints;
+pub mod questions;
 pub mod search;
 
 use std::collections::HashMap;
