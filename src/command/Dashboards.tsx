@@ -135,7 +135,7 @@ export function Dashboards() {
         </header>
 
         <div className="cp-dashboards__scroll">
-          <Grid key={shown?.id ?? 'none'} tiles={tiles} onChange={change} onCreate={() => setDescribing(true)} selected={settingsOf?.id ?? null} />
+          <Grid key={shown?.id ?? 'none'} exists={!!shown} tiles={tiles} onChange={change} onCreate={() => setDescribing(true)} selected={settingsOf?.id ?? null} />
         </div>
       </div>
 
@@ -274,7 +274,7 @@ function AddMod({ placed, onAdd, onCreate }: { placed: readonly DashboardTile[];
 }
 
 /** The grid of one dashboard: its tiles where they are, the one carried under the pointer and its spot drawn under it. */
-function Grid({ tiles, onChange, onCreate, selected }: { tiles: DashboardTile[]; onChange: (tiles: DashboardTile[]) => void; onCreate: () => void; selected: string | null }) {
+function Grid({ exists, tiles, onChange, onCreate, selected }: { exists: boolean; tiles: DashboardTile[]; onChange: (tiles: DashboardTile[]) => void; onCreate: () => void; selected: string | null }) {
   const words = t.mods.dashboards;
   const mods = useSessions((s) => s.mods);
   // a linked phone without full access neither makes mods nor lays them out: it is told where that is done
@@ -352,7 +352,7 @@ function Grid({ tiles, onChange, onCreate, selected }: { tiles: DashboardTile[];
     return (
       <div className="cp-dashboards__grid cp-autoboard__empty" ref={grid}>
         <span className="cp-autoboard__empty-icon"><DashboardIcon /></span>
-        <h3>{words.empty}</h3>
+        <h3>{exists ? words.empty : words.none}</h3>
         <p>{onDevice ? (mods?.length ? words.placedFromComputer : t.mods.fromComputer) : mods?.length ? words.emptyText : words.noMods}</p>
         {edits && <AddMod placed={tiles} onAdd={onChange} onCreate={onCreate} />}
       </div>

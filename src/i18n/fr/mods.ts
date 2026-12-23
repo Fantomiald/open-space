@@ -154,6 +154,7 @@ export const mods = {
     takeOff: 'Retirer du dashboard',
     resize: 'Redimensionner',
     empty: 'Ce dashboard est vide.',
+    none: 'Aucun dashboard pour l’instant.',
     emptyText: 'Ajoute tes mods, puis range-les: glisse un mod par son titre, tire son coin pour le redimensionner.',
     noMods: 'Aucun mod pour l’instant. Décris-en un: un agent le code, puis tu l’ajoutes ici.',
     /** on a linked phone, which shows the dashboards as the computer laid them out */

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState, type ComponentType } from 'react';
 import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
+import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
 import { AtIcon, BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, McpIcon, ModsIcon, PersonIcon, PullRequestIcon } from './Icons.tsx';
@@ -30,7 +31,7 @@ function act(action: Action) {
   const store = useSessions.getState();
   if (action === 'automata') store.openAutomata(true);
   else if (action === 'mods' || action === 'tools') store.openAddons(action);
-  else if (action === 'dashboards') store.setView('dashboards');
+  else if (action === 'dashboards') { if (dashboardsShown(store)) store.setView('dashboards'); else store.openAddons('mods'); }
   else if (action === 'keys') store.openSettings(true, 'keys');
   else if (action === 'accounts') store.openSettings(true, 'accounts');
   else if (action === 'devices') store.openSettings(true, 'devices');

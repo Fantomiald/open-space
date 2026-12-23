@@ -148,6 +148,7 @@ export const mods: Dictionary['mods'] = {
     takeOff: 'Take off the dashboard',
     resize: 'Resize',
     empty: 'This dashboard is empty.',
+    none: 'No dashboards yet.',
     emptyText: 'Add your mods, then lay them out: drag a mod by its title, pull its corner to resize it.',
     noMods: 'No mods yet. Describe one: an agent codes it, then you add it here.',
     /** on a linked phone, which shows the dashboards as the computer laid them out */

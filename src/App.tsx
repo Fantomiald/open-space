@@ -35,7 +35,8 @@ import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
 import { runningDrawings, runningShells } from './state/feed.ts';
 import { runSessions } from './state/teams.ts';
-import { can, isLimited } from './state/scope.ts';
+import { can } from './state/scope.ts';
+import { dashboardsClosed } from './state/dashboards-shown.ts';
 import { isRunning } from './state/labels.ts';
 import { escapeReachesSessions, selectAttentionCount, selectSessionsCovered, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
@@ -60,10 +61,10 @@ export function App() {
   const view = useSessions((s) => s.view);
   usePhoneBack(usePhone());
   useEffect(() => { document.documentElement.dataset.mode = 'focus'; }, []);
-  const noMods = useSessions((s) => isLimited(s.scope) && !s.mods?.length);
+  const noDashboards = useSessions(dashboardsClosed);
   useEffect(() => {
-    if (noMods && view === 'dashboards') useSessions.getState().setView('focus');
-  }, [view, noMods]);
+    if (noDashboards && view === 'dashboards') useSessions.getState().setView('focus');
+  }, [view, noDashboards]);
   const attention = useSessions(selectAttentionCount);
   const selectedId = useSessions((s) => s.selectedId);
   const aquarium = useSessions((s) => s.preferences.aquarium);

@@ -7,6 +7,7 @@ import { seatedRuns } from '../state/automata.ts';
 import { notHidden } from '../state/teams.ts';
 import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
 import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, McpIcon, ModsIcon, BrandMark } from './Icons.tsx';
+import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { modsNews } from '../state/mods-news.ts';
 import { RailMods } from './RailMods.tsx';
 import { RailShortcuts, useRailMenu } from './RailShortcuts.tsx';
@@ -37,8 +38,8 @@ export function Header() {
   const automata = useSessions((s) => s.automata);
   const sessions = useSessions((s) => s.sessions);
   const seen = useSessions((s) => s.seen);
-  // a linked phone opens the mods the computer made: without any, neither their button nor the dashboards
   const modsShown = useSessions((s) => !isLimited(s.scope) || !!s.mods?.length);
+  const hasDashboards = useSessions(dashboardsShown);
   // a mod on a dashboard has something new: a dot on the dashboards' button, until they are shown
   const dashboardsNews = useSessions((s) => {
     const unread = unreadMods(s.mods);
@@ -70,13 +71,13 @@ export function Header() {
             <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
             <Tab label={words.teamsTab} pressed={teamsOpen} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
             <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} signal={!automataOpen && counts.automata > 0 ? 'working' : null} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
-            {modsShown && (
-              <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
-            )}
+            {managesTools && <Tab label={words.tools} pressed={addons === 'tools'} onClick={() => openAddons('tools')}><McpIcon /></Tab>}
             {modsShown && (
               <Tab label={words.mods} title={modsUnread ? t.mods.news : undefined} pressed={addons === 'mods'} news={modsUnread} onClick={() => openAddons('mods')}><ModsIcon /></Tab>
             )}
-            {managesTools && <Tab label={words.tools} pressed={addons === 'tools'} onClick={() => openAddons('tools')}><McpIcon /></Tab>}
+            {hasDashboards && (
+              <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
+            )}
           </nav>
           <RailMods />
           <RailShortcuts />
