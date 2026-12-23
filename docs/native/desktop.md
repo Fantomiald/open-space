@@ -313,9 +313,10 @@ the one of `package.json` (`open-space`), which Electron takes over the product'
 
 On macOS another program reading that Keychain entry makes the system ask the user. An app signed with the same
 identity should be let through; this has to be tried with the signed app before anything is promised. A value that
-cannot be opened already counts as missing in the vault, so the worst case is that keys are typed again. Where the
-system gives no key at all (refused, unreadable), there is no vault for that launch: the server is told so, and no new
-key looks saved when it would not be.
+cannot be opened already counts as missing in the vault, so the worst case is that keys are typed again. On macOS
+and Windows the vault stays after a refusal, as in the installed app: new keys are kept in memory only and are gone at
+the next launch, though the page still names the system's store. With no vault the server would write the keys of
+triggers, mods and accounts to its own files in clear, which is left to a Linux with no keyring.
 
 ## The published app
 

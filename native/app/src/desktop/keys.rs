@@ -37,22 +37,23 @@ pub fn open(sealed: &[u8]) -> Option<String> {
     sealer()?.open(sealed)
 }
 
-/// What keeps the keys, as the server is told (`OPEN_SPACE_VAULT_STORAGE`). None where the system gives no key (there
-/// is none, it is refused, it does not open): no vault then, rather than keys that look saved and are gone at the next
-/// launch.
+/// What keeps the keys, as the server is told (`OPEN_SPACE_VAULT_STORAGE`); none: no vault.
+///
+/// macOS and Windows answer without asking for the key, also where it is then refused: the vault stays, so the server
+/// keeps new keys in memory, as the installed app did. With no vault it writes those of triggers, mods and accounts to
+/// its own files, in clear. Only Linux answers none, having no keyring.
 pub fn storage() -> Option<&'static str> {
-    storage_of(sealer())
+    storage_of(|| sealer().is_some())
 }
 
-fn storage_of(key: Option<&Sealer>) -> Option<&'static str> {
-    let name = if cfg!(target_os = "macos") {
-        "keychain"
+fn storage_of(has_key: impl FnOnce() -> bool) -> Option<&'static str> {
+    if cfg!(target_os = "macos") {
+        Some("keychain")
     } else if cfg!(windows) {
-        "windows"
+        Some("windows")
     } else {
-        "linux"
-    };
-    key.map(|_| name)
+        has_key().then_some("linux")
+    }
 }
 
 /// The system's key, asked for once a launch, so that a refusal is not asked again at every value. The first call of
@@ -671,16 +672,16 @@ mod tests {
     }
 
     #[test]
-    fn there_is_no_vault_where_the_system_gives_no_key() {
-        // an entry that gives nothing, as a refused one does
-        let store = Credentials::memory();
-        store.write_account("acme Safe Storage", "acme Key", b"").unwrap();
-        assert_eq!(storage_of(keychain(&store, "acme").as_ref()), None);
-        // a Windows key that does not open
-        let folder = folder("no-vault");
-        fs::write(folder.join("Local State"), r#"{"os_crypt":{"encrypted_key":"RFBBUElzdHJhbmdlcg=="}}"#).unwrap();
-        assert_eq!(storage_of(local_state(&folder, protect, unprotect).as_ref()), None);
-        assert!(storage_of(Some(&Sealer::mac(b"made up password"))).is_some());
+    fn a_refusal_on_macos_or_windows_still_keeps_the_vault_there() {
+        let kept = if cfg!(target_os = "macos") {
+            Some("keychain")
+        } else if cfg!(windows) {
+            Some("windows")
+        } else {
+            None
+        };
+        assert_eq!(storage_of(|| false), kept);
+        assert!(storage_of(|| true).is_some());
     }
 
     #[test]
