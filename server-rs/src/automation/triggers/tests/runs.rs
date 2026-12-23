@@ -803,3 +803,34 @@ fn a_run_still_waiting_is_read_back_as_lost() {
         assert_eq!((lost.outcome.clone(), lost.error.as_deref()), (Failed, Some(st().triggers.lost_in_queue)));
     });
 }
+
+/// Not in the old tests: the timers of `start()`, the clock every 20 s and the queues every 2 s, ended by `stop()`.
+#[test]
+fn looks_at_the_clock_and_the_queues_by_itself() {
+    run(async {
+        tokio::time::pause();
+        let pass = async |seconds: u64| {
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
+            settled().await;
+        };
+        let it = setup();
+        let hook = it.add(at_once(1.0)).id;
+        it.add(scheduled("* * * * *"));
+        it.call(&hook, "a").await;
+        it.call(&hook, "b").await;
+        it.triggers.start();
+        assert_eq!(it.started(), 1);
+        it.set_state("session-1", SessionState::Wait);
+        pass(3).await;
+        assert_eq!(it.started(), 2, "the queue is looked at before the clock");
+        pass(18).await;
+        assert_eq!(it.started(), 3, "the clock, 20 seconds in");
+        it.triggers.stop();
+        it.office.now.set(it.office.now.get() + 60_000.0);
+        for state in it.office.states.borrow_mut().values_mut() {
+            *state = SessionState::Wait;
+        }
+        pass(60).await;
+        assert_eq!(it.started(), 3, "stopped");
+    });
+}

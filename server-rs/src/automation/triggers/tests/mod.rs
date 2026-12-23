@@ -24,7 +24,9 @@ use tokio::task::{LocalSet, yield_now};
 
 use super::seats::{NoSeat, SeatRoom, Seats};
 use super::*;
-use crate::scripts::run::{RunScript, ScriptRefused, ScriptRequest, ScriptResult};
+#[cfg(unix)]
+use crate::scripts::run::RunScript;
+use crate::scripts::run::{ScriptRefused, ScriptRequest, ScriptResult};
 
 /// What the clocks of these tests read: a time of 2026 in Paris, in milliseconds.
 pub fn at(month: i8, day: i8, hour: i8, minute: i8, second: i8) -> f64 {
@@ -65,6 +67,7 @@ pub enum ScriptMode {
     #[default]
     ByHand,
     Refused(ScriptRefused),
+    #[cfg(unix)]
     Real(Rc<dyn RunScript>),
 }
 
@@ -152,6 +155,7 @@ impl TriggerHost for Office {
     fn run_script(&self, request: ScriptRequest) -> LocalBoxFuture<'static, Result<ScriptResult, ScriptRefused>> {
         match &*self.script_mode.borrow() {
             ScriptMode::Refused(refused) => ready(Err(refused.clone())).boxed_local(),
+            #[cfg(unix)]
             ScriptMode::Real(scripts) => scripts.run(request),
             ScriptMode::ByHand => {
                 let (end, ended) = oneshot::channel();

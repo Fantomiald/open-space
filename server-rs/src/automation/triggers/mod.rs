@@ -153,9 +153,7 @@ fn with_output(prompt: String, output: &str) -> String {
 
 /// Why a script failed: its time limit or its exit code, then the end of what it wrote.
 fn script_error(script: &TriggerScript, outcome: &ScriptOutcome) -> String {
-    // `trimEnd()`: the mark in front keeps the start as it is
-    let trimmed = text::trim(&format!(".{}", outcome.output))[1..].to_owned();
-    let end = text::slice(&trimmed, -ERROR_OUTPUT, None);
+    let end = text::slice(outcome.output.trim_end_matches(js::is_space), -ERROR_OUTPUT, None);
     if !outcome.timed_out {
         return (st().triggers.script_failed)(outcome.code.map(|code| code.0), &end);
     }
