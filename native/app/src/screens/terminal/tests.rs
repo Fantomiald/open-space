@@ -442,6 +442,38 @@ fn each_session_has_its_own_panel() {
     assert_eq!(window.typed_in("t9"), "ê");
 }
 
+#[test]
+fn many_tabs_narrow_then_scroll_and_leave_the_buttons_in_sight() {
+    let mut window = Window::attached("$ ");
+    let width = |window: &Window, key: &str| window.rt.presented(key).expect(key).0;
+    let face = |window: &Window| width(window, "terminal-tab-t1")[2];
+    let alone = face(&window);
+    let eight: Vec<Value> = (1..=8).map(|n| tab(&format!("t{n}"), "a shell with a long name")).collect();
+    window.hears(tabs(&json!(eight)));
+    let shared = face(&window);
+    assert!(shared < alone, "{shared} {alone}");
+    let last = width(&window, "terminal-close-t8");
+    let plus = width(&window, "terminal-new");
+    assert!(last[0] + last[2] <= plus[0], "{last:?} {plus:?}");
+    window.rt.set_viewport((500., 800.), 1.0);
+    window.frame();
+    let hide = width(&window, "terminal-hide");
+    assert!(hide[0] + hide[2] <= 500.0, "{hide:?}");
+    assert!(face(&window) >= 48.0);
+}
+
+#[test]
+fn a_narrow_tab_keeps_its_name_and_its_cross_beside_how_it_ended() {
+    let mut window = Window::attached("$ ");
+    window.hears(tabs(&json!([{ "id": "t1", "sessionId": "a", "title": "a shell with a long name", "exitCode": 137 }, tab("t2", "zsh"), tab("t3", "zsh"), tab("t4", "zsh")])));
+    window.rt.set_viewport((420., 800.), 1.0);
+    window.frame();
+    let of = |key: &str| window.rt.presented(key).expect(key).0;
+    let (name, ended, cross) = (of("terminal-tab-t1/words"), of("terminal-tab-t1/ended"), of("terminal-close-t1"));
+    assert!(name[2] >= 20.0, "{name:?}");
+    assert!(name[0] + name[2] <= ended[0] && ended[0] + ended[2] <= cross[0], "{name:?} {ended:?} {cross:?}");
+}
+
 // ---- its height
 
 #[test]
@@ -454,6 +486,8 @@ fn the_height_is_dragged_nudged_and_kept() {
     window.drag(from, (from.0, from.1 - 100.0));
     assert_eq!(window.height(), 360.0);
     assert_eq!(kept(&window), Some(json!(360.0)));
+    window.text("x");
+    assert_eq!(window.typed(), "x", "the shell keeps the keyboard");
     // never more than three quarters of its window, nor less than its least
     let from = top(&window);
     window.drag(from, (from.0, 5.0));
@@ -504,8 +538,11 @@ fn a_lost_server_says_what_is_not_sent_and_the_shell_comes_back() {
 fn a_shell_gone_with_its_server_says_so_and_keeps_its_screen() {
     let mut window = Window::with_two("first work", "second work");
     window.gone();
+    window.text("x");
+    window.says(t().common.notices.not_connected);
     window.back(&json!([]));
     assert!(window.open());
+    window.quiet(t().common.notices.not_connected);
     assert_eq!(window.names("tab"), ["zsh Shell stopped", "zsh 2 Shell stopped"]);
     window.says("second work");
     window.press("terminal-tab-t1");
@@ -566,6 +603,15 @@ fn a_terminal_of_a_machine_says_when_it_is_away_and_comes_back() {
     window.hears(theirs);
     window.quiet("studio is not connected");
     assert!(window.asked().contains(&"terminalAttach mach0001_t1".to_owned()));
+}
+
+#[test]
+fn shells_gone_with_their_server_stay_in_their_order() {
+    let mut window = Window::attached("$ ");
+    window.hears(tabs(&json!([tab("t1", "zsh"), tab("c", "zsh 2"), tab("a", "zsh 3"), tab("b", "zsh 4")])));
+    window.gone();
+    window.back(&json!([]));
+    assert_eq!(window.names("tab"), ["zsh Shell stopped", "zsh 2 Shell stopped", "zsh 3 Shell stopped", "zsh 4 Shell stopped"]);
 }
 
 // ---- keys

@@ -133,10 +133,13 @@ fn let_go(app: &mut Atrium) {
 
 /// A shell the server no longer lists: closed by someone, or gone with the server, which is said.
 fn forget(app: &mut Atrium, session: &str, id: &str) {
-    if !app.terminal.views[id].cut {
+    let Some(view) = app.terminal.views.get_mut(id) else { return };
+    if !view.cut {
         app.terminal.views.remove(id);
         return;
     }
+    // its tab says it: trying again would change nothing
+    view.unsent = false;
     app.terminal.lost.push(id.to_owned());
     let beside = chosen(app, session).cloned();
     if let Some(panel) = app.terminal.panels.get_mut(session)
@@ -211,7 +214,8 @@ fn follow(app: &mut Atrium, session: &str, now: f64, tx: &mut Tx) -> bool {
     let listed: Vec<TerminalTab> = tabs_of(&book.tabs, session).cloned().collect();
     let opening = opening_for(book, session).is_some();
     let views = app.terminal.views.iter().filter(|(id, view)| view.tab.session_id == session && !app.terminal.is_lost(id));
-    let missing: Vec<String> = views.filter(|(id, _)| !listed.iter().any(|tab| tab.id == **id)).map(|(id, _)| id.clone()).collect();
+    let mut missing: Vec<String> = views.filter(|(id, _)| !listed.iter().any(|tab| tab.id == **id)).map(|(id, _)| id.clone()).collect();
+    missing.sort_by_key(|id| app.terminal.views[id].at);
     let mut changed = !missing.is_empty();
     for id in missing {
         forget(app, session, &id);
@@ -227,8 +231,9 @@ fn follow(app: &mut Atrium, session: &str, now: f64, tx: &mut Tx) -> bool {
         return changed;
     }
     let size = screen::cells(room, app.terminal.cell);
-    for tab in &listed {
+    for (at, tab) in listed.iter().enumerate() {
         let view = app.terminal.views.entry(tab.id.clone()).or_insert_with(|| View::new(tab.clone(), size));
+        view.at = at;
         if view.tab != *tab {
             view.tab = tab.clone();
             changed = true;
@@ -348,10 +353,13 @@ fn drawer(app: &Atrium, session: &str, window: &str, cx: &mut Cx<Atrium>) -> El 
     let kept = app.state.workspace.tabs.height() as f32;
     let height = app.terminal.dragged.as_ref().filter(|(id, _)| id == session).map_or(kept, |(_, height)| *height).clamp(LEAST, most);
     let active = active(app, session);
+    // the sunken surface of the page: a shade over the pane
+    let c = &theme.colors;
+    let ground = c.work_low.mix(c.shade_2.alpha(1.0), c.shade_2.a);
 
     let owner = session.to_owned();
     let mut body = col().key("terminal-body").w_full().grow(1.0).min_h(0.0).pt(sizes::SPACE_1).pl(sizes::SPACE_2);
-    let mut inside = col().key("terminal-room").w_full().grow(1.0).min_h(0.0).child(screen::measure()).on_layout(move |app: &mut Atrium, [_, _, width, height]| {
+    let mut inside = col().key("terminal-room").w_full().fill(c.canvas).grow(1.0).min_h(0.0).child(screen::measure()).on_layout(move |app: &mut Atrium, [_, _, width, height]| {
         app.terminal.panels.entry(owner.clone()).or_default().room = (width, height);
     });
     if let Some(view) = active.as_ref().and_then(|id| app.terminal.views.get(id)) {
@@ -367,9 +375,9 @@ fn drawer(app: &Atrium, session: &str, window: &str, cx: &mut Cx<Atrium>) -> El 
         .label(words.label)
         .w_full()
         .h(height)
-        .fill(theme.colors.canvas)
+        .fill(ground)
         .on_key(screen::panel_key)
-        .child(el().w_full().h(sizes::BORDER).fill(theme.colors.line))
+        .child(el().w_full().h(sizes::BORDER).fill(c.tint_3))
         .child(bar(app, session, active.as_deref(), narrow))
         .children(said_over(app, session, active.as_deref()))
         .child(body)
@@ -408,8 +416,14 @@ fn bar(app: &Atrium, session: &str, active: Option<&str>, narrow: bool) -> El {
     let theme = &app.look.theme;
     let words = &t().session.terminal;
     let listed = tabs_of(&app.state.workspace.tabs.book().tabs, session).map(|shell| (shell, false));
-    let lost = app.terminal.lost_of(session).map(|view| (&view.tab, true));
-    let tabs = listed.chain(lost).map(|(shell, lost)| tab(shell, lost, active == Some(shell.id.as_str()), narrow, theme));
+    let shells: Vec<(&TerminalTab, bool)> = listed.chain(app.terminal.lost_of(session).map(|view| (&view.tab, true))).collect();
+    // what scrolls shrinks nothing in Rune: the tabs share the room the two buttons leave, then scroll
+    let (basis, least) = if narrow { (128.0, 72.0) } else { (176.0, 88.0) };
+    let taken = sizes::SPACE_2 + 2.0 * (sizes::HEIGHT + sizes::SPACE_1);
+    let room = app.terminal.panels.get(session).map_or(0.0, |panel| panel.room.0) - taken;
+    let share = (room + sizes::SPACE_1) / shells.len().max(1) as f32 - sizes::SPACE_1;
+    let width = share.clamp(least, basis);
+    let tabs = shells.into_iter().map(|(shell, lost)| tab(shell, lost, active == Some(shell.id.as_str()), width, theme));
     let (new, hide) = (session.to_owned(), session.to_owned());
     let bar = row()
         .key("terminal-bar")
@@ -430,18 +444,18 @@ fn bar(app: &Atrium, session: &str, active: Option<&str>, narrow: bool) -> El {
                 .on_press(move |app: &mut Atrium, tx: &mut Tx| edit(app, tx, |tabs, store, effects| tabs.show(&hide, false, store, effects)))
                 .build(theme),
         );
-    col().w_full().shrink_by(0.0).child(bar).child(el().w_full().h(sizes::BORDER).fill(theme.colors.border))
+    col().w_full().shrink_by(0.0).child(bar).child(el().w_full().h(sizes::BORDER).fill(theme.colors.tint_2))
 }
 
 /// A tab: its shell's name, how it ended, and its cross. The kit's tabs have neither the end nor the font of code.
-fn tab(shell: &TerminalTab, lost: bool, on: bool, narrow: bool, theme: &Theme) -> El {
+fn tab(shell: &TerminalTab, lost: bool, on: bool, width: f32, theme: &Theme) -> El {
     let c = &theme.colors;
     let words = &t().session.terminal;
     let ended = shell.exit_code.map(|code| (words.ended)(code as f64)).or_else(|| lost.then(|| words.ended_title.to_owned()));
     let small = sizes::SMALL.lh(sizes::TEXT_XS * sizes::LEADING);
     let ink = if on && ended.is_none() { c.text } else { c.text_muted };
-    let title = text(shell.title.clone()).key("words").font(small.mono()).color(ink).truncate().shrink().a11y_hidden();
-    let said = ended.as_ref().map(|ended| text(ended.clone()).font(small).color(c.error).a11y_hidden());
+    let title = text(shell.title.clone()).key("words").font(small.mono()).color(ink).truncate().shrink().min_w(20.0).a11y_hidden();
+    let said = ended.as_ref().map(|ended| text(ended.clone()).key("ended").font(small).color(c.error).truncate().shrink().a11y_hidden());
     let name = ended.as_ref().map_or_else(|| shell.title.clone(), |ended| format!("{} {ended}", shell.title));
     let help = if ended.is_some() { words.ended_title.to_owned() } else { shell.title.clone() };
     let face = row().key(format!("terminal-tab-{}", shell.id)).grow(1.0).min_w(0.0).gap(sizes::SPACE_1).items_center().px(sizes::SPACE_2).py(sizes::SPACE_1);
@@ -457,7 +471,7 @@ fn tab(shell: &TerminalTab, lost: bool, on: bool, narrow: bool, theme: &Theme) -
     let face = headless::Button::new(face).label(name).on_press(pick).build().role("tab").a11y_selected(on);
 
     let (id, close) = (shell.id.clone(), (words.close)(&shell.title));
-    let cross = row().key(format!("terminal-close-{id}")).size(20.0, 20.0).shrink_by(0.0).items_center().justify_center().radius(10.0).hover_group().hover_fill(c.work);
+    let cross = row().key(format!("terminal-close-{id}")).size(20.0, 20.0).shrink_by(0.0).items_center().justify_center().radius(10.0).hover_group().hover_fill(c.tint_1);
     let cross = cross.focus_ring(2.0, 0.0, c.focus).cursor(Cursor::Pointer).help(close.clone());
     let cross = cross.child(icons::sized(icons::close(), sizes::ICON_XS).color(if on { c.text } else { c.text_muted }).group_color(c.text));
     let cross = headless::Button::new(cross).label(close).on_press(move |app: &mut Atrium, tx: &mut Tx| {
@@ -469,9 +483,8 @@ fn tab(shell: &TerminalTab, lost: bool, on: bool, narrow: bool, theme: &Theme) -
             edit(app, tx, |tabs, store, effects| tabs.close(&id, store, effects));
         }
     });
-    let (basis, least) = if narrow { (128.0, 72.0) } else { (176.0, 88.0) };
-    let whole = row().flex_basis(basis).shrink().min_w(least).items_center().pr(sizes::SPACE_1).radius(sizes::RADIUS_SM);
-    if on { whole.fill(c.field) } else { whole }.child(face).child(cross.build())
+    let whole = row().w(width).shrink_by(0.0).items_center().pr(2.0).radius(sizes::RADIUS_SM);
+    if on { whole.fill(c.tint_2) } else { whole }.child(face).child(cross.build())
 }
 
 /// The edge of the panel, over it: dragged, or moved by the arrows. The kit's handle is between two panes side by side.
@@ -487,6 +500,9 @@ fn grip(session: &str, height: f32, most: f32, theme: &Theme) -> El {
         .label(words.resize)
         .range_value(f64::from(height), f64::from(LEAST), f64::from(most))
         .focusable(true)
+        // a drag leaves the keyboard where it is
+        .keyboard_focus_only()
+        .preserve_focus_on_press(true)
         .hover_fill(theme.colors.accent_soft)
         .focus_fill(theme.colors.accent_soft)
         .cursor(Cursor::ResizeRow)

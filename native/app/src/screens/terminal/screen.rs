@@ -46,6 +46,8 @@ pub(super) enum Replay {
 pub(super) struct View {
     /// as the server last listed it
     pub tab: TerminalTab,
+    /// its place in that list
+    pub at: usize,
     engine: Engine,
     /// the connection it is attached on (`reach_of`)
     pub attached: Option<u64>,
@@ -91,6 +93,7 @@ impl View {
     pub fn new(tab: TerminalTab, (columns, rows): (u16, u16)) -> Self {
         Self {
             tab,
+            at: 0,
             engine: Engine::new(columns, rows),
             attached: None,
             cut: false,
