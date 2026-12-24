@@ -26,13 +26,14 @@ use crate::web::security::{Principal, create_secret, loopback_policy};
 /// An app on an empty folder, with no Claude Code.
 pub(crate) fn app(folder: &std::path::Path) -> Rc<App> {
     let env = Environment::from([("OFFICE_DIR".to_owned(), folder.to_string_lossy().into_owned())]);
-    app_from(folder, env, None)
+    app_from(folder, env, None, Vec::new())
 }
 
-/// The same with an environment of its own, and the desktop app's channel.
-pub(crate) fn app_from(folder: &std::path::Path, env: Environment, app_port: Option<Rc<AppPort>>) -> Rc<App> {
+/// The same with an environment of its own, the desktop app's channel and the server's own folders.
+pub(crate) fn app_from(folder: &std::path::Path, env: Environment, app_port: Option<Rc<AppPort>>, own_roots: Vec<std::path::PathBuf>) -> Rc<App> {
     let home = folder.to_string_lossy().into_owned();
-    let config = load_config(&env, &home, std::path::Path::exists);
+    let mut config = load_config(&env, &home, std::path::Path::exists);
+    config.own_roots = own_roots;
     let mut settings = Settings::new(folder.join("settings.json"), home.clone());
     settings.preferences.notifications = false;
     App::new(Started {

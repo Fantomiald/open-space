@@ -1321,10 +1321,9 @@ impl Area for Accounts {
                 self.agents_changed();
             }
             M::AgentRoles { cwd } => {
-                let config = self.hub.config();
-                let roots: Vec<PathBuf> = config.roots.iter().chain(&config.own_roots).cloned().collect();
-                let folder = resolve_allowed_directory(&cwd, &roots, &self.hub.home).ok_or_else(|| crate::i18n::st().files.outside.to_owned())?;
-                let roles = roles_for(&folder, Path::new(&self.hub.home));
+                // a folder no session may start in has none, the server's own among them
+                let folder = resolve_allowed_directory(&cwd, &self.hub.config().roots, &self.hub.home);
+                let roles = folder.map_or_else(Vec::new, |folder| roles_for(&folder, Path::new(&self.hub.home)));
                 self.hub.send(&from.page, OwnMessage::AgentRoles { cwd, roles });
             }
             M::StopWorker { session_id, worker_id } => {
@@ -1461,6 +1460,28 @@ mod tests {
                 let answer = next(&mut screen).await;
                 assert_eq!(answer["t"], "agentRoles");
                 assert_eq!(answer["roles"][0]["name"], "reviewer", "{answer}");
+            })
+            .await;
+    }
+
+    /// a folder a session may not run in has no roles, with no error, the server's own folders among them
+    #[tokio::test]
+    async fn a_folder_that_is_not_allowed_has_no_roles() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let own = folder.path().join("mods");
+                std::fs::create_dir_all(own.join(".claude/agents")).unwrap();
+                std::fs::write(own.join(".claude/agents/reviewer.md"), "---\ndescription: Reviews code\n---\nReview.\n").unwrap();
+                let env = Environment::from([("OFFICE_DIR".to_owned(), folder.path().to_string_lossy().into_owned())]);
+                let app = crate::app::tests::app_from(folder.path(), env, None, vec![own.clone()]);
+                let (from, mut screen) = asker(&app).await;
+                let gone = folder.path().join("gone");
+                for cwd in [own.to_string_lossy().into_owned(), gone.to_string_lossy().into_owned(), "x".to_owned()] {
+                    app.accounts.handle(ClientMessage::AgentRoles { cwd: cwd.clone() }, &from).await.expect("no error");
+                    let answer = next(&mut screen).await;
+                    assert_eq!(answer, serde_json::json!({ "t": "agentRoles", "cwd": cwd, "roles": [] }));
+                }
             })
             .await;
     }
@@ -1785,7 +1806,7 @@ mod tests {
                     ("OPEN_SPACE_VAULT".to_owned(), vault),
                     ("OPEN_SPACE_VAULT_STORAGE".to_owned(), "keychain".to_owned()),
                 ]);
-                let app = crate::app::tests::app_from(folder.path(), env, Some(AppPort::new(std::io::empty(), std::io::sink()).0));
+                let app = crate::app::tests::app_from(folder.path(), env, Some(AppPort::new(std::io::empty(), std::io::sink()).0), Vec::new());
                 app.accounts.start().await.unwrap();
                 app.mods.start().await.unwrap();
                 let owners = folder.path().join("vault-keys.json");
