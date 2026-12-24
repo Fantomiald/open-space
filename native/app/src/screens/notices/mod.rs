@@ -3,33 +3,49 @@
 use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::help::format::home_relative;
+use atrium_core::help::format::{self, home_relative};
 use atrium_core::protocol::{AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, SwitchOff, Trust};
+use atrium_core::state::Change;
 use atrium_core::state::accounts::agents::agent_name;
-use atrium_core::state::desk::ToastKind;
-use atrium_core::state::list::labels::background_work;
-use atrium_core::state::list::queue::display_name;
-use atrium_core::state::store::scope;
+use atrium_core::state::accounts::notices::{Notice, NoticeFacts, notice_shown};
+use atrium_core::state::accounts::star::{StarPrompt, ended, parse_prompt, postponed, star_due, with_finished};
+use atrium_core::state::desk::{Toast as ToastState, ToastKind};
+use atrium_core::state::list::labels::{Words, background_work};
+use atrium_core::state::list::queue::{AttentionKind, attention_kind, attention_queue, display_name, is_working};
+use atrium_core::state::list::status::not_hidden;
+use atrium_core::state::store::{self, scope};
 use atrium_core::state::thread::cache::{CacheAlert, CacheAlertKind, CachePrefs, due_cache_alerts};
 use atrium_core::words::t;
-use rune::{Cx, El, Tx, col, el, row, text};
+use rune::{Cx, El, LiveRegion, Tx, TxHandler, col, el, row, text};
 use rune_kit::headless::{self, Toast};
 
 use crate::desktop::update as updater;
 use crate::kit::shown::progress;
-use crate::kit::{Button, Dialog, Tone};
+use crate::kit::{Button, Dialog, Tone, icon_button};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, MAIN, Place, icons};
 
+#[cfg(test)]
+mod card_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod update_tests;
 
+#[derive(Clone, Debug, PartialEq)]
+struct HeldToast {
+    id: u64,
+    kind: ToastKind,
+    text: String,
+    remaining: f64,
+    until: Option<f64>,
+}
+
 #[derive(Default)]
 pub struct Notices {
-    /// The pointer is on the toast stack: its timers wait, as they do on the page.
-    hovered: bool,
+    /// The toast the pointer is on, and the time it had left when the pointer arrived.
+    hovered: Option<u64>,
+    held: Option<HeldToast>,
     restart_warning: bool,
     restarting: bool,
     cache_fired: HashSet<String>,
@@ -37,26 +53,130 @@ pub struct Notices {
     cache_next: Option<f64>,
     cache_enabled: bool,
     switch_off: Option<String>,
+    working: HashSet<String>,
+    armed: Option<String>,
+    attention_known: Option<HashSet<String>>,
+    announcement: String,
 }
 
 impl Place for Notices {
     fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
-        let layers: Vec<El> = [trust_dialog(app, cx), switch_off_dialog(app, cx), restart_warning(app, cx), toasts(app, cx)].into_iter().flatten().collect();
+        let layers: Vec<El> = [attention_announcer(app), trust_dialog(app, cx), switch_off_dialog(app, cx), notice_cards(app, cx), restart_warning(app, cx), toasts(app, cx)]
+            .into_iter()
+            .flatten()
+            .collect();
         (!layers.is_empty()).then(|| el().absolute(0.0, 0.0).w_full().h_full().children(layers))
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
-        let before = app.state.desk.ui().toasts.clone();
-        if tx.window_key() == Some(MAIN) {
-            if !app.notices.hovered {
-                // Rune's clock is in seconds, the state's relative clock in milliseconds.
-                let effects = app.state.tick(now * 1000.0);
-                app.apply(effects, tx);
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        let sessions = matches!(change, Change::Store(store::Change::Sessions | store::Change::Session(_)));
+        if sessions {
+            let mut working = std::mem::take(&mut app.notices.working);
+            let mut finished = Vec::new();
+            for session in app.state.sessions().iter().filter(|session| not_hidden(session)) {
+                if is_working(session) {
+                    working.insert(session.id.clone());
+                } else if working.remove(&session.id) && session.state == SessionState::Wait && !session.turn_failed {
+                    finished.push(session.id.clone());
+                }
             }
+            app.notices.working = working;
+            if let Some(first) = finished.first().cloned() {
+                let mut prompt = star_prompt(app);
+                for id in &finished {
+                    prompt = with_finished(prompt, id);
+                }
+                keep_star(app, &prompt, tx);
+                app.notices.armed = Some(first);
+            }
+        }
+        if sessions || matches!(change, Change::Store(store::Change::Seen)) {
+            announce_attention(app);
+        }
+    }
+
+    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+        let before = shown_toasts(app);
+        if tx.window_key() == Some(MAIN) {
+            tick_at(app, wall_now(), tx);
             cache_poll(app, tx);
         }
-        before != app.state.desk.ui().toasts
+        before != shown_toasts(app)
     }
+}
+
+fn lifetime(kind: ToastKind) -> f64 {
+    if kind == ToastKind::Error { 8000.0 } else { 4500.0 }
+}
+
+fn shown_toasts(app: &Atrium) -> Vec<ToastState> {
+    let mut shown = app.state.desk.ui().toasts.clone();
+    if let Some(held) = &app.notices.held
+        && !shown.iter().any(|toast| toast.id == held.id)
+    {
+        shown.push(ToastState { id: held.id, kind: held.kind, text: held.text.clone(), until: held.until });
+    }
+    shown.sort_by_key(|toast| toast.id);
+    shown
+}
+
+fn hover(app: &mut Atrium, id: u64, over: bool) {
+    let now = wall_now();
+    if over {
+        let Some(toast) = shown_toasts(app).into_iter().find(|toast| toast.id == id) else { return };
+        let remaining = app
+            .notices
+            .held
+            .as_ref()
+            .filter(|held| held.id == id)
+            .map(|held| held.remaining)
+            .unwrap_or_else(|| toast.until.map_or_else(|| lifetime(toast.kind), |until| (until - now).max(0.0)));
+        app.notices.held = Some(HeldToast { id, kind: toast.kind, text: toast.text, remaining, until: None });
+        app.notices.hovered = Some(id);
+    } else if app.notices.hovered == Some(id) {
+        app.notices.hovered = None;
+        if let Some(held) = &mut app.notices.held {
+            held.until = Some(now + held.remaining);
+        }
+    }
+}
+
+fn tick_at(app: &mut Atrium, now: f64, tx: &mut Tx) {
+    let effects = app.state.tick(now);
+    app.apply(effects, tx);
+    let current = app.notices.held.as_ref().and_then(|held| app.state.desk.ui().toasts.iter().find(|toast| toast.kind == held.kind && toast.text == held.text).cloned());
+    if let Some(current) = current
+        && app.notices.held.as_ref().is_some_and(|held| held.id != current.id)
+    {
+        let remaining = lifetime(current.kind);
+        app.notices.hovered = app.notices.hovered.map(|_| current.id);
+        app.notices.held =
+            Some(HeldToast { id: current.id, kind: current.kind, text: current.text, remaining, until: app.notices.hovered.map_or(Some(now + remaining), |_| None) });
+    }
+    if app.notices.held.as_ref().is_some_and(|held| held.until.is_some_and(|until| now >= until)) {
+        app.notices.held = None;
+    }
+}
+
+fn announce_attention(app: &mut Atrium) {
+    let queue = attention_queue(app.state.sessions().iter().filter(|session| not_hidden(session)), app.state.store.seen());
+    let ids: HashSet<String> = queue.iter().map(|item| item.session.id.clone()).collect();
+    if let Some(known) = &app.notices.attention_known {
+        let added: Vec<String> = queue
+            .iter()
+            .filter(|item| !known.contains(&item.session.id))
+            .map(|item| (t().common.notices.waiting_for_you)(display_name(&item.session.name, item.session.title.as_deref())))
+            .collect();
+        if !added.is_empty() {
+            app.notices.announcement = added.join(". ");
+        }
+    }
+    app.notices.attention_known = Some(ids);
+}
+
+fn attention_announcer(app: &Atrium) -> Option<El> {
+    app.notices.attention_known.as_ref()?;
+    Some(el().key("attention-announcer").size(1.0, 1.0).role("status").label(app.notices.announcement.clone()).live_region(LiveRegion::Polite))
 }
 
 fn wall_now() -> f64 {
@@ -94,18 +214,7 @@ fn cache_poll_at(app: &mut Atrium, now: f64, tx: &mut Tx) {
 }
 
 fn duration(ms: f64) -> String {
-    let seconds = (ms.max(0.0) as u64 + 500) / 1000;
-    let (minutes, hours) = (seconds / 60, seconds / 3600);
-    let words = &t().common.duration;
-    if seconds < 60 {
-        (words.seconds)(seconds as f64)
-    } else if minutes < 60 {
-        (words.minutes)(minutes as f64)
-    } else if hours < 24 {
-        (words.hours)(hours as f64, &format!("{:02}", minutes % 60))
-    } else {
-        (words.days)(hours as f64 / 24.0)
-    }
+    format::duration(&Words, ms as i64)
 }
 
 fn cache_text(alert: &CacheAlert) -> String {
@@ -152,15 +261,13 @@ fn trust_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     intro.push_str(words.never_trusted);
 
     let section = |title: &str, rows: &[String]| {
-        col()
-            .w_full()
-            .gap(sizes::SPACE_2)
-            .child(text(title).font(sizes::STRONG).color(colors.text).role("heading").label(title))
-            .child(
-                col().w_full().gap(sizes::SPACE_1).role("list").children(rows.iter().map(|code| {
-                    text(code.clone()).font(sizes::CODE).color(colors.text).wrap().role("listitem").label(code.clone())
-                })),
-            )
+        col().w_full().gap(sizes::SPACE_2).child(text(title).font(sizes::STRONG).color(colors.text).role("heading").label(title)).child(
+            col()
+                .w_full()
+                .gap(sizes::SPACE_1)
+                .role("list")
+                .children(rows.iter().map(|code| text(code.clone()).font(sizes::CODE).color(colors.text).wrap().role("listitem").label(code.clone()))),
+        )
     };
     let mut body = col().w_full().gap(sizes::SPACE_4).child(text(intro).font(sizes::BODY).color(colors.text).wrap());
     if !request.code.hooks.is_empty() {
@@ -190,19 +297,12 @@ fn trust_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         actions.push(Button::new("trust-folder", words.trust_folder).on_press(|app: &mut Atrium, tx: &mut Tx| answer(app, Some(Trust::Folder), tx)).build(theme));
     }
     actions.push(restricted);
-    Some(
-        Dialog::new("trust", words.title)
-            .wide()
-            .child(body)
-            .actions(actions)
-            .on_close(|app: &mut Atrium, tx: &mut Tx| answer(app, None, tx))
-            .build(theme, cx.window_size()),
-    )
+    Some(Dialog::new("trust", words.title).wide().child(body).actions(actions).on_close(|app: &mut Atrium, tx: &mut Tx| answer(app, None, tx)).build(theme, cx.window_size()))
 }
 
 /// The messages at the top, each a button that dismisses itself.
 fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
-    let shown = &app.state.desk.ui().toasts;
+    let shown = shown_toasts(app);
     if shown.is_empty() {
         return None;
     }
@@ -229,21 +329,168 @@ fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             .child(text(said.clone()).font(sizes::BODY).color(ink).wrap())
             .on_press(move |app: &mut Atrium, tx: &mut Tx| {
                 app.act(tx, |desk| desk.dismiss_toast(id));
+                if app.notices.held.as_ref().is_some_and(|held| held.id == id) {
+                    app.notices.held = None;
+                }
+                if app.notices.hovered == Some(id) {
+                    app.notices.hovered = None;
+                }
             });
         let content = theme.glass.iter().fold(content, |content, shadow| content.box_shadow(*shadow));
         let builder = if toast.kind == ToastKind::Error { Toast::alert(key) } else { Toast::new(key) };
-        builder
-            .label(said)
-            .content(content)
-            .on_hover_change(|app: &mut Atrium, over: bool, _: &mut Tx| app.notices.hovered = over)
-            .build()
+        builder.label(said).content(content).on_hover_change(move |app: &mut Atrium, over: bool, _: &mut Tx| hover(app, id, over)).build()
     });
     Some(row().absolute(0.0, sizes::SPACE_2).w_full().justify_center().child(col().w(width).gap(sizes::SPACE_2).children(toasts)))
 }
 
+fn star_prompt(app: &Atrium) -> StarPrompt {
+    parse_prompt(app.state.desk.kept("star-prompt").unwrap_or(&serde_json::Value::Null))
+}
+
+fn keep_star(app: &mut Atrium, prompt: &StarPrompt, tx: &mut Tx) {
+    let value = serde_json::to_value(prompt).unwrap_or(serde_json::Value::Null);
+    app.act(tx, |desk| desk.keep("star-prompt", value));
+}
+
+/// Marks the GitHub request as answered from Settings > About too.
+pub fn mark_starred(app: &mut Atrium, tx: &mut Tx) {
+    let prompt = ended(star_prompt(app));
+    keep_star(app, &prompt, tx);
+}
+
+fn looked(app: &Atrium) -> bool {
+    let Some(id) = app.notices.armed.as_deref() else { return false };
+    app.state.sessions().iter().find(|session| session.id == id).is_none_or(|session| attention_kind(session, app.state.store.seen()) != Some(AttentionKind::Finished))
+}
+
+fn notice_cards(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    let ready = match updater::status(app) {
+        Some(updater::Status::Ready(version)) => Some(version),
+        _ => None,
+    };
+    cards_with_ready(app, ready, cx)
+}
+
+fn cards_with_ready(app: &Atrium, ready: Option<String>, cx: &mut Cx<Atrium>) -> Option<El> {
+    let ui = app.state.desk.ui();
+    if ui.settings_open || ui.whats_new_open || ui.trust.is_some() || app.notices.switch_off.is_some() {
+        return None;
+    }
+    let blocked = app.state.sessions().iter().any(|session| matches!(attention_kind(session, app.state.store.seen()), Some(AttentionKind::Permission | AttentionKind::Question)));
+    let update_dismissed = app.state.desk.kept("update-card").and_then(serde_json::Value::as_str).unwrap_or_default();
+    let phone_done = app.state.desk.kept("phone-card").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let prompt = star_prompt(app);
+    let facts = NoticeFacts {
+        // not carried: the shared store drops limit questions and the linked-device list.
+        // Those cards stay hidden rather than showing state the window does not have.
+        limit: false,
+        blocked,
+        ready: ready.as_deref(),
+        update_dismissed,
+        can_restart: ready.is_some() && !scope::is_limited(app.state.store.scope()),
+        phone_done,
+        phone_possible: !scope::is_device(app.state.store.scope()),
+        devices: usize::MAX,
+        looked: looked(app),
+        star_due: app.state.store.device().is_none() && star_due(&prompt, wall_now()),
+    };
+    match notice_shown(&facts)? {
+        Notice::Update => ready.as_ref().map(|version| update_card(app, version, cx)),
+        Notice::Star => Some(star_card(app, cx)),
+        Notice::Limit | Notice::Phone => None,
+    }
+}
+
+fn dismiss_update(app: &mut Atrium, version: &str, tx: &mut Tx) {
+    app.act(tx, |desk| desk.keep("update-card", serde_json::Value::String(version.to_owned())));
+    app.notices.armed = None;
+}
+
+fn answer_star(app: &mut Atrium, prompt: StarPrompt, tx: &mut Tx) {
+    keep_star(app, &prompt, tx);
+    app.notices.armed = None;
+}
+
+fn update_card(app: &Atrium, version: &str, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let words = &t().common.app_card;
+    let dismissed = version.to_owned();
+    let close = TxHandler::new(move |app: &mut Atrium, tx: &mut Tx| dismiss_update(app, &dismissed, tx));
+    let later = Button::new("update-card-later", words.later).on_press(close.clone()).build(theme);
+    notice_card(
+        app,
+        "update-card",
+        icons::sized(icons::download(), sizes::ICON_SM).color(theme.colors.working),
+        words.title,
+        (words.text)(version),
+        Some((words.close, close)),
+        vec![restart_button(app, theme), later],
+        None,
+        cx,
+    )
+}
+
+const REPOSITORY: &str = "https://github.com/Fantomiald/open-space";
+
+fn star_card(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let words = &t().common.star;
+    let prompt = star_prompt(app);
+    let closing = prompt.clone();
+    let close = TxHandler::new(move |app: &mut Atrium, tx: &mut Tx| answer_star(app, ended(closing.clone()), tx));
+    let opening = prompt.clone();
+    let open = Button::new("star-card-open", words.star)
+        .tone(Tone::Primary)
+        .icon(icons::star())
+        .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            answer_star(app, ended(opening.clone()), tx);
+            let _ = tx.open_url(REPOSITORY);
+        })
+        .build(theme);
+    let waiting = prompt.clone();
+    let later =
+        Button::new("star-card-later", words.later).on_press(move |app: &mut Atrium, tx: &mut Tx| answer_star(app, postponed(waiting.clone(), wall_now()), tx)).build(theme);
+    notice_card(
+        app,
+        "star-card",
+        icons::sized(icons::star(), sizes::ICON_SM).color(theme.colors.permission),
+        words.title,
+        words.text.to_owned(),
+        Some((words.close, close)),
+        vec![open, later],
+        None,
+        cx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn notice_card(app: &Atrium, key: &str, icon: El, title: &str, said: String, close: Option<(&str, TxHandler)>, actions: Vec<El>, note: Option<El>, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let title_key = format!("{key}-title");
+    let mut head =
+        row().w_full().gap(sizes::SPACE_2).items_center().child(icon).child(text(title).key(title_key.clone()).font(sizes::STRONG).color(theme.colors.text).wrap().grow(1.0));
+    if let Some((name, handler)) = close {
+        head = head.child(icon_button(format!("{key}-close"), name, icons::close()).small().on_press(handler).build(theme));
+    }
+    let body = col()
+        .w_full()
+        .gap(sizes::SPACE_3)
+        .child(head)
+        .child(text(said).font(sizes::SMALL).color(theme.colors.text_secondary).wrap())
+        .child(row().gap(sizes::SPACE_2).children(actions))
+        .children(note);
+    card(app, body, cx).key(key).role("complementary").label(title).labelled_by(title_key)
+}
+
 /// A notice with what it asks in it, for the screen that owns the answer.
-pub fn card(_: &Atrium, _: El, _: &mut Cx<Atrium>) -> El {
-    el()
+pub fn card(app: &Atrium, content: El, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let width = cx.window_size().0;
+    let narrow = width < 40.0 * 16.0;
+    let ground = col().px(14.0).py(12.0).gap(sizes::SPACE_3).radius(sizes::RADIUS_LG).fill(theme.colors.field).border(sizes::BORDER, theme.colors.line);
+    let ground = if narrow { ground.pin(Some(8.0), None, Some(8.0), Some(8.0)) } else { ground.w(320.0).pin(None, None, Some(16.0), Some(16.0)) };
+    let ground = theme.menu.iter().fold(ground, |ground, shadow| ground.box_shadow(*shadow));
+    ground.child(content)
 }
 
 /// Asks what to do with a session's branch before switching it off.
@@ -265,16 +512,7 @@ fn answer_switch_off(app: &mut Atrium, session: &str, choice: SwitchOff, tx: &mu
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_choice(
-    key: &str,
-    icon: El,
-    title: &str,
-    detail: String,
-    tone: Tone,
-    session: String,
-    choice: SwitchOff,
-    theme: &Theme,
-) -> El {
+fn switch_choice(key: &str, icon: El, title: &str, detail: String, tone: Tone, session: String, choice: SwitchOff, theme: &Theme) -> El {
     let colors = &theme.colors;
     let (fill, edge, ink) = match tone {
         Tone::Primary => (colors.bubble_mine, colors.bubble_mine_edge, colors.accent),
@@ -306,10 +544,7 @@ fn switch_off_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let branches = scope::can(app.state.store.scope(), "branch", machine);
     let status = worktree.status.clone().unwrap_or_default();
     let mut body = col().w_full().gap(sizes::SPACE_3).child(
-        text(format!("{} {}{}", words.branch, worktree.branch, (words.has)(status.ahead as f64, status.dirty as f64)))
-            .font(sizes::BODY)
-            .color(theme.colors.text_secondary)
-            .wrap(),
+        text(format!("{} {}{}", words.branch, worktree.branch, (words.has)(status.ahead as f64, status.dirty as f64))).font(sizes::BODY).color(theme.colors.text_secondary).wrap(),
     );
     let working = background_work(&session);
     if !working.is_empty() {
@@ -330,10 +565,7 @@ fn switch_off_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         choices.push(switch_choice("switch-off-discard", icons::remove(), words.discard, words.discard_text.to_owned(), Tone::Danger, id, SwitchOff::Discard, theme));
     }
     body = body.child(col().w_full().gap(sizes::SPACE_2).children(choices));
-    let cancel = Button::new("switch-off-cancel", words.cancel)
-        .tone(Tone::Quiet)
-        .on_press(|app: &mut Atrium, _: &mut Tx| app.notices.switch_off = None)
-        .build(theme);
+    let cancel = Button::new("switch-off-cancel", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Atrium, _: &mut Tx| app.notices.switch_off = None).build(theme);
     Some(
         Dialog::new("switch-off", &(words.title)(name))
             .child(body)
@@ -369,11 +601,7 @@ fn joined(names: &[String]) -> String {
     }
     let conjunction = if atrium_core::words::language() == "fr" { "et" } else { "and" };
     let before = first.join(", ");
-    if atrium_core::words::language() == "fr" || first.len() == 1 {
-        format!("{before} {conjunction} {last}")
-    } else {
-        format!("{before}, {conjunction} {last}")
-    }
+    if atrium_core::words::language() == "fr" || first.len() == 1 { format!("{before} {conjunction} {last}") } else { format!("{before}, {conjunction} {last}") }
 }
 
 fn restart(app: &mut Atrium, tx: &mut Tx) {
@@ -410,11 +638,7 @@ fn restart_warning(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let names = busy_names(app);
     let said = (words.restart_busy)(names.len() as f64, &joined(&names));
     let cancel = Button::new("update-warning-cancel", words.cancel).on_press(|app: &mut Atrium, _: &mut Tx| app.notices.restart_warning = false).build(theme);
-    let anyway = Button::new("update-warning-anyway", words.restart_anyway)
-        .tone(Tone::Primary)
-        .on_press(|app: &mut Atrium, tx: &mut Tx| restart(app, tx))
-        .build(theme)
-        .autofocus();
+    let anyway = Button::new("update-warning-anyway", words.restart_anyway).tone(Tone::Primary).on_press(|app: &mut Atrium, tx: &mut Tx| restart(app, tx)).build(theme).autofocus();
     Some(
         Dialog::new("update-warning", words.restart_question)
             .child(text(said).font(sizes::BODY).color(theme.colors.text_secondary).wrap())

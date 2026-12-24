@@ -1,5 +1,5 @@
 use atrium_core::net::link::News;
-use atrium_core::protocol;
+use atrium_core::protocol::{self, Session};
 use rune::{Cx, El, Env, Runtime};
 use serde_json::{Value, json};
 
@@ -94,4 +94,31 @@ fn restart_warns_before_cutting_short_a_busy_session() {
     assert!(rt.accessibility_json().to_string().contains(&(words.restart_busy)(1.0, "Ada")));
     click(&mut rt, "update-warning-cancel");
     assert!(rt.elements().iter().all(|one| one.key.as_deref() != Some("update-warning-dialog")));
+}
+
+fn busy_session(extra: Value) -> Session {
+    let mut session = json!({ "id": "s", "name": "Lina", "cwd": "/w", "state": "wait", "turns": 1, "permissions": [], "subagents": [], "lastSeq": 1 });
+    for (key, value) in extra.as_object().expect("an object") {
+        session[key] = value.clone();
+    }
+    serde_json::from_value(session).expect("a session")
+}
+
+/// finds the sessions with a turn under way
+#[test]
+fn restart_busy_sessions_with_a_turn_under_way() {
+    for state in ["closed", "error", "wait"] {
+        assert!(!super::busy(&busy_session(json!({ "state": state }))), "{state}");
+    }
+    for state in ["starting", "work", "perm"] {
+        assert!(super::busy(&busy_session(json!({ "state": state }))), "{state}");
+    }
+}
+
+/// counts the sub-agents, the background commands and the planned wake-ups as work too
+#[test]
+fn restart_busy_sessions_with_other_work() {
+    assert!(super::busy(&busy_session(json!({ "subagents": [{ "id": "t1", "name": "Bob", "type": "Explore" }] }))));
+    assert!(super::busy(&busy_session(json!({ "background": [{ "id": "b1", "description": "npm run dev" }] }))));
+    assert!(super::busy(&busy_session(json!({ "scheduled": 1 }))));
 }

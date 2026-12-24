@@ -115,7 +115,8 @@ fn a_toast_is_announced_and_kept_in_the_logs() {
     assert_eq!(toast["role"], "status");
     assert_eq!(toast["name"], "copied");
     assert!(has_state(&toast, "live-polite"), "{toast}");
-    assert!(window.rt.state.state.accounts.log_lines().iter().any(|line| line.text == "copied"), "the toast stays in Settings > Logs");
+    let line = window.rt.state.state.accounts.log_lines().into_iter().find(|line| line.text == "copied").expect("the toast in Settings > Logs");
+    assert!(line.at > 1_000_000_000_000.0, "the log keeps the wall-clock time, not Rune's app-start clock: {}", line.at);
 }
 
 #[test]
@@ -133,12 +134,25 @@ fn a_toast_stays_while_the_pointer_is_on_it() {
     let [x, y, width, height] = element(&window, "toast-1").rect;
     window.rt.pointer_move(x + width / 2.0, y + height / 2.0);
     window.frame();
-    window.rt.frame(6.0);
-    assert_eq!(window.rt.state.state.desk.ui().toasts.len(), 1, "hover pauses its timer");
+    window.rt.update(|app, tx| super::tick_at(app, epoch_ms() + 6000.0, tx));
+    window.frame();
+    assert!(window.rt.elements().iter().any(|one| one.key.as_deref() == Some("toast-1")), "hover keeps it even after the state timer ends");
     window.rt.pointer_move(0.0, 0.0);
-    window.rt.frame(0.1);
-    window.rt.frame(5.0);
-    assert!(window.rt.state.state.desk.ui().toasts.is_empty(), "leaving resumes the timer");
+    window.frame();
+    window.rt.update(|app, tx| super::tick_at(app, epoch_ms() + 100.0, tx));
+    window.frame();
+    assert!(window.rt.elements().iter().any(|one| one.key.as_deref() == Some("toast-1")), "leaving preserves the time that was left");
+    let [x, y, width, height] = element(&window, "toast-1").rect;
+    window.rt.pointer_move(x + width / 2.0, y + height / 2.0);
+    window.frame();
+    window.rt.update(|app, tx| super::tick_at(app, epoch_ms() + 6000.0, tx));
+    window.frame();
+    assert!(window.rt.elements().iter().any(|one| one.key.as_deref() == Some("toast-1")), "pointing at it again pauses it again");
+    window.rt.pointer_move(0.0, 0.0);
+    window.frame();
+    window.rt.update(|app, tx| super::tick_at(app, epoch_ms() + 5000.0, tx));
+    window.frame();
+    assert!(window.rt.elements().iter().all(|one| one.key.as_deref() != Some("toast-1")), "the rest of the timer runs after leaving");
 }
 
 #[test]
@@ -276,4 +290,117 @@ fn a_send_failure_keeps_the_question_and_the_session() {
     click(&mut window, "switch-off-keep");
     assert_eq!(window.opened(), Some("a"));
     assert!(window.rt.elements().iter().any(|one| one.key.as_deref() == Some("switch-off-dialog")));
+}
+
+fn card_session(id: &str, state: &str, turns: u64) -> Value {
+    json!({ "id": id, "name": id, "state": state, "turns": turns, "lastSeq": turns, "subagents": [], "permissions": [] })
+}
+
+fn show_star(window: &mut Window, id: &str) {
+    window.rt.update(|app, tx| {
+        app.act(tx, |desk| {
+            desk.keep(
+                "star-prompt",
+                json!({
+                    "days": ["2026-12-20", "2026-12-21", "2026-12-22"],
+                    "finished": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
+                    "later": 0,
+                    "postponed": 0,
+                    "over": false
+                }),
+            )
+        });
+    });
+    live(window, json!({ "t": "hello", "sessions": [] }));
+    live(window, json!({ "t": "session", "session": card_session(id, "work", 0) }));
+    live(window, json!({ "t": "session", "session": card_session(id, "wait", 1) }));
+    window.rt.update(|app, tx| {
+        let effects = app.state.mark_seen(id, true);
+        app.apply(effects, tx);
+    });
+    window.frame();
+}
+
+fn fresh_window() -> Window {
+    let (outbox, _news) = nowhere();
+    Window::new(outbox)
+}
+
+#[test]
+fn the_star_waits_for_a_finished_turn_to_be_looked_at() {
+    let mut window = fresh_window();
+    window.rt.update(|app, tx| {
+        app.act(tx, |desk| desk.keep("star-prompt", json!({ "days": ["1", "2", "3"], "finished": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"], "later": 0 })));
+    });
+    live(&mut window, json!({ "t": "hello", "sessions": [] }));
+    live(&mut window, json!({ "t": "session", "session": card_session("a", "work", 0) }));
+    live(&mut window, json!({ "t": "session", "session": card_session("a", "wait", 1) }));
+    assert!(window.rt.elements().iter().all(|one| one.key.as_deref() != Some("star-card")), "an unread finished turn does not arm the card");
+    window.rt.update(|app, tx| {
+        let effects = app.state.mark_seen("a", true);
+        app.apply(effects, tx);
+    });
+    window.frame();
+    let card = a11y(&window, "star-card");
+    assert_eq!(card["role"], "complementary");
+    assert_eq!(card["name"], atrium_core::words::t().common.star.title);
+    let buttons = window.names("button");
+    let words = &atrium_core::words::t().common.star;
+    for name in [words.star, words.later, words.close] {
+        assert!(buttons.iter().any(|button| button == name), "{buttons:?}");
+    }
+}
+
+#[test]
+fn star_later_postpones_and_close_ends_the_prompt() {
+    let mut later = fresh_window();
+    show_star(&mut later, "a");
+    click(&mut later, "star-card-later");
+    let prompt = atrium_core::state::accounts::star::parse_prompt(later.rt.state.state.desk.kept("star-prompt").unwrap_or(&Value::Null));
+    assert_eq!(prompt.postponed, 1);
+    assert!(prompt.later > epoch_ms());
+    assert!(!prompt.over);
+    assert!(later.rt.elements().iter().all(|one| one.key.as_deref() != Some("star-card")));
+
+    let mut closed = fresh_window();
+    show_star(&mut closed, "a");
+    click(&mut closed, "star-card-close");
+    let prompt = atrium_core::state::accounts::star::parse_prompt(closed.rt.state.state.desk.kept("star-prompt").unwrap_or(&Value::Null));
+    assert!(prompt.over);
+    assert!(closed.rt.elements().iter().all(|one| one.key.as_deref() != Some("star-card")));
+}
+
+#[test]
+fn settings_and_permission_questions_cover_the_star() {
+    let mut window = fresh_window();
+    show_star(&mut window, "a");
+    window.rt.update(|app, tx| app.act(tx, |desk| desk.open_settings(true, None, None)));
+    window.frame();
+    assert!(window.rt.elements().iter().all(|one| one.key.as_deref() != Some("star-card")));
+    window.rt.update(|app, tx| app.act(tx, |desk| desk.open_settings(false, None, None)));
+    window.frame();
+    assert!(window.rt.elements().iter().any(|one| one.key.as_deref() == Some("star-card")));
+    live(&mut window, json!({ "t": "session", "session": card_session("b", "perm", 1) }));
+    assert!(window.rt.elements().iter().all(|one| one.key.as_deref() != Some("star-card")));
+}
+
+#[test]
+fn only_a_newly_waiting_session_is_announced() {
+    let mut window = fresh_window();
+    live(&mut window, json!({ "t": "hello", "sessions": [card_session("a", "wait", 1)] }));
+    assert!(a11y(&window, "attention-announcer")["name"].as_str().unwrap_or_default().is_empty(), "the first snapshot is not announced");
+    live(&mut window, json!({ "t": "session", "session": card_session("b", "wait", 1) }));
+    let expected = (atrium_core::words::t().common.notices.waiting_for_you)("b");
+    assert_eq!(a11y(&window, "attention-announcer")["name"], expected);
+    live(&mut window, json!({ "t": "session", "session": card_session("b", "wait", 1) }));
+    assert_eq!(a11y(&window, "attention-announcer")["name"], expected, "the same session is not announced twice");
+}
+
+#[test]
+fn the_notice_layer_does_not_block_the_session_list() {
+    let mut window = fresh_window();
+    live(&mut window, json!({ "t": "hello", "sessions": [card_session("a", "wait", 1), card_session("b", "wait", 1)] }));
+    assert_eq!(window.opened(), Some("a"));
+    click(&mut window, "b");
+    assert_eq!(window.opened(), Some("b"));
 }
