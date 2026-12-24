@@ -25,7 +25,7 @@ use atrium_core::state::teams::Change as Teams;
 use atrium_core::state::teams::graph as shapes;
 use atrium_core::state::teams::graph::{LEAD, START};
 use atrium_core::state::teams::{edit, runs};
-use atrium_core::state::{Change, Effects};
+use atrium_core::state::{Change, Effects, store};
 use atrium_core::words::t;
 use rune::{Cx, DragHandler, El, Key, KeyEvent, LineCap, PointerButton, Shape, Tx, canvas, col, el, row, text};
 use rune_kit::headless::node_graph::{GridStyle, NodeGraph, NodeGraphLook, PortStyle, eval_cubic};
@@ -99,6 +99,8 @@ pub struct Graph {
     /// where what is asked of a board that is gone goes
     nowhere: Board,
     ticked: f64,
+    /// the pipelines of this connection were heard: the server says it is there a moment before
+    heard: bool,
     /// the list of `model_select` that is open
     models_open: bool,
     /// `--part graph`: the pipeline and the run shown
@@ -255,7 +257,9 @@ fn keys(app: &mut Atrium, id: &str, event: &KeyEvent, ahead: bool, tx: &mut Tx) 
         return false;
     }
     let Some(board) = app.graph.boards.get(id).filter(|board| board.draft.is_some()) else { return false };
-    let typing = tx.focused().is_some_and(|key| key.starts_with(&panel::field_key(id, "")));
+    // in any text, those of the page around the canvas too
+    let typing = tx.focused().is_some_and(|key| tx.input_caret(key).is_some());
+    let own_text = tx.focused().is_some_and(|key| key.starts_with(&panel::field_key(id, "")));
     let graph = board.key();
     let own = |rest: &str| tx.focused().and_then(|key| key.strip_prefix(&format!("{graph}:{rest}:"))).map(str::to_owned);
     let (card, link) = (own("node"), own("edge").or_else(|| own("edge-label")));
@@ -276,8 +280,8 @@ fn keys(app: &mut Atrium, id: &str, event: &KeyEvent, ahead: bool, tx: &mut Tx) 
     }
     match event.key {
         Key::Escape if board.idle() && board.ui.select.is_none() => {
-            // the field of another part of the page keeps its own
-            if ahead && card.is_none() && link.is_none() && !typing && tx.focused().is_some_and(|key| key != graph) && !tx.focus_within(&panel::key(id)) {
+            // what the page puts around has its own use of it first
+            if ahead && card.is_none() && link.is_none() && !own_text && tx.focused().is_some_and(|key| key != graph) && !tx.focus_within(&panel::key(id)) {
                 return false;
             }
             escaped(app, id, typing, tx)
@@ -346,6 +350,7 @@ impl Place for Graph {
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         let ids: Vec<String> = app.graph.boards.keys().cloned().collect();
         match change {
+            Change::Store(store::Change::Server) => app.graph.heard = false,
             Change::Teams(Teams::Rewritten(team)) => {
                 let lost = on(app, team, |board, app| {
                     let lost = board.draft.as_mut().is_some_and(|draft| draft.follow(&app.state.teams, tx));
@@ -358,6 +363,7 @@ impl Place for Graph {
                 }
             }
             Change::Teams(Teams::Pipelines) => {
+                app.graph.heard = true;
                 for id in ids {
                     let state = &app.state.teams.pipelines();
                     if id != NEW && !state.teams.iter().any(|team| team.id == id) && !state.runs.iter().any(|run| run.id == id) {
@@ -389,7 +395,7 @@ impl Place for Graph {
         let mut effects = Effects::default();
         for id in ids {
             changed |= on(app, &id, |board, app| {
-                let mut changed = board.draft.as_mut().is_some_and(|draft| draft.send(&mut app.state, false, &mut effects, tx));
+                let mut changed = board.draft.as_mut().is_some_and(|draft| draft.send(&mut app.state, app.graph.heard, false, &mut effects, tx));
                 if !board.mounted || board.window.as_deref() != tx.window_key() {
                     return changed;
                 }
@@ -471,7 +477,7 @@ fn close(app: &mut Atrium, id: &str, tx: &mut Tx) {
     on(app, id, |board, app| {
         board.mounted = false;
         if let Some(draft) = &mut board.draft {
-            draft.send(&mut app.state, true, &mut effects, tx);
+            draft.send(&mut app.state, app.graph.heard, true, &mut effects, tx);
         }
     });
     app.apply(effects, tx);

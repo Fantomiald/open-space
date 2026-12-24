@@ -82,15 +82,19 @@ impl Draft {
         unsaved
     }
 
-    /// Sends what waits, when its time has come or `now`. The answer: whether what is shown changed.
-    pub fn send(&mut self, state: &mut State, now: bool, effects: &mut Effects, tx: &mut Tx) -> bool {
+    /// Sends what waits, when its time has come or `now`. `heard`: the pipelines of this connection are known, without
+    /// which what was saved elsewhere meanwhile would be written over. The answer: whether what is shown changed.
+    pub fn send(&mut self, state: &mut State, heard: bool, now: bool, effects: &mut Effects, tx: &mut Tx) -> bool {
         let Self { id: Some(id), input, save, revision, .. } = self else { return false };
-        let send = |input: &TeamInput| match saved(state, Some(id), *revision, input, effects) {
-            Ok(()) => Saving::Sent,
-            // the server's one is on its way here: `follow` tells it
-            Err(NotSaved::Elsewhere) => Saving::Sent,
-            Err(NotSaved::NoServer) => Saving::Away(t().teams.no_server.to_owned()),
-            Err(why) => Saving::Refused(said(&why)),
+        let send = |input: &TeamInput| {
+            let answer = if heard { saved(state, Some(id), *revision, input, effects) } else { Err(NotSaved::NoServer) };
+            match answer {
+                Ok(()) => Saving::Sent,
+                // the server's one is on its way here: `follow` tells it
+                Err(NotSaved::Elsewhere) => Saving::Sent,
+                Err(NotSaved::NoServer) => Saving::Away(t().teams.no_server.to_owned()),
+                Err(why) => Saving::Refused(said(&why)),
+            }
         };
         if now { !save.flush(input, tx, send) } else { save.poll(input, tx, send) }
     }

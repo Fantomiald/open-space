@@ -29,14 +29,20 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         "" => el(),
         RUN => run(app, RUN, cx),
         "run-wide" => run_in(app, RUN, Run { upright: false, open: Rc::new(|_, _, _| {}), go: None }, cx),
-        "prompt" => editor_in(
-            app,
-            T,
-            Around { prompt: Some(el().key("prompt").size(100.0, 40.0)), side: Some(el().role("status").label("What its page shows").size(10.0, 10.0)), ..Around::default() },
-            cx,
-        ),
+        "prompt" => {
+            editor_in(app, T, Around { prompt: Some(page_field(app)), side: Some(el().role("status").label("What its page shows").size(10.0, 10.0)), ..Around::default() }, cx)
+        }
         team => editor(app, team, cx),
     }
+}
+
+/// A text field of the page over the canvas. Its text is kept with that of the search, not on screen here.
+fn page_field(app: &Atrium) -> El {
+    let typed = app.graph.boards.get(T).and_then(|board| board.ui.texts.get(&fields::Text::Search)).map(|typing| typing.edit.clone());
+    fn kept(app: &mut Atrium) -> &mut rune::TextEdit {
+        &mut app.graph.board(T).ui.texts.entry(fields::Text::Search).or_default().edit
+    }
+    crate::kit::Field::new("prompt", "Prompt", &typed.unwrap_or_default()).on_edit(kept).build(&app.look.theme)
 }
 
 fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
@@ -455,6 +461,9 @@ fn without_the_server_nothing_is_lost_and_it_is_said() {
     assert!(desk.saved().is_empty());
     desk.up.store(true, Ordering::SeqCst);
     desk.hears(json!({ "t": "hello", "sessions": [], "roots": ["/work"], "preferences": { "language": "en" } }));
+    desk.rests();
+    assert!(desk.saved().is_empty(), "not before the pipelines of now are known");
+    desk.hears(teams(&three(), &[]));
     desk.rests();
     let sent = desk.saved();
     assert_eq!(sent.len(), 1, "{sent:?}");
@@ -961,4 +970,54 @@ fn in_a_narrow_window_the_panel_is_a_sheet_over_the_foot_of_the_canvas() {
     desk.tap(at);
     let ([x, y, w, h], pane) = (desk.rect(&panel::key(T)), desk.rect(&format!("pane-{T}")));
     assert!(x < 2.0 && w > 890.0 && (y + h - pane[1] - pane[3]).abs() < 3.0 && (h / pane[3] - 0.72).abs() < 0.02, "{x} {y} {w} {h} {pane:?}");
+}
+
+#[test]
+fn what_was_saved_while_the_server_was_away_is_not_overwritten_when_it_is_back() {
+    for closed in [false, true] {
+        let mut desk = Desk::of(&three());
+        desk.up.store(false, Ordering::SeqCst);
+        desk.rt.update(|app, tx| app.hear(News::Gone, tx));
+        let from = desk.card("c");
+        desk.drag(from, [from[0] + 100.0, from[1]]);
+        desk.rests();
+        desk.up.store(true, Ordering::SeqCst);
+        // the server is there a moment before its pipelines are heard
+        desk.hears(json!({ "t": "hello", "sessions": [], "roots": ["/work"], "preferences": { "language": "en" } }));
+        if closed {
+            desk.shows("");
+        }
+        desk.rests();
+        let mut theirs = three();
+        theirs.push(member("d", &["b"]));
+        desk.hears(teams(&theirs, &[]));
+        desk.rests();
+        assert!(desk.saved().is_empty(), "closed {closed}");
+        assert!(desk.rt.state.state.desk.ui().toasts.iter().any(|toast| toast.text.starts_with("Release: ")), "said, closed {closed}");
+        if !closed {
+            assert_eq!(desk.draft().members.len(), 4, "theirs is shown");
+        }
+    }
+}
+
+#[test]
+fn the_keys_of_a_field_of_the_page_stay_its_own() {
+    let mut desk = Desk::new("prompt", &[teams(&three(), &[])]);
+    let at = desk.card("c");
+    desk.drag(at, [at[0] - 100.0, at[1]]);
+    let at = desk.card("b");
+    desk.tap(at);
+    let moved = desk.draft().clone();
+    desk.click("prompt");
+    assert_eq!(desk.focused(), "prompt");
+    desk.types("hello");
+    for letter in ["z", "z", "y", "d"] {
+        desk.cmd(letter, false);
+        assert_eq!(desk.draft(), &moved, "Cmd+{letter}");
+    }
+    // Escape leaves the field first, as in the panel
+    desk.key(Key::Escape);
+    assert!(desk.focused().is_empty() && desk.board().ui.open.is_some(), "{}", desk.focused());
+    desk.cmd("z", false);
+    assert_ne!(desk.draft(), &moved, "out of the field they are the editor's again");
 }
