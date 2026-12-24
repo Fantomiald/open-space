@@ -154,12 +154,8 @@ fn queue(app: &Atrium, session: &Session) -> Option<El> {
             .child(tools)
     });
     let list = col().key(format!("queue-list-{id}")).w_full().max_h(144.0).gap(4.0).role("list").scroll(ScrollSpec::default()).children(items);
-    Some(lined(app, "box-queue", col().w_full().pl(14.0).pr(8.0).py(8.0).gap(4.0)).role("region").label(words.queue_label).child(head).child(list))
-}
-
-/// `el` with the hairline that parts it from what is under it.
-fn lined(app: &Atrium, key: &str, el: El) -> El {
-    col().key(key.to_owned()).w_full().child(el).child(rune::el().w_full().h(sizes::BORDER).fill(app.look.theme.colors.tint_2))
+    let inside = col().w_full().pl(14.0).pr(8.0).py(8.0).gap(4.0).role("region").label(words.queue_label).child(head).child(list);
+    Some(col().key("box-queue").w_full().child(inside).child(el().w_full().h(sizes::BORDER).fill(c.tint_2)))
 }
 
 /// A line that says something of the session, with what can be done about it.
