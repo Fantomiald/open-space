@@ -52,8 +52,21 @@ pub struct Config {
     pub passthrough: Vec<String>,
 }
 
+/// Windows would read "////" as a share of no name. Node reads two separators so only when a server and a share follow:
+/// else they are the root of the drive.
+#[cfg(windows)]
+fn one_root(path: &str) -> &str {
+    let separator = |c: char| c == '/' || c == '\\';
+    let bare = path.trim_start_matches(separator);
+    let separators = path.len() - bare.len();
+    let share = separators == 2 && bare.split(separator).filter(|part| !part.is_empty()).nth(1).is_some();
+    if separators < 2 || share { path } else { &path[separators - 1..] }
+}
+
 /// `path.resolve(path)`: absolute, with no `.` nor `..` left, without following links.
 pub fn resolve(path: &str) -> PathBuf {
+    #[cfg(windows)]
+    let path = one_root(path);
     // only an empty path or a gone working folder fail
     let absolute = std::path::absolute(path).or_else(|_| std::env::current_dir()).unwrap_or_else(|_| PathBuf::from(path));
     let mut resolved = PathBuf::new();
@@ -147,6 +160,18 @@ mod tests {
             assert_eq!((config.max_live, config.max_live_locked), (12, false), "{raw:?}");
         }
         assert!(!load(&[]).max_live_locked);
+    }
+
+    /// Node reads two separators as a share only when a server and a share follow.
+    #[cfg(windows)]
+    #[test]
+    fn takes_separators_that_name_no_share_for_the_root_of_the_drive() {
+        let root = resolve("\\");
+        for (path, rest) in [("//", ""), ("////", ""), (r"\\\\", ""), ("//alone", "alone"), ("////a/b", r"a\b")] {
+            assert_eq!(resolve(path), root.join(rest), "{path}");
+        }
+        assert_eq!(resolve(r"\\host\share\x").to_str(), Some(r"\\host\share\x"));
+        assert_eq!(resolve("//host/share/x").to_str(), Some(r"\\host\share\x"));
     }
 
     #[test]
