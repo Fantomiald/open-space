@@ -7,7 +7,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{Value, json};
 use shared::accounts::agents::{MAX_AGENTS, PRESETS, is_preset, library_of, parse_agent, preset_agents, without_first_name};
 
-use super::crew::{LegacyAgent, read_json};
+use super::crew::{LegacyAgent, read_stored_object};
 use crate::base::json::{self, as_json};
 use crate::base::stored_file::write_whole;
 use crate::i18n::st;
@@ -55,10 +55,7 @@ impl Agents {
 
     /// Err: the new names could not be saved, the agents are read all the same.
     pub fn load(&mut self) -> io::Result<()> {
-        if let Some(raw) = read_json(&self.file) {
-            if !raw.is_object() {
-                return Ok(());
-            }
+        if let Some(raw) = read_stored_object(&self.file) {
             self.saved.clear();
             for mut agent in json::as_array(&raw["agents"]).iter().filter_map(parse_agent) {
                 if self.saved.iter().any(|each| each.id == agent.id) {
@@ -309,12 +306,13 @@ mod tests {
     }
 
     #[test]
-    fn leaves_a_file_that_is_no_object_and_takes_no_more_than_sixty_agents_of_the_users() {
+    fn sets_aside_a_file_that_is_no_object_and_takes_no_more_than_sixty_agents_of_the_users() {
         let folder = folder();
         let file = folder.path().join("agents.json");
         std::fs::write(&file, "[1]").unwrap();
         let mut agents = loaded(&file);
-        assert!(agents.renamed.is_empty());
+        let aside = std::fs::read_dir(folder.path()).unwrap().flatten().find(|entry| entry.file_name().to_string_lossy().starts_with("agents.json.corrupt-")).expect("set aside");
+        assert_eq!(std::fs::read_to_string(aside.path()).unwrap(), "[1]");
         for n in 0..MAX_AGENTS {
             assert!(agents.save(of(&format!("own-{n}"), "n", "")).unwrap());
         }

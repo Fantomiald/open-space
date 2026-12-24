@@ -292,9 +292,9 @@ impl TrustedFolders {
         Self { folders: BTreeSet::new(), saved: Json::new(), file }
     }
 
-    /// Nothing is trusted when there is no file yet, or one that cannot be read.
+    /// Nothing is trusted when there is no file yet, or one that cannot be read: that one is moved aside.
     pub fn load(&mut self) {
-        let Some(Value::Object(saved)) = read_regular(&self.file).and_then(|text| json::parse(&text)) else { return };
+        let Some(Value::Object(saved)) = stored_file::read_stored_json(&self.file, Value::is_object, |message| eprintln!("Atrium: {message}")) else { return };
         self.folders =
             saved.get("folders").map(as_array).unwrap_or_default().iter().map(|folder| as_string(folder, "")).filter(|folder| !folder.is_empty()).map(str::to_owned).collect();
         self.saved = saved;

@@ -13,6 +13,14 @@ use std::path::{Path, PathBuf};
 
 use ring::rand::{SecureRandom, SystemRandom};
 
+/// Whether a copy of `file` set aside as damaged is beside it (base/stored_file.rs): what it listed is not all known, and
+/// what it named is not to be removed.
+pub fn was_set_aside(file: &Path) -> bool {
+    let Some((folder, name)) = file.parent().zip(file.file_name().and_then(|name| name.to_str())) else { return false };
+    let copy = format!("{name}.corrupt-");
+    fs::read_dir(folder).is_ok_and(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().starts_with(&copy)))
+}
+
 /// What a regular file holds; None for anything else. A folder someone else wrote may hold a link to an endless file where
 /// a settings file is expected.
 fn read_regular_bytes(file: &Path) -> Option<Vec<u8>> {

@@ -23,7 +23,7 @@ use shared::types::{ActiveHour, CacheRequest, ConversationSpan, CostReport, Mode
 
 use super::record::{CacheTrail, answer_usage, follow_record, parse_time};
 use crate::base::json::{self, Value, as_array, as_json, as_number, as_string};
-use crate::base::stored_file::write_whole;
+use crate::base::stored_file::{read_stored_json, write_whole};
 
 /// Bump when the cache's format changes: an older cache is then dropped and rebuilt.
 const CACHE_VERSION: u8 = 2;
@@ -632,7 +632,8 @@ fn strings(value: &Value) -> Vec<String> {
 /// What a cache file holds; nothing when it is missing, unreadable or of another version: everything is read again.
 fn load(cache_file: &Path) -> Ordered<String, Totals> {
     let mut files = Ordered::default();
-    let Some(raw) = fs::read(cache_file).ok().and_then(|bytes| json::parse(&String::from_utf8_lossy(&bytes))) else {
+    // one that does not read is moved aside: the totals of conversations since deleted are nowhere else
+    let Some(raw) = read_stored_json(cache_file, Value::is_object, |message| eprintln!("Atrium: {message}")) else {
         return files;
     };
     if raw["version"].as_f64() != Some(f64::from(CACHE_VERSION)) {
@@ -1114,8 +1115,8 @@ mod tests {
             let locked = files.main.with_file_name("locked.jsonl");
             fs::write(&locked, Answer { input: 100, ..answer("m2", at(9, 0)) }.line()).unwrap();
             fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
-            fs::create_dir_all(files.cache.join("in the way")).unwrap();
             let ledger = files.ledger();
+            fs::create_dir_all(files.cache.join("in the way")).unwrap();
             assert_eq!(sum(&report(&ledger, false).await)[0], 5.0);
             {
                 let told = files.told.borrow();

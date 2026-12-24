@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::base::json::{self, Json};
-use crate::base::stored_file::write_whole;
+use crate::base::stored_file::{read_stored_json, write_whole};
 use crate::base::text;
 use shared::types::CrewMember;
 
@@ -36,7 +36,13 @@ fn is_self(entry: &Json) -> bool {
     entry.get("self") == Some(&Value::Bool(true))
 }
 
-/// The JSON of a file, None when there is none or it cannot be read.
+/// A file of OFFICE_DIR, None when there is none. One that cannot be read, or holds no object, is moved aside and told: the
+/// next save replaces nothing.
+pub(super) fn read_stored_object(file: &std::path::Path) -> Option<Value> {
+    read_stored_json(file, Value::is_object, |message| eprintln!("Atrium: {message}"))
+}
+
+/// The JSON of a file that is not ours to move, None when there is none or it cannot be read.
 pub(super) fn read_json(file: &std::path::Path) -> Option<Value> {
     json::parse(&String::from_utf8_lossy(&fs::read(file).ok()?))
 }
@@ -47,7 +53,7 @@ impl Crew {
     }
 
     pub fn load(&mut self) {
-        let raw = read_json(&self.file).unwrap_or_default();
+        let raw = read_stored_object(&self.file).unwrap_or_default();
         self.entries = json::as_array(&raw["members"]).iter().filter_map(|entry| entry.as_object().cloned()).collect();
         self.legacy = self
             .entries

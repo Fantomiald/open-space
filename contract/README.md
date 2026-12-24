@@ -39,8 +39,11 @@ The Rust server is more careful than today's with some files, and `disk.test.ts`
 - `trusted-folders.json` and a machine of `machines.json` keep a field the server does not know; today's drops it.
 - A file it writes again is readable by the user's account only (0600): `accounts.json`, a mod's `mod.json`,
   `mods-seen.json`, `mods-trashed.json` and `secret`, which today's server leaves readable by the computer's other users.
-- A `triggers.json`, `trigger-keys.json` or `teams.json` it cannot read is moved aside, whole. Today's leaves it where it
-  is, to be written over by the next save.
+- A file of the user's own it cannot read is moved aside, whole (`<name>.corrupt-<time>`), and said: today's does so for
+  some, and leaves the others (`accounts.json`, `agents.json`, `triggers.json`, `teams.json`, a mod's files…) to be
+  written over by the next save.
+- While a `sessions.json` or `mods-trashed.json` set aside is still there, it keeps the browser profiles of sessions and
+  the variables of mods it cannot name.
 - It writes no `bin/playwright-filter.mjs`: the program is its own filter (`atrium-server playwright-filter`).
 - A page is cut off past 8 MB still to read of what it did not ask for, or past 128 MB of answers it asked for. Today's
   counts both together and only when news arrives: it cuts a page still receiving long threads, and holds any amount
@@ -77,6 +80,13 @@ what users' data goes through.
 - Dates, folders and keys are blanks (`{{ago 2d}}`, `{{work}}`, `{{vapid}}`), filled at each run.
 - Its bots make the server call Telegram: a proxy of the test refuses every call that leaves (`NODE_USE_ENV_PROXY`,
   `HTTPS_PROXY`), so a server under test must honour them. With a Node older than 22.21 these tests are skipped.
+
+## There and back
+
+`both-ways.test.ts` opens one data folder, with 2,300 made up sessions, with today's server, then with the server of
+`ATRIUM_SERVER_CMD`, then with today's again, each making changes, and reads every file between two: nothing one wrote
+may be lost by the other. It also kills each in the middle of its writes, and damages the files the other one reads.
+Without `ATRIUM_SERVER_CMD` it is left out.
 
 ## The MCP tools
 

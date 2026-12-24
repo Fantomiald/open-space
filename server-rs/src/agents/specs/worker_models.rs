@@ -2,7 +2,6 @@
 //! OFFICE_DIR/worker-models.json (0600, written atomically) so the launcher lists them before a first session of this run;
 //! its other options likewise, in worker-options.json.
 
-use std::fs;
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -12,7 +11,7 @@ use shared::accounts::providers::is_worker_cli;
 use shared::types::{Record, WorkerCli, WorkerModel, WorkerOption};
 
 use crate::base::json::{self, as_array, as_json};
-use crate::base::stored_file::write_whole;
+use crate::base::stored_file::{read_stored_json, write_whole};
 
 fn models_of(raw: &Value) -> Vec<WorkerModel> {
     let model = |each: &Value| {
@@ -48,8 +47,8 @@ impl OptionMemory {
 impl<T: Clone + Serialize> AgentMemory<T> {
     /// What the file holds, for the agents found now only.
     pub fn load(&mut self, found: &[WorkerCli]) -> Record<Vec<T>> {
-        // no file yet, or a broken one: nothing remembered
-        let raw = fs::read(&self.file).ok().and_then(|bytes| json::parse(&String::from_utf8_lossy(&bytes))).unwrap_or_default();
+        // no file yet, or a broken one, moved aside: nothing remembered
+        let raw = read_stored_json(&self.file, Value::is_object, |message| eprintln!("Atrium: {message}")).unwrap_or_default();
         self.models = as_json(&raw)
             .iter()
             .filter(|(cli, _)| is_worker_cli(cli) && found.contains(cli))
@@ -84,6 +83,7 @@ mod tests {
     use std::path::Path;
 
     use serde_json::json;
+    use std::fs;
 
     use super::*;
 

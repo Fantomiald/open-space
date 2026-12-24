@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use shared::accounts::api::{api_env, color_accounts, is_account_color, is_free_api, month_of, parse_account_api};
 use unicode_normalization::UnicodeNormalization;
 
-use super::crew::read_json;
+use super::crew::{read_json, read_stored_object};
 use crate::base::config::resolve;
 use crate::base::environment::Environment;
 use crate::base::json::{self, Json, as_array, as_json};
@@ -185,7 +185,7 @@ impl Accounts {
     }
 
     pub fn load(&mut self) {
-        let raw = read_object(&self.file).map(Value::Object).unwrap_or_default();
+        let raw = read_stored_object(&self.file).unwrap_or_default();
         self.stored = parse_accounts(&raw);
         self.main = raw["main"].as_str().map(trimmed_name).unwrap_or_default();
         self.emails =
@@ -387,7 +387,7 @@ impl Accounts {
             link_to(&target, &link).or_else(|error| if target.is_dir() { Err(error) } else { fs::copy(&target, &link).map(drop) })?;
         }
         let global_file = dir.join(".claude.json");
-        let own = read_object(&global_file);
+        let own = read_stored_object(&global_file).and_then(|own| own.as_object().cloned());
         let next = account_global(&read_object(&main.global_file).unwrap_or_default(), own);
         let text = format!("{}\n", json::stringify_pretty(&next));
         if fs::read(&global_file).is_ok_and(|current| current == text.as_bytes()) {

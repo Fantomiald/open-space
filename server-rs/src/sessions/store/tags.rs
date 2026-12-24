@@ -2,14 +2,13 @@
 //! so that "Resume" can find a conversation by its tags, and the session gets them back when it is resumed.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs;
 use std::io;
 use std::path::PathBuf;
 
 use shared::lists::tags::{renamed_tags, stored_tags};
 
 use crate::base::json::{self, Value, as_json};
-use crate::base::stored_file::write_whole;
+use crate::base::stored_file::{read_stored_json, write_whole};
 use crate::base::text;
 
 pub struct ConversationTags {
@@ -23,10 +22,9 @@ impl ConversationTags {
         Self { tags: BTreeMap::new(), titles: BTreeMap::new(), file }
     }
 
-    /// Nothing from a file that is not there, or that does not read.
+    /// Nothing from a file that is not there, or that does not read: that one is moved aside.
     pub fn load(&mut self) {
-        let Ok(bytes) = fs::read(&self.file) else { return };
-        let Some(raw) = json::parse(&String::from_utf8_lossy(&bytes)) else { return };
+        let Some(raw) = read_stored_json(&self.file, Value::is_object, |message| eprintln!("Atrium: {message}")) else { return };
         for (id, entry) in as_json(&raw["conversations"]) {
             let tags = stored_tags(entry);
             if !tags.is_empty() {

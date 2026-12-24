@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use serde::Serialize;
 use shared::types::{Absence, Num};
 
-use crate::base::json::{self, as_number};
-use crate::base::stored_file::write_whole;
+use crate::base::json::{self, Value, as_number};
+use crate::base::stored_file::{read_stored_json, write_whole};
 
 /// shared/absence.ts: how long without a sign makes an absence.
 const ABSENCE_MS: f64 = 2.0 * 60.0 * 60_000.0;
@@ -30,7 +30,7 @@ struct Saved<'a> {
 impl AbsenceWatch {
     pub fn new(file: PathBuf, log: Box<dyn Fn(&str)>, now: i64) -> Self {
         let mut watch = Self { active_at: now as f64, absence: None, saved_at: 0.0, file, log };
-        let Some(saved) = std::fs::read(&watch.file).ok().and_then(|bytes| json::parse(&String::from_utf8_lossy(&bytes))) else {
+        let Some(saved) = read_stored_json(&watch.file, Value::is_object, |message| (watch.log)(message)) else {
             return watch;
         };
         let active_at = as_number(&saved["activeAt"], 0.0);
@@ -139,10 +139,10 @@ mod tests {
     fn says_when_the_last_activity_cannot_be_saved() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("absence.json");
-        std::fs::create_dir_all(file.join("in the way")).unwrap();
         let told = Rc::new(RefCell::new(Vec::new()));
         let log = told.clone();
-        let mut watch = AbsenceWatch::new(file, Box::new(move |message: &str| log.borrow_mut().push(message.to_owned())), 1000);
+        let mut watch = AbsenceWatch::new(file.clone(), Box::new(move |message: &str| log.borrow_mut().push(message.to_owned())), 1000);
+        std::fs::create_dir_all(file.join("in the way")).unwrap();
         watch.save(1000);
         assert!(told.borrow()[0].starts_with("cannot save the last activity: "), "{:?}", told.borrow());
     }

@@ -26,8 +26,9 @@ use tokio::time::{Instant, interval_at, sleep, timeout};
 
 use crate::base::json::{self, Value};
 use crate::base::order;
-use crate::base::stored_file::write_whole;
+use crate::base::stored_file::{read_stored_json, write_whole};
 use crate::files::guard::paths::{real_path, resolve_inside};
+use crate::files::guard::was_set_aside;
 use crate::keys::vault::{KeyShelf, prune_shelf};
 use crate::web::security::mod_key;
 
@@ -156,9 +157,10 @@ fn make_private(folder: &Path, recursive: bool) -> io::Result<()> {
     made.create(folder)
 }
 
-/// A JSON object read from a file, None when there is none to read.
-fn read_object(file: &Path) -> Option<json::Json> {
-    match json::parse(&String::from_utf8_lossy(&fs::read(file).ok()?))? {
+/// A JSON object read from a file, None when there is none. One that cannot be read is moved aside and `log` told: what is
+/// saved next replaces nothing.
+fn read_object(file: &Path, log: impl FnOnce(&str)) -> Option<json::Json> {
+    match read_stored_json(file, Value::is_object, log)? {
         Value::Object(object) => Some(object),
         _ => None,
     }
@@ -188,12 +190,12 @@ impl Mods {
         }
         {
             let mut state = self.state.borrow_mut();
-            for (id, at) in read_object(seen_file).unwrap_or_default() {
+            for (id, at) in read_object(seen_file, |message| self.log(message)).unwrap_or_default() {
                 if let Some(at) = at.as_f64().filter(|_| is_mod_id(&id)) {
                     state.seen.insert(id, Num(at));
                 }
             }
-            for (id, entry) in read_object(trash_file).unwrap_or_default() {
+            for (id, entry) in read_object(trash_file, |message| self.log(message)).unwrap_or_default() {
                 if let Ok(entry) = serde_json::from_value(entry)
                     && is_mod_id(&id)
                 {
@@ -336,7 +338,12 @@ impl Mods {
         }
         for (id, waiting) in unwritten {
             let Some(own) = self.folder_of(&id) else { continue };
-            let written = waiting.iter().try_for_each(|(name, value)| write_whole(&own.join(STORE).join(format!("{name}.json")), &json::stringify(value)));
+            let written = waiting.iter().try_for_each(|(name, value)| {
+                let file = own.join(STORE).join(format!("{name}.json"));
+                // what cannot be read is set aside first, not written over
+                read_stored_json(&file, |_| true, |message| self.log(message));
+                write_whole(&file, &json::stringify(value))
+            });
             if let Err(error) = written {
                 self.log(&format!("cannot save the data of mod {id}: {error}"));
             }
@@ -469,7 +476,8 @@ impl Mods {
     /// The variables of mods that are neither here nor in the Trash (removed before this was kept), when the folder could be
     /// read.
     fn forget_gone(&self, mods: &[ModInfo]) {
-        if fs::read_dir(&self.options.folder).is_err() {
+        // nor once the list of the Trash was set aside: the mods it named keep their variables
+        if fs::read_dir(&self.options.folder).is_err() || was_set_aside(&self.options.trash_file) {
             return;
         }
         let trashed = self.in_trash();
@@ -484,8 +492,8 @@ impl Mods {
     /// keeps its own.
     pub fn configure(&self, id: &str, settings: &ModSettings) -> io::Result<()> {
         let Some((_, manifest)) = self.manifest_of(id) else { return Ok(()) };
-        // one that cannot be read is rewritten whole
-        let mut raw = read_object(&manifest).unwrap_or_default();
+        // one that cannot be read is set aside, and rewritten whole
+        let mut raw = read_object(&manifest, |message| self.log(message)).unwrap_or_default();
         let ModSettings { name, description, icon, refresh, refresh_trigger, env } = settings;
         for (key, value) in [
             ("name", Value::from(name.as_str())),

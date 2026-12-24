@@ -983,6 +983,10 @@ impl Browsers {
 
     /// The profiles of sessions that no longer exist (forgotten while Atrium was not running), and the testers' left behind.
     pub async fn sweep_profiles(&self, known: &HashSet<String>) {
+        // a list of sessions set aside as damaged named sessions that are not in `known`: their profiles stay
+        if crate::files::guard::was_set_aside(&self.options.folder.with_file_name("sessions.json")) {
+            return;
+        }
         let Ok(entries) = std::fs::read_dir(&self.options.folder) else {
             return;
         };

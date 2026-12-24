@@ -1,7 +1,6 @@
 //! server/agent-usage.ts: OFFICE_DIR/agent-usage.json, the turns Atrium saw end on a session run on another agent than
 //! Claude Code, by hour (shared/agent-usage.ts), kept 90 days. Only sessions run through Atrium are here, by design.
 
-use std::fs;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -9,7 +8,7 @@ use shared::accounts::usage::{add_agent_turn, keep_recent};
 use shared::types::{AgentBucket, AgentTurn, Num};
 
 use crate::base::json::{self, as_array};
-use crate::base::stored_file::write_whole;
+use crate::base::stored_file::{read_stored_json, write_whole};
 
 const VERSION: f64 = 1.0;
 
@@ -42,8 +41,8 @@ pub struct AgentUsage {
 
 impl AgentUsage {
     pub fn new(file: PathBuf, log: Box<dyn Fn(&str)>, now: Box<dyn Fn() -> i64>) -> Self {
-        // none yet, or unreadable: start empty
-        let written = fs::read(&file).map(|bytes| parse_agent_buckets(&String::from_utf8_lossy(&bytes))).unwrap_or_default();
+        // none yet, or unreadable and moved aside: start empty
+        let written = read_stored_json(&file, Value::is_object, |message| log(message)).map(|raw| parse_agent_buckets(&json::stringify(&raw))).unwrap_or_default();
         let buckets = keep_recent(&written, now() as f64);
         Self { buckets, file, log, now }
     }
@@ -69,6 +68,7 @@ mod tests {
 
     use shared::accounts::usage::HOUR_MS;
 
+    use std::fs;
     use std::path::Path;
 
     use super::*;
@@ -142,10 +142,10 @@ mod tests {
     fn says_when_it_cannot_save() {
         let folder = tempfile::tempdir().unwrap();
         let blocked = folder.path().join("a-file");
-        fs::write(&blocked, "").unwrap();
         let said = Rc::new(RefCell::new(Vec::new()));
         let hear = said.clone();
         let mut usage = AgentUsage::new(blocked.join("agent-usage.json"), Box::new(move |message| hear.borrow_mut().push(message.to_owned())), Box::new(|| NOW));
+        fs::write(&blocked, "").unwrap();
         usage.record(&turn(NOW, "codex", "", "", None));
         assert_eq!(usage.all().len(), 1);
         assert!(said.borrow()[0].starts_with("agent usage not saved: "), "{said:?}");

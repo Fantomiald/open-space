@@ -2,18 +2,16 @@
 // of each is changed, the server stops, and the files are read back: names, modes, values, and which unknown fields
 // stay. A folder written by today's server must open in any server that takes its place, and go back.
 import assert from 'node:assert/strict';
-import { createECDH, generateKeyPairSync } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import net from 'node:net';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ServerMessage } from '../shared/protocol.ts';
 import { type Page, start, until } from './harness.ts';
+import { deadProxy, filesUnder, filled, NO_PROXY_SUPPORT, TEMPLATE, UNIT } from './office-data.ts';
 
 // what the server makes without saying a mode gets the same one on every computer
 process.umask(0o022);
 
-const TEMPLATE = path.join(import.meta.dirname, 'office');
 const PROJECT = path.dirname(import.meta.dirname);
 const LIMIT = { timeout: 90_000 };
 
@@ -24,25 +22,7 @@ const OLD_THREAD = '44444444-4444-4444-8444-444444444444';
 const THREAD = '55555555-5555-4555-8555-555555555555';
 const NAMED = `${'a'.repeat(64)}.txt`, UNNAMED = `${'b'.repeat(64)}.txt`;
 
-// The bots of the folder make the server call Telegram: every call that leaves goes to this proxy instead, which refuses
-// it. Node honours these variables from 22.21 and 24: an older one would reach the network, so these tests are left out.
-const [major, minor] = process.versions.node.split('.').map(Number);
-const OFFLINE = { ...LIMIT, skip: !(major >= 24 || (major === 22 && minor >= 21)) };
-
-async function deadProxy(t: TestContext) {
-  const asked = new Set<string>();
-  const proxy = net.createServer((socket) => {
-    socket.on('error', () => {});
-    socket.once('data', (data) => {
-      asked.add(String(data).split(' ')[1]);
-      socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
-    });
-  });
-  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
-  t.after(() => void proxy.close());
-  const url = `http://127.0.0.1:${(proxy.address() as net.AddressInfo).port}`;
-  return { asked, env: { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: url, HTTPS_PROXY: url, NO_PROXY: '127.0.0.1,localhost' } };
-}
+const OFFLINE = { ...LIMIT, skip: NO_PROXY_SUPPORT };
 
 // Where a server is more careful than today's, either is right (contract/README.md says each): a file it rewrites may be
 // closed to the computer's other users.
@@ -50,39 +30,8 @@ async function deadProxy(t: TestContext) {
 const READABLE_OR_PRIVATE = ['644', '600'];
 /** the script around a session's Playwright servers: a program that is its own filter writes none */
 const FILTER = 'bin/playwright-filter.mjs';
-/** the files of the triggers that today's server leaves where they are when it cannot read them */
-const TRIGGER_FILES = ['triggers.json', 'trigger-keys.json'];
-
-const UNIT = { d: 86_400_000, h: 3_600_000, m: 60_000 };
-
-/** A file of contract/office with its blanks filled: the folders of this run, dates near now, keys made for the run. */
-function filled(text: string, folders: Record<string, string>) {
-  const now = Date.now();
-  const pair = () => generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const point = createECDH('prime256v1');
-  point.generateKeys();
-  const { x, y } = pair().publicKey.export({ format: 'jwk' });
-  const privateKey = () => JSON.stringify(pair().privateKey.export({ format: 'jwk' }));
-  return text
-    .replace(/"\{\{(ago|in|hourAgo|minuteAgo) (\d+)([dhm])\}\}"/g, (_, kind: string, count: string, unit: 'd' | 'h' | 'm') => {
-      const at = now + (kind === 'in' ? 1 : -1) * Number(count) * UNIT[unit];
-      if (kind === 'hourAgo') return String(Math.floor(at / UNIT.h) * UNIT.h);
-      return String(kind === 'minuteAgo' ? Math.floor(at / UNIT.m) : at);
-    })
-    .replaceAll('"{{devicePublicKey}}"', JSON.stringify({ kty: 'EC', crv: 'P-256', x, y }))
-    .replaceAll('"{{machinePrivateKey}}"', privateKey)
-    .replaceAll('"{{vapid}}"', privateKey)
-    .replaceAll('{{pushPublicKey}}', point.getPublicKey('base64url'))
-    .replaceAll('{{month}}', new Date(now).toISOString().slice(0, 7))
-    .replace(/\{\{(\w+)\}\}/g, (blank, name: string) => folders[name] ?? blank);
-}
-
-/** Every file under `folder`, by its path from there, with `/` between names. */
-function filesUnder(folder: string, from = ''): string[] {
-  return readdirSync(path.join(folder, from), { withFileTypes: true })
-    .flatMap((entry) => (entry.isDirectory() ? filesUnder(folder, `${from}${entry.name}/`) : [`${from}${entry.name}`]))
-    .sort();
-}
+/** of the files today's server leaves where they are when it cannot read them, those a more careful one sets aside */
+const SET_ASIDE = new Set(['accounts.json', 'agents.json', 'conversation-tags.json', 'crew.json', 'trigger-keys.json', 'triggers.json']);
 
 /** Claude Code's own files of this computer: a conversation of the work folder, and what an added account links to. */
 function claudeHome(home: string, work: string) {
@@ -620,8 +569,8 @@ test('a file that cannot be read is moved aside, left as it is, or for the pipel
     assert.equal(text(aside[0]), garbage, aside[0]);
   }
   for (const name of left) {
-    // the triggers and their keys may be set aside whole instead: what is saved next then writes over nothing
-    const aside = TRIGGER_FILES.includes(name) && files.find((file) => file.startsWith(`${name}.corrupt-`));
+    // or set aside whole: what is saved next then writes over nothing
+    const aside = SET_ASIDE.has(name) && files.find((file) => file.startsWith(`${name}.corrupt-`));
     assert.equal(text(aside || name), garbage, aside || name);
   }
   // today's loss: no copy of the pipelines' file is kept, the stop writes an empty one over it; a copy kept is whole
