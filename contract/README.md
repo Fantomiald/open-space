@@ -19,7 +19,7 @@ nothing of your environment:
 `devices.test.ts` also sets `OFFICE_TAILSCALE`, the stand-in `fake-tailscale.ts`: a server must run the program it names
 and no other. On a Mac that test runs the server in a `sandbox-exec` that cannot start a real Tailscale.
 
-`npm test` runs them too. Not on Windows yet, where the stand-in, a script that names `node` on its first line, does not
+`npm test` runs them too, with Node 22.21 or later. Not on Windows yet, where the stand-in, a script that names `node` on its first line, does not
 run as it is.
 
 ## Where the server differs from the TypeScript one it replaced
@@ -61,7 +61,7 @@ two: nothing one wrote may be lost by the other. It also kills each in the middl
 out; the others damage the files this server reads.
 
 ```bash
-git worktree add ../atrium-2.14 <the last tag before the server in Rust> && npm ci --prefix ../atrium-2.14
+git worktree add ../atrium-2.14 <the last tag before the server in Rust> && npm ci --prefix ../atrium-2.14 && npm run build --prefix ../atrium-2.14
 ATRIUM_OLD_SERVER_CMD="node $(cd ../atrium-2.14 && pwd)/server/index.ts" npm run contract
 ```
 

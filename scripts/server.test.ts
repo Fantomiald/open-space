@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import beforePack, { archive, buildProgram, develop } from './server.ts';
+import beforePack, { archive, buildProgram, develop, runsContract } from './server.ts';
 
 const SCRIPT = fileURLToPath(new URL('server.ts', import.meta.url));
 // the stand-in cargo is a shell script
@@ -201,6 +201,10 @@ test('a signal to start reaches the server, which is waited for while it saves',
     assert.equal(code, 0, signal);
     assert.equal(said().at(-1), 'saved', signal);
   }
+});
+
+test('contract/ is run on the Node its MCP tests need, 22.21 or later', () => {
+  assert.deepEqual(['22.18.0', '22.20.9', '22.21.0', '24.0.0', '25.1.0'].map(runsContract), [false, false, true, true, true]);
 });
 
 test('contract says so without Rust, fails in CI, and runs nothing on a build that failed', unix, (t) => {

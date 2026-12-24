@@ -145,11 +145,20 @@ async function start(args: string[]): Promise<number> {
   return code ?? 1;
 }
 
+/** contract/mcp.test.ts gives the server a proxy through its environment: Node reads that from 22.21 on. */
+export function runsContract(node: string): boolean {
+  return node.localeCompare('22.21.0', 'en', { numeric: true }) >= 0;
+}
+
 /** contract/ on the program built here, or on the one ATRIUM_SERVER_CMD names. */
 function contract(): number {
   // the stand-ins are scripts Windows does not run as they are, and the tests expect the paths and file modes of Unix
   if (process.platform === 'win32') {
     console.error('contract/ is not run on Windows yet.');
+    return 0;
+  }
+  if (!runsContract(process.versions.node)) {
+    console.error(`contract/ needs Node 22.21 or later (this is ${process.versions.node}): it was not run.`);
     return 0;
   }
   const command = process.env.ATRIUM_SERVER_CMD || buildHere();
