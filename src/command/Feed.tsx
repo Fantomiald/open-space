@@ -22,13 +22,14 @@ import { ResultCard } from './ResultCard.tsx';
 import { PageCard, SentFiles, UserFiles } from './ThreadFiles.tsx';
 import { useTabbed } from './OpenTabs.tsx';
 import { ThreadScroller } from './ThreadScroller.tsx';
+import { AgentMark } from './AgentMark.tsx';
 
 export type Subagent = FeedItem & { kind: 'subagent' };
 
 export function AgentFace({ agent }: { agent: Subagent }) {
   return (
     <span className="cp-agent-face" data-status={agent.status}>
-      <AgentIcon />
+      <AgentMark name={agent.name} about={[agent.task]} size="xs" />
     </span>
   );
 }

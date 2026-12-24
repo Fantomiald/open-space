@@ -33,6 +33,7 @@ import { AccountMenu } from './Accounts.tsx';
 import { useAutosave } from './useAutosave.ts';
 import { agentName } from '../state/agent-name.ts';
 import { ModMark } from './ModLogo.tsx';
+import { AgentMark } from './AgentMark.tsx';
 
 const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'];
 
@@ -45,6 +46,12 @@ export function TriggerIcon({ trigger }: { trigger: Trigger }) {
   if (mod) return <ModMark mod={mod} />;
   if (trigger.script?.only) return <TerminalIcon />;
   return trigger.team ? <PipelineIcon /> : <KindIcon trigger={trigger} />;
+}
+
+export function TriggerFace({ trigger }: { trigger: Trigger }) {
+  const ofMod = useSessions((s) => s.mods?.some((each) => each.trigger === trigger.id || each.refreshTrigger === trigger.id));
+  if (ofMod || trigger.script?.only) return <TriggerIcon trigger={trigger} />;
+  return <AgentMark name={trigger.name} about={[trigger.prompt]} />;
 }
 
 /** A list typed one name per line, sent as its lines that are not blank (a line being written stays as typed). */
@@ -197,7 +204,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
       <div className="cp-autos__editing">
         <header className="cp-autos__editing-head">
           <button type="button" className="cp-icon-button cp-autos__back" aria-label={editor.back} title={editor.back} onClick={onCancel}><ChevronLeftIcon /></button>
-          <span className="cp-autos__tile">{trigger ? <TriggerIcon trigger={trigger} /> : <PlusIcon />}</span>
+          <span className="cp-autos__tile">{trigger ? <TriggerFace trigger={trigger} /> : <PlusIcon />}</span>
           <h3>{trigger ? trigger.name || editor.untitled : editor.add}</h3>
           <span className="cp-autos__editing-step">{titleOf(current)}</span>
           <span className="cp-autos__grow" />

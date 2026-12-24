@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { type MarkKind, markHue, markKind } from '../state/agent-mark.ts';
+import { lightDots } from '../state/agent-light.ts';
+import { type MarkKind, markHue, markKind, markSide } from '../state/agent-mark.ts';
 import {
   ActivityIcon, AgentIcon, ChartIcon, CodeIcon, CostIcon, DeployIcon, LanguageIcon, LeadIcon, LegalIcon, MergeIcon, PaletteIcon, PencilIcon, PhoneIcon, PlanIcon, PreviewIcon, SearchIcon, TerminalIcon, TestIcon, TrendIcon,
 } from './Icons.tsx';
@@ -18,6 +19,14 @@ export type MarkSize = 'xs' | 'sm' | 'md' | 'lg';
 
 /** `script`: a script step's mark, the terminal whatever its name says. */
 export function AgentMark({ name, about = [], size = 'md', title, script = false }: { name: string; about?: readonly (string | undefined)[]; size?: MarkSize; title?: string; script?: boolean }) {
-  const Icon = script ? TerminalIcon : ICONS[markKind(name, ...about)];
-  return <span className="cp-agent-mark" data-hue={markHue(name)} data-size={size} title={title} aria-hidden={title ? undefined : true}><Icon /></span>;
+  const small = size === 'xs' || size === 'sm';
+  return (
+    <span className="cp-agent-mark" data-light={script ? undefined : markHue(name)} data-size={size} title={title} aria-hidden={title ? undefined : true}>
+      {script ? <TerminalIcon /> : (
+        <svg className="cp-agent-mark__light" viewBox="0 0 100 100" aria-hidden="true">
+          {lightDots(markKind(name, ...about), markSide(name), small).map(({ d, level }) => <path key={level} d={d} data-level={level} />)}
+        </svg>
+      )}
+    </span>
+  );
 }

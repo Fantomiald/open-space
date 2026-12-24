@@ -11,7 +11,7 @@ import { useSessions } from '../state/sessions.ts';
 import { boardStats, dayTones, FILTERS, lastFive, lastTones, matchesFilter, scriptRunOf, sortTriggers, toneOf, WATCH_ORDER, watchOf, type BoardFilter, type BoardSort, type RunTone, type WatchKind } from '../state/trigger-board.ts';
 import { nextStart, runAction, runsOf as allRunsOf, runStatus, type RunStatus } from '../state/triggers.ts';
 import { accountName } from './Accounts.tsx';
-import { dayLabel, DeletedTriggers, familyOf, folderName, KindIcon, RunsPage, scheduleLabel, TriggerForm, TriggerIcon } from './AutomataDialog.tsx';
+import { dayLabel, DeletedTriggers, familyOf, folderName, KindIcon, RunsPage, scheduleLabel, TriggerForm, TriggerFace } from './AutomataDialog.tsx';
 import {
   AgentIcon, AlertIcon, ArrowsIcon, AutomatonIcon, BackIcon, ClockIcon, CloseIcon, CopyIcon, FailedIcon, ItsMeIcon, MessageIcon, MoreIcon, PauseIcon, PencilIcon, PipelineIcon, PlayIcon, PlusIcon, QuestionIcon, ReadyIcon, RefreshIcon, RemoveIcon, SearchIcon, StartingIcon, StopIcon, TerminalIcon, TestIcon, WebhookIcon,
 } from './Icons.tsx';
@@ -223,7 +223,7 @@ function WatchItem({ trigger, kind, busy, now, onPick, onDismiss }: { trigger: T
   else if (script) text = `${t.automata.board.detail.scriptWorking} · ${words.since(formatDuration(now - script.at))}`;
   return (
     <div className="cp-autos__watch-item" role="listitem" data-tone={tone}>
-      <span className="cp-autos__tile"><TriggerIcon trigger={trigger} /></span>
+      <span className="cp-autos__tile"><TriggerFace trigger={trigger} /></span>
       <button type="button" className="cp-autos__watch-name" onClick={onPick}>{trigger.name}</button>
       <span className="cp-autos__watch-text">{text}</span>
       <span className="cp-autos__watch-actions">
@@ -261,7 +261,7 @@ function TriggerRow({ trigger, now, current, onPick, onToggle, onEdit }: { trigg
   return (
     <>
       <div className="cp-autos__row" role="listitem" aria-current={current || undefined} data-off={!trigger.enabled || undefined} data-live={live} onClick={onPick} {...triggers('row')}>
-        <span className="cp-autos__tile"><TriggerIcon trigger={trigger} />{live && <Fibre />}</span>
+        <span className="cp-autos__tile"><TriggerFace trigger={trigger} />{live && <Fibre />}</span>
         <span className="cp-autos__name">
           <button type="button" onClick={(event) => { event.stopPropagation(); onPick(); }}>{trigger.name}</button>
           <small>{starts}</small>
@@ -528,7 +528,7 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
       <header className="cp-autos__head">
         <div className="cp-autos__title">
           {narrow && <button type="button" className="cp-icon-button" aria-label={detail.back} title={detail.back} onClick={onBack}><BackIcon /></button>}
-          <span className="cp-autos__tile" data-size="large" data-live={live}><TriggerIcon trigger={trigger} />{live && <Fibre />}</span>
+          <span className="cp-autos__tile" data-size="large" data-live={live}><TriggerFace trigger={trigger} />{live && <Fibre />}</span>
           <div>
             <h3>{trigger.name}</h3>
             <p><KindIcon trigger={trigger} />{scheduleLabel(trigger)}<i aria-hidden="true" />{head}</p>

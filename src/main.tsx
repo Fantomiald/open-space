@@ -20,6 +20,7 @@ import './design/devices.css';
 import './design/onboarding.css';
 import './design/redesign-mobile.css';
 import './design/fibre.css';
+import './design/agent-light.css';
 import './design/messages.css';
 import './design/open-tabs.css';
 import { App } from './App.tsx';
