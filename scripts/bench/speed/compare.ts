@@ -108,12 +108,18 @@ export async function unpack(here: Throwaway, project: string, sha: string, into
   await Promise.all([finished(archive, 'git archive'), finished(tar, 'tar')]);
 }
 
+/** The bytes under a folder. A link is not followed: what it names is counted where it is, once. */
+function bytesUnder(folder: string): number {
+  return readdirSync(folder, { withFileTypes: true }).reduce((sum, entry) => {
+    const file = path.join(folder, entry.name);
+    if (entry.isDirectory()) return sum + bytesUnder(file);
+    return entry.isFile() ? sum + statSync(file).size : sum;
+  }, 0);
+}
+
 /** What ships: the bytes of the app's code, in MB. */
 export function sizeMB(folder: string) {
-  const bytes = readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .reduce((sum, entry) => sum + statSync(path.join(entry.parentPath, entry.name)).size, 0);
-  return Math.round((bytes / 1_048_576) * 100) / 100;
+  return Math.round((bytesUnder(folder) / 1_048_576) * 100) / 100;
 }
 
 export const oneLine = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 300);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -21,6 +21,9 @@ describe('npm run speed -- --native', () => {
     const app = path.join(release, 'mac-arm64', 'Atrium.app', 'Contents');
     mkdirSync(app, { recursive: true });
     writeFileSync(path.join(app, 'program'), Buffer.alloc(3 * 1_048_576));
+    // a framework of macOS names its own files twice over, by links: what they weigh is counted once
+    symlinkSync('.', path.join(app, 'Current'));
+    symlinkSync('program', path.join(app, 'also'));
     writeFileSync(path.join(release, 'Atrium-1.0.0-arm64.dmg'), Buffer.alloc(2 * 1_048_576));
     writeFileSync(path.join(release, 'Atrium-1.0.0-arm64-mac.zip'), Buffer.alloc(1_048_576));
     writeFileSync(path.join(release, 'Atrium-1.0.0-arm64-mac.zip.blockmap'), 'x');
