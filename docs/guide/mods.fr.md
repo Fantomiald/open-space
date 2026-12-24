@@ -4,6 +4,8 @@
 
 Un mod est une petite fenêtre flottante d'Atrium, écrite par un de tes agents : tes coûts Claude de la semaine, un minuteur pomodoro, les sessions qui t'attendent. Un dashboard range plusieurs mods sur une grille.
 
+Dans l'app, un mod est dessiné par la vue web de ton système. Sous Linux il faut WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`) et X11 : sur un bureau Wayland avec XWayland, Atrium dessine sa fenêtre par X11 pour montrer les mods. S'il en manque un, le panneau du mod dit lequel, et le reste de l'app marche. Sous Windows il faut le composant WebView2.
+
 ## Créer un mod
 
 1. Clique sur le bouton **Mods**.
