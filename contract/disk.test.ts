@@ -44,6 +44,15 @@ async function deadProxy(t: TestContext) {
   return { asked, env: { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: url, HTTPS_PROXY: url, NO_PROXY: '127.0.0.1,localhost' } };
 }
 
+// Where a server is more careful than today's, either is right (contract/README.md says each): a file it rewrites may be
+// closed to the computer's other users.
+/** the mode today's server leaves on a file others may read, or the one that closes it to them */
+const READABLE_OR_PRIVATE = ['644', '600'];
+/** the script around a session's Playwright servers: a program that is its own filter writes none */
+const FILTER = 'bin/playwright-filter.mjs';
+/** the files of the triggers that today's server leaves where they are when it cannot read them */
+const TRIGGER_FILES = ['triggers.json', 'trigger-keys.json'];
+
 const UNIT = { d: 86_400_000, h: 3_600_000, m: 60_000 };
 
 /** A file of contract/office with its blanks filled: the folders of this run, dates near now, keys made for the run. */
@@ -163,9 +172,9 @@ test('the folder keeps its files, and what nothing names any more goes', OFFLINE
 
   const gone = [`attachments/${UNNAMED}`, 'browsers/stray-session/Preferences', 'computer/pictures/last.png', `logs/off/${OLD_THREAD}.jsonl`, 'uploads/fedcba9876543210/leftover.txt'];
   // the two links are to Claude Code's own folder
-  const made = ['accounts/side/CLAUDE.md', 'accounts/side/projects', 'bin/os-secret', 'bin/playwright-filter.mjs', 'mods/notes/.address', 'mods/spare/.address'];
+  const made = ['accounts/side/CLAUDE.md', 'accounts/side/projects', 'bin/os-secret', 'mods/notes/.address', 'mods/spare/.address'];
   // a write the stop cut short may leave its temporary file
-  assert.deepEqual(filesUnder(server.office).filter((name) => !name.endsWith('.tmp')), [...[...given.keys()].filter((name) => !gone.includes(name)), ...made].sort());
+  assert.deepEqual(filesUnder(server.office).filter((name) => !name.endsWith('.tmp') && name !== FILTER), [...[...given.keys()].filter((name) => !gone.includes(name)), ...made].sort());
 
   // what the server only reads is left byte for byte, its mode with it
   for (const name of ['account-keys.json', 'accounts/side/.credentials.json', 'agent-usage.json', 'apns.json', `attachments/${NAMED}`, 'browsers/_shared/open-space-sites.json', 'conversation-tags.json', `logs/${S1}.jsonl`, `logs/off/${THREAD}.jsonl`, 'mcp-key', 'mobile-updates/readme.txt', 'mods-trashed.json', 'mods/notes/.store/list.json', 'mods/notes/data/count.json', 'mods/notes/index.html', 'mods/notes/mod.json', 'mods/spare/index.html', 'mods/spare/mod.json', 'push-vapid.json', 'secret', 'settings.json', 'settings.json.corrupt-1700000000000', 'sounds/error.wav', 'trusted-folders.json', 'uploads/0123456789abcdef/notes.txt', 'vault-keys.json', 'worker-models.json', 'worker-options.json']) {
@@ -175,7 +184,7 @@ test('the folder keeps its files, and what nothing names any more goes', OFFLINE
   // what a start rewrites is left private
   for (const name of ['accounts/side/.claude.json', 'agents.json', 'crew.json', 'mods-env.json', 'sessions.json', 'teams.json', 'trigger-keys.json']) assert.equal(mode(name), '600', name);
   assert.equal(mode('bin/os-secret'), '755');
-  assert.equal(mode('bin/playwright-filter.mjs'), '644');
+  if (existsSync(at(FILTER))) assert.equal(mode(FILTER), '644');
 });
 
 test('the sessions, their threads and the question of the usage limit', OFFLINE, async (t) => {
@@ -251,7 +260,10 @@ test('the tags of past conversations, and the folders trusted', OFFLINE, async (
 
   assert.deepEqual(json('conversation-tags.json'), { conversations: { [THREAD]: { tags: ['billing', 'archived'], title: 'The export of last month' } } });
   assert.equal(mode('conversation-tags.json'), '600');
-  assert.deepEqual(json('trusted-folders.json'), { folders: [path.join(roots, 'trusted'), path.join(roots, 'untrusted')] });
+  // today's server drops what it does not know of this file; keeping it is as good
+  const { extra, ...trusted } = json('trusted-folders.json');
+  assert.deepEqual(trusted, { folders: [path.join(roots, 'trusted'), path.join(roots, 'untrusted')] });
+  assert.ok(extra === undefined || extra === true);
   assert.equal(mode('trusted-folders.json'), '600');
 });
 
@@ -446,7 +458,11 @@ test('the linked machine and what lets this computer in', OFFLINE, async (t) => 
   assert.ok(!JSON.stringify(page.messages).includes('made-up-cookie'), 'the cookie stays on this computer');
 
   const [box] = was<{ machines: object[] }>('machines.json').machines;
-  assert.deepEqual(json('machines.json'), { machines: [{ ...without(box, 'extra'), name: 'Workshop' }] });
+  // today's server drops what it does not know of a machine; keeping it is as good
+  const saved = json<{ machines: { extra?: number }[] }>('machines.json');
+  const { extra, ...machine } = saved.machines[0];
+  assert.deepEqual({ ...saved, machines: [machine, ...saved.machines.slice(1)] }, { machines: [{ ...without(box, 'extra'), name: 'Workshop' }] });
+  assert.ok(extra === undefined || extra === 1);
   assert.equal(mode('machines.json'), '600');
 });
 
@@ -479,8 +495,8 @@ test('the accounts and their keys', OFFLINE, async (t) => {
     emails: { side: 'dev@example.com', '': 'dev@example.com' },
     colors: { side: 'teal', '': 'orange' },
   });
-  // unlike the other files, this one is left readable by the computer's other users
-  assert.equal(mode('accounts.json'), '644');
+  // unlike the other files, today's server leaves this one readable by the computer's other users
+  assert.ok(READABLE_OR_PRIVATE.includes(mode('accounts.json')), mode('accounts.json'));
   assert.deepEqual(json('account-keys.json'), { router: { API_KEY: 'made-up-new-router-key' } });
   assert.equal(mode('account-keys.json'), '600');
   // an added account's own folder: who is signed in there stays, the user's MCP servers follow, the rest is linked
@@ -514,7 +530,7 @@ test('the mods, their variables and what their pages saved', OFFLINE, async (t) 
   await stop();
 
   assert.deepEqual(json('mods/notes/mod.json'), { ...was('mods/notes/mod.json'), name: 'Lists', description: 'Two lists', refresh: 0, refreshTrigger: null });
-  assert.equal(mode('mods/notes/mod.json'), '644');
+  assert.ok(READABLE_OR_PRIVATE.includes(mode('mods/notes/mod.json')), mode('mods/notes/mod.json'));
   // a variable left empty keeps its value; those of a mod that is neither there nor in the Trash are forgotten
   // those of a mod in the Trash stay, for it may be put back
   assert.deepEqual(json('mods-env.json'), { notes: { NOTES_KEY: 'made-up-notes-key', SECOND_KEY: 'made-up-second-key' }, oldmod: { OLD_KEY: 'made-up-old-key' }, spare: { SPARE_KEY: 'made-up-spare-key' } });
@@ -524,10 +540,10 @@ test('the mods, their variables and what their pages saved', OFFLINE, async (t) 
   const seen = json<Record<string, number>>('mods-seen.json');
   assert.deepEqual(Object.keys(seen), ['notes']);
   assert.ok(seen.notes > 1);
-  assert.equal(mode('mods-seen.json'), '644');
+  assert.ok(READABLE_OR_PRIVATE.includes(mode('mods-seen.json')), mode('mods-seen.json'));
   const spare = path.join(server.home, '.Trash', 'spare');
   assert.deepEqual(json('mods-trashed.json'), { ...was('mods-trashed.json'), spare: { name: 'Spare', path: spare } });
-  assert.equal(mode('mods-trashed.json'), '644');
+  assert.ok(READABLE_OR_PRIVATE.includes(mode('mods-trashed.json')), mode('mods-trashed.json'));
   assert.ok(existsSync(path.join(spare, 'mod.json')));
 });
 
@@ -603,13 +619,17 @@ test('a file that cannot be read is moved aside, left as it is, or for the pipel
     assert.equal(aside.length, 1, `${name} is moved aside`);
     assert.equal(text(aside[0]), garbage, aside[0]);
   }
-  for (const name of left) assert.equal(text(name), garbage, name);
-  // today's loss: no copy of the pipelines' file is kept, the stop writes an empty one over it
+  for (const name of left) {
+    // the triggers and their keys may be set aside whole instead: what is saved next then writes over nothing
+    const aside = TRIGGER_FILES.includes(name) && files.find((file) => file.startsWith(`${name}.corrupt-`));
+    assert.equal(text(aside || name), garbage, aside || name);
+  }
+  // today's loss: no copy of the pipelines' file is kept, the stop writes an empty one over it; a copy kept is whole
   assert.deepEqual(json('teams.json'), { teams: [], runs: [] });
-  assert.ok(!files.some((file) => file.startsWith('teams.json.')));
+  for (const copy of files.filter((file) => file.startsWith('teams.json.'))) assert.equal(text(copy), garbage, copy);
   // a secret that is none is made anew
   assert.match(text('secret'), /^[\w-]{43}\n$/);
   assert.ok(server.cookie.endsWith(`=${text('secret').trim()}`));
-  // written over the old file, whose mode it keeps
-  assert.equal(mode('secret'), '644');
+  // today's server writes over the old file, whose mode it keeps
+  assert.ok(READABLE_OR_PRIVATE.includes(mode('secret')), mode('secret'));
 });
