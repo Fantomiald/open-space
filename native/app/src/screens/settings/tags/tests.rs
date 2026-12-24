@@ -1,0 +1,424 @@
+//! The rules and the user's own tags in a window, with real clicks and keys, and what the server is told.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+
+use atrium_core::net::link::{News, Outbox};
+use atrium_core::protocol;
+use atrium_core::state::desk::SettingsSection;
+use atrium_core::words::{self, t};
+use futures::channel::mpsc::unbounded;
+use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, col};
+use serde_json::{Value, json};
+
+use super::Tags;
+use crate::theme::sizes;
+use crate::{Atrium, Place};
+
+fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    // in the settings, which close and scroll
+    let page = |app: &Atrium, cx: &mut Cx<Atrium>| {
+        let page = col().key("page").w_full().h_full().scroll(ScrollSpec::default());
+        if app.state.desk.ui().settings_open { page.child(col().w_full().child(Tags::view(app, cx))) } else { page }
+    };
+    crate::frame(page, app, cx)
+}
+
+struct Desk {
+    rt: Runtime<Atrium>,
+    sent: Receiver<String>,
+    up: Arc<AtomicBool>,
+}
+
+fn session(id: &str, title: &str, repo: Option<&str>, more: Value) -> Value {
+    let mut session = json!({ "id": id, "name": id, "title": title, "state": "wait", "cwd": "/Users/me/code", "createdAt": 1 });
+    if let Some(repo) = repo {
+        session["repo"] = json!({ "root": repo, "main": repo, "branch": "main" });
+    }
+    for (key, value) in more.as_object().expect("fields") {
+        session[key] = value.clone();
+    }
+    session
+}
+
+const API: &str = "/Users/me/code/acme-api";
+const WEB: &str = "/Users/me/code/acme-web";
+
+fn sessions() -> Value {
+    let request = json!([{ "number": 12, "state": "open", "review": "none", "base": "main", "head": "PROJ-3-login" }]);
+    json!([
+        session("ada", "PROJ-3 login", Some(API), json!({ "tags": ["Acme"], "pullRequests": request })),
+        session("bob", "Colours", Some(WEB), json!({ "tags": ["Acme", "Zeta"] })),
+        session("cy", "A chat", None, json!({ "tags": ["zeta"] })),
+        session("lead", "A run", Some(API), json!({ "team": { "id": "r", "name": "Run" } })),
+    ])
+}
+
+fn rule(id: &str, when: Value, actions: Value) -> Value {
+    json!({ "id": id, "on": true, "when": when, "actions": actions })
+}
+
+fn two_rules() -> Value {
+    json!({ "rules": [
+        rule("one", json!([{ "kind": "text", "text": "PROJ-", "fields": ["title"] }]), json!([{ "kind": "add", "value": "Acme" }])),
+        rule("two", json!([{ "kind": "repo", "repos": ["~/code"] }]), json!([{ "kind": "section", "value": "Work" }, { "kind": "remove", "value": "acme" }])),
+    ] })
+}
+
+fn settings(rules: Value, tags: Value) -> Value {
+    json!({ "language": "en", "tagRules": rules, "savedTags": tags, "listSections": { "sections": [{ "id": "s", "name": "Work" }], "placed": {} } })
+}
+
+impl Desk {
+    fn new(rules: Value, tags: Value) -> Self {
+        Self::sized(settings(rules, tags), (1100.0, 1600.0))
+    }
+
+    fn sized(preferences: Value, size: (f32, f32)) -> Self {
+        let (outbox, up, sent) = Outbox::kept();
+        let (_, news) = unbounded();
+        let mut spec = AppSpec::<Atrium>::without_init("Tags", size, view);
+        spec.poll = Some(crate::poll);
+        spec.on_key = Some(crate::key);
+        spec.fonts = sizes::FONTS;
+        spec.families = sizes::FAMILIES;
+        words::follow(Some("en"));
+        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        rt.window_focus(true);
+        rt.frame(0.0);
+        let mut desk = Self { rt, sent, up };
+        desk.hears(json!({ "t": "hello", "sessions": sessions(), "roots": ["/Users/me/code"], "preferences": preferences }));
+        desk.opens(true);
+        desk
+    }
+
+    fn opens(&mut self, open: bool) {
+        self.act(|app, tx| app.act(tx, |desk| desk.open_settings(open, Some(SettingsSection::Tags), None)));
+    }
+
+    fn hears(&mut self, value: Value) {
+        let message = protocol::parse(&value.to_string()).expect("a message");
+        self.act(|app, tx| app.hear(News::Message(Box::new(message)), tx));
+    }
+
+    fn told(&mut self, rules: Value, tags: Value) {
+        self.hears(json!({ "t": "preferences", "preferences": settings(rules, tags) }));
+    }
+
+    fn act(&mut self, click: impl FnOnce(&mut Atrium, &mut rune::Tx)) {
+        self.rt.update(click);
+        self.frame();
+    }
+
+    fn frame(&mut self) {
+        for _ in 0..4 {
+            self.rt.frame(1.0 / 60.0);
+            self.rt.settle_all();
+        }
+    }
+
+    /// Time enough for what was changed to be sent, the window asleep in between.
+    fn rests(&mut self) {
+        for _ in 0..8 {
+            self.rt.frame(0.1);
+        }
+        self.frame();
+    }
+
+    fn shows(&self, key: &str) -> bool {
+        self.rt.elements().into_iter().any(|one| one.key.as_deref() == Some(key) && !one.exiting)
+    }
+
+    fn click(&mut self, key: &str) {
+        let found = self.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key) && !one.exiting);
+        let [x, y, w, h] = found.unwrap_or_else(|| panic!("no {key} in {}", self.rt.accessibility_json())).rect;
+        self.rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        self.rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        self.rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        self.frame();
+    }
+
+    fn key(&mut self, key: Key) {
+        self.rt.key(KeyEvent { key, mods: Mods::default() });
+        self.frame();
+    }
+
+    fn types(&mut self, words: &str) {
+        for letter in words.chars() {
+            self.key(Key::Text(letter.to_string()));
+        }
+    }
+
+    /// What is in the field is replaced.
+    fn writes(&mut self, field: &str, words: &str) {
+        self.click(field);
+        self.rt.key(KeyEvent { key: Key::Command('a'), mods: Mods { cmd: true, ..Mods::default() } });
+        self.frame();
+        self.types(words);
+    }
+
+    fn picks(&mut self, select: &str, option: &str) {
+        self.click(&format!("{select}-trigger"));
+        self.click(&format!("{select}-option-{option}"));
+    }
+
+    fn says(&self, words: &str) -> bool {
+        self.rt.accessibility_json().to_string().contains(serde_json::to_string(words).expect("words").trim_matches('"'))
+    }
+
+    /// What the server was asked since the last call, but what every window says by itself.
+    fn asked(&mut self) -> Vec<Value> {
+        self.rests();
+        let all = self.sent.try_iter().map(|text| serde_json::from_str::<Value>(&text).expect("a sent message"));
+        all.filter(|message| ["preferences", "renameTag"].contains(&message["t"].as_str().unwrap_or_default())).collect()
+    }
+
+    /// The settings sent, once.
+    fn saved(&mut self) -> Value {
+        let mut all = self.asked();
+        assert_eq!(all.len(), 1, "{all:?}");
+        all.remove(0)["preferences"].take()
+    }
+
+    fn goes(&mut self) {
+        self.up.store(false, Ordering::Relaxed);
+        self.act(|app, tx| app.hear(News::Gone, tx));
+    }
+
+    fn toasts(&self) -> Vec<&str> {
+        self.rt.state.state.desk.ui().toasts.iter().map(|toast| toast.text.as_str()).collect()
+    }
+}
+
+/// The ids of the rules sent, in their order.
+fn ids(saved: &Value) -> Vec<&str> {
+    saved["tagRules"]["rules"].as_array().expect("rules").iter().map(|rule| rule["id"].as_str().expect("an id")).collect()
+}
+
+#[test]
+fn a_rule_is_made_and_saved_as_the_page_saves_it() {
+    let mut desk = Desk::new(json!({ "rules": [] }), json!([{ "name": "Acme", "hint": "" }]));
+    desk.click("rules-new");
+    desk.click(&format!("rule-repo-0-{API}"));
+    desk.click("rule-add-condition");
+    desk.picks("rule-when-1", "text");
+    desk.click("rule-text-1");
+    desk.types("PROJ-");
+    desk.click("rule-field-1-message");
+    // nothing to do yet: it cannot be saved
+    desk.click("rule-save");
+    assert!(desk.shows("rule-save"));
+    desk.picks("rule-value-0", "Work");
+    desk.click("rule-add-action");
+    desk.picks("rule-value-1", "__new");
+    desk.types("Login");
+    desk.key(Key::Enter);
+    desk.click("rule-save");
+    assert!(!desk.shows("rule-save"));
+    let saved = desk.saved();
+    let id = ids(&saved)[0].to_owned();
+    assert!(!id.is_empty());
+    let when = json!([{ "kind": "repo", "repos": [API] }, { "kind": "text", "text": "PROJ-", "fields": ["title", "branch"] }]);
+    let made = rule(&id, when, json!([{ "kind": "section", "value": "Work" }, { "kind": "add", "value": "Login" }]));
+    // a tag met for the first time joins the user's own
+    assert_eq!(saved, json!({ "tagRules": { "rules": [made] }, "savedTags": [{ "name": "Acme", "hint": "" }, { "name": "Login", "hint": "" }] }));
+}
+
+#[test]
+fn a_rule_is_tried_on_the_sessions_there_while_it_is_written() {
+    let mut desk = Desk::new(two_rules(), json!([{ "name": "Acme", "hint": "" }]));
+    let words = &t().settings.rules;
+    assert!(desk.says(&(words.hits)(1.0)) && desk.says(&(words.hits)(2.0)), "each rule says how many it touches");
+    desk.click("rules-template-ticket");
+    desk.writes("rule-text-0", "proj");
+    desk.picks("rule-value-0", "Acme");
+    assert!(desk.shows("try-ada") && !desk.shows("try-bob") && !desk.shows("try-lead"), "not the agents of a pipeline");
+    assert!(desk.says("acme-api · PR #12 → main"));
+    desk.writes("rule-text-0", "nowhere");
+    assert!(desk.says(words.preview.none) && desk.says(words.preview.none_hint), "a rule that matches nothing says so");
+}
+
+#[test]
+fn a_rule_is_moved_turned_off_changed_and_removed() {
+    let mut desk = Desk::new(two_rules(), json!([]));
+    assert!(!desk.shows("rule-one-up"), "the first is the highest");
+    desk.click("rule-two-up");
+    assert_eq!(ids(&desk.saved()), ["two", "one"]);
+    desk.click("rule-two-on");
+    assert_eq!(desk.saved()["tagRules"]["rules"][0]["on"], json!(false));
+    desk.click("rule-one-edit");
+    desk.writes("rule-text-0", "ABC-");
+    desk.click("rule-save");
+    let saved = desk.saved();
+    assert_eq!((ids(&saved), &saved["tagRules"]["rules"][1]["when"][0]["text"]), (vec!["two", "one"], &json!("ABC-")));
+    desk.click("rule-one-remove");
+    assert!(desk.asked().is_empty(), "it is asked first");
+    desk.click("rule-one-remove");
+    assert_eq!(ids(&desk.saved()), ["two"]);
+}
+
+#[test]
+fn escape_leaves_the_text_first_then_the_rule_as_it_was() {
+    let mut desk = Desk::new(two_rules(), json!([]));
+    desk.click("rule-one");
+    desk.writes("rule-text-0", "x");
+    desk.key(Key::Escape);
+    assert!(desk.shows("rule-save"));
+    desk.key(Key::Escape);
+    assert!(!desk.shows("rule-save") && desk.shows("rule-one"));
+    assert!(desk.asked().is_empty());
+}
+
+#[test]
+fn a_rule_made_from_a_session_comes_filled() {
+    let status =
+        json!({ "on": true, "repos": [], "rows": [rule("st", json!([{ "kind": "pr", "state": "merged", "target": "any" }]), json!([{ "kind": "add", "value": "Zeta" }]))] });
+    let mut desk = Desk::new(json!({ "rules": [], "status": status }), json!([{ "name": "Acme", "hint": "" }]));
+    for _ in 0..2 {
+        // the second time as the first
+        desk.opens(false);
+        desk.act(|app, tx| app.act(tx, |desk| desk.make_rule("bob")));
+        assert!(desk.shows("rule-save"));
+        desk.click("rule-cancel");
+    }
+    desk.opens(false);
+    desk.act(|app, tx| app.act(tx, |desk| desk.make_rule("bob")));
+    desk.click("rule-save");
+    let saved = desk.saved();
+    let made = &saved["tagRules"]["rules"][0];
+    assert_eq!(made["when"], json!([{ "kind": "repo", "repos": [WEB] }, { "kind": "text", "text": "main", "fields": ["branch"] }]));
+    assert_eq!(made["actions"], json!([{ "kind": "add", "value": "Acme" }]), "a tag of the status is not one to add");
+    // opened again by hand: nothing is filled
+    desk.opens(false);
+    desk.opens(true);
+    assert!(!desk.shows("rule-save"));
+}
+
+#[test]
+fn a_tag_renamed_is_renamed_everywhere_the_rules_too() {
+    let mut desk = Desk::new(two_rules(), json!([{ "name": "Acme", "hint": "Work" }]));
+    desk.writes("tag-name-0", "Globex");
+    desk.rests();
+    let while_typing = desk.asked();
+    assert!(while_typing.iter().all(|message| message["t"] == "preferences"), "{while_typing:?}");
+    desk.click("tag-hint-0");
+    let asked = desk.asked();
+    assert_eq!(asked[0], json!({ "t": "renameTag", "from": "Acme", "to": "Globex" }));
+    let rules = &asked[1]["preferences"]["tagRules"]["rules"];
+    assert_eq!((&rules[0]["actions"][0]["value"], &rules[1]["actions"][1]["value"], &rules[1]["actions"][0]["value"]), (&json!("Globex"), &json!("Globex"), &json!("Work")));
+    assert_eq!(asked.len(), 2, "{asked:?}");
+}
+
+#[test]
+fn the_tags_are_added_filled_moved_and_removed() {
+    let mut desk = Desk::new(json!({ "rules": [] }), json!([{ "name": "Acme", "hint": "" }]));
+    desk.click("tags-add");
+    // the keyboard is in the new one
+    desk.types("Bug");
+    desk.click("tag-hint-1");
+    desk.types("A fix");
+    assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Acme", "hint": "" }, { "name": "Bug", "hint": "A fix" }] }));
+    desk.click("tag-up-1");
+    assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Bug", "hint": "A fix" }, { "name": "Acme", "hint": "" }] }));
+    desk.click("tag-remove-0");
+    assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Acme", "hint": "" }] }));
+    // used by two sessions, under the first spelling met
+    desk.click("tags-usual");
+    assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Acme", "hint": "" }, { "name": "Zeta", "hint": "" }] }));
+    desk.click("tags-usual");
+    assert!(desk.says(t().settings.prefs.rows.saved_tags.usual_none) && desk.asked().is_empty());
+}
+
+#[test]
+fn no_more_tags_than_the_server_keeps() {
+    let tags: Vec<Value> = (0..30).map(|at| json!({ "name": format!("t{at}"), "hint": "" })).collect();
+    let mut desk = Desk::new(json!({ "rules": [] }), json!(tags));
+    desk.click("tags-add");
+    assert!(!desk.shows("tag-name-30") && desk.asked().is_empty());
+}
+
+#[test]
+fn the_status_of_the_pull_requests_is_added_limited_changed_and_removed() {
+    let mut desk = Desk::new(json!({ "rules": [] }), json!([]));
+    desk.click("rules-template-status");
+    desk.click("rules-template-sections");
+    desk.click("rules-template-add");
+    let saved = desk.saved();
+    let status = &saved["tagRules"]["status"];
+    assert_eq!((&status["on"], &status["repos"], status["rows"].as_array().map(Vec::len)), (&json!(true), &json!([]), Some(4)));
+    assert_eq!(status["rows"][0]["actions"], json!([{ "kind": "add", "value": "To MEP" }]), "without the sections");
+    assert_eq!(saved["savedTags"].as_array().map(Vec::len), Some(4));
+    desk.picks("rules-status-scope", WEB);
+    assert_eq!(desk.saved()["tagRules"]["status"]["repos"], json!([WEB]));
+    desk.click("rules-status-on");
+    assert_eq!(desk.saved()["tagRules"]["status"]["on"], json!(false));
+    let row = status["rows"][2]["id"].as_str().expect("an id");
+    desk.click(&format!("rule-{row}-edit"));
+    desk.picks("rule-pr-0", "closed");
+    desk.click("rule-save");
+    assert_eq!(desk.saved()["tagRules"]["status"]["rows"][2]["when"], json!([{ "kind": "pr", "state": "closed", "target": "any" }]));
+    desk.click("rules-status-remove");
+    desk.click("rules-status-remove");
+    assert_eq!(desk.saved(), json!({ "tagRules": { "rules": [] } }));
+}
+
+#[test]
+fn what_is_changed_while_the_server_is_away_is_kept_said_and_sent_when_it_is_back() {
+    let mut desk = Desk::new(two_rules(), json!([{ "name": "Acme", "hint": "" }]));
+    desk.goes();
+    desk.click("rule-two-up");
+    desk.writes("tag-name-0", "Globex");
+    desk.click("tag-hint-0");
+    assert!(desk.asked().is_empty());
+    assert!(desk.says(t().settings.no_server));
+    desk.opens(false);
+    assert_eq!(desk.toasts(), [t().settings.no_server]);
+    // back, with the settings of before
+    desk.up.store(true, Ordering::Relaxed);
+    desk.hears(json!({ "t": "hello", "sessions": sessions(), "roots": [], "preferences": settings(two_rules(), json!([{ "name": "Acme", "hint": "" }])) }));
+    let asked = desk.asked();
+    assert_eq!(asked[0], json!({ "t": "renameTag", "from": "Acme", "to": "Globex" }));
+    assert_eq!((asked.len(), ids(&asked[1]["preferences"])), (2, vec!["two", "one"]));
+    assert_eq!(asked[1]["preferences"]["savedTags"][0]["name"], json!("Globex"));
+    assert!(desk.asked().is_empty(), "once");
+}
+
+#[test]
+fn what_is_changed_elsewhere_is_shown_and_nothing_being_written_is_lost() {
+    let mut desk = Desk::new(two_rules(), json!([{ "name": "Acme", "hint": "" }]));
+    // the server leaves out a tag without a name: the row stays
+    desk.click("tags-add");
+    desk.asked();
+    desk.told(two_rules(), json!([{ "name": "Acme", "hint": "" }]));
+    assert!(desk.shows("tag-name-1"));
+    desk.click("tag-remove-1");
+    desk.asked();
+    desk.click("rule-one");
+    desk.writes("rule-text-0", "ABC-");
+    let left = json!({ "rules": [two_rules()["rules"][1]] });
+    desk.told(left, json!([{ "name": "Other", "hint": "" }]));
+    assert!(!desk.shows("rule-one") && desk.shows("rule-two") && desk.says("Other"));
+    // the rule being changed was removed meanwhile: it is saved as a new one
+    desk.click("rule-save");
+    let saved = desk.saved();
+    assert_eq!((ids(&saved).len(), &saved["tagRules"]["rules"][1]["when"][0]["text"]), (2, &json!("ABC-")));
+}
+
+#[test]
+fn every_control_has_a_name_and_fits_whatever_the_width() {
+    for width in [1100.0, 700.0, 420.0] {
+        let mut desk = Desk::sized(settings(two_rules(), json!([{ "name": "Acme", "hint": "" }])), (width, 2400.0));
+        desk.click("rules-template-status");
+        desk.click("rules-template-add");
+        desk.click("rules-new");
+        assert!(desk.says(t().settings.rules.titles.new) && desk.shows("rule-save"));
+        // the switches are as large as the page's
+        let issues: Vec<_> = desk.rt.a11y_audit().into_iter().filter(|issue| !format!("{issue:?}").contains("SmallTarget")).collect();
+        assert!(issues.is_empty(), "{width}: {issues:?}");
+        for one in desk.rt.elements() {
+            let [x, _, w, _] = one.rect;
+            assert!(x >= -0.5 && x + w <= width + 0.5, "{width}: {:?} goes out, {:?}", one.key, one.rect);
+        }
+    }
+}
