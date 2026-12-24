@@ -127,6 +127,8 @@ Requires **at least one coding agent, installed and signed in**: [Claude Code](h
 
 **Windows**: the `Setup-<version>-x64.exe` installer from the [latest release](https://github.com/Fantomiald/open-space/releases/latest). It isn't signed yet: if SmartScreen shows a warning, **More info** then **Run anyway**.
 
+**Server alone** (Linux, or a Mac without the app; no Node to install): the `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` of the [latest release](https://github.com/Fantomiald/open-space/releases/latest). Unpack it, run `./atrium-server`, and open the link it prints. Codex and a session's browser run on your own Node. The Mac archive isn't signed: allow it once in System Settings > Privacy & Security.
+
 Closing the window keeps sessions running. Quitting the app stops them, and they resume at the next launch.
 
 ### Run from source
@@ -181,9 +183,9 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 | `npm test` | tests (`node:test`, then `cargo test`). Without [Rust](https://rustup.rs) these three say so and check the rest |
 | `npm run speed` | the speed of the checkout against its base, as measured on every pull request ([how to read it](docs/DESIGN.md#9-vérifier), in French) |
 | `npm run app:dev` | the desktop app from the repo |
-| `npm run app` | a `.dmg` signed ad hoc |
+| `npm run app` | a `.dmg` signed ad hoc, for this Mac's processor. The `app` commands build the server, so they need [Rust](https://rustup.rs) |
 | `npm run app:win` | a Windows installer in `release/` (`app:win:arm64` for ARM64) |
-| `npm run app:publish` | signed, notarized, uploaded to a draft GitHub release |
+| `npm run app:publish` | signed, notarized, uploaded to a draft GitHub release. From a Mac it builds the server for both Mac processors and Windows (`rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-xwin`) |
 
 How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Rules for changing the code: [CLAUDE.md](CLAUDE.md).
 

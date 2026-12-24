@@ -1,8 +1,8 @@
 # The server in Rust
 
-The server of `server/`, being rewritten so that an install carries no Node. It is not wired to anything yet: `npm start`
-and the app still run `server/`. The program answers all a page asks and passes every test of `contract/`, which also
-says where it differs from `server/`. What it says to its clients does not change (the messages of `shared/`, the HTTP
+The server of `server/`, being rewritten so that an install carries no Node. The desktop app runs it
+(`desktop/server.ts`); `npm start` still runs `server/`. The program answers all a page asks and passes every test of
+`contract/`, which also says where it differs from `server/`. What it says to its clients does not change (the messages of `shared/`, the HTTP
 addresses, the MCP tools, the command line, the port, the data folder, the signs of a paired device).
 
 ```bash

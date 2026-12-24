@@ -127,6 +127,8 @@ Prérequis: **au moins un agent de code installé et connecté**: [Claude Code](
 
 **Windows**: l'installeur `Setup-<version>-x64.exe` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest). Il n'est pas encore signé: si SmartScreen affiche un avertissement, **Informations complémentaires** puis **Exécuter quand même**.
 
+**Le serveur seul** (Linux, ou un Mac sans l'app; pas de Node à installer): l'archive `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest). Décompresse-la, lance `./atrium-server` et ouvre le lien qu'il affiche. Codex et le navigateur d'une session tournent sur ton Node. L'archive Mac n'est pas signée: autorise-la une fois dans Réglages Système > Confidentialité et sécurité.
+
 Fermer la fenêtre laisse tourner les sessions. Quitter l'app les arrête, et elles reprennent au lancement suivant.
 
 ### Lancer depuis le code
@@ -180,9 +182,9 @@ Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigate
 | `npm test` | tests (`node:test`, puis `cargo test`). Sans [Rust](https://rustup.rs), ces trois commandes le disent et vérifient le reste |
 | `npm run speed` | la vitesse de la copie face à sa base, comme à chaque pull request ([comment la lire](docs/DESIGN.md#9-vérifier)) |
 | `npm run app:dev` | l'app de bureau depuis le repo |
-| `npm run app` | un `.dmg` signé ad hoc |
+| `npm run app` | un `.dmg` signé ad hoc, pour le processeur de ce Mac. Les commandes `app` compilent le serveur, donc demandent [Rust](https://rustup.rs) |
 | `npm run app:win` | un installeur Windows dans `release/` (`app:win:arm64` pour ARM64) |
-| `npm run app:publish` | signé, notarisé, envoyé sur une release GitHub en brouillon |
+| `npm run app:publish` | signé, notarisé, envoyé sur une release GitHub en brouillon. Depuis un Mac, il compile le serveur pour les deux processeurs Mac et pour Windows (`rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-xwin`) |
 
 Le fonctionnement interne: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Les règles pour toucher au code: [CLAUDE.md](CLAUDE.md).
 
