@@ -906,17 +906,30 @@ impl Accounts {
     /// The sections of the list, without the sessions no longer open nor the runs forgotten.
     pub fn keep_sections(&self) {
         let Some(app) = self.hub.app() else { return };
+        let data = app.hub.config().data_dir.clone();
+        // a list of sessions set aside as damaged named sessions that are not open now: what is filed or pinned stays
+        if crate::files::guard::was_set_aside(&data.join("sessions.json")) {
+            return;
+        }
         spawn_local(async move {
             let Some(current) = app.hub.settings.borrow().preferences.list_sections.clone() else { return };
             let open: HashSet<String> = app.sessions.manager.list().into_iter().map(|session| session.id).collect();
-            // before the pipelines are read, every run would look forgotten: what is filed under one stays
-            let runs: Record<Vec<String>> = if app.ready() {
+            let mut runs: Record<Vec<String>> = if app.ready() {
                 let runs = app.automation.teams().state().runs.into_iter();
                 runs.map(|run| (run.id, run.lead_session_id.into_iter().chain(run.members.into_iter().filter_map(|member| member.session_id)).collect())).collect()
             } else {
-                let filed = current.placed.iter().map(|(key, _)| key.to_owned()).chain(current.pinned.iter().flatten().cloned());
-                filed.filter_map(|key| key.strip_prefix("run:").map(|run| (run.to_owned(), Vec::new()))).collect()
+                Record::default()
             };
+            // before the pipelines are read, every run would look forgotten, and so would those a pipelines file set
+            // aside as damaged named: what is filed under one stays
+            if !app.ready() || crate::files::guard::was_set_aside(&data.join("teams.json")) {
+                let filed = current.placed.iter().map(|(key, _)| key).chain(current.pinned.iter().flatten().map(String::as_str));
+                for run in filed.filter_map(|key| key.strip_prefix("run:")) {
+                    if runs.get(run).is_none() {
+                        runs.insert(run.to_owned(), Vec::new());
+                    }
+                }
+            }
             let kept = keep_open_sessions(&current, &open, &runs);
             if kept != current
                 && let Err(error) = app.accounts.apply_preferences(PartialPreferences { list_sections: Some(kept), ..PartialPreferences::default() }).await

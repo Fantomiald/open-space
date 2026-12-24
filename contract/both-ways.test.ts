@@ -2,7 +2,7 @@
 // the other reads and writes back with the same values. Then both killed in the middle of their writes.
 // ATRIUM_SERVER_CMD names the other server: with none there is nothing to go between, and these are left out.
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { seed } from '../scripts/bench/seed.ts';
@@ -23,6 +23,7 @@ const LARGE = 2300;
 
 const S1 = '11111111-1111-4111-8111-111111111111';
 const S2 = '22222222-2222-4222-8222-222222222222';
+const S3 = '33333333-3333-4333-8333-333333333333';
 
 type Json = Record<string, unknown>;
 
@@ -335,4 +336,44 @@ test('a list set aside as damaged does not cost what it named its browser profil
   for (const name of damaged) assert.ok(files.some((file) => file.startsWith(`${name}.corrupt-`) && readFileSync(data.at(file), 'utf8') === CUT), `${name} is kept`);
   assert.ok(files.includes(`browsers/${S1}/Preferences`), 'the profile of a session of the damaged list is there');
   assert.match(readFileSync(data.at('mods-env.json'), 'utf8'), /made-up-old-key/, 'the variables of a mod in the Trash are kept');
+});
+
+const FILED = { sections: [{ id: 'sec1', name: 'Later' }], placed: { [S1]: 'sec1', 'run:run00001': 'sec1' }, pinned: [S2] };
+
+for (const name of ['sessions.json', 'teams.json']) {
+  test(`a ${name} cut in half costs no pin nor filing, and they are right once it is put back`, { timeout: 90_000, skip: BOTH.skip }, async (t) => {
+    const data = await folder(t, 0, {}, OTHER);
+    const page = await data.server.connect();
+    await page.wait('hello');
+    await ask(page, { t: 'preferences', preferences: { listSections: FILED } }, 'preferences', { preferences: { listSections: { pinned: [S2] } } });
+    await data.stop();
+    const filed = () => (parsed(readFileSync(data.at('settings.json'), 'utf8')) as { listSections: typeof FILED }).listSections;
+    assert.deepEqual(filed(), FILED);
+
+    const whole = readFileSync(data.at(name), 'utf8');
+    writeFileSync(data.at(name), whole.slice(0, whole.length / 2));
+    await (await data.open(OTHER)).wait('hello');
+    await data.stop();
+    assert.deepEqual(filed(), FILED, 'with the file set aside');
+
+    for (const copy of filesUnder(data.server.office).filter((file) => file.startsWith(`${name}.corrupt-`))) rmSync(data.at(copy));
+    writeFileSync(data.at(name), whole);
+    await (await data.open(OTHER)).wait('hello');
+    await data.stop();
+    assert.deepEqual(filed(), FILED, 'once it is put back');
+  });
+}
+
+test('with a teams.json set aside, the runs made since still hold their agents in the sections', { timeout: 90_000, skip: BOTH.skip }, async (t) => {
+  const data = await folder(t, 0, {}, OTHER);
+  await (await data.server.connect()).wait('hello');
+  await data.stop();
+  // the copy of a damaged one, beside the runs saved since; an agent of one of them filed by its session
+  writeFileSync(data.at('teams.json.corrupt-1'), CUT);
+  const settings = parsed(readFileSync(data.at('settings.json'), 'utf8')) as object;
+  writeFileSync(data.at('settings.json'), JSON.stringify({ ...settings, listSections: { ...FILED, placed: { [S3]: 'sec1' }, pinned: ['run:gone'] } }));
+  await (await data.open(OTHER)).wait('hello');
+  await data.stop();
+  const { listSections } = parsed(readFileSync(data.at('settings.json'), 'utf8')) as { listSections: typeof FILED };
+  assert.deepEqual([listSections.placed, listSections.pinned], [{ 'run:run00001': 'sec1' }, ['run:gone']]);
 });

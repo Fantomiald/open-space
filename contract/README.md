@@ -42,8 +42,9 @@ The Rust server is more careful than today's with some files, and `disk.test.ts`
 - A file of the user's own it cannot read is moved aside, whole (`<name>.corrupt-<time>`), and said: today's does so for
   some, and leaves the others (`accounts.json`, `agents.json`, `triggers.json`, `teams.json`, a mod's files…) to be
   written over by the next save.
-- While a `sessions.json` or `mods-trashed.json` set aside is still there, it keeps the browser profiles of sessions and
-  the variables of mods it cannot name.
+- While a `sessions.json`, `teams.json` or `mods-trashed.json` set aside is still there, it keeps what it can no longer
+  name: the browser profiles of sessions, their pins and places in the list's sections, those of pipeline runs, and the
+  variables of mods.
 - It writes no `bin/playwright-filter.mjs`: the program is its own filter (`atrium-server playwright-filter`).
 - A page is cut off past 8 MB still to read of what it did not ask for, or past 128 MB of answers it asked for. Today's
   counts both together and only when news arrives: it cuts a page still receiving long threads, and holds any amount
