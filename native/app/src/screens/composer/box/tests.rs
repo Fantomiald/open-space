@@ -989,6 +989,35 @@ mod files {
     }
 
     #[test]
+    fn a_file_put_back_on_a_machine_stays_there_when_another_is_added() {
+        let folder = folder("stays");
+        let added = folder.join("new.txt");
+        std::fs::write(&added, "made up").unwrap();
+        let id = "ab12cd34_s";
+        let (link, uploads, answers) = takes_uploads("200 OK");
+        answers.store(true, Ordering::SeqCst);
+        let mut desk = Desk::new(&[session("a", &json!({}))]);
+        let studio = json!({ "id": "ab12cd34", "name": "studio", "address": "studio.example.ts.net", "state": "online", "sessions": [] });
+        desk.hears(&json!({ "t": "hello", "sessions": [session("a", &json!({}))], "machines": [studio] }));
+        desk.hears(&json!({ "t": "machine", "id": "ab12cd34", "sessions": [session(id, &json!({ "machine": "ab12cd34" }))], "hello": {} }));
+        desk.window.rt.state.link = Some(link);
+        let kept = json!({ "name": "old.txt", "upload": "up-0", "path": folder.join("gone.txt") });
+        desk.window.rt.state.message_box.draft(id).files.restore(vec![kept], None);
+        desk.at(id);
+        desk.window.rt.drop_files(vec![added], desk.window.rt.find(&format!("s-{id}/composer/scroll/message")));
+        let (end, mut sent) = (Instant::now() + Duration::from_secs(10), 0);
+        while sent == 0 || desk.window.rt.state.message_box.draft(id).files.preparing() {
+            assert!(Instant::now() < end, "the file added never arrived");
+            desk.window.frame();
+            sent += uploads.try_iter().count();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(desk.window.rt.state.message_box.draft(id).files.sent().1, ["up-0", "up-1"]);
+        assert_eq!(sent + uploads.try_iter().count(), 1, "the file put back is not sent again");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn each_session_keeps_its_own_files() {
         let mut desk = Desk::two();
         desk.window.rt.paste_content(ClipboardContent::default().with_image(ClipboardImage::from_png(png(4, 4)).unwrap()));

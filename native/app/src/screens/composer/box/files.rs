@@ -255,8 +255,10 @@ fn upload(app: &Atrium, on: Option<&str>, path: PathBuf) -> Option<Answer<Upload
     Some(app.link.as_ref()?.upload(path, on))
 }
 
-/// The computer picked changed: what another one has is sent to this one, and the message waits for it.
-pub fn follow_computer(app: &mut Atrium, id: &str, tx: &mut Tx) {
+/// The computer picked in the launcher changed: what another one has is sent to this one, and the message waits for it.
+/// A session never moves: what its message holds is already where it runs.
+pub fn follow_computer(app: &mut Atrium, tx: &mut Tx) {
+    let id = LAUNCHER_DRAFT;
     let on = computer(app, id);
     if on.as_deref().is_some_and(|on| app.state.store.machine(on).is_none_or(|machine| machine.listed.state != MachineState::Online)) {
         return;
@@ -354,7 +356,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
         tx.wake_after(LOOK);
     }
     let changed = !settled.is_empty();
-    let drafts: Vec<String> = settled.iter().map(|(id, ..)| id.clone()).collect();
+    let launcher = settled.iter().any(|(id, ..)| id == LAUNCHER_DRAFT);
     for (id, coming, answer) in settled {
         match answer {
             Ok(what) => app.message_box.draft(&id).files.put_back(vec![File { id: coming.id, name: coming.name, what }]),
@@ -372,8 +374,8 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
         }
     }
     // another computer may have been picked while they were on their way
-    for id in drafts {
-        follow_computer(app, &id, tx);
+    if launcher {
+        follow_computer(app, tx);
     }
     changed
 }

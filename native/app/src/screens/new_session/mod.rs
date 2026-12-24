@@ -368,7 +368,7 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
     {
         take_request(app, draft, tx);
     }
-    message_box::follow_computer(app, LAUNCHER_DRAFT, tx);
+    message_box::follow_computer(app, tx);
     // the settings come with the server's greeting, maybe after the launcher showed
     let now = Choice::of(app);
     let settings = (now.machine.map(str::to_owned), now.settings());
