@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use shared::types::{AccountsBrowser, InspectView, McpAction, SlashCommand, TriggerTag};
 
 use super::*;
+use crate::i18n::st;
 
 const OPEN_SPACE: &str = r#"{"mcpServers":{"open-space":{"url":"https://h/mcp/s/k"}}}"#;
 const BOTH: &str = r#"{"mcpServers":{"playwright":{},"shared-browser":{}}}"#;
@@ -268,6 +269,65 @@ async fn refuses_what_only_claude_code_does() {
             assert!(refused.unwrap_err().contains("Codex ne peut pas"));
         }
         manager.shutdown().await;
+    })
+    .await;
+}
+
+/// refuses a copy, an aside, Remote Control, the inspected views and the MCP actions, and leaves its account alone
+#[tokio::test(start_paused = true)]
+async fn an_agent_has_none_of_claudes_own_actions() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.agents(&["codex"]);
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a(), "provider": "codex" })).await.id;
+        let manager = &server.manager;
+        let refusals = [
+            manager.duplicate(&id, None, false).await.map(drop),
+            manager.aside(&id, "why?", false),
+            manager.remote_control(&id, true).await,
+            manager.inspect(&id, InspectView::Context).await.map(drop),
+            manager.mcp_action(&id, "acme", McpAction::Reconnect).await.map(drop),
+        ];
+        for refused in refusals {
+            let said = refused.expect_err("only Claude Code does it");
+            assert!(said.contains("Codex"), "{said}");
+        }
+        assert_eq!(manager.set_account(&id, "main", false), Ok(false));
+        assert_eq!(server.processes(), 0, "nothing of it starts Claude Code");
+        manager.shutdown().await;
+    })
+    .await;
+}
+
+/// an agent turned off takes no session: a switch waiting for it is called off, and a session on it does not start again
+#[tokio::test(start_paused = true)]
+async fn an_agent_turned_off_takes_no_session() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.agents(&["codex", "gemini"]);
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await.id;
+        assert_eq!(server.manager.switch_provider(&id, "codex", shared::types::SwitchReason::User, false), Ok(true));
+        assert_eq!(server.find(&id).pending_switch.map(|pending| pending.to), Some("codex".to_owned()));
+        server.deps.off.borrow_mut().push("codex".to_owned());
+        server.turn(0, &id);
+        wait(1).await;
+        let session = server.find(&id);
+        assert_eq!((session.pending_switch, session.provider), (None, None));
+        let told = format!("{:?}", server.messages());
+        assert!(told.contains(&(st().sessions.provider_off)("Codex")), "{told}");
+        let other = server.create(json!({ "cwd": world.a(), "text": "hello", "provider": "gemini" })).await.id;
+        wait(1).await;
+        server.agent(0).emit(done());
+        server.agent(0).exit(Some(0), None, "");
+        server.deps.off.borrow_mut().push("gemini".to_owned());
+        let refused = server.manager.send(&other, "again", Vec::new(), Vec::new(), false);
+        assert_eq!(refused, Err((st().sessions.provider_off)("Gemini")));
+        assert_eq!(server.deps.agents.borrow().len(), 1);
+        server.manager.shutdown().await;
     })
     .await;
 }

@@ -399,3 +399,30 @@ async fn follows_the_prompt_cache() {
     })
     .await;
 }
+
+/// keeps an agent's conversation and a switch waiting through a restart, whatever characters its id has
+#[tokio::test(start_paused = true)]
+async fn keeps_an_agents_conversation_and_its_waiting_switch() {
+    local(async {
+        let world = World::new();
+        world.stored(json!([{ "id": "agent-2", "name": "Iris", "cwd": world.a(), "state": "closed", "model": "", "turns": 1, "resumable": false,
+            "provider": "opencode", "providerConversations": { "opencode": "ses.2026:abc/1" }, "pendingSwitch": { "to": "claude", "reason": "user" } }]));
+        let server = world.server();
+        server.init().await;
+        let kept = stored_fields(&server, "agent-2");
+        assert_eq!(kept, (Some("ses.2026:abc/1".to_owned()), Some("claude".to_owned()), Some("opencode".to_owned())));
+        server.send("agent-2", "hello again");
+        wait(1).await;
+        assert_eq!(server.processes(), 1, "the switch waiting is done before its next message leaves");
+        assert_eq!(server.find("agent-2").provider, None);
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// Its conversation on OpenCode, the agent it waits to move to, the agent it is on.
+fn stored_fields(server: &Server, id: &str) -> (Option<String>, Option<String>, Option<String>) {
+    let session = server.find(id);
+    let conversation = session.provider_conversations.as_ref().and_then(|of| of.get("opencode").cloned());
+    (conversation, session.pending_switch.map(|pending| pending.to), session.provider)
+}

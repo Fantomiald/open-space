@@ -239,3 +239,28 @@ fn gives_the_verdicts_node_gives() {
     // the page's own messages are all taken
     assert!(said[..samples.len()].iter().all(|message| !message.is_null()));
 }
+
+/// Whether `said` holds everything `sample` does: the parser may add what a line left out, never drop or change.
+fn holds(said: &Value, sample: &Value) -> bool {
+    match (said, sample) {
+        (Value::Object(said), Value::Object(sample)) => sample.iter().all(|(key, value)| said.get(key).is_some_and(|said| holds(said, value))),
+        // as Node's partialDeepStrictEqual: the line's items, in their order, among those of the message
+        (Value::Array(said), Value::Array(sample)) => {
+            let mut said = said.iter();
+            sample.iter().all(|sample| said.any(|said| holds(said, sample)))
+        }
+        _ => said == sample,
+    }
+}
+
+/// every client sample passes parseClientMessage and keeps all it says
+// the folders in the lines are POSIX ones: on Windows the parser rewrites them
+#[cfg(not(windows))]
+#[test]
+fn keeps_all_a_client_sample_says() {
+    for line in include_str!("../../../../../contract/samples/client.jsonl").lines() {
+        let sample: Value = serde_json::from_str(line).unwrap();
+        let said = read(sample.clone());
+        assert!(holds(&said, &sample), "{}\n  here {}", line.chars().take(200).collect::<String>(), stringify(&said));
+    }
+}
