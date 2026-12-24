@@ -19,6 +19,8 @@ tooling = ["rune/tooling"]
 atrium-core = { path = "../core" }
 futures = "0.3"
 serde_json = "1"
+# the search of the code editor
+fancy-regex = "0.22.0"
 # Rune's default features, all but `jspi`, which is for a browser, and `retained-paint`: at this revision it takes a
 # list that has just appeared for an unchanged one, which panics a debug build (two short conversations side by side).
 # Without it frames cost the same here.

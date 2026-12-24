@@ -134,6 +134,7 @@ dependencies = [
  "base64 0.22.1",
  "block2",
  "cbc",
+ "fancy-regex",
  "futures",
  "gtk",
  "objc2",
