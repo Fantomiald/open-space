@@ -107,7 +107,7 @@ pub(super) mod stand_in {
 
     /// An account nothing is said of does not answer, as a page that is still coming.
     pub fn ask(_: &Atrium, at: At, script: &'static str, _: &Tx) -> Option<Receiver<String>> {
-        assert!(script.contains("frame-slot") && at.panel == "pages-s");
+        assert!(script.contains("frame-slot") && at.panel.starts_with("pages-"));
         let (state, org, title) = claude(|claude| claude.says.get(at.store).copied())?;
         let (send, answer) = channel();
         send.send(json!({ "state": state, "org": org, "title": title }).to_string()).expect("listened to");
