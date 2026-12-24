@@ -1,0 +1,568 @@
+use crate::testing::{Window, nowhere};
+use atrium_core::net::link::{News, Outbox};
+use atrium_core::words::t;
+use rune::{Key, KeyEvent, Mods};
+use serde_json::{Value, json};
+use std::sync::mpsc::Receiver;
+
+/// A session that waits, all of it read, with what `more` says instead.
+fn session(id: &str, since: u64, more: Value) -> Value {
+    let mut session = json!({ "id": id, "name": format!("Name {id}"), "title": format!("Title {id}"), "state": "wait", "turns": 3, "lastSeq": 5, "seenSeq": 5, "stateSince": since, "createdAt": since, "subagents": [], "permissions": [] });
+    for (key, value) in more.as_object().expect("an object") {
+        session[key] = value.clone();
+    }
+    session
+}
+
+/// However many sessions a backlog changes, the list is made again once: by the frame that draws it.
+#[test]
+fn a_backlog_of_sessions_makes_the_list_once_for_the_frame() {
+    let mut window = shown(vec![session("a", 1, json!({})), session("b", 2, json!({}))]);
+    let told = json!({ "t": "session", "session": session("c", 3, json!({})) });
+    let told = atrium_core::protocol::parse(&told.to_string()).expect("a message");
+    window.rt.update(|app, tx| app.hear(News::Message(Box::new(told)), tx));
+    assert_eq!(window.rt.state.sessions.lines.len(), 2, "not made while the news is being heard");
+    window.frame();
+    assert_eq!(window.rt.state.sessions.lines.len(), 3);
+}
+
+fn shown(sessions: Vec<Value>) -> Window {
+    let (outbox, _news) = nowhere();
+    let mut window = Window::new(outbox);
+    window.hears(&json!({ "t": "hello", "sessions": sessions }));
+    window
+}
+
+fn many(count: u64) -> Vec<Value> {
+    (0..count).map(|n| session(&n.to_string(), 10_000 - n, json!({}))).collect()
+}
+
+#[test]
+fn rows_are_named_and_in_the_order_of_the_browser_page() {
+    let window = shown(vec![
+        session("old", 100, json!({})),
+        session("new", 200, json!({ "title": null })),
+        session("works", 50, json!({ "state": "work" })),
+        session("sleeps", 900, json!({ "resting": true })),
+    ]);
+    let states = &t().session.states;
+    assert_eq!(
+        window.names("list-box-option"),
+        [format!("Title works, Name works, {}", states.work), format!("Name new, {}", states.wait), format!("Title old, Name old, {}", states.wait)]
+    );
+}
+
+#[test]
+fn only_the_visible_rows_are_mounted() {
+    let window = shown(many(2300));
+    let rows = window.names("list-box-option");
+    assert!(rows.len() > 5 && rows.len() < 100, "{} rows mounted", rows.len());
+    assert_eq!(rows[0], format!("Title 0, Name 0, {}", t().session.states.wait));
+}
+
+#[test]
+fn the_arrows_then_enter_open_a_conversation() {
+    let mut window = shown(many(3));
+    assert_eq!(window.opened(), Some("0"));
+    window.key(Key::Down, false);
+    window.key(Key::Down, false);
+    assert_eq!(window.opened(), Some("0"), "nothing opens before Enter");
+    window.key(Key::Down, false);
+    window.key(Key::Enter, false);
+    assert_eq!(window.opened(), Some("2"), "the last row holds the keyboard");
+    window.key(Key::Up, false);
+    window.key(Key::Enter, false);
+    assert_eq!(window.opened(), Some("1"));
+}
+
+#[test]
+fn the_list_follows_the_keyboard_past_what_is_on_screen() {
+    let mut window = shown(many(2300));
+    for _ in 0..60 {
+        window.key(Key::Down, false);
+    }
+    window.key(Key::Enter, false);
+    assert_eq!(window.opened(), Some("60"));
+    assert!(window.names("list-box-option").iter().any(|row| row.starts_with("Title 60, Name 60, ")));
+    let [_, top, _, height] = window.rt.presented("60").expect("its row is drawn").0;
+    assert!(top >= 0.0 && top + height <= 800.0, "on screen: {top}");
+}
+
+#[test]
+fn the_keyboard_stays_on_its_session_when_the_list_moves() {
+    let mut window = shown(vec![session("b", 200, json!({})), session("a", 300, json!({}))]);
+    window.key(Key::Down, false);
+    // "b" starts to work and goes to the top
+    window.hears(&json!({ "t": "session", "session": session("b", 200, json!({ "state": "work", "busySince": 200 })) }));
+    window.key(Key::Down, false);
+    window.key(Key::Enter, false);
+    assert_eq!(window.opened(), Some("a"));
+}
+
+#[test]
+fn a_click_opens_a_conversation() {
+    let mut window = shown(vec![session("b", 200, json!({})), session("a", 300, json!({}))]);
+    assert_eq!(window.opened(), Some("b"));
+    window.rt.click("a");
+    assert_eq!(window.opened(), Some("a"));
+}
+
+#[test]
+fn a_list_with_no_session_takes_the_keys_without_a_word() {
+    let mut window = shown(vec![]);
+    for key in [Key::Down, Key::Up, Key::Enter] {
+        window.key(key, false);
+    }
+    assert_eq!(window.opened(), None);
+    assert!(window.names("list-box-option").is_empty());
+}
+
+/// The window with a server of its own: what the window asks of the settings is what they become.
+struct Served {
+    window: Window,
+    sent: Receiver<String>,
+    preferences: Value,
+}
+
+impl Served {
+    fn new(sessions: Vec<Value>, more: Value) -> Self {
+        let (outbox, _, sent) = Outbox::kept();
+        let mut served = Self { window: Window::new(outbox), sent, preferences: json!({}) };
+        let mut hello = json!({ "t": "hello", "sessions": sessions });
+        for (key, value) in more.as_object().expect("an object") {
+            hello[key] = value.clone();
+        }
+        served.preferences = hello.get("preferences").cloned().unwrap_or(json!({}));
+        served.told(&hello);
+        served
+    }
+
+    fn told(&mut self, message: &Value) {
+        let message = atrium_core::protocol::parse(&message.to_string()).expect("a message");
+        self.window.rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
+        self.settle();
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..4 {
+            self.window.frame();
+        }
+    }
+
+    /// What was sent since, the settings asked for being those the server then tells.
+    fn asked(&mut self) -> Vec<Value> {
+        self.settle();
+        let sent: Vec<Value> = self.sent.try_iter().map(|text| serde_json::from_str(&text).expect("a message")).collect();
+        for message in sent.iter().filter(|message| message["t"] == "preferences") {
+            for (key, value) in message["preferences"].as_object().expect("settings") {
+                self.preferences[key] = value.clone();
+            }
+            let told = json!({ "t": "preferences", "preferences": self.preferences });
+            self.told(&told);
+        }
+        // the logs asked for are the conversation's, and the system's language is told once
+        sent.into_iter().filter(|message| message["t"] != "log" && (message["t"] != "preferences" || message["preferences"].get("language").is_none())).collect()
+    }
+
+    fn press(&mut self, key: Key) {
+        self.window.key(key, false);
+    }
+
+    fn write(&mut self, words: &str) {
+        for letter in words.chars() {
+            self.window.rt.key(KeyEvent { key: Key::Text(letter.to_string()), mods: Mods::default() });
+        }
+        self.settle();
+    }
+
+    fn rows(&self) -> Vec<String> {
+        self.window.rt.state.sessions.lines.iter().map(|line| line.key.clone()).collect()
+    }
+
+    fn middle(&self, key: &str) -> (f32, f32) {
+        let [x, y, w, h] = self.window.rt.presented(key).unwrap_or_else(|| panic!("{key} is not drawn")).0;
+        (x + w / 2.0, y + h / 2.0)
+    }
+
+    fn drag(&mut self, from: &str, to: &str) {
+        let ((x, y), (tx, ty)) = (self.middle(from), self.middle(to));
+        self.window.rt.pointer_down(x, y);
+        for step in 1..=6 {
+            let part = step as f32 / 6.0;
+            self.window.rt.pointer_move(x + (tx - x) * part, y + (ty - y) * part);
+            self.window.rt.frame(1.0 / 60.0);
+        }
+        self.window.rt.pointer_up(tx, ty);
+        self.settle();
+    }
+
+    fn tree(&self) -> String {
+        self.window.rt.accessibility_json().to_string()
+    }
+
+    /// Opens the menu of the line the arrows are on, and picks the row that says `words` with the keys.
+    fn pick(&mut self, path: &[&str]) {
+        self.window.key(Key::Function(10), true);
+        self.settle();
+        self.choose(path);
+    }
+
+    /// In the menu that is open.
+    fn choose(&mut self, path: &[&str]) {
+        for (at, words) in path.iter().enumerate() {
+            for turn in 0.. {
+                assert!(turn < 30, "{words} is not in the menu: {}", self.tree());
+                if self.window.rt.elements().into_iter().any(|element| element.focused && element.label.as_deref() == Some(*words)) {
+                    break;
+                }
+                self.press(Key::Down);
+            }
+            self.press(if at + 1 < path.len() { Key::Right } else { Key::Enter });
+            self.settle();
+        }
+    }
+}
+
+fn sections(placed: Value) -> Value {
+    json!({ "preferences": { "listSections": { "sections": [{ "id": "one", "name": "One" }, { "id": "two", "name": "Two" }], "placed": placed } } })
+}
+
+fn three() -> Served {
+    Served::new(vec![session("a", 300, json!({})), session("b", 200, json!({})), session("c", 100, json!({}))], sections(json!({ "c": "one" })))
+}
+
+const START: [&str; 6] = ["a", "b", "section:one", "c", "section:two", "empty:section:two"];
+
+#[test]
+fn a_session_dragged_into_another_section_goes_there_and_back() {
+    let mut served = three();
+    assert_eq!(served.rows(), START);
+    served.drag("b", "section:two");
+    served.asked();
+    assert_eq!(served.rows(), ["a", "section:one", "c", "section:two", "b"]);
+    assert_eq!(served.preferences["listSections"]["placed"], json!({ "b": "two", "c": "one" }));
+    // onto a session in no section
+    served.drag("b", "a");
+    served.asked();
+    assert_eq!(served.rows(), START);
+    assert_eq!(served.window.opened(), Some("a"), "what was carried is not opened");
+}
+
+#[test]
+fn a_session_goes_into_a_section_and_back_with_the_keys() {
+    let mut served = three();
+    let words = &t().session;
+    served.press(Key::Down);
+    served.pick(&[words.detail.file_in, "Two"]);
+    served.asked();
+    assert_eq!(served.rows(), ["a", "section:one", "c", "section:two", "b"]);
+    // the arrows go on from there
+    served.press(Key::Up);
+    served.press(Key::Down);
+    assert_eq!(served.window.rt.state.sessions.cursor.as_deref(), Some("b"));
+    served.pick(&[words.detail.file_in, words.list.unsorted]);
+    served.asked();
+    assert_eq!(served.rows(), START);
+}
+
+#[test]
+fn a_section_is_dragged_before_another_and_moved_back_with_the_keys() {
+    let mut served = three();
+    served.drag("section:two", "c");
+    served.asked();
+    assert_eq!(served.rows(), ["a", "b", "section:two", "empty:section:two", "section:one", "c"]);
+    served.press(Key::Down);
+    served.press(Key::Down);
+    assert_eq!(served.window.rt.state.sessions.cursor.as_deref(), Some("section:two"));
+    served.pick(&[t().session.list.section_down]);
+    served.asked();
+    assert_eq!(served.rows(), START);
+}
+
+#[test]
+fn a_drag_let_go_elsewhere_or_escaped_moves_nothing() {
+    let mut served = three();
+    let (x, y) = served.middle("b");
+    let (to_x, to_y) = served.middle("section:two");
+    served.window.rt.pointer_down(x, y);
+    served.window.rt.pointer_move(x, y + 30.0);
+    served.window.rt.pointer_move(to_x, to_y);
+    served.press(Key::Escape);
+    served.window.rt.pointer_up(to_x, to_y);
+    assert_eq!(served.asked(), Vec::<Value>::new());
+    served.drag("b", "conversation");
+    assert_eq!(served.asked(), Vec::<Value>::new());
+    assert_eq!((served.rows(), &served.window.rt.state.sessions.carried), (START.map(str::to_owned).to_vec(), &None));
+}
+
+#[test]
+fn a_section_is_made_named_and_removed() {
+    let mut served = Served::new(vec![session("a", 300, json!({}))], json!({}));
+    let words = &t().session.list;
+    // from the button above the list, reached with the arrows
+    served.press(Key::Up);
+    served.press(Key::Up);
+    served.press(Key::Enter);
+    served.settle();
+    served.choose(&[words.new_section]);
+    served.asked();
+    let id = served.preferences["listSections"]["sections"][0]["id"].as_str().expect("a section").to_owned();
+    assert_eq!(served.preferences["listSections"]["sections"][0]["name"], words.new_section);
+    assert!(served.window.rt.presented("list-name").is_some(), "its name is asked at once");
+    served.write("Billing");
+    served.press(Key::Enter);
+    served.asked();
+    assert_eq!(served.preferences["listSections"]["sections"][0]["name"], "Billing");
+    assert!(served.window.rt.presented("list-name").is_none());
+
+    served.window.rt.click(&format!("section:{id}"));
+    served.settle();
+    served.pick(&[words.rename_section]);
+    served.write("Invoices");
+    served.press(Key::Escape);
+    served.asked();
+    assert_eq!(served.preferences["listSections"]["sections"][0]["name"], "Billing", "Escape keeps the name of before");
+
+    served.pick(&[words.remove_section]);
+    served.asked();
+    assert_eq!(served.preferences["listSections"]["sections"], json!([]));
+    assert_eq!(served.rows(), ["a"]);
+}
+
+#[test]
+fn a_name_being_written_keeps_its_text_when_the_server_speaks() {
+    let mut served = three();
+    served.pick(&[t().session.detail.rename]);
+    served.write("My own");
+    served.told(&json!({ "t": "session", "session": session("a", 300, json!({ "title": "Said by the server", "state": "work", "busySince": 1 })) }));
+    served.told(&json!({ "t": "session", "session": session("d", 900, json!({})) }));
+    served.write(" name");
+    served.press(Key::Enter);
+    let asked = served.asked();
+    assert_eq!(asked, [json!({ "t": "rename", "sessionId": "a", "name": "My own name" })]);
+}
+
+#[test]
+fn a_name_that_cannot_be_sent_stays_in_its_field() {
+    let mut served = three();
+    served.pick(&[t().session.detail.rename]);
+    served.write("Kept");
+    served.window.rt.update(|app, tx| app.hear(News::Gone, tx));
+    served.press(Key::Enter);
+    assert_eq!(served.asked(), Vec::<Value>::new());
+    assert!(served.tree().contains("Kept"), "{}", served.tree());
+    served.told(&json!({ "t": "hello", "sessions": [session("a", 300, json!({})), session("b", 200, json!({}))] }));
+    served.press(Key::Enter);
+    assert!(served.asked().contains(&json!({ "t": "rename", "sessionId": "a", "name": "Kept" })));
+}
+
+#[test]
+fn the_tree_gives_the_name_the_state_and_the_place_in_the_list() {
+    let served = three();
+    fn options(node: &Value, found: &mut Vec<Value>) {
+        if node["role"] == "list-box-option" {
+            found.push(node.clone());
+        }
+        node["children"].as_array().into_iter().flatten().for_each(|child| options(child, found));
+    }
+    let mut found = vec![];
+    options(&serde_json::from_str(&served.tree()).expect("a tree"), &mut found);
+    let c = found.iter().find(|node| node["name"].as_str().is_some_and(|name| name.starts_with("Title c"))).expect("the third session");
+    assert_eq!(c["name"], format!("Title c, Name c, {}", t().session.states.wait));
+    assert_eq!((&c["position"], &found[0]["position"]), (&json!(3), &json!(1)), "{c}");
+    assert!(served.tree().contains(r#""setSize":3"#));
+}
+
+#[test]
+fn a_question_is_answered_from_its_line_with_the_keys_or_a_click() {
+    let ask = |id: &str| {
+        let options = json!([{ "label": "Yes", "description": "" }, { "label": "No", "description": "" }]);
+        session(
+            id,
+            500,
+            json!({ "state": "perm", "permissions": [{ "requestId": format!("r-{id}"), "tool": "AskUserQuestion", "questions": [{ "question": "Go?", "header": "", "options": options, "multiSelect": false }] }] }),
+        )
+    };
+    let mut served = Served::new(vec![ask("a"), ask("b")], json!({}));
+    served.press(Key::Right);
+    served.press(Key::Right);
+    served.press(Key::Enter);
+    let asked = served.asked();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!((&asked[0]["requestId"], &asked[0]["answers"]), (&json!("r-a"), &json!({ "Go?": "No" })));
+    served.window.rt.click("b-part-1");
+    assert!(served.asked().is_empty(), "not right after another: it may have been a second click");
+
+    let mut served = Served::new(vec![ask("a"), ask("b")], json!({}));
+    served.window.rt.click("b-part-1");
+    let asked = served.asked();
+    assert_eq!((&asked[0]["requestId"], &asked[0]["answers"]), (&json!("r-b"), &json!({ "Go?": "Yes" })));
+    assert_eq!(served.window.opened(), Some("a"), "an answer opens nothing");
+}
+
+#[test]
+fn a_section_folds_and_says_who_waits_in_it() {
+    let mut served = three();
+    served.window.rt.click("section:one");
+    served.settle();
+    assert_eq!(served.rows(), ["a", "b", "section:one", "section:two", "empty:section:two"]);
+    served.told(&json!({ "t": "session", "session": session("c", 100, json!({ "lastSeq": 9, "state": "error" })) }));
+    assert!(served.tree().contains(&(t().session.list.waiting_count)(1.0)));
+    assert_eq!(served.window.rt.state.state.desk.kept("listFolded"), Some(&json!(["section:one"])));
+    served.window.rt.click("section:one");
+    served.settle();
+    assert_eq!(served.rows(), START);
+}
+
+#[test]
+fn what_waits_under_the_edge_is_said_and_shown() {
+    let mut sessions: Vec<Value> = many(60);
+    sessions.push(session("last", 1, json!({})));
+    let mut served = Served::new(sessions, sections(json!({ "last": "two" })));
+    assert!(served.window.rt.presented("list-below").is_some());
+    let more = served.window.rt.state.sessions.seen.end;
+    assert!(served.tree().contains(&(t().session.list.more_below)((61 + 2 - more - 2) as f64)) || more > 5, "{}", served.tree());
+    served.told(&json!({ "t": "session", "session": session("last", 1, json!({ "lastSeq": 9 })) }));
+    assert!(served.tree().contains(&(t().session.list.finished_below)(1.0)), "{}", served.tree());
+    served.window.rt.click("list-below");
+    for _ in 0..60 {
+        served.window.rt.frame(1.0 / 60.0);
+    }
+    served.settle();
+    assert!(served.window.rt.presented("last").is_some());
+    assert!(served.window.rt.presented("list-below").is_none(), "nothing left under the edge");
+}
+
+#[test]
+fn what_rests_is_folded_and_only_the_lines_in_sight_are_built() {
+    let resting = (0..2300).map(|n| session(&n.to_string(), 10_000 - n, json!({ "resting": true }))).collect();
+    let mut served = Served::new(resting, json!({}));
+    assert!(served.window.rt.presented("0").is_none());
+    served.window.rt.click("list-rest");
+    served.settle();
+    let rows = served.window.names("list-box-option");
+    assert!(rows.len() > 3 && rows.len() < 100, "{}", rows.len());
+    assert!(rows[0].starts_with("Title 0, "), "the latest first: {}", rows[0]);
+    served.press(Key::Down);
+    served.press(Key::Enter);
+    assert_eq!(served.window.opened(), Some("0"));
+}
+
+#[test]
+fn a_session_at_work_is_not_put_to_sleep_with_its_section() {
+    let busy = session("b", 200, json!({ "state": "work", "busySince": 200 }));
+    let mut served = Served::new(vec![session("a", 300, json!({})), busy, session("c", 100, json!({}))], sections(json!({ "a": "one", "b": "one", "c": "one" })));
+    served.window.rt.click("section:one");
+    served.settle();
+    served.pick(&[t().session.list.rest_all]);
+    let asked: Vec<Value> = served.asked().into_iter().filter(|message| message["t"] == "rest").collect();
+    assert_eq!(asked.iter().map(|message| message["sessionId"].as_str().unwrap()).collect::<Vec<_>>(), ["a", "c"], "folded or not");
+}
+
+#[test]
+fn switching_off_asks_first_and_keeps_the_branch_unless_told() {
+    let tree =
+        json!({ "branch": "os/a", "base": "main", "root": "/w/a", "mainRoot": "/w", "home": "/w", "status": { "ahead": 2, "behind": 0, "files": 0, "dirty": 0, "head": "x" } });
+    let mut served = Served::new(vec![session("a", 300, json!({ "worktree": tree })), session("b", 200, json!({}))], json!({}));
+    served.pick(&[t().session.detail.switch_off]);
+    assert_eq!(served.asked(), Vec::<Value>::new(), "nothing goes before an answer");
+    served.press(Key::Escape);
+    assert_eq!(served.asked(), Vec::<Value>::new());
+    served.pick(&[t().session.detail.switch_off]);
+    served.window.rt.click("switch-off-keep");
+    assert!(served.asked().contains(&json!({ "t": "forget", "sessionId": "a", "branch": "keep" })));
+}
+
+#[test]
+fn its_edge_makes_the_list_wider_and_a_double_press_gives_the_width_back() {
+    let mut served = three();
+    let (x, y) = served.middle("list-resize");
+    served.window.rt.pointer_down(x, y);
+    served.window.rt.pointer_move(x + 40.0, y);
+    served.window.rt.frame(1.0 / 60.0);
+    served.window.rt.pointer_move(x + 900.0, y);
+    served.window.rt.pointer_up(x + 900.0, y);
+    served.settle();
+    assert_eq!(super::width(&served.window.rt.state), Some(480.0));
+    served.window.rt.pointer_down(x, y);
+    served.window.rt.pointer_up(x, y);
+    served.window.rt.pointer_down(x, y);
+    served.window.rt.pointer_up(x, y);
+    served.settle();
+    assert_eq!(super::width(&served.window.rt.state), None);
+}
+
+#[test]
+fn a_drop_while_the_server_is_away_is_said_and_moves_nothing() {
+    let mut served = three();
+    served.window.rt.update(|app, tx| app.hear(News::Gone, tx));
+    let before = served.window.rt.state.state.desk.ui().toasts.len();
+    served.drag("b", "section:two");
+    assert_eq!(served.asked(), Vec::<Value>::new());
+    assert_eq!(served.rows(), START);
+    assert!(served.window.rt.state.state.desk.ui().toasts.len() > before, "it is said");
+}
+
+#[test]
+fn a_name_whose_session_or_section_goes_leaves_the_keys_to_the_window() {
+    let mut served = three();
+    served.pick(&[t().session.detail.rename]);
+    served.told(&json!({ "t": "forgotten", "sessionId": "a" }));
+    served.settle();
+    assert_eq!(served.window.rt.state.sessions.naming.of, None);
+
+    served.window.rt.update(|app, tx| app.act(tx, |desk| desk.name_section(Some("one"))));
+    served.settle();
+    assert!(served.window.rt.presented("list-name").is_some());
+    served.told(&json!({ "t": "preferences", "preferences": { "listSections": { "sections": [], "placed": {} } } }));
+    served.settle();
+    assert_eq!(served.window.rt.state.state.desk.ui().naming_section, None);
+
+    // a section asked of a server that left before it answered
+    served.window.rt.update(|app, tx| app.act(tx, |desk| desk.name_section(Some("never"))));
+    served.window.rt.update(|app, tx| app.hear(News::Gone, tx));
+    served.settle();
+    assert_eq!(served.window.rt.state.state.desk.ui().naming_section, None);
+}
+
+#[test]
+fn a_run_is_one_line_opened_on_its_lead_and_given_its_go() {
+    let agent = |id: &str, member: &str| session(id, 100, json!({ "team": { "runId": "r", "teamId": "t", "name": "Release", "member": member } }));
+    let run = json!({ "id": "r", "teamId": "t", "teamName": "Release", "at": 1, "task": "Ship", "leadSessionId": "l", "tags": ["ship"], "members": [
+        { "memberId": "m1", "name": "Builder", "step": "started", "sessionId": "m" },
+        { "memberId": "m2", "name": "Shipper", "step": "ready" },
+    ] });
+    let mut served = Served::new(vec![session("a", 900, json!({})), agent("m", "m1"), agent("l", "lead")], json!({}));
+    served.told(&json!({ "t": "teams", "state": { "teams": [], "runs": [run] } }));
+    served.settle();
+    assert_eq!(served.rows(), ["run:r", "a"], "what asks for a go comes first");
+    let names = served.window.names("list-box-option");
+    assert!(names[0].starts_with("Release, ") && names[0].contains("Shipper"), "{names:?}");
+    served.window.rt.click("run:r");
+    served.settle();
+    assert_eq!(served.window.opened(), Some("l"));
+    served.press(Key::Right);
+    served.press(Key::Enter);
+    let asked: Vec<Value> = served.asked().into_iter().filter(|message| message["t"] == "approveTeamMember").collect();
+    assert_eq!(asked, [json!({ "t": "approveTeamMember", "runId": "r", "memberId": "m2" })]);
+}
+
+/// Lines change while the list glides: Rune draws what is there, not what was.
+#[test]
+fn lines_that_change_while_the_list_glides_are_drawn() {
+    let mut served = Served::new(many(200), json!({}));
+    let (x, y) = served.middle("list-body");
+    for turn in 0..30_u64 {
+        served.window.rt.wheel(x, y, -400.0);
+        let more = if turn % 2 == 0 { json!({ "tags": ["one", "two"], "subagents": [{ "id": "s", "name": "Explore", "type": "x" }] }) } else { json!({}) };
+        for id in turn * 5..turn * 5 + 12 {
+            let told = json!({ "t": "session", "session": session(&id.to_string(), 10_000 - id, more.clone()) });
+            let told = atrium_core::protocol::parse(&told.to_string()).expect("a message");
+            served.window.rt.update(|app, tx| app.hear(News::Message(Box::new(told)), tx));
+        }
+        for _ in 0..3 {
+            served.window.rt.frame(1.0 / 60.0);
+        }
+    }
+    assert!(served.window.rt.state.sessions.seen.start > 5, "it did glide");
+}

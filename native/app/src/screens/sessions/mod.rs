@@ -1,241 +1,551 @@
-//! The list of sessions: the rows of `atrium_core::state::list` in a virtual list. The arrows move a cursor, Enter or a click
-//! opens its session.
+//! The list of sessions: those in no section, the user's sections, the runs of the triggers, and at the bottom what
+//! rests. Only the lines in sight are built.
+//!
+//! It is one stop of Tab. In it the arrows go from line to line, Left and Right to the buttons of a line, Enter does
+//! what a click does, and the menu key opens the menu of the line.
 
-use std::borrow::Cow;
+mod leaving;
+mod lines;
+mod menus;
+mod naming;
+mod rows;
+mod runs;
+mod view;
 
-use atrium_core::state::list::{Row, Tone, rows};
+#[cfg(test)]
+mod tests;
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::rc::Rc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use atrium_core::protocol::{ClientMessage, ListSections, PermissionPrompt, Preferences, Question, Session};
+use atrium_core::rules::js;
+use atrium_core::rules::list_sections::{Listed, add_section, place_run, place_session, placement_of};
+use atrium_core::state::desk::{NewSessionDraft, ToastKind};
+use atrium_core::state::list::labels::background_work;
+use atrium_core::state::list::list_groups::{Kept, ListSort, list_rank};
+use atrium_core::state::list::queue::is_working;
+use atrium_core::state::list::status::RunStatuses;
 use atrium_core::state::{Change, desk, store};
-use rune::tok::{self, type_};
-use rune::{Color, Cx, El, Key, KeyEvent, Mods, Tx, col, el, row, text};
-use rune_kit::headless::listbox::{aria_listbox, aria_option};
+use atrium_core::words::t;
+use rune::{Cx, El, Key, KeyEvent, Mods, Tx};
+use serde_json::{Value, json};
 
+use crate::screens::menus::Leaving;
+use crate::screens::notices::ask_switch_off;
 use crate::{Atrium, Place};
+use lines::{Kind, Line, key_of, lines, sections, sort_of, statuses};
+use menus::{list_menu, options_menu, section_menu, session_menu};
+use naming::{Named, Naming};
+use runs::face as face_of_run;
 
-/// Every row is as tall as this: only the ones on screen are built, so the others are only counted.
-const ROW: f32 = 44.0;
+pub const WIDTH: std::ops::RangeInclusive<f32> = 220.0..=480.0;
+/// The times of the lines are told again this often.
+const AGES: Duration = Duration::from_secs(15);
+/// The line that shows or hides what rests, among those the arrows go through.
+const REST: &str = "list-rest";
+
+/// What the pointer carries: a session (a run by its agent in front), or a section.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Carried {
+    Session(String),
+    Section(String),
+}
 
 #[derive(Default)]
 pub struct Sessions {
-    rows: Vec<Row>,
-    /// the session the keyboard is on, followed when the list moves
-    cursor: Option<String>,
-    /// the keyboard was put on the list once, when it first had something in it
-    focused: bool,
-    /// the sessions changed since the rows were made
+    lines: Vec<Line>,
+    /// what rests, the latest first
+    resting: Vec<String>,
+    /// by line, its place among the sessions and how many they are
+    places: HashMap<String, (usize, usize)>,
+    statuses: RunStatuses,
+    /// where each session is in the store's: made with the lines
+    at: HashMap<String, usize>,
+    /// the server has said its sessions once
+    known: bool,
+    /// something changed since the lines were made
     stale: bool,
+    /// the time the lines tell theirs from, in milliseconds
+    now: f64,
+
+    /// the line the keyboard is on, followed when the list moves, and which of its buttons (0: the line itself)
+    cursor: Option<String>,
+    part: usize,
+    /// the arrows were used since the last click: the cursor is shown
+    keys: bool,
+    focused: bool,
+    /// the keyboard was put on the list once, when it first had something in it
+    offered: bool,
+    /// the session just opened and the rank it had: it does not jump away under the pointer
+    kept: Option<(String, u8)>,
+
+    pointed: Option<String>,
+    carried: Option<Carried>,
+    /// the group under what is carried
+    over: Option<String>,
+    unfolded: HashSet<String>,
+    naming: Naming,
+    leaving: Option<(String, Leaving)>,
+    /// a session with a branch, to ask about once the keyboard is back on the list: the question gives it back there
+    switching: Option<String>,
+    /// the line whose menu is open, and the one whose rows were asked for since the last frame
+    menu_on: Option<String>,
+    menu_asked: RefCell<Option<String>>,
+    /// what was picked in the menu opens something: the keyboard goes there
+    elsewhere: bool,
+
+    /// by line, how many of its tags do not fit and those cut
+    fits: HashMap<String, (usize, Vec<String>)>,
+    /// the lines in sight
+    seen: Range<usize>,
+    seen_resting: Range<usize>,
+    /// while its edge is dragged
+    width: Option<f32>,
+}
+
+fn kept<'a>(app: &'a Atrium, key: &str) -> Option<&'a Value> {
+    app.state.desk.kept(key)
+}
+
+fn keep(app: &mut Atrium, key: &str, value: Value, tx: &mut Tx) {
+    app.act(tx, |desk| desk.keep(key, value));
+    app.sessions.stale = true;
+}
+
+fn folded(app: &Atrium) -> Vec<String> {
+    let folded = kept(app, "listFolded").and_then(Value::as_array);
+    folded.into_iter().flatten().filter_map(|key| key.as_str().map(str::to_owned)).collect()
+}
+
+fn sort(app: &Atrium) -> ListSort {
+    sort_of(kept(app, "listSort").and_then(Value::as_str).unwrap_or_default())
+}
+
+fn rest_shown(app: &Atrium) -> bool {
+    kept(app, "listRestShown").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// How wide the list is to be, for the window that gives it its place: what the user chose, else the width it is given.
+pub fn width(app: &Atrium) -> Option<f32> {
+    app.sessions.width.or_else(|| kept(app, "listWidth").and_then(Value::as_f64).map(|width| (width as f32).clamp(*WIDTH.start(), *WIDTH.end())))
+}
+
+fn agents_shown(app: &Atrium) -> bool {
+    kept(app, "listAgents").and_then(Value::as_bool).unwrap_or(true)
 }
 
 impl Sessions {
-    fn at(&self) -> Option<usize> {
-        self.rows.iter().position(|row| Some(&row.id) == self.cursor.as_ref())
+    /// The lines the arrows go through, in order.
+    fn stops(&self, rest_shown: bool) -> Vec<&str> {
+        let lines = self.lines.iter().filter(|line| line.kind != Kind::Empty).map(|line| line.key.as_str());
+        let rest = (!self.resting.is_empty()).then_some(REST);
+        let resting = self.resting.iter().filter(|_| rest_shown).map(String::as_str);
+        lines.chain(rest).chain(resting).collect()
     }
 
-    /// Puts the cursor `step` rows from where it is, within the list.
-    fn step(&mut self, step: isize, tx: &mut Tx) {
-        let Some(last) = self.rows.len().checked_sub(1) else { return };
-        let next = self.at().map_or(0, |at| at.saturating_add_signed(step).min(last));
-        let id = self.rows[next].id.clone();
-        tx.scroll_into_view(&id);
-        self.cursor = Some(id);
+    fn line(&self, key: &str) -> Option<&Line> {
+        self.lines.iter().find(|line| line.key == key)
+    }
+}
+
+fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+    let all = app.state.sessions();
+    let at = app.sessions.at.get(id).and_then(|at| all.get(*at));
+    at.filter(|session| session.id == id).or_else(|| all.iter().find(|session| session.id == id))
+}
+
+/// The key of a button of a line, the first being 1.
+fn part_key(line: &str, part: usize) -> String {
+    format!("{line}-part-{part}")
+}
+
+/// The one question a session asks, when its line can answer it.
+fn quick_question(session: &Session) -> Option<(&PermissionPrompt, &Question)> {
+    let prompt = session.permissions.first()?;
+    let [question] = prompt.questions.as_deref()? else { return None };
+    (!question.multi_select && !question.options.is_empty()).then_some((prompt, question))
+}
+
+/// How many buttons a line has.
+fn parts(app: &Atrium, key: &str) -> usize {
+    match app.sessions.line(key).map(|line| (&line.kind, &line.section)) {
+        Some((Kind::Title { .. }, section)) => usize::from(section.is_some()),
+        Some((Kind::Row { session: id, run: Some(run), .. }, _)) => session(app, id).map_or(0, |front| usize::from(!face_of_run(app, run, front).ready.is_empty())),
+        Some((Kind::Row { session: id, run: None, .. }, _)) => session(app, id).map_or(0, |session| {
+            let answers = quick_question(session).map_or(0, |(_, question)| question.options.len());
+            answers + usize::from(agents_shown(app) && session.subagents.len() > rows::AGENTS_SHOWN)
+        }),
+        _ => 0,
+    }
+}
+
+/// The pointer was used: the cursor is where it clicked, unseen.
+fn point_at(app: &mut Atrium, key: &str) {
+    let list = &mut app.sessions;
+    (list.cursor, list.part, list.keys) = (Some(key.to_owned()), 0, false);
+}
+
+fn step(app: &mut Atrium, step: isize, tx: &mut Tx) -> bool {
+    let stops = app.sessions.stops(rest_shown(app));
+    let Some(last) = stops.len().checked_sub(1) else { return true };
+    let at = app.sessions.cursor.as_deref().and_then(|cursor| stops.iter().position(|stop| *stop == cursor));
+    // above the first line: the buttons of the list's head
+    if at == Some(0) && step < 0 {
+        return false;
+    }
+    let next = stops[at.map_or(0, |at| at.saturating_add_signed(step).min(last))].to_owned();
+    if next != REST {
+        tx.scroll_into_view(&next);
+    }
+    let list = &mut app.sessions;
+    (list.cursor, list.part, list.keys) = (Some(next), 0, true);
+    true
+}
+
+/// Enter on the cursor: what a click there does.
+fn press(app: &mut Atrium, alone: bool, tx: &mut Tx) {
+    let Some(cursor) = app.sessions.cursor.clone() else { return };
+    let part = app.sessions.part;
+    if cursor == REST {
+        toggle_rest(app, tx);
+        return;
+    }
+    let Some(line) = app.sessions.line(&cursor).cloned() else {
+        if app.sessions.resting.contains(&cursor) {
+            open(app, &cursor, alone, tx);
+        }
+        return;
+    };
+    match line.kind {
+        Kind::Title { .. } => match line.section {
+            Some(section) if part == 1 => new_session_in(app, &cursor, &section, tx),
+            _ => fold(app, &cursor, tx),
+        },
+        Kind::Row { session: id, run: Some(run), .. } => {
+            let Some(front) = session(app, &id).cloned() else { return };
+            let face = face_of_run(app, &run, &front);
+            let (known, target, ready) = (face.known, face.target, face.ready);
+            match part {
+                1 if !ready.is_empty() => give_go(app, &run, &ready, tx),
+                _ if known && !alone => open_run(app, &run, &target, tx),
+                _ => open(app, &target, alone, tx),
+            }
+        }
+        Kind::Row { session: id, run: None, .. } => {
+            let Some(at) = part.checked_sub(1) else { return open(app, &id, alone, tx) };
+            let asked = session(app, &id).and_then(quick_question).and_then(|(prompt, question)| {
+                let option = question.options.get(at)?;
+                Some((prompt.request_id.clone(), option.label.clone()))
+            });
+            match asked {
+                Some((request, label)) => answer(app, &id, &request, &label, tx),
+                None => unfold(app, &id),
+            }
+        }
+        Kind::Empty => {}
     }
 }
 
 fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if event.mods != Mods::default() {
+    if app.sessions.naming.of.is_some() && !app.sessions.focused {
         return false;
     }
-    match event.key {
-        Key::Down => app.sessions.step(1, tx),
-        Key::Up => app.sessions.step(-1, tx),
-        Key::Enter => {
-            if let Some(id) = app.sessions.cursor.clone() {
-                app.show(&id, tx);
-            }
+    let shifted = event.mods == Mods { shift: true, ..Mods::default() };
+    if event.mods != Mods::default() && !(shifted && event.key == Key::Enter) {
+        return false;
+    }
+    match &event.key {
+        Key::Down => return step(app, 1, tx),
+        Key::Up => return step(app, -1, tx),
+        Key::Left => app.sessions.part = app.sessions.part.saturating_sub(1),
+        Key::Right => {
+            let most = app.sessions.cursor.as_deref().map_or(0, |cursor| parts(app, cursor));
+            app.sessions.part = (app.sessions.part + 1).min(most);
         }
+        Key::Enter => press(app, shifted, tx),
+        Key::Text(text) if text == " " => press(app, false, tx),
         _ => return false,
     }
+    app.sessions.keys = true;
     true
 }
 
+fn open(app: &mut Atrium, id: &str, alone: bool, tx: &mut Tx) {
+    if app.state.opened() != Some(id) {
+        let rank = session(app, id).map(|session| list_rank(session, app.state.store.seen(), Some(&app.sessions.statuses)));
+        app.sessions.kept = rank.map(|rank| (id.to_owned(), rank));
+    }
+    if alone {
+        app.act(tx, |desk| desk.show_alone(id));
+    } else {
+        app.show(id, tx);
+    }
+}
+
+fn open_run(app: &mut Atrium, run: &str, target: &str, tx: &mut Tx) {
+    app.act(tx, |desk| desk.team_tab(run, target, None, target));
+}
+
+fn give_go(app: &mut Atrium, run: &str, members: &[String], tx: &mut Tx) {
+    for member in members {
+        let (_, effects) = app.state.edit(|state, effects| state.teams.approve_member(&state.store, run, member, "", true, effects));
+        app.apply(effects, tx);
+    }
+}
+
+fn answer(app: &mut Atrium, id: &str, request: &str, label: &str, tx: &mut Tx) {
+    // the question may have changed since its buttons were drawn
+    let question = session(app, id).and_then(quick_question).filter(|(prompt, _)| prompt.request_id == request);
+    let Some(question) = question.map(|(_, question)| question.question.clone()) else { return };
+    app.act(tx, |desk| desk.answer_questions(id, request, [(question, label.to_owned())].into(), now()));
+    app.sessions.part = 0;
+}
+
+fn unfold(app: &mut Atrium, id: &str) {
+    if !app.sessions.unfolded.remove(id) {
+        app.sessions.unfolded.insert(id.to_owned());
+    }
+}
+
+fn fold(app: &mut Atrium, group: &str, tx: &mut Tx) {
+    let mut folded = folded(app);
+    let before = folded.len();
+    folded.retain(|key| key != group);
+    if folded.len() == before {
+        folded.push(group.to_owned());
+    }
+    keep(app, "listFolded", json!(folded), tx);
+}
+
+fn toggle_rest(app: &mut Atrium, tx: &mut Tx) {
+    let shown = !rest_shown(app);
+    keep(app, "listRestShown", json!(shown), tx);
+}
+
+/// Asks for the sections to become `next`. True when there was nothing to change; false when it could not be sent,
+/// which was said.
+fn send_sections(app: &mut Atrium, current: &ListSections, next: ListSections, tx: &mut Tx) -> bool {
+    if &next == current {
+        return true;
+    }
+    let preferences = Preferences { list_sections: Some(next), ..Preferences::default() };
+    app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences: Box::new(preferences) }))
+}
+
+/// Puts a session, or the whole run it is in, in a section (none: in no section).
+fn file(app: &mut Atrium, id: &str, section: Option<&str>, tx: &mut Tx) {
+    let current = sections(app);
+    let Some(moved) = session(app, id) else { return };
+    let (next, held) = if let Some(team) = &moved.team {
+        let members: Vec<String> =
+            app.state.sessions().iter().filter(|each| each.team.as_ref().is_some_and(|each| each.run_id == team.run_id)).map(|each| each.id.clone()).collect();
+        (place_run(&current, &team.run_id, &members, section), None)
+    } else {
+        let next = place_session(&current, id, section);
+        let by_tag = app.state.store.preferences().and_then(|preferences| preferences.sections_by_tag).unwrap_or(true);
+        let holder = placement_of(&next, Listed { id, run_id: None, tags: moved.tags.as_deref().unwrap_or_default() }, by_tag)
+            .and_then(|holder| next.sections.iter().find(|each| each.id == holder))
+            .filter(|holder| Some(holder.id.as_str()) != section)
+            .map(|holder| (t().session.list.held_by_tag)(&holder.name));
+        (next, holder)
+    };
+    if send_sections(app, &current, next, tx)
+        && let Some(held) = held
+    {
+        app.act(tx, |desk| desk.toast(ToastKind::Info, &held));
+    }
+}
+
+fn new_section(app: &mut Atrium, tx: &mut Tx) {
+    let current = sections(app);
+    let id = js::random_id(16);
+    let next = add_section(&current, &id, t().session.list.new_section);
+    if next != current && send_sections(app, &current, next, tx) {
+        app.act(tx, |desk| desk.name_section(Some(&id)));
+    }
+}
+
+fn new_session(app: &mut Atrium, section: Option<&str>, tx: &mut Tx) {
+    let draft = NewSessionDraft { section: section.map(str::to_owned), ..NewSessionDraft::default() };
+    app.act(tx, |desk| desk.open_new_session(Some(draft)));
+}
+
+fn new_session_in(app: &mut Atrium, group: &str, section: &str, tx: &mut Tx) {
+    if folded(app).iter().any(|key| key == group) {
+        fold(app, group, tx);
+    }
+    new_session(app, Some(section), tx);
+}
+
+/// Puts to sleep every session of a section but those at work or waiting for the user.
+fn rest_all(app: &mut Atrium, group: &str, tx: &mut Tx) {
+    // the lines of a folded section are not made: its sessions are asked for again
+    let statuses = statuses(app);
+    let ids: Vec<String> = lines(app, &statuses, &[], sort(app), None)
+        .0
+        .into_iter()
+        .filter(|line| line.group == group)
+        .filter_map(|line| match line.kind {
+            Kind::Row { session, run: None, .. } => Some(session),
+            _ => None,
+        })
+        .collect();
+    for id in ids {
+        let Some(session) = session(app, &id) else { continue };
+        if !session.permissions.is_empty() || is_working(session) || !background_work(session).is_empty() {
+            continue;
+        }
+        if !app.act(tx, |desk| desk.send(&ClientMessage::Rest { session_id: id.clone() })) {
+            return;
+        }
+        if app.state.desk.shown().contains(&id) {
+            app.close(&id, tx);
+        }
+    }
+}
+
+fn now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_millis() as f64)
+}
+
+/// The lines are made here and not in `changed`: a backlog changes thousands of sessions before one frame.
+fn make(app: &mut Atrium, tx: &mut Tx) {
+    app.sessions.now = now();
+    app.sessions.at = app.state.sessions().iter().enumerate().map(|(at, session)| (session.id.clone(), at)).collect();
+    app.sessions.statuses = statuses(app);
+    let opened = app.state.opened();
+    let held = app.sessions.kept.as_ref().filter(|(id, _)| Some(id.as_str()) == opened).map(|(id, rank)| Kept { id, rank: *rank });
+    let (lines, resting) = lines(app, &app.sessions.statuses, &folded(app), sort(app), held);
+    let rows: Vec<&str> = lines.iter().filter(|line| matches!(line.kind, Kind::Row { .. })).map(|line| line.key.as_str()).collect();
+    let places = rows.iter().enumerate().map(|(at, key)| ((*key).to_owned(), (at + 1, rows.len()))).collect();
+    // a run is one line, whichever of its agents is opened
+    let cursor = app.sessions.cursor.as_deref().and_then(|id| session(app, id)).map(key_of);
+    let list = &mut app.sessions;
+    (list.lines, list.resting, list.places) = (lines, resting, places);
+    if let Some(cursor) = cursor {
+        list.cursor = Some(cursor);
+    }
+    let there = &list.at;
+    list.unfolded.retain(|id| there.contains_key(id));
+    // the arrows work before anything is clicked
+    if !list.offered && !list.lines.is_empty() {
+        list.offered = true;
+        tx.focus_when_shown("list", false);
+    }
+}
+
+/// The name of what is no longer there is not written on: its field is gone, and would keep the keys of the window.
+fn drop_naming(app: &mut Atrium, tx: &mut Tx) {
+    let gone = match &app.sessions.naming.of {
+        Some(Named::Session(id)) => session(app, id).is_none(),
+        Some(Named::Section(id)) => !sections(app).sections.iter().any(|section| &section.id == id),
+        // asked of a server that left before it answered
+        None => app.state.gone() && app.state.desk.ui().naming_section.is_some(),
+    };
+    if gone {
+        app.sessions.naming.of = None;
+        app.act(tx, |desk| desk.name_section(None));
+    }
+}
+
+/// A section named from elsewhere (a session's menu, the section just made) opens its field, once it is there.
+fn follow_naming(app: &mut Atrium, tx: &mut Tx) -> bool {
+    let asked = app.state.desk.ui().naming_section.clone();
+    let of = app.sessions.naming.of.clone();
+    match asked {
+        Some(id) if of != Some(Named::Section(id.clone())) => {
+            let there = app.sessions.line(&format!("section:{id}")).is_some();
+            if there {
+                tx.scroll_into_view(format!("section:{id}"));
+                naming::start(app, Named::Section(id), tx);
+            }
+            there
+        }
+        None if matches!(of, Some(Named::Section(_))) => {
+            app.sessions.naming.of = None;
+            true
+        }
+        _ => false,
+    }
+}
+
 impl Place for Sessions {
-    fn view(app: &Atrium, _: &mut Cx<Atrium>) -> El {
-        let t = tok::theme(!app.look.theme.light);
-        let list = &app.sessions;
-        let rows = col().w_full().growth(rune::GrowthSpec::default()).virtual_rows(
-            list.rows.len(),
-            ROW,
-            |app: &Atrium, index| Cow::Borrowed(app.sessions.rows[index].id.as_str()),
-            move |app: &Atrium, index| {
-                let (list, row_) = (&app.sessions, &app.sessions.rows[index]);
-                let id = row_.id.clone();
-                let under = list.cursor.as_ref() == Some(&row_.id);
-                let dot = match row_.tone {
-                    Tone::Ask => Color::srgb(0xffb866),
-                    Tone::Done => Color::srgb(0x5fd39a),
-                    Tone::Error => Color::srgb(0xff6b6b),
-                    Tone::Work => Color::srgb(0x6ea8fe),
-                    Tone::Idle => t.text_secondary,
-                };
-                let words = col()
-                    .a11y_hidden()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .child(text(row_.name.clone()).font(type_::BODY).color(t.text).truncate())
-                    .child(text(row_.other.clone()).font(type_::LABEL).color(t.text_secondary).truncate());
-                let line = row().w_full().h(ROW).px(12.0).gap(8.0).items_center().child(el().w(8.0).h(8.0).radius(4.0).fill(dot)).child(words);
-                let line = if under { line.fill(t.separator) } else { line };
-                let line = line.on_press(move |app: &mut Atrium, tx: &mut Tx| {
-                    app.sessions.cursor = Some(id.clone());
-                    app.show(&id, tx);
-                });
-                aria_option(line, Some(&row_.label()), under, under, false, Some((index + 1, list.rows.len())))
-            },
-        );
-        let view = col().key("list").w_full().h_full().focusable(true).on_key(key).scroll(rune::ScrollSpec { stick_bottom: false }).child(rows);
-        aria_listbox(view, Some("Sessions"), None, false, list.cursor.as_deref())
+    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        view::view(app, cx)
+    }
+
+    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+        leaving::dialog(app, cx)
     }
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Shown) => {
-                if let Some(id) = app.state.opened().map(str::to_owned) {
-                    tx.scroll_into_view(&id);
-                    app.sessions.cursor = Some(id);
+                if let Some(opened) = app.state.opened().and_then(|id| session(app, id)) {
+                    let key = key_of(opened);
+                    tx.scroll_into_view(&key);
+                    app.sessions.cursor = Some(key);
+                    app.sessions.part = 0;
                 }
             }
-            Change::Store(store::Change::Sessions | store::Change::Session(_) | store::Change::Preferences) => {}
+            Change::Desk(desk::Change::Dialogs | desk::Change::Pages) | Change::Workspace(_) => {
+                app.sessions.elsewhere = true;
+                return;
+            }
+            Change::Store(store::Change::Sessions) => app.sessions.known = true,
+            Change::Store(store::Change::Session(_) | store::Change::Server | store::Change::Preferences | store::Change::Seen | store::Change::Machines) | Change::Teams(_) => {}
             _ => return,
         }
         app.sessions.stale = true;
     }
 
-    // made here and not in `changed`: a backlog changes thousands of sessions before one frame
     fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
-        if !std::mem::take(&mut app.sessions.stale) {
+        if tx.window_key().is_some_and(|key| key != crate::MAIN) {
             return false;
         }
-        app.sessions.rows = rows(app.state.sessions());
-        // the arrows work before anything is clicked
-        if !app.sessions.focused && !app.sessions.rows.is_empty() {
-            app.sessions.focused = true;
-            tx.focus_when_shown("list", false);
+        let mut changed = std::mem::take(&mut app.sessions.stale);
+        if app.sessions.known && now() - app.sessions.now >= AGES.as_millis() as f64 {
+            changed = true;
         }
-        true
+        if changed {
+            make(app, tx);
+            drop_naming(app, tx);
+            // with nobody to tell the age of, the window rests
+            if !app.sessions.lines.is_empty() || !app.sessions.resting.is_empty() {
+                tx.wake_after(AGES);
+            }
+        }
+        // a menu that closes still asks for its rows while it fades
+        let menu = app.sessions.menu_asked.take().filter(|_| app.menus.is_open());
+        if menu != app.sessions.menu_on {
+            let elsewhere = std::mem::take(&mut app.sessions.elsewhere);
+            // the menu gives the keyboard back to its line, which does not take it: the list does
+            if menu.is_none() && !elsewhere && app.sessions.naming.of.is_none() && app.sessions.leaving.is_none() {
+                tx.focus("list", app.sessions.keys);
+            }
+            app.sessions.menu_on = menu;
+            changed = true;
+            tx.wake_after(Duration::ZERO);
+        } else if app.sessions.menu_on.is_none() {
+            app.sessions.elsewhere = false;
+            if let Some(id) = app.sessions.switching.take() {
+                ask_switch_off(app, &id);
+                changed = true;
+            }
+        }
+        changed | follow_naming(app, tx)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use crate::testing::{Window, nowhere};
-    use atrium_core::net::link::News;
-    use rune::Key;
-    use serde_json::{Value, json};
+fn rename(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    naming::start(app, Named::Session(id.to_owned()), tx);
+}
 
-    /// A session that waits, all of it read, with what `more` says instead.
-    fn session(id: &str, since: u64, more: Value) -> Value {
-        let mut session = json!({ "id": id, "name": format!("Name {id}"), "title": format!("Title {id}"), "state": "wait", "turns": 3, "lastSeq": 5, "seenSeq": 5, "stateSince": since, "createdAt": since, "subagents": [], "permissions": [] });
-        for (key, value) in more.as_object().expect("an object") {
-            session[key] = value.clone();
-        }
-        session
-    }
-
-    /// However many sessions a backlog changes, the list is made again once: by the frame that draws it.
-    #[test]
-    fn a_backlog_of_sessions_makes_the_list_once_for_the_frame() {
-        let mut window = shown(vec![session("a", 1, json!({})), session("b", 2, json!({}))]);
-        let told = json!({ "t": "session", "session": session("c", 3, json!({})) });
-        let told = atrium_core::protocol::parse(&told.to_string()).expect("a message");
-        window.rt.update(|app, tx| app.hear(News::Message(Box::new(told)), tx));
-        assert_eq!(window.rt.state.sessions.rows.len(), 2, "not made while the news is being heard");
-        window.frame();
-        assert_eq!(window.rt.state.sessions.rows.len(), 3);
-    }
-
-    fn shown(sessions: Vec<Value>) -> Window {
-        let (outbox, _news) = nowhere();
-        let mut window = Window::new(outbox);
-        window.hears(&json!({ "t": "hello", "sessions": sessions }));
-        window
-    }
-
-    fn many(count: u64) -> Vec<Value> {
-        (0..count).map(|n| session(&n.to_string(), 10_000 - n, json!({}))).collect()
-    }
-
-    #[test]
-    fn rows_are_named_and_in_the_order_of_the_browser_page() {
-        let window = shown(vec![
-            session("old", 100, json!({})),
-            session("new", 200, json!({ "title": null })),
-            session("works", 50, json!({ "state": "work" })),
-            session("sleeps", 900, json!({ "resting": true })),
-        ]);
-        assert_eq!(window.names("list-box-option"), ["Title works, Name works, Working", "Name new, Ready", "Title old, Name old, Ready"]);
-    }
-
-    #[test]
-    fn only_the_visible_rows_are_mounted() {
-        let window = shown(many(2300));
-        let rows = window.names("list-box-option");
-        assert!(rows.len() > 5 && rows.len() < 100, "{} rows mounted", rows.len());
-        assert_eq!(rows[0], "Title 0, Name 0, Ready");
-    }
-
-    #[test]
-    fn the_arrows_then_enter_open_a_conversation() {
-        let mut window = shown(many(3));
-        assert_eq!(window.opened(), Some("0"));
-        window.key(Key::Down, false);
-        window.key(Key::Down, false);
-        assert_eq!(window.opened(), Some("0"), "nothing opens before Enter");
-        window.key(Key::Down, false);
-        window.key(Key::Enter, false);
-        assert_eq!(window.opened(), Some("2"), "the last row holds the keyboard");
-        window.key(Key::Up, false);
-        window.key(Key::Enter, false);
-        assert_eq!(window.opened(), Some("1"));
-    }
-
-    #[test]
-    fn the_list_follows_the_keyboard_past_what_is_on_screen() {
-        let mut window = shown(many(2300));
-        for _ in 0..60 {
-            window.key(Key::Down, false);
-        }
-        window.key(Key::Enter, false);
-        assert_eq!(window.opened(), Some("60"));
-        assert!(window.names("list-box-option").iter().any(|row| row == "Title 60, Name 60, Ready"));
-        let [_, top, _, height] = window.rt.presented("60").expect("its row is drawn").0;
-        assert!(top >= 0.0 && top + height <= 800.0, "on screen: {top}");
-    }
-
-    #[test]
-    fn the_keyboard_stays_on_its_session_when_the_list_moves() {
-        let mut window = shown(vec![session("b", 200, json!({})), session("a", 300, json!({}))]);
-        window.key(Key::Down, false);
-        // "b" starts to work and goes to the top
-        window.hears(&json!({ "t": "session", "session": session("b", 200, json!({ "state": "work", "busySince": 200 })) }));
-        window.key(Key::Down, false);
-        window.key(Key::Enter, false);
-        assert_eq!(window.opened(), Some("a"));
-    }
-
-    #[test]
-    fn a_click_opens_a_conversation() {
-        let mut window = shown(vec![session("b", 200, json!({})), session("a", 300, json!({}))]);
-        assert_eq!(window.opened(), Some("b"));
-        window.rt.click("a");
-        assert_eq!(window.opened(), Some("a"));
-    }
-
-    #[test]
-    fn a_list_with_no_session_takes_the_keys_without_a_word() {
-        let mut window = shown(vec![]);
-        for key in [Key::Down, Key::Up, Key::Enter] {
-            window.key(key, false);
-        }
-        assert_eq!(window.opened(), None);
-        assert!(window.names("list-box-option").is_empty());
-    }
+/// What the menus of a session call back.
+fn actions() -> crate::screens::menus::SessionActions {
+    crate::screens::menus::SessionActions { on_rename: Some(Rc::new(rename)), on_leave: Some(Rc::new(leaving::leave)), ..Default::default() }
 }
