@@ -430,9 +430,13 @@ fn four_sessions_and_a_mod_are_found_again_after_a_restart() {
     let folder = std::env::temp_dir().join(format!("atrium-stack-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let start = || {
-        // drawn before the server speaks or in the same frame: both ways, nothing is laid out anew
-        let mut rt = blank((1700.0, 900.0));
-        rt.update(|app, _| app.remember(&folder));
+        // as the app starts: what was left is read, the window is drawn, then the server speaks
+        let (outbox, _) = nowhere();
+        let (_, news) = unbounded();
+        let mut atrium = Atrium::new(outbox, news, None, None::<Part>);
+        atrium.remember(&folder);
+        let mut rt = app(atrium).headless_runtime((1700.0, 900.0), ENV);
+        draw(&mut rt);
         hello(&mut rt, &["a", "b", "c", "d"]);
         rt
     };
@@ -572,4 +576,25 @@ fn what_is_small_says_so() {
     assert!(super::compact(&rt.state, "a"));
     rt.update(|app, tx| app.act(tx, |desk| desk.zoom(Some("a"))));
     assert!(!super::compact(&rt.state, "a"));
+}
+
+#[test]
+fn made_larger_the_window_carried_and_the_gutter_stay_under_the_pointer() {
+    let mut rt = window(&["a", "b"]);
+    rt.update(|app, _| app.look.zoom_by(2));
+    draw(&mut rt);
+    let scale = rt.state.look.zoom();
+    assert!(scale > 1.1);
+    let [x, y, w, h] = rect(&rt, "slot-a");
+    let to = (x + w / 2.0, y + h / 2.0 + 60.0);
+    take(&mut rt, "b", to);
+    let held = middle(rect(&rt, "slot-b"));
+    let_go(&mut rt, to);
+    assert!((held.0 - to.0).abs() < 10.0 * scale && (held.1 - to.1).abs() < 10.0 * scale, "{held:?} {to:?}");
+    rt.update(|app, tx| app.act(tx, |desk| desk.tidy_windows()));
+    draw(&mut rt);
+    let (x, y) = middle(rect(&rt, "gutter-column-b"));
+    drag(&mut rt, (x, y), (x + 40.0, y));
+    let moved = middle(rect(&rt, "gutter-column-b")).0 - x;
+    assert!((moved - 40.0).abs() <= 2.0, "{moved}");
 }

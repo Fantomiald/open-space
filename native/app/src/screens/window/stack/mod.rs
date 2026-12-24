@@ -506,7 +506,8 @@ fn fit(app: &mut Atrium, width: f64, first: bool, tx: &mut Tx) {
     let fits = columns.len() <= max_columns(width, TILING) && columns.iter().all(|column| column.len() <= TILING.per_column);
     app.act(tx, |desk| {
         desk.resized(width);
-        if first && fits {
+        // (before the server speaks there is nothing to put back, and what was left waits for it)
+        if first && fits && !columns.is_empty() {
             desk.arrange(columns, Some(free));
             desk.resize_grid(sizes);
         }
