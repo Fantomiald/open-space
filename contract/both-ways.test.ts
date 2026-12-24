@@ -1,6 +1,6 @@
 // One data folder opened by an older server, then by this one, then by the older again, each making changes: what one
 // wrote, the other reads and writes back with the same values. Then both killed in the middle of their writes.
-// ATRIUM_OLD_SERVER_CMD names the older one, `node <checkout>/server/src/app/mod.rs` of a version before the server in Rust:
+// ATRIUM_OLD_SERVER_CMD names the older one, `node <checkout>/server/index.ts` of a version before the server in Rust:
 // with none there is nothing to go between, and those tests are left out. The others try this server's care of a folder.
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';

@@ -133,7 +133,7 @@ Fermer la fenêtre laisse tourner les sessions. Quitter l'app les arrête, et el
 
 ### Lancer depuis le code
 
-Prérequis: Node.js 22.18 ou plus récent, et Git.
+Prérequis: Node.js 22.18 ou plus récent, Git, et Rust 1.91 ou plus récent ([rustup](https://rustup.rs)) pour construire le serveur.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git

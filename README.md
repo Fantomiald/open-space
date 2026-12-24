@@ -133,7 +133,7 @@ Closing the window keeps sessions running. Quitting the app stops them, and they
 
 ### Run from source
 
-Requires Node.js 22.18 or later, and Git.
+Requires Node.js 22.18 or later, Git, and Rust 1.91 or later ([rustup](https://rustup.rs)) to build the server.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git
