@@ -1,59 +1,20 @@
-use atrium_core::net::link::News;
-use atrium_core::protocol::{self, Session};
-use rune::{Cx, El, Env, Runtime};
+use atrium_core::protocol::Session;
+use rune::{Cx, El, Runtime};
 use serde_json::{Value, json};
 
+use super::test_help::{a11y, click, live, runtime};
 use super::update_action;
 use crate::Atrium;
-use crate::testing::nowhere;
 
 fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     update_action(app, cx)
 }
 
-fn runtime() -> Runtime<Atrium> {
-    let (outbox, news) = nowhere();
-    let mut rt = Runtime::new(Atrium::new(outbox, news, None, None), view, (800.0, 600.0), Env { system_dark: true, scale: 1.0 });
-    rt.frame(0.0);
-    rt
-}
-
-fn live(rt: &mut Runtime<Atrium>, message: Value) {
-    let message = protocol::parse(&message.to_string()).expect("a message");
-    rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
-    rt.frame(1.0 / 60.0);
-    rt.settle_all();
-    rt.frame(1.0 / 60.0);
-}
-
 fn shown(update: Value) -> Runtime<Atrium> {
-    let mut rt = runtime();
+    let mut rt = runtime(view, 800.0, 600.0);
     live(&mut rt, json!({ "t": "hello", "sessions": [] }));
     live(&mut rt, json!({ "t": "appUpdate", "update": update }));
     rt
-}
-
-fn a11y(rt: &Runtime<Atrium>, key: &str) -> Value {
-    fn find(node: &Value, key: &str) -> Option<Value> {
-        if node["key"] == key {
-            return Some(node.clone());
-        }
-        node["children"].as_array()?.iter().find_map(|child| find(child, key))
-    }
-    let tree = serde_json::from_str(&rt.accessibility_json().to_string()).expect("a tree");
-    find(&tree, key).unwrap_or_else(|| panic!("{key} is not in the accessibility tree"))
-}
-
-fn click(rt: &mut Runtime<Atrium>, key: &str) {
-    let element = rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key) && !one.exiting).unwrap_or_else(|| panic!("{key} is not drawn"));
-    let [x, y, width, height] = element.rect;
-    let (x, y) = (x + width / 2.0, y + height / 2.0);
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(1.0 / 60.0);
-    rt.settle_all();
-    rt.frame(1.0 / 60.0);
 }
 
 #[test]

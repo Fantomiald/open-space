@@ -4,6 +4,7 @@ use atrium_core::state::desk::ToastKind;
 use rune::Key;
 use serde_json::{Value, json};
 
+use super::test_help::{arm_star, card_session, look_star, show_star as show_star_runtime};
 use crate::testing::{Window, nowhere};
 
 fn live(window: &mut Window, message: Value) {
@@ -292,33 +293,8 @@ fn a_send_failure_keeps_the_question_and_the_session() {
     assert!(window.rt.elements().iter().any(|one| one.key.as_deref() == Some("switch-off-dialog")));
 }
 
-fn card_session(id: &str, state: &str, turns: u64) -> Value {
-    json!({ "id": id, "name": id, "state": state, "turns": turns, "lastSeq": turns, "subagents": [], "permissions": [] })
-}
-
 fn show_star(window: &mut Window, id: &str) {
-    window.rt.update(|app, tx| {
-        app.act(tx, |desk| {
-            desk.keep(
-                "star-prompt",
-                json!({
-                    "days": ["2026-12-20", "2026-12-21", "2026-12-22"],
-                    "finished": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
-                    "later": 0,
-                    "postponed": 0,
-                    "over": false
-                }),
-            )
-        });
-    });
-    live(window, json!({ "t": "hello", "sessions": [] }));
-    live(window, json!({ "t": "session", "session": card_session(id, "work", 0) }));
-    live(window, json!({ "t": "session", "session": card_session(id, "wait", 1) }));
-    window.rt.update(|app, tx| {
-        let effects = app.state.mark_seen(id, true);
-        app.apply(effects, tx);
-    });
-    window.frame();
+    show_star_runtime(&mut window.rt, id);
 }
 
 fn fresh_window() -> Window {
@@ -329,18 +305,9 @@ fn fresh_window() -> Window {
 #[test]
 fn the_star_waits_for_a_finished_turn_to_be_looked_at() {
     let mut window = fresh_window();
-    window.rt.update(|app, tx| {
-        app.act(tx, |desk| desk.keep("star-prompt", json!({ "days": ["1", "2", "3"], "finished": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"], "later": 0 })));
-    });
-    live(&mut window, json!({ "t": "hello", "sessions": [] }));
-    live(&mut window, json!({ "t": "session", "session": card_session("a", "work", 0) }));
-    live(&mut window, json!({ "t": "session", "session": card_session("a", "wait", 1) }));
+    arm_star(&mut window.rt, "a");
     assert!(window.rt.elements().iter().all(|one| one.key.as_deref() != Some("star-card")), "an unread finished turn does not arm the card");
-    window.rt.update(|app, tx| {
-        let effects = app.state.mark_seen("a", true);
-        app.apply(effects, tx);
-    });
-    window.frame();
+    look_star(&mut window.rt, "a");
     let card = a11y(&window, "star-card");
     assert_eq!(card["role"], "complementary");
     assert_eq!(card["name"], atrium_core::words::t().common.star.title);

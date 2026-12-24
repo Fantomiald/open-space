@@ -28,6 +28,8 @@ use crate::{Atrium, MAIN, Place, icons};
 #[cfg(test)]
 mod card_tests;
 #[cfg(test)]
+mod test_help;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod update_tests;
