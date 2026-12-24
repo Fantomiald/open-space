@@ -3,11 +3,11 @@
 use atrium_core::protocol::{Session, SessionState, Trigger, TriggerKind};
 use atrium_core::state::teams::board::{RunTone, needs_check, tone_of};
 use atrium_core::words::t;
-use rune::{Color, Cursor, El, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 
 use super::clock::{DAY, day_of};
-use super::list::{card, dot, family_of, folder_name, kind_icon, more_button, point, scrolled, team_name, trigger_tile, upcoming};
+use super::list::{card, family_of, folder_name, kind_icon, more_button, point, scrolled, team_name, trigger_tile, upcoming};
 use super::runs::{self, MEDIUM, tone_color};
 use super::{Board, Editing, asks, cancel, copy_hook, edit, follow, interrupt, relist, remove, run_now, toggle};
 use crate::kit::{Button, Tone, digits, frames, icon_button, switch};
@@ -93,7 +93,7 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
     }
     actions = actions.child(el().grow(1.0));
     if manages {
-        let pencil = icon_button("auto-edit-this", detail.edit, icons::pencil()).on_press(opens(id, false)).build(board.theme).border(1.0, c.border);
+        let pencil = icon_button("auto-edit-this", detail.edit, icons::pencil()).tone(Tone::Secondary).on_press(opens(id, false)).build(board.theme);
         actions = actions.child(pencil).child(menu(board, id));
     }
     let strip = match (busy, script) {
@@ -101,7 +101,7 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
         (None, Some(run)) => {
             let id = run.id.clone();
             let stop = Button::new("auto-stop", words.stop).icon(icons::stop()).tone(Tone::Quiet).on_press(move |app: &mut Atrium, tx: &mut Tx| cancel(app, &id, tx));
-            state(board, c.working, true, said(board, detail.script_working.to_owned())).children(board.can("cancelTriggerRun").then(|| stop.build(board.theme)))
+            state(said(board, detail.script_working.to_owned())).children(board.can("cancelTriggerRun").then(|| stop.build(board.theme)))
         }
         _ => idle_strip(board, trigger, hook),
     };
@@ -142,19 +142,15 @@ fn menu(board: &Board, id: &str) -> El {
 
 fn said(board: &Board, words: String) -> El {
     let c = &board.theme.colors;
-    text(words.clone()).font(sizes::SMALL).color(c.text_secondary).truncate().shrink().help_when_truncated(words)
+    text(words.clone()).font(sizes::READING).color(c.text).truncate().shrink().help_when_truncated(words)
 }
 
-/// The line that says where it stands.
-fn state(board: &Board, tone: Color, busy: bool, words: El) -> El {
-    let c = &board.theme.colors;
-    let line =
-        row().key("auto-state").w_full().min_h(36.0).pl(10.0).pr(4.0).py(4.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.canvas).border(1.0, c.tint_2).role("status");
-    line.child(dot(tone, false, busy)).child(row().grow(1.0).min_w(0.0).child(words))
+/// The line that says where it stands: words alone, as on the page.
+fn state(words: El) -> El {
+    row().key("auto-state").w_full().gap(4.0).items_center().role("status").child(words)
 }
 
 fn session_strip(board: &Board, session: &Session, many: usize) -> El {
-    let c = &board.theme.colors;
     let words = &t().automata.triggers;
     let waits = asks(session);
     let told = match (waits, many) {
@@ -168,7 +164,7 @@ fn session_strip(board: &Board, session: &Session, many: usize) -> El {
     let id = session.id.clone();
     let stop = icon_button("auto-stop", (words.stop_hint)(&session.name), icons::stop()).disabled(session.state == SessionState::Starting);
     let stop = stop.on_press(move |app: &mut Atrium, tx: &mut Tx| interrupt(app, &id, tx));
-    let strip = state(board, if waits { c.permission } else { c.working }, !waits, said(board, told)).child(open.build(board.theme));
+    let strip = state(said(board, told)).child(open.build(board.theme));
     strip.children(board.can("runTrigger").then(|| stop.build(board.theme)))
 }
 
@@ -178,19 +174,20 @@ fn idle_strip(board: &Board, trigger: &Trigger, hook: bool) -> El {
     let detail = &words.detail;
     if board.paused() || !trigger.input.enabled {
         let why = if board.paused() { words.all_paused_short } else { detail.paused_one };
-        return state(board, c.text_faint, false, said(board, why.to_owned()));
+        return state(said(board, why.to_owned()));
     }
     if hook {
         let copied = board.app.automations.copied.is_copied();
         let id = trigger.id.clone();
         let copy = Button::new("auto-copy-hook", if copied { detail.hook_copied } else { detail.copy_hook }).icon(icons::copy()).tone(Tone::Quiet);
         let copy = copy.on_press(move |app: &mut Atrium, tx: &mut Tx| copy_hook(app, &id, tx)).build(board.theme);
-        return state(board, c.reply, false, said(board, detail.waiting_hook.to_owned())).child(copy);
+        return state(said(board, detail.waiting_hook.to_owned())).child(copy);
     }
-    let Some(next) = board.next(trigger) else { return state(board, c.reply, false, said(board, t().automata.triggers.fields.no_next.to_owned())) };
-    let part = |words: String, font, ink| digits(text(words).font(font).color(ink).nowrap());
-    let line = row().child(part(format!("{}\u{a0}", words.stats.next), sizes::SMALL, c.text_secondary)).child(part(board.clock.time(next), sizes::LABEL, c.text));
-    state(board, c.reply, false, line.child(part(format!(", {}", upcoming(board, next)), sizes::SMALL, c.text_secondary)))
+    let Some(next) = board.next(trigger) else { return state(said(board, t().automata.triggers.fields.no_next.to_owned())) };
+    let part = |words: String, font| digits(text(words).font(font).color(c.text).nowrap());
+    let line =
+        row().child(part(format!("{}\u{a0}", words.stats.next), sizes::READING)).child(part(board.clock.time(next), TextStyle { weight: sizes::SEMIBOLD, ..sizes::READING }));
+    state(line.child(part(format!(", {}", upcoming(board, next)), sizes::READING)))
 }
 
 fn block(board: &Board, name: &str, link: Option<El>) -> El {
@@ -257,7 +254,7 @@ fn overview(board: &Board, trigger: &Trigger) -> El {
     } else {
         let cancels = board.can("cancelTriggerRun");
         let bare = !shown.iter().any(|run| atrium_core::state::teams::triggers::run_action(run, board.session(run), cancels).is_some());
-        last.child(col().w_full().role("list").label(detail.runs).children(shown.iter().map(|run| runs::draw(board, run, None, bare))))
+        last.child(col().w_full().role("list").label(detail.runs).children(shown.iter().enumerate().map(|(at, run)| runs::draw(board, run, None, bare, at + 1 == shown.len()))))
     };
     col().w_full().gap(18.0).child(days(board, &trigger.id)).child(what).child(settings(board, trigger, command)).child(last)
 }
@@ -292,7 +289,7 @@ fn days(board: &Board, trigger: &str) -> El {
         };
         let said = format!("{day} · {ends}");
         let share = if needs_check(Some(tone)) || tone != RunTone::Ok { 0.65 } else { 0.32 };
-        one.fill(c.work.mix(tone_color(tone, c), share)).label(said.clone()).help(said)
+        one.fill(tone_color(tone, c).alpha(share)).label(said.clone()).help(said)
     };
     let small = |words: String| digits(text(words).font(sizes::CAPTION).color(c.text_faint));
     let ends = row().w_full().child(small(clock.short_day(first))).child(el().grow(1.0)).child(small(detail.today.to_owned()));

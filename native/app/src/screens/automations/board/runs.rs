@@ -4,6 +4,7 @@ use std::borrow::Cow;
 
 use atrium_core::help::format::{self, capitalized};
 use atrium_core::protocol::{ScriptOutcome, TriggerRun};
+use atrium_core::rules::js;
 use atrium_core::rules::session_names::display_name;
 use atrium_core::state::list::labels::Words;
 use atrium_core::state::teams::board::{RunTone, needs_check, tone_of};
@@ -20,7 +21,7 @@ use crate::{Atrium, icons};
 pub(super) const NAMES: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM).lh(sizes::TEXT_XS * sizes::LEADING);
 pub(super) const MEDIUM: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING);
 /// What a row counts for in the scroll bar until it is built.
-const GUESS: f32 = 36.0;
+const GUESS: f32 = 37.0;
 
 pub(super) fn outcome_words(status: RunStatus) -> &'static str {
     use RunStatus as S;
@@ -98,8 +99,8 @@ fn action(board: &Board, run: &TriggerRun) -> Option<El> {
     Some(button.build(board.theme))
 }
 
-/// A run; `name`: that of its automation, where there are several. `bare`: no row of the list has a button.
-pub(super) fn draw(board: &Board, run: &TriggerRun, name: Option<&str>, bare: bool) -> El {
+/// A run; `name`: that of its automation, where there are several. `bare`: no row of the list has a button. `last`: none follows.
+pub(super) fn draw(board: &Board, run: &TriggerRun, name: Option<&str>, bare: bool, last: bool) -> El {
     let c = &board.theme.colors;
     let words = &t().automata.triggers;
     let status = board.status(run);
@@ -113,14 +114,15 @@ pub(super) fn draw(board: &Board, run: &TriggerRun, name: Option<&str>, bare: bo
     }
     // what a script run found nothing to do says is in its words already
     let error = run.error.as_deref().filter(|error| status != RunStatus::Nothing && !error.is_empty());
+    let line_of = error.map(js::squeeze);
     let source = words.source.get(run.source.as_str()).unwrap_or_default();
-    let more = error.map_or_else(|| format!("· {source}"), |error| format!("· {source} · {error}"));
+    let more = line_of.as_ref().map_or_else(|| format!("· {source}"), |error| format!("· {source} · {error}"));
     let at = run.at as i64;
     let when = if name.is_some() { board.clock.time(at) } else { board.clock.short(at) };
 
-    let label = [name, Some(said.as_str()), Some(source), error, Some(when.as_str())].into_iter().flatten().collect::<Vec<_>>().join(", ");
+    let label = [name, Some(said.as_str()), Some(source), line_of.as_deref(), Some(when.as_str())].into_iter().flatten().collect::<Vec<_>>().join(", ");
     let icon = icons::sized(tone_icon(tone), sizes::ICON_SM).color(tone_color(tone, c));
-    let mut line = row().w_full().min_h(if name.is_some() { 36.0 } else { 34.0 }).gap(10.0).items_center().child(icon);
+    let mut line = row().w_full().min_h(if name.is_some() { 37.0 } else { 34.0 }).gap(10.0).items_center().hover_group().child(icon);
     line = if name.is_some() { line.pl(10.0).pr(6.0).radius(sizes::RADIUS_MD).hover_fill(c.tint_1) } else { line };
     if let Some(name) = name {
         let id = run.trigger_id.clone();
@@ -139,12 +141,12 @@ pub(super) fn draw(board: &Board, run: &TriggerRun, name: Option<&str>, bare: bo
     }
     line = line.child(told).child(digits(text(when).font(sizes::SMALL).color(c.text_muted).nowrap()));
     if !bare {
-        line = line.child(row().w(if name.is_some() { 64.0 } else { sizes::HEIGHT }).justify_end().children(action(board, run)));
+        line = line.child(row().w(if name.is_some() { 64.0 } else { sizes::HEIGHT }).justify_end().group_opacity(0.6, 1.0).children(action(board, run)));
     }
     let output = run.script.as_ref().filter(|_| board.app.automations.outputs.contains(&run.id) && board.session(run).is_none());
     let output = output.map(|outcome| col().w_full().pt(4.0).pb(10.0).child(script_result(&run.id, outcome, board)));
     let body = col().key(format!("run-{}", run.id)).w_full().role("listitem").label(label).child(line).children(output);
-    if name.is_some() { body } else { body.child(el().w_full().h(1.0).fill(c.tint_1)) }
+    if name.is_some() || last { body } else { body.child(el().w_full().h(1.0).fill(c.tint_1)) }
 }
 
 /// How a run of a script ended and what it wrote, as plain text: a script's output is never read as Markdown.
@@ -185,7 +187,7 @@ fn key_of(app: &Atrium, at: usize) -> Cow<'_, str> {
     let run = |run: &usize| app.state.teams.automations().runs.get(*run);
     match app.automations.lines.get(at) {
         Some(Line::Day { title, .. }) => format!("day-{title}").into(),
-        Some(Line::Run(of)) if let Some(run) = run(of) => format!("run-{}", run.id).into(),
+        Some(Line::Run { at, .. }) if let Some(run) = run(at) => format!("run-{}", run.id).into(),
         _ => format!("line-{at}").into(),
     }
 }
@@ -201,10 +203,10 @@ pub(super) fn long_list(app: &Atrium, key: &str, named: bool) -> El {
                 let count = digits(text(count.to_string()).font(sizes::CAPTION).color(c.text_faint));
                 row().w_full().px(10.0).pt(14.0).pb(6.0).gap(8.0).items_center().role("heading").child(title).child(count)
             }
-            Some(Line::Run(at)) => match board.state.runs.get(*at) {
+            Some(Line::Run { at: run, bare }) => match board.state.runs.get(*run) {
                 Some(run) => {
                     let name = board.state.triggers.iter().find(|trigger| trigger.id == run.trigger_id).map_or(run.trigger_id.as_str(), |trigger| trigger.input.name.as_str());
-                    draw(&board, run, named.then_some(name), app.automations.bare)
+                    draw(&board, run, named.then_some(name), *bare, at + 1 == app.automations.lines.len())
                 }
                 None => el(),
             },

@@ -121,7 +121,7 @@ pub(super) fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         };
     }
     let side = if cx.window_width() > ROOMY { 416.0 } else { 352.0 };
-    body.child(main(cx)).children(inspected.map(|trigger| inspector::draw(&board, trigger, false).w(side)))
+    body.child(main(cx)).children(inspected.map(|trigger| inspector::draw(&board, trigger, false).w(side).grow(0.0)))
 }
 
 fn head(board: &Board) -> El {
@@ -171,7 +171,8 @@ fn head(board: &Board) -> El {
         let (keys, views): (Vec<View>, Vec<Choice>) = views.into_iter().unzip();
         let chosen = keys.iter().position(|view| *view == shown);
         let choice = segmented("auto-view", t().automata.title, views, chosen).tabs();
-        line = line.child(choice.on_choose(move |app: &mut Atrium, at, tx: &mut Tx| show_view(app, keys[at], tx)).build(board.theme));
+        // what does not fit is the summary's, never a name of these
+        line = line.child(row().child(choice.on_choose(move |app: &mut Atrium, at, tx: &mut Tx| show_view(app, keys[at], tx)).build(board.theme)));
     }
     let manages = board.can("saveTrigger");
     line.children(manages.then(|| new_button(board))).children(page_menu(board, manages))
@@ -187,7 +188,7 @@ fn new_button(board: &Board) -> El {
     let name = t().automata.board.add;
     let on = board.app.automations.editing.as_ref().is_some_and(|editing| editing.id.is_none());
     let cross = row().size(16.0, 16.0).center().radius(sizes::RADIUS_XS).fill(c.accent).child(icons::sized(icons::plus(), 10.0).color(c.accent_text));
-    let body = row().key("auto-new").h(sizes::HEIGHT).pl(6.0).pr(10.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).border(1.0, c.border).cursor(Cursor::Pointer);
+    let body = row().key("auto-new").h(sizes::HEIGHT).pl(6.0).pr(10.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).border(1.0, c.line).cursor(Cursor::Pointer);
     let body = body.hover_fill(c.panel_raised).focus_ring(2.0, 2.0, c.focus);
     let body = if on { body.fill(c.panel_raised) } else { body };
     let ink = if on { c.text } else { c.text_secondary };
@@ -195,9 +196,9 @@ fn new_button(board: &Board) -> El {
     headless::Button::new(body).label(name).pressed(on).on_press(create).build()
 }
 
-/// The button of a menu, with the edge the page gives it.
+/// The button of a menu.
 pub(super) fn more_button(board: &Board, name: &str) -> El {
-    icon_button("more", name, icons::more()).build(board.theme).border(1.0, board.theme.colors.border)
+    icon_button("more", name, icons::more()).tone(Tone::Secondary).build(board.theme)
 }
 
 fn page_menu(board: &Board, manages: bool) -> Option<El> {
@@ -569,7 +570,7 @@ fn squares(board: &Board, trigger: &str) -> El {
         let one = el().size(6.0, 14.0).radius(2.0);
         let Some(status) = status else { return one.fill(c.tint_2) };
         let fill = match tone_of(status) {
-            RunTone::Ok => c.work.mix(c.reply, 0.42),
+            RunTone::Ok => c.reply.alpha(0.42),
             RunTone::Idle => c.tint_2,
             RunTone::Live => c.working,
             tone => tone_color(tone, c).alpha(0.85),

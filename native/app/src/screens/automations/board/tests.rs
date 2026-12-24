@@ -207,7 +207,7 @@ fn a_run_that_waits_or_whose_script_works_is_cancelled() {
 
 #[test]
 fn a_run_that_failed_says_why_and_its_alert_put_aside_stays_so() {
-    let failed = |id: &str, at| run(id, NIGHTLY, at, "failed", json!({ "error": "The folder is gone" }));
+    let failed = |id: &str, at| run(id, NIGHTLY, at, "failed", json!({ "error": "The folder\nis gone" }));
     let mut page = Page::open(|now| vec![failed("r1", now - 60_000)]);
     assert!(page.tells("Never started, by hand, The folder is gone"));
     page.click(&format!("watch-{NIGHTLY}-retry"));
@@ -267,7 +267,7 @@ fn of_five_hundred_runs_only_those_in_view_are_built() {
     assert!((10..60).contains(&built(&page)), "{}", built(&page));
     assert!(page.tells("Today") && page.there("run-r0") && !page.there("run-r499"));
     page.click("auto-history-failed");
-    assert_eq!(page.rt.state.automations.lines.iter().filter(|line| matches!(line, super::Line::Run(_))).count(), 100);
+    assert_eq!(page.rt.state.automations.lines.iter().filter(|line| matches!(line, super::Line::Run { .. })).count(), 100);
     assert!(page.there("run-r5") && !page.there("run-r1"));
     page.click("run-r5-name");
     assert!(page.rt.state.automations.view == View::List && page.rt.state.automations.all_runs, "every run of the one picked");

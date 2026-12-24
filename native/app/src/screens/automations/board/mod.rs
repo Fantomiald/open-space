@@ -60,8 +60,11 @@ enum Line {
         title: String,
         count: usize,
     },
-    /// by its place in what the server said
-    Run(usize),
+    /// by its place in what the server said; `bare`: no row of its list has a button
+    Run {
+        at: usize,
+        bare: bool,
+    },
 }
 
 #[derive(Default)]
@@ -83,9 +86,8 @@ pub struct Automations {
     /// its deletion waits for a second press
     removing: bool,
     copied: Copied,
-    /// the runs shown, all of them or those of the one inspected, and whether none has a button
+    /// the runs shown, all of them or those of the one inspected
     lines: Vec<Line>,
-    bare: bool,
     known: HashSet<String>,
     /// the connection came back, and the automations are not said again yet: a change would write over what was saved
     /// meanwhile
@@ -210,36 +212,29 @@ fn relist(app: &mut Atrium) {
     let board = Board::of(app);
     let page = &app.automations;
     let cancels = board.can("cancelTriggerRun");
-    let mut lines: Vec<Line> = Vec::new();
-    let mut bare = true;
-    let mut add = |at: usize, lines: &mut Vec<Line>| {
-        let run = &board.state.runs[at];
-        bare &= run_action(run, board.session(run), cancels).is_none();
-        lines.push(Line::Run(at));
-    };
+    // the lists there are, each with its title when it has one
+    let mut lists: Vec<(Option<String>, Vec<usize>)> = vec![];
+    let runs = board.state.runs.iter().enumerate();
     if page.view == View::History {
-        let mut day = None;
-        for (at, run) in board.state.runs.iter().enumerate() {
-            if page.failed && !needs_check(Some(tone_of(board.status(run)))) {
-                continue;
+        for (at, run) in runs.filter(|(_, run)| !page.failed || needs_check(Some(tone_of(board.status(run))))) {
+            let day = Some(board.clock.heading(run.at as i64));
+            match lists.last_mut() {
+                Some((title, list)) if *title == day => list.push(at),
+                _ => lists.push((day, vec![at])),
             }
-            let title = board.clock.heading(run.at as i64);
-            if day.as_ref() != Some(&title) {
-                lines.push(Line::Day { title: title.clone(), count: 0 });
-                day = Some(title);
-            }
-            if let Some(Line::Day { count, .. }) = lines.iter_mut().rfind(|line| matches!(line, Line::Day { .. })) {
-                *count += 1;
-            }
-            add(at, &mut lines);
         }
     } else if page.all_runs
         && let Some(trigger) = board.picked(false)
     {
-        let own = board.state.runs.iter().enumerate().filter(|(_, run)| run.trigger_id == trigger.id);
-        own.for_each(|(at, _)| add(at, &mut lines));
+        lists.push((None, runs.filter(|(_, run)| run.trigger_id == trigger.id).map(|(at, _)| at).collect()));
     }
-    (app.automations.lines, app.automations.bare) = (lines, bare);
+    let mut lines = vec![];
+    for (title, list) in lists {
+        lines.extend(title.map(|title| Line::Day { title, count: list.len() }));
+        let bare = list.iter().all(|&at| run_action(&board.state.runs[at], board.session(&board.state.runs[at]), cancels).is_none());
+        lines.extend(list.into_iter().map(|at| Line::Run { at, bare }));
+    }
+    app.automations.lines = lines;
 }
 
 fn pick(app: &mut Atrium, id: &str, all_runs: bool, tx: &mut Tx) {

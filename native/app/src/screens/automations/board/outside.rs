@@ -135,7 +135,7 @@ pub(super) fn draw(board: &Board) -> El {
         .child(super::list::scrolled("outside-runs", side));
     let body = match shown {
         Some(run) => detail(board, run),
-        None => col().grow(1.0).child(none(words.pick)),
+        None => col().grow(1.0).child(text(words.pick).font(sizes::READING).color(c.text_muted).wrap()),
     };
     row().key("auto-outside").w_full().grow(1.0).min_h(0.0).gap(sizes::GAP).child(side).child(body)
 }
@@ -307,7 +307,9 @@ fn did(board: &Board, calls: &[&Call]) -> El {
     let words = &t().session.feed;
     let Some(last) = calls.last() else { return el() };
     let failures = calls.iter().filter(|call| call.ok == Some(false)).count();
-    let name = action_name(&last.tool);
+    let made = last.tool == "Write" && last.diff.as_ref().is_some_and(|diff| diff.created);
+    let verb = if made { Some(words.verbs.created) } else { words.verbs.get(&last.tool) };
+    let name = verb.map_or_else(|| action_name(&last.tool), str::to_owned);
     let detail = last.detail.replace('\n', " ");
     let mut more = String::new();
     if calls.len() > 1 {
@@ -317,7 +319,13 @@ fn did(board: &Board, calls: &[&Call]) -> El {
         more += &format!(" · {}", (words.failures)(failures as f64));
     }
     let ink = if failures > 0 { c.error } else { c.text_muted };
-    let line = row().w_full().gap(6.0).items_center().role("article").label(format!("{name} {detail}{more}")).child(icons::sized(icons::tool(), sizes::ICON_XS).color(ink));
+    let line = row()
+        .w_full()
+        .gap(6.0)
+        .items_center()
+        .role("article")
+        .label(format!("{name} {detail}{more}"))
+        .child(icons::sized(if last.tool == "Bash" { icons::terminal() } else { icons::tool() }, sizes::ICON_SM).color(ink));
     let line = line
         .child(text(name).font(sizes::LABEL).color(c.text_secondary).nowrap())
         .child(text(detail.clone()).font(sizes::SMALL.mono()).color(c.text_muted).truncate().shrink().help_when_truncated(detail));
