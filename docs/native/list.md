@@ -23,13 +23,11 @@ Measured on macOS (Apple silicon), Rust 1.100.1, Rune at `42a2073936bd98a4bc24c3
 
 - The cursor of the list: arrows, Enter, the row under it, following it when the list is sorted again.
 - The line above the box saying why a message did not go: too long, no server, or its session removed.
-- In the tests, a stand-in server with its own WebSocket handshake: the crate has no test dependency to take one from.
+- In the tests, a stand-in server: the tests use `tungstenite`, a test dependency, for it.
 
 ## What is missing or not tried
 
-- A message sent while the server has stopped answering leaves the box, and is lost if the connection then drops. The GPUI window does the same: the link keeps nothing.
-- Pasting a picture does nothing and says nothing. The GPUI window says it is not handled.
 - The list has no Home, End or Page keys and no scroll bar.
-- A real input method, the system clipboard, VoiceOver and a window on screen were not tried: composition and paste were given to the headless runtime.
+- A Japanese keyboard, the system clipboard and VoiceOver were not tried. Accents and a French dead key work in the message box, tried by hand on one Mac in a shown window.
 - Against the demo server of the bench, most of the 2,300 sessions are asleep, so 34 rows are listed and 31 mounted. The long list is in the tests.
-- Linux, Windows and the web: not tried.
+- Linux: tried in a container on a virtual screen. Windows: the tests and a picture without a screen run in CI, nobody has used it. There is no web build.

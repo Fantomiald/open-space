@@ -1,7 +1,7 @@
 # Upkeep of Rune and GPUI: changes, old versions, authors, licences, open reports
 
 State of 22 December 2026. "Two months" is from 22 October 2026, which is also the day Rune's repository starts.
-Rune is taken at `24276e4` on `dev`. GPUI is 0.3.0 with GPUI Kit, the libraries of the GPUI window.
+Rune is taken at `24276e4` on `dev` (the app now pins the revision in `native/app/Cargo.toml`). GPUI is 0.3.0 with GPUI Kit, the libraries of the GPUI window that was tried (not in this tree).
 
 ## In short
 
@@ -157,6 +157,8 @@ to be carried with an application that uses them.
 
 MPL-2.0 asks that changes to its own files be published, not the application's. No GPL or LGPL applies: where they
 appear it is as one choice beside a permissive one.
+
+Atrium's own window adds web views through `wry`, which brings MPL-2.0 crates too (see `native/NOTICES.md`); the Rune counts above are for a bare application.
 
 The GPUI window's own tree is larger (949 crates, 548 on macOS) because it adds a web view: that brings four more
 MPL-2.0 crates through `wry` (`cssparser`, `cssparser-macros`, `selectors`, `dtoa-short`), not in the macOS tree.

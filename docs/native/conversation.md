@@ -1,6 +1,6 @@
 # The conversation in Rune
 
-`native/app/src/feed.rs`, against the GPUI window's `feed.rs` (in commit `21df56f7`, not in this tree). Measured on macOS (Apple silicon), Rune at the revision pinned in `Cargo.toml`, 22 Dec 2026. "Tried" means run here; "read" means taken from the source. No Rune window was opened on a screen.
+`native/app/src/screens/conversation/thread/` (Markdown in `screens/shared/media/prose.rs`), measured as it first was against the GPUI window's `feed.rs` (in commit `21df56f7`, not in this tree). Measured on macOS (Apple silicon), Rune at the revision pinned in `Cargo.toml`, 22 Dec 2026. "Tried" means run here; "read" means taken from the source. No Rune window was opened on a screen for these measures.
 
 ## The two toolkits, for this piece
 
@@ -35,7 +35,7 @@ The last two were seen in pictures or found while looking at them, not by the te
 
 - The rows (the user's words, a run of tool calls, an error) and their labels.
 - The button back to the end.
-- Which links may open (http and https only). Rune's own link menu is turned off, so that it cannot open the others (read).
+- Which links may open (web and mail links only). Rune's own link menu is turned off, so that it cannot open the others (read).
 - The limit on nesting.
 
 ## What is missing or differs
@@ -43,9 +43,9 @@ The last two were seen in pictures or found while looking at them, not by the te
 - A message nested too deep is shown as written as a whole. In GPUI only the deep block is, and the rest stays formatted.
 - No syntax colour check in a test: seen in a picture only.
 - A diagram's source is in the accessibility tree as the figure's description.
-- Images are not loaded: Rune shows a broken image and the alt text (read).
-- Not tried: a screen reader, a real window, a trackpad, selecting past what is built, Linux, Windows, the web.
+- Pictures written in Markdown are not loaded: their words are shown. Pictures attached or sent by a session are shown.
+- Not tried: a screen reader, a trackpad, a person reading a conversation in a real window, a real Linux or Windows desktop (the tests run there in CI). There is no web build.
 
 ## Against the throwaway server (tried)
 
-Raw HTML and a diagram drawn as expected. During "write for 20s", pictures taken a second apart show the text growing. With the server stopped in the middle, the line at the top says so and the conversation stays; the text being written is dropped by the shared core until the server says it again.
+Raw HTML and a diagram drawn as expected. During "write for 20s", pictures taken a second apart show the text growing. With the server stopped in the middle, the line at the top says so and the conversation stays; the text being written stays too, until the server is back and says it again.

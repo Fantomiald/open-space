@@ -41,8 +41,8 @@ What follows was written when the first page was put in the window, for the choi
 ## What had to be built
 
 - Making the web view once the holder is in a window. wry panics on a view that is not in one (read, `src/wkwebview/mod.rs`, `ns_view.window().unwrap()`), and Rune puts it there at the first drawn frame.
-- Asking to be told when the frame that holds a new page is on screen (`Tx::after_presented`), then waking the window. Rune puts the holder in the window after that frame's `poll` and wakes nothing, so a mod added on a quiet server stayed an empty place (read, `rune-shell/src/native_view/macos/mod.rs`, `sync_draws`). That the request is made is tried headless; that the page then appears in a shown window is not.
-- The menu, from the kit's `Popover` and two buttons. The kit's `Menu` needs the feature `menu` of `rune-kit`; with it, arrow keys and typeahead would come too (read). The two buttons were not tried with a keyboard.
+- Asking to be told when the frame that holds a new page is on screen (`Tx::after_presented`), then waking the window. Rune puts the holder in the window after that frame's `poll` and wakes nothing, so a mod added on a quiet server stayed an empty place (read, `rune-shell/src/native_view/macos/mod.rs`, `sync_draws`). That the request is made is tried headless; the page was seen by hand in a shown window, on one Mac (a mod added on a quiet server is check 2 below, not tried).
+- The menu: the window's shared one, made of the kit's `Menu`, with arrow keys and typeahead.
 - Closing the menu on a click in the page: Rune hears nothing of it (read), so the page tells a mouse button going down (tried with a scripted event, not with a mouse).
 - A line when no page comes: wry reports a load that ends, not one that fails, so after 10 seconds without one the panel says so (tried with a closed port).
 - A line when the process that draws the page dies, and the reload that brings it back (tried by ending that process).
@@ -85,7 +85,7 @@ Tried in a container, under Xvfb with Openbox, against the throwaway server, rel
 
 Not tried: a real desktop and GPU, a real compositor's XWayland, input methods and dead keys in the page, a screen reader.
 
-The packaged app must install `atrium-webview` beside `atrium-rune` and ask for `libwebkit2gtk-4.1-0` as a recommended package.
+The Linux packages put `atrium-webview` beside `atrium`, and the deb depends on `libwebkit2gtk-4.1-0`.
 
 ## Windows
 
@@ -106,7 +106,7 @@ Start a shown window against the throwaway server: `ATRIUM_PAIR='<the pair link>
 
 1. Two mods are open at once, one docked and one left free, each under its name, and follow the window when it is resized.
 2. With the window left alone on a quiet server, change a mod's page: it is loaded again without moving the mouse or typing.
-3. "⋯" opens over the page: the menu is whole, the page still shows around it, no flash.
+3. "⋯" opens over the page: the menu is whole, the page still shows around it, no flash (done on one Mac).
 4. A click on a menu item that lies over the page reaches the menu, not the page.
 5. With the menu open, a click in the page closes it. Escape closes it too.
 6. A click in a field of the page, then typing, accents and dead keys included. Tab goes from the window into the page and back out.

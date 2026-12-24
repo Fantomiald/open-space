@@ -7,8 +7,10 @@ State of 22 December 2026. Versions looked at: Atrium 2.7.1 (Electron 44.5.1, el
 limit that is written there. **to build**: nothing in the toolkit, to be written or taken from another library.
 **not needed**: a native app has no such problem. **impossible**: no way found at all (no cell is in this case).
 
+**Since then** the window, the tray, the notifications and the packages have been built (`native/`): this page is the reading made before, and its cells and its links into `desktop/` are about Atrium 2.7.1, whose Electron code is gone.
+
 **How it was checked.** Every cell was **read** in source or documentation; its link goes to the place. No window,
-tray, notification or package was made or shown, so no cell is **tried**. "To build" means nothing was found in the
+tray, notification or package was made or shown then, so no cell is **tried**. "To build" means nothing was found in the
 toolkit's platform code, not that it was proved absent from every crate. The one thing tried is in the section on the
 published app.
 
@@ -23,13 +25,13 @@ published app.
 | GPUI, Windows | 8 | 7 | 8 | 2 | 0 |
 | GPUI, Linux | 7 | 7 | 8 | 3 | 0 |
 
-Atrium ships no Linux app today: the Linux column is what a native one would get.
+No Linux package is released: the Linux column is what was read before an AppImage and a deb were built (in CI and from the sources).
 
 ## Feature by feature
 
 ### 1. Main window: size, smallest size, title, colour behind the page, place and maximized state kept, place dropped when off screen
 
-Electron: `BrowserWindow`, `screen`. Atrium: [main.ts:167](../../desktop/main.ts#L167).
+Electron: `BrowserWindow`, `screen`. Atrium: main.ts:167.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -40,7 +42,7 @@ Writing the file and checking the screens is our code in all cases.
 
 ### 2. Title bar hidden, traffic lights moved, page head drags the window, taken-out windows have no buttons
 
-Electron: `BrowserWindow` (`titleBarStyle`, `setWindowButtonVisibility`). Atrium: [main.ts:343](../../desktop/main.ts#L343).
+Electron: `BrowserWindow` (`titleBarStyle`, `setWindowButtonVisibility`). Atrium: main.ts:343.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -51,7 +53,7 @@ Atrium keeps the system title bar on Windows and Linux.
 
 ### 3. Windows taken out: kept on top (switchable while open), on every desktop and over a full screen app
 
-Electron: `setAlwaysOnTop`, `setVisibleOnAllWorkspaces`, `isAlwaysOnTop`. Atrium: [main.ts:325](../../desktop/main.ts#L325).
+Electron: `setAlwaysOnTop`, `setVisibleOnAllWorkspaces`, `isAlwaysOnTop`. Atrium: main.ts:325.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -61,7 +63,7 @@ Electron: `setAlwaysOnTop`, `setVisibleOnAllWorkspaces`, `isAlwaysOnTop`. Atrium
 
 ### 4. Closing keeps sessions going (hidden to the tray on Windows), Dock click brings it back, clean quit
 
-Electron: `app` (`window-all-closed`, `activate`, `before-quit`, `quit`), `event.preventDefault`. Atrium: [main.ts:544](../../desktop/main.ts#L544).
+Electron: `app` (`window-all-closed`, `activate`, `before-quit`, `quit`), `event.preventDefault`. Atrium: main.ts:544.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -72,7 +74,7 @@ Quit request hook: [Rune](https://github.com/anomalyco/rune/blob/24276e44debab3d
 
 ### 5. Tray icon with tooltip, click and menu (Windows only today)
 
-Electron: `Tray`, `nativeImage`, `Menu`. Atrium: [main.ts:411](../../desktop/main.ts#L411).
+Electron: `Tray`, `nativeImage`, `Menu`. Atrium: main.ts:411.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -83,7 +85,7 @@ For GPUI the [tray-icon](https://crates.io/crates/tray-icon) crate is the candid
 
 ### 6. Application menu: app, edit, view, window (none on Windows)
 
-Electron: `Menu` (`role`). Atrium: [main.ts:505](../../desktop/main.ts#L505).
+Electron: `Menu` (`role`). Atrium: main.ts:505.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -93,7 +95,7 @@ Electron: `Menu` (`role`). Atrium: [main.ts:505](../../desktop/main.ts#L505).
 
 ### 7. Right click on a picture: save it, copy it
 
-Electron: `Menu.popup`, `copyImageAt`, `downloadURL`. Atrium: [main.ts:364](../../desktop/main.ts#L364).
+Electron: `Menu.popup`, `copyImageAt`, `downloadURL`. Atrium: main.ts:364.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -104,7 +106,7 @@ Copying the picture: [Rune](https://github.com/anomalyco/rune/blob/24276e44debab
 
 ### 8. Notification for a session, click opens it
 
-Electron: `Notification`, `app.setAppUserModelId`. Atrium: [main.ts:380](../../desktop/main.ts#L380).
+Electron: `Notification`, `app.setAppUserModelId`. Atrium: main.ts:380.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -114,29 +116,29 @@ Electron: `Notification`, `app.setAppUserModelId`. Atrium: [main.ts:380](../../d
 
 ### 9. Count of sessions waiting, on the Dock or taskbar icon
 
-Electron: `app.dock.setBadge`, `setOverlayIcon`, `nativeImage`. Atrium: [main.ts:197](../../desktop/main.ts#L197).
+Electron: `app.dock.setBadge`, `setOverlayIcon`, `nativeImage`. Atrium: main.ts:197.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Rune | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-shell/src/taskbar.rs#L148) | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-shell/src/taskbar/windows.rs#L1) draws the numbered disc itself | **partial** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-shell/src/taskbar.rs#L148) Unity launcher protocol only |
 | GPUI | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) `ITaskbarList3` | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) |
 
-Today the Windows digits are drawn by hand in [badge.ts:7](../../desktop/badge.ts#L7).
+Electron drew the Windows digits by hand (badge.ts, gone).
 
 ### 10. Keys sealed by the system (refused when Linux has no keyring)
 
-Electron: `safeStorage`. Atrium: [main.ts:92](../../desktop/main.ts#L92).
+Electron: `safeStorage`. Atrium: main.ts:92.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Rune | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-shell/src/credentials.rs#L159) | **partial** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-shell/src/credentials/windows.rs#L16) one entry holds 2,560 bytes, a key may be 20,000 characters | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-shell/src/credentials.rs#L159) Secret Service |
 | GPUI | **exists** [source](https://docs.rs/crate/gpui_platform_macos/0.3.0/source/src/platform.rs#1274) | **partial** [source](https://docs.rs/crate/gpui_platform_windows/0.3.0/source/src/platform.rs#1066) same 2,560 byte limit | **exists** [source](https://docs.rs/crate/gpui_platform_linux/0.3.0/source/src/linux/platform.rs#1082) |
 
-Both store a secret, neither "seals a string" as `safeStorage` does. On Windows the simple way is one random key in the credential store and the vault encrypted with it (to build).
+Both store a secret, neither "seals a string" as `safeStorage` does. On Windows the simple way is one random key in the credential store and the vault encrypted with it: the app does so, with the key Electron had sealed with DPAPI (`native/app/src/desktop/keys.rs`).
 
 ### 11. Moving the keys Electron already sealed
 
-Electron: `safeStorage.decryptStringAsync`. Atrium: [main.ts:99](../../desktop/main.ts#L99).
+Electron: `safeStorage.decryptStringAsync`. Atrium: main.ts:99.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -147,7 +149,7 @@ The work is the same for both toolkits, see below.
 
 ### 12. Updates from the GitHub release: look at launch and hourly, download with progress, install on restart or quit
 
-Electron: `electronUpdater.autoUpdater` (`checkForUpdates`, `quitAndInstall`). Atrium: [main.ts:448](../../desktop/main.ts#L448).
+Electron: `electronUpdater.autoUpdater` (`checkForUpdates`, `quitAndInstall`). Atrium: main.ts:448.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -158,18 +160,18 @@ Candidates for GPUI, none tried: [cargo-packager-updater](https://crates.io/crat
 
 ### 13. Packages: `.dmg` and `.zip`, one click per user NSIS installer with our script, usage strings
 
-Electron: `electron-builder` (`electron-builder.yml`). Atrium: [electron-builder.yml:64](../../electron-builder.yml#L64).
+Electron: `electron-builder` (`electron-builder.yml`). Atrium: [electron-builder.yml:64](../../electron-builder.yml).
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Rune | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-cli/README.md#L29) | **partial** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-cli/README.md#L29) MSIX, `.zip` or folder, no NSIS | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-cli/README.md#L29) `.deb`, AppImage |
 | GPUI | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) GPUI ships no packager | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) |
 
-Existing Windows installs are NSIS ones updated by running the next installer ([installer.nsh](../../desktop/build/installer.nsh)): a native build has to keep producing NSIS, or move those users once. [cargo-packager](https://crates.io/crates/cargo-packager) makes NSIS and `.dmg` (not tried).
+Existing Windows installs are NSIS ones updated by running the next installer: the native build keeps producing NSIS, with electron-builder over the prepared folder and `native/package/installer.nsh`.
 
 ### 14. Signing, hardened runtime, entitlements, notarising
 
-Electron: `electron-builder` (`hardenedRuntime`, `entitlements`). Atrium: [electron-builder.yml:44](../../electron-builder.yml#L44).
+Electron: `electron-builder` (`hardenedRuntime`, `entitlements`). Atrium: [electron-builder.yml:44](../../electron-builder.yml).
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -179,7 +181,7 @@ Electron: `electron-builder` (`hardenedRuntime`, `entitlements`). Atrium: [elect
 
 ### 15. Only the signed app may ask for the keys (fuses, asar integrity)
 
-Electron: `electronFuses`. Atrium: [electron-builder.yml:31](../../electron-builder.yml#L31).
+Electron: `electronFuses`. Atrium: [electron-builder.yml:31](../../electron-builder.yml).
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -190,7 +192,7 @@ The signature still has to stay the same, or the Keychain asks again.
 
 ### 16. Folder picker (the page uses it on Windows)
 
-Electron: `dialog.showOpenDialog`. Atrium: [main.ts:475](../../desktop/main.ts#L475).
+Electron: `dialog.showOpenDialog`. Atrium: main.ts:475.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -200,7 +202,7 @@ Electron: `dialog.showOpenDialog`. Atrium: [main.ts:475](../../desktop/main.ts#L
 
 ### 17. claude.ai pages beside a session: one kept sign-in per account, sign out, Google and Apple popups, navigation kept on those sites, Chrome user agent
 
-Electron: `<webview>`, `session.fromPartition`, `clearStorageData`, `setUserAgent`, `will-attach-webview`, `BrowserWindow.fromWebContents`, `setWindowOpenHandler`, `will-navigate`, `will-redirect`. Atrium: [main.ts:248](../../desktop/main.ts#L248).
+Electron: `<webview>`, `session.fromPartition`, `clearStorageData`, `setUserAgent`, `will-attach-webview`, `BrowserWindow.fromWebContents`, `setWindowOpenHandler`, `will-navigate`, `will-redirect`. Atrium: main.ts:248.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -231,29 +233,29 @@ macOS keeps one persistent website data store per account, verifies it before lo
 
 ### 18. One instance; a second launch shows the window
 
-Electron: `app.requestSingleInstanceLock`, `second-instance`. Atrium: [main.ts:537](../../desktop/main.ts#L537).
+Electron: `app.requestSingleInstanceLock`, `second-instance`. Atrium: main.ts:537.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Rune | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-shell/src/open_url/instance.rs#L73) | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-shell/src/open_url/instance.rs#L73) | **exists** [source](https://github.com/anomalyco/rune/blob/24276e44debab3d2fd8bc634827549b51b205841/crates/rune-shell/src/open_url/instance.rs#L73) |
 | GPUI | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) | **to build** [source](https://docs.rs/crate/gpui/0.3.0/source/src/platform.rs#394) |
 
-A bundled macOS app is opened once by the system, but not when its binary is started by hand.
+A bundled macOS app is opened once by the system, and the app also refuses a second instance when its binary is started by hand.
 
 ### 19. The server as a child: environment, log, messages both ways, restarted if it dies, told to stop
 
-Electron: `utilityProcess.fork`, `UtilityProcess` (`postMessage`, `kill`). Atrium: [main.ts:110](../../desktop/main.ts#L110).
+Electron: `utilityProcess.fork`, `UtilityProcess` (`postMessage`, `kill`). Atrium: main.ts:110.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Rune | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) |
 | GPUI | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) |
 
-No toolkit part. The messages ([app-port.ts](../../server/app-port.ts)) need another channel, and Node has to be shipped or replaced: Electron is our Node today.
+No toolkit part. Built since: the app ships Node, and `native/package/port.mjs` gives the server its channel to the app (the messages of [app-port.ts](../../server/app-port.ts)).
 
 ### 20. Links open in the browser
 
-Electron: `shell.openExternal`. Atrium: [main.ts:376](../../desktop/main.ts#L376).
+Electron: `shell.openExternal`. Atrium: main.ts:376.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -263,7 +265,7 @@ Electron: `shell.openExternal`. Atrium: [main.ts:376](../../desktop/main.ts#L376
 
 ### 21. A sent file opened in a window of the app (PDF included)
 
-Electron: `setWindowOpenHandler`, `did-create-window`, `plugins` (PDF viewer). Atrium: [main.ts:210](../../desktop/main.ts#L210).
+Electron: `setWindowOpenHandler`, `did-create-window`, `plugins` (PDF viewer). Atrium: main.ts:210.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -273,7 +275,7 @@ Electron: `setWindowOpenHandler`, `did-create-window`, `plugins` (PDF viewer). A
 
 ### 22. Title bar and menus dark whatever the system says
 
-Electron: `nativeTheme.themeSource`. Atrium: [main.ts:504](../../desktop/main.ts#L504).
+Electron: `nativeTheme.themeSource`. Atrium: main.ts:504.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -283,7 +285,7 @@ Electron: `nativeTheme.themeSource`. Atrium: [main.ts:504](../../desktop/main.ts
 
 ### 23. Spell checking in the message box
 
-Electron: `spellcheck` (web preference). Atrium: [main.ts:176](../../desktop/main.ts#L176).
+Electron: `spellcheck` (web preference). Atrium: main.ts:176.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -293,7 +295,7 @@ Electron: `spellcheck` (web preference). Atrium: [main.ts:176](../../desktop/mai
 
 ### 24. Microphone for dictation
 
-Electron: `NSMicrophoneUsageDescription`, renderer `getUserMedia`. Atrium: [electron-builder.yml:50](../../electron-builder.yml#L50).
+Electron: `NSMicrophoneUsageDescription`, renderer `getUserMedia`. Atrium: [electron-builder.yml:50](../../electron-builder.yml).
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -303,7 +305,7 @@ Electron: `NSMicrophoneUsageDescription`, renderer `getUserMedia`. Atrium: [elec
 
 ### 25. Messages between page and app
 
-Electron: `ipcMain.handle`, `ipcRenderer.invoke`, `contextBridge`, preload. Atrium: [preload.cjs:5](../../desktop/preload.cjs#L5).
+Electron: `ipcMain.handle`, `ipcRenderer.invoke`, `contextBridge`, preload. Atrium: preload.cjs:5.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -315,7 +317,7 @@ Electron: `ipcMain.handle`, `ipcRenderer.invoke`, `contextBridge`, preload. Atri
 
 `server/vault.ts` keeps each value as base64 of what `safeStorage` returned. Electron uses Chromium's format, so a
 native app can open it, but it has to do what Chromium does: `native/app/src/desktop/keys.rs`. Every name below is
-the one of `package.json` (`open-space`), which Electron takes over the product's (`Atrium`).
+the one of `package.json` (`open-space`), which Electron took over the product's (`Atrium`).
 
 | System | Where the key is | Format |
 | --- | --- | --- |
@@ -355,7 +357,7 @@ xcrun stapler validate x/Atrium.app
 A native app that replaces this one through the update feed should keep the identifier
 `io.github.fantomiald.open-space` and the same signing team.
 
-## Every Electron name in `desktop/`
+## Every Electron name the Electron app used (2.7.1)
 
 ```sh
 grep -hE "from 'electron(-updater)?'|require\('electron'\)" desktop/*.ts desktop/*.cjs
@@ -383,5 +385,5 @@ grep -hE "from 'electron(-updater)?'|require\('electron'\)" desktop/*.ts desktop
 | `UtilityProcess` | 19 |
 
 Besides these imports, `Electron.*` appears as a type only (`Rectangle`, `WebContents`, `Event`,
-`IpcMainInvokeEvent`). Finding the login shell's `PATH` and opening a terminal or an editor use Node's process
-functions, not Electron: any native app can do the same.
+`IpcMainInvokeEvent`). Finding the login shell's `PATH` and opening a terminal or an editor used Node's process
+functions, not Electron.

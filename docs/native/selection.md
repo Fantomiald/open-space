@@ -1,6 +1,6 @@
 # A long selection and a search in the conversation
 
-`native/app/src/feed.rs` and `native/core/src/search.rs`. Not built in GPUI. Measured on macOS (Apple silicon), Rune at the revision pinned in `Cargo.toml`, 22 Dec 2026. "Tried" means run here; "read" means taken from the source. No Rune window was opened on a screen.
+`native/app/src/screens/conversation/thread/{find,list}.rs` and `native/core/src/state/thread/search.rs`. Not built in GPUI. Measured on macOS (Apple silicon), Rune at the revision pinned in `Cargo.toml`, 22 Dec 2026. "Tried" means run here; "read" means taken from the source. No Rune window was opened on a screen for these measures.
 
 ## In Rune
 
@@ -30,12 +30,12 @@ In the window: Cmd+F (Ctrl+F elsewhere, read) or the Search button, every match 
 ## What is missing or differs
 
 - The line of a run of tool calls cannot be selected: a selection goes over it and the copy leaves it out.
-- A long command is cut to one line: a match in the part cut off is counted and cannot be seen.
+- A command shown as one line, alone or in a run of calls, is cut: a match in the part cut off is counted and cannot be seen. A call drawn with its output wraps.
 - The text in a drawn diagram is not searched.
 - A match stays inside one block: it does not go from a paragraph to the next, or from a table cell to the next.
 - While a match is in view, new text is counted and the view stays where it is, also for a message of your own. The page goes back to the match in view each time the thread changes.
 - Rune copies at most 10,000 rows or 4 MiB of one selection, and cuts the rest without saying so (read, not tried).
-- Not tried: a screen reader, a real window, a trackpad, selecting by touch, a composition in the search field, Linux, Windows, the web.
+- Not tried: a screen reader, a real window, a trackpad, selecting by touch, a composition in the search field, a real Linux or Windows desktop (the tests run there in CI). There is no web build.
 
 ## Times (tried, release build, headless)
 

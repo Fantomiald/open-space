@@ -1,5 +1,7 @@
 # Rune in a phone browser
 
+A record of a trial: no web build of the window ships, phones use the React page.
+
 The Rune window, built for the web and opened at a phone's size (390 × 844, touch, 3 pixels per point) in a headless Chrome 159 on macOS (Apple silicon), beside the React page, against the same throwaway Atrium with 200 made-up sessions. Rune at `42a2073936bd98a4bc24c3029bb7245ebdb3808e`, 22 Dec 2026. "Tried" means run here; "read" means taken from the documentation or the source. No real phone, no Safari.
 
 The web build, and `measure.ts` which gives the figures below again with the screen reader trees and the pictures, are in commit `21df56f7`, not in this tree.

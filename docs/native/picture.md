@@ -2,7 +2,7 @@
 
 Measured on macOS (Apple silicon), Rust 1.100.1, Rune at `42a2073936bd98a4bc24c3029bb7245ebdb3808e`. "Tried" means run here; "read" means taken from the documentation or the source.
 
-**It works in Rune.** `--part picture` shows the picture of the open session's browser, or of the Mac app its agent uses, and sends the clicks, drags, scrolls, keys and accents back to the page.
+**It works in Rune.** `--part picture` shows the open session's browser and sends the clicks, drags, scrolls, keys and accents back to the page. The picture of the Mac app its agent uses is in the session's window.
 
 ## Figures (tried)
 
@@ -30,15 +30,15 @@ At a load average of 30, one run had a single drawing of 79 ms: the test fails a
 - One thread reads the multipart stream, another decodes (`zune-jpeg`, `zune-png`): when decoding or drawing is late, pictures are skipped and only the newest is shown.
 - The stream has no lengths, so a picture ends where the next one's headers start. Its `Content-Type` can be the one of the picture before: the first bytes say what it is.
 - The view is asked over HTTP/1.0, so that the server sends it as it is, not in chunks.
-- A view that ends says why and offers "Show again": nothing is asked again by itself.
+- A view that ends says the browser is closed and offers "Reopen" (for the session's own browser, or one still running). A browser that is started again is shown by itself.
 - Leaving the picture, or the view, lets go of the buttons and keys still held on the page.
 - Cmd+Q, W, H and M stay the app's. Cmd+V sends the text of the clipboard.
 
 ## What is missing or not tried
 
-- Not built: the address bar, the tabs, the screen formats, the testers' browsers (the session's own only), the agent's cursor and outline, the zoom by pinch, and the page's cursor shape.
-- The Mac apps picture was tried against the fake Mac of the tests, not a real one. Its "password field" note is not shown: the server's messages about it are not read.
-- A server that stops answering without closing leaves the last picture without a word, as the page does.
+- Not built: the pointer taking the shape the page gives it (the page in a browser does not do it either).
+- The Mac apps picture was tried against the fake Mac of the tests, not a real one.
+- A server that stops answering without closing leaves the last picture in place; after 45 seconds the window says the server is gone.
 - A dead key, a Japanese keyboard, the system clipboard, VoiceOver and a window on screen were not tried: composition and paste were given to the headless runtime.
 - Linux, Windows and touch: not tried.
 
