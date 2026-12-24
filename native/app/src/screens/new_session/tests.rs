@@ -1,0 +1,545 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+
+use atrium_core::help::format::Locale;
+use atrium_core::net::link::{News, Outbox};
+use atrium_core::protocol::{self, Conversation, TimeFormat, Trust};
+use atrium_core::state::desk::NewSessionDraft;
+use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
+use atrium_core::words::{self, t};
+use futures::channel::mpsc::unbounded;
+use rune::time::LocalTime;
+use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
+use serde_json::{Value, json};
+
+use super::choice::last_there;
+use super::view::heading;
+use super::{Atrium, NewSession, Place, tune};
+use crate::screens::menus::{TuneChange, Tuned};
+use crate::theme::sizes;
+
+const M: &str = "ab12cd34";
+
+fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    crate::frame(NewSession::view, app, cx)
+}
+
+/// The launcher alone in a window, on news the test gives.
+struct Desk {
+    rt: Runtime<Atrium>,
+    sent: Receiver<String>,
+    up: Arc<AtomicBool>,
+}
+
+fn session(id: &str, more: Value) -> Value {
+    with(json!({ "id": id, "name": id, "state": "wait", "cwd": "/code/app", "createdAt": 1 }), more)
+}
+
+fn with(mut value: Value, more: Value) -> Value {
+    for (key, one) in more.as_object().expect("fields") {
+        value[key] = one.clone();
+    }
+    value
+}
+
+fn hello(more: Value) -> Value {
+    let preferences = json!({ "language": "en", "model": "opus", "effort": "high", "permissionMode": "auto", "isolate": "busy" });
+    with(json!({ "t": "hello", "sessions": [], "roots": ["/code/app", "/code/site"], "claude": { "found": true }, "preferences": preferences }), more)
+}
+
+fn repo(more: Value) -> Value {
+    let repo = with(json!({ "root": "/code/app", "sub": "", "branch": "main", "branches": ["main", "next"], "dirty": 0, "merged": 0 }), more);
+    json!({ "t": "folderInfo", "cwd": "/code/app", "repo": repo })
+}
+
+fn studio(state: &str) -> Value {
+    json!([{ "id": M, "name": "Studio", "state": state, "sessions": [] }])
+}
+
+impl Desk {
+    fn new(greeting: Value) -> Self {
+        Self::sized(greeting, (1000.0, 900.0))
+    }
+
+    fn sized(greeting: Value, size: (f32, f32)) -> Self {
+        words::follow(Some("en"));
+        let (outbox, up, sent) = Outbox::kept();
+        let (_, news) = unbounded();
+        let mut spec = AppSpec::<Atrium>::without_init("Launcher", size, view);
+        spec.poll = Some(crate::poll);
+        spec.on_key = Some(crate::key);
+        spec.fonts = sizes::FONTS;
+        spec.families = sizes::FAMILIES;
+        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        rt.window_focus(true);
+        rt.frame(0.0);
+        let mut desk = Self { rt, sent, up };
+        desk.hears(greeting);
+        desk
+    }
+
+    fn hears(&mut self, value: Value) {
+        let message = protocol::parse(&value.to_string()).expect("a message");
+        self.rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
+        self.frame();
+    }
+
+    fn act(&mut self, click: impl FnOnce(&mut Atrium, &mut rune::Tx)) {
+        self.rt.update(click);
+        self.frame();
+    }
+
+    fn frame(&mut self) {
+        for _ in 0..4 {
+            self.rt.frame(1.0 / 60.0);
+            self.rt.settle_all();
+        }
+    }
+
+    /// Long enough for a question that waits for the typing to rest.
+    fn rests(&mut self) {
+        for _ in 0..4 {
+            self.rt.frame(0.1);
+        }
+        self.frame();
+    }
+
+    fn shows(&self, key: &str) -> bool {
+        self.rt.presented(key).is_some()
+    }
+
+    fn click(&mut self, key: &str) {
+        let [x, y, w, h] = self.rt.presented(key).unwrap_or_else(|| panic!("no {key} in {}", self.rt.accessibility_json())).0;
+        self.rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        self.rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        self.rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        self.frame();
+    }
+
+    fn key(&mut self, key: Key) {
+        self.rt.key(KeyEvent { key, mods: Mods::default() });
+        self.frame();
+    }
+
+    fn types(&mut self, words: &str) {
+        self.click("launcher-field");
+        for letter in words.chars() {
+            self.key(Key::Text(letter.to_string()));
+        }
+    }
+
+    fn typed(&self) -> &str {
+        &self.rt.state.new_session.edit.text
+    }
+
+    fn says(&self, words: &str) -> bool {
+        self.rt.accessibility_json().to_string().contains(&serde_json::to_string(words).expect("words").trim_matches('"').to_owned())
+    }
+
+    fn toasts(&self) -> Vec<&str> {
+        self.rt.state.state.desk.ui().toasts.iter().map(|toast| toast.text.as_str()).collect()
+    }
+
+    /// What the server was asked of this type since the last call, without the type.
+    fn asked(&self, kind: &str) -> Vec<Value> {
+        let all = self.sent.try_iter().map(|text| serde_json::from_str::<Value>(&text).expect("a sent message"));
+        all.filter(|message| message["t"] == kind).collect()
+    }
+
+    fn created(&self) -> Value {
+        let mut all = self.asked("create");
+        assert_eq!(all.len(), 1, "{all:?}");
+        all.remove(0)
+    }
+}
+
+/// What the page sends with the settings of `hello`, and nothing else chosen.
+fn plain(more: Value) -> Value {
+    with(json!({ "cwd": "/code/app", "model": "opus", "effort": "high", "permissionMode": "auto", "account": "", "provider": "claude" }), more)
+}
+
+#[test]
+fn enter_starts_a_session_in_the_folder_as_the_page_asks_it() {
+    let mut desk = Desk::new(hello(json!({})));
+    assert!(desk.says("Build something great."));
+    desk.key(Key::Enter);
+    desk.types("  Fix the login ");
+    desk.key(Key::Enter);
+    assert_eq!(desk.created(), json!({ "t": "create", "options": plain(json!({ "text": "Fix the login" })) }));
+    assert_eq!(desk.typed(), "");
+    // it opens, and what left is not given back
+    desk.hears(json!({ "t": "session", "session": session("new", json!({})) }));
+    assert_eq!((desk.rt.state.state.opened(), desk.typed()), (Some("new"), ""));
+}
+
+#[test]
+fn nothing_starts_without_words() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.click("launcher-send");
+    desk.types("  ");
+    desk.key(Key::Enter);
+    assert!(desk.asked("create").is_empty());
+}
+
+#[test]
+fn another_folder_is_chosen_and_its_conversations_asked_once_the_choice_rests() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.hears(json!({ "t": "directories", "directories": ["/code/app", "/code/site"] }));
+    desk.rests();
+    let asked = desk.sent.try_iter().filter(|text| !text.contains("\"seen\"")).collect::<Vec<_>>();
+    assert_eq!(
+        asked.iter().map(|text| serde_json::from_str(text).unwrap()).collect::<Vec<Value>>(),
+        [json!({ "t": "directories" }), json!({ "t": "folderInfo", "cwd": "/code/app" }), json!({ "t": "conversations", "cwd": "/code/app" })]
+    );
+    desk.click("launcher-folder-trigger");
+    for letter in "site".chars() {
+        desk.key(Key::Text(letter.to_string()));
+    }
+    desk.key(Key::Enter);
+    desk.rests();
+    assert_eq!(desk.asked("conversations"), [json!({ "t": "conversations", "cwd": "/code/site" })]);
+    desk.types("go");
+    desk.key(Key::Enter);
+    assert_eq!(desk.created()["options"], plain(json!({ "cwd": "/code/site", "text": "go" })));
+}
+
+#[test]
+fn a_branch_of_its_own_is_offered_where_others_work_and_starts_from_the_one_chosen() {
+    let working = session("Ada", json!({ "state": "work" }));
+    let mut desk = Desk::new(hello(json!({ "sessions": [working] })));
+    desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default()))));
+    assert!(!desk.shows("launcher-isolation"));
+    desk.hears(repo(json!({ "dirty": 2 })));
+    assert!(desk.shows("launcher-isolation") && desk.shows("launcher-close"));
+    desk.types("Add Apple Pay to checkout");
+    for words in ["Ada already works in app.", "os/…-apple-pay-checkout", "The 2 uncommitted files of app stay in app."] {
+        assert!(desk.says(words), "{words}");
+    }
+    desk.key(Key::Enter);
+    assert_eq!(desk.created()["options"]["isolate"], json!({}));
+    // refused: the same again, from another branch
+    desk.hears(json!({ "t": "toast", "kind": "error", "text": "no room" }));
+    assert_eq!(desk.typed(), "Add Apple Pay to checkout");
+    desk.click("launcher-base-trigger");
+    desk.click("launcher-base-next");
+    desk.click("launcher-send");
+    assert_eq!(desk.created()["options"]["isolate"], json!({ "base": "next" }));
+    desk.hears(json!({ "t": "toast", "kind": "error", "text": "no room" }));
+    desk.click("launcher-isolate");
+    desk.click("launcher-send");
+    assert_eq!(desk.created()["options"].get("isolate"), None);
+}
+
+#[test]
+fn a_machine_offline_says_why_nothing_can_start_there() {
+    let mut desk = Desk::new(hello(json!({ "machines": studio("online") })));
+    desk.act(|app, tx| super::choose_machine(app, M, tx));
+    desk.hears(json!({ "t": "machines", "machines": studio("offline") }));
+    let why = "Studio is offline: a session cannot start there for now.";
+    assert!(desk.says(why), "{}", desk.rt.accessibility_json());
+    assert!(!desk.shows("launcher-resume"));
+    desk.types("go");
+    desk.key(Key::Enter);
+    assert!(desk.asked("create").is_empty());
+    assert_eq!((desk.toasts(), desk.typed()), (vec![why], "go"));
+}
+
+/// A machine that spoke, with settings of its own.
+fn on_studio() -> Desk {
+    let mut desk = Desk::new(hello(json!({ "machines": studio("online") })));
+    let theirs = json!({ "roots": ["/srv/app"], "preferences": { "model": "sonnet", "permissionMode": "plan" }, "claude": { "found": true } });
+    desk.hears(json!({ "t": "machine", "id": M, "sessions": [], "hello": theirs }));
+    desk.click("launcher-machine-trigger");
+    desk.click(&format!("launcher-machine-{M}"));
+    desk
+}
+
+#[test]
+fn a_session_on_a_machine_takes_its_folder_and_its_settings_and_the_words_stay_until_it_shows() {
+    let mut desk = on_studio();
+    desk.rests();
+    assert_eq!(desk.asked("folderInfo"), [json!({ "t": "folderInfo", "cwd": "/srv/app", "machine": M })]);
+    desk.types("go");
+    desk.key(Key::Enter);
+    let created = desk.created();
+    let reference = created["options"]["ref"].clone();
+    let options = json!({ "cwd": "/srv/app", "model": "sonnet", "permissionMode": "plan", "text": "go", "provider": "claude", "ref": reference });
+    assert_eq!(created, json!({ "t": "create", "options": options, "machine": M }));
+    assert!(desk.typed() == "go" && desk.says("Starting on Studio… What you typed stays here until the session shows."));
+    // not twice
+    desk.key(Key::Enter);
+    assert!(desk.asked("create").is_empty());
+    let theirs = session(&format!("{M}_s"), json!({ "machine": M, "ref": reference }));
+    desk.hears(json!({ "t": "session", "session": theirs }));
+    assert_eq!(desk.typed(), "");
+    assert_eq!(desk.rt.state.state.store.drafts().read(LAUNCHER_DRAFT), "");
+}
+
+#[test]
+fn what_is_typed_after_a_start_on_a_machine_is_kept() {
+    let mut desk = on_studio();
+    desk.types("go");
+    desk.key(Key::Enter);
+    let reference = desk.created()["options"]["ref"].clone();
+    desk.types(" on");
+    let typed = desk.typed().to_owned();
+    desk.hears(json!({ "t": "session", "session": session(&format!("{M}_s"), json!({ "machine": M, "ref": reference })) }));
+    assert_eq!(desk.typed(), typed);
+}
+
+fn old() -> Value {
+    let one = |at: usize| json!({ "id": format!("c{at}"), "title": format!("Talk {at}"), "updatedAt": 1000 });
+    let named = json!({ "id": "named", "title": "Ada · Checkout", "name": "Ada", "updatedAt": 1000, "tags": ["pay"], "archived": true });
+    let conversations: Vec<Value> = std::iter::once(named).chain((0..8).map(one)).collect();
+    json!({ "t": "conversations", "cwd": "/code/app", "conversations": conversations })
+}
+
+#[test]
+fn an_old_conversation_is_taken_up_without_a_word() {
+    let mut desk = Desk::new(hello(json!({})));
+    assert!(desk.says("Looking for conversations in /code/app…"));
+    desk.hears(old());
+    assert!(desk.shows("launcher-resume-c4") && !desk.shows("launcher-resume-c5"), "six at first");
+    desk.click("launcher-resume-more");
+    assert!(desk.shows("launcher-resume-c7"));
+    desk.click("launcher-resume-named");
+    assert_eq!(desk.rt.presented_focus_key(), Some("launcher-field"));
+    desk.key(Key::Enter);
+    let mut options = plain(json!({ "resumeId": "named" }));
+    options.as_object_mut().unwrap().remove("provider");
+    assert_eq!(desk.created()["options"], options);
+}
+
+#[test]
+fn words_are_looked_for_in_the_conversations() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.hears(old());
+    desk.rests();
+    desk.asked("");
+    desk.click("launcher-resume-c0");
+    desk.click("launcher-find");
+    for letter in "pay".chars() {
+        desk.key(Key::Text(letter.to_string()));
+    }
+    // the one picked may not be among those found
+    assert!(desk.rt.state.new_session.chosen.resume.is_none());
+    assert!(desk.says("Searching the conversations in /code/app…"));
+    desk.rests();
+    assert_eq!(desk.asked("conversations"), [json!({ "t": "conversations", "cwd": "/code/app", "query": "pay" })]);
+    desk.hears(json!({ "t": "conversations", "cwd": "/code/app", "query": "pay", "conversations": [] }));
+    assert!(desk.says("No conversation in /code/app contains “pay”."));
+}
+
+#[test]
+fn a_folder_that_needs_trust_asks_first_and_a_no_gives_the_words_back() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.types("go");
+    desk.key(Key::Enter);
+    desk.created();
+    desk.hears(json!({ "t": "trustNeeded", "cwd": "/code/app", "code": { "hooks": ["a"] } }));
+    assert!(desk.rt.state.state.desk.ui().trust.is_some());
+    let answer = |app: &mut Atrium, tx: &mut rune::Tx, choice| {
+        let effects = app.state.answer_trust(choice);
+        app.apply(effects, tx);
+    };
+    desk.act(|app, tx| answer(app, tx, Some(Trust::Folder)));
+    assert_eq!(desk.created()["options"], plain(json!({ "text": "go", "trust": "folder" })));
+    assert_eq!(desk.typed(), "");
+    desk.hears(json!({ "t": "trustNeeded", "cwd": "/code/app", "code": {} }));
+    desk.act(|app, tx| answer(app, tx, None));
+    assert_eq!(desk.typed(), "go");
+}
+
+#[test]
+fn a_start_refused_gives_back_all_that_was_typed_and_chosen() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.hears(old());
+    desk.click("launcher-resume-c1");
+    desk.types("go on");
+    desk.key(Key::Enter);
+    desk.created();
+    desk.types("next");
+    desk.hears(json!({ "t": "toast", "kind": "error", "text": "This folder is not allowed." }));
+    assert_eq!(desk.typed(), "go on\n\nnext");
+    assert_eq!(desk.rt.state.new_session.chosen.resume.as_deref(), Some("c1"));
+    assert_eq!(desk.rt.state.state.store.drafts().read(LAUNCHER_DRAFT), "go on\n\nnext");
+}
+
+#[test]
+fn a_server_cut_after_a_start_gives_the_words_back_and_says_it_may_have_started() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.types("go");
+    desk.key(Key::Enter);
+    desk.act(|app, tx| app.hear(News::Gone, tx));
+    assert_eq!(desk.typed(), "go");
+    let words = &t().composer.launcher;
+    assert_eq!(desk.toasts(), [(words.may_not_have_started)(words.this_computer)]);
+}
+
+#[test]
+fn nothing_leaves_and_nothing_is_lost_while_the_server_is_not_there() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.types("go");
+    desk.up.store(false, Ordering::Relaxed);
+    desk.act(|app, tx| app.hear(News::Gone, tx));
+    desk.asked("");
+    desk.key(Key::Enter);
+    assert!(desk.asked("create").is_empty());
+    assert_eq!((desk.typed(), desk.toasts()), ("go", vec![t().common.notices.not_connected]));
+    // back: nothing starts by itself, and the folder is asked about again
+    desk.up.store(true, Ordering::Relaxed);
+    desk.hears(hello(json!({})));
+    desk.rests();
+    let asked: Vec<Value> = desk.sent.try_iter().map(|text| serde_json::from_str(&text).unwrap()).collect();
+    let kinds: Vec<&str> = asked.iter().map(|message| message["t"].as_str().unwrap()).collect();
+    assert!(kinds.contains(&"folderInfo") && kinds.contains(&"conversations") && !kinds.contains(&"create"), "{kinds:?}");
+    assert_eq!(desk.typed(), "go");
+}
+
+#[test]
+fn an_agent_is_asked_with_its_own_model_and_options() {
+    let signed = json!({ "codex": "ready", "gemini": "signedOut" });
+    let mut desk = Desk::new(hello(json!({ "workerStatus": signed })));
+    desk.hears(old());
+    desk.click("launcher-resume-c1");
+    desk.act(|app, _| tune(app, Tuned::Provider("codex".into())));
+    assert!(desk.says("which cannot resume one"), "the list gives way to why");
+    desk.act(|app, _| {
+        let change = TuneChange { model: Some("gpt".into()), effort: Some("low".into()), options: Some([("speed".into(), "fast".into())].into()), ..Default::default() };
+        tune(app, Tuned::Change(change));
+    });
+    desk.types("go");
+    desk.key(Key::Enter);
+    let mut options = plain(json!({ "text": "go", "provider": "codex", "providerModel": "gpt", "providerOptions": { "speed": "fast" } }));
+    options.as_object_mut().unwrap().remove("effort");
+    assert_eq!(desk.created()["options"], options);
+}
+
+#[test]
+fn what_is_chosen_in_the_settings_leaves_with_the_session() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.act(|app, _| {
+        let change = TuneChange {
+            model: Some("haiku".into()),
+            effort: Some("".into()),
+            ultracode: Some(true),
+            fast_mode: Some(true),
+            permission_mode: Some("plan".into()),
+            options: None,
+        };
+        tune(app, Tuned::Change(change));
+        tune(app, Tuned::Account("work".into()));
+    });
+    desk.types("go");
+    desk.key(Key::Enter);
+    let mut options = plain(json!({ "text": "go", "model": "haiku", "ultracode": true, "fastMode": true, "permissionMode": "plan", "account": "work" }));
+    options.as_object_mut().unwrap().remove("effort");
+    assert_eq!(desk.created()["options"], options);
+}
+
+#[test]
+fn a_pipeline_is_launched_in_its_own_folder_and_an_agent_brings_its_model() {
+    let team = json!({ "id": "p", "name": "Release", "cwd": "/code/site", "members": [] });
+    let mut desk = Desk::new(hello(json!({})));
+    assert!(!desk.shows("launcher-who-trigger"));
+    desk.hears(json!({ "t": "teams", "state": { "teams": [team], "runs": [] } }));
+    desk.hears(json!({ "t": "agents", "agents": [{ "id": "a", "name": "Lin", "role": "Reviewer", "model": "haiku" }] }));
+    desk.click("launcher-who-trigger");
+    desk.click("launcher-who-list-option-agent-a");
+    desk.types("go");
+    desk.key(Key::Enter);
+    assert_eq!(desk.created()["options"], plain(json!({ "text": "go", "agent": "a", "model": "haiku" })));
+    desk.hears(json!({ "t": "toast", "kind": "error", "text": "no" }));
+    desk.click("launcher-who-trigger");
+    desk.click("launcher-who-list-option-pipeline-p");
+    assert!(!desk.shows("launcher-tune-trigger") && !desk.shows("launcher-resume"));
+    desk.click("launcher-send");
+    let launched = desk.asked("launchTeam");
+    assert_eq!((launched.len(), &launched[0]["task"]), (1, &json!("go")));
+    assert_eq!(desk.typed(), "");
+}
+
+#[test]
+fn the_draft_comes_back_and_a_request_brings_its_folder_and_its_command() {
+    let mut desk = Desk::new(hello(json!({ "sessions": [session("a", json!({}))] })));
+    desk.act(|app, tx| {
+        let effects = app.state.write_draft(LAUNCHER_DRAFT, "half typed");
+        app.apply(effects, tx);
+        app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default())));
+    });
+    assert_eq!((desk.typed(), desk.rt.presented_focus_key()), ("half typed", Some("launcher-field")));
+    // Escape leaves the launcher, and what is typed
+    desk.key(Key::Escape);
+    assert!(!desk.rt.state.state.desk.ui().launcher_open);
+    let draft = NewSessionDraft { command: Some("/review ".into()), resume_in: Some("/code/site".into()), ..Default::default() };
+    desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(draft))));
+    assert_eq!(desk.typed(), "/review ");
+    desk.rests();
+    assert_eq!(desk.asked("conversations").last().unwrap()["cwd"], "/code/site");
+}
+
+#[test]
+fn a_command_and_a_mention_go_in_the_words() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.types("look");
+    desk.click("launcher-add-trigger");
+    desk.click("launcher-add-mention");
+    assert_eq!(desk.typed(), "look @");
+    desk.click("launcher-add-trigger");
+    desk.click("launcher-add-command");
+    assert_eq!(desk.typed(), "/look @");
+}
+
+#[test]
+fn branches_to_clean_are_told_from_three_on() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.hears(repo(json!({ "merged": 2 })));
+    assert!(!desk.shows("launcher-tidy"));
+    desk.hears(repo(json!({ "merged": 3 })));
+    desk.click("launcher-tidy");
+    assert_eq!(desk.rt.state.state.desk.ui().branches_for, Some(("/code/app".into(), None)));
+}
+
+#[test]
+fn a_section_is_told_and_left() {
+    let mut greeting = hello(json!({}));
+    greeting["preferences"]["listSections"] = json!({ "sections": [{ "id": "s", "name": "Later" }], "placed": {} });
+    let mut desk = Desk::new(greeting);
+    desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft { section: Some("s".into()), ..Default::default() }))));
+    assert!(desk.says("In the Later section, File it nowhere"));
+    desk.click("launcher-section");
+    assert!(!desk.shows("launcher-section") && desk.rt.state.state.desk.ui().new_session_section.is_none());
+}
+
+#[test]
+fn a_narrow_launcher_has_its_folder_in_the_box_and_stays_inside() {
+    let mut desk = Desk::sized(hello(json!({})), (420.0, 700.0));
+    desk.hears(repo(json!({})));
+    desk.hears(old());
+    assert!(!desk.shows("launcher-where") && desk.shows("launcher-folder-trigger"));
+    for key in ["launcher-box", "launcher-send", "launcher-tune-trigger", "launcher-resume-c0", "launcher-find-box"] {
+        let [x, _, w, _] = desk.rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0;
+        assert!(x >= 0.0 && x + w <= 420.0, "{key} is from {x} to {}", x + w);
+    }
+}
+
+#[test]
+fn a_conversation_loses_the_name_of_its_session() {
+    let titled = |name: &str, title: &str| heading(&Conversation { name: Some(name.into()), title: title.into(), ..Default::default() }).to_owned();
+    assert_eq!(titled("Ada", "Ada · Checkout"), "Checkout");
+    assert_eq!(titled("Ada", "Adaptive layout"), "Adaptive layout");
+    assert_eq!(titled("", " · x"), " · x");
+}
+
+#[test]
+fn a_machine_was_last_there_at_a_time_and_a_day() {
+    // 22 December 2026, 14:32
+    let (at, day) = (1_797_949_920_000, 86_400_000);
+    let told = |later, locale, format| last_there(LocalTime::at_offset(at, 0), LocalTime::at_offset(at + later, 0), locale, &format);
+    assert_eq!(told(0, Locale::Fr, TimeFormat::Auto), "14:32");
+    assert_eq!(told(0, Locale::En, TimeFormat::Auto), "02:32 PM");
+    assert_eq!(told(0, Locale::En, TimeFormat::H24), "14:32");
+    assert_eq!(told(day, Locale::Fr, TimeFormat::H12), "22/12 02:32 PM");
+    assert_eq!(told(day, Locale::En, TimeFormat::H24), "12/22 14:32");
+}

@@ -1,8 +1,416 @@
-//! Starting a new session.
+//! Starting a new session (`src/command/Launcher.tsx`): what to do, where, on what, and the old conversations of the
+//! folder to go on with. It shows when no session is open, and beside the open ones when it is asked for.
 
-use crate::Place;
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashSet};
+
+use atrium_core::protocol::{ClientMessage, Effort, PermissionMode};
+use atrium_core::rules::providers::{Capability, provider_can};
+use atrium_core::state::desk::{self, NewSessionDraft, ToastKind};
+use atrium_core::state::store::{Connection, drafts::LAUNCHER_DRAFT};
+use atrium_core::state::{Change, State};
+use atrium_core::words::t;
+use rune::{Cx, El, TextEdit, Tx};
+use serde_json::json;
+
+use crate::screens::menus::{AUTO, TuneChange, Tuned, Who};
+use crate::{Atrium, MAIN, Place};
+
+mod choice;
+#[cfg(test)]
+mod tests;
+mod view;
+
+use choice::Choice;
+pub use view::launcher;
+
+/// The field, for `tx.focus`.
+const FIELD: &str = "launcher-field";
+/// The computer the last session was started on, under the page's key.
+const MACHINE: &str = "launch-machine";
+/// In seconds: a folder or words are asked about once their typing rests.
+const REST: f64 = 0.25;
+
+/// What the settings say a session starts with, until something else is chosen here.
+#[derive(Clone, Default, PartialEq)]
+struct Settings {
+    model: String,
+    effort: Option<Effort>,
+    mode: PermissionMode,
+}
+
+/// Something typed for one folder, on one computer (its `place_of`).
+type For<T> = Option<(String, T)>;
+
+/// Everything chosen, forgotten when the launcher goes; the words typed and the computer stay.
+#[derive(Default)]
+struct Chosen {
+    who: Who,
+    /// the computer it was picked on, and the folder
+    folder: (Option<String>, String),
+    settings: Settings,
+    /// the settings of the computer, as they were last taken over
+    followed: Option<(Option<String>, Settings)>,
+    ultracode: bool,
+    fast: bool,
+    account: Option<String>,
+    provider: Option<String>,
+    /// the model of an agent, for that agent alone
+    agent_model: Option<(String, String)>,
+    agent_options: BTreeMap<String, BTreeMap<String, String>>,
+    resume: Option<String>,
+    isolated: For<bool>,
+    base: For<String>,
+    all_shown: bool,
+}
+
+/// A question for the server that waits for the typing to rest.
+#[derive(Default)]
+struct Asking<K> {
+    about: Option<K>,
+    due: Option<f64>,
+}
+
+impl<K: PartialEq> Asking<K> {
+    /// True when it is about something else than before. `may`: whether it can be asked now.
+    fn about(&mut self, about: K, may: bool, tx: &mut Tx) -> bool {
+        if self.about.as_ref() == Some(&about) {
+            return false;
+        }
+        self.about = Some(about);
+        self.due = may.then(|| tx.clock() + REST);
+        if let Some(due) = self.due {
+            tx.wake_at(due);
+        }
+        true
+    }
+
+    fn is_due(&mut self, tx: &Tx) -> bool {
+        self.due.take_if(|due| tx.clock() >= *due).is_some()
+    }
+}
+
+/// What a folder's conversations depend on: the folder, the words looked for, what the session runs on.
+type Looked = (String, String, String, bool);
+
+/// What left with a session of this computer, until it shows: a start refused gives it back.
+struct Sent {
+    text: String,
+    resume: Option<String>,
+    who: Who,
+    /// the sessions there were
+    known: HashSet<String>,
+}
 
 #[derive(Default)]
-pub struct NewSession;
+pub struct NewSession {
+    edit: TextEdit,
+    /// words to find in the conversations of the folder
+    find: TextEdit,
+    /// its field has the keyboard: it is wider
+    finding: bool,
+    chosen: Chosen,
+    shown: bool,
+    /// it was drawn since it shows: a request is for its field, and stays asked until there is one
+    drawn: Cell<bool>,
+    /// the state is as it was when this last followed it
+    followed: bool,
+    repo: Asking<(String, u64)>,
+    conversations: Asking<(Looked, u64)>,
+    directories: Asking<(Option<String>, u64)>,
+    /// the words sent to a machine: taken away once its session shows, if they are still these
+    asked: Option<String>,
+    sent: Option<Sent>,
+}
 
-impl Place for NewSession {}
+/// Whether the launcher is on screen.
+fn shown(state: &State) -> bool {
+    let ui = state.desk.ui();
+    ui.launcher_open || state.desk.shown().is_empty() && ui.columns.is_empty() && !ui.sessions_covered()
+}
+
+/// Writes the words of the field, and keeps them for the next start of the app.
+fn write(app: &mut Atrium, words: &str, tx: &mut Tx) {
+    if app.new_session.edit.text != words {
+        app.new_session.edit.replace_text(words);
+    }
+    keep(app, tx);
+}
+
+fn keep(app: &mut Atrium, tx: &mut Tx) {
+    let effects = app.state.write_draft(LAUNCHER_DRAFT, &app.new_session.edit.text);
+    app.apply(effects, tx);
+}
+
+fn choose_machine(app: &mut Atrium, machine: &str, tx: &mut Tx) {
+    app.act(tx, |desk| desk.keep(MACHINE, json!(machine)));
+    let kept = std::mem::take(&mut app.new_session.chosen);
+    // a branch, a folder or an account is told apart by its computer, or is no matter on another one
+    app.new_session.chosen = Chosen { who: AUTO, provider: None, agent_model: None, agent_options: BTreeMap::new(), resume: None, all_shown: false, ..kept };
+    app.new_session.find.clear();
+    app.new_session.followed = false;
+}
+
+fn choose_who(app: &mut Atrium, who: Who) {
+    if let Who::Agent(id) = &who
+        && let Some(agent) = app.state.teams.agents().iter().find(|each| &each.agent.id == id)
+    {
+        let settings = &mut app.new_session.chosen.settings;
+        if !agent.agent.model.is_empty() {
+            settings.model.clone_from(&agent.agent.model);
+        }
+        if !agent.agent.effort.as_str().is_empty() {
+            settings.effort = Some(agent.agent.effort.clone());
+        }
+    }
+    app.new_session.chosen.who = who;
+    app.new_session.followed = false;
+}
+
+fn tune(app: &mut Atrium, tuned: Tuned) {
+    let now = Choice::of(app);
+    let (provider, place) = (now.provider.clone(), now.place());
+    let on_agent = now.on_agent();
+    let can = |capability| provider_can(Some(&provider), capability);
+    let chosen = &mut app.new_session.chosen;
+    match tuned {
+        Tuned::Account(account) => chosen.account = Some(account),
+        Tuned::Isolated(isolated) => chosen.isolated = Some((place, isolated)),
+        Tuned::Provider(next) => {
+            if next != "claude" {
+                chosen.resume = None;
+            }
+            (chosen.provider, chosen.agent_model) = (Some(next), None);
+        }
+        Tuned::Change(TuneChange { model, effort, ultracode, fast_mode, permission_mode, options }) => {
+            match model {
+                Some(model) if on_agent => chosen.agent_model = Some((provider.clone(), model)),
+                Some(model) => chosen.settings.model = model,
+                None => {}
+            }
+            if let Some(effort) = effort.filter(|_| can(Capability::Effort)) {
+                chosen.settings.effort = Some(effort).filter(|effort| !effort.as_str().is_empty());
+            }
+            if let Some(on) = ultracode.filter(|_| can(Capability::Ultracode)) {
+                chosen.ultracode = on;
+            }
+            if let Some(on) = fast_mode.filter(|_| can(Capability::FastMode)) {
+                chosen.fast = on;
+            }
+            if let Some(mode) = permission_mode {
+                chosen.settings.mode = mode;
+            }
+            if let Some(options) = options.filter(|_| on_agent) {
+                chosen.agent_options.entry(provider).or_default().extend(options);
+            }
+        }
+    }
+    app.new_session.followed = false;
+}
+
+fn pick_conversation(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let resume = &mut app.new_session.chosen.resume;
+    if resume.as_deref() == Some(id) {
+        *resume = None;
+        return;
+    }
+    *resume = Some(id.to_owned());
+    tx.focus(FIELD, false);
+}
+
+/// A "/" at the start of the words, a "@" at their end.
+fn insert(app: &mut Atrium, mark: char, tx: &mut Tx) {
+    let text = &app.new_session.edit.text;
+    let next = match mark {
+        '/' if text.starts_with('/') => text.clone(),
+        '/' => format!("/{text}"),
+        _ if text.is_empty() || text.ends_with(char::is_whitespace) => format!("{text}{mark}"),
+        _ => format!("{text} {mark}"),
+    };
+    write(app, &next, tx);
+    tx.focus(FIELD, false);
+}
+
+/// It left: the launcher is as new.
+fn done(app: &mut Atrium, tx: &mut Tx) {
+    write(app, "", tx);
+    (app.new_session.chosen.resume, app.new_session.chosen.who) = (None, AUTO);
+}
+
+fn start(app: &mut Atrium, tx: &mut Tx) {
+    let now = Choice::of(app);
+    if !now.ready() {
+        return;
+    }
+    if let Some(why) = now.away.is_some().then(|| now.why_away()) {
+        app.act(tx, |desk| desk.toast(ToastKind::Error, &why));
+        return;
+    }
+    if now.cwd.is_empty() {
+        return;
+    }
+    let text = app.new_session.edit.text.clone();
+    if let Some(team) = now.team.map(|team| team.id.clone()) {
+        if app.state.store.connection() == Connection::Live {
+            let (sent, effects) = app.state.launch_team(&team, text.trim(), None);
+            app.apply(effects, tx);
+            if sent {
+                done(app, tx);
+            }
+        }
+        return;
+    }
+    let (options, machine) = (now.options(), now.machine.map(str::to_owned));
+    let on_machine = machine.is_some();
+    // the words stay when they could not leave (too long, not connected)
+    if !app.act(tx, |desk| desk.create(options, machine)) {
+        return;
+    }
+    if on_machine {
+        app.new_session.asked = Some(text);
+        return;
+    }
+    let known = app.state.sessions().iter().map(|session| session.id.clone()).collect();
+    app.new_session.sent = Some(Sent { text, resume: app.new_session.chosen.resume.clone(), who: app.new_session.chosen.who.clone(), known });
+    done(app, tx);
+}
+
+/// What was asked of this computer did not start, or nobody can say: it is in the field again, before what was typed
+/// since.
+fn give_back(app: &mut Atrium, tx: &mut Tx) {
+    let Some(sent) = &app.new_session.sent else { return };
+    if app.state.sessions().iter().any(|session| session.machine.is_none() && !sent.known.contains(&session.id)) {
+        app.new_session.sent = None;
+        return;
+    }
+    let cut = app.state.store.connection() != Connection::Live;
+    if app.state.desk.ui().awaiting_new && !cut {
+        return;
+    }
+    let Some(sent) = app.new_session.sent.take() else { return };
+    let since = app.new_session.edit.text.trim();
+    let words = if since.is_empty() || sent.text.trim().is_empty() { format!("{}{since}", sent.text) } else { format!("{}\n\n{since}", sent.text) };
+    write(app, &words, tx);
+    let chosen = &mut app.new_session.chosen;
+    chosen.resume = chosen.resume.take().or(sent.resume);
+    if chosen.who == AUTO {
+        chosen.who = sent.who;
+    }
+    if cut {
+        let words = &t().composer.launcher;
+        app.act(tx, |desk| desk.toast(ToastKind::Error, &(words.may_not_have_started)(words.this_computer)));
+    }
+}
+
+/// A request for a new session (its shortcut, the palette, the list) lands here.
+fn take_request(app: &mut Atrium, draft: NewSessionDraft, tx: &mut Tx) {
+    let path = [draft.resume_in, draft.folder].into_iter().flatten().find(|path| !path.is_empty());
+    if let Some(path) = path {
+        choose_machine(app, draft.machine.as_deref().unwrap_or_default(), tx);
+        app.new_session.chosen.folder = (draft.machine, path);
+    }
+    if let Some(command) = draft.command.filter(|command| !command.is_empty()) {
+        write(app, &command, tx);
+    }
+    tx.focus_when_shown(FIELD, false);
+    app.act(tx, |desk| desk.open_new_session(None));
+}
+
+/// Takes over what changed in the state, and asks the server what the launcher shows.
+fn follow(app: &mut Atrium, tx: &mut Tx) {
+    give_back(app, tx);
+    let on = shown(&app.state);
+    if on != app.new_session.shown {
+        app.new_session.shown = on;
+        app.new_session.drawn.set(false);
+        app.new_session.chosen = Chosen::default();
+        app.new_session.find.clear();
+        app.new_session.repo = Asking::default();
+        app.new_session.conversations = Asking::default();
+        app.new_session.directories = Asking::default();
+        let kept = app.state.store.drafts().read(LAUNCHER_DRAFT).to_owned();
+        if on && app.new_session.edit.text != kept {
+            app.new_session.edit.replace_text(&kept);
+        }
+    }
+    if !on {
+        return;
+    }
+    if app.new_session.drawn.get()
+        && let Some(draft) = app.state.desk.ui().new_session.clone()
+    {
+        take_request(app, draft, tx);
+    }
+    // the settings come with the server's greeting, maybe after the launcher showed
+    let now = Choice::of(app);
+    let settings = (now.machine.map(str::to_owned), now.settings());
+    if app.new_session.chosen.followed.as_ref() != Some(&settings) {
+        app.new_session.chosen.settings = settings.1.clone();
+        app.new_session.chosen.followed = Some(settings);
+    }
+    let now = Choice::of(app);
+    // 0 while the server or the machine is not there: once back, it is asked again
+    let reach = if now.away.is_some() || app.state.store.connection() != Connection::Live { 0 } else { now.reach() };
+    let there = reach != 0;
+    let (place, may) = (now.place(), there && !now.cwd.is_empty());
+    let (team, lists) = (now.team.is_some(), now.lists_conversations());
+    let machine = now.machine.map(str::to_owned);
+    let about = (place.clone(), now.query.to_owned(), now.provider.clone(), team);
+    let new_session = &mut app.new_session;
+    new_session.repo.about((place, reach), may, tx);
+    let before = new_session.conversations.about.as_ref().map(|(about, _)| about.clone());
+    if new_session.conversations.about((about.clone(), reach), may && lists, tx) && before.is_some_and(|before| before != about) {
+        new_session.chosen.resume = None;
+    }
+    if new_session.directories.about((machine.clone(), reach), false, tx) && there {
+        app.act(tx, |desk| desk.send(&ClientMessage::Directories { machine }));
+    }
+}
+
+/// Asks what has waited long enough.
+fn ask(app: &mut Atrium, tx: &mut Tx) {
+    let (repo, conversations) = (app.new_session.repo.is_due(tx), app.new_session.conversations.is_due(tx));
+    if !repo && !conversations {
+        return;
+    }
+    let now = Choice::of(app);
+    let (cwd, machine, query) = (now.cwd.to_owned(), now.machine.map(str::to_owned), now.query.to_owned());
+    app.act(tx, |desk| {
+        if repo {
+            desk.send(&ClientMessage::FolderInfo { cwd: cwd.clone(), machine: machine.clone() });
+        }
+        if conversations {
+            desk.send(&ClientMessage::Conversations { cwd, query: Some(query).filter(|query| !query.is_empty()), machine });
+        }
+    });
+}
+
+impl Place for NewSession {
+    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        launcher(app, None, cx)
+    }
+
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        app.new_session.followed = false;
+        if *change == Change::Desk(desk::Change::Started) {
+            // what left with it, and nothing written since
+            if app.new_session.asked.take().is_some_and(|asked| asked == app.new_session.edit.text) {
+                write(app, "", tx);
+            }
+            (app.new_session.chosen.resume, app.new_session.chosen.who) = (None, AUTO);
+        }
+    }
+
+    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+        if tx.window_key().unwrap_or(MAIN) != MAIN {
+            return false;
+        }
+        let requested = app.new_session.drawn.get() && app.state.desk.ui().new_session.is_some();
+        let stale = !std::mem::replace(&mut app.new_session.followed, true) || requested;
+        if stale {
+            follow(app, tx);
+        }
+        ask(app, tx);
+        stale
+    }
+}
