@@ -124,8 +124,8 @@ fn comment(language: &str) -> Option<(&'static str, &'static str)> {
     Some(match language {
         "css" => ("/*", "*/"),
         "html" | "xml" | "svg" | "markdown" | "vue" | "vue-html" | "svelte" | "astro" | "angular-html" | "handlebars" => ("<!--", "-->"),
-        "python" | "ruby" | "shell" | "shellscript" | "yaml" | "toml" | "dockerfile" | "makefile" | "perl" | "r" | "julia" | "cmake" | "coffee" | "nginx" | "powershell" | "elixir"
-        | "properties" | "ini" | "tcl" | "graphql" | "nim" | "crystal" | "gherkin" | "puppet" => ("#", ""),
+        "python" | "ruby" | "shell" | "shellscript" | "yaml" | "toml" | "dockerfile" | "makefile" | "perl" | "r" | "julia" | "cmake" | "coffee" | "nginx" | "powershell"
+        | "elixir" | "properties" | "ini" | "tcl" | "graphql" | "nim" | "crystal" | "gherkin" | "puppet" => ("#", ""),
         "sql" | "plsql" | "lua" | "haskell" | "elm" | "vhdl" | "ada" => ("--", ""),
         "erlang" | "latex" | "matlab" => ("%", ""),
         "clojure" | "scheme" | "lisp" | "common-lisp" | "asm" => (";", ""),
@@ -174,8 +174,8 @@ pub fn toggle_comment(text: &str, on: Selection, language: Option<&str>) -> Opti
 fn mark(line: &str) -> Option<(usize, String)> {
     let from = margin(line);
     let rest = &line[from.len()..];
-    if rest.starts_with('>') {
-        let len = 1 + usize::from(rest[1..].starts_with(' '));
+    if let Some(quoted) = rest.strip_prefix('>') {
+        let len = 1 + usize::from(quoted.starts_with(' '));
         return Some((from.len() + len, format!("{from}{}", &rest[..len])));
     }
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
@@ -429,7 +429,59 @@ mod tests {
     /// The names CodeMirror knows (`@codemirror/language-data`) that stay without colours here.
     const WITHOUT: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8", "9", "asc", "cfg", "mbox", "sig", "sig", "text"];
     /// Those coloured by what most languages share, without a lexer of their own.
-    const ROUGHLY: &[&str] = &["4th", "asn", "asn1", "b", "bf", "cyp", "dyalog", "dyl", "dylan", "e", "ecl", "factor", "forth", "fth", "fun", "intr", "ls", "mo", "mps", "mrc", "msc", "mscgen", "mscin", "msgenny", "nq", "nt", "nut", "oz", "pgp", "pig", "pro", "q", "sieve", "siv", "smackspec", "sml", "spec", "textile", "ttcn", "ttcn3", "ttcnpp", "vtl", "webidl", "xq", "xqm", "xquery", "xqy", "xu", "xy", "ys", "z80"];
+    const ROUGHLY: &[&str] = &[
+        "4th",
+        "asn",
+        "asn1",
+        "b",
+        "bf",
+        "cyp",
+        "dyalog",
+        "dyl",
+        "dylan",
+        "e",
+        "ecl",
+        "factor",
+        "forth",
+        "fth",
+        "fun",
+        "intr",
+        "ls",
+        "mo",
+        "mps",
+        "mrc",
+        "msc",
+        "mscgen",
+        "mscin",
+        "msgenny",
+        "nq",
+        "nt",
+        "nut",
+        "oz",
+        "pgp",
+        "pig",
+        "pro",
+        "q",
+        "sieve",
+        "siv",
+        "smackspec",
+        "sml",
+        "spec",
+        "textile",
+        "ttcn",
+        "ttcn3",
+        "ttcnpp",
+        "vtl",
+        "webidl",
+        "xq",
+        "xqm",
+        "xquery",
+        "xqy",
+        "xu",
+        "xy",
+        "ys",
+        "z80",
+    ];
 
     #[test]
     fn the_languages_the_page_colours_are_coloured_or_listed() {

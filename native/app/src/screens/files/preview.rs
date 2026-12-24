@@ -7,12 +7,13 @@ use atrium_core::net::files::{Answer, preview as address};
 use atrium_core::net::link::Link;
 use atrium_core::state::workspace::files::{OpenFile, Preview as Kind};
 use atrium_core::words::t;
-use rune::{El, Image, ImageCache, ImageMenu, MediaStream, Player, PlayerState, Shadow, SurfaceFit, Tx, Waker, canvas_with, col, el, row, text};
+use rune::{El, Image, ImageCache, ImageMenu, MediaStream, NativeView, Player, PlayerState, Shadow, SurfaceFit, Tx, Waker, canvas_with, col, el, row, text};
 
 use super::file::{tile, weigh};
 use super::tree::kind_icon;
+use crate::desktop::webview::{Heard, why_not};
 use crate::kit::{Slider, digits, icon_button};
-use crate::screens::shared::media::audio_player;
+use crate::screens::shared::media::{Holds, Shelf, Web, What, audio_player};
 use crate::theme::sizes;
 use crate::{Atrium, icons};
 
@@ -24,9 +25,68 @@ enum Got {
     Picture(Image, Arc<[u8]>),
     /// and what was last drawn of it
     Video(Player, Option<(PlayerState, u64)>),
+    Pdf(Pdf),
     /// drawn by another, or not to be had
     Nothing,
     Failed,
+}
+
+/// A PDF, drawn by the system's web view as a browser would: from an address that serves it alone.
+struct Pdf {
+    bytes: Arc<[u8]>,
+    // before the slot, which holds it
+    web: Option<Web>,
+    shelf: Option<Shelf>,
+    slot: NativeView,
+    size: (u32, u32),
+    awaited: bool,
+}
+
+impl Pdf {
+    /// Opens the web view once its holder is in the window; an error when it cannot be, or no longer is.
+    fn poll(&mut self, id: &str, waker: Option<Waker>, tx: &mut Tx) -> Result<bool, ()> {
+        if why_not().is_some() {
+            return Err(());
+        }
+        while let Some(heard) = self.web.as_ref().and_then(Web::heard) {
+            match heard {
+                Heard::Left(url) => drop(tx.open_url(&url)),
+                Heard::Stopped => return Err(()),
+                Heard::Said(_) | Heard::Loaded => {}
+            }
+        }
+        if self.web.is_some() {
+            return Ok(false);
+        }
+        if self.slot.in_window() {
+            let shelf = Shelf::open(Holds::File(What::Pdf, self.bytes.clone())).map_err(drop)?;
+            self.web = Some(Web::open(&self.slot, &shelf.url(), self.size, waker).map_err(drop)?);
+            self.shelf = Some(shelf);
+            return Ok(true);
+        }
+        if !std::mem::replace(&mut self.awaited, true) {
+            // it is there once a frame was drawn, which wakes nobody
+            let id = id.to_owned();
+            tx.after_presented(move |app: &mut Atrium, _, _| {
+                if let Some(pdf) = pdf(app, &id) {
+                    pdf.awaited = false;
+                    if pdf.slot.in_window()
+                        && let Some(wake) = &app.waker
+                    {
+                        wake();
+                    }
+                }
+            });
+        }
+        Ok(false)
+    }
+}
+
+fn pdf<'a>(app: &'a mut Atrium, id: &str) -> Option<&'a mut Pdf> {
+    match &mut super::view(app, id).preview.as_mut()?.got {
+        Got::Pdf(pdf) => Some(pdf),
+        _ => None,
+    }
 }
 
 pub(super) struct Preview {
@@ -58,7 +118,7 @@ impl Preview {
     }
 
     /// True when what is shown changed.
-    pub fn poll(&mut self, tx: &mut Tx) -> bool {
+    pub fn poll(&mut self, id: &str, tx: &mut Tx) -> bool {
         match &mut self.got {
             Got::Waiting(answer) => {
                 self.got = match answer.try_recv() {
@@ -72,6 +132,10 @@ impl Preview {
                             let (mime, end) = video_type(&self.path);
                             self.got = Got::Video(Player::new(MediaStream::from_bytes(bytes, mime, end).into()), None);
                             tx.wake_after(LOOK);
+                            return true;
+                        }
+                        if self.kind == Kind::Pdf {
+                            self.got = Got::Pdf(Pdf { bytes, web: None, shelf: None, slot: NativeView::new(), size: (1, 1), awaited: false });
                             return true;
                         }
                         self.decoding = true;
@@ -92,6 +156,13 @@ impl Preview {
                 }
                 !self.decoding
             }
+            Got::Pdf(pdf) => match pdf.poll(id, self.waker.clone(), tx) {
+                Ok(changed) => changed,
+                Err(()) => {
+                    self.got = Got::Failed;
+                    true
+                }
+            },
             Got::Video(player, drawn) => {
                 let state = player.state();
                 if matches!(state, PlayerState::Loading | PlayerState::Playing) {
@@ -134,8 +205,32 @@ impl Preview {
             Got::Video(player, _) if !matches!(player.state(), PlayerState::Failed(_)) => {
                 let (width, height) = player.natural_size().unwrap_or((16, 9));
                 shape = player.natural_size();
-                let video = el().role("img").label(name.to_owned()).w_full().grow(1.0).min_h(0.0).max_w(width as f32).max_h(height as f32).video(player, SurfaceFit::Fit).box_shadow(shadow);
+                let video = el()
+                    .role("img")
+                    .label(name.to_owned())
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .max_w(width as f32)
+                    .max_h(height as f32)
+                    .video(player, SurfaceFit::Fit)
+                    .box_shadow(shadow);
                 stage.child(video).child(self.controls(player, id, theme))
+            }
+            Got::Pdf(pdf) => {
+                let of = id.to_owned();
+                // as the page: the document takes it all, with no line of facts
+                return el().key("files-pdf").role("document").label(name.to_owned()).w_full().grow(1.0).min_h(0.0).fill(c.work).native_view(&pdf.slot).on_layout_tx(
+                    move |app: &mut Atrium, [_, _, width, height]: [f32; 4], tx: &mut Tx| {
+                        let pixels = |points: f32| ((points * tx.scale()).round() as u32).max(1);
+                        if let Some(pdf) = self::pdf(app, &of) {
+                            pdf.size = (pixels(width), pixels(height));
+                            if let Some(web) = &pdf.web {
+                                web.resize(pdf.size);
+                            }
+                        }
+                    },
+                );
             }
             Got::Nothing if self.kind == Kind::Audio => {
                 let player = audio_player(app, &format!("files-{id}-sound"), &self.address, &self.address, name, file.disk.size.unwrap_or_default());
@@ -157,14 +252,15 @@ impl Preview {
         let playing = player.is_playing();
         let (played, sought, heard) = (player.clone(), player.clone(), player.clone());
         let icon = if playing { icons::pause() } else { icons::play() };
-        let play = icon_button(format!("files-{id}-play"), if playing { words.pause } else { words.listen }, icon).on_press(move |_: &mut Atrium, _: &mut Tx| {
-            if played.is_playing() { played.pause() } else { played.play() }
-        });
+        let play = icon_button(format!("files-{id}-play"), if playing { words.pause } else { words.listen }, icon)
+            .on_press(move |_: &mut Atrium, _: &mut Tx| if played.is_playing() { played.pause() } else { played.play() });
         let long = player.duration().filter(|long| long.is_finite() && *long > 0.0);
         let seek = Slider::new(&format!("files-{id}-seek"), words.seek, player.time() as f32, 0.0..=long.unwrap_or(1.0) as f32).step(0.1).disabled(long.is_none()).wide();
         let seek = seek.on_change(move |_: &mut Atrium, at, _| sought.seek(f64::from(at)));
         let muted = player.muted();
-        let sound = icon_button(format!("files-{id}-sound"), if muted { t().search.actions.sound_on } else { t().search.actions.sound_off }, icons::sound(muted)).pressed(!muted).on_press(move |_: &mut Atrium, _: &mut Tx| heard.set_muted(!heard.muted()));
+        let sound = icon_button(format!("files-{id}-sound"), if muted { t().search.actions.sound_on } else { t().search.actions.sound_off }, icons::sound(muted))
+            .pressed(!muted)
+            .on_press(move |_: &mut Atrium, _: &mut Tx| heard.set_muted(!heard.muted()));
         row().w_full().max_w(480.0).items_center().gap(sizes::SPACE_2).child(play.build(theme)).child(seek.build(theme).grow(1.0)).child(sound.build(theme))
     }
 }

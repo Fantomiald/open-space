@@ -6,11 +6,11 @@ use std::ops::Range;
 use std::time::Duration;
 
 use rune::{Color, Cursor, Cx, El, Key, KeyEvent, LineFill, LiveRegion, Shadow, TextEdit, TextHighlight, TextStyle, Tx, col, el, row, text};
+use rune_kit::Kit;
 use rune_kit::code_editor::{CodeEditor, CodeLayoutHandle, FoldRange, GutterLineFill, IndentStyle, match_bracket};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 use rune_kit::syntax::{Syntax, SyntaxTheme};
-use rune_kit::Kit;
 
 use super::code::{self, Change};
 use super::find::{self, Query};
@@ -436,10 +436,11 @@ fn key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape => {
             let Some(editor) = self::editor(app, id) else { return false };
             let (from, to) = editor.on();
-            return editor.edit.clear_extra_carets() || from < to && {
-                editor.edit.set_caret(editor.edit.focus);
-                true
-            };
+            return editor.edit.clear_extra_carets()
+                || from < to && {
+                    editor.edit.set_caret(editor.edit.focus);
+                    true
+                };
         }
         _ => return false,
     }
@@ -658,7 +659,7 @@ fn proposals(id: &str, editor: &Editor, gutter: f32, theme: &Theme) -> Option<El
 }
 
 /// A field of the search, smaller than the others of the app.
-fn field(id: &str, key: &str, name: &str, edit: &TextEdit, width: f32, theme: &Theme, of: fn(&mut Editor) -> &mut TextEdit, enter: fn(&mut Atrium, &str, bool, &mut Tx)) -> El {
+fn field(id: &str, key: &str, name: &str, edit: &TextEdit, theme: &Theme, of: fn(&mut Editor) -> &mut TextEdit, enter: fn(&mut Atrium, &str, bool, &mut Tx)) -> El {
     let c = &theme.colors;
     let (edited, wrote, pressed) = (id.to_owned(), id.to_owned(), id.to_owned());
     let input = TextField::input(edit, sizes::SMALL)
@@ -686,7 +687,7 @@ fn field(id: &str, key: &str, name: &str, edit: &TextEdit, width: f32, theme: &T
         .build()
         .color(c.text)
         .no_focus_ring();
-    let body = row().w(width).h(25.6).px(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).fill(c.canvas).border(1.0, c.border);
+    let body = row().w(164.0).h(25.6).px(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).fill(c.canvas).border(1.0, c.border);
     body.focus_within_ring(1.0, -1.0, c.accent).child(input.grow(1.0).min_w(0.0))
 }
 
@@ -722,7 +723,7 @@ fn bar(id: &str, editor: &Editor, bar: Bar, theme: &Theme) -> El {
     let line = row().grow(1.0).min_w(0.0).flex_wrap().items_center().gaps(sizes::SPACE_1, sizes::SPACE_2);
     let line = match bar {
         Bar::Find => {
-            let find = field(id, "find", "Find", &editor.search, 152.0, theme, |editor| &mut editor.search, step);
+            let find = field(id, "find", "Find", &editor.search, theme, |editor| &mut editor.search, step);
             let line = line
                 .child(find)
                 .child(press(id, "next", "next", theme, move |app, id, tx| step(app, id, false, tx)))
@@ -741,21 +742,23 @@ fn bar(id: &str, editor: &Editor, bar: Bar, theme: &Theme) -> El {
                 line
             } else {
                 let one = |app: &mut Atrium, id: &str, tx: &mut Tx| replace(app, id, false, tx);
-                line.child(field(id, "replace", "Replace", &editor.replace, 152.0, theme, |editor| &mut editor.replace, |app, id, _, tx| replace(app, id, false, tx)))
+                line.child(field(id, "replace", "Replace", &editor.replace, theme, |editor| &mut editor.replace, |app, id, _, tx| replace(app, id, false, tx)))
                     .child(press(id, "replace-one", "replace", theme, one))
                     .child(press(id, "replace-all", "replace all", theme, |app, id, tx| replace(app, id, true, tx)))
             }
         }
         Bar::Line => line
             .child(text("Go to line").font(sizes::SMALL).color(c.text_muted).a11y_hidden())
-            .child(field(id, "line", "Go to line", &editor.line, 152.0, theme, |editor| &mut editor.line, |app, id, _, tx| go(app, id, tx)))
+            .child(field(id, "line", "Go to line", &editor.line, theme, |editor| &mut editor.line, |app, id, _, tx| go(app, id, tx)))
             .child(press(id, "go", "go", theme, go)),
     };
     let of = id.to_owned();
     let cross = crate::kit::icon_button(format!("files-{id}-bar-close"), "close", icons::close()).small();
-    let cross = cross.on_press(move |app: &mut Atrium, tx: &mut Tx| {
-        close_bar(app, &of, tx);
-    }).build(theme);
+    let cross = cross
+        .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            close_bar(app, &of, tx);
+        })
+        .build(theme);
     let body = row().w_full().items_center().gap(sizes::SPACE_2).py(sizes::SPACE_2).pl(sizes::SPACE_3).pr(sizes::SPACE_2).fill(c.field).child(line).child(cross);
     col().key(format!("files-{id}-bar")).w_full().child(body).child(el().w_full().h(sizes::BORDER).fill(c.border))
 }

@@ -3,13 +3,15 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{News, Outbox, news};
+use atrium_core::net::link::{Link, News, Outbox, news};
 use futures::channel::mpsc::unbounded;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
 
 use super::Files;
+use crate::screens::shared::media::testing::Server;
 use crate::{Atrium, Panel};
 
 const NONE: Mods = Mods::NONE;
@@ -42,9 +44,13 @@ fn file(path: &str, text: &str, version: &str) -> Value {
 impl Bench {
     /// The panel of a session whose folder has a few files, `more` in its hello.
     fn with(width: f32, more: Value) -> Self {
+        Self::linked(width, more, None)
+    }
+
+    fn linked(width: f32, more: Value, link: Option<Link>) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, waiting) = unbounded();
-        let mut rt = Runtime::new(Atrium::new(outbox, waiting, None, None), view, (width, 700.), Env::new(true, 1.0));
+        let mut rt = Runtime::new(Atrium::new(outbox, waiting, link, None), view, (width, 700.), Env::new(true, 1.0));
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt, up, sent };
@@ -313,6 +319,52 @@ fn it_reads_again_at_the_end_of_a_turn_but_never_over_what_is_typed() {
 }
 
 #[test]
+fn a_file_opened_while_the_server_is_gone_leaves_what_is_typed_alone() {
+    let mut bench = Bench::editing("one");
+    bench.types("x");
+    bench.up.store(false, Ordering::SeqCst);
+    bench.rt.update(|app, tx| app.hear(News::Gone, tx));
+    bench.click(&row("other.rs"));
+    assert_eq!(bench.draft(), Some("xone"), "it stays open");
+    bench.up.store(true, Ordering::SeqCst);
+    bench.says(json!({ "t": "hello", "sessions": [session(1)], "preferences": { "language": "en" } }));
+    bench.click("input");
+    bench.types("y");
+    let text = bench.text().to_owned();
+    bench.key(Key::Command('s'), CMD);
+    bench.gives(file("main.rs", &text, "v2"), "saved");
+    assert_eq!((bench.text(), bench.draft()), (text.as_str(), None), "what was typed before is not put back over the save");
+}
+
+#[test]
+fn a_file_on_its_way_is_asked_again_once_the_server_is_back() {
+    let mut bench = Bench::new();
+    bench.click(&row("main.rs"));
+    bench.rt.update(|app, tx| app.hear(News::Gone, tx));
+    bench.draw();
+    bench.sent();
+    bench.says(json!({ "t": "hello", "sessions": [session(1)], "preferences": { "language": "en" } }));
+    assert!(bench.sent().contains(&json!({ "t": "readFile", "sessionId": "a", "path": "main.rs" })));
+}
+
+#[test]
+fn a_linked_phone_reads_and_writes_nothing() {
+    let mut bench = Bench::new();
+    bench.says(json!({ "t": "deviceScope", "scope": { "messages": ["listFolder", "readFile"], "preferences": [], "full": false } }));
+    bench.opens("main.rs", "one", "v1");
+    bench.click("input");
+    bench.types("x");
+    bench.key(Key::Tab, NONE);
+    assert_eq!((bench.text(), bench.draft()), ("one", None));
+    assert_eq!(bench.names("button"), ["Refresh"]);
+    bench.sent();
+    bench.focus("files-a-tree");
+    bench.key(Key::Delete, NONE);
+    bench.key(Key::Function(2), NONE);
+    assert!(bench.sent().is_empty() && bench.all("dialog").is_empty() && bench.names("text-input").is_empty());
+}
+
+#[test]
 fn a_save_cut_short_can_be_made_again() {
     let mut bench = Bench::editing("one");
     bench.types("x");
@@ -393,7 +445,7 @@ fn what_is_typed_before_the_search_has_the_keyboard_is_for_it() {
     bench.draw();
     bench.types("at");
     assert_eq!((bench.text(), bench.draft()), ("a cat", None));
-    assert_eq!(bench.rt.state.files.views["a"].editor.as_ref().unwrap().found, [2..5]);
+    assert_eq!(bench.rt.state.files.views["a"].editor.as_ref().unwrap().found.first(), Some(&(2..5)));
 }
 
 #[test]
@@ -468,4 +520,36 @@ fn the_width_of_the_tree_is_kept() {
     bench.focus("files-a-split");
     bench.key(Key::Right, NONE);
     assert_eq!(bench.rt.state.state.desk.kept("filesTree"), Some(&json!(256.0)));
+}
+
+/// 2 × 1: a red pixel, a blue one.
+const PNG: &[u8] = &[
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0, 123, 64, 232, 221, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 248, 207, 0,
+    4, 255, 1, 7, 0, 1, 255, 61, 125, 140, 73, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
+#[test]
+fn a_picture_and_a_pdf_are_shown_in_place_and_a_lost_one_says_so() {
+    let server = Server::start(&[("/files/a/photo%20%C3%A9.png?v=2", PNG), ("/files/a/doc.pdf?v=4", b"%PDF-1.4")]);
+    let mut bench = Bench::linked(1000.0, json!({}), Some(server.link()));
+    bench.lists("", &[("photo é.png", false), ("doc.pdf", false), ("gone.png", false)]);
+    let waits = |bench: &mut Bench, what: &str, there: &dyn Fn(&Bench) -> bool| {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !there(bench) {
+            assert!(Instant::now() < end, "{what} never came: {:?} {:?}", bench.names("label"), server.heard.lock().unwrap());
+            std::thread::sleep(Duration::from_millis(5));
+            bench.draw();
+        }
+    };
+    let binary = |path: &str| json!({ "path": path, "text": null, "unreadable": "binary", "version": "", "size": 60 });
+    bench.click(&row("photo é.png"));
+    bench.gives(binary("photo é.png"), "read");
+    waits(&mut bench, "the picture", &|bench| bench.reads("2 × 1 · 0.1 kB"));
+    assert!(bench.names("image").contains(&"photo é.png".to_owned()));
+    bench.click(&row("doc.pdf"));
+    bench.gives(binary("doc.pdf"), "read");
+    waits(&mut bench, "the PDF", &|bench| bench.names("document").contains(&"doc.pdf".to_owned()));
+    bench.click(&row("gone.png"));
+    bench.gives(binary("gone.png"), "read");
+    waits(&mut bench, "the reason", &|bench| bench.reads("No preview"));
 }

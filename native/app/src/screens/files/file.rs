@@ -103,7 +103,12 @@ fn head(app: &Atrium, id: &str, file: &OpenFile, svg: bool, as_code: bool, narro
             .child(word.a11y_hidden());
         crumbs = crumbs.child(crumb).child(icons::sized(icons::chevron_right(), sizes::ICON_XS).color(c.text_muted).opacity(0.6));
     }
-    let name = row().items_center().gap(6.0).min_w(0.0).child(kind_icon(name, sizes::ICON_SM, theme)).child(text(name.to_owned()).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text).truncate());
+    let name = row()
+        .items_center()
+        .gap(6.0)
+        .min_w(0.0)
+        .child(kind_icon(name, sizes::ICON_SM, theme))
+        .child(text(name.to_owned()).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text).truncate());
     crumbs = crumbs.child(name).children(dirty.then(|| row().pl(sizes::SPACE_2).pr(3.0).child(dirty_dot(theme))));
 
     let mut line = row().w_full().h(39.0).pr(sizes::SPACE_2).pl(if narrow { sizes::SPACE_1 } else { sizes::SPACE_3 }).gap(sizes::SPACE_1).items_center();
@@ -140,7 +145,10 @@ fn conflict(id: &str, narrow: bool, theme: &Theme) -> El {
     let words = &t().session.explorer;
     let choice = |key: &str, words: &str, tone, keep| {
         let of = id.to_owned();
-        Button::new(format!("files-{id}-{key}"), words).tone(tone).on_press(move |app: &mut Atrium, tx: &mut Tx| act(app, tx, |files, store, effects| files.settle(&of, keep, store, effects))).build(theme)
+        Button::new(format!("files-{id}-{key}"), words)
+            .tone(tone)
+            .on_press(move |app: &mut Atrium, tx: &mut Tx| act(app, tx, |files, store, effects| files.settle(&of, keep, store, effects)))
+            .build(theme)
     };
     let choices = row().gap(sizes::SPACE_1).child(choice("disk", words.take_disk, Tone::Quiet, Keep::Disk)).child(choice("mine", words.keep_mine, Tone::Primary, Keep::Mine));
     let line = row().w_full().gap(sizes::SPACE_2).items_center().child(icons::sized(icons::alert(), sizes::ICON_MD).color(c.permission));

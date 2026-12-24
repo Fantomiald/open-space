@@ -122,6 +122,10 @@ fn open(app: &mut Atrium, id: &str, path: &str, tx: &mut Tx) {
 
 /// Brings the panel up to what the state says of its files.
 fn follow(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    // still open, the one that was to take its place never asked for: nothing is put aside
+    if let Some(path) = explorer(app, id).file.as_ref().filter(|file| file.draft.is_some()).map(|file| file.disk.path.clone()) {
+        view(app, id).aside.remove(&path);
+    }
     take_back(app, id, tx);
     tree::list(app, id);
     let waker = app.waker.clone();
@@ -154,9 +158,9 @@ fn follow(app: &mut Atrium, id: &str, tx: &mut Tx) {
         None => view.editor = None,
     }
     let kind = preview_of(path).filter(|_| file.disk.unreadable != Some(Unreadable::Missing));
-    view.preview = kind.and_then(|kind| match view.preview.take() {
-        Some(preview) if preview.is_of(path, file.loaded) => Some(preview),
-        _ => Some(preview::Preview::new(id, path, file.loaded, kind, link.as_ref(), waker)),
+    view.preview = kind.map(|kind| match view.preview.take() {
+        Some(preview) if preview.is_of(path, file.loaded) => preview,
+        _ => preview::Preview::new(id, path, file.loaded, kind, link.as_ref(), waker),
     });
 }
 
@@ -224,8 +228,8 @@ impl Place for Files {
 
     fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
-        for view in app.files.views.values_mut() {
-            changed |= view.preview.as_mut().is_some_and(|preview| preview.poll(tx));
+        for (id, view) in &mut app.files.views {
+            changed |= view.preview.as_mut().is_some_and(|preview| preview.poll(id, tx));
             if let Some(editor) = &mut view.editor {
                 editor.settle(tx);
             }

@@ -315,7 +315,8 @@ pub(super) fn pane(app: &Atrium, session: &Session, view: &View, alone: bool) ->
     let listed = explorer(app, id).folders.contains_key("");
     let here = store.connection() != Connection::Live || reach_of(store, session.machine.as_deref()).is_some();
     let waiting = (!listed && here).then(|| {
-        let lines = [58.0, 72.0, 40.0, 66.0, 50.0].map(|part| row().w_full().h(ROW).px(sizes::SPACE_2).items_center().child(row().w_frac(part / 100.0).child(skeleton(0.0, 8.8, 4.4, theme).w_full())));
+        let lines = [58.0, 72.0, 40.0, 66.0, 50.0]
+            .map(|part| row().w_full().h(ROW).px(sizes::SPACE_2).items_center().child(row().w_frac(part / 100.0).child(skeleton(0.0, 8.8, 4.4, theme).w_full())));
         col().w_full().children(lines).a11y_hidden()
     });
     let nothing = (listed && view.lines.is_empty()).then(|| row().w_full().padding(sizes::SPACE_3).child(text(words.empty).font(sizes::BODY).color(c.text_muted)));
@@ -373,7 +374,8 @@ fn line(app: &Atrium, id: &str, at: usize) -> El {
     let selected = of.file.as_ref().is_some_and(|file| file.disk.path == row.path);
     let dirty = selected && of.file.as_ref().is_some_and(|file| file.draft.is_some()) || view.aside.contains_key(&row.path);
     let chosen = view.cursor.as_deref() == Some(&row.path);
-    let twist = el().w(16.0).center().children(row.folder.then(|| icons::sized(if unfolded { icons::chevron_down() } else { icons::chevron_right() }, sizes::ICON_XS).color(c.text_muted)));
+    let twist =
+        el().w(16.0).center().children(row.folder.then(|| icons::sized(if unfolded { icons::chevron_down() } else { icons::chevron_right() }, sizes::ICON_XS).color(c.text_muted)));
     let icon = if row.folder { folder_icon(unfolded, theme) } else { kind_icon(&row.name, sizes::ICON_SM, theme) };
     let (font, ink) = if selected { (TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }, c.text) } else { (sizes::BODY, c.text_muted) };
     let name = text(row.name.clone()).font(font).color(ink).group_color(c.text).truncate().shrink().min_w(0.0);
@@ -409,9 +411,12 @@ fn line(app: &Atrium, id: &str, at: usize) -> El {
         let mut tools = self::row().key("tools").pin(None, Some(1.0), Some(2.0), None).gap(1.0).padding(1.0).radius(sizes::RADIUS_SM).fill(c.field).a11y_hidden();
         tools = tools.box_shadow(Shadow { x: 0.0, y: 2.0, blur: 8.0, spread: 0.0, color: c.shade_2, inset: false });
         if row.folder {
-            for (end, words, icon, folder) in [("file", (words.new_file_in)(&row.name), icons::new_file(), false), ("folder", (words.new_folder_in)(&row.name), icons::new_folder(), true)] {
+            for (end, words, icon, folder) in
+                [("file", (words.new_file_in)(&row.name), icons::new_file(), false), ("folder", (words.new_folder_in)(&row.name), icons::new_folder(), true)]
+            {
                 let (of, inside) = (id.to_owned(), row.path.clone());
-                tools = tools.child(tool(format!("{key}-{end}"), words, icon, theme, move |app, tx| start(app, &of, Named::New { folder, inside: inside.clone() }, tx)).focusable(false));
+                tools = tools
+                    .child(tool(format!("{key}-{end}"), words, icon, theme, move |app, tx| start(app, &of, Named::New { folder, inside: inside.clone() }, tx)).focusable(false));
             }
         }
         let (of, renamed) = (id.to_owned(), Named::Rename { path: row.path.clone(), folder: row.folder });
