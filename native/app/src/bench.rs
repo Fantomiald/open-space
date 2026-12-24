@@ -3,8 +3,8 @@
 //!
 //! Rune gives no drawable to a window that is not on screen, so there is no window: the app runs on Rune's headless
 //! runtime, on a GPU device as a window would have, and is stepped 60 times a second. A step draws when the primitives
-//! it built differ from those of the draw before, and what is drawn is rendered. A key is timed from the moment its line
-//! arrives to the end of the draw that holds it: the screen's own presentation is not in it.
+//! it built differ from those of the draw before, and what is drawn is rendered on the GPU. A key is timed from the moment
+//! its line arrives to the end of the draw that holds it, before the GPU takes it: the page's clock stops there too.
 //!
 //! It needs a build with `--features tooling`.
 
@@ -145,10 +145,11 @@ impl<W: Shown> Driver<W> {
         if !self.step() {
             return vec![];
         }
+        // the clock stops here, as the page's does: what the GPU then takes is in the pauses, not in a key
+        let shown = Instant::now();
         if let Err(why) = self.window.render() {
             return vec![error(format!("no picture of the window: {why}"))];
         }
-        let shown = Instant::now();
         self.drawn += 1;
         self.last = Some((shown, SystemTime::now()));
         answers(&mut self.keys, from, shown)
@@ -330,6 +331,8 @@ mod tests {
     struct Counted {
         rt: Runtime<Atrium>,
         rendered: u64,
+        /// how long the GPU takes over a draw
+        gpu: Duration,
     }
 
     impl Shown for Counted {
@@ -339,6 +342,7 @@ mod tests {
 
         fn render(&mut self) -> Result<(), String> {
             self.rendered += 1;
+            std::thread::sleep(self.gpu);
             Ok(())
         }
     }
@@ -349,7 +353,7 @@ mod tests {
         let mut atrium = Atrium::new(outbox, news, None, part);
         atrium.state.restore([("layout".to_owned(), json!({ "columns": [["a"]], "selectedId": "a" }))].into_iter().collect());
         let rt = app(atrium).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
-        (Driver::new(Counted { rt, rendered: 0 }, (1200., 800.), 1.0), send)
+        (Driver::new(Counted { rt, rendered: 0, gpu: Duration::ZERO }, (1200., 800.), 1.0), send)
     }
 
     fn hear(send: &UnboundedSender<News>, message: Value) {
@@ -484,6 +488,19 @@ mod tests {
         assert_eq!(driver.window.rt.state.message_box.text("a"), "a é");
     }
 
+    /// The page's clock stops once its frame is built, before the GPU draws it: this one stops at the same place.
+    #[test]
+    fn a_key_is_timed_to_the_built_frame_without_what_the_gpu_takes() {
+        let (mut driver, send) = driver(None);
+        conversation(&send);
+        ready(&mut driver);
+        driver.window.gpu = Duration::from_millis(500);
+        key(&mut driver, "a");
+        let said = driver.tick();
+        assert!(said[0]["key"].as_f64().is_some_and(|ms| ms < 400.0), "{said:?}");
+        assert!(driver.window.rendered > 0);
+    }
+
     #[test]
     fn two_keys_before_a_frame_are_both_answered() {
         let (mut driver, send) = driver(None);
@@ -523,7 +540,8 @@ mod tests {
     fn the_measured_window_opens_the_conversation_asked_for_and_makes_no_sound() {
         let app = super::window_of("http://127.0.0.1:9/pair?secret=made-up", "b").expect("a window");
         let mut rt = app.headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
-        let hello = json!({ "t": "hello", "sessions": [{ "id": "a", "name": "A", "title": "Work", "state": "wait" }, { "id": "b", "name": "B", "title": "Play", "state": "wait" }] });
+        let hello =
+            json!({ "t": "hello", "sessions": [{ "id": "a", "name": "A", "title": "Work", "state": "wait" }, { "id": "b", "name": "B", "title": "Play", "state": "wait" }] });
         rt.update(|app, tx| app.hear(News::Message(Box::new(protocol::parse(&hello.to_string()).expect("a message"))), tx));
         assert_eq!(rt.state.state.opened(), Some("b"));
         assert!(rt.state.state.desk.ui().muted);
