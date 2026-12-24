@@ -14,6 +14,7 @@ use crate::automation::watch::spawned::spawned_policy;
 use crate::base::json::{as_array, as_boolean};
 use crate::base::text::trim;
 use crate::i18n::st;
+use crate::sessions::store::conversations::is_conversation_id;
 use crate::mcp::server::{Caller, SessionAgent, StartOptions, ToolCall, ToolResult, failure, find_account, json_text, mode_rank, said, spawned_mode, text};
 
 /// The effort asked: none when left out or "".
@@ -62,6 +63,11 @@ fn non_empty(words: &str) -> Option<String> {
 
 pub(super) async fn create(call: ToolCall<'_>) -> ToolResult {
     let api = call.api;
+    // a conversation's id names its files in the logs: anything else could name one outside them
+    let resume_id = non_empty(call.string("resumeId"));
+    if resume_id.as_deref().is_some_and(|id| !is_conversation_id(id)) {
+        return Ok(failure((st().computer.bad_arguments)("create_session")));
+    }
     let calling = call.calling();
     let calling = calling.as_ref();
     let wanted = call.arg("section").as_str().map(section_name).unwrap_or_default();
@@ -128,7 +134,7 @@ pub(super) async fn create(call: ToolCall<'_>) -> ToolResult {
             role: non_empty(call.string("role")),
             effort,
             isolate: call.arg("isolate").as_bool() == Some(true),
-            resume_id: non_empty(call.string("resumeId")),
+            resume_id,
         })
         .await?;
     let tags = asked_tags(&call);
