@@ -43,10 +43,11 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Questions, permissions, keys asked, usage limit | src/command/QuestionPrompt.tsx, PermissionPrompt.tsx, SecretPrompt.tsx, LimitQuestion.tsx | screens/questions/ | same |
 | Trust of a folder | src/command/TrustDialog.tsx | screens/notices/mod.rs | same |
 | New session | src/command/Launcher.tsx | screens/new_session/ | same, except that starting a pipeline from it keeps the files already added, where the page drops them |
-| Folder, person, model menus | src/command/FolderMenu.tsx, PersonPicker.tsx, TuneMenu.tsx | screens/menus/pickers.rs, tune.rs | same |
+| Folder, person, model menus and the folder field | src/command/FolderMenu.tsx, FolderPicker.tsx, PersonPicker.tsx, TuneMenu.tsx | screens/menus/pickers.rs, tune.rs | same |
 | Context menus | src/command/ContextMenu.tsx, MenuItems.tsx, Submenu.tsx | screens/menus/items.rs | same |
 | Project menu | src/command/ProjectMenu.tsx | screens/menus/project.rs | not in the window: the page renders it nowhere |
 | Windows taken out | src/command/OutApp.tsx, OutControls.tsx | screens/window/out/ | same |
+| Shared controls and parts, drawn inside the screens above | Modal.tsx, Switch.tsx, Segmented.tsx, PageHead.tsx, PanelFrame.tsx, QrCode.tsx, SaveNote.tsx, Skeleton.tsx, ScrollingName.tsx, Marquee.tsx, QuotaMeter.tsx, Icons.tsx | kit/, icons/, screens/shared/ | same |
 
 ## Settings, automations, mods and the rest
 
@@ -54,6 +55,8 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | --- | --- | --- | --- |
 | Settings and its search | SettingsDialog.tsx | screens/settings/main/{frame,rows,mod,draft}.rs | same |
 | Settings rows | PrefsRow.tsx | screens/settings/main/rows.rs | same |
+| Sessions alive at once | LiveSessions.tsx | screens/settings/main/rows.rs | same |
+| What becomes of the sessions started | SpawnedRow.tsx | screens/automations/editor/view.rs, screens/pipelines/page/detail.rs | same |
 | Folders, language, habits fields | PreferenceFields.tsx | screens/settings/main/folders.rs, rows.rs, screens/onboarding/setup.rs | same (HabitsFields is used by nothing in the page) |
 | Window styles | StylePicker.tsx | screens/settings/main/style.rs | same |
 | Devices | DevicesPanel.tsx | screens/settings/links/devices.rs | same |
@@ -109,11 +112,12 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Terminal panel | TerminalPanel.tsx | screens/terminal/ | same |
 | Browser view | BrowserView.tsx | screens/browser/ | same |
 | Browser picture in picture | BrowserPip.tsx | screens/browser/pip.rs | same |
-| Mac apps: bar, card, guide, view | ComputerBar/Card/Guide/View.tsx | screens/computer/ | same |
+| Mac apps: bar, card, guide, view | ComputerBar.tsx, ComputerCard.tsx, ComputerGuide.tsx, ComputerView.tsx | screens/computer/ | same |
 | Changes and line comments | Changes.tsx, DiffBlock.tsx | screens/changes/ | same; a blank line of a diff is named for a screen reader by what a press on it does |
 | Branches and what to clean | BranchesDialog.tsx, BranchCard.tsx | screens/branches/ | same |
 | Files and code editor | FilesView.tsx, CodeEditor.tsx | screens/files/ | same |
 | File viewer, markdown, pictures, audio | Viewer.tsx, Prose.tsx, Pictures.tsx, AudioPlayer.tsx | screens/shared/media/ | same |
+| A picture being drawn | PictureField.tsx | screens/decoration/ground/mod.rs | same |
 | Attachments of a new session | Launcher.tsx, Attachments.tsx | screens/new_session/view.rs add_menu | same |
 | Claude's tools, context, usage | ClaudeViews.tsx | screens/claude_views/ | same |
 | Published pages | PagesView.tsx | screens/pages/ | same |
