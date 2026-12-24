@@ -16,6 +16,7 @@ use rune_kit::headless;
 use super::usage::{self, UsageRow};
 use super::{AccountField, dialog, keep, panel, read, tell};
 use crate::kit::over::over;
+use crate::screens::menus::Action;
 use crate::screens::shared::marks::{live_quota, quota_ring};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, MAIN, icons};
@@ -390,7 +391,7 @@ fn actions(app: &Atrium, account: &AccountInfo, removing: bool) -> Sheet {
     let (id, main) = (account.id.clone(), account.id.is_empty());
     let key = panel::row_key(&id);
     let mut stops: Vec<String> = vec![];
-    let mut item = |name: &str, icon: El, said: &str, danger: bool, disabled: bool, press: Rc<dyn Fn(&mut Atrium, &mut Tx)>| {
+    let mut item = |name: &str, icon: El, said: &str, danger: bool, disabled: bool, press: Action| {
         let stop = format!("{key}-{name}");
         if !disabled {
             stops.push(stop.clone());
@@ -402,7 +403,7 @@ fn actions(app: &Atrium, account: &AccountInfo, removing: bool) -> Sheet {
         pressed(body.child(text(said.to_owned()).font(sizes::SMALL).color(ink).a11y_hidden()), said, None, disabled, move |app, tx| press(app, tx))
     };
     let mut rows = vec![];
-    let sends = |message: ClientMessage| -> Rc<dyn Fn(&mut Atrium, &mut Tx)> {
+    let sends = |message: ClientMessage| -> Action {
         Rc::new(move |app, tx| {
             leave(app, false, tx);
             tell(app, &message, tx);
