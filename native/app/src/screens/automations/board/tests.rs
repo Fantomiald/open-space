@@ -174,7 +174,7 @@ fn a_run_by_hand_is_followed_from_its_start_to_its_end() {
     let (first, last) = (started(json!({})), started(json!({ "end": "succeeded" })));
     let since = page.now - 60_000;
     page.hears(&json!({ "t": "session", "session": session("work", json!({ "busySince": since })) }));
-    page.triggers(&three(), &[first.clone()], json!({}));
+    page.triggers(&three(), std::slice::from_ref(&first), json!({}));
     assert!(page.tells(&(t().automata.triggers.working)("Ada")) && page.tells("Running for 1m"));
     page.click("auto-run-now");
     assert_eq!(page.said(), Vec::<Value>::new(), "one run at a time");
