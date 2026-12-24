@@ -937,7 +937,8 @@ fn a_thread_of_an_agent_opens_from_its_line_and_the_conversation_comes_back() {
     find_in(&mut rt, "one more");
     assert_eq!(count(&rt), "1 of 1");
     tap(&mut rt, "thread-back");
-    assert!(tree(&mut rt).contains("I wait for her.") && !drawn(&rt, "find"), "each thread has its own search");
+    assert!(tree(&mut rt).contains("I wait for her."));
+    assert_eq!(count(&rt), "No results", "the bar stays, on what is read now");
 }
 
 #[test]
@@ -958,6 +959,75 @@ fn an_agent_chosen_in_the_tabs_is_searched_in_its_own_thread_and_the_one_chosen_
     press(&mut rt, Key::Escape, Mods::default());
     assert!(!drawn(&rt, "query"));
     assert!(super::shown_agent(&rt.state, "a").is_none(), "the conversation is what comes back");
+}
+
+/// Writes a message too long to fit, a line at a time.
+fn write_long(rt: &mut Window, line: &str) {
+    for lines in 1..=50 {
+        partial(rt, &format!("{line}\n\n").repeat(lines));
+    }
+}
+
+#[test]
+fn a_long_answer_is_held_at_its_start_after_one_that_was_stopped_midway() {
+    let mut rt = window(long(10));
+    live(&mut rt, 11, start("go"));
+    write_long(&mut rt, "first");
+    assert!(!at_end(&rt));
+    // stopped: the turn ends and the message is never said
+    live(&mut rt, 12, json!({ "k": "end", "ok": true, "stopped": true, "text": "", "ms": 100 }));
+    live(&mut rt, 13, start("again"));
+    assert!(at_end(&rt));
+    write_long(&mut rt, "second");
+    assert!(!at_end(&rt), "the second one is held too");
+    let writing = rt.elements().iter().filter(|element| element.text.as_deref() == Some("second")).map(|element| element.rect[1]).fold(f32::MAX, f32::min);
+    assert!((writing - bounds(&rt, "conversation")[1]).abs() < 30.0, "from its start: {writing}");
+}
+
+#[test]
+fn what_is_opened_while_searching_is_searched_and_what_is_folded_no_longer() {
+    let section = "<details><summary>More</summary>\n\nzebra inside\n\n</details>";
+    let mut events = vec![say("intro"), act("1", "Bash", "first zebra"), done("1", true), act("2", "Bash", "second zebra"), done("2", true), say(section)];
+    events.extend((0..4).map(|i| say(&format!("after {i}"))));
+    let mut rt = window(events);
+    find_in(&mut rt, "zebra");
+    assert_eq!(count(&rt), "No results");
+    let button = |rt: &Window, end: &str| rt.elements().iter().filter_map(|element| element.key.clone()).find(|key| key.ends_with(end)).expect("a button");
+    let run = button(&rt, "-run");
+    tap(&mut rt, &run);
+    assert_eq!((count(&rt).as_str(), marks(&rt).len()), ("2 of 2", 2));
+    let more = button(&rt, "-section-0");
+    tap(&mut rt, &more);
+    assert_eq!((count(&rt).split(' ').next_back(), marks(&rt).len()), (Some("3"), 3));
+    tap(&mut rt, &run);
+    assert_eq!((count(&rt).as_str(), marks(&rt).len()), ("1 of 1", 1));
+}
+
+#[test]
+fn the_search_stays_open_from_a_conversation_to_the_thread_of_an_agent_and_back() {
+    let mut rt = window(every_kind());
+    find_in(&mut rt, "agent");
+    let there = |rt: &Window| (drawn(rt, "query"), rt.state.state.desk.ui().search_open, rt.state.thread.views.values().filter(|view| view.find.is_some()).count());
+    let whole = count(&rt);
+    rt.update(|app, _| super::show_agent(app, "a", Some("s1")));
+    draw(&mut rt);
+    assert_eq!((there(&rt), count(&rt).as_str()), ((true, true, 1), "1 of 1"), "the same words, in this thread");
+    tap(&mut rt, "query");
+    press(&mut rt, Key::End, Mods::default());
+    press(&mut rt, Key::Text("s".into()), Mods::default());
+    assert_eq!(count(&rt), "No results");
+    press(&mut rt, Key::Backspace, Mods::default());
+    tap(&mut rt, "thread-back");
+    assert_eq!((there(&rt), count(&rt)), ((true, true, 1), whole.clone()));
+    // from the tabs too, whose screen says nothing of it
+    if !drawn(&rt, "agents-a-row-s1") {
+        tap(&mut rt, "agents-a-trigger");
+    }
+    tap(&mut rt, "agents-a-row-s1");
+    assert_eq!((there(&rt), count(&rt).as_str()), ((true, true, 1), "1 of 1"));
+    // closed there, it is closed
+    tap(&mut rt, "found-close");
+    assert_eq!(there(&rt), (false, false, 0));
 }
 
 #[test]

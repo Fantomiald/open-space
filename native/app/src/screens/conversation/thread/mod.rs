@@ -79,6 +79,9 @@ struct View {
     version: u64,
     /// the name kept for the message being written, which the message takes when it is said
     draft: Option<u32>,
+    /// a message was being written the last time one looked, and what was said last before it was
+    writing: bool,
+    after: Option<u64>,
     /// scrolled away from the end, by the user or because the message being written no longer fits
     away: bool,
     /// the message being written that was put at the top, to be read as it grows: once for each, so that going back down
@@ -113,6 +116,8 @@ pub struct Thread {
     elsewhere: RefCell<HashSet<String>>,
     /// what the user unfolded: the session and the item
     open: HashSet<(String, u64)>,
+    /// rows whose texts are no longer those the search read: something in them was unfolded or folded
+    reread: RefCell<HashSet<(Spot, usize)>>,
     /// drawn before their view was made: made at the next frame
     wanted: RefCell<Vec<Spot>>,
     /// the windows where a list came to its end or left it: drawn at the next frame
@@ -170,9 +175,10 @@ pub fn show_agent(app: &mut Atrium, session: &str, agent: Option<&str>) {
             (view.away, view.held, view.below, view.unread) = (false, None, false, 0);
         }
     }
-    let spot = Spot::new(session, agent);
+    let (left, spot) = (Spot::new(session, before.as_deref()), Spot::new(session, agent));
     app.thread.views.remove(&spot);
     follow(app, &spot, 0);
+    find::carry(app, &left, &spot);
 }
 
 /// What is shown of a session: its conversation, or the thread of the agent chosen.
@@ -275,9 +281,36 @@ fn follow(app: &mut Atrium, spot: &Spot, from: usize) -> bool {
         view.version += 1;
     }
     app.thread.views.insert(spot.clone(), view);
+    if first {
+        // it may be opened while a message is written
+        name_draft(app, spot);
+    }
     find::reread(app, spot, start);
     // what was there when the conversation opened is no new message
     sent && !first
+}
+
+/// Gives the message that starts to be written its name. One that is taken up again, the server having gone in the
+/// middle, keeps its own: the user, a notice or the end of a turn came since when it is another one.
+fn name_draft(app: &mut Atrium, spot: &Spot) {
+    let writing = app.state.store.writing_by(&spot.session, spot.who()).is_some();
+    let starts = |view: &View| writing && (!view.writing || view.draft.is_none());
+    if !app.thread.view(spot).is_some_and(starts) {
+        if let Some(view) = app.thread.views.get_mut(spot) {
+            view.writing = writing;
+        }
+        return;
+    }
+    let ends = |kind: &Kind| matches!(kind, Kind::User { .. } | Kind::Turn { .. } | Kind::Notice(_) | Kind::Permission(_));
+    let after = app.state.items(&spot.session).iter().rev().find(|item| ends(&item.kind)).map(|item| item.id);
+    let Some(view) = app.thread.views.get_mut(spot) else { return };
+    view.writing = true;
+    if view.draft.is_none() || view.after != after {
+        view.draft = Some(view.next);
+        view.next += 1;
+        view.holding = false;
+    }
+    view.after = after;
 }
 
 /// Every list drawn of a session.
@@ -337,12 +370,7 @@ impl Place for Thread {
             }
             Change::Store(store::Change::Writing(id)) => {
                 for spot in spots(app, id) {
-                    let writing = app.state.store.writing_by(&spot.session, spot.who()).is_some();
-                    if let Some(view) = app.thread.views.get_mut(&spot).filter(|view| writing && view.draft.is_none()) {
-                        view.draft = Some(view.next);
-                        view.holding = false;
-                        view.next += 1;
-                    }
+                    name_draft(app, &spot);
                     let lines = app.thread.view(&spot).map_or(0, |view| view.lines.len());
                     find::reread(app, &spot, lines);
                 }
@@ -365,6 +393,7 @@ impl Place for Thread {
                 changed = true;
             }
         }
+        changed |= find::follow(app, tx);
         if ticks(app) {
             let at = tx.unix_ms();
             if app.thread.ticked.insert(window, at / 1000) != Some(at / 1000) {

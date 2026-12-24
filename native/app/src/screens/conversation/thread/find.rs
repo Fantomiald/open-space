@@ -20,6 +20,64 @@ pub(super) struct Find {
     seeded: bool,
 }
 
+impl Find {
+    /// Whether a row shows other texts than those searched.
+    pub fn read_otherwise(&self, index: usize, now: impl FnOnce() -> Vec<String>) -> bool {
+        self.shown.get(index).is_some_and(|read| *read != now())
+    }
+}
+
+/// Takes the search to the list shown now in place of another of the same session: its bar and its words are the
+/// session's, and it starts again at the latest match.
+pub(super) fn carry(app: &mut Atrium, from: &Spot, to: &Spot) {
+    if from == to {
+        return;
+    }
+    let Some(edit) = app.thread.views.get_mut(from).and_then(|view| view.find.take()).map(|find| find.edit) else { return };
+    let Some(view) = app.thread.views.get_mut(to) else { return };
+    view.find = Some(Find { edit, seeded: true, ..Find::default() });
+    reread(app, to, 0);
+    if let Some(find) = app.thread.find_mut(to) {
+        find.search.seek(&find.edit.text, &find.shown);
+    }
+}
+
+/// Follows what was drawn: another thread of the session, a row that unfolded or folded, a first match to show. True
+/// when the view changed.
+pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) -> bool {
+    let drawn = app.thread.drawn.borrow();
+    let left: Vec<(Spot, Spot)> = app
+        .thread
+        .views
+        .iter()
+        .filter(|(_, view)| view.find.is_some())
+        .filter_map(|(spot, _)| Some((spot.clone(), drawn.get(&spot.session)?.clone())))
+        .filter(|(from, to)| from != to)
+        .collect();
+    drop(drawn);
+    let other = app.thread.reread.take();
+    let changed = !left.is_empty() || !other.is_empty();
+    for (from, to) in left {
+        carry(app, &from, &to);
+    }
+    for (spot, index) in other {
+        let plan = list::plan(app, &spot);
+        if index >= plan.count() {
+            continue;
+        }
+        let now = rows::texts(app, &spot, &plan, index);
+        if let Some(find) = app.thread.find_mut(&spot).filter(|find| index < find.shown.len()) {
+            find.shown[index] = now;
+            find.search.read(index, &find.shown);
+        }
+    }
+    let seeded: Vec<Spot> = app.thread.views.iter().filter(|(_, view)| view.find.as_ref().is_some_and(|find| find.seeded)).map(|(spot, _)| spot.clone()).collect();
+    for spot in seeded {
+        settle(app, &spot, tx);
+    }
+    changed
+}
+
 /// Brings the search up to date: the rows from `from` on changed.
 pub(super) fn reread(app: &mut Atrium, spot: &Spot, from: usize) {
     let Some(read) = app.thread.find(spot).map(|find| find.shown.len()) else { return };

@@ -500,9 +500,6 @@ fn toggle(spot: &Spot, item: u64, key: String) -> impl Fn(&mut Atrium, &mut Tx) 
         if !app.thread.open.remove(&place) {
             app.thread.open.insert(place);
         }
-        // a run shows more texts once it is open
-        let lines = app.thread.view(&spot).map_or(0, |view| view.lines.partition_point(|line| line.item != item));
-        super::find::reread(app, &spot, lines);
         tx.scroll_into_view_in(spot.list(), key.clone());
     }
 }
@@ -598,6 +595,12 @@ fn edge(color: rune::Color) -> Shadow {
 pub(super) fn draw(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, cx: &mut Cx<Atrium>) -> El {
     let Some(what) = what(app, spot, plan, index) else { return col() };
     let pen = Pen::new(app, spot, index, pieces(app, spot, plan, index, &what));
+    if app.thread.find(spot).is_some_and(|find| find.read_otherwise(index, || texts(app, spot, plan, index))) {
+        app.thread.reread.borrow_mut().insert((spot.clone(), index));
+        if let Some(waker) = &app.waker {
+            waker();
+        }
+    }
     let key = plan.key(app, spot, index);
     let c = pen.colors();
     match &what {
