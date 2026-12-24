@@ -1,5 +1,11 @@
 # Versions
 
+## 2.14.2
+
+- En-tête d'une session plus simple: ce que la session a changé, ses agents, et une liste Outils pour tout le reste (fichiers, navigateur, simulateur, pages). Un outil s'ouvre à côté de la conversation.
+- Le panneau Git ne s'ouvre plus tout seul: c'est toi qui l'ouvres. Il dit aussi de quel dépôt est la branche. Merci à JbPons pour le retour.
+- Les agents, les sous-agents et les automates ont leur dessin en points de lumière: la forme dit le rôle, la couleur va avec le nom.
+
 ## 2.14.1
 
 - Automates: dans les Clés d'un automate, « Choisir une clé enregistrée » lui donne une clé de Réglages > Clés, celles de partout ou de son projet. C'est un lien, pas une copie: remplace la clé une fois, elle change pour tous ses automates.
