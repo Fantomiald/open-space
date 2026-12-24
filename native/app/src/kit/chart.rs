@@ -55,6 +55,7 @@ pub struct BarChart<'a> {
     label_width: f32,
     format: Box<dyn Fn(f64) -> String + 'a>,
     describe: Option<Box<dyn Fn(usize) -> El + 'a>>,
+    said: Option<Box<dyn Fn(usize) -> String + 'a>>,
     hover: Option<Told>,
 }
 
@@ -62,7 +63,7 @@ impl<'a> BarChart<'a> {
     /// `hovered` is the column pointed at, which the screen keeps. The parts of a column are keyed `<key>-<at>-<slot>`.
     pub fn new(key: &str, name: &str, bars: Vec<Bar>, colors: &'a [Color], hovered: Option<usize>) -> Self {
         let format = Box::new(|value: f64| value.to_string());
-        Self { key: key.to_owned(), name: name.to_owned(), bars, colors, hovered, label_width: 60.0, format, describe: None, hover: None }
+        Self { key: key.to_owned(), name: name.to_owned(), bars, colors, hovered, label_width: 60.0, format, describe: None, said: None, hover: None }
     }
 
     /// The room a label under the axis needs: fewer are shown when the columns are narrower.
@@ -80,6 +81,12 @@ impl<'a> BarChart<'a> {
     /// What the card of a column says.
     pub fn describe(mut self, describe: impl Fn(usize) -> El + 'a) -> Self {
         self.describe = Some(Box::new(describe));
+        self
+    }
+
+    /// What a column is called when it is read out: its values, for who cannot point at it.
+    pub fn said(mut self, said: impl Fn(usize) -> String + 'a) -> Self {
+        self.said = Some(Box::new(said));
         self
     }
 
@@ -119,6 +126,9 @@ impl<'a> BarChart<'a> {
             let mut place = el().key(format!("{}-{at}", self.key)).absolute(left, TOP).size(band, plot);
             if self.hovered == Some(at) {
                 place = place.fill(c.glass_tint);
+            }
+            if let Some(said) = &self.said {
+                place = place.role("img").label(said(at));
             }
             if let Some(hover) = &self.hover {
                 place = place.on_hover_change_handler(hover(Some(at)));

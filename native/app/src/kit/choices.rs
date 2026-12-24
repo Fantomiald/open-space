@@ -52,13 +52,14 @@ pub struct Segmented {
     choices: Vec<Choice>,
     chosen: Option<usize>,
     disabled: bool,
+    spread: bool,
     control: headless::Segmented,
 }
 
 /// The element of each choice is keyed `<key>-<id>`.
 pub fn segmented(key: &str, name: &str, choices: Vec<Choice>, chosen: Option<usize>) -> Segmented {
     let control = headless::Segmented::new(key).label(name).selected_opt(chosen).wrap(true);
-    Segmented { key: key.to_owned(), choices, chosen, disabled: false, control }
+    Segmented { key: key.to_owned(), choices, chosen, disabled: false, spread: false, control }
 }
 
 impl Segmented {
@@ -70,6 +71,12 @@ impl Segmented {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// As wide as its place, the choices sharing it.
+    pub fn spread(mut self) -> Self {
+        self.spread = true;
         self
     }
 
@@ -86,6 +93,9 @@ impl Segmented {
             let idle = !self.disabled && !choice.disabled;
             let (ink, hover) = (if on { c.text } else { c.text_muted }, if idle { c.text } else { c.text_muted });
             let mut body = row().h(sizes::HEIGHT_SMALL).px(8.0).gap(6.0).items_center().justify_center().radius(sizes::RADIUS_SM).shrink().hover_group();
+            if self.spread {
+                body = body.grow(1.0).flex_basis(0.0);
+            }
             if on {
                 body = body.fill(c.tint_2);
             }
@@ -109,7 +119,8 @@ impl Segmented {
             let body = body.key(format!("{}-{}", self.key, choice.id)).focus_ring(2.0, -2.0, c.focus);
             control = control.item(headless::SegmentedItem::new(choice.id, choice.name).disabled(choice.disabled).visual(body));
         }
-        let ground = row().key(self.key).padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2).w_fit().shrink().max_w_full();
+        let ground = row().key(self.key).padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2).max_w_full();
+        let ground = if self.spread { ground.w_full() } else { ground.w_fit().shrink() };
         control.container(if self.disabled { ground.opacity(0.4) } else { ground }).build()
     }
 }

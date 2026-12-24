@@ -7,7 +7,8 @@
 use std::sync::LazyLock;
 
 use fancy_regex::Regex;
-use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
+pub use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Locale {
