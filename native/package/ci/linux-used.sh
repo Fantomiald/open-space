@@ -74,6 +74,9 @@ sent() {
 }
 
 start linux-window
+# "What's new" opens over the sessions at the first start of a version, once
+xdotool key Escape
+sleep 1
 # the message box of the session shown first: at a fixed height above the foot of the window, whose size varies
 eval "$(xdotool search --onlyvisible --class atrium getwindowgeometry --shell)"
 # relative to the window: the place getwindowgeometry gives counts the frame twice under openbox
