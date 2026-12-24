@@ -1,9 +1,10 @@
 # The server in Rust
 
 The server of `server/`, being rewritten so that an install carries no Node. It is not wired to anything yet: `npm start`
-and the app still run `server/`. The program serves the built page with its sessions, triggers, pipelines and scripts;
-the other areas of `src/app/areas/` are not plugged in, and what a page asks of them goes unanswered. What it says to its clients does not change (the messages of `shared/`, the HTTP
-addresses, the MCP tools, the command line, the port, the data folder, the signs of a paired device).
+and the app still run `server/`. The program serves the built page, and the areas of `src/app/areas/` are plugged in one
+by one: what a page asks of one not plugged in yet goes unanswered (`tests/contract.rs` names what is still missing).
+What it says to its clients does not change (the messages of `shared/`, the HTTP addresses, the MCP tools, the command
+line, the port, the data folder, the signs of a paired device).
 
 ```bash
 cargo run --manifest-path server-rs/Cargo.toml -- --version
