@@ -648,3 +648,40 @@ fn nobody_to_take_over_asks_nothing() {
     bench.says(json!({ "t": "claude", "claude": { "found": false } }));
     assert!(!bench.reads("hit its limit"));
 }
+
+#[test]
+fn what_was_typed_and_chosen_outlives_a_cut_with_the_server() {
+    let sessions = [
+        session("a", &[keys(&["TOKEN"], json!({ "stored": [{ "name": "LINEAR", "scope": "all" }] }))]),
+        session("b", &[questions("q1", &[question("Which one?", "Pick", &["Red", "Blue"], false)])]),
+    ];
+    let mut bench = Bench::asked_by(&sessions);
+    bench.press("button", "Do not give LINEAR");
+    bench.press("button", "Blue");
+    bench.click("ask-a-keys-0-value");
+    bench.types("hunter2");
+    bench.up.store(false, Ordering::SeqCst);
+    bench.rt.update(|app, tx| app.hear(News::Gone, tx));
+    bench.draw();
+    bench.press("button", "Give");
+    assert!(bench.answered().is_empty());
+    bench.up.store(true, Ordering::SeqCst);
+    bench.says(json!({ "t": "hello", "sessions": sessions, "preferences": { "language": "en" } }));
+    bench.pass(1.0);
+    assert!(bench.answered().is_empty(), "nothing leaves by itself");
+    bench.press("button", "Give");
+    bench.press("button", "Answer");
+    let answers = bench.answered();
+    assert_eq!(answers[0]["entries"], json!([{ "name": "TOKEN", "value": "hunter2" }]));
+    assert_eq!(answers[0].get("stored"), None);
+    assert_eq!(answers[1]["answers"], json!({ "Which one?": "Blue" }));
+}
+
+#[test]
+fn a_request_that_comes_back_on_screen_waits_again() {
+    let mut bench = Bench::asked_by(&[session("a", &[command("r1", "ls", json!({}))])]);
+    assert!(!bench.off("Allow"));
+    bench.rt.update(|app, tx| super::appeared(app, "a", "r1", tx));
+    bench.draw();
+    assert!(bench.off("Allow"));
+}

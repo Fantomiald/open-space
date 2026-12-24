@@ -12,7 +12,7 @@ use atrium_core::words::t;
 use rune::{ClipboardContent, Cx, El, InputPasteHandler, LiveRegion, TextDecoration, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::headless::text_field::TextField;
 
-use super::permission::{action, actions};
+use super::permission::actions;
 use super::{asked, asked_mut, decide, give, held, key, lens_of, on, session, words};
 use crate::kit::{Button, Dialog, Tone, icon_button, ring};
 use crate::screens::menus::{Item, MenuItems, menu_under};
@@ -201,7 +201,7 @@ fn drawn(app: &Atrium, place: &str, rows: &KeyRows, submit: Option<Submit>, firs
     let add = rows.more.then(|| {
         let place = place.to_owned();
         let add = Button::new(format!("{place}-add"), rows.add_label.clone().unwrap_or(said.add_row.to_owned())).tone(Tone::Quiet).icon(icons::plus());
-        row().child(add.on_press(move |app: &mut Atrium, _: &mut Tx| rows_mut(app, &place).rows.push(Row::new(""))).build(theme))
+        row().ml(-4.0).child(add.on_press(move |app: &mut Atrium, _: &mut Tx| rows_mut(app, &place).rows.push(Row::new(""))).build(theme))
     });
     col().key(place.to_owned()).w_full().gap(sizes::SPACE_2).children(lines.collect::<Vec<_>>()).children(add)
 }
@@ -247,7 +247,7 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
         let name = text(written.to_owned()).key("name").font(MONO).color(c.text_secondary).truncate().shrink();
         let name =
             row().h(TALL).px(sizes::SPACE_3).items_center().radius(sizes::RADIUS_SM).fill(c.tint_1).child(name).help_when_descendant_truncated("name", written.to_owned(), None);
-        if narrow { name.w_full() } else { name.shrink().max_w(288.0) }
+        if narrow { name.w_full().max_w(256.0) } else { name.shrink().max_w(288.0) }
     } else {
         let name = boxed(input("name", false).label(said.name).placeholder(said.name_placeholder, c.text_faint), wrong, first && written.is_empty());
         if narrow { name } else { col().flex_basis(0.0).grow(2.0).min_w(112.0).child(name) }
@@ -302,7 +302,12 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
         };
         icon_button(format!("{base}-remove"), said.remove_row, icons::remove()).small().on_press(remove).build(theme)
     });
-    let rest = row().gap(sizes::SPACE_2).items_center().child(col().flex_basis(0.0).grow(3.0).min_w(112.0).child(value)).children(scope(place, rows, at, theme)).children(remove);
+    let rest = row()
+        .gap(sizes::SPACE_2)
+        .items_center()
+        .child(col().flex_basis(0.0).grow(3.0).min_w(if narrow { 0.0 } else { 112.0 }).child(value))
+        .children(scope(place, rows, at, theme))
+        .children(remove);
     let whole = if narrow {
         col().w_full().gap(sizes::SPACE_2).child(name).child(rest.w_full())
     } else {
@@ -382,12 +387,12 @@ fn stored_chips(app: &Atrium, stored: &[StoredOffer], leaving: Option<(&str, &st
             icon_button(format!("{}-stored-{name}", key(id)), words, icon).small().pressed(off).on_press(turn).build(theme).size(20.0, 20.0)
         });
         let chip = row()
-            .min_h(sizes::BADGE)
+            .min_h(sizes::HEIGHT)
             .pl(sizes::SPACE_3)
             .pr(if toggle.is_some() { sizes::SPACE_1 } else { sizes::SPACE_3 })
             .gap(sizes::SPACE_2)
             .items_center()
-            .radius(sizes::BADGE / 2.0);
+            .radius(sizes::HEIGHT / 2.0);
         let chip = if off { chip.border(1.0, c.border) } else { chip.fill(c.reply_soft).border(1.0, c.reply) };
         let shown = written(name.clone(), MONO, c.text).truncate().shrink().help(name.clone());
         chip.role("listitem").child(shown).child(written(kept, sizes::SMALL, c.text_muted)).children(toggle)
@@ -439,15 +444,14 @@ pub(super) fn prompt(app: &Atrium, id: &str, prompt: &PermissionPrompt, cx: &mut
 
     let mut body = vec![];
     let mut buttons = vec![];
-    let note;
-    if !gives {
-        note = said.from_computer;
+    let note = if !gives {
+        said.from_computer
     } else if whole {
         let always = card.is_some_and(|card| card.can_always);
         body.push(stored_chips(app, stored, None));
         buttons.extend(always.then(|| give_all("always", said.always, true).tone(Tone::Primary)));
         buttons.push(give_all("once", said.once, false).tone(if always { Tone::Secondary } else { Tone::Primary }));
-        note = said.only_names;
+        said.only_names
     } else {
         if !stored.is_empty() {
             body.push(group(Some(said.stored_group), theme, stored_chips(app, stored, Some((id, request)))));
@@ -468,9 +472,10 @@ pub(super) fn prompt(app: &Atrium, id: &str, prompt: &PermissionPrompt, cx: &mut
             body.push(group(label, theme, drawn(app, &place, rows, Some(submit), false, cx)));
         }
         buttons.push(Button::new(format!("{base}-give"), said.give).tone(Tone::Primary).disabled(off || !ready(app, id, request)).on_press(on(id, request, give_typed)));
-        note = if can_save { said.only_names } else { said.never };
-    }
-    buttons.push(refuse);
+        if can_save { said.only_names } else { said.never }
+    };
+    // the third button of a card has no ground
+    buttons.push(if buttons.len() == 2 { refuse.tone(Tone::Quiet) } else { refuse });
     let note = words(note, sizes::CAPTION, c.text_faint).mt(-4.0);
     let role = if gives && !whole { "form" } else { "group" };
     col()
@@ -485,7 +490,7 @@ pub(super) fn prompt(app: &Atrium, id: &str, prompt: &PermissionPrompt, cx: &mut
         .child(head)
         .children(why)
         .children(body)
-        .child(actions(buttons.into_iter().map(|button| action(button, theme))))
+        .child(actions(buttons.into_iter().map(|button| button.build(theme))))
         .child(note)
 }
 
@@ -712,4 +717,25 @@ pub fn trigger_keys(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
         .children(held)
         .child(drawn(app, &place, rows, None, false, cx))
         .child(row().w_full().justify_end().child(save))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::env_block;
+
+    fn read(pasted: &str) -> Option<Vec<(String, String)>> {
+        env_block(pasted).map(|entries| entries.into_iter().map(|(name, value)| (name, value.0)).collect())
+    }
+
+    /// reads a pasted .env block, and nothing else as one
+    #[test]
+    fn a_block_of_an_env_file_is_read_and_nothing_else_as_one() {
+        let entry = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+        assert_eq!(read("# keys\nexport A=1\nB = \"two words\"\n\nC='x=y'"), Some(vec![entry("A", "1"), entry("B", "two words"), entry("C", "x=y")]));
+        assert_eq!(read("sk-abc123"), None, "a lone value");
+        assert_eq!(read("A=1\nnot a line"), None);
+        assert_eq!(read("  \n# nothing\n"), None);
+        assert_eq!(read("export=1\r\nD='"), Some(vec![entry("export", "1"), entry("D", "'")]));
+        assert_eq!(read("a base64 key=="), None, "what is before the first = is no name");
+    }
 }

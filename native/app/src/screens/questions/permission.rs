@@ -4,7 +4,7 @@ use atrium_core::protocol::{FileDiff, PermissionDecision, PermissionPrompt, Sess
 use atrium_core::state::list::labels::permission_title;
 use atrium_core::state::thread::diff::{DiffHunk, EditRow, Kind, edit_rows};
 use atrium_core::words::t;
-use rune::{El, ScrollSpec, Shadow, Span, TextStyle, Tx, col, el, rich, row, text};
+use rune::{Color, El, ScrollSpec, Shadow, Span, TextStyle, Tx, col, el, rich, row, text};
 use rune_kit::syntax::{Highlighter, Paint, Syntax, lang_for_path};
 
 use super::{asked, asked_mut, decide, held, key, on, words};
@@ -21,11 +21,6 @@ const MONO_STRONG: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).l
 /// A hairline inside a box.
 pub(super) fn hairline(theme: &Theme) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: theme.colors.tint_2, inset: true }
-}
-
-/// A button of a card, as tall as those of the page.
-pub(super) fn action(button: Button, theme: &Theme) -> El {
-    button.build(theme).h(sizes::CONTROL).px(sizes::SPACE_3)
 }
 
 pub(super) fn actions(buttons: impl IntoIterator<Item = El>) -> El {
@@ -83,7 +78,7 @@ pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt)
         .children(about("reason", &prompt.reason, c.text))
         .children(about("cause", &prompt.cause, c.text_secondary))
         .child(what)
-        .child(actions(buttons.into_iter().chain(always).map(|button| action(button, theme))).mt(10.0))
+        .child(actions(buttons.into_iter().chain(always).map(|button| button.build(theme))).mt(10.0))
         .children(scope.map(|scope| words(scope, sizes::CAPTION, c.text_muted).mt(6.0)))
 }
 
@@ -134,19 +129,23 @@ fn change(app: &Atrium, id: &str, request: &str, diff: &FileDiff) -> El {
 fn line(line: &EditRow, spans: Vec<Span>, digits: usize, theme: &Theme) -> El {
     let c = &theme.colors;
     let (sign, ink, ground) = match line.kind {
-        Kind::Add => ("+", c.reply, Some(c.reply_soft)),
-        Kind::Remove => ("−", c.error, Some(c.error_soft)),
-        Kind::Hunk => ("", c.text_muted, Some(c.working_soft)),
-        _ => (" ", c.text_muted, None),
+        Kind::Add => ("+", c.reply, c.reply.alpha(0.09)),
+        Kind::Remove => ("−", c.error, c.error.alpha(0.09)),
+        Kind::Hunk => ("", c.text_muted, c.tint_1),
+        _ => (" ", c.text_muted, Color::TRANSPARENT),
     };
+    let changed = matches!(line.kind, Kind::Add | Kind::Remove);
+    let words = if changed { c.text.mix(ink, 0.45) } else { c.text };
     // a character of the code's font is six tenths of its size
     let wide = |characters: usize| characters as f32 * sizes::TEXT_XS * 0.6;
     let number = line.number.map_or("⋮".to_owned(), |number| number.to_string());
-    let number = row().w(wide(digits) + 1.0).shrink_by(0.0).justify_end().child(text(number).font(MONO).color(c.text_muted).opacity(0.7));
+    let number = row().w(wide(digits) + 1.0).shrink_by(0.0).justify_end().child(text(number).font(MONO).color(c.tint_4));
     let sign = text(sign).font(MONO).color(ink).w(wide(2) + 2.0).shrink_by(0.0);
-    let code = rich(line.text.clone(), spans).font(MONO).color(c.text).wrap_anywhere().grow(1.0).min_w(0.0);
+    let code = rich(line.text.clone(), spans).font(MONO).color(words).wrap_anywhere().grow(1.0).min_w(0.0);
     let row = row().w_full().px(sizes::SPACE_2).gap(sizes::SPACE_4).items_start().child(number).child(row().grow(1.0).min_w(0.0).items_start().child(sign).child(code));
-    if let Some(ground) = ground { row.fill(ground) } else { row }
+    let row = row.fill(ground);
+    // a bar at its start tells a changed line without its colour
+    if changed { row.child(el().absolute(0.0, 0.0).w(2.0).h_full().fill(ink.alpha(0.65))) } else { row }
 }
 
 /// The colours of each row's code, by the language its file is in.

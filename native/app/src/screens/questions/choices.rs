@@ -14,7 +14,6 @@ use rune::{Cursor, El, Key, KeyEvent, LiveRegion, Mods, Shadow, TextStyle, Tx, c
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 
-use super::permission::action;
 use super::{Asked, asked, asked_mut, decide, give, held, key, lens_of, now, on, words};
 use crate::Atrium;
 use crate::kit::shown::kbd;
@@ -233,6 +232,8 @@ fn one(id: &str, request: &str, question: &Question, state: Option<&Asked>, them
             (!option.description.is_empty()).then(|| words(option.description.clone(), TextStyle::new(sizes::TEXT_XS, sizes::REGULAR).lh(sizes::TEXT_XS * 1.4), c.text_muted));
         let named = words(label.clone(), TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * 1.4), ink);
         let line = choice_row(at + 1, chosen, theme).hover_fill(if chosen { c.tint_2 } else { c.tint_1 }).cursor(Cursor::Pointer);
+        // its number stands by its name, not between the two lines
+        let line = if about.is_some() { line.items_start() } else { line };
         let line = line.child(col().grow(1.0).min_w(0.0).child(named).children(about).a11y_hidden());
         let press = on(id, request, {
             let label = label.clone();
@@ -252,8 +253,8 @@ fn one(id: &str, request: &str, question: &Question, state: Option<&Asked>, them
         .role("tabpanel")
         .label(if question.header.is_empty() { said.question } else { &question.header })
         .child(words(question.question.clone(), TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(sizes::TEXT_MD * 1.4), c.text).pl(2.0).mb(6.0))
-        .children(question.hint.as_deref().filter(|words| !words.is_empty()).map(hint))
-        .children(question.multi_select.then(|| hint(said.several)))
+        .children(question.hint.as_deref().filter(|words| !words.is_empty()).map(|words| hint(words).mt(-4.0)))
+        .children(question.multi_select.then(|| hint(said.several).mt(-4.0)))
         .children(options)
         .child(own)
 }
@@ -358,7 +359,7 @@ fn foot(app: &Atrium, id: &str, prompt: &PermissionPrompt, answers: &BTreeMap<St
         .mt(sizes::SPACE_2)
         .gap(sizes::SPACE_2)
         .items_center()
-        .children(previous.into_iter().chain(decline).map(|button| action(button, theme)))
+        .children(previous.into_iter().chain(decline).map(|button| button.build(theme)))
         .child(status)
-        .child(action(on_goes.on_press(on(id, request, submit)), theme))
+        .child(on_goes.on_press(on(id, request, submit)).build(theme))
 }

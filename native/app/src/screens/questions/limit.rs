@@ -210,7 +210,7 @@ fn away(app: &Atrium, line: &LimitQuestionLine, preferences: Option<&Preferences
     };
     let list = (!alone).then(|| {
         let lines = sessions.iter().map(|session| stopped(id, session, !out(session), theme)).collect::<Vec<_>>();
-        let list = col().key("limit-sessions").w_full();
+        let list = col().key("limit-sessions").w_full().ml(-8.0);
         if sessions.len() > MANY { list.max_h(154.0).scroll(ScrollSpec::default()).children(lines) } else { list.children(lines) }
     });
     let mut buttons = vec![];
