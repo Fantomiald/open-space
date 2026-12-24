@@ -44,11 +44,12 @@ pub struct Prose<'a> {
     writing: bool,
     run_in: Option<&'a str>,
     marks: Vec<Mark>,
+    note: bool,
 }
 
 impl<'a> Prose<'a> {
     pub fn new(key: &'a str, source: &'a str) -> Self {
-        Self { key, source, names: &[], writing: false, run_in: None, marks: vec![] }
+        Self { key, source, names: &[], writing: false, run_in: None, marks: vec![], note: false }
     }
 
     /// What "@" can name here besides the sessions.
@@ -72,6 +73,12 @@ impl<'a> Prose<'a> {
     /// The words a search found.
     pub fn marks(mut self, marks: impl IntoIterator<Item = Mark>) -> Self {
         self.marks = marks.into_iter().collect();
+        self
+    }
+
+    /// A note of the board: smaller, its sections as labels (`.cp-board__prose`).
+    pub fn note(mut self) -> Self {
+        self.note = true;
         self
     }
 
@@ -533,11 +540,18 @@ impl Draw<'_> {
 
     fn words(&mut self, key: &str, source: &str, ink: Color, title: bool) -> El {
         let c = *self.colors();
-        let mut font = self.app.look.choice().thread_text();
+        let mut font = if self.prose.note { sizes::BODY } else { self.app.look.choice().thread_text() };
         if title {
             font.weight = sizes::MEDIUM;
         }
-        let style = style(&c, font, ink);
+        let mut style = style(&c, font, ink);
+        if self.prose.note {
+            let label = |size: f32| TextStyle { size, weight: sizes::SEMIBOLD, line_height: size * 1.25, ..font };
+            style = style.heading_font(2, label(sizes::TEXT_XS)).heading_margin(2, sizes::SPACE_5, sizes::SPACE_2).heading_level_color(2, c.text_muted);
+            style = style.heading_margin(3, sizes::SPACE_4, sizes::SPACE_1).rule_margin(sizes::SPACE_4, sizes::SPACE_4);
+            // the first place found is no more than the others
+            style = style.highlight_current_bg(c.mark).highlight_current_fg(Some(c.mark_text));
+        }
         let first = self.texts;
         let marks: Vec<Mark> = if self.prose.marks.is_empty() {
             vec![]
