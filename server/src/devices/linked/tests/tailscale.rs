@@ -179,4 +179,13 @@ mod cli {
         assert_eq!(stop_serving(&silent.path, NAME, 4848, 4850).await.unwrap(), [443, 8443]);
         assert_eq!(silent.asked(), ["serve status --json"]);
     }
+
+    /// the Tailscale stood in for in scripts/machines-lab says what the server reads
+    #[tokio::test]
+    async fn the_stand_in_of_the_lab_says_what_the_server_reads() {
+        let cli = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/machines-lab/tailscale"));
+        let read = read_tailscale(cli).await;
+        assert_eq!(read.name.as_deref(), Some("box.example.ts.net"));
+        assert_eq!(bridge_served(cli, "box.example.ts.net", 4848).await, Some(true));
+    }
 }

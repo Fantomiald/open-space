@@ -4,21 +4,21 @@ import { back, cut, down, hasDocker, link, reason, restart, up } from './bench.t
 import { check } from './check.ts';
 
 const USAGE = `Usage: node scripts/machines-lab/run.ts up|cut|back|restart|down|check
-  up       a Linux container as the machine, a throwaway server here as the laptop, linked; prints the laptop's page
+  up       two Linux containers, the machine and a throwaway laptop, linked; prints the laptop's page
   cut      drops the network between them
   back     gives it back
   restart  stops and starts the laptop's server
-  down     removes the container, the server and its folder
+  down     removes the containers, their network and the folder
   check    all of it in one go (about 5 minutes)`;
 
 const COMMANDS: Record<string, () => Promise<void>> = {
   async up() {
     await up({ withPage: true });
-    console.log(`Up and linked. The laptop: ${link()}`);
+    console.log(`Up and linked. The laptop: ${await link()}`);
   },
   async cut() { await cut(); console.log('Cut.'); },
   async back() { await back(); console.log('Back.'); },
-  async restart() { await restart(); console.log(`Started again: ${link()}`); },
+  async restart() { await restart(); console.log(`Started again: ${await link()}`); },
   async down() { await down(); console.log('Down.'); },
   async check() { await check(); console.log('All good.'); },
 };

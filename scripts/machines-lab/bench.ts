@@ -1,30 +1,28 @@
-// The lab itself: a Linux container that is the machine, and on this computer a throwaway server that is the laptop,
-// both from this checkout, linked. Everything of the laptop is in one folder under the temporary one.
+// The lab itself: two Linux containers on a network of their own, the machine and a throwaway laptop, both from this
+// checkout, linked. What this computer keeps of it is in one folder under the temporary one.
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { signalTree } from '../../server/process-tree.ts';
-import { ONBOARDING } from '../../server/settings.ts';
 import { openPage } from './page.ts';
 
 const CHECKOUT = path.join(import.meta.dirname, '..', '..');
 const NAME = 'box.example.ts.net';
-/** the container and its image, one per checkout: two copies of the code do not share a lab */
+/** what a data folder says once past the welcome (the server's `ONBOARDING`) */
+const ONBOARDING = 2;
+/** the machine's container, the image and the network, one per checkout: two copies of the code do not share a lab */
 export const BOX = `atrium-lab-${createHash('sha256').update(CHECKOUT).digest('hex').slice(0, 8)}`;
 export const FOLDER = path.join(os.tmpdir(), BOX);
+const LAPTOP = `${BOX}-laptop`;
 const STATE = path.join(FOLDER, 'state.json');
-/** how the laptop's process is told from any other one that got its number since */
-const MARK = `--lab=${FOLDER}`;
 
-interface State { port: number; hooks: number; mods: number; boxPort: number; pid?: number }
+interface State { port: number }
 
 const exec = promisify(execFile);
 /** the docker of the caller's PATH, as a full path */
@@ -47,10 +45,10 @@ function state(): State {
   }
 }
 const keep = (value: State) => writeFileSync(STATE, JSON.stringify(value), { mode: 0o600 });
-const secret = () => readFileSync(path.join(FOLDER, 'office', 'secret'), 'utf8').trim();
-export const link = () => `http://127.0.0.1:${state().port}/pair?secret=${secret()}`;
+const secret = async () => (await docker('exec', LAPTOP, 'cat', '/data/secret')).trim();
+export const link = async () => `http://127.0.0.1:${state().port}/pair?secret=${await secret()}`;
 /** A page of the laptop. */
-export const page = (thread?: Parameters<typeof openPage>[2]) => openPage(state().port, secret(), thread);
+export const page = async (thread?: Parameters<typeof openPage>[2]) => openPage(state().port, await secret(), thread);
 
 async function freePort() {
   const probe = net.createServer().listen(0, '127.0.0.1');
@@ -74,42 +72,18 @@ async function retry<T>(what: string, seconds: number, attempt: () => Promise<T>
 }
 
 export async function startLaptop() {
-  const current = state();
-  const log = openSync(path.join(FOLDER, 'laptop.log'), 'a');
-  // nothing of the caller's environment, so nothing of theirs is read, and no real agent is started
-  const env = {
-    PATH: [path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
-    HOME: path.join(FOLDER, 'home'), PORT: String(current.port), OFFICE_HOOKS_PORT: String(current.hooks), OFFICE_MODS_PORT: String(current.mods),
-    OFFICE_DIR: path.join(FOLDER, 'office'), OFFICE_ROOTS: path.join(FOLDER, 'home'),
-    CLAUDE_BIN: path.join(CHECKOUT, 'scripts', 'bench', 'fake-claude.ts'),
-    NODE_EXTRA_CA_CERTS: path.join(FOLDER, 'cert.pem'), LAB_NAME: NAME, LAB_PORT: String(current.boxPort),
-  };
-  const server = spawn(process.execPath, ['--import', pathToFileURL(path.join(import.meta.dirname, 'preload.ts')).href, 'server/index.ts', MARK], { cwd: CHECKOUT, env, detached: true, stdio: ['ignore', log, log] });
-  closeSync(log);
-  server.unref();
-  keep({ ...current, pid: server.pid! });
+  const { port } = state();
+  await docker('start', LAPTOP);
   await retry('the laptop', 30, async () => {
-    if (server.exitCode !== null) throw new Error(readFileSync(path.join(FOLDER, 'laptop.log'), 'utf8').slice(-2000));
-    await fetch(`http://127.0.0.1:${current.port}/`, { signal: AbortSignal.timeout(1000) });
-    secret();
+    if ((await docker('inspect', '-f', '{{.State.Running}}', LAPTOP)).trim() !== 'true') throw new Error(await docker('logs', '--tail', '30', LAPTOP));
+    await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) });
+    await secret();
   });
 }
 
-export const laptopPid = () => state().pid;
-
-/** Whether this process is the laptop's, still running (and not another one that got its number). */
-export async function laptopRuns(pid: number | undefined) {
-  if (!pid) return false;
-  return exec('/bin/ps', ['-p', String(pid), '-o', 'command=']).then(({ stdout }) => stdout.includes(MARK), () => false);
-}
-
+/** Asked to end, as `tailscale` and the rest of a computer would: the server's own shutdown gives up after 10 s. */
 export async function stopLaptop() {
-  const { pid } = state();
-  if (!await laptopRuns(pid)) return;
-  signalTree(pid, 'SIGTERM');
-  // the server's own shutdown gives up after 10 s
-  for (let waited = 0; waited < 120 && await laptopRuns(pid); waited++) await sleep(100);
-  signalTree(pid, 'SIGKILL');
+  await docker('stop', '-t', '12', LAPTOP);
 }
 
 /** The network between the two, each way on its own: `out` is what the machine sends. */
@@ -135,8 +109,8 @@ export async function restart() {
 
 /** `npm run machine -- link` on the machine, its address pasted in the laptop, the digits compared, then yes. */
 async function pair() {
-  await inBox('node', 'scripts/machine.ts', 'on');
-  const command = spawn(DOCKER, ['exec', '-i', BOX, 'node', 'scripts/machine.ts', 'link'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  await inBox('atrium-server', 'machine', 'on');
+  const command = spawn(DOCKER, ['exec', '-i', BOX, 'atrium-server', 'machine', 'link'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const desk = await page();
   try {
     let said = '';
@@ -200,12 +174,25 @@ export function downOnSignal() {
 
 /** In a process group of its own: a Ctrl+C that cut it short could still leave the container it was making. */
 async function runBox() {
-  const command = spawn(DOCKER, ['run', '-d', '--init', '--name', BOX, '-p', '127.0.0.1::443', BOX], { detached: true, stdio: ['ignore', 'ignore', 'inherit'], timeout: 60_000 });
+  const command = spawn(DOCKER, ['run', '-d', '--init', '--name', BOX, '--network', BOX, '--network-alias', NAME, BOX], { detached: true, stdio: ['ignore', 'ignore', 'inherit'], timeout: 60_000 });
   const [code] = await once(command, 'exit') as [number | null];
   if (code !== 0) throw new Error('the container of the machine did not start');
 }
 
-/** The page the laptop serves is the built one: built again, so that it is this checkout's. */
+/** The laptop's container, with its data folder and the certificate it trusts, not started yet. */
+async function makeLaptop() {
+  const port = await freePort();
+  // the Tailscale of the image is the machine's: the laptop has none
+  await docker('create', '--init', '--name', LAPTOP, '--network', BOX, '-p', `127.0.0.1:${port}:${port}`,
+    '-e', `PORT=${port}`, '-e', 'NODE_EXTRA_CA_CERTS=/lab/cert.pem', '-e', 'OFFICE_TAILSCALE=/nowhere',
+    BOX, 'node', 'scripts/machines-lab/laptop.ts');
+  await docker('cp', `${BOX}:/lab/cert.pem`, path.join(FOLDER, 'cert.pem'));
+  await docker('cp', path.join(FOLDER, 'cert.pem'), `${LAPTOP}:/lab/cert.pem`);
+  await docker('cp', path.join(FOLDER, 'settings.json'), `${LAPTOP}:/data/settings.json`);
+  keep({ port });
+}
+
+/** The page a computer serves is the built one: built again, so that it is this checkout's. */
 async function buildPage() {
   await exec(process.execPath, [path.join(CHECKOUT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'warn'], { cwd: CHECKOUT, timeout: 180_000, signal: stopping.signal });
 }
@@ -223,28 +210,28 @@ export async function up({ withPage = false } = {}) {
   const done = downOnSignal();
   try {
     writeFileSync(OWNER, owner);
-    mkdirSync(path.join(FOLDER, 'home'));
-    mkdirSync(path.join(FOLDER, 'office'), { mode: 0o700 });
-    writeFileSync(path.join(FOLDER, 'office', 'settings.json'), JSON.stringify({ onboarded: true, onboarding: ONBOARDING, language: 'en' }));
+    writeFileSync(path.join(FOLDER, 'settings.json'), JSON.stringify({ onboarded: true, onboarding: ONBOARDING, language: 'en' }));
     // once the folder is there, so that a `down` during this long step stops the run
     if (withPage) await buildPage();
     const build = spawn(DOCKER, ['build', '-q', '-t', BOX, '-f', 'scripts/machines-lab/Dockerfile', '.'], { cwd: CHECKOUT, stdio: ['ignore', 'ignore', 'inherit'], signal: stopping.signal });
     const [code] = await once(build, 'exit') as [number];
     if (code !== 0) throw new Error('the image of the machine did not build');
     stillMine();
-    // one left by a lab whose folder is gone (a restart of this computer)
-    await docker('rm', '-f', BOX).catch(() => {});
+    // those left by a lab whose folder is gone (a restart of this computer)
+    await docker('rm', '-f', LAPTOP, BOX).catch(() => {});
+    await docker('network', 'inspect', BOX).catch(() => docker('network', 'create', BOX));
     // again, with nothing awaited before the start: a lab taken down meanwhile gets no container
     stillMine();
     starting = runBox();
     await starting;
     await retry('the machine', 30, async () => {
       if ((await docker('inspect', '-f', '{{.State.Running}}', BOX)).trim() !== 'true') throw new Error(await docker('logs', '--tail', '30', BOX));
-      await inBox('node', 'scripts/machine.ts', 'status');
+      await inBox('atrium-server', 'machine', 'status');
     });
-    await docker('cp', `${BOX}:/lab/cert.pem`, path.join(FOLDER, 'cert.pem'));
-    const boxPort = Number((await docker('port', BOX, '443/tcp')).split('\n')[0]!.split(':').pop());
-    keep({ port: await freePort(), hooks: await freePort(), mods: await freePort(), boxPort });
+    if (withPage) await docker('cp', path.join(CHECKOUT, 'dist'), `${BOX}:/app/dist`);
+    stillMine();
+    await makeLaptop();
+    if (withPage) await docker('cp', path.join(CHECKOUT, 'dist'), `${LAPTOP}:/app/dist`);
     stillMine();
     await startLaptop();
     await pair();
@@ -260,13 +247,14 @@ export async function up({ withPage = false } = {}) {
 let takingDown: Promise<void> | undefined;
 
 async function takeDown() {
-  if (existsSync(STATE)) await stopLaptop();
   rmSync(FOLDER, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   // its failure is said by the run that asked for it
   await starting.catch(() => {});
-  await docker('rm', '-f', BOX).catch((error: unknown) => {
-    throw new Error(`the container ${BOX} could not be removed, run down again once Docker answers: ${reason(error)}`);
+  // `rm -f` of a container that is not there succeeds
+  await docker('rm', '-f', LAPTOP, BOX).catch((error: unknown) => {
+    throw new Error(`the containers ${BOX} could not be removed, run down again once Docker answers: ${reason(error)}`);
   });
+  await docker('network', 'rm', BOX).catch(() => {});
 }
 
 /** Leaves no container, process or folder (the image stays, for the next time). Asked twice at once, done once. */

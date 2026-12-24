@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const SKIPPED = new Set(['node_modules', 'dist', 'out', '.git', 'fixtures']);
+const SKIPPED = new Set(['node_modules', 'dist', 'out', '.git', 'fixtures', 'target']);
 
 /** Every file under `dir` whose name ends with one of `extensions`, tests left out, as a path with forward slashes on every system. */
 function filesIn(dir: string, extensions: string[]): string[] {
@@ -42,6 +42,22 @@ function unreadKeys(dictionary: unknown, sources: string[], prefix: string): str
   return unread.filter((path) => !unread.some((other) => other !== path && path.startsWith(`${other}.`)));
 }
 
+/**
+ * The server's texts never read: a field of the tree under `ServerDictionary` (server/src/i18n/words.rs) that no other
+ * source of the server names. A group that is also read by key (`fn get`) counts as read whole.
+ */
+export function unreadServerTexts(words: string, sources: string[]): string[] {
+  const groups = new Map([...words.matchAll(/^pub struct (\w+)(?:<[^>]*>)? \{\n([\s\S]*?)^\}/gm)]
+    .map((found) => [found[1], [...found[2].matchAll(/^\s*pub (?:r#)?(\w+): (?:&'static )?(\w+)?/gm)].map((field) => ({ name: field[1], type: field[2] }))]));
+  const byKey = new Set([...words.matchAll(/^impl (\w+) \{\n(?:(?!^\})[\s\S])*?fn get\(/gm)].map((found) => found[1]));
+  const named = new Set(sources.flatMap((text) => [...text.matchAll(/\.\s*(?:r#)?([a-z_]\w*)/g)].map((found) => found[1])));
+  const walk = (group: string, at: string): string[] => (groups.get(group) ?? []).flatMap(({ name, type }) => {
+    if (!named.has(name)) return [`${at}.${name}`];
+    return type && !byKey.has(type) ? walk(type, `${at}.${name}`) : [];
+  });
+  return walk('ServerDictionary', 'st');
+}
+
 /** An exported component (a PascalCase function or constant of a .tsx file) named in no other file and only once in its own. */
 function unusedComponents(files: string[]): string[] {
   const texts = new Map(files.map((file) => [file, read(file)]));
@@ -66,30 +82,34 @@ function unstyledClasses(components: string[], styles: string[]): string[] {
 
 const allow: Record<string, string> = JSON.parse(read('scripts/orphans-allow.json'));
 const pageSources = filesIn('src', ['.ts', '.tsx']).filter((file) => !file.startsWith('src/i18n/'));
-const serverSources = [...filesIn('server', ['.ts']), ...filesIn('shared', ['.ts'])].filter((file) => !file.startsWith('server/i18n/'));
 const pageTexts = pageSources.map(read);
-const serverTexts = serverSources.map(read);
+/** the server's sources but its dictionaries, their tests left out */
+const serverTexts = ['server/src', 'server/shared/src'].flatMap((folder) => filesIn(folder, ['.rs']))
+  .filter((file) => !file.startsWith('server/src/i18n/') && !/[/_]tests?(\/|\.rs$)/.test(file)).map(read);
 
-const { t: fr } = await import('../src/i18n/index.ts');
-const { fr: serverFr } = await import('../server/i18n/fr.ts');
+async function main() {
+  const { t: fr } = await import('../src/i18n/index.ts');
+  const found: Record<string, string[]> = {
+    'Composants jamais affichés': unusedComponents(filesIn('src', ['.ts', '.tsx'])),
+    'Textes jamais lus (page)': unreadKeys(fr, pageTexts, 't'),
+    'Textes jamais lus (serveur)': unreadServerTexts(read('server/src/i18n/words.rs'), serverTexts),
+    'Classes sans style': unstyledClasses(filesIn('src', ['.tsx']), filesIn('src', ['.css'])),
+  };
 
-const found: Record<string, string[]> = {
-  'Composants jamais affichés': unusedComponents(filesIn('src', ['.ts', '.tsx'])),
-  'Textes jamais lus (page)': unreadKeys(fr, pageTexts, 't'),
-  'Textes jamais lus (serveur)': unreadKeys(serverFr, serverTexts, 'st'),
-  'Classes sans style': unstyledClasses(filesIn('src', ['.tsx']), filesIn('src', ['.css'])),
-};
-
-let failed = false;
-for (const [title, items] of Object.entries(found)) {
-  const left = items.filter((item) => !(item in allow));
-  if (!left.length) continue;
-  failed = true;
-  console.error(`${title} (${left.length}) :\n${left.map((item) => `  ${item}`).join('\n')}`);
+  let failed = false;
+  for (const [title, items] of Object.entries(found)) {
+    const left = items.filter((item) => !(item in allow));
+    if (!left.length) continue;
+    failed = true;
+    console.error(`${title} (${left.length}) :\n${left.map((item) => `  ${item}`).join('\n')}`);
+  }
+  const stale = Object.keys(allow).filter((item) => !Object.values(found).some((items) => items.includes(item)));
+  if (stale.length) {
+    console.warn(`Exceptions devenues inutiles dans scripts/orphans-allow.json, à retirer :\n${stale.map((item) => `  ${item}`).join('\n')}`);
+  }
+  if (failed) process.exit(1);
+  console.log('Aucun orphelin.');
 }
-const stale = Object.keys(allow).filter((item) => !Object.values(found).some((items) => items.includes(item)));
-if (stale.length) {
-  console.warn(`Exceptions devenues inutiles dans scripts/orphans-allow.json, à retirer :\n${stale.map((item) => `  ${item}`).join('\n')}`);
-}
-if (failed) process.exit(1);
-console.log('Aucun orphelin.');
+
+// run as a command, not loaded by its test
+if (import.meta.main) await main();

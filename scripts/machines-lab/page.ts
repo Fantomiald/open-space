@@ -3,7 +3,7 @@
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { WebSocket } from 'ws';
-import { SESSION_COOKIE } from '../../server/security.ts';
+import { SESSION_COOKIE } from '../../shared/devices.ts';
 import type { MachineInfo, MachineLinking } from '../../shared/machines.ts';
 import type { ClientMessage, LoggedEvent, ServerMessage, SessionInfo } from '../../shared/protocol.ts';
 import { appendLive, mergeLog } from '../../src/state/log.ts';
