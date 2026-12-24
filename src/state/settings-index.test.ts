@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { deviceScope } from '../../server/device-scope.ts';
+import type { DeviceScope } from '../../shared/devices.ts';
 import { SETTINGS_SECTIONS } from './sessions.ts';
 import { ROWS, rowShown, sectionsShown, settingEntries, typedNumber } from './settings-index.ts';
 
+// what the server tells a phone it may do, as written down and checked there (server/src/devices/linked/tests/rules.rs)
+const { scopes } = JSON.parse(readFileSync(new URL('../../server/fixtures/device-rules.json', import.meta.url), 'utf8')) as { scopes: Record<'everything' | 'full', DeviceScope> };
+
 describe('the settings a linked phone shows', () => {
   it('are General, Appearance (its window style and thread font), Usage and About only, whatever the computer allows it', () => {
-    const everything = deviceScope({ notes: true, files: true, branches: true, triggers: true, preferences: true, full: false });
-    assert.deepEqual(sectionsShown(everything, SETTINGS_SECTIONS), ['general', 'office', 'usage', 'about']);
+    assert.deepEqual(sectionsShown(scopes.everything, SETTINGS_SECTIONS), ['general', 'office', 'usage', 'about']);
   });
 
   it('are every section with full access, as on the computer but Machines, and its notifications row is still shown', () => {
-    const full = deviceScope({ notes: false, files: false, branches: false, triggers: false, preferences: false, full: true });
+    const { full } = scopes;
     assert.deepEqual(sectionsShown(full, SETTINGS_SECTIONS), sectionsShown(null, SETTINGS_SECTIONS).filter((section) => section !== 'machines'));
     assert.equal(rowShown(full, 'pushPhone'), true);
     assert.equal(rowShown(null, 'pushPhone'), false);
@@ -20,7 +23,7 @@ describe('the settings a linked phone shows', () => {
 
 describe('the Machines section', () => {
   it('is on a browser of this computer, found by the search there, and on no phone: the server takes these messages from none', () => {
-    const full = deviceScope({ notes: false, files: false, branches: false, triggers: false, preferences: false, full: true });
+    const { full } = scopes;
     const found = (scope: Parameters<typeof settingEntries>[0]) => settingEntries(scope).some((entry) => entry.section === 'machines' && /ssh|server|vps/i.test(entry.words));
     assert.ok(sectionsShown(null, SETTINGS_SECTIONS).includes('machines'));
     assert.equal(found(null), true);
@@ -33,7 +36,7 @@ describe('the number of live sessions', () => {
   it('is a row of Sessions, shown where the setting may be changed', () => {
     assert.equal(ROWS.maxLive, 'sessions');
     assert.equal(rowShown(null, 'maxLive'), true);
-    const limited = deviceScope({ notes: true, files: true, branches: true, triggers: true, preferences: true, full: false });
+    const limited = scopes.everything;
     assert.equal(rowShown(limited, 'maxLive'), false);
   });
 });

@@ -1,4 +1,4 @@
-//! The agent's tools (server/computer-mcp.ts): the MCP server `computer` a session's agent gets while the Mac apps are on
+//! The agent's tools: the MCP server `computer` a session's agent gets while the Mac apps are on
 //! for it, and, in `switch`, what the server needs around Computers. Whether an action is done is not decided here:
 //! Computers judges each one against the screen.
 //!

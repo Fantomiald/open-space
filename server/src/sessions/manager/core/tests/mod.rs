@@ -1,4 +1,4 @@
-//! The tests of server/sessions.test.ts that open, save and close sessions, on a list given scripted processes and fake deps.
+//! The tests of the old `sessions.test.ts` that open, save and close sessions, on a list given scripted processes and fake deps.
 
 mod create;
 mod mentions;

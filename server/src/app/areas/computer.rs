@@ -1,4 +1,4 @@
-//! The Mac apps: Computers, as server/index.ts gives it to the sessions, the pages and the server's addresses.
+//! The Mac apps: Computers, as the app gives it to the sessions, the pages and the server's addresses.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;

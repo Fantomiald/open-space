@@ -102,7 +102,7 @@ export async function measureRound(here: Throwaway, project: string, openScreen:
 if (import.meta.main) {
   const project = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, '..', '..', '..'));
   const server = programOf(project);
-  const missing = [server ? path.relative(project, server) : 'server/index.ts', 'node_modules', 'dist/index.html'].find((file) => !existsSync(path.join(project, file)));
+  const missing = [server ? path.relative(project, server) : 'server/src/app/mod.rs', 'node_modules', 'dist/index.html'].find((file) => !existsSync(path.join(project, file)));
   if (missing || process.platform === 'win32') {
     console.error(missing ? `${project} has no ${missing}: it takes a checkout after npm ci, npm run build and node scripts/server.ts app` : 'the bench runs on macOS and Linux');
     process.exit(1);

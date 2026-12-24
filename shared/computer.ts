@@ -1,5 +1,5 @@
 // Computer use: a session's agent uses the apps of the Mac. These are the types the server and the page share.
-// What may be done is decided by server/computer-gate.ts.
+// What may be done is decided by server/src/computer/.
 
 export interface ComputerApp {
   /** '' when macOS gives the app none */

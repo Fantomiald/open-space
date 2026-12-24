@@ -31,7 +31,7 @@ jobs:
         run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - run: node scripts/server-rs.ts archive ${{ matrix.system }}
+      - run: node scripts/server.ts archive ${{ matrix.system }}
       - uses: actions/upload-artifact@v4
         with:
           name: server-${{ matrix.system }}

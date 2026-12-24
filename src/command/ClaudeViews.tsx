@@ -1,5 +1,5 @@
 // The session panel's own views of what its Claude Code knows, opened by /mcp, /context and /usage: Claude Code only
-// answers them with a line of text in -p (or not at all for /mcp), so Open Space asks it directly (server/inspect.ts).
+// answers them with a line of text in -p (or not at all for /mcp), so Open Space asks it directly (server/src/claude/stream/inspect.rs).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ContextCategory, ContextUsage, McpAction, McpServer, McpState, UsageLimit, UsageReport, UsageShare } from '../../shared/protocol.ts';
 import { locale, t } from '../i18n/index.ts';
@@ -63,7 +63,7 @@ export function McpView({ sessionId, cwd, onBack }: ViewProps & { cwd: string })
   // the server an action was asked for, until the next answer; the servers a sign-in was opened for
   const [working, setWorking] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState<ReadonlySet<string>>(new Set());
-  // a linked phone sees the MCP servers, it never connects nor turns one on or off (server/device-scope.ts)
+  // a linked phone sees the MCP servers, it never connects nor turns one on or off (server/src/devices/linked/device_scope.rs)
   const acts = useCan('mcpAction');
   useEffect(() => { setWorking(null); }, [servers]);
 

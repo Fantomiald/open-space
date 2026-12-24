@@ -1,4 +1,4 @@
-//! server/messengers.test.ts, what of it is about links, commands, messages in, keys and the agent. What needs the news
+//! The old `messengers.test.ts`, what of it is about links, commands, messages in, keys and the agent. What needs the news
 //! or the buttons of a wait is carried with them.
 
 use std::{rc::Rc, time::Duration};

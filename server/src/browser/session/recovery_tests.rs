@@ -1,4 +1,4 @@
-//! server/browser-recovery.test.ts
+//! The old `browser-recovery.test.ts`
 
 use std::cell::Cell;
 use std::rc::Rc;

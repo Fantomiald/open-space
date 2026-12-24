@@ -1,6 +1,6 @@
-// Which tests of the TypeScript server have not been carried over to the Rust one (server-rs/).
+// Which tests of the TypeScript server have not been carried over to the Rust one (server/).
 //
-//   node scripts/tests-carried.ts server/once.test.ts server/config.test.ts
+//   node scripts/tests-carried.ts the old `once.test.ts` the old `config.test.ts`
 //
 // A Rust test carries the title of the test it comes from in its doc comment, one title a line:
 //
@@ -8,7 +8,7 @@
 //   #[test]
 //   fn refuses_a_wrong_host() {}
 //
-// A test that cannot apply in Rust is excused, with its reason, anywhere in server-rs/:
+// A test that cannot apply in Rust is excused, with its reason, anywhere in server/:
 //
 //   // not carried: the exact title
 //   // because: why

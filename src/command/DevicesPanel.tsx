@@ -5,8 +5,8 @@
 // both match. "Link a computer" does the same for another computer running Atrium, with an
 // address to copy instead of the QR code. Then the list: each device's name, phone or computer, when it was added and last seen, from where, and the way to
 // rename or revoke one, or all of them. Last, what the phones may do beyond following and driving the sessions
-// (Preferences.devicePermissions, server/device-scope.ts), and what their notifications say (Preferences.pushDetail,
-// server/push.ts): each phone turns its own on, the list shows which did. Only the browsers of this computer get this panel (and the
+// (Preferences.devicePermissions, server/src/devices/linked/device_scope.rs), and what their notifications say (Preferences.pushDetail,
+// server/src/devices/push/): each phone turns its own on, the list shows which did. Only the browsers of this computer get this panel (and the
 // messages behind it), and a phone the desktop gave full access, without the permissions nor "Link a computer": both are the computer's only.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { accessShown, type AccessState } from '../../shared/access.ts';

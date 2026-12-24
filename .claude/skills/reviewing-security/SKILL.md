@@ -11,12 +11,12 @@ Read the branch's whole diff (`git diff origin/main...HEAD`), not only the files
 
 ## 1. Who can call what
 
-For every new client message (`shared/protocol.ts`), MCP tool (`server/mcp.ts`), parameter of an existing tool or setting (`Preferences`), fill this table in your review:
+For every new client message (`shared/protocol.ts`), MCP tool (`server/src/mcp/`), parameter of an existing tool or setting (`Preferences`), fill this table in your review:
 
 | Caller | Where it is decided | Can it? |
 |---|---|---|
-| The computer's page (master cookie) | `server/security.ts` | |
-| A linked device, limited access | allow list of `server/device-scope.ts` | |
+| The computer's page (master cookie) | `server/src/web/security/` | |
+| A linked device, limited access | allow list of `server/src/devices/linked/device_scope.rs` | |
 | A linked device, full access | `devicePermissions.full` | |
 | A session, through MCP (caller `session`) | `audienceOf`, the tool's `for:` | |
 | A bot (caller `messenger`) | same | |
@@ -32,12 +32,12 @@ A parameter that runs code or decides how it runs belongs to the page and the ex
 
 ## 3. Folders and trust
 
-- Every path from the client or an agent goes through `server/paths.ts` (realpath, roots).
-- Every folder that runs code (hooks, `.mcp.json`, an agent's config such as `opencode.json`) waits for the user's word (`server/trust.ts`). A worktree, a branch or a moved session goes through that check again: a branch brings its own config.
+- Every path from the client or an agent goes through `server/src/files/guard/paths.rs` (realpath, roots).
+- Every folder that runs code (hooks, `.mcp.json`, an agent's config such as `opencode.json`) waits for the user's word (`server/src/files/guard/trust.rs`). A worktree, a branch or a moved session goes through that check again: a branch brings its own config.
 
 ## 4. Key files and secrets
 
-- The secret files of `OFFICE_DIR` are listed in one place (`HIDDEN_FILES`, `server/index.ts`). A new secret file goes there, or into the vault.
+- The secret files of `OFFICE_DIR` are listed in one place (`hidden_files`, `server/src/app/areas/mcp.rs`). A new secret file goes there, or into the vault.
 - A path comparison normalises `~`, `$HOME`, case and links. A read an agent makes without asking for permission is a risk; if the PR accepts it, `docs/ARCHITECTURE.md` says so, with the exact list of files.
 - No secret in `settings.json`: sessions can read it. No secret in an error message or in the stderr tail shown to devices.
 

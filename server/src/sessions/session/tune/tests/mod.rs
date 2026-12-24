@@ -1,4 +1,4 @@
-//! The tests of server/sessions.test.ts on a session's settings, name and Remote Control, on the core's scripted process.
+//! The tests of the old `sessions.test.ts` on a session's settings, name and Remote Control, on the core's scripted process.
 
 mod names;
 mod process;

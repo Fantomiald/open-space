@@ -1,4 +1,4 @@
-//! server/devices.ts: the devices linked to this computer (a phone or another computer, through `tailscale serve`), each
+//! The devices linked to this computer (a phone or another computer, through `tailscale serve`), each
 //! with a token of its own, of which only the hash is kept, and the public half of a key its browser keeps (WebCrypto
 //! P-256, not extractable). The token rides in a cookie; before each WebSocket the browser also signs a nonce the server
 //! just gave it, so a copied cookie is not enough. Linking goes through an offer the desktop shows as a QR code (2 min,

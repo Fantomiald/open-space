@@ -1,4 +1,4 @@
-//! server/wakes.test.ts, what it says of a pipeline: an agent woken while the places are full, its messages going through
+//! The old `wakes.test.ts`, what it says of a pipeline: an agent woken while the places are full, its messages going through
 //! Wakes as the server wires them.
 
 use std::cell::Cell;

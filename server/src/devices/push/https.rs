@@ -1,4 +1,4 @@
-//! The connection to the push services (`fetch` in server/push.ts): one HTTPS POST on a connection of its own, to the
+//! The connection to the push services (`fetch` in server/src/devices/push/): one HTTPS POST on a connection of its own, to the
 //! allowlist and nowhere else, no redirect followed, through the proxy Node would take (NODE_USE_ENV_PROXY).
 
 use std::{io, pin::pin};

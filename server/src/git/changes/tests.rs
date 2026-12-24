@@ -1,4 +1,4 @@
-//! server/changes.test.ts, with a few checks of what JavaScript did without saying.
+//! The old `changes.test.ts`, with a few checks of what JavaScript did without saying.
 
 use std::fs;
 use std::path::{Path, PathBuf};

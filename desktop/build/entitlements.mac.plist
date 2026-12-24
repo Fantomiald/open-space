@@ -7,7 +7,7 @@
   <true/>
   <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
   <true/>
-  <!-- osascript for the terminal (server/desktop.ts) -->
+  <!-- osascript for the terminal (server/src/terminal/desktop.rs) -->
   <key>com.apple.security.automation.apple-events</key>
   <true/>
   <key>com.apple.security.device.audio-input</key>

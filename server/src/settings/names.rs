@@ -1,4 +1,4 @@
-//! The name of a new session and its draft title (server/names.ts).
+//! The name of a new session and its draft title.
 
 use std::collections::HashSet;
 

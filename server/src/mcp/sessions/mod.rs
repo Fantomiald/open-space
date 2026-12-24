@@ -1,4 +1,4 @@
-//! The tools about sessions, settings, lists, mods, pull requests and external agents (server/mcp.ts). Who is given
+//! The tools about sessions, settings, lists, mods, pull requests and external agents. Who is given
 //! which tool is the server's to decide (mcp/server), as in the old one.
 
 use futures_util::FutureExt;

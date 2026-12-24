@@ -1,4 +1,4 @@
-//! The first half of server/forges.test.ts: what the addresses and the CLIs say (shapes taken from gh 2.105 and gt 2.0).
+//! The first half of the old `forges.test.ts`: what the addresses and the CLIs say (shapes taken from gh 2.105 and gt 2.0).
 
 use serde_json::{Value, json};
 use shared::types::{ChecksState, Forge, ForgeAccount, ForgeStatus, PullRequestState, ReviewState};

@@ -1,4 +1,4 @@
-//! Checking what a page sends (server/messages.ts). Nothing from the network is trusted: an unknown or malformed message
+//! Checking what a page sends. Nothing from the network is trusted: an unknown or malformed message
 //! is dropped (`None`), and a string is bounded, counted in UTF-16 units as the page counts it.
 
 use serde_json::Value;

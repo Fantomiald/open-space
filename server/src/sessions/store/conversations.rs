@@ -1,4 +1,4 @@
-//! The Claude Code conversations already on disk for a folder (server/conversations.ts), to reopen one with --resume.
+//! The Claude Code conversations already on disk for a folder, to reopen one with --resume.
 //! Claude Code keeps each one as
 //! ~/.claude/projects/<the folder, every character but letters and digits turned into "-">/<session id>.jsonl.
 //! That format is Claude Code's own and undocumented: only a few fields are read, from the start of a file (its title and

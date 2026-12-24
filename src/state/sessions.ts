@@ -174,7 +174,7 @@ export interface CommandPostState {
   devices: DevicesState;
   /** the places of the live sessions and who waits for one, told to the computer's pages and full devices; null before */
   places: Extract<ServerMessage, { t: 'places' }> | null;
-  /** this page is a linked device's (a phone, server/devices.ts): what it may do is limited, Settings > Devices is not for it */
+  /** this page is a linked device's (a phone, server/src/devices/linked/devices.rs): what it may do is limited, Settings > Devices is not for it */
   device: { id: string; name: string } | null;
   /** on a linked device, its notifications as the server holds them (src/lib/push.ts): the key to subscribe with, and whether it holds a subscription */
   push: { key: string; on: boolean } | null;
@@ -191,7 +191,7 @@ export interface CommandPostState {
   directories: string[];
   /** what each session changed in its files, as last asked for */
   changes: Record<string, SessionChanges>;
-  /** the sessions' browsers that are running, by browserId: their own and their testers' (see server/browser.ts) */
+  /** the sessions' browsers that are running, by browserId: their own and their testers' (see server/src/browser/) */
   browsers: Record<string, BrowserState>;
   /** a Chrome to launch was found on the computer */
   browserAvailable: boolean;
@@ -273,7 +273,7 @@ export interface CommandPostState {
   /** the catalog's agents whose program is on the computer, by id (shared/agent-catalog-data.ts) */
   catalogFound: string[];
   workerDetails: Partial<Record<WorkerCli, WorkerDetails>>;
-  /** the questions of Claude's usage limit still open (server/limit-question.ts) */
+  /** the questions of Claude's usage limit still open (server/src/agents/specs/limit_question.rs) */
   limitQuestions: LimitQuestion[];
   /** what Claude Code runs with where Open Space sets nothing, and its output styles */
   claudeDefaults: ClaudeDefaults;

@@ -1,4 +1,4 @@
-//! Carried over from server/computer.test.ts. Nothing here touches the Mac: fake-computer.mjs stands in for the driver
+//! Carried over from the old `computer.test.ts`. Nothing here touches the Mac: fake-computer.mjs stands in for the driver
 //! and for the watcher, on the computer's own node.
 
 use std::cell::{Cell, RefCell};

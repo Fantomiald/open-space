@@ -1,5 +1,5 @@
 //! The program from outside, as whoever starts it sees it: what it prints, what a page hears, how it stops. The contract
-//! tests of `contract/` are run on it too.
+//! tests of `contract/` judge it too (`npm run contract`).
 //!
 //! Never with `--open`: it opens a browser of this computer.
 
@@ -293,13 +293,4 @@ fn the_machine_command_starts_no_server_and_talks_to_the_one_running() {
     let said = home.command(&["machine", "status"]).output().unwrap();
     assert!(said.status.success(), "{}", String::from_utf8_lossy(&said.stderr));
     assert!(String::from_utf8_lossy(&said.stdout).starts_with("Remote access is off."));
-}
-
-/// Every test of `contract/`, on this program. `cargo test --test contract -- --ignored`, once `npm ci` and
-/// `npm run build` are done: kept out of `npm test`, which runs before the build.
-#[test]
-#[ignore = "needs npm ci and npm run build"]
-fn passes_the_contract_tests() {
-    let status = Command::new("node").args(["--test", "contract/**/*.test.ts"]).current_dir(repository()).env("ATRIUM_SERVER_CMD", PROGRAM).status().unwrap();
-    assert!(status.success());
 }

@@ -1,4 +1,4 @@
-//! Start and stop (server/index.ts): what is read and in what order, the three ports, what is printed, the signals.
+//! Start and stop: what is read and in what order, the three ports, what is printed, the signals.
 
 mod open;
 

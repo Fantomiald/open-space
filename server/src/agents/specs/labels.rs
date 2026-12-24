@@ -1,4 +1,4 @@
-//! `agentLabel` and `setAddedAgents` of server/workers/registry.ts: what an agent is called in the words of the server.
+//! `agentLabel` and `setAddedAgents`: what an agent is called in the words of the server.
 
 use std::cell::RefCell;
 

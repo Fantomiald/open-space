@@ -1,4 +1,4 @@
-//! server/handoff.ts: what a provider taking a session over is told.
+//! What a provider taking a session over is told.
 
 use shared::types::{LoggedEvent, OfficeEvent};
 

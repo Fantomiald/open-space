@@ -1,4 +1,4 @@
-//! The tests of server/sessions.test.ts on the usage limit across the sessions and on the Claude accounts, on a list
+//! The tests of the old `sessions.test.ts` on the usage limit across the sessions and on the Claude accounts, on a list
 //! given scripted processes and fake deps.
 //!
 //! An agent's own process is started by the part of the list on browsers and agents: these tests do not count on one,

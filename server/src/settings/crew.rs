@@ -1,4 +1,4 @@
-//! The crew file, now only the user's first name (server/crew.ts).
+//! The crew file, now only the user's first name.
 
 use std::fs;
 use std::io;

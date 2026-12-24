@@ -1,4 +1,4 @@
-//! server/limit-question.ts: the questions the usage limit asks.
+//! The questions the usage limit asks.
 
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;

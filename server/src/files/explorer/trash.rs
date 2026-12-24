@@ -1,4 +1,4 @@
-//! The user's Trash (macOS), the Recycle Bin (Windows), or a plain delete where there is neither (server/trash.ts).
+//! The user's Trash (macOS), the Recycle Bin (Windows), or a plain delete where there is neither.
 
 use std::fs;
 use std::io;

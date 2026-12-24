@@ -1,4 +1,4 @@
-//! server/machine-notices.ts: which sessions of a machine start to wait for the user, read from what its standing link
+//! Which sessions of a machine start to wait for the user, read from what its standing link
 //! hears (mod.rs): a permission or a question, an end of turn, an error. A local session says so itself; a machine's is
 //! read from its snapshots, so that what was told stays told when the link drops and comes back.
 

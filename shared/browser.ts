@@ -1,19 +1,19 @@
-// The browser each session may drive (see server/browser.ts): what the page shows of it and what the user does in it.
+// The browser each session may drive (see server/src/browser/): what the page shows of it and what the user does in it.
 
 /**
  * Which browser of a session: its own (lane 0, driven by its Playwright server) or the one of its nth tester, a
  * sub-agent with a browser of its own (lane n). Used as the key of the browsers, in the server and in the page.
  */
 export const browserId = (sessionId: string, lane = 0) => (lane ? `${sessionId}.${lane}` : sessionId);
-/** The lane of a session's view of the shared browser (server/shared-browser.ts): the one signed in to the user's own accounts. */
+/** The lane of a session's view of the shared browser (server/src/browser/shared/): the one signed in to the user's own accounts. */
 export const SHARED_LANE = 99;
 /** The lane of the user's own Chrome in a session's Browser view: no browser of Open Space's, what the agent last saw there. */
 export const CHROME_LANE = 98;
 /** The name of the server `claude --chrome` adds, on the user's own Chrome: its tools' prefix. */
 export const CHROME_SERVER = 'claude-in-chrome';
-/** The name of the session's Playwright server on the shared browser (server/shared-browser.ts), its tools' prefix. */
+/** The name of the session's Playwright server on the shared browser (server/src/browser/shared/), its tools' prefix. */
 export const SHARED_SERVER = 'shared-browser';
-/** The name of the session's Playwright server on its own browser when the user has none of theirs (server/browser.ts). */
+/** The name of the session's Playwright server on its own browser when the user has none of theirs (server/src/browser/). */
 export const PLAYWRIGHT_SERVER = 'playwright';
 export const sessionOfBrowser = (id: string) => id.split('.')[0];
 export const laneOf = (id: string) => Number(id.split('.')[1] ?? 0);

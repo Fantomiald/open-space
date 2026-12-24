@@ -1,4 +1,4 @@
-//! The first half of server/forges.ts: the forges, read through their own CLI (gh for GitHub, gt for Forgejo / Gitea).
+//! The forges, read through their own CLI (gh for GitHub, gt for Forgejo / Gitea).
 //! With Telegram, the only way the server reaches out: never the network itself, only these programs, and only for a forge
 //! the user turned on in the settings. Their versions are read whatever the settings (local); who they are signed in as
 //! only for a forge that is on, since that asks the forge.

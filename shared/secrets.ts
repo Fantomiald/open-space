@@ -1,5 +1,5 @@
 // The keys the user hands a session through Open Space (a token, an API key) without the agent ever reading them:
-// the agent only knows their names and uses them through the `os-secret` command (see server/secrets.ts).
+// the agent only knows their names and uses them through the `os-secret` command (see server/src/keys/secrets.rs).
 
 /** A name usable as an environment variable: what the agent and `.env` files call the key. */
 export const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
@@ -12,7 +12,7 @@ export const MAX_SECRETS = 50;
 
 /**
  * Where a pasted key is kept: for this session only (in memory, as before the vault), for its project (the main checkout
- * of its git repository) or for every session. The last two live in the vault (server/vault.ts), when there is one.
+ * of its git repository) or for every session. The last two live in the vault (server/src/keys/vault.rs), when there is one.
  */
 export const PASTE_SCOPES = ['session', 'project', 'all'] as const;
 export type PasteScope = (typeof PASTE_SCOPES)[number];

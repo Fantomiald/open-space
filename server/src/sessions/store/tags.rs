@@ -1,4 +1,4 @@
-//! The tags of conversations whose session left Atrium (server/conversation-tags.ts): kept under the conversation's id,
+//! The tags of conversations whose session left Atrium: kept under the conversation's id,
 //! so that "Resume" can find a conversation by its tags, and the session gets them back when it is resumed.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};

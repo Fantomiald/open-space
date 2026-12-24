@@ -1,4 +1,4 @@
-//! server/wakes.ts: what a pipeline or a trigger writes to its sessions (the pipelines, the news of a pull request). A
+//! What a pipeline or a trigger writes to its sessions (the pipelines, the news of a pull request). A
 //! sleeping one needs a process to read it: its messages wait for a place as a run does (seats.rs), one place for the
 //! session however many messages, so that waking never takes the places kept for the user. Held in memory, sent in order.
 

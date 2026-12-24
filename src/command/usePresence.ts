@@ -6,7 +6,7 @@ const TOUCH_REPORT_MS = 30_000;
 
 /**
  * Tells the server whether this page is in front: Atrium's main one and each window taken out of it alike. No macOS
- * notification goes while one is, and an agent acting on the Mac is asked about Atrium (server/computer-gate.ts).
+ * notification goes while one is, and an agent acting on the Mac is asked about Atrium (server/src/computer/).
  */
 export function usePresence(): void {
   const live = useSessions((s) => s.connection === 'live');
@@ -14,7 +14,7 @@ export function usePresence(): void {
 
   // whether this tab is in front: the server sends no macOS notification while one is (the page rings instead). On this
   // computer, also when its user touches it (on coming back, then every 30 s at most): no notification goes to the
-  // phones while they are at it (server/push.ts). A phone's page counts by being in front alone.
+  // phones while they are at it (server/src/devices/push/). A phone's page counts by being in front alone.
   useEffect(() => {
     if (!live) return;
     const inFront = () => document.visibilityState === 'visible' && document.hasFocus();

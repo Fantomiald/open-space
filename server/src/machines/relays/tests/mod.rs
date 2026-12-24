@@ -1,4 +1,4 @@
-//! The tests of server/machine-relays.test.ts, machine-files.test.ts and machine-notices.test.ts, with the stand-in
+//! The tests of the old `machine-relays.test.ts`, machine-files.test.ts and machine-notices.test.ts, with the stand-in
 //! machine of the link's tests.
 
 mod files;

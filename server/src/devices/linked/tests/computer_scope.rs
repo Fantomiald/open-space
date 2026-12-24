@@ -1,4 +1,4 @@
-//! server/computer-scope.test.ts
+//! The old `computer-scope.test.ts`
 
 use std::borrow::Cow;
 use std::rc::Rc;

@@ -6,12 +6,12 @@ import { previewOf } from '../state/files.ts';
 import { machineOf, uploadUrl } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
 
-/** A picture (sent to Claude as such), or any other file (uploaded at once, Claude gets its path: see server/uploads.ts). */
+/** A picture (sent to Claude as such), or any other file (uploaded at once, Claude gets its path: see server/src/files/guard/uploads.rs). */
 export type Attachment =
   | { id: number; kind: 'image'; name: string; preview: string; upload: ImageUpload }
   | { id: number; kind: 'file'; name: string; size: number; uploadId: string; /** a video, a PDF or a sound, to open before it goes */ preview?: string; /** the file itself and the machine that has it (none: this computer): sent again when the session is for another */ file: File; on?: string };
 
-/** Files per message, and the size of one (as on the server, see server/uploads.ts). */
+/** Files per message, and the size of one (as on the server, see server/src/files/guard/uploads.rs). */
 const MAX_FILES = 10;
 const MAX_FILE_BYTES = 200 * 1024 * 1024;
 

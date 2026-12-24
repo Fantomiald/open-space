@@ -1,4 +1,4 @@
-// What Claude Code spent on this computer, read from its own transcripts (~/.claude/projects, see server/usage.ts) and
+// What Claude Code spent on this computer, read from its own transcripts (~/.claude/projects, see server/src/usage/) and
 // priced at Anthropic's public API list prices: an estimate of what the same tokens would cost on the API, not a bill
 // (a Pro or Max plan pays a flat price). Shared because the page prices and adds up the rows the server sends.
 

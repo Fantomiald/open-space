@@ -1,4 +1,4 @@
-//! Branches of the sessions (server/sessions.ts): a branch and a folder of its own for a session, made here and looked at
+//! Branches of the sessions: a branch and a folder of its own for a session, made here and looked at
 //! again after each turn; merged in `merge`, put away in `put_away`, tidied in `tidy`. The git side is git/worktrees/.
 
 mod merge;

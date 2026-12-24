@@ -1,4 +1,4 @@
-//! server/session-agent.ts: which agent, model and permission mode a session started through the MCP (create_session)
+//! Which agent, model and permission mode a session started through the MCP (create_session)
 //! really gets, and what to tell the caller when it is not what it asked: an agent that cannot start is refused, a model
 //! it does not offer falls back on its default with a note.
 
@@ -27,7 +27,7 @@ const MODELS_LISTED: usize = 30;
 
 /// Claude Code's own names for a model.
 static CLAUDE_ALIAS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:default|best|opusplan|opus|sonnet|haiku|fable)(?:\[1m\])?$").expect("a pattern"));
-/// server/workers/registry.ts isModelName
+/// server/src/agents/tasks/registry.rs isModelName
 static MODEL_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,99}$").expect("a pattern"));
 
 /// Whether a CLI can take this model name after its model flag: never read as an option of its own.

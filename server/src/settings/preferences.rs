@@ -1,6 +1,6 @@
 //! The user's settings, kept in OFFICE_DIR/settings.json: chosen at the first start (the onboarding, see `onboarded`) and
 //! changed later in the page. Before the onboarding, the file only holds the notifications, or does not exist
-//! (server/settings.ts).
+//!.
 
 use std::io;
 use std::path::{Path, PathBuf};

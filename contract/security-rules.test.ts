@@ -9,13 +9,11 @@ import net from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { type Page, type Server, start, until } from './harness.ts';
+import { COMMAND, type Page, type Server, start, until } from './harness.ts';
 import { noted } from './launches.ts';
 import { keysOf, session, SPY } from './requests.ts';
 
 const LIMIT = { timeout: 90_000 };
-/** today's server does not check it: the rule is the new one's */
-const NEW_SERVER = { ...LIMIT, skip: !process.env.ATRIUM_SERVER_CMD && "today's server does not check it" };
 
 /** Whether something answers a connection to `host`. */
 function reached(host: string, port: number): Promise<boolean> {
@@ -60,7 +58,7 @@ async function recorder(t: TestContext) {
 
 /** The server's command, its error output kept in a file: the harness reads the other for the link. */
 function keptErrors(file: string) {
-  return `${process.env.ATRIUM_SERVER_CMD || 'node server/index.ts'} 2>'${file}'`;
+  return `${COMMAND} 2>'${file}'`;
 }
 
 async function logs(page: Page) {
@@ -157,7 +155,7 @@ async function tool(server: Server, key: string, name: string, args: object) {
   return (await response.json() as { result: { content: { text: string }[]; isError?: boolean } }).result;
 }
 
-test('a conversation to resume that is no id is refused, and no file outside the log folder is touched', NEW_SERVER, async (t) => {
+test('a conversation to resume that is no id is refused, and no file outside the log folder is touched', LIMIT, async (t) => {
   const key = 'made-up-external-key-'.repeat(3);
   const server = await start(t, {
     prepare: ({ office }) => {

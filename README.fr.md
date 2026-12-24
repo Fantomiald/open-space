@@ -177,7 +177,7 @@ Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigate
 | Commande | |
 |---|---|
 | `npm run dev` | serveur + Vite avec rechargement à chaud (http://localhost:5174) |
-| `npm run check` | types, et Clippy sur le serveur Rust ([`server-rs/`](server-rs/README.md), en anglais) |
+| `npm run check` | types, et Clippy sur le serveur Rust ([`server/`](server/README.md), en anglais) |
 | `npm run lint` | [Biome](https://biomejs.dev), et rustfmt |
 | `npm test` | tests (`node:test`, puis `cargo test`). Sans [Rust](https://rustup.rs), ces trois commandes le disent et vérifient le reste |
 | `npm run speed` | la vitesse de la copie face à sa base, comme à chaque pull request ([comment la lire](docs/DESIGN.md#9-vérifier)) |

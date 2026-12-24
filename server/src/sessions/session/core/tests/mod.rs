@@ -1,4 +1,4 @@
-//! The tests of server/sessions.test.ts that drive one session, on a session given a scripted process and fake deps.
+//! The tests of the old `sessions.test.ts` that drive one session, on a session given a scripted process and fake deps.
 
 mod life;
 mod notes;

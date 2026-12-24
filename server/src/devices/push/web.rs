@@ -1,4 +1,4 @@
-//! server/push.ts without the sender (sender.rs): Web Push to the linked phones (RFC 8030, 8291, 8292), only once a
+//! Without the sender (sender.rs): Web Push to the linked phones (RFC 8030, 8291, 8292), only once a
 //! device subscribed, to the push services of the allowlist (Google, Mozilla, Apple, Microsoft) and nowhere else. The
 //! keys (VAPID, P-256) are made on this computer once and kept in OFFICE_DIR/push-vapid.json (0600); no publisher's key,
 //! no relay. Each message is encrypted for the phone (aes128gcm): the push service sees a blob and a time. Nothing here

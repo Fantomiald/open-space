@@ -5,7 +5,7 @@ import { claudeCanResume, relaysAtLimit } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useNow } from '../lib/useNow.ts';
 
-/** Who can take over sessions a usage limit stopped on the same agent, first one first (server/sessions.ts relaysFor). */
+/** Who can take over sessions a usage limit stopped on the same agent, first one first (server/src/sessions/ relaysFor). */
 export function useRelays(stopped: readonly SessionInfo[]): Provider[] {
   // the agents, the limits and Claude Code of the computer the sessions are on
   const machine = stopped[0]?.machine;

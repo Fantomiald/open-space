@@ -1,4 +1,4 @@
-//! server/machine-messages.ts: the filter between this computer and a machine it drives, which is not trusted with
+//! The filter between this computer and a machine it drives, which is not trusted with
 //! anything here. Coming in: a type not listed is nothing, what is kept is rebuilt field by field, and every id gets the
 //! machine's prefix, so a machine only ever names its own sessions. Going out: the prefix comes off, another's id is
 //! refused.

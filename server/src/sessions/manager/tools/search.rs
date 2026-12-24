@@ -1,4 +1,4 @@
-//! The search over every session's thread (server/search.ts): which messages (the user's, the agents', the reports, the
+//! The search over every session's thread: which messages (the user's, the agents', the reports, the
 //! other sessions') contain the words typed, newest first, for the page's search over all sessions.
 
 use std::collections::HashMap;

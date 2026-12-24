@@ -1,4 +1,4 @@
-//! The server put together: one area a part of it, and what goes between a page and them (server/index.ts).
+//! The server put together: one area a part of it, and what goes between a page and them.
 
 pub mod areas;
 pub mod boot;

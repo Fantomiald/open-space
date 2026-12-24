@@ -1,4 +1,4 @@
-//! server/glance.ts: the sessions at a glance, for the native app's Live Activity and widget once it is closed
+//! The sessions at a glance, for the native app's Live Activity and widget once it is closed
 //! (glance_sender.rs). Pure functions. It goes through Apple in clear, like the app's notifications: it says no more than
 //! they do, at the detail level of the settings (Preferences.pushDetail).
 

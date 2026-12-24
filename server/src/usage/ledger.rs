@@ -587,7 +587,7 @@ struct SavedFile<'a> {
     trail: Option<SavedTrail<'a>>,
 }
 
-/// The cache file's text, as server/usage.ts writes and reads it.
+/// The cache file's text, as server/src/usage/ writes and reads it.
 fn saved(files: &Ordered<String, Totals>) -> String {
     let mut saved = json::Json::new();
     for (file, totals) in files.iter() {

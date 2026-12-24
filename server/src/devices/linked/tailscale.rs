@@ -1,4 +1,4 @@
-//! server/tailscale.ts: the phone's access. `tailscale serve` gives this computer an https address on the user's tailnet
+//! The phone's access. `tailscale serve` gives this computer an https address on the user's tailnet
 //! (https://<computer>.<tailnet>.ts.net, a real certificate) and hands its requests to the bridge on 127.0.0.1, keeping
 //! that name as the Host. Https makes the page a secure context on the phone (copy buttons, notifications), and the bridge
 //! never listens beyond the loopback. Only the user's own Tailscale devices reach that address.

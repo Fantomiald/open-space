@@ -1,4 +1,4 @@
-//! server/worker-models.ts: the models each external agent last offered (ACP's `model` option), kept in
+//! The models each external agent last offered (ACP's `model` option), kept in
 //! OFFICE_DIR/worker-models.json (0600, written atomically) so the launcher lists them before a first session of this run;
 //! its other options likewise, in worker-options.json.
 

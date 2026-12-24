@@ -1,6 +1,6 @@
 /**
  * The command-line agents a session can hand work to, or run on instead of Claude, over ACP. Adding one: its entry here,
- * its launch and modes in server/workers/agents.ts, its colour (--provider-<cli>) in src/design/tokens.css, its settings rows in the i18n.
+ * its launch and modes in server/src/agents/specs/agents.rs, its colour (--provider-<cli>) in src/design/tokens.css, its settings rows in the i18n.
  * Any other ACP agent is added by the user, from the catalog (shared/agent-catalog.ts) or by its command (Preferences.agents).
  */
 export interface ProviderInfo {
@@ -87,7 +87,7 @@ export function newSessionProvider(preferences: WithAgents & { defaultProvider?:
   return claudeFound ? 'claude' : providerOrder(preferences).filter(isWorkerCli).find((cli) => ready.includes(cli)) ?? 'claude';
 }
 
-/** The agents that draw pictures (server/workers/agents.ts AgentSpec.images says how): the generate_image tool hands them its work. */
+/** The agents that draw pictures (server/src/agents/specs/agents.rs AgentSpec.images says how): the generate_image tool hands them its work. */
 export const IMAGE_AGENTS: readonly BuiltInCli[] = ['codex', 'gemini', 'opencode'];
 
 /** Preferences.imageAgent: one agent that draws first, or 'auto' for the order of who takes over (providerFallbackOrder). */
@@ -138,7 +138,7 @@ export const askModes = (cli: Provider): readonly AskMode[] => (cli === 'claude'
 /** What only Claude Code does: the page hides these controls for any other provider and the server refuses them. */
 export type ProviderCapability = 'effort' | 'fastMode' | 'ultracode' | 'account' | 'remote' | 'duplicate' | 'aside' | 'views' | 'suggestions' | 'cacheTimer' | 'compact' | 'chrome' | 'testers' | 'resumeList' | 'roles' | 'restrict' | 'slashCommands';
 
-/** `roles` is the role file applied natively (tools, model, skills); an agent still gets the role's text (server/agent-roles.ts), so the role field is shown for every agent. */
+/** `roles` is the role file applied natively (tools, model, skills); an agent still gets the role's text (server/src/settings/agent_roles.rs), so the role field is shown for every agent. */
 /** For each capability, the providers that have it: none of the agents has any of them today (the bridge speaks ACP, not Claude Code's own protocol). */
 const CAPABILITIES: Record<ProviderCapability, readonly string[]> = {
   effort: ['claude'], fastMode: ['claude'], ultracode: ['claude'], account: ['claude'], remote: ['claude'], duplicate: ['claude'], aside: ['claude'], views: ['claude'],

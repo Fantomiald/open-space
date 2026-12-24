@@ -1,4 +1,4 @@
-//! What the MCP tools reach of Atrium (`mcpApi` of server/index.ts).
+//! What the MCP tools reach of Atrium.
 
 use std::path::Path;
 use std::rc::Rc;

@@ -1,4 +1,4 @@
-//! What every area shares: the settings, the pages connected, and who is told what (server/index.ts).
+//! What every area shares: the settings, the pages connected, and who is told what.
 
 use std::cell::{Cell, RefCell};
 use std::io::Write;

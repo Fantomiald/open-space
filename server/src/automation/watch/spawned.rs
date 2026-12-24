@@ -1,4 +1,4 @@
-//! server/spawned.ts: the sessions an automaton's run or a pipeline's agent starts with create_session (SpawnedPolicy):
+//! The sessions an automaton's run or a pipeline's agent starts with create_session (SpawnedPolicy):
 //! who decides what becomes of them, whether one may rest now, and which one a session may put to rest itself.
 
 use shared::automation::triggers::{DEFAULT_SPAWNED, UNSET_SPAWNED};

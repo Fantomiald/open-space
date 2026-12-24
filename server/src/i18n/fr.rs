@@ -1,4 +1,3 @@
-
 use super::words::*;
 
 const REVIEW_ANSWER: &str = "Réponds par une liste de remarques classées de la plus grave à la moins grave, chacune avec le fichier et la ligne, ce qui ne va pas et comment le corriger. S'il n'y a rien à redire, dis-le en une ligne.";

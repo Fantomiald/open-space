@@ -1,4 +1,4 @@
-//! server/scripts.ts: the one way a script runs, for a step of a pipeline and for a trigger. Its folder and its keys are
+//! The one way a script runs, for a step of a pipeline and for a trigger. Its folder and its keys are
 //! checked at each run, the keys go in the environment and the input on stdin (never in the command's text), and what it
 //! wrote comes back with those keys masked. The command itself runs like a "!" command (shell.rs), with a time limit of
 //! its own.

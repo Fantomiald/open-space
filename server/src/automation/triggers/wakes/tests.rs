@@ -1,4 +1,4 @@
-//! server/wakes.test.ts.
+//! The old `wakes.test.ts`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};

@@ -1,4 +1,4 @@
-//! server/workers/agents.ts: how Atrium runs each agent of shared/providers.ts. Modes are lists of the agent's own mode
+//! How Atrium runs each agent of shared/providers.ts. Modes are lists of the agent's own mode
 //! ids, the first one it offers wins: never one without the folder's sandbox or its permission prompts (codex-acp
 //! "agent-full-access", Kimi "yolo").
 
@@ -69,7 +69,7 @@ enum Start {
 }
 
 /// An agent that generates pictures, so sessions may hand it the generate_image tool's work. Which pictures a call of its
-/// own image tool made is read by the ACP side (server/workers/pictures.ts): Codex's and OpenCode's have one, Antigravity
+/// own image tool made is read by the ACP side: Codex's and OpenCode's have one, Antigravity
 /// only names them in its words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Images {
@@ -107,7 +107,7 @@ pub struct AgentSpec {
     pub lenient_modes: bool,
     pub images: Option<Images>,
     /// It sends every MCP tool's schema to its model and reads tools/list again on list_changed: its sessions get a short
-    /// open-space list, and find_tools adds the others (server/mcp.ts).
+    /// open-space list, and find_tools adds the others.
     pub short_tool_list: bool,
 }
 

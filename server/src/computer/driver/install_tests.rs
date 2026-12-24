@@ -1,4 +1,4 @@
-//! The install half of server/computer-driver.test.ts, and what npm used to do for it. Nothing here leaves this machine:
+//! The install half of the old `computer-driver.test.ts`, and what npm used to do for it. Nothing here leaves this machine:
 //! the registry is a stand-in, or a socket of the test's own.
 
 use std::cell::Cell;

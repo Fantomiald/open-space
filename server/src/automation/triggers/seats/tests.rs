@@ -1,4 +1,4 @@
-//! server/seats.test.ts.
+//! The old `seats.test.ts`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};

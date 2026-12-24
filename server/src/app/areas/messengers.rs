@@ -1,4 +1,4 @@
-//! The Telegram bots (server/index.ts): what they ask of the server, and who reaches them.
+//! The Telegram bots: what they ask of the server, and who reaches them.
 //!
 //! The bots themselves are in `messengers/bots`, their agent among them; here they are given the sessions, the triggers
 //! and the pipelines, and the tools, the keys and the pipelines are given the bots.

@@ -3,7 +3,7 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["server/**", "shared/**", "src/**", "desktop/**/*.ts", "scripts/**/*.{ts,mjs}", "contract/**/*.ts", "!src/zz-*", "!server/fixtures"]
+    "includes": ["shared/**", "src/**", "desktop/**/*.ts", "scripts/**/*.{ts,mjs}", "contract/**/*.ts", "!src/zz-*"]
   },
   "formatter": { "enabled": false },
   "assist": { "enabled": false },

@@ -1,4 +1,4 @@
-// The key a linked device signs with (server/devices.ts): an ECDSA P-256 pair the /link page makes with WebCrypto, its
+// The key a linked device signs with (server/src/devices/linked/devices.rs): an ECDSA P-256 pair the /link page makes with WebCrypto, its
 // private half not extractable, kept in this site's IndexedDB under the computer's name (one hub, one key: linking
 // another later needs nothing more). Before each WebSocket the page signs the nonce the server just gave it.
 

@@ -1,4 +1,4 @@
-//! What the tools reach of Atrium (`OpenSpaceApi` of server/mcp.ts), and the values only they exchange. The server is
+//! What the tools reach of Atrium, and the values only they exchange. The server is
 //! given one by the part that plugs it in; a test gives it `fake::FakeApi`.
 
 use futures_util::future::LocalBoxFuture;

@@ -61,7 +61,7 @@ static RULES: LazyLock<Vec<(Regex, Shown)>> = LazyLock::new(|| {
         (format!(r"{start}(Basic|Token)({space}+)([A-Za-z0-9._~+/-]{{6,}}=*)"), Judged(basic)),
         // https://user:password@host
         (format!(r"(?i){start}([a-z][a-z0-9+.-]*://[^{SPACES}/:@]+:)[^{SPACES}/@]+@"), As("$1•••@")),
-        // Atrium's own addresses with a key in them (server/http.ts)
+        // Atrium's own addresses with a key in them
         (format!(r#"(/(?:mcp|secrets|hooks)/[^/{SPACES}?#'"]+/|/browser/[^/{SPACES}?#'"]+/(?:cdp|shared)/)[^/{SPACES}?#'"&)]+"#), As("$1•••")),
         // "token": "value", and secret=value in an address, a command line or an environment
         (format!(r#"(?i)("{name}"{space}*:{space}*")[^"]*"#), As("$1•••")),

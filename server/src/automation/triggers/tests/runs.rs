@@ -1,4 +1,4 @@
-//! server/triggers.test.ts: firings, queues, the clock, the ends of runs.
+//! The old `triggers.test.ts`: firings, queues, the clock, the ends of runs.
 
 use std::fs;
 

@@ -1,4 +1,4 @@
-//! The tests of server/sessions.test.ts on browsers, commands, search, side questions, tags, git and the other agents,
+//! The tests of the old `sessions.test.ts` on browsers, commands, search, side questions, tags, git and the other agents,
 //! on a list given scripted processes and fake deps.
 
 mod agents;

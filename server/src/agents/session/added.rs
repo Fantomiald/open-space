@@ -1,5 +1,5 @@
 //! An agent the user added: how it is started from its command line, and which of the catalog's are on this computer
-//! (findAddedAgent, findCatalog and unshimmed of server/workers/run.ts). Nothing is run to find one.
+//! (findAddedAgent, findCatalog and unshimmed). Nothing is run to find one.
 
 use std::fs;
 use std::io::Read;

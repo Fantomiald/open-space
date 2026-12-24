@@ -1,4 +1,4 @@
-//! server/machine-relays.test.ts, and what a pairing cut short or a closed page leaves.
+//! The old `machine-relays.test.ts`, and what a pairing cut short or a closed page leaves.
 
 use std::cell::RefCell;
 use std::rc::Rc;

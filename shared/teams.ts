@@ -1,6 +1,6 @@
 // The teams: a lead and agents prepared ahead, started together on one task. Each one is an ordinary Open Space
 // session; an agent starts at launch, or once the agents it waits for are done (and the user's go, when it asks for
-// it). The lead hears when each agent starts and finishes, and answers the user (server/teams.ts).
+// it). The lead hears when each agent starts and finishes, and answers the user (server/src/automation/teams/).
 import { findMentions } from './mentions.ts';
 import type { TagsByHand } from './tags.ts';
 import type { Language } from './i18n.ts';
@@ -206,7 +206,7 @@ export interface TeamRun {
   error?: string;
   ended?: boolean;
   reopened?: boolean;
-  /** started by an automaton, with nobody following it: it closes by itself once every agent is done (server/teams.ts) */
+  /** started by an automaton, with nobody following it: it closes by itself once every agent is done (server/src/automation/teams/) */
   auto?: boolean;
   /** stopped by the user: nothing starts or unlocks until they continue it */
   halted?: boolean;

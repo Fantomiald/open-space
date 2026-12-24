@@ -1,6 +1,6 @@
 //! Tools: triggers, pipelines, agents.
 //!
-//! The part of `callTool` (server/mcp.ts) for the triggers (and `with_approval`), the pipelines and their own agents, the
+//! The part of `callTool` for the triggers (and `with_approval`), the pipelines and their own agents, the
 //! library's agents and roles, and the bots' `notify`, `follow_session` and `set_model`. Every other tool is in
 //! `mcp/sessions`.
 //!

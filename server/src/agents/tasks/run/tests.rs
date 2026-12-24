@@ -1,4 +1,4 @@
-//! server/workers/run.test.ts, run-images.test.ts, find-node.test.ts and the run driver's part of acp.test.ts, carried over.
+//! The old `workers/run.test.ts`, run-images.test.ts, find-node.test.ts and the run driver's part of acp.test.ts, carried over.
 
 use std::cell::{Cell, RefCell};
 use std::fs;

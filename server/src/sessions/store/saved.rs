@@ -1,4 +1,4 @@
-//! sessions.json: the list of sessions, read back field by field and written whole (server/sessions.ts `readStoredState`,
+//! sessions.json: the list of sessions, read back field by field and written whole (`readStoredState`,
 //! `parseStoredSession` and the parse functions after it, `saveNow`). What is read is what the old server reads: a value
 //! that does not fit is left out, a field it does not know is not written again.
 

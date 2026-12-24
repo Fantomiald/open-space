@@ -1,5 +1,5 @@
 // The Claude accounts: the header's switch of the account new sessions start on, and Settings > Accounts, where they
-// are added (signed in in the browser), made the default, signed in again or removed (server/accounts.ts).
+// are added (signed in in the browser), made the default, signed in again or removed (server/src/settings/accounts.rs).
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
 import { ACCOUNT_COLORS } from '../../shared/account-colors.ts';

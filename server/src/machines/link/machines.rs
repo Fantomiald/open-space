@@ -1,4 +1,4 @@
-//! server/machines.ts: the machines this computer drives, in OFFICE_DIR/machines.json (0600): for each, the cookie it
+//! The machines this computer drives, in OFFICE_DIR/machines.json (0600): for each, the cookie it
 //! gave and the private half of the key this computer made for it. This computer is the client here: it pairs as the
 //! devices of another computer expect, over https to the machine's Tailscale name, certificate always checked.
 

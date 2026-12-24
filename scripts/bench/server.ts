@@ -56,7 +56,7 @@ export async function startServer(here: Throwaway, project: string, data: Seeded
   const from = performance.now();
   let startedMs: number | undefined;
   const link = /http:\S+pair\?secret=\S+/;
-  const server = here.run(program ?? process.execPath, program ? [] : ['server/index.ts'], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = here.run(program ?? process.execPath, program ? [] : ['server/src/app/mod.rs'], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   const hear = (chunk: Buffer) => {
     said = `${said}${chunk.toString()}`.slice(-10_000);

@@ -1,4 +1,4 @@
-//! server/machine-files.ts: the files of a linked machine, for the pages and the phones of this computer:
+//! The files of a linked machine, for the pages and the phones of this computer:
 //! /machines/<id>/…, once the web server has let the caller in. Only the paths read here exist. The request to the
 //! machine is made from what was checked and carries nothing of the one received but a single range and the file sent.
 //! What comes back is another computer's content shown under this computer's address: its headers are written here from

@@ -1,6 +1,6 @@
 //! One session = one conversation with Claude Code in one folder. It owns the claude process (started when a message needs
 //! it, released when idle), the event log, the state machine and the requests waiting for the user; everything it does is
-//! published as events with a sequence number (server/session.ts).
+//! published as events with a sequence number.
 //!
 //! All its state sits in one `RefCell`, borrowed for a statement at a time: no borrow is held while anything outside is
 //! called (its deps, its process, another of its methods), which may come back into the session at once.

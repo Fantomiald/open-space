@@ -42,7 +42,7 @@ export function Dashboards() {
   const words = t.mods.dashboards;
   const saved = useSessions((s) => s.preferences.dashboards ?? NO_DASHBOARDS);
   const setPreferences = useSessions((s) => s.setPreferences);
-  // a linked phone shows the dashboards as they are: making and arranging them is the computer's (server/device-scope.ts)
+  // a linked phone shows the dashboards as they are: making and arranging them is the computer's (server/src/devices/linked/device_scope.rs)
   const edits = useCanSet('dashboards');
   // what was just changed here, shown until the server sends the settings back with it
   const [pending, setPending] = useState<Dashboard[] | null>(null);

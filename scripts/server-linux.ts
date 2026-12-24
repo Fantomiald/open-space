@@ -1,7 +1,7 @@
 // The Rust server built and tried on Linux, in containers: its clippy and tests, the contract with no Node on the PATH of
 // the server, then the release program on the oldest systems it is for. It needs Docker, and works on a copy of the files.
 //
-//   node scripts/server-rs-linux.ts [arm64] [x64]
+//   node scripts/server-linux.ts [arm64] [x64]
 //
 // What it builds is kept in the Docker volumes atrium-server-linux-*, so that the next run is short. A processor that
 // is emulated is slow, and some tests of time and of missing programs fail there.
@@ -43,11 +43,11 @@ EOF
 chmod +x /work/without-node
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build
-cargo clippy --manifest-path server-rs/Cargo.toml --workspace --all-targets --locked -- -D warnings
-cargo test --manifest-path server-rs/Cargo.toml --workspace --locked --no-fail-fast
-cargo build --manifest-path server-rs/Cargo.toml --locked
+cargo clippy --manifest-path server/Cargo.toml --workspace --all-targets --locked -- -D warnings
+cargo test --manifest-path server/Cargo.toml --workspace --locked --no-fail-fast
+cargo build --manifest-path server/Cargo.toml --locked
 ATRIUM_SERVER_CMD=/work/without-node npm run contract
-cargo build --manifest-path server-rs/Cargo.toml --release --locked
+cargo build --manifest-path server/Cargo.toml --release --locked
 `;
 
 /**
@@ -78,7 +78,7 @@ class Failure extends Error {}
 
 /** Runs docker and gives what it wrote when asked to keep it. */
 function docker(what: string, args: string[], options: Partial<SpawnSyncOptionsWithStringEncoding> = {}): string {
-  // DOCKER names another program that takes the same commands, as CARGO does for server-rs.ts
+  // DOCKER names another program that takes the same commands, as CARGO does for server.ts
   const result = spawnSync(process.env.DOCKER || 'docker', args, { stdio: 'inherit', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...options });
   if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') throw new Failure('Docker is needed to try the server on Linux, and `docker` was not found.');
   if (result.error) throw new Failure(result.error.message);
@@ -109,7 +109,7 @@ function tryOn(name: string, platform: string): void {
 function main(named: string[]): number {
   const wanted = platforms(named);
   if (!wanted) {
-    console.error(`node scripts/server-rs-linux.ts [${Object.keys(PROCESSORS).join('] [')}]`);
+    console.error(`node scripts/server-linux.ts [${Object.keys(PROCESSORS).join('] [')}]`);
     return 2;
   }
   try {

@@ -1,4 +1,4 @@
-// Settings > Machines: the other computers running Atrium that this one drives (server/machine-relays.ts). One is added
+// Settings > Machines: the other computers running Atrium that this one drives (server/src/machines/relays/). One is added
 // by pasting the address it printed, then comparing the 6 digits both sides show; the list says where each stands, and
 // renames, retries or removes it. For a browser of this computer only: the server takes these messages from no device.
 import { useEffect, useState, type FormEvent } from 'react';
@@ -16,7 +16,7 @@ const send = (message: ClientMessage) => useSessions.getState().send(message);
 export function MachinesPanel() {
   const machines = Object.values(useSessions((s) => s.machines));
   const linking = useSessions((s) => s.machineLinking);
-  // one that no longer knows this computer leaves its place to the next (server/machines.ts)
+  // one that no longer knows this computer leaves its place to the next (server/src/machines/link/machines.rs)
   const linked = machines.some((machine) => machine.state !== 'revoked');
   return (
     <section className="cp-prefs__group cp-keys cp-machines" aria-label={t.settings.prefs.sections.machines}>

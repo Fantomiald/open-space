@@ -1,4 +1,4 @@
-//! The rules of server/browser.test.ts that need no browser.
+//! The rules of the old `browser.test.ts` that need no browser.
 
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
@@ -321,7 +321,7 @@ fn follows_each_picture_with_the_next_headers() {
 }
 
 // not carried: keeps clicks inside the picture and known actions only
-// because: what a page sends is checked by web/messages, carried with server/messages.ts
+// because: what a page sends is checked by web/messages, carried with server/src/web/messages/
 
 /// keeps the shared browser’s
 #[tokio::test]

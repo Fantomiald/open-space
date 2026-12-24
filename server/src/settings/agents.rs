@@ -1,4 +1,4 @@
-//! The agents library: the presets Atrium ships, as the user changed them, and the user's own (server/agents.ts).
+//! The agents library: the presets Atrium ships, as the user changed them, and the user's own.
 
 use std::io;
 use std::path::PathBuf;
@@ -270,7 +270,7 @@ mod tests {
     }
 
     // not carried: takes the agents messages from the page
-    // because: it tests the reading of a page's messages (server/messages.ts), which is carried over with the other messages
+    // because: it tests the reading of a page's messages, which is carried over with the other messages
 
     /// takes the role as the name
     #[test]

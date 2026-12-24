@@ -125,7 +125,7 @@ function StoredChips({ stored, skipped, toggle }: { stored: readonly StoredOffer
 export function SecretPrompt({ sessionId, prompt }: { sessionId: string; prompt: PermissionPrompt }) {
   const card = prompt.keys;
   const paste = prompt.secrets ?? [];
-  // a linked phone never hands over a key: it may only refuse (server/device-scope.ts)
+  // a linked phone never hands over a key: it may only refuse (server/src/devices/linked/device_scope.rs)
   const gives = useCan('secrets');
   if (!gives) return <RefuseOnly sessionId={sessionId} prompt={prompt} />;
   if (card?.stored.length && !paste.length) return <StoredPrompt sessionId={sessionId} prompt={prompt} stored={card.stored} canAlways={!!card.canAlways} />;

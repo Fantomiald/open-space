@@ -1,4 +1,4 @@
-//! server/machine-messages.test.ts.
+//! The old `machine-messages.test.ts`.
 
 use std::fs;
 

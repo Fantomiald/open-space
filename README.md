@@ -178,7 +178,7 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 | Command | |
 |---|---|
 | `npm run dev` | server + Vite with hot reload (http://localhost:5174) |
-| `npm run check` | types, and Clippy on the Rust server ([`server-rs/`](server-rs/README.md)) |
+| `npm run check` | types, and Clippy on the Rust server ([`server/`](server/README.md)) |
 | `npm run lint` | [Biome](https://biomejs.dev), and rustfmt |
 | `npm test` | tests (`node:test`, then `cargo test`). Without [Rust](https://rustup.rs) these three say so and check the rest |
 | `npm run speed` | the speed of the checkout against its base, as measured on every pull request ([how to read it](docs/DESIGN.md#9-vérifier), in French) |

@@ -1,4 +1,4 @@
-//! server/automata-watch.ts: watches the external runs' folder (Preferences.automataFolder), read-only: every few seconds
+//! Watches the external runs' folder (Preferences.automataFolder), read-only: every few seconds
 //! the run files that changed are read again (automata.rs makes sense of them), and the end of the transcript of each run
 //! at work is followed, its sub-agents' too. Nothing is ever written there, no process is started: a run's process is only
 //! asked whether it still exists. Memory stays bounded: a transcript is read from its last TAIL_BYTES, then by pieces,

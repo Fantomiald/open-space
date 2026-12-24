@@ -1,4 +1,4 @@
-//! server/machines.test.ts, and the certificate check the old server leaves to Node.
+//! The old `machines.test.ts`, and the certificate check the old server leaves to Node.
 
 use std::cell::{Cell, RefCell};
 use std::fs;

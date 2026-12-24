@@ -1,7 +1,7 @@
 //! The Claude accounts the sessions can run on. The main one is Claude Code's own sign-in; each added one is signed in in a
 //! Claude Code config folder of its own (CLAUDE_CONFIG_DIR, which keys its credentials apart, Keychain included), whose
 //! other entries are links to the main folder's: the settings, plugins, skills, hooks, memory and conversations stay the
-//! same whatever the account, and a conversation goes on from one account to the other (server/accounts.ts).
+//! same whatever the account, and a conversation goes on from one account to the other.
 
 use std::fs::{self, DirBuilder};
 use std::io;
@@ -620,9 +620,9 @@ mod tests {
     }
 
     // not carried: checks the colour the page sends
-    // because: it tests the reading of a page's messages (server/messages.ts), which is carried over with the other messages
+    // because: it tests the reading of a page's messages, which is carried over with the other messages
     // not carried: checks what the page sends
-    // because: it tests the reading of a page's messages (server/messages.ts), which is carried over with the other messages
+    // because: it tests the reading of a page's messages, which is carried over with the other messages
 
     /// runs Claude Code on the provider with the key of the vault, and counts what it spends against its budget
     #[test]

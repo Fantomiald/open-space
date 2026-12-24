@@ -1,4 +1,4 @@
-//! server/app-port.ts: the channel to the desktop app when the server runs inside it. The app learns where to open the
+//! The channel to the desktop app when the server runs inside it. The app learns where to open the
 //! page, shows the notifications itself and restarts on a new version when asked; it tells the server about that new
 //! version. It also seals and opens the values of the keys vault (vault.rs) with safeStorage, which only the app's main
 //! process has. One JSON message a line on stdin and stdout, on only when OPEN_SPACE_APP=stdio: the server's own lines go

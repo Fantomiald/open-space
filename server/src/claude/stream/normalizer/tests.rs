@@ -1440,7 +1440,7 @@ fn passes_quiet_to_the_calls_end() {
     assert_eq!(read.of_kind(&["act_done"]), [json!({ "k": "act_done", "who": "chef", "id": "t1", "ok": true, "quiet": true })]);
 }
 
-/// Claude Code's elicitation, and the answers sent back (server/session.test.ts holds the rest)
+/// Claude Code's elicitation, and the answers sent back (the old `session.test.ts` holds the rest)
 #[test]
 fn reads_an_elicitation_and_its_answers() {
     let schema = json!({ "properties": {

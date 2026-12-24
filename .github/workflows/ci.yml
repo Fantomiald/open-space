@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      # the server in server-rs/: one version on the three systems, so that a new lint does not turn a run red by itself
+      # the server in server/: one version on the three systems, so that a new lint does not turn a run red by itself
       - name: Rust
         run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
       - uses: actions/cache@v4
@@ -32,8 +32,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            server-rs/target
-          key: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server-rs/Cargo.lock') }}
+            server/target
+          key: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/Cargo.lock') }}
           restore-keys: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: npm ci --ignore-scripts
       - run: npm run check
@@ -44,11 +44,6 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
       - run: npm run build
-      # contract/ on the server in Rust, after the build: a new mod starts from the kit of the page. Not on Windows yet:
-      # the stand-ins are scripts it does not run as they are, and the tests expect the paths and file modes of Unix.
-      - name: Contract on the Rust server
-        if: runner.os != 'Windows' && matrix.node == 24
-        run: cargo test --manifest-path server-rs/Cargo.toml --locked --test contract -- --ignored
       - name: Build Windows installers
         if: runner.os == 'Windows'
         run: npm run app:build && npx electron-builder --win --x64 --arm64 --publish never

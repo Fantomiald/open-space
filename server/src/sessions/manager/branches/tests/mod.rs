@@ -1,4 +1,4 @@
-//! The tests of server/sessions-worktrees.test.ts: sessions on a branch of their own, the whole path with a scripted
+//! The tests of the old `sessions-worktrees.test.ts`: sessions on a branch of their own, the whole path with a scripted
 //! Claude Code and real throwaway repositories.
 
 mod cases;

@@ -1,4 +1,4 @@
-//! Running a tool: what a group of tools is given and answers, and the rules of server/mcp.ts the groups share.
+//! Running a tool: what a group of tools is given and answers, and the rules of server/src/mcp/ the groups share.
 
 use futures_util::future::LocalBoxFuture;
 use serde::Serialize;

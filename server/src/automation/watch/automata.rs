@@ -1,4 +1,4 @@
-//! server/automata.ts: the external runs, without I/O: what another program's run files say, what the page is told of
+//! The external runs, without I/O: what another program's run files say, what the page is told of
 //! them, and a run's thread read from its Claude Code transcript. watcher.rs reads the files.
 //!
 //! The contract (shared `AutomatonRun`) is written by someone else: every field may be missing, and what does not fit is

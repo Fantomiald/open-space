@@ -1,4 +1,4 @@
-//! The file explorer of a session's window (server/files.ts): its folder listed, its files read and written, files and
+//! The file explorer of a session's window: its folder listed, its files read and written, files and
 //! folders made, renamed and put in the Trash. Every path comes from the page as a path from the session's folder ("/"
 //! between names) and is resolved there on real paths (guard/paths.rs): a symlink never leads outside it, and the folder
 //! itself is never renamed or deleted. A save carries the version it was made from, as a note does (journal.rs), so a file

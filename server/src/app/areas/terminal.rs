@@ -1,4 +1,4 @@
-//! Terminals: the tabs inside the page, and the terminal opened on this computer (server/index.ts).
+//! Terminals: the tabs inside the page, and the terminal opened on this computer.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

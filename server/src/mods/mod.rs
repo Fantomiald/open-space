@@ -1,6 +1,6 @@
 //! Mods and their stored data.
 //!
-//! server/mods.ts: the user's mods (shared/mods.ts), one folder each under OFFICE_DIR/mods, written by sessions that run
+//! The user's mods (shared/mods.ts), one folder each under OFFICE_DIR/mods, written by sessions that run
 //! there. This lists them, makes the folder of a new one, watches their files, and remembers when the user last saw each
 //! one's data (OFFICE_DIR/mods-seen.json). The variables the user gives a mod in its settings are kept apart from its
 //! folder, which its session reads (in the vault, else OFFICE_DIR/mods-env.json: see `keys`), and go only to its page when

@@ -494,7 +494,7 @@ mod tests {
         put(folder.join(".agents/plugins/b.sh"), "echo b\n");
         put(folder.join(".agents/plugins/a/é.sh"), "echo a\n");
         put(folder.join("opencode.json"), "{}");
-        // printed by server/trust.ts (node 24) for these files; the paths inside a folder count with the system's separator
+        // printed by server/src/files/guard/trust.rs (node 24) for these files; the paths inside a folder count with the system's separator
         let plugins = if cfg!(windows) { "d78772522de5" } else { "4f09978aa293" };
         assert_eq!(folder_code(&folder).settings, [format!(".agents/plugins: Codex, Gemini · {plugins}"), "opencode.json: OpenCode · dc8edd81807f".to_owned()]);
     }

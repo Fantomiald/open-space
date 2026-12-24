@@ -1,4 +1,4 @@
-//! The keys that let a caller in (server/mcp.ts). Those of a session and of a messenger's agent are derived from the
+//! The keys that let a caller in. Those of a session and of a messenger's agent are derived from the
 //! secret (web::security); the external program's is random, kept in OFFICE_DIR/mcp-key.
 
 use std::fs;

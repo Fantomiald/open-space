@@ -11,7 +11,7 @@ use crate::i18n::st;
 use crate::sessions::manager::{PipelineRun, SessionManager};
 use crate::sessions::session::Session;
 
-/// The longest name of a session, in UTF-16 units (server/messages.ts).
+/// The longest name of a session, in UTF-16 units.
 pub(crate) const MAX_NAME: i64 = 40;
 
 fn named(info: &SessionInfo) -> Named<'_> {

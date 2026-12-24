@@ -1,4 +1,4 @@
-//! The session state machine (server/session-state.ts): a pure reducer, no I/O. The session feeds it what happens (a
+//! The session state machine: a pure reducer, no I/O. The session feeds it what happens (a
 //! message sent, a permission asked, a turn finished, the process gone) and publishes the result. It keeps no counters:
 //! the session owns the pending requests and says how many remain.
 

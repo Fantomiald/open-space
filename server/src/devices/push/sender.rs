@@ -1,4 +1,4 @@
-//! server/push.ts, `PushSender`: the notifier's events (permission, question, finished, error) to the subscribed phones,
+//! `PushSender`: the notifier's events (permission, question, finished, error) to the subscribed phones,
 //! one per session after PUSH_DEBOUNCE without another (the last one wins, and its tag replaces the one shown), sent only
 //! if what it says still holds (a permission answered meanwhile goes nowhere), to the devices push_recipients picks. A
 //! permission or a question that a device did not get (its push service or Apple failed) is sent to it again

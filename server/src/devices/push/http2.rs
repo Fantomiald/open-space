@@ -1,4 +1,4 @@
-//! The connection to Apple (server/apns.ts, `http2Transport`): one HTTP/2 connection per host, opened on the first send
+//! The connection to Apple (apns.rs): one HTTP/2 connection per host, opened on the first send
 //! and kept, as Apple asks. A request that fails or times out ends its connection (one that died while the Mac slept
 //! answers nothing): the next opens anew. One on which Apple says it leaves (GOAWAY) takes nothing new, and is left to
 //! finish what it has. Straight to Apple, as Node's http2 goes: it takes no proxy from the

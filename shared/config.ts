@@ -25,14 +25,14 @@ export interface Config {
   roots: string[];
   /** set by OFFICE_ROOTS: the page cannot change them */
   rootsLocked: boolean;
-  /** Open Space's own folders where sessions may run too, never offered among the user's (the mods, server/mods.ts) */
+  /** Open Space's own folders where sessions may run too, never offered among the user's (the mods, server/src/mods/) */
   ownRoots?: string[];
   dataDir: string;
   /** read each time: index.ts changes it with the settings unless OFFICE_MAX_LIVE locks it */
   maxLive: number;
   /** set by OFFICE_MAX_LIVE: the page cannot change it */
   maxLiveLocked?: boolean;
-  /** how long an automaton's run or a pipeline's agent waits for a place among the maxLive ones before it fails (server/seats.ts) */
+  /** how long an automaton's run or a pipeline's agent waits for a place among the maxLive ones before it fails (server/src/automation/triggers/seats.rs) */
   seatWaitMs: number;
   idleMs: number;
   passthrough: string[];

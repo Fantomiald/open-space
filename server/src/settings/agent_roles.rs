@@ -1,6 +1,6 @@
 //! Claude Code's roles (sub-agents): .claude/agents/<name>.md, a Markdown file whose frontmatter names the role and says
 //! what it is for. Read for the external runs' folder and for a trigger's project (a trigger may run as a role, --agent)
-//! (server/agent-roles.ts).
+//!.
 
 use std::fs;
 use std::path::{Path, PathBuf};

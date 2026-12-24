@@ -50,7 +50,7 @@ export const CONFIG_LABELS: Readonly<Partial<Record<SettingRow, string>>> = {
 const DESKTOP = 'desktop';
 /** Shown on a linked phone only: what is about the phone itself (its notifications). */
 const PHONE = 'phone';
-/** Shown on a browser of this computer only, never on a phone, full access or not: the machines it drives (server/device-scope.ts). */
+/** Shown on a browser of this computer only, never on a phone, full access or not: the machines it drives (server/src/devices/linked/device_scope.rs). */
 const HERE = 'here';
 /** What a row changes: a setting (`set`), a message it sends (`send`), nothing of the server's (null: this page's own, or only shown), the computer (DESKTOP) or the phone (PHONE). */
 type RowNeed = { set: keyof Preferences } | { send: ClientMessage['t'] } | typeof DESKTOP | typeof PHONE | null;

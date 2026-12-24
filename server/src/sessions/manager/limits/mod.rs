@@ -1,4 +1,4 @@
-//! Limits and accounts across the sessions (server/sessions.ts): the accounts they run on and their usage, the timer of
+//! Limits and accounts across the sessions: the accounts they run on and their usage, the timer of
 //! the pauses, and who takes over a session the usage limit stopped (`questions`).
 
 mod questions;

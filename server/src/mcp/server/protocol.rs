@@ -1,4 +1,4 @@
-//! The JSON-RPC messages of MCP's Streamable HTTP transport (server/mcp.ts): what a POST to the MCP address answers, and
+//! The JSON-RPC messages of MCP's Streamable HTTP transport: what a POST to the MCP address answers, and
 //! the short list of an agent that sends every schema to its model.
 
 use std::cell::RefCell;

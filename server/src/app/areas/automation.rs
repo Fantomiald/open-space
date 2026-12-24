@@ -1,4 +1,4 @@
-//! Triggers, pipelines, scripts: what runs on its own (server/index.ts), and the wires between these and the sessions.
+//! Triggers, pipelines, scripts: what runs on its own, and the wires between these and the sessions.
 //!
 //! All of it reaches the rest through [`Host`], which holds the hub only: each part finds the others on the app when it
 //! needs them, so that none of them keeps another alive.

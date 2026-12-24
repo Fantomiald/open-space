@@ -1,5 +1,5 @@
 // A server started and spoken to from the outside only, as a page does: nothing here knows how it is written, so the
-// same tests judge any server that takes its place. ATRIUM_SERVER_CMD: the command to run instead of today's.
+// same tests judge any server. ATRIUM_SERVER_CMD: the command to run instead of the program `npm run contract` builds.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,6 +14,8 @@ import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
 export { until };
 
 const PROJECT = path.dirname(import.meta.dirname);
+/** the server under test */
+export const COMMAND = process.env.ATRIUM_SERVER_CMD || path.join(PROJECT, 'server', 'target', 'debug', 'atrium-server');
 const WAIT_SECONDS = 30;
 const LINK = /http:\S+pair\?secret=\S+/;
 const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
@@ -113,7 +115,7 @@ export interface Options {
 export type Server = Awaited<ReturnType<typeof start>>;
 
 /** A server on folders and ports of its own, stopped and removed when the test `t` ends. */
-export async function start(t: Pick<TestContext, 'after'>, { command = process.env.ATRIUM_SERVER_CMD || 'node server/index.ts', env = {}, prepare }: Options = {}) {
+export async function start(t: Pick<TestContext, 'after'>, { command = COMMAND, env = {}, prepare }: Options = {}) {
   const root = mkdtempSync(path.join(here.root, 'server-'));
   const home = path.join(root, 'home'), tmp = path.join(root, 'tmp'), office = path.join(root, 'office'), roots = path.join(root, 'work');
   const work = path.join(roots, 'app');

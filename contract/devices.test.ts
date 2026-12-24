@@ -7,7 +7,7 @@ import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { verificationCode } from '../shared/devices.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
-import { type Page, type Server, start, until } from './harness.ts';
+import { COMMAND, type Page, type Server, start, until } from './harness.ts';
 
 const LIMIT = { timeout: 90_000 };
 const NAME = 'box.tail0000.ts.net';
@@ -15,7 +15,6 @@ const NAME = 'box.tail0000.ts.net';
 const FROM_PHONE = { host: NAME, origin: `https://${NAME}` };
 const FORBIDDEN = 'Not allowed from a linked device.';
 const HIDDEN = 'made-up-token-in-a-command';
-const COMMAND = process.env.ATRIUM_SERVER_CMD || 'node server/index.ts';
 // On a Mac the server cannot even run a real Tailscale, whatever it looks for: this computer's tailnet is never touched.
 const GUARDED = process.platform === 'darwin' ? `sandbox-exec -p '(version 1)(allow default)(deny process-exec (regex #"/[Tt]ailscale$"))' ${COMMAND}` : COMMAND;
 

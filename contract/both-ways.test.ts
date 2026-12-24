@@ -1,23 +1,25 @@
-// One data folder opened by today's server, then by another, then by today's again, each making changes: what one wrote,
-// the other reads and writes back with the same values. Then both killed in the middle of their writes.
-// ATRIUM_SERVER_CMD names the other server: with none there is nothing to go between, and these are left out.
+// One data folder opened by an older server, then by this one, then by the older again, each making changes: what one
+// wrote, the other reads and writes back with the same values. Then both killed in the middle of their writes.
+// ATRIUM_OLD_SERVER_CMD names the older one, `node <checkout>/server/src/app/mod.rs` of a version before the server in Rust:
+// with none there is nothing to go between, and those tests are left out. The others try this server's care of a folder.
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { seed } from '../scripts/bench/seed.ts';
-import { type Page, start, until } from './harness.ts';
+import { COMMAND, type Page, start, until } from './harness.ts';
 import { deadProxy, filesUnder, filled, NO_PROXY_SUPPORT, TEMPLATE } from './office-data.ts';
 
 process.umask(0o022);
 
-const TODAY = 'node server/index.ts';
-const OTHER = process.env.ATRIUM_SERVER_CMD ?? '';
+const OLD = process.env.ATRIUM_OLD_SERVER_CMD ?? '';
+const NEW = COMMAND;
 // the harness starts one command: this one runs whichever server the file beside the data folder names
 // what it says goes to a file there too
 const EITHER = `sh -c 'exec $(cat "$OFFICE_DIR/../server") 2>>"$OFFICE_DIR/../said"'`;
-const NO_OTHER = !OTHER && 'needs ATRIUM_SERVER_CMD, the server to go to and come back from';
-const BOTH = { timeout: 300_000, skip: NO_OTHER || (NO_PROXY_SUPPORT && 'needs a Node that takes a proxy') };
+const NO_PROXY = NO_PROXY_SUPPORT && 'needs a Node that takes a proxy';
+const BOTH = { timeout: 300_000, skip: (!OLD && 'needs ATRIUM_OLD_SERVER_CMD, the server to go to and come back from') || NO_PROXY };
+const ALONE = { timeout: 90_000, skip: NO_PROXY };
 const PROJECT = path.dirname(import.meta.dirname);
 const LARGE = 2300;
 
@@ -67,7 +69,7 @@ function fill({ office, roots, work, home }: { office: string; roots: string; wo
 }
 
 /** A data folder both servers open in turn. `count`: how many sessions more than contract/office holds. */
-async function folder(t: TestContext, count = 0, damage: Record<string, string> = {}, first = TODAY) {
+async function folder(t: TestContext, count = 0, damage: Record<string, string> = {}, first = OLD) {
   const proxy = await deadProxy(t);
   const server = await start(t, {
     command: EITHER,
@@ -224,39 +226,39 @@ test('a large folder goes there and back with every value, each server changing 
 
   await change(data, await data.server.connect(), 1);
   await stop();
-  await settle(data, TODAY);
+  await settle(data, OLD);
   const first = values(data);
   holds(first, [1]);
   assert.ok((first['sessions.json'] as { sessions: unknown[] }).sessions.length > LARGE);
 
-  // the other one reads it all and saves it back
-  let page = await open(OTHER);
+  // this one reads it all and saves it back
+  let page = await open(NEW);
   const seen = await told(page);
   await stop();
-  same(values(data), first, 'opened and closed by the other');
+  same(values(data), first, 'opened and closed by this one');
   private0600(data);
 
-  page = await open(OTHER);
+  page = await open(NEW);
   assert.deepEqual(await told(page), seen);
   await change(data, page, 2);
   await stop();
-  await settle(data, OTHER);
+  await settle(data, NEW);
   const second = values(data);
   holds(second, [1, 2]);
   private0600(data);
 
-  await open(TODAY);
+  await open(OLD);
   await stop();
-  same(values(data), second, 'opened and closed by today\'s again');
+  same(values(data), second, 'opened and closed by the older again');
 
-  await change(data, await open(TODAY), 3);
+  await change(data, await open(OLD), 3);
   await stop();
   holds(values(data), [1, 2, 3]);
   private0600(data);
 });
 
-for (const [first, then] of [[TODAY, OTHER], [OTHER, TODAY]]) {
-  const who = first === TODAY ? "today's server" : 'the other server';
+for (const [first, then] of [[OLD, NEW], [NEW, OLD]]) {
+  const who = first === OLD ? 'the older server' : 'this server';
   test(`${who} killed in the middle of its writes leaves nothing the next one cannot read`, BOTH, async (t) => {
     const data = await folder(t, 0, {}, first);
     let page = await data.server.connect();
@@ -294,11 +296,11 @@ const DAMAGED = [
 
 /** cut short, or valid JSON that is not what the file holds */
 for (const bad of [CUT, '[1]', 'null']) {
-  test(`a file the server cannot read (${bad}) is moved aside whole and told, never replaced`, { timeout: 90_000, skip: BOTH.skip }, async (t) => {
+  test(`a file the server cannot read (${bad}) is moved aside whole and told, never replaced`, ALONE, async (t) => {
     // the bots are a list, and what a mod's page saved may be anything
     const damaged = DAMAGED.filter((name) => bad !== '[1]' || (name !== 'messengers.json' && name !== 'mods/notes/.store/list.json'))
       .filter((name) => bad !== 'null' || name !== 'mods/notes/.store/list.json');
-    const data = await folder(t, 0, Object.fromEntries(damaged.map((name) => [name, bad])), OTHER);
+    const data = await folder(t, 0, Object.fromEntries(damaged.map((name) => [name, bad])), NEW);
     const page = await data.server.connect();
     await page.wait('hello');
     // what would write over them
@@ -322,14 +324,14 @@ for (const bad of [CUT, '[1]', 'null']) {
   });
 }
 
-test('a list set aside as damaged does not cost what it named its browser profile or its variables', { timeout: 90_000, skip: BOTH.skip }, async (t) => {
+test('a list set aside as damaged does not cost what it named its browser profile or its variables', ALONE, async (t) => {
   const damaged = ['accounts/side/.claude.json', 'mods-trashed.json', 'sessions.json'];
-  const data = await folder(t, 0, Object.fromEntries(damaged.map((name) => [name, CUT])), OTHER);
+  const data = await folder(t, 0, Object.fromEntries(damaged.map((name) => [name, CUT])), NEW);
   await (await data.server.connect()).wait('accounts', { accounts: { 1: { loggedIn: true } } });
   await data.stop();
   // at the next start the damaged files are no longer there: only their copies say that the lists are not whole
-  await (await data.open(OTHER)).wait('hello');
-  await (await data.open(OTHER)).wait('hello');
+  await (await data.open(NEW)).wait('hello');
+  await (await data.open(NEW)).wait('hello');
   await data.stop();
 
   const files = filesUnder(data.server.office);
@@ -341,8 +343,8 @@ test('a list set aside as damaged does not cost what it named its browser profil
 const FILED = { sections: [{ id: 'sec1', name: 'Later' }], placed: { [S1]: 'sec1', 'run:run00001': 'sec1' }, pinned: [S2] };
 
 for (const name of ['sessions.json', 'teams.json']) {
-  test(`a ${name} cut in half costs no pin nor filing, and they are right once it is put back`, { timeout: 90_000, skip: BOTH.skip }, async (t) => {
-    const data = await folder(t, 0, {}, OTHER);
+  test(`a ${name} cut in half costs no pin nor filing, and they are right once it is put back`, ALONE, async (t) => {
+    const data = await folder(t, 0, {}, NEW);
     const page = await data.server.connect();
     await page.wait('hello');
     await ask(page, { t: 'preferences', preferences: { listSections: FILED } }, 'preferences', { preferences: { listSections: { pinned: [S2] } } });
@@ -352,27 +354,27 @@ for (const name of ['sessions.json', 'teams.json']) {
 
     const whole = readFileSync(data.at(name), 'utf8');
     writeFileSync(data.at(name), whole.slice(0, whole.length / 2));
-    await (await data.open(OTHER)).wait('hello');
+    await (await data.open(NEW)).wait('hello');
     await data.stop();
     assert.deepEqual(filed(), FILED, 'with the file set aside');
 
     for (const copy of filesUnder(data.server.office).filter((file) => file.startsWith(`${name}.corrupt-`))) rmSync(data.at(copy));
     writeFileSync(data.at(name), whole);
-    await (await data.open(OTHER)).wait('hello');
+    await (await data.open(NEW)).wait('hello');
     await data.stop();
     assert.deepEqual(filed(), FILED, 'once it is put back');
   });
 }
 
-test('with a teams.json set aside, the runs made since still hold their agents in the sections', { timeout: 90_000, skip: BOTH.skip }, async (t) => {
-  const data = await folder(t, 0, {}, OTHER);
+test('with a teams.json set aside, the runs made since still hold their agents in the sections', ALONE, async (t) => {
+  const data = await folder(t, 0, {}, NEW);
   await (await data.server.connect()).wait('hello');
   await data.stop();
   // the copy of a damaged one, beside the runs saved since; an agent of one of them filed by its session
   writeFileSync(data.at('teams.json.corrupt-1'), CUT);
   const settings = parsed(readFileSync(data.at('settings.json'), 'utf8')) as object;
   writeFileSync(data.at('settings.json'), JSON.stringify({ ...settings, listSections: { ...FILED, placed: { [S3]: 'sec1' }, pinned: ['run:gone'] } }));
-  await (await data.open(OTHER)).wait('hello');
+  await (await data.open(NEW)).wait('hello');
   await data.stop();
   const { listSections } = parsed(readFileSync(data.at('settings.json'), 'utf8')) as { listSections: typeof FILED };
   assert.deepEqual([listSections.placed, listSections.pinned], [{ 'run:run00001': 'sec1' }, ['run:gone']]);

@@ -1,4 +1,4 @@
-//! Remote machines: the machines this computer drives, as server/index.ts gives them to the pages, the phones and the
+//! Remote machines: the machines this computer drives, as the app gives them to the pages, the phones and the
 //! server's addresses (machines/relays.rs).
 
 use std::cell::{OnceCell, RefCell};

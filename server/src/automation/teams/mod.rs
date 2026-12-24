@@ -1,4 +1,4 @@
-//! Pipelines: server/teams.ts. A launch starts the lead's session, then each agent whose conditions are met; when an
+//! Pipelines: server/src/automation/teams/. A launch starts the lead's session, then each agent whose conditions are met; when an
 //! agent's turn ends, it is done: the lead is told what it said, and the agents waiting for it start, given its last words.
 //! An agent that waits for the user's go is ready once the others it waits for are done. `runs` holds the saved file, the
 //! launch and the orders; `steps` what the end of a turn or of a script does.

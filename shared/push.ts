@@ -1,4 +1,4 @@
-// Web Push to the linked phones (server/push.ts sends, src/pwa/sw.ts shows): how much a notification says on a locked
+// Web Push to the linked phones (server/src/devices/push/ sends, src/pwa/sw.ts shows): how much a notification says on a locked
 // screen (Preferences.pushDetail), and what the server's encrypted message carries to the phone's service worker.
 import type { AttentionKind } from './protocol.ts';
 

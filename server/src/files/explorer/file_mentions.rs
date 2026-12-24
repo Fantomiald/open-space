@@ -1,4 +1,4 @@
-//! The files and folders of a session's folder that "@" offers in the message field (server/file-mentions.ts, ranked by
+//! The files and folders of a session's folder that "@" offers in the message field (ranked by
 //! shared/lists/file_mentions.rs). In a git repository, git's own list: what is tracked and what is new, without what
 //! .gitignore leaves out, the folders taken from the files' paths. Elsewhere, a walk of the folder, bounded in entries and
 //! in time. Never above the folder (git lists from where it runs, the walk follows no link), and an answer only holds paths

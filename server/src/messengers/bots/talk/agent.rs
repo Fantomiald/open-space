@@ -1,4 +1,4 @@
-//! server/messenger-agent.ts: the agent a messenger's plain words go to, a `claude -p` of its own, Haiku by default, whose
+//! The agent a messenger's plain words go to, a `claude -p` of its own, Haiku by default, whose
 //! only tools are Atrium's MCP server, reached as that bot (it follows the sessions, writes to them, stops them, starts
 //! sessions and triggers, sends files to the chat, never answers a permission). It runs in a folder of its own under
 //! OFFICE_DIR, without the folder settings, hooks, plugins nor other MCP servers, and resumes its conversation from one

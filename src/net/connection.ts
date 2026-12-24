@@ -65,7 +65,7 @@ async function diagnose(): Promise<'stopped' | 'unpaired' | 'connecting'> {
   }
 }
 
-/** Whether this page was opened under the phone's address: only `tailscale serve` hands it over in https (server/tailscale.ts). */
+/** Whether this page was opened under the phone's address: only `tailscale serve` hands it over in https (server/src/devices/linked/tailscale.rs). */
 export const onPhoneAddress = () => location.protocol === 'https:';
 
 /** Under the phone's address (https): the page that says how to link this device again (and forgets the installed app's worker, src/link/main.ts). */

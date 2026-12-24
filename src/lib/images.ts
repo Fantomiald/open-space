@@ -7,7 +7,7 @@ const LONGEST_SIDE = 1568;
 /** Past this size, a shrunk picture goes as JPEG rather than PNG (the server takes 5 MB a picture). */
 const PNG_LIMIT_BYTES = 2_500_000;
 const ACCEPTED: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] satisfies ImageType[];
-/** Pictures per message (as on the server, see MAX_IMAGES in server/messages.ts). */
+/** Pictures per message (as on the server, see MAX_IMAGES in server/src/web/messages/). */
 export const MAX_IMAGES = 8;
 
 export const isPicture = (file: Blob) => file.type.startsWith('image/');

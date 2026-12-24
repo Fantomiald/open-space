@@ -1,4 +1,4 @@
-//! What a webhook call may pick for the run it starts (server/hook-choices.ts): the model, effort and account of some
+//! What a webhook call may pick for the run it starts: the model, effort and account of some
 //! agents of the trigger's pipeline, read from a `members` list in its JSON body, only when the trigger allows it
 //! (TriggerInput.launch_choices). Pure: the caller resolves accounts and checks the names against the pipeline.
 

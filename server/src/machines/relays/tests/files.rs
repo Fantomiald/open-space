@@ -1,4 +1,4 @@
-//! server/machine-files.test.ts, and what an upload cut short or half answered leaves.
+//! The old `machine-files.test.ts`, and what an upload cut short or half answered leaves.
 
 use std::cell::{Cell, RefCell};
 use std::io;

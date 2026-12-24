@@ -1,4 +1,4 @@
-//! server/workers/codex-info.ts: the models and the usage limits Codex wrote on this computer.
+//! The models and the usage limits Codex wrote on this computer.
 
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};

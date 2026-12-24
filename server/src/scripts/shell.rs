@@ -1,4 +1,4 @@
-//! server/shell.ts: a command the user runs with "!" in a session's field, like Claude Code's bash mode in the terminal.
+//! A command the user runs with "!" in a session's field, like Claude Code's bash mode in the terminal.
 //! Atrium runs it itself, in the session's folder, with the user's shell and the environment Claude Code gets, without the
 //! model. The scripts of pipelines and triggers run here too (run.rs), with the options below.
 

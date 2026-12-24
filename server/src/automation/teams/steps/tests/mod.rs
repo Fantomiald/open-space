@@ -1,4 +1,4 @@
-//! server/teams.test.ts and server/teams-scripts.test.ts, what they say of the end of a turn or of a script.
+//! The old `teams.test.ts` and the old `teams-scripts.test.ts`, what they say of the end of a turn or of a script.
 
 mod room;
 mod scripts;

@@ -639,7 +639,7 @@ function RunDetail({ run }: { run: AutomatonRun }) {
   const role = roleOf(state, run.role);
   const feed = useMemo(() => buildFeed(log?.events ?? []), [log]);
   const subagents = feed.items.filter((item) => item.kind === 'subagent');
-  // a sub-agent is named after its role (server/automata.ts): .claude/agents says what it is for
+  // a sub-agent is named after its role (server/src/automation/watch/automata.rs): .claude/agents says what it is for
   const agentName = subagents.find((item) => item.agentId === agent)?.name;
   const agentRole = agentName ? state.roles.find((candidate) => roleLabel(candidate.name) === agentName) : undefined;
   const running = run.status === 'running';

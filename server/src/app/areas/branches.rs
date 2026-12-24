@@ -1,5 +1,5 @@
 //! Branches: what a folder has in git, the branch of a session merged, asked for review or dropped, and the cleaning
-//! panel (server/index.ts). The questions of the usage limits are answered by the sessions.
+//! panel. The questions of the usage limits are answered by the sessions.
 
 use std::rc::Rc;
 

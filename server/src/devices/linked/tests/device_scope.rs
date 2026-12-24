@@ -1,4 +1,4 @@
-//! server/device-scope.test.ts
+//! The old `device-scope.test.ts`
 
 use serde_json::{Value, json};
 use shared::accounts::devices::{DEFAULT_DEVICE_PERMISSIONS, DEVICE_PERMISSIONS, no_devices, parse_device_permissions};

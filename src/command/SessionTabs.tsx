@@ -19,7 +19,7 @@ const LEAVE_DELAY_MS = 200;
 export function SessionTabs({ machine, view, pages, driving, computer, agents, agent, setAgent, flow = false, changes = 0 }: { machine?: string; view: PanelView; pages: number; driving: boolean; /** the tab of the Mac's apps: absent without it, true while the agent acts there */ computer?: boolean; agents: readonly Subagent[]; agent: string | null; setAgent: (agentId: string | null) => void; flow?: boolean; changes?: number }) {
   const showPanel = useSessions((s) => s.showPanel);
   const browser = useBrowserTab(machine);
-  // a linked phone browses the files only when the desktop allows it (server/device-scope.ts)
+  // a linked phone browses the files only when the desktop allows it (server/src/devices/linked/device_scope.rs)
   const browsesFiles = useCan('listFolder');
   const words = t.session.feed;
   const shownAgent = view === 'thread' ? agents.find((each) => each.agentId === agent) : undefined;

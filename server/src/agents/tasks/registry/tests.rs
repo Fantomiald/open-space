@@ -1,4 +1,4 @@
-//! server/workers/registry.test.ts and registry-images.test.ts, carried over.
+//! The old `workers/registry.test.ts` and registry-images.test.ts, carried over.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

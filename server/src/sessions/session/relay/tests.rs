@@ -1,4 +1,4 @@
-//! The tests of server/sessions.test.ts on limits, relays and changes of agent, on one session.
+//! The tests of the old `sessions.test.ts` on limits, relays and changes of agent, on one session.
 
 use std::cell::{Cell, RefCell};
 use std::ops::Deref;

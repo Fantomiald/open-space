@@ -1,6 +1,6 @@
 //! What a session changed, pull requests.
 //!
-//! This file is server/changes.ts: the files a session (or one of its sub-agents) wrote with Edit, Write, MultiEdit or
+//! This file: the files a session (or one of its sub-agents) wrote with Edit, Write, MultiEdit or
 //! NotebookEdit, found in Claude Code's transcripts (an agent's session: in the server's own log), and what git says of
 //! each against the last commit. Like Claude Code's /diff, a file whose changes were committed shows nothing any more. A
 //! file changed by a shell command (sed, a generator) is not seen: only the editing tools leave its path.

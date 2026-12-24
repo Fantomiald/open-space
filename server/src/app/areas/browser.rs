@@ -1,4 +1,4 @@
-//! Browsers: each session's own Chrome and the one shared by all, as server/index.ts gives them to the sessions, the
+//! Browsers: each session's own Chrome and the one shared by all, as the app gives them to the sessions, the
 //! pages and the server's addresses.
 
 use std::collections::HashSet;

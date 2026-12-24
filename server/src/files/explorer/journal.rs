@@ -1,4 +1,4 @@
-//! The whiteboard's notes (the room's "Tableau", server/journal.ts): the Markdown files directly inside the journal folder
+//! The whiteboard's notes (the room's "Tableau", server/src/files/explorer/journal.rs): the Markdown files directly inside the journal folder
 //! of the settings, which Claude sessions write to as well. Only plain names (shared/lists/journal.rs) are read or written,
 //! compared on real paths: a symlink or a sub-folder never leads outside the folder. A save carries the version of the
 //! note it was made from, and is refused (with the note as it is now) when the file changed since, so a session's write is

@@ -1,7 +1,7 @@
 //! The whole way with what is installed: a real headless Chrome, `npx @playwright/mcp` through the relay, the picture stream
 //! and a click sent back. Not run by `npm test` (it needs Chrome, Node and the npm registry):
 //!
-//!   cargo test --manifest-path server-rs/Cargo.toml --lib real_chrome -- --ignored --nocapture
+//!   cargo test --manifest-path server/Cargo.toml --lib real_chrome -- --ignored --nocapture
 //!
 //! OFFICE_CHROME picks the Chrome, FRAME_FILE keeps the last picture.
 

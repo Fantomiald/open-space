@@ -1,4 +1,4 @@
-//! A session's event log (server/session-log.ts): JSONL on disk (the source of truth, replayable), recent events in
+//! A session's event log: JSONL on disk (the source of truth, replayable), recent events in
 //! memory. A line is written as it is appended, so the lines are in order and none waits in this process.
 
 use std::cell::{Cell, RefCell};

@@ -1,4 +1,4 @@
-// Open Space as a desktop app: a window on the bridge, the program atrium-server (server-rs/), which the app runs as
+// Open Space as a desktop app: a window on the bridge, the program atrium-server (server/), which the app runs as
 // its child and stops with it. When an Open Space already listens on the port (npm start), the window opens
 // that one instead, and quitting the app leaves it running. Closing the window keeps the sessions going: the Dock
 // or Windows tray icon brings it back, and the notifications still come.
@@ -33,7 +33,7 @@ const address = `http://127.0.0.1:${config.port}`;
 const logFile = path.join(config.dataDir, 'server.log');
 const boundsFile = path.join(app.getPath('userData'), 'window.json');
 const outFile = path.join(app.getPath('userData'), 'out-windows.json');
-/** the keys vault (server-rs/src/keys/vault.rs): in this app's own folder, so the app run from the repo (app:dev) has another one */
+/** the keys vault (server/src/keys/vault.rs): in this app's own folder, so the app run from the repo (app:dev) has another one */
 const vaultFile = path.join(app.getPath('userData'), 'keys-vault.json');
 /** how long the window stays still before where it is gets written down */
 const BOUNDS_SAVE_MS = 500;

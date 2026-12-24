@@ -1,4 +1,4 @@
-//! server/machine-notices.test.ts
+//! The old `machine-notices.test.ts`
 
 use std::future::Future;
 

@@ -1,4 +1,4 @@
-//! server/seats.ts: the places among the live processes (OFFICE_MAX_LIVE) for what nobody is there to retry: an
+//! The places among the live processes (OFFICE_MAX_LIVE) for what nobody is there to retry: an
 //! automaton's run, a pipeline's agent. One that finds none waits its turn, oldest first, instead of failing: it starts as
 //! soon as one frees (a session rests, a run ends, makeRoom lets an idle process go), and fails past the wait limit. A
 //! session the user starts never waits here: it takes a free place or says there is none. The places handed out here stop

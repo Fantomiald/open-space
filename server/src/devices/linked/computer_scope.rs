@@ -1,4 +1,4 @@
-//! server/computer-scope.ts: what another computer linked to this one (a device of kind `computer`) may do on the
+//! What another computer linked to this one (a device of kind `computer`) may do on the
 //! WebSocket: an allow-list of its own, both ways, deny by default. It is asked before Settings > Devices
 //! (`DevicePermissions`), full access included: those are for the phones. A linked computer works here as over SSH: the
 //! sessions, their folders, files, branches and browser, and a terminal, a full shell of this computer's user. It never

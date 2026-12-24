@@ -1,4 +1,4 @@
-// The server of the app: the program atrium-server (server-rs/), a child that talks one JSON message a line on its stdin
+// The server of the app: the program atrium-server (server/), a child that talks one JSON message a line on its stdin
 // and stdout (shared/app-port.ts). What it prints comes on stderr.
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';

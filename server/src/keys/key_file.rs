@@ -1,4 +1,4 @@
-//! server/key-file.ts: the keys of each trigger (handed to its runs' `os-secret` when they start) or each mod (given to its
+//! The keys of each trigger (handed to its runs' `os-secret` when they start) or each mod (given to its
 //! page), when there is no vault (Atrium without its desktop app): written in OFFICE_DIR/trigger-keys.json and
 //! mods-env.json, readable by the user's account only, never sent to the page but their names. The sessions' file tools
 //! cannot read them either (files/guard/hidden.rs). With a vault, they move there at start (`migrate_shelf`).

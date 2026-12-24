@@ -1,4 +1,4 @@
-//! server/absence.ts: when the user was last seen, and the last time they stayed away.
+//! When the user was last seen, and the last time they stayed away.
 
 use std::path::PathBuf;
 

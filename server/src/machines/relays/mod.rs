@@ -1,6 +1,6 @@
 //! Files and notices of a machine.
 //!
-//! server/machine-relays.ts: what passes between the pages of this computer and the machines it drives (machines/link).
+//! What passes between the pages of this computer and the machines it drives (machines/link).
 //! One standing link to each machine, for its state and the last sessions known, and one of its own for each open page,
 //! so that what is per page on a server stays per page (the terminal attached, the search of conversations). A message
 //! of a page that names a machine goes there or nowhere: it is never handled here.

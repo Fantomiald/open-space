@@ -1,4 +1,4 @@
-//! server/machine-link.test.ts, and what a slow link, a machine that answers nothing or an unlink do.
+//! The old `machine-link.test.ts`, and what a slow link, a machine that answers nothing or an unlink do.
 
 use std::cell::{Cell, RefCell};
 use std::fs;

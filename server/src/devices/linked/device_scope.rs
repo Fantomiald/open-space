@@ -1,4 +1,4 @@
-//! server/device-scope.ts: what a linked phone may do on the WebSocket: follow the sessions and their threads, answer
+//! What a linked phone may do on the WebSocket: follow the sessions and their threads, answer
 //! their permissions and questions, write to them, interrupt, rename, tag, tune, rest or switch them off, and start one
 //! on Claude in a folder already allowed with a mode Atrium offers. On top of that, what the desktop switched on in
 //! Settings > Devices (`DevicePermissions`): the notes, reading the files, the branches, the triggers' runs, the display

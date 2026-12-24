@@ -1,4 +1,4 @@
-//! server/workers/quota.ts: the usage windows of ACP's quota notification.
+//! The usage windows of ACP's quota notification.
 
 use std::sync::LazyLock;
 

@@ -639,7 +639,7 @@ impl Devices {
         self.inner.apply_phone_access().await;
     }
 
-    /// The settings changed (server/index.ts applyPreferences): the computer's pages see the phones' access as it is,
+    /// The settings changed: the computer's pages see the phones' access as it is,
     /// each phone is told what it may do now, and the access follows without waiting for the next look.
     pub fn preferences_changed(&self) {
         let inner = &self.inner;

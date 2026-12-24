@@ -1,4 +1,4 @@
-//! server/vault.ts: the keys the user keeps beyond a session (for a project, for every session, for a trigger or a mod),
+//! The keys the user keeps beyond a session (for a project, for every session, for a trigger or a mod),
 //! in a file of the desktop app's own folder. Each value is sealed by the operating system (Electron's safeStorage), which
 //! only the app's main process reaches: the server asks it through the app's channel ([`Cipher`], app_port.rs). Without
 //! the app, or with no real keyring behind it, there is no vault and the keys stay in memory (secrets.rs).

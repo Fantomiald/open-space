@@ -1,5 +1,5 @@
 //! Settings, name, remote control: what the user changes of a session or asks of it beside its turns, and what Atrium
-//! keeps on it (server/session.ts).
+//! keeps on it.
 
 mod branch;
 mod names;

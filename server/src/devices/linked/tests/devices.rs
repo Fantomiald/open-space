@@ -1,4 +1,4 @@
-//! server/devices.test.ts
+//! The old `devices.test.ts`
 
 use std::cell::{Cell, RefCell};
 use std::fs;

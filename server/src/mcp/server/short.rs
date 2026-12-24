@@ -1,4 +1,4 @@
-//! The answers of the MCP server, short (server/mcp-short.ts). A list's row holds what is needed to choose, the whole of
+//! The answers of the MCP server, short. A list's row holds what is needed to choose, the whole of
 //! one is asked by id or name; a change answers what changed. The external program keeps the whole, indented answers its
 //! scripts read (a list is short if it asks so with full: false). Nobody else gets a whole list: a small model asked for
 //! one to read a single item, so `full` is not in the tools' schema and counts for the external program alone.

@@ -1,4 +1,4 @@
-//! The second half of server/forges.ts: the pull requests linked to the sessions. A watched one is read again every
+//! The pull requests linked to the sessions. A watched one is read again every
 //! minute; what changed that is worth it (its checks finished, a review came, it was merged or closed) is written to its
 //! session, as a message the user would type, and what the user must know (merged, changes requested, checks failed) is
 //! told to the bots that follow the session.

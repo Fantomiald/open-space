@@ -1,5 +1,5 @@
 // The triggers: what starts a session on its own, at a time (cron) or when another program calls Open Space (webhook).
-// A trigger's run is an ordinary Open Space session, started the same way as from the page (server/triggers.ts), that
+// A trigger's run is an ordinary Open Space session, started the same way as from the page (server/src/automation/triggers/), that
 // stands in the server room as a robot. Shared by the server, the page and the open-space MCP server.
 import { CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER } from './browser.ts';
 import { isCron } from './cron.ts';
@@ -25,7 +25,7 @@ export const spawnedPolicyOf = (value: unknown): SpawnedPolicy | null => SPAWNED
 /** What the user (or an agent, through the MCP server) says of a trigger. */
 export interface TriggerInput {
   name: string;
-  /** the project's folder, inside the allowed roots (checked by the server with server/paths.ts) */
+  /** the project's folder, inside the allowed roots (checked by the server with server/src/files/guard/paths.rs) */
   cwd: string;
   /** the first message of each run */
   prompt: string;
@@ -100,7 +100,7 @@ export interface TriggerInput {
 }
 
 /**
- * What a trigger's runs start without, merged into their --settings (server/claude-process.ts restrictionSettings):
+ * What a trigger's runs start without, merged into their --settings (server/src/claude/process/ restrictionSettings):
  * every key turns something off, none turns anything on.
  */
 export interface TriggerRestrict {
@@ -129,7 +129,7 @@ export type TriggerRunSource = (typeof RUN_SOURCES)[number];
 /**
  * Whether a firing started a session, waits its turn (a webhook trigger's runs all busy), was cancelled while waiting,
  * was skipped (a cron trigger's previous run still works, or the queue is full), or failed (the reason in `error`).
- * `seat`: it waits for a place among the live sessions, all taken (server/seats.ts). `script`: its script runs.
+ * `seat`: it waits for a place among the live sessions, all taken (server/src/automation/triggers/seats.rs). `script`: its script runs.
  */
 export const RUN_OUTCOMES = ['started', 'queued', 'seat', 'script', 'cancelled', 'skipped', 'failed', 'missed'] as const;
 export type TriggerRunOutcome = (typeof RUN_OUTCOMES)[number];
@@ -473,7 +473,7 @@ export function lastRuns(runs: readonly TriggerRun[]): Map<string, TriggerRun> {
   return last;
 }
 
-/** The name of Open Space's own MCP server in a configuration: its tools are mcp__open-space__<tool> (server/mcp.ts). */
+/** The name of Open Space's own MCP server in a configuration: its tools are mcp__open-space__<tool> (server/src/mcp/). */
 export const MCP_SERVER_NAME = 'open-space';
 /** The open-space tool a session switches its browser with: Claude Code always asks the user before it runs (claude-process.ts). */
 export const SWITCH_BROWSER = 'switch_browser';

@@ -1,4 +1,4 @@
-//! server/triggers.test.ts: what a trigger says, how it is kept, its history.
+//! The old `triggers.test.ts`: what a trigger says, how it is kept, its history.
 
 use std::fs;
 

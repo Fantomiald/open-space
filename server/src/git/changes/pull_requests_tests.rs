@@ -1,4 +1,4 @@
-//! The second half of server/forges.test.ts: the watch of the pull requests, with a runner that plays the CLIs (no
+//! The second half of the old `forges.test.ts`: the watch of the pull requests, with a runner that plays the CLIs (no
 //! network).
 
 use std::cell::{Cell, RefCell};

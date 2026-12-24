@@ -1,4 +1,4 @@
-//! server/triggers-scripts.test.ts: the triggers that run a script first, or only a script.
+//! The old `triggers-scripts.test.ts`: the triggers that run a script first, or only a script.
 
 use std::fs;
 

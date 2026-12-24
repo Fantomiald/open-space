@@ -1,4 +1,4 @@
-// How a phone reaches this computer (Settings > Devices, step 1): through Tailscale (server/tailscale.ts), on the same
+// How a phone reaches this computer (Settings > Devices, step 1): through Tailscale (server/src/devices/linked/tailscale.rs), on the same
 // Wi-Fi as on 4G. It is switched on by the user and shown as what it really is: off, on but waiting (and why: the step that fixes it), or ready with its address. Never
 // ready while something is missing. Pure: the server works the state out from what it saw, the page shows it.
 

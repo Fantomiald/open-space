@@ -1,4 +1,4 @@
-//! Carried over from server/computer-driver.test.ts. Nothing here runs Peekaboo or /usr/bin/open: fake-computer.mjs
+//! Carried over from the old `computer-driver.test.ts`. Nothing here runs Peekaboo or /usr/bin/open: fake-computer.mjs
 //! stands for the program, on the computer's own node.
 
 use std::fs;

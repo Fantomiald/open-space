@@ -200,7 +200,7 @@ function SettingsEditor() {
   const terminals = useSessions((s) => s.terminals);
   const terminalsAvailable = useTerminals((s) => s.available);
   const hooksPort = useSessions((s) => s.triggers.hooksPort);
-  // a linked phone has only the sections and rows it may change (server/device-scope.ts): never Devices, Keys, the folders…
+  // a linked phone has only the sections and rows it may change (server/src/devices/linked/device_scope.rs): never Devices, Keys, the folders…
   // unless the desktop gave it full access: then all of them, as on the computer
   const scope = useSessions((s) => s.scope);
   const onDevice = isDevice(scope);

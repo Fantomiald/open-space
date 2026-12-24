@@ -1,6 +1,6 @@
 //! Bots: what comes in and what goes out.
 //!
-//! server/messengers.ts. The messengers (shared/messengers.ts) are the user's Telegram bots, kept in
+//! The messengers (shared/messengers.ts) are the user's Telegram bots, kept in
 //! OFFICE_DIR/messengers.json (readable by the user's account only: it holds their tokens, never sent to the page nor
 //! readable by a session's file tools).
 //!

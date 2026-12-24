@@ -737,17 +737,14 @@ mod the_os_secret_command {
     }
 }
 
-/// While the old server is there, both install the same command.
 #[test]
-fn installs_the_script_of_the_old_server() {
-    let Ok(source) = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../server/secrets.ts")) else { return };
-    let source = source.replace("\r\n", "\n");
-    let old = source.split_once("export const SCRIPT = String.raw`").and_then(|(_, rest)| rest.split_once("`;\n")).unwrap().0;
+fn writes_the_command_over_at_each_start() {
     let folder = tempfile::tempdir().unwrap();
     let bin = install_script(folder.path()).unwrap();
     assert_eq!(bin, folder.path().join("bin"));
-    assert_eq!(fs::read_to_string(bin.join("os-secret")).unwrap(), old);
-    // written over at each start, and runnable again
+    let written = fs::read_to_string(bin.join("os-secret")).unwrap();
+    assert!(written.starts_with("#!/usr/bin/env bash\n"));
+    // written over, and runnable again
     fs::write(bin.join("os-secret"), "older").unwrap();
     #[cfg(unix)]
     {
@@ -755,7 +752,7 @@ fn installs_the_script_of_the_old_server() {
         fs::set_permissions(bin.join("os-secret"), fs::Permissions::from_mode(0o600)).unwrap();
         install_script(folder.path()).unwrap();
         assert_eq!(fs::metadata(bin.join("os-secret")).unwrap().permissions().mode() & 0o777, 0o755);
-        assert_eq!(fs::read_to_string(bin.join("os-secret")).unwrap(), old);
+        assert_eq!(fs::read_to_string(bin.join("os-secret")).unwrap(), written);
     }
 }
 

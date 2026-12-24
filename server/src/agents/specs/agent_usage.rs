@@ -1,4 +1,4 @@
-//! server/agent-usage.ts: OFFICE_DIR/agent-usage.json, the turns Atrium saw end on a session run on another agent than
+//! OFFICE_DIR/agent-usage.json, the turns Atrium saw end on a session run on another agent than
 //! Claude Code, by hour (shared/agent-usage.ts), kept 90 days. Only sessions run through Atrium are here, by design.
 
 use std::path::PathBuf;

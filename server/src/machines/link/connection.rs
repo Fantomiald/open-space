@@ -1,4 +1,4 @@
-//! server/machine-link.ts: one WebSocket to a machine (machines.rs), from challenge to close, that comes back by itself.
+//! One WebSocket to a machine (machines.rs), from challenge to close, that comes back by itself.
 //! The nonce the machine gives is signed with the key made at pairing, then the socket is watched: a silent one (the other
 //! computer asleep) is dropped. What acts carries a `mid` the machine applies once (base/once.rs), and is kept until it
 //! says it took it: sent again, in order, to the same run of the machine only, else said not to have arrived. Everything

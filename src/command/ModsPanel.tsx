@@ -52,7 +52,7 @@ export function ModsDialog() {
 function ModsContent() {
   const mods = useSessions((s) => s.mods) ?? NO_MODS;
   const [request, setRequest] = useState('');
-  // a linked phone opens the mods, never makes nor changes one (server/device-scope.ts)
+  // a linked phone opens the mods, never makes nor changes one (server/src/devices/linked/device_scope.rs)
   const creates = useCan('createMod');
   const words = t.mods;
   const submit = (event: FormEvent) => {

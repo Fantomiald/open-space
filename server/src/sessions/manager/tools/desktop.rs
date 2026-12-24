@@ -1,4 +1,4 @@
-//! What Claude Desktop keeps of its Code sessions (server/claude-desktop.ts), for a conversation of its that Atrium
+//! What Claude Desktop keeps of its Code sessions, for a conversation of its that Atrium
 //! reopens: the branch the session started from, to merge back into. Desktop writes one record per session in its own
 //! data folder (claude-code-sessions/<account>/<org>/local_<id>.json: { cliSessionId, sourceBranch, branch, cwd, … },
 //! checked with the Windows app in November 2026). That format is Desktop's own and undocumented: anything unexpected

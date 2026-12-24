@@ -19,7 +19,7 @@ export function runOwnCommand(name: OwnName, argument: string, session: SessionI
   const s = useSessions.getState();
   const id = session?.id;
   const items = () => buildFeed((id && s.logs[id]) || []).items;
-  // a linked phone has no account to sign in, no Remote Control, no keys to give (server/device-scope.ts)
+  // a linked phone has no account to sign in, no Remote Control, no keys to give (server/src/devices/linked/device_scope.rs)
   const refused = (name === 'login' && !can(s.scope, 'claudeLogin')) || (name === 'remote-control' && !can(s.scope, 'remoteControl')) || (name === 'secret' && !can(s.scope, 'secrets'));
   if (refused) { s.toast('error', t.common.notices.notFromPhone); return true; }
   switch (name) {

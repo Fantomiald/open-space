@@ -1,4 +1,4 @@
-//! The tests of server/machines.test.ts, machine-link.test.ts and machine-messages.test.ts, with a machine made of the
+//! The tests of the old `machines.test.ts`, machine-link.test.ts and machine-messages.test.ts, with a machine made of the
 //! server's own web server and linked devices.
 
 mod link;

@@ -1,4 +1,4 @@
-//! The list of sessions (server/sessions.ts): creation with the folder and option checks, persistence across restarts,
+//! The list of sessions: creation with the folder and option checks, persistence across restarts,
 //! and a clean shutdown of every process. On disk, under the data folder: sessions.json (the list, rewritten whole) and
 //! logs/<session id>.jsonl (one event a line).
 //!
@@ -39,7 +39,7 @@ use crate::sessions::store::tags::ConversationTags;
 /// Starts a session's process on another agent than Claude Code.
 pub type AcpFactory = Rc<dyn Fn(AgentSessionLaunch, ProcessHandlers) -> Result<Rc<dyn ProcessHandle>, String>>;
 
-/// The Claude accounts (server/accounts.ts).
+/// The Claude accounts.
 pub trait ClaudeAccounts {
     /// the variables a process on this account gets. Err: its folder could not be made ready
     fn env(&self, id: &str) -> Result<Environment, String>;
@@ -71,7 +71,7 @@ pub trait ClaudeAccounts {
     }
 }
 
-/// The workers the sessions delegated to (server/workers/registry.ts): stopped with their session.
+/// The workers the sessions delegated to: stopped with their session.
 pub trait SessionWorkers {
     fn stop_session(&self, session_id: &str);
     fn stop_all(&self);

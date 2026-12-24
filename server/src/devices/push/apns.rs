@@ -1,4 +1,4 @@
-//! server/apns.ts without the connection (http2.rs): notifications to the native Atrium app (iOS) through Apple's push
+//! Without the connection (http2.rs): notifications to the native Atrium app (iOS) through Apple's push
 //! service, for a phone that runs the app instead of the page. It sends only once the user gave this computer an APNs key
 //! (OFFICE_DIR/apns.json, 0600: the key id, the team id, the app's bundle id and the .p8 key) and a device registered its
 //! token, and only to Apple's two hosts. The token belongs to a device (kept with it, so unlinking drops it). Nothing

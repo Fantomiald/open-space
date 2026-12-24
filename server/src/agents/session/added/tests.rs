@@ -1,4 +1,4 @@
-//! server/workers/custom-agent.test.ts, carried over: an agent the user added, and OpenCode's permission modes.
+//! The old `workers/custom-agent.test.ts`, carried over: an agent the user added, and OpenCode's permission modes.
 
 use std::fs;
 use std::path::{Path, PathBuf};

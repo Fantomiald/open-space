@@ -236,7 +236,7 @@ function options() {
   const project = path.resolve(values.project ?? path.join(import.meta.dirname, '..', '..'));
   const minutes = Number(values.minutes);
   if (Number.isNaN(minutes) || minutes <= 0) throw new Error('--minutes takes a number above 0');
-  if (!['server/Cargo.toml', 'server/index.ts'].some((file) => existsSync(path.join(project, file))) || !existsSync(path.join(project, 'node_modules'))) throw new Error(`${project} is not a checkout with its dependencies installed (npm ci)`);
+  if (!['server/Cargo.toml', 'server/src/app/mod.rs'].some((file) => existsSync(path.join(project, file))) || !existsSync(path.join(project, 'node_modules'))) throw new Error(`${project} is not a checkout with its dependencies installed (npm ci)`);
   if (process.platform === 'win32') throw new Error('the bench runs on macOS and Linux');
   return { project, minutes, json: values.json };
 }

@@ -1,4 +1,4 @@
-//! server/workers/acp-session.test.ts, carried over.
+//! The old `workers/acp-session.test.ts`, carried over.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

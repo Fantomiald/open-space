@@ -1,4 +1,4 @@
-//! server/glance-sender.ts: keeps the native app's Live Activity and widget right once the app is closed, through Apple:
+//! Keeps the native app's Live Activity and widget right once the app is closed, through Apple:
 //! the Live Activity by its own push token, the widget by a silent push that wakes the app a moment. Nothing goes to a
 //! phone that has the app in front (it draws both itself), nor without the user's APNs key. Apple allows few of these:
 //! what asks for an answer goes at once, the rest is spaced out.

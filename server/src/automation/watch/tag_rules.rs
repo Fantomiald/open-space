@@ -1,4 +1,4 @@
-//! server/tag-rule-runner.ts: the tag rules at work, on each session and each pipeline run as what they read changes.
+//! The tag rules at work, on each session and each pipeline run as what they read changes.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

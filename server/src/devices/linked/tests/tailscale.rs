@@ -1,4 +1,4 @@
-//! server/tailscale.test.ts, and the CLI itself played by fake-tailscale.sh.
+//! The old `tailscale.test.ts`, and the CLI itself played by fake-tailscale.sh.
 
 use std::path::Path;
 

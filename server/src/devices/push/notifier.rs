@@ -1,4 +1,4 @@
-//! server/notifier.ts: notifications when a session needs the user and no page of Atrium is in front: shown by the desktop
+//! Notifications when a session needs the user and no page of Atrium is in front: shown by the desktop
 //! app when the server runs inside it, on macOS and Windows, or on macOS when the applet runs (scripts/macos-app.py), so
 //! they carry its name and icon and a click opens that session; otherwise on macOS by osascript itself. Elsewhere, only
 //! through the app.

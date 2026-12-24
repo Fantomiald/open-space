@@ -1,4 +1,4 @@
-//! The tools of this folder on a made-up Atrium, the tests of server/mcp.test.ts about them carried over.
+//! The tools of this folder on a made-up Atrium, the tests of the old `mcp.test.ts` about them carried over.
 
 mod agents;
 mod answers;

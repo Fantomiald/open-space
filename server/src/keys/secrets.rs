@@ -1,4 +1,4 @@
-//! server/secrets.ts: the keys the user gives a session, never logged nor sent to the page, and used by the agent through
+//! The keys the user gives a session, never logged nor sent to the page, and used by the agent through
 //! `os-secret`, a script Atrium writes and puts first in the sessions' PATH. The script talks to
 //! /secrets/<session>/<key>/<action> (key: web/security's `secrets_key`, given in the session's environment only). A key
 //! given for this session only stays in memory; one kept for a project or every session lives in the vault (vault.rs) and

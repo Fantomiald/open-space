@@ -1,4 +1,4 @@
-//! server/messengers.test.ts, what of it is about the news and the buttons of a wait.
+//! The old `messengers.test.ts`, what of it is about the news and the buttons of a wait.
 
 use std::{rc::Rc, time::Duration};
 

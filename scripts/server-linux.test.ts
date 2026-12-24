@@ -4,9 +4,9 @@ import { once } from 'node:events';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { interruptible, newestGlibc, newer, platforms } from './server-rs-linux.ts';
+import { interruptible, newestGlibc, newer, platforms } from './server-linux.ts';
 
-const SCRIPT = fileURLToPath(new URL('server-rs-linux.ts', import.meta.url));
+const SCRIPT = fileURLToPath(new URL('server-linux.ts', import.meta.url));
 
 test('finds the newest glibc a program asks for, by number and not by letter', () => {
   const symbols = [
@@ -34,7 +34,7 @@ test('tries both processors unless one is named', () => {
 test('says how it is used for a processor it does not know', () => {
   const run = spawnSync(process.execPath, [SCRIPT, 'mips'], { encoding: 'utf8' });
   assert.equal(run.status, 2);
-  assert.match(run.stderr, /server-rs-linux\.ts \[arm64\] \[x64\]/);
+  assert.match(run.stderr, /server-linux\.ts \[arm64\] \[x64\]/);
 });
 
 test('says in one line that Docker is missing', { skip: process.platform === 'win32' }, () => {

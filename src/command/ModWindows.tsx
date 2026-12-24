@@ -66,7 +66,7 @@ export function ModWindows() {
 }
 
 /**
- * A mod's window: its page in a sandboxed frame (an origin of its own, see server/http.ts), under a title bar that
+ * A mod's window: its page in a sandboxed frame (an origin of its own, see server/src/web/http/), under a title bar that
  * carries it, resized by its edges and corners, folded to its title. Docked in the sessions' grid, it sits over the slot
  * the stack laid out for it and is resized by the grid's gutters; the stack's drag carries it, docked or floating, so it
  * docks and undocks like a session's window (dock.ts). It tells the page the look of the user's windows and the data the

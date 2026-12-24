@@ -278,8 +278,8 @@ fn brings_the_answer_back_to_the_one_who_asked() {
 }
 
 // not carried: takes the team messages from the page
-// because: server/messages.ts reads what a page sends, another part of the server
+// because: server/src/web/messages/ reads what a page sends, another part of the server
 // not carried: takes the reopen and relaunch messages from the page
-// because: server/messages.ts reads what a page sends, another part of the server
+// because: server/src/web/messages/ reads what a page sends, another part of the server
 // not carried: takes the stop, continue and launch account messages from the page
-// because: server/messages.ts reads what a page sends, another part of the server
+// because: server/src/web/messages/ reads what a page sends, another part of the server

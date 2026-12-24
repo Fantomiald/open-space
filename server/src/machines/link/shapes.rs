@@ -1,4 +1,4 @@
-//! The shapes of what a machine sends (server/machine-messages.ts): each message rebuilt field by field, what is not
+//! The shapes of what a machine sends: each message rebuilt field by field, what is not
 //! listed left behind, and every id of a session, a terminal or a question given the machine's prefix.
 
 use serde_json::{Map, Value, json};

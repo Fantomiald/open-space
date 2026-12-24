@@ -135,7 +135,7 @@ fn says_nothing_of_no_change() {
     assert_eq!(request_diff("Write", &json!({ "file_path": file, "content": "x" }), None, false), None);
 }
 
-// the two tests of server/diffs.ts's `wholeChange` that live in other test files of the old server are not here: these
+// the two tests of server/src/claude/stream/diffs.rs's `wholeChange` that live in other test files of the old server are not here: these
 // hold what it does
 #[test]
 fn gives_all_a_change_asks_for() {

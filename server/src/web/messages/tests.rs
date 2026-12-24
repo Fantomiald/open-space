@@ -1,4 +1,4 @@
-//! server/messages.test.ts, and the tests of the other files of server/ that check what a page sends.
+//! The old `messages.test.ts`, and the tests of the other files of server/ that check what a page sends.
 
 use serde_json::{Value, json};
 use shared::accounts::secrets::MAX_SECRET_LENGTH;
@@ -439,7 +439,7 @@ fn drops_an_unknown_action_of_the_mac_apps() {
     }
 }
 
-// server/accounts.test.ts
+// the old `accounts.test.ts`
 
 /// checks the colour the page sends
 #[test]
@@ -479,7 +479,7 @@ fn checks_the_accounts_the_page_sends() {
     assert_eq!((&updated["t"], updated.get("key")), (&json!("updateApiAccount"), None));
 }
 
-// server/agents.test.ts
+// the old `agents.test.ts`
 
 /// takes the agents messages from the page
 #[test]
@@ -491,7 +491,7 @@ fn takes_the_agents_messages() {
     kept(json!({ "t": "removeAgent", "id": "abc123" }));
 }
 
-// server/browser.test.ts
+// the old `browser.test.ts`
 
 /// keeps clicks inside the picture and known actions only
 #[test]
@@ -507,7 +507,7 @@ fn keeps_clicks_inside_the_picture() {
     kept(json!({ "t": "browser", "sessionId": "s1", "lane": 3, "action": { "kind": "reload" } }));
 }
 
-// server/files.test.ts
+// the old `files.test.ts`
 
 /// takes only paths from the session’s folder
 #[test]
@@ -521,7 +521,7 @@ fn takes_only_paths_of_the_sessions_folder() {
     refused(json!({ "t": "writeFile", "sessionId": "s1", "path": "a", "text": "x", "version": "nope" }));
 }
 
-// server/journal.test.ts
+// the old `journal.test.ts`
 
 /// takes only plain names and a version or null from the page
 #[test]
@@ -546,7 +546,7 @@ fn takes_renames_deletes_and_searches_of_notes() {
     refused(json!({ "t": "searchNotes", "query": "x".repeat(201) }));
 }
 
-// server/key-file.test.ts
+// the old `key-file.test.ts`
 
 /// takes valid keys from the page only
 #[test]
@@ -557,7 +557,7 @@ fn takes_valid_trigger_keys() {
     kept(json!({ "t": "forgetTriggerKey", "id": "abc12345", "name": "TOKEN" }));
 }
 
-// server/secrets.test.ts
+// the old `secrets.test.ts`
 
 /// accepts keys from the page, with valid names only
 #[test]
@@ -569,7 +569,7 @@ fn accepts_keys_with_valid_names() {
     refused(json!({ "t": "forgetSecrets", "sessionId": "s1", "names": ["a b"] }));
 }
 
-// server/teams.test.ts
+// the old `teams.test.ts`
 
 const RUN: &str = "abcdef1234567890";
 
@@ -603,7 +603,7 @@ fn takes_stop_continue_and_launch_account() {
     gives(json!({ "t": "launchTeam", "id": RUN, "task": "x", "account": "../" }), json!({ "t": "launchTeam", "id": RUN, "task": "x" }));
 }
 
-// server/vault.test.ts
+// the old `vault.test.ts`
 
 /// takes a scope per key, keys of the vault handed over, and the settings’ changes, nothing else
 #[test]

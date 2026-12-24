@@ -1,7 +1,7 @@
 // What the desktop app (desktop/main.ts) and its server say to each other: the app learns where to open the page, shows
 // the notifications itself (its name, its icon, a click opens the session) and restarts on a new version when asked; it
 // tells the server about that new version. It also seals and opens the values of the keys vault with safeStorage, which
-// only the app's main process has. The server's side is server-rs/src/keys/app_port.rs.
+// only the app's main process has. The server's side is server/src/keys/app_port.rs.
 import type { AppUpdate } from './protocol.ts';
 
 /** From the server to the app. */

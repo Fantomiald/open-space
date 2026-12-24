@@ -1,5 +1,5 @@
 // What this page may ask of the server: everything on a browser of this computer (no scope), and on a linked phone
-// what the server says it may (hello.device.scope, then `deviceScope`, server/device-scope.ts). The page hides what is
+// what the server says it may (hello.device.scope, then `deviceScope`, server/src/devices/linked/device_scope.rs). The page hides what is
 // not allowed instead of showing buttons that end in a refusal; the server refuses it whatever the page shows. A phone
 // the desktop gave full access is limited by nothing: it shows what a browser of this computer shows.
 import { type DeviceScope, MASTER_ONLY_PREFERENCES } from '../../shared/devices.ts';

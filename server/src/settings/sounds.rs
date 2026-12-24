@@ -1,6 +1,6 @@
 //! The error sound: macOS's own "Basso", converted once to WAV (browsers do not all read AIFF) into OFFICE_DIR. It is taken
 //! from the user's system, so no Apple sound ships with the project. Elsewhere there is no file, and the page plays a sound
-//! of its own instead (server/sounds.ts).
+//! of its own instead.
 
 use std::fs::{self, DirBuilder};
 use std::path::{Path, PathBuf};

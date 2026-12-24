@@ -1,4 +1,4 @@
-//! Folders for a new session, the ones worked in most recently first (server/recent-folders.ts): Claude Code keeps a
+//! Folders for a new session, the ones worked in most recently first: Claude Code keeps a
 //! folder's conversations in ~/.claude/projects/<key>/<id>.jsonl (see sessions/store/conversations.rs).
 
 use std::collections::HashMap;

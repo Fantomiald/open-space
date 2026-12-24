@@ -395,7 +395,7 @@ async fn adds_nothing_when_nothing_is_new() {
     assert!(api.done.borrow().is_empty());
 }
 
-// as server/mcp.ts: what the session is allowed is said to be there already, listed or not
+// as server/src/mcp/: what the session is allowed is said to be there already, listed or not
 #[tokio::test]
 async fn says_an_allowed_tool_is_already_there() {
     let (_, server) = short_api(json!({ "provider": "opencode", "allowedTools": ["mcp__open-space__delegate"] }));

@@ -1,4 +1,4 @@
-// The notifications of a linked phone (server/push.ts sends them, src/pwa/sw.ts shows them): its browser's push
+// The notifications of a linked phone (server/src/devices/push/ sends them, src/pwa/sw.ts shows them): its browser's push
 // subscription, made with the computer's key (hello.device.push.key) after a tap (Notification.requestPermission
 // needs one), handed to the server, and kept in step with it at each connection. The state shown is the real one:
 // on only when the browser holds a subscription and the server too.
