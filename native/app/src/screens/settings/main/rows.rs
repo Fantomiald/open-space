@@ -22,10 +22,10 @@ use super::{Fields, Page, change, close, folders, frame, go_to, style};
 use crate::desktop::files::open_link;
 use crate::kit::shown::{Copied, copy_button, copyable};
 use crate::kit::{Button, Choice, Field, NumberField, Opt, ring, segmented, select, switch};
-use crate::screens::settings::tags::Tags;
+use crate::screens::settings::tags;
 use crate::screens::{notices, onboarding};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Place, icons};
+use crate::{Atrium, icons};
 
 pub const REPOSITORY: &str = "https://github.com/Fantomiald/open-space";
 
@@ -340,14 +340,14 @@ pub fn one(page: &mut Page, id: &str, in_claude: bool, cx: &mut Cx<Atrium>) -> O
             })
         }
         "tagRules" | "savedTags" => {
-            // both are the tags' screen, drawn once where the rules are
+            // each title has its own part of the tags' screen
             let (id, title, hint) =
                 if id == "tagRules" { ("tagRules", rows.tag_rules.title, t().settings.rules.intro) } else { ("savedTags", rows.saved_tags.title, rows.saved_tags.hint) };
             let hint = text(hint).font(HINT).color(page.theme.colors.text_muted).wrap().max_w(704.0);
             let lit = app.settings.lit.as_ref().is_some_and(|(lit, _)| lit == id);
             let body = col().key(format!("setting-{id}")).w_full().py(14.0).px(if page.width <= PHONE { PHONE_SIDE } else { 0.0 }).gap(12.0).role("group").label(title).child(hint);
             let body = if lit { body.fill(page.theme.colors.flash) } else { body };
-            if id == "tagRules" { body.child(Tags::view(app, cx)) } else { body }
+            body.child(if id == "tagRules" { tags::rules(app, cx) } else { tags::saved(app, cx) })
         }
         "autoTagFallback" => {
             if !now.auto_tag.unwrap_or_default() || now.saved_tags.as_ref().is_none_or(Vec::<SavedTag>::is_empty) {

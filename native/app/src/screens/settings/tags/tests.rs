@@ -12,7 +12,7 @@ use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, col};
 use serde_json::{Value, json};
 
-use super::Tags;
+use crate::screens::settings::main::Settings;
 use crate::theme::sizes;
 use crate::{Atrium, Place};
 
@@ -20,7 +20,7 @@ fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     // in the settings, which close and scroll
     let page = |app: &Atrium, cx: &mut Cx<Atrium>| {
         let page = col().key("page").w_full().h_full().scroll(ScrollSpec::default());
-        if app.state.desk.ui().settings_open { page.child(col().w_full().child(Tags::view(app, cx))) } else { page }
+        if app.state.desk.ui().settings_open { page.child(col().w_full().gap(24.0).child(super::rules(app, cx)).child(super::saved(app, cx))) } else { page }
     };
     crate::frame(page, app, cx)
 }
@@ -79,6 +79,10 @@ impl Desk {
     }
 
     fn sized(preferences: Value, size: (f32, f32)) -> Self {
+        Self::drawn(view, preferences, size)
+    }
+
+    fn drawn(view: fn(&Atrium, &mut Cx<Atrium>) -> El, preferences: Value, size: (f32, f32)) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
         let mut spec = AppSpec::<Atrium>::without_init("Tags", size, view);
@@ -294,10 +298,16 @@ fn a_rule_made_from_a_session_comes_filled() {
     let made = &saved["tagRules"]["rules"][0];
     assert_eq!(made["when"], json!([{ "kind": "repo", "repos": [WEB] }, { "kind": "text", "text": "main", "fields": ["branch"] }]));
     assert_eq!(made["actions"], json!([{ "kind": "add", "value": "Acme" }]), "a tag of the status is not one to add");
-    // opened again by hand: nothing is filled
+    // opened again by hand, or on the rules from the search: nothing is filled
     desk.opens(false);
     desk.opens(true);
     assert!(!desk.shows("rule-save"));
+    desk.opens(false);
+    desk.act(|app, tx| app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Tags), Some("tagRules"))));
+    assert!(!desk.shows("rule-save"));
+    // the same session again while the rules are shown: a new one all the same
+    desk.act(|app, tx| app.act(tx, |desk| desk.make_rule("bob")));
+    assert!(desk.shows("rule-save"));
 }
 
 #[test]
@@ -439,4 +449,18 @@ fn a_name_still_being_typed_when_the_settings_close_is_not_lost() {
     assert!(asked.contains(&json!({ "t": "renameTag", "from": "Acme", "to": "Globex" })), "{asked:?}");
     let sent = |key: &str| asked.iter().filter_map(|message| message["preferences"].get(key)).next_back().cloned().unwrap_or_default();
     assert_eq!((&sent("savedTags")[0]["name"], &sent("tagRules")["rules"][1]["actions"][0]["value"]), (&json!("Globex"), &json!("Globex")));
+}
+
+#[test]
+fn the_settings_show_the_rules_and_the_tags_each_under_its_own_title() {
+    let page = |app: &Atrium, cx: &mut Cx<Atrium>| crate::frame(|app, cx| col().w_full().h_full().child(Settings::view(app, cx)), app, cx);
+    let desk = Desk::drawn(page, settings(two_rules(), json!([{ "name": "Acme", "hint": "" }])), (1440.0, 3200.0));
+    let place = |key: &str| desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect;
+    let within = |key: &str, title: &str| {
+        let ([_, y, _, h], [_, top, _, height]) = (place(key), place(title));
+        assert!(y >= top && y + h <= top + height, "{key} is not under {title}");
+    };
+    within("rules-templates", "setting-tagRules");
+    within("tag-name-0", "setting-savedTags");
+    assert_eq!(desk.rt.elements().iter().filter(|one| one.key.as_deref() == Some("tag-name-0")).count(), 1, "drawn once");
 }

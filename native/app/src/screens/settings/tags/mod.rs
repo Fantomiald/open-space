@@ -18,10 +18,10 @@ use atrium_core::protocol::{ClientMessage, CodeRepo, Preferences, RuleAction, Ru
 use atrium_core::rules::js;
 use atrium_core::rules::tag_rules::{RuleSubject, SeenFolder, WorktreeBranch, seen_repos};
 use atrium_core::rules::tags::{MAX_TAG, fold_tag, parse_saved_tags};
-use atrium_core::state::desk::{self, RuleDraft, ToastKind};
+use atrium_core::state::desk::{self, ToastKind};
 use atrium_core::state::{Change, store};
 use atrium_core::words::t;
-use rune::{Cx, El, TextEdit, Tx, col};
+use rune::{TextEdit, Tx};
 
 use crate::screens::settings::main as settings;
 use crate::{Atrium, Place};
@@ -65,9 +65,6 @@ pub struct Tags {
     asking: Option<String>,
     /// the list that is open, by its key
     open: Option<String>,
-    /// the settings are on the rules, and the rule last made from a session
-    there: bool,
-    came: Option<RuleDraft>,
     /// how many sessions each rule touches, by its id: counted again once a rule or a session changed
     hits: RefCell<HashMap<String, usize>>,
     /// of the rules, none until they are drawn
@@ -190,12 +187,10 @@ fn told(app: &mut Atrium, tx: &mut Tx) {
 /// A rule was asked for from a session: a new one opens, with what is known of it.
 fn turned(app: &mut Atrium, tx: &mut Tx) {
     let ui = app.state.desk.ui();
-    let there = ui.settings_open && ui.settings_row.as_deref() == Some("tagRules");
-    // nothing says that it was taken: it is new when the settings come to the rules, or when it is another one
-    let new = there && (!app.tags.there || ui.rule_draft != app.tags.came);
-    app.tags.there = there;
-    let Some(asked) = ui.rule_draft.clone().filter(|_| new) else { return };
-    app.tags.came = Some(asked.clone());
+    if !ui.settings_open || ui.rule_draft.is_none() {
+        return;
+    }
+    let Some(asked) = app.act(tx, |desk| desk.take_rule_draft()) else { return };
     let repo = asked.repo.filter(|repo| !repo.is_empty()).map(|repo| RuleCondition::Repo { repos: vec![repo] });
     let branch = asked.branch.filter(|branch| !branch.is_empty()).map(|text| RuleCondition::Text { text, fields: vec![RuleTextField::Branch] });
     let mut when: Vec<RuleCondition> = repo.into_iter().chain(branch).collect();
@@ -285,11 +280,6 @@ fn seen(subjects: &[Subject]) -> Vec<SeenFolder> {
 }
 
 impl Place for Tags {
-    /// The rules, then the tags. A page with a title for each takes [`rules`] and [`saved`] apart.
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-        col().w_full().gap(24.0).child(rules(app, cx)).child(saved(app, cx))
-    }
-
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         match change {
             Change::Store(store::Change::Preferences) => told(app, tx),

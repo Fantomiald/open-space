@@ -792,3 +792,15 @@ fn a_height_nobody_chose_is_not_written() {
     let effects = hear(&mut state, json!({ "t": "terminalTabs", "available": true, "tabs": [] }));
     assert!(kept(&effects).is_empty(), "{:?}", kept(&effects));
 }
+
+/// taken by the rules' screen once: opened again later, it finds nothing to fill
+#[test]
+fn a_rule_made_from_a_session_is_taken_once() {
+    let mut state = State::default();
+    hear(&mut state, hello(&[with(session("ada"), "tags", json!(["Acme"]))]));
+    state.act(|desk| desk.make_rule("ada"));
+    let (draft, _) = state.act(|desk| desk.take_rule_draft());
+    assert_eq!(draft.expect("a draft").tags, ["Acme"]);
+    let (draft, _) = state.act(|desk| desk.take_rule_draft());
+    assert_eq!(draft, None);
+}

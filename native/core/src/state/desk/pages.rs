@@ -210,6 +210,11 @@ impl Click<'_> {
         self.desk.ui.rule_draft = Some(draft);
     }
 
+    /// The rule asked for from a session, once: none is left for the next time the rules are opened.
+    pub fn take_rule_draft(&mut self) -> Option<RuleDraft> {
+        self.desk.ui.rule_draft.take()
+    }
+
     pub fn open_board(&mut self, open: bool) {
         self.desk.ui.board_open = open;
         if !open {
