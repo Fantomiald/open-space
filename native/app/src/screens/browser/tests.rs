@@ -730,14 +730,14 @@ fn it_is_dismissed_or_put_back_in_its_window() {
     let (mut rt, _fake) = floats();
     tap(&mut rt, "pip-dock");
     let desk = &rt.state.state.desk;
-    assert!(rt.presented("pip").is_none() && desk.ui().pip.is_none() && desk.ui().panel("a") == PanelView::Browser);
+    assert!(rt.presented("pip-window").is_none() && desk.ui().pip.is_none() && desk.ui().panel("a") == PanelView::Browser);
     rt.update(|app, tx| app.act(tx, |desk| desk.open_pip("a", 0)));
     settled(&mut rt);
     tap(&mut rt, "pip-close");
-    assert!(rt.presented("pip").is_none() && rt.state.state.desk.ui().pip.is_none());
+    assert!(rt.presented("pip-window").is_none() && rt.state.state.desk.ui().pip.is_none());
     // closed by the user: another word of its browser does not bring it back
     says(&mut rt, runs("a", 0, "https://made.up/next", json!({})));
-    assert!(rt.presented("pip").is_none());
+    assert!(rt.presented("pip-window").is_none());
 }
 
 #[test]

@@ -114,12 +114,12 @@ impl Bench {
         self.draw();
     }
 
-    /// What was asked about branches since the last time.
+    /// What was asked about branches since the last time, but the state its window asks for by itself.
     fn asked(&self) -> Vec<Value> {
         self.sent
             .try_iter()
             .map(|text| serde_json::from_str::<Value>(&text).expect("JSON"))
-            .filter(|message| message["t"].as_str().is_some_and(|kind| kind.to_lowercase().contains("branch")))
+            .filter(|message| message["t"].as_str().is_some_and(|kind| kind.to_lowercase().contains("branch")) && message["action"] != "refresh")
             .collect()
     }
 

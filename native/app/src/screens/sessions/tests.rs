@@ -160,8 +160,9 @@ impl Served {
             let told = json!({ "t": "preferences", "preferences": self.preferences });
             self.told(&told);
         }
-        // the logs asked for are the conversation's, and the system's language is told once
-        sent.into_iter().filter(|message| message["t"] != "log" && (message["t"] != "preferences" || message["preferences"].get("language").is_none())).collect()
+        // the logs, the changes and the state of the branch are asked by the session's window, and the system's language is told once
+        let window = |message: &Value| message["t"] == "log" || message["t"] == "changes" || message["action"] == "refresh";
+        sent.into_iter().filter(|message| !window(message) && (message["t"] != "preferences" || message["preferences"].get("language").is_none())).collect()
     }
 
     fn press(&mut self, key: Key) {
