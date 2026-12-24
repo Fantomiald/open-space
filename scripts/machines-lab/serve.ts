@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 
 export function serve() {
-  const server = spawn('atrium-server', { stdio: 'inherit' });
+  const server = spawn('/usr/local/bin/atrium-server', { stdio: 'inherit' });
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => server.kill(signal));
   server.on('error', (error) => { console.error(error.message); process.exit(1); });
   server.on('exit', (code) => process.exit(code ?? 1));

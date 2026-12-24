@@ -47,13 +47,19 @@ function unreadKeys(dictionary: unknown, sources: string[], prefix: string): str
  * source of the server names. A group that is also read by key (`fn get`) counts as read whole.
  */
 export function unreadServerTexts(words: string, sources: string[]): string[] {
-  const groups = new Map([...words.matchAll(/^pub struct (\w+)(?:<[^>]*>)? \{\n([\s\S]*?)^\}/gm)]
-    .map((found) => [found[1], [...found[2].matchAll(/^\s*pub (?:r#)?(\w+): (?:&'static )?(\w+)?/gm)].map((field) => ({ name: field[1], type: field[2] }))]));
-  const byKey = new Set([...words.matchAll(/^impl (\w+) \{\n(?:(?!^\})[\s\S])*?fn get\(/gm)].map((found) => found[1]));
+  const groups = new Map<string, { name: string; type: string }[]>();
+  const byKey = new Set<string>();
+  // one item of the file each: it ends at the first brace of the margin
+  for (const item of words.split(/^\}$/m)) {
+    const struct = /^pub struct (\w+)/m.exec(item)?.[1];
+    if (struct) groups.set(struct, [...item.matchAll(/^ +pub (?:r#)?(\w+): (?:&'static )?(\w*)/gm)].map((field) => ({ name: field[1], type: field[2] })));
+    const impl = /^impl (\w+)/m.exec(item)?.[1];
+    if (impl && item.includes('fn get(')) byKey.add(impl);
+  }
   const named = new Set(sources.flatMap((text) => [...text.matchAll(/\.\s*(?:r#)?([a-z_]\w*)/g)].map((found) => found[1])));
   const walk = (group: string, at: string): string[] => (groups.get(group) ?? []).flatMap(({ name, type }) => {
     if (!named.has(name)) return [`${at}.${name}`];
-    return type && !byKey.has(type) ? walk(type, `${at}.${name}`) : [];
+    return byKey.has(type) ? [] : walk(type, `${at}.${name}`);
   });
   return walk('ServerDictionary', 'st');
 }
@@ -87,6 +93,8 @@ const pageTexts = pageSources.map(read);
 const serverTexts = ['server/src', 'server/shared/src'].flatMap((folder) => filesIn(folder, ['.rs']))
   .filter((file) => !file.startsWith('server/src/i18n/') && !/[/_]tests?(\/|\.rs$)/.test(file)).map(read);
 
+const listed = (items: string[]) => items.map((item) => `  ${item}`).join('\n');
+
 async function main() {
   const { t: fr } = await import('../src/i18n/index.ts');
   const found: Record<string, string[]> = {
@@ -101,11 +109,11 @@ async function main() {
     const left = items.filter((item) => !(item in allow));
     if (!left.length) continue;
     failed = true;
-    console.error(`${title} (${left.length}) :\n${left.map((item) => `  ${item}`).join('\n')}`);
+    console.error(`${title} (${left.length}) :\n${listed(left)}`);
   }
   const stale = Object.keys(allow).filter((item) => !Object.values(found).some((items) => items.includes(item)));
   if (stale.length) {
-    console.warn(`Exceptions devenues inutiles dans scripts/orphans-allow.json, à retirer :\n${stale.map((item) => `  ${item}`).join('\n')}`);
+    console.warn(`Exceptions devenues inutiles dans scripts/orphans-allow.json, à retirer :\n${listed(stale)}`);
   }
   if (failed) process.exit(1);
   console.log('Aucun orphelin.');
