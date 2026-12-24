@@ -14,8 +14,8 @@ use crate::automation::watch::spawned::spawned_policy;
 use crate::base::json::{as_array, as_boolean};
 use crate::base::text::trim;
 use crate::i18n::st;
-use crate::sessions::store::conversations::is_conversation_id;
 use crate::mcp::server::{Caller, SessionAgent, StartOptions, ToolCall, ToolResult, failure, find_account, json_text, mode_rank, said, spawned_mode, text};
+use crate::sessions::store::conversations::is_conversation_id;
 
 /// The effort asked: none when left out or "".
 fn asked_effort(call: &ToolCall<'_>) -> Result<Option<Effort>, String> {
