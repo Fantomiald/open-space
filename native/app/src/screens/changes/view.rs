@@ -282,11 +282,7 @@ fn code_line(app: &Atrium, id: &str, file: &FileChange, lines: &Lines, at: usize
     let target = row_target(line).filter(|_| takes).zip(lines.keys[at].clone());
     let target = target.map(|((side, number), key)| (LineComment { path: file.path.clone(), side, line: number, code: line.text.clone(), text: String::new() }, key));
     if let Some((target, key)) = &target {
-        let words = &t().session.changes.comments;
-        let label = match target.side {
-            LineSide::Old => (words.comment_old_line)(target.line.into()),
-            LineSide::New => (words.comment_line)(target.line.into()),
-        };
+        let label = comment_label(target);
         let commented = editing(app, id).is_some_and(|editing| editing.key() == *key) || app.changes.comments.of(id).iter().any(|comment| comment.key() == *key);
         let icon = icons::sized(icons::message(), sizes::ICON_XS).color(if commented { c.permission } else { c.text_muted });
         if commented && tone.is_none() {
@@ -308,6 +304,10 @@ fn code_line(app: &Atrium, id: &str, file: &FileChange, lines: &Lines, at: usize
     let sign = row().w(SIGN).child(text(sign(line.kind)).font(CODE).color(tone.unwrap_or(c.text_muted)).a11y_hidden());
     let mut code = row().key("code").grow(1.0).min_w(0.0).h_full().items_center().clip_x().child(row().grow(1.0).ml(sizes::SPACE_2 - across).child(sign).child(words));
     if let Some((target, _)) = target {
+        // a blank line has no words to be called by
+        if line.text.trim().is_empty() {
+            code = code.label(comment_label(&target));
+        }
         let id = id.to_owned();
         code = code.cursor(Cursor::Pointer).on_press(move |app: &mut Atrium, tx: &mut Tx| open_field(app, &id, target.clone(), tx));
     }
@@ -323,6 +323,14 @@ fn code_line(app: &Atrium, id: &str, file: &FileChange, lines: &Lines, at: usize
         }
         true
     })
+}
+
+fn comment_label(target: &LineComment) -> String {
+    let words = &t().session.changes.comments;
+    match target.side {
+        LineSide::Old => (words.comment_old_line)(target.line.into()),
+        LineSide::New => (words.comment_line)(target.line.into()),
+    }
 }
 
 fn note(words: &str, theme: &Theme) -> El {

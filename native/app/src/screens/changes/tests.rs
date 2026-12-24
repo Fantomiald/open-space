@@ -9,7 +9,7 @@ use atrium_core::Part;
 use atrium_core::net::link::{News, Outbox, news};
 use atrium_core::protocol::{DiffHunk, FileDiff};
 use futures::channel::mpsc::unbounded;
-use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, WheelEvent, col, row};
+use rune::{A11yAuditRule, Cx, El, Env, Key, KeyEvent, Mods, Runtime, WheelEvent, col, row};
 use serde_json::{Value, json};
 
 use super::{Changes, KEPT};
@@ -194,6 +194,15 @@ fn a_file_is_shown_with_its_counts_and_its_lines() {
     bench.shows("⋯ export function total");
     bench.shows("Comment on old line 3");
     bench.shows("Only files written with its edit tools are tracked, not those changed by a command.");
+}
+
+#[test]
+fn no_part_of_a_diff_is_a_button_without_a_name() {
+    let mut bench = Bench::new();
+    bench.answers("a", &[file("/w/notes.md", "added", 3, 0, "@@ -0,0 +1,3 @@\n+# Notes\n+\n+end\n")], 0);
+    // a press on a line's code writes a comment, as on its button: only that one is announced
+    let unnamed: Vec<_> = bench.rt.a11y_audit().into_iter().filter(|issue| issue.rule == A11yAuditRule::UnnamedControl).collect();
+    assert!(unnamed.is_empty(), "{unnamed:#?}");
 }
 
 #[test]
