@@ -392,8 +392,9 @@ impl Center {
     }
 
     fn codex_script(&self) -> Option<String> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        codex_acp_script(&root).or_else(|| std::env::current_exe().ok().and_then(|program| codex_acp_script(program.parent()?))).map(|script| script.to_string_lossy().into_owned())
+        let program = std::env::current_exe().ok();
+        let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        shipped_codex_script(program.as_deref().and_then(Path::parent), &sources).map(|script| script.to_string_lossy().into_owned())
     }
 
     async fn check_workers_sign_in(&self, only: Option<&[String]>) {
@@ -1425,6 +1426,11 @@ impl Area for Accounts {
     }
 }
 
+/// The adapter of Codex this program was shipped with, beside it; run from the sources, the one installed there.
+fn shipped_codex_script(beside: Option<&Path>, sources: &Path) -> Option<PathBuf> {
+    beside.and_then(codex_acp_script).or_else(|| codex_acp_script(sources))
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -1860,6 +1866,20 @@ mod tests {
                 app.mods.shutdown().await;
             })
             .await;
+    }
+
+    #[test]
+    fn takes_the_adapter_shipped_beside_the_program_before_the_one_of_the_sources() {
+        let (beside, sources) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let installed = sources.path().join("node_modules/@agentclientprotocol/codex-acp/dist/index.js");
+        std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
+        std::fs::write(&installed, "").unwrap();
+        // the program run from the sources has nothing beside it
+        assert_eq!(super::shipped_codex_script(Some(beside.path()), sources.path()), Some(installed));
+        // a shipped program may run where the folder it was built in exists too
+        let shipped = beside.path().join("codex-acp.mjs");
+        std::fs::write(&shipped, "").unwrap();
+        assert_eq!(super::shipped_codex_script(Some(beside.path()), sources.path()), Some(shipped));
     }
 
     /// what connections ask for is read once at a time, and not again right after
