@@ -193,7 +193,8 @@ impl Server {
     fn app_csp(&self) -> String {
         let (sockets, mods_frames) = self.policy(|policy| {
             let mut hosts: Vec<&String> = policy.allowed_hosts.iter().collect();
-            hosts.sort();
+            // as today's server names them: localhost first
+            hosts.sort_by_key(|host| (!host.starts_with("localhost:"), host.as_str()));
             let sockets: Vec<String> = hosts.iter().map(|host| format!("ws://{host} wss://{host}")).collect();
             let mods = self.options.mods.as_ref().map(|mods| {
                 let mut phones: Vec<String> =
