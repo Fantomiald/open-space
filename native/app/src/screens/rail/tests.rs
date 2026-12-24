@@ -1,0 +1,594 @@
+//! The rail and the tag editor in a whole window, with real clicks, drags and keys, and what the server is told.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+
+use atrium_core::net::link::{News, Outbox};
+use atrium_core::protocol;
+use atrium_core::state::desk::View;
+use futures::channel::mpsc::unbounded;
+use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row};
+use serde_json::{Value, json};
+
+use super::{rail, session_tags};
+use crate::Atrium;
+use crate::theme::sizes;
+
+const SESSIONS: [&str; 3] = ["a", "b", "c"];
+
+/// The rail beside the heads of three sessions and of a run of a pipeline.
+fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    let mut heads = col().grow(1.0).gap(200.0);
+    for id in SESSIONS.into_iter().chain(["run"]) {
+        let tags = session_tags(app, id, cx);
+        heads = heads.child(row().key(format!("head-{id}")).child(tags));
+    }
+    row().w_full().h_full().child(rail(app, None, cx)).child(heads)
+}
+
+fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    crate::frame(body, app, cx)
+}
+
+struct Bench {
+    rt: Runtime<Atrium>,
+    up: Arc<AtomicBool>,
+    sent: Receiver<String>,
+}
+
+impl Bench {
+    fn new(preferences: Value) -> Self {
+        let (outbox, up, sent) = Outbox::kept();
+        let (_, news) = unbounded();
+        let mut spec = AppSpec::<Atrium>::without_init("Rail", (1200., 900.), view);
+        spec.poll = Some(crate::poll);
+        spec.on_key = Some(crate::key);
+        spec.fonts = sizes::FONTS;
+        spec.families = sizes::FAMILIES;
+        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime((1200., 900.), Env::new(true, 1.0));
+        rt.window_focus(true);
+        let mut bench = Self { rt, up, sent };
+        let session = |id: &str| json!({ "id": id, "name": id, "title": format!("Session {id}"), "state": "wait", "cwd": format!("/work/{id}"), "tags": ["Pro"] });
+        let made = |id: &str, unread: bool| json!({ "id": id, "name": id.to_uppercase(), "icon": "chart", "unread": unread, "folder": format!("/mods/{id}") });
+        bench.hears(&json!({ "t": "hello", "sessions": SESSIONS.map(session), "roots": ["/work"], "preferences": preferences }));
+        bench.hears(&json!({ "t": "mods", "mods": [made("clock", true), made("coins", false), made("notes", false), made("spare", false)] }));
+        bench.hears(&json!({ "t": "teams", "state": {
+            "teams": [{ "id": "team", "name": "Release", "note": "", "members": [{ "id": "m", "name": "Scout" }] }],
+            "runs": [{ "id": "run", "teamId": "team", "teamName": "Release", "tags": ["Pro"], "members": [] }],
+        } }));
+        bench.hears(&json!({ "t": "triggers", "state": { "triggers": [
+            { "id": "daily", "name": "Digest", "kind": "cron", "cron": "5 9 * * 1-5" },
+            { "id": "hook", "name": "Hook", "kind": "webhook", "cron": "" },
+        ] } }));
+        bench.hears(&json!({ "t": "commands", "commands": [{ "name": "kit:tidy", "aliases": ["tidy"], "description": "Tidies up" }] }));
+        bench.said();
+        bench
+    }
+
+    fn hears(&mut self, message: &Value) {
+        let message = protocol::parse(&message.to_string()).expect("a message");
+        self.rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
+        self.draw();
+    }
+
+    /// The connection goes, and comes back.
+    fn lost(&mut self) {
+        self.up.store(false, Ordering::SeqCst);
+        self.rt.update(|app, tx| app.hear(News::Gone, tx));
+        self.draw();
+    }
+
+    fn back(&mut self, preferences: &Value) {
+        self.up.store(true, Ordering::SeqCst);
+        let sessions: Vec<Value> = self.rt.state.state.sessions().iter().map(|session| serde_json::to_value(session).expect("a session")).collect();
+        self.hears(&json!({ "t": "hello", "sessions": sessions, "preferences": preferences }));
+    }
+
+    fn draw(&mut self) {
+        for _ in 0..3 {
+            self.rt.frame(1.0 / 60.0);
+        }
+        self.rt.settle_all();
+        self.rt.frame(1.0 / 60.0);
+    }
+
+    /// What the server was told since the last time.
+    fn said(&self) -> Vec<Value> {
+        self.sent
+            .try_iter()
+            .map(|message| serde_json::from_str(&message).expect("a sent message"))
+            .filter(|message: &Value| message["t"] != "seen" && message["t"] != "log")
+            .collect()
+    }
+
+    fn there(&self, key: &str) -> bool {
+        self.rt.elements().iter().any(|one| one.key.as_deref() == Some(key) && !one.exiting)
+    }
+
+    fn at(&self, key: &str) -> (f32, f32) {
+        let found = self.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key) && !one.exiting);
+        let [x, y, w, h] = found.unwrap_or_else(|| panic!("{key} is not drawn")).rect;
+        (x + w / 2.0, y + h / 2.0)
+    }
+
+    fn click(&mut self, key: &str) {
+        let (x, y) = self.at(key);
+        self.click_at(x, y);
+    }
+
+    fn click_at(&mut self, x: f32, y: f32) {
+        self.rt.pointer_move(x, y);
+        self.rt.pointer_down(x, y);
+        self.rt.pointer_up(x, y);
+        self.draw();
+    }
+
+    fn hover(&mut self, key: &str) {
+        let (x, y) = self.at(key);
+        self.rt.pointer_move(x, y);
+        self.draw();
+    }
+
+    fn menu(&mut self, key: &str) {
+        let (x, y) = self.at(key);
+        self.menu_at(x, y);
+    }
+
+    fn menu_at(&mut self, x: f32, y: f32) {
+        self.rt.secondary_down(x, y);
+        self.rt.secondary_up(x, y);
+        self.draw();
+    }
+
+    /// The pointer carries `key` onto the place of `onto`, and lets go.
+    fn drag(&mut self, key: &str, onto: &str) {
+        let ((x, y), (to_x, to_y)) = (self.at(key), self.at(onto));
+        self.rt.pointer_move(x, y);
+        self.rt.pointer_down(x, y);
+        self.rt.pointer_move(x, y + (to_y - y) / 2.0);
+        self.rt.frame(1.0 / 60.0);
+        self.rt.pointer_move(to_x, to_y);
+        self.rt.frame(1.0 / 60.0);
+        self.rt.pointer_up(to_x, to_y);
+        self.draw();
+    }
+
+    fn press(&mut self, key: Key, mods: Mods) {
+        self.rt.key(KeyEvent { key, mods });
+        self.draw();
+    }
+
+    fn key(&mut self, key: Key) {
+        self.press(key, Mods::default());
+    }
+
+    fn types(&mut self, words: &str) {
+        for letter in words.chars() {
+            self.key(Key::Text(letter.to_string()));
+        }
+    }
+
+    fn focus(&mut self, key: &str) {
+        let key = key.to_owned();
+        self.rt.update(move |_, tx| tx.focus(key, true));
+        self.draw();
+    }
+
+    fn tree(&self) -> Value {
+        serde_json::from_str(&self.rt.accessibility_json().to_string()).expect("a tree")
+    }
+
+    /// The names of what has this role, as they are read.
+    fn names(&self, role: &str) -> Vec<String> {
+        fn walk(node: &Value, role: &str, names: &mut Vec<String>) {
+            if node["role"] == role {
+                names.push(node["name"].as_str().unwrap_or_default().to_owned());
+            }
+            node["children"].as_array().into_iter().flatten().for_each(|child| walk(child, role, names));
+        }
+        let mut names = vec![];
+        walk(&self.tree(), role, &mut names);
+        names
+    }
+
+    /// The buttons of the rail, from top to bottom, by their keys.
+    fn order(&self, list: &str) -> Vec<String> {
+        let mut found: Vec<_> =
+            self.rt.elements().into_iter().filter(|one| !one.exiting && one.key.as_deref().is_some_and(|key| key.starts_with(list) && key.ends_with("-tab"))).collect();
+        found.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
+        found.into_iter().filter_map(|one| one.key).map(|key| key.trim_start_matches(list).trim_end_matches("-tab").to_owned()).collect()
+    }
+}
+
+fn pinned() -> Value {
+    json!({ "language": "en", "railMods": ["clock", "coins", "notes"], "railShortcuts": [{ "kind": "pipeline", "id": "team" }, { "kind": "session", "id": "b" }] })
+}
+
+fn alt() -> Mods {
+    Mods { alt: true, ..Mods::default() }
+}
+
+/// What the server answers to a changed setting: all of them.
+fn told(bench: &mut Bench, changed: &Value) {
+    let mut all = pinned();
+    for (key, value) in changed.as_object().expect("settings") {
+        all[key] = value.clone();
+    }
+    bench.hears(&json!({ "t": "preferences", "preferences": all }));
+}
+
+// the rail
+
+#[test]
+fn a_page_opens_and_is_lit() {
+    let mut bench = Bench::new(pinned());
+    bench.click("rail-pipelines");
+    assert!(bench.rt.state.state.desk.ui().teams_open);
+    bench.click("rail-automations");
+    assert!(bench.rt.state.state.desk.ui().automata_open);
+    bench.click("rail-dashboards");
+    assert_eq!(bench.rt.state.state.desk.ui().view, View::Dashboards);
+    bench.click("rail-sessions");
+    let ui = bench.rt.state.state.desk.ui();
+    assert!(ui.view == View::Focus && !ui.teams_open && !ui.automata_open);
+    bench.click("rail-recap");
+    assert!(bench.rt.state.state.desk.ui().recap_open);
+}
+
+#[test]
+fn a_mod_with_news_has_a_dot_until_it_is_open() {
+    let mut bench = Bench::new(pinned());
+    assert!(bench.there("rail-mod-clock-news"), "it has news");
+    assert!(!bench.there("rail-mod-coins-news"), "it has none");
+    bench.click("rail-mod-clock-tab");
+    assert_eq!(bench.rt.state.state.desk.ui().mod_page.as_deref(), Some("clock"));
+    assert!(!bench.there("rail-mod-clock-news"), "it is in sight");
+    bench.click("rail-mod-clock-tab");
+    assert_eq!(bench.rt.state.state.desk.ui().mod_page, None, "a second click closes it");
+}
+
+#[test]
+fn the_dashboards_have_a_dot_when_one_of_their_mods_has_news() {
+    let mut bench = Bench::new(json!({ "dashboards": [{ "id": "d", "name": "D", "tiles": [{ "mod": "clock", "x": 0, "y": 0, "w": 4, "h": 4 }] }] }));
+    assert!(bench.there("rail-dashboards-news"));
+    bench.click("rail-dashboards");
+    assert!(!bench.there("rail-dashboards-news"));
+}
+
+#[test]
+fn a_drag_changes_the_order_of_the_mods() {
+    let mut bench = Bench::new(pinned());
+    assert_eq!(bench.order("rail-mod-"), ["clock", "coins", "notes"]);
+    bench.drag("rail-mod-clock-tab", "rail-mod-notes-tab");
+    let said = bench.said();
+    assert_eq!(said, [json!({ "t": "preferences", "preferences": { "railMods": ["coins", "notes", "clock"] } })]);
+    assert_eq!(bench.rt.state.state.desk.ui().mod_page, None, "the drag is not a click");
+    told(&mut bench, &said[0]["preferences"]);
+    assert_eq!(bench.order("rail-mod-"), ["coins", "notes", "clock"]);
+}
+
+#[test]
+fn a_drag_dropped_in_place_or_given_up_changes_nothing() {
+    let mut bench = Bench::new(pinned());
+    let (x, y) = bench.at("rail-mod-clock-tab");
+    bench.rt.pointer_move(x, y);
+    bench.rt.pointer_down(x, y);
+    bench.rt.pointer_move(x, y + 10.0);
+    bench.rt.pointer_up(x, y + 10.0);
+    bench.draw();
+    assert!(bench.said().is_empty(), "dropped in place");
+    bench.rt.pointer_down(x, y);
+    bench.rt.pointer_move(x, y + 76.0);
+    bench.rt.frame(1.0 / 60.0);
+    bench.rt.window_focus(false);
+    bench.draw();
+    assert!(bench.said().is_empty(), "the window lost the keyboard");
+    assert_eq!(bench.order("rail-mod-"), ["clock", "coins", "notes"]);
+}
+
+#[test]
+fn a_mod_unpinned_elsewhere_during_its_drag_stays_unpinned() {
+    let mut bench = Bench::new(pinned());
+    let ((x, y), (_, to)) = (bench.at("rail-mod-clock-tab"), bench.at("rail-mod-notes-tab"));
+    bench.rt.pointer_move(x, y);
+    bench.rt.pointer_down(x, y);
+    bench.rt.pointer_move(x, to);
+    bench.rt.frame(1.0 / 60.0);
+    told(&mut bench, &json!({ "railMods": ["coins", "notes"] }));
+    bench.rt.pointer_up(x, to);
+    bench.draw();
+    assert!(bench.said().is_empty());
+    bench.click("rail-mod-coins-tab");
+    assert_eq!(bench.rt.state.state.desk.ui().mod_page.as_deref(), Some("coins"), "the rail let go of it");
+}
+
+#[test]
+fn keys_change_the_order_and_keep_the_keyboard_on_what_moves() {
+    let mut bench = Bench::new(pinned());
+    bench.focus("rail-mod-clock-tab");
+    bench.press(Key::Up, alt());
+    assert!(bench.said().is_empty(), "already first");
+    bench.press(Key::Down, alt());
+    let said = bench.said();
+    assert_eq!(said, [json!({ "t": "preferences", "preferences": { "railMods": ["coins", "clock", "notes"] } })]);
+    told(&mut bench, &said[0]["preferences"]);
+    assert_eq!(bench.rt.presented_focus_key(), Some("rail-mod-clock-tab"));
+    bench.press(Key::Down, alt());
+    assert_eq!(bench.said()[0]["preferences"]["railMods"], json!(["coins", "notes", "clock"]));
+}
+
+#[test]
+fn shortcuts_are_ordered_apart_from_the_mods() {
+    let mut bench = Bench::new(pinned());
+    assert_eq!(bench.order("rail-shortcut-"), ["pipeline:team", "session:b"]);
+    bench.drag("rail-shortcut-session:b-tab", "rail-shortcut-pipeline:team-tab");
+    assert_eq!(bench.said()[0]["preferences"], json!({ "railShortcuts": [{ "kind": "session", "id": "b" }, { "kind": "pipeline", "id": "team" }] }));
+    bench.focus("rail-shortcut-pipeline:team-tab");
+    bench.press(Key::Down, alt());
+    assert_eq!(bench.said()[0]["preferences"]["railShortcuts"][1]["id"], "team");
+}
+
+#[test]
+fn an_order_the_server_does_not_get_is_said_and_stays_as_it_was() {
+    let mut bench = Bench::new(pinned());
+    bench.lost();
+    bench.drag("rail-mod-clock-tab", "rail-mod-notes-tab");
+    assert_eq!(bench.rt.state.state.desk.ui().toasts.len(), 1, "the user is told");
+    assert_eq!(bench.order("rail-mod-"), ["clock", "coins", "notes"]);
+    bench.back(&pinned());
+    assert!(bench.said().iter().all(|message| message["t"] != "preferences"), "nothing goes on by itself");
+}
+
+#[test]
+fn a_window_that_may_not_change_the_rail_cannot_order_it() {
+    let mut bench = Bench::new(pinned());
+    bench.hears(
+        &json!({ "t": "hello", "sessions": [], "preferences": pinned(), "device": { "id": "d", "name": "Phone", "scope": { "messages": ["runTrigger"], "settings": [] } } }),
+    );
+    bench.hears(&json!({ "t": "mods", "mods": [{ "id": "clock", "name": "Clock" }, { "id": "coins", "name": "Coins" }] }));
+    bench.said();
+    if bench.rt.state.state.store.scope().is_none() {
+        panic!("the window is no device: {:?}", bench.rt.state.state.store.device());
+    }
+    bench.drag("rail-mod-clock-tab", "rail-mod-coins-tab");
+    bench.focus("rail-mod-clock-tab");
+    bench.press(Key::Down, alt());
+    assert!(bench.said().is_empty());
+}
+
+#[test]
+fn a_shortcut_does_what_it_is_for() {
+    let mut bench = Bench::new(json!({ "language": "en", "model": "made-up", "defaultFolder": "/work/app", "railShortcuts": [
+        { "kind": "pipeline", "id": "team" }, { "kind": "trigger", "id": "daily" }, { "kind": "command", "id": "tidy" }, { "kind": "session", "id": "b" }, { "kind": "session", "id": "gone" },
+    ] }));
+    assert_eq!(bench.order("rail-shortcut-"), ["pipeline:team", "trigger:daily", "command:tidy", "session:b"], "one whose session is gone is not shown");
+    assert!(bench.names("button").contains(&"Launch the Release pipeline".to_owned()), "{:?}", bench.names("button"));
+    bench.click("rail-shortcut-trigger:daily-tab");
+    assert_eq!(bench.said(), [json!({ "t": "runTrigger", "id": "daily" })]);
+    assert_eq!(bench.rt.state.state.desk.ui().toasts[0].text, "“Digest” started");
+    bench.click("rail-shortcut-command:tidy-tab");
+    let said = bench.said();
+    assert_eq!(
+        (&said[0]["t"], &said[0]["options"]["cwd"], &said[0]["options"]["text"], &said[0]["options"]["model"]),
+        (&json!("create"), &json!("/work/app"), &json!("/tidy"), &json!("made-up"))
+    );
+    bench.click("rail-shortcut-session:b-tab");
+    assert_eq!(bench.rt.state.state.opened(), Some("b"));
+    bench.click("rail-shortcut-pipeline:team-tab");
+    assert_eq!(bench.rt.state.state.desk.ui().team_ask.as_ref().map(|asked| asked.0.as_str()), Some("team"), "asked, never launched by a click");
+    assert!(bench.said().iter().all(|message| message["t"] != "launchTeam"));
+}
+
+#[test]
+fn shift_opens_a_session_alone() {
+    let mut bench = Bench::new(pinned());
+    bench.rt.update(|app, tx| app.show_beside("c", tx));
+    bench.draw();
+    bench.focus("rail-shortcut-session:b-tab");
+    bench.press(Key::Enter, Mods { shift: true, ..Mods::default() });
+    assert_eq!(bench.rt.state.state.desk.shown(), ["b"]);
+    bench.rt.update(|app, tx| app.show_beside("c", tx));
+    bench.draw();
+    assert_eq!(bench.rt.state.state.desk.shown().len(), 2);
+    bench.rt.physical_input(rune::PhysicalInput::Modifiers(Mods { shift: true, ..Mods::default() }));
+    bench.click("rail-shortcut-session:b-tab");
+    assert_eq!(bench.rt.state.state.desk.shown(), ["b"], "and with the pointer");
+}
+
+#[test]
+fn the_menu_of_a_mod_opens_it_and_takes_it_off_the_rail() {
+    let mut bench = Bench::new(pinned());
+    bench.menu("rail-mod-coins-tab");
+    let rows = bench.names("menu-item");
+    assert_eq!(rows, ["Open as a page", "Open beside the sessions", "Open floating", "Pop out", "Remove from the rail", "Settings", "Edit with an agent"], "{rows:?}");
+    bench.click("mod-unpin");
+    assert_eq!(bench.said()[0]["preferences"]["railMods"], json!(["clock", "notes"]));
+    bench.menu("rail-mod-coins-tab");
+    bench.click("mod-open-floating");
+    assert_eq!(bench.rt.state.state.desk.ui().open_mods, ["coins"]);
+}
+
+#[test]
+fn the_menu_of_the_rail_adds_a_mod_and_a_shortcut_found_by_its_name() {
+    let mut bench = Bench::new(pinned());
+    bench.menu_at(28.0, 850.0);
+    bench.click("rail-add-mod");
+    bench.click("rail-add-mod-spare");
+    assert_eq!(bench.said()[0]["preferences"]["railMods"], json!(["clock", "coins", "notes", "spare"]));
+    bench.menu_at(28.0, 850.0);
+    bench.click("rail-add");
+    bench.click("rail-add-session");
+    assert_eq!(bench.names("list-box-option"), ["Session a, a", "Session c, c"], "one already there is not offered");
+    bench.types("ession C");
+    assert_eq!(bench.names("list-box-option"), ["Session c, c"]);
+    bench.key(Key::Enter);
+    assert_eq!(bench.said()[0]["preferences"]["railShortcuts"][2], json!({ "kind": "session", "id": "c" }));
+    assert!(!bench.there("rail-pick-search"), "the choice closes it");
+}
+
+#[test]
+fn a_shortcut_that_cannot_be_kept_leaves_the_choice_open() {
+    let mut bench = Bench::new(pinned());
+    bench.menu_at(28.0, 850.0);
+    bench.click("rail-add");
+    bench.click("rail-add-trigger");
+    assert_eq!(bench.names("list-box-option"), ["Digest, Mon-Fri, 09:05 AM", "Hook, Webhook"]);
+    bench.types("hook");
+    bench.lost();
+    bench.key(Key::Enter);
+    assert!(bench.there("rail-pick-search") && bench.names("list-box-option") == ["Hook, Webhook"], "what was typed stays");
+    bench.key(Key::Escape);
+    assert!(!bench.there("rail-pick-search"));
+}
+
+// the tags
+
+#[test]
+fn a_tag_is_added_and_removed_on_three_sessions_apart() {
+    let mut bench = Bench::new(json!({ "savedTags": [{ "name": "Urgent", "hint": "" }, { "name": "PDF", "hint": "" }] }));
+    for id in SESSIONS {
+        bench.click(&format!("tags-{id}-add"));
+        bench.click("tag-pick-saved-PDF");
+        assert_eq!(bench.said(), [json!({ "t": "tags", "sessionId": id, "tags": ["Pro", "PDF"] })]);
+        assert!(bench.there("tag-pick-search"), "several may be ticked");
+        bench.key(Key::Escape);
+        assert!(!bench.there("tag-pick-search"));
+        bench.hover(&format!("tags-{id}-0"));
+        bench.click(&format!("tags-{id}-0-remove"));
+        assert_eq!(bench.said(), [json!({ "t": "tags", "sessionId": id, "tags": [] })]);
+    }
+}
+
+#[test]
+fn the_tags_of_a_run_are_told_as_the_run_s() {
+    let mut bench = Bench::new(json!({}));
+    bench.click("tags-run-add");
+    bench.types("night");
+    bench.key(Key::Enter);
+    assert_eq!(bench.said(), [json!({ "t": "tagTeamRun", "runId": "run", "tags": ["Pro", "night"] })]);
+}
+
+#[test]
+fn a_tag_of_the_same_name_in_capitals_is_not_doubled() {
+    let mut bench = Bench::new(json!({}));
+    bench.click("tags-a-add");
+    bench.types("PRO");
+    assert!(!bench.there("tag-pick-create"), "it is the one there");
+    assert!(bench.there("tag-pick-session-Pro"));
+    bench.key(Key::Escape);
+    bench.hears(&json!({ "t": "session", "session": { "id": "a", "name": "a", "state": "wait", "cwd": "/work/a", "tags": ["Pro", "PDF"] } }));
+    bench.click("tags-a-1");
+    bench.press(Key::Command('a'), Mods::CMD);
+    bench.types("PRO");
+    bench.key(Key::Enter);
+    assert_eq!(bench.said(), [json!({ "t": "tags", "sessionId": "a", "tags": ["Pro"] })]);
+}
+
+#[test]
+fn keys_move_in_the_picker_and_a_digit_ticks_a_saved_tag() {
+    let mut bench = Bench::new(json!({ "savedTags": [{ "name": "Urgent", "hint": "" }, { "name": "PDF", "hint": "" }] }));
+    bench.click("tags-a-add");
+    bench.key(Key::Text("2".into()));
+    assert_eq!(bench.said()[0]["tags"], json!(["Pro", "PDF"]));
+    bench.key(Key::Down);
+    bench.key(Key::Enter);
+    assert_eq!(bench.said()[0]["tags"], json!(["Pro", "Urgent"]));
+    bench.key(Key::Up);
+    bench.key(Key::Enter);
+    assert_eq!(bench.said()[0]["tags"], json!([]), "back on the session's own");
+}
+
+#[test]
+fn a_suggested_tag_is_taken_or_refused() {
+    let mut bench = Bench::new(json!({}));
+    let told = |bench: &mut Bench, tags: Value| {
+        bench.hears(&json!({ "t": "session", "session": { "id": "a", "name": "a", "state": "wait", "cwd": "/work/a", "tags": tags, "suggestedTag": "Billing" } }))
+    };
+    told(&mut bench, json!([]));
+    bench.click("tags-a-suggested-keep");
+    assert_eq!(bench.said(), [json!({ "t": "tags", "sessionId": "a", "tags": ["Billing"] })]);
+    bench.click("tags-a-suggested-drop");
+    assert_eq!(bench.said(), [json!({ "t": "dismissSuggestedTag", "sessionId": "a" })]);
+    told(&mut bench, json!(["Pro"]));
+    assert!(!bench.there("tags-a-suggested-keep"), "only while there is none");
+    bench.click("tags-a-add");
+    bench.key(Key::Down);
+    bench.key(Key::Enter);
+    assert_eq!(bench.said()[0]["tags"], json!(["Pro", "Billing"]), "offered in the picker as well");
+}
+
+#[test]
+fn a_tag_is_kept_among_the_user_s_own_from_the_picker() {
+    let mut bench = Bench::new(json!({}));
+    bench.click("tags-a-add");
+    bench.click("tag-pick-keep-Pro");
+    assert_eq!(bench.said(), [json!({ "t": "preferences", "preferences": { "savedTags": [{ "name": "Pro", "hint": "" }] } })]);
+    bench.click("tag-pick-manage");
+    let ui = bench.rt.state.state.desk.ui();
+    assert!(ui.settings_open && ui.settings_row.as_deref() == Some("savedTags"));
+    assert!(!bench.there("tag-pick-search"));
+}
+
+#[test]
+fn five_tags_at_most() {
+    let mut bench = Bench::new(json!({ "savedTags": [{ "name": "Six", "hint": "" }] }));
+    bench.click("tags-a-add");
+    bench.hears(&json!({ "t": "session", "session": { "id": "a", "name": "a", "state": "wait", "cwd": "/work/a", "tags": ["1", "2", "3", "4", "5"] } }));
+    assert!(!bench.there("tags-a-add"));
+    bench.click("tag-pick-saved-Six");
+    assert!(bench.said().is_empty());
+}
+
+#[test]
+fn the_t_key_opens_the_picker_of_the_session_and_a_click_outside_closes_it() {
+    let mut bench = Bench::new(json!({}));
+    bench.rt.update(|app, tx| app.show("b", tx));
+    bench.draw();
+    bench.key(Key::Text("t".into()));
+    assert!(bench.there("tag-pick-search"));
+    bench.types("new");
+    bench.key(Key::Enter);
+    assert!(bench.said().contains(&json!({ "t": "tags", "sessionId": "b", "tags": ["Pro", "new"] })));
+    bench.click_at(1100.0, 850.0);
+    assert!(!bench.there("tag-pick-search"));
+}
+
+#[test]
+fn what_is_typed_stays_when_the_server_is_not_there() {
+    let mut bench = Bench::new(json!({}));
+    bench.click("tags-a-add");
+    bench.types("night");
+    bench.lost();
+    bench.key(Key::Enter);
+    assert!(bench.there("tag-pick-create"), "still there to be added");
+    bench.back(&json!({}));
+    bench.said();
+    bench.key(Key::Enter);
+    assert_eq!(bench.said()[0]["tags"], json!(["Pro", "night"]));
+    assert!(!bench.there("tag-pick-create"));
+}
+
+#[test]
+fn a_session_that_goes_takes_its_picker_with_it() {
+    let mut bench = Bench::new(json!({}));
+    bench.click("tags-a-add");
+    bench.hears(&json!({ "t": "sessionGone", "sessionId": "a" }));
+    bench.hears(&json!({ "t": "hello", "sessions": [], "preferences": {} }));
+    assert!(!bench.there("tag-pick-search"));
+    assert_eq!(bench.rt.state.shortcuts.tag, None);
+}
+
+#[test]
+fn every_control_has_a_name() {
+    let mut bench = Bench::new(pinned());
+    let named = |bench: &Bench, roles: &[&str]| {
+        for role in roles {
+            let names = bench.names(role);
+            assert!(!names.is_empty() && names.iter().all(|name| !name.is_empty()), "{role}: {names:?}");
+        }
+    };
+    named(&bench, &["button", "navigation"]);
+    bench.click("tags-a-add");
+    named(&bench, &["button", "text-input", "menu-item-check-box", "dialog"]);
+}
