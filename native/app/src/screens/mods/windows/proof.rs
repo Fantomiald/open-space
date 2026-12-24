@@ -3,8 +3,8 @@
 //! throwaway server (`tools/serve.ts` prints where its data is): two mods are written there. With `ATRIUM_DATA`, what
 //! the pages keep is kept; a second run with `ATRIUM_MOD_AGAIN=1` finds it again.
 //!
-//! Rune draws no frame in a hidden window: nothing asks for the pages nor puts their holders in the window, neither
-//! hides them nor cuts a menu out of them. The proof does the first two itself; the rest is in `tests`, headless.
+//! Rune shows no frame of a hidden window, and may draw a few or none: nothing puts the holders of the pages in it,
+//! hides them or cuts a menu out of them. The proof holds the pages and puts them there itself; the rest is in `tests`, headless.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

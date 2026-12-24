@@ -71,9 +71,14 @@ impl Page {
         !self.loaded && self.opened.is_some_and(|at| now.duration_since(at) > PATIENCE)
     }
 
+    /// The last drawing of its window, the `drawn`th, did not have it.
+    fn undrawn(&self, drawn: u64) -> bool {
+        self.seen + 1 < drawn
+    }
+
     /// Nothing is left of the page: the next frame makes it anew.
     fn let_go(&mut self, pages: &mut modpage::Pages) {
-        (self.web, self.opened, self.loaded) = (None, None, false);
+        (self.web, self.opened, self.loaded, self.awaited) = (None, None, false, false);
         if let Some(number) = self.number.take() {
             pages.close(number);
         }
@@ -259,7 +264,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
     // nothing draws until it is put back
     let mut open = app.mod_windows.pages.open.take();
     let out = &app.state.desk.ui().out;
-    let gone: Vec<Key> = open.iter().filter(|((of, ..), page)| *of != MAIN && !out.contains(of) || *of == window && page.seen + 1 < drawn).map(|(key, _)| key.clone()).collect();
+    let gone: Vec<Key> = open.iter().filter(|((of, ..), page)| *of != MAIN && !out.contains(of) || *of == window && page.undrawn(drawn)).map(|(key, _)| key.clone()).collect();
     for key in &gone {
         if let Some(mut page) = open.remove(key) {
             page.let_go(&mut app.state.workspace.pages);
@@ -567,9 +572,10 @@ mod web {
 /// What the proof asks of the real pages (`examples/mod_hidden.rs`).
 #[cfg(all(target_os = "macos", debug_assertions))]
 impl Pages {
-    /// As drawn in the window of its mod: a window never shown draws nothing.
+    /// As had by the last drawing of the main window: one never shown may draw nothing more.
     pub(super) fn hold(&mut self, id: &str) {
-        self.open.get_mut().entry((MAIN.to_owned(), super::WINDOW.to_owned(), id.to_owned())).or_insert_with(|| Page { shown: true, ..Page::default() });
+        let seen = self.drawn.get_mut().get(MAIN).copied().unwrap_or(0);
+        self.open.get_mut().entry((MAIN.to_owned(), super::WINDOW.to_owned(), id.to_owned())).or_insert_with(|| Page { shown: true, seen, ..Page::default() });
     }
 
     /// As no longer drawn.
@@ -660,6 +666,23 @@ mod tests {
         // the frame was dropped (the window was hidden): the next frame asks again
         assert!(!page.presented(false, false));
         assert!(!page.awaited);
+    }
+
+    #[test]
+    fn a_page_let_go_asks_for_its_holder_again() {
+        // it died, or its button tries again: the frame asked about before is not one of the page to come
+        let mut page = Page { awaited: true, ..Page::default() };
+        page.let_go(&mut modpage::Pages::default());
+        assert!(!page.awaited);
+    }
+
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    #[test]
+    fn a_page_held_by_the_proof_stays_in_a_window_already_drawn() {
+        let mut pages = Pages::default();
+        pages.drawn.get_mut().insert(MAIN.to_owned(), 5);
+        pages.hold("clock");
+        assert!(!pages.of("clock").undrawn(5));
     }
 
     #[test]
