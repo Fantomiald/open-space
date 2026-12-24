@@ -209,7 +209,7 @@ fn above_the_others_is_remembered_for_each_window() {
     assert_eq!((on_top(&mut window, "session:a"), on_top(&mut window, "mod:demo")), (false, true));
     press(&mut window, "session:a", "out-close");
     pop_out(&mut window, &a_session("a"));
-    assert_eq!(on_top(&mut window, "session:a"), false);
+    assert!(!on_top(&mut window, "session:a"));
 }
 
 #[test]

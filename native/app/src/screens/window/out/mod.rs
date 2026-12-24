@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use crate::desktop::{old_data, window};
 use crate::keys::Shortcuts;
 use crate::kit::buttons::{Tone, icon_button};
+use crate::kit::frames::line;
 use crate::screens::browser::Browser;
 use crate::screens::menus::Item;
 use crate::screens::mods::windows as mods;
@@ -64,11 +65,19 @@ impl Place for Out {
             OutTarget::Mod { mod_id } => mods::window(app, mod_id, cx),
             OutTarget::Browser { session_id, .. } => Browser::of(app, session_id, cx),
         };
-        let page = col().key("out").w_full().h_full().fill(app.look.theme.colors.work);
+        let c = &app.look.theme.colors;
+        let ground = match target {
+            OutTarget::Session { .. } => c.work,
+            OutTarget::Mod { .. } => c.nav,
+            OutTarget::Browser { .. } => c.canvas,
+        };
+        let page = col().key("out").w_full().h_full().fill(ground);
         if app.out.headed.get() {
             return page.child(body);
         }
-        page.child(head(app, &target)).child(col().w_full().grow(1.0).min_h(0.0).child(body))
+        page.child(head(app, &target))
+            .children((!matches!(target, OutTarget::Browser { .. })).then(|| line(&app.look.theme)))
+            .child(col().w_full().grow(1.0).min_h(0.0).child(body))
     }
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
@@ -369,17 +378,15 @@ pub fn rows(app: &Atrium, session: &str) -> Vec<Item> {
 fn head(app: &Atrium, target: &OutTarget) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
-    let (name, icon, height, font) = match target {
+    let named = |id: &str| session(&app.state, id).map(|session| display_name(&session.name, session.title.as_deref()).to_owned());
+    let (name, icon, height, font, ground) = match target {
         OutTarget::Mod { mod_id } => {
             let found = mod_of(&app.state, mod_id);
             let icon = found.map(|found| icons::sized(icons::mod_icon(found.icon.as_str()), sizes::ICON_MD).color(c.accent));
-            (found.map(|found| found.name.clone()), icon, MOD_HEAD as f32, sizes::HEADING)
+            (found.map(|found| found.name.clone()), icon, MOD_HEAD as f32 - 1.0, sizes::HEADING, c.nav)
         }
-        OutTarget::Session { session_id } | OutTarget::Browser { session_id, .. } => {
-            let name = session(&app.state, session_id).map(|session| display_name(&session.name, session.title.as_deref()).to_owned());
-            let height = if matches!(target, OutTarget::Browser { .. }) { 36.0 } else { MOD_HEAD as f32 };
-            (name, None, height, if height > 40.0 { sizes::HEADING } else { sizes::STRONG })
-        }
+        OutTarget::Session { session_id } => (named(session_id), None, MOD_HEAD as f32 - 1.0, sizes::HEADING, c.head),
+        OutTarget::Browser { session_id, .. } => (named(session_id), None, 36.0, sizes::STRONG, c.field),
     };
     let name = text(name.unwrap_or_else(|| "Atrium".to_owned())).font(font).color(c.text).truncate();
     row()
@@ -389,7 +396,7 @@ fn head(app: &Atrium, target: &OutTarget) -> El {
         .px(12.0)
         .gap(8.0)
         .items_center()
-        .fill(c.head)
+        .fill(ground)
         .window_drag()
         .children(icon)
         .child(col().grow(1.0).min_w(0.0).child(name))
