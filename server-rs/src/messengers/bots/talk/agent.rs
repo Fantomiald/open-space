@@ -33,7 +33,7 @@ use crate::{
 const TIME_LIMIT: Duration = Duration::from_secs(180);
 const MAX_MESSAGE: i64 = 16_000;
 
-const BUILT_IN_TOOLS: [&str; 39] = [
+const BUILT_IN_TOOLS: [&str; 44] = [
     "Task",
     "Agent",
     "Artifact",
@@ -57,18 +57,23 @@ const BUILT_IN_TOOLS: [&str; 39] = [
     "Grep",
     "ListAgents",
     "LSP",
+    "McpTaskCheck",
     "Monitor",
     "NotebookEdit",
+    "PublishPlugin",
     "PushNotification",
     "Read",
     "RemoteTrigger",
     "ReportFindings",
+    "SavePlugin",
     "ScheduleWakeup",
     "SendMessage",
+    "ShareOnboardingGuide",
     "Skill",
     "SlashCommand",
     "TaskStop",
     "TodoWrite",
+    "ToolSearch",
     "WebFetch",
     "WebSearch",
     "Workflow",
@@ -209,6 +214,22 @@ impl MessengerAgent {
         self.stopped.set(true);
         for tree in self.running.borrow().iter() {
             tree.signal(Signal::Term);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// the agent is left no built-in tool, those of the CLI's plugins, onboarding and tool search among them
+    #[test]
+    fn leaves_the_agent_no_built_in_tool() {
+        let args = build_agent_args("http://127.0.0.1:1/mcp/messenger/b/k", "", "c", false, &[], "hi");
+        let denied: Vec<&str> = args[args.iter().position(|arg| arg == "--disallowedTools").unwrap() + 1].split(',').collect();
+        // what a real claude 2.1.357 still offered with the older list
+        for tool in ["McpTaskCheck", "PublishPlugin", "SavePlugin", "ShareOnboardingGuide", "ToolSearch"] {
+            assert!(denied.contains(&tool), "{tool}");
         }
     }
 }
