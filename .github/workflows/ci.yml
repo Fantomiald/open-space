@@ -82,7 +82,8 @@ jobs:
       - name: Windows, the published Atrium installed and run with made up data
         if: runner.os == 'Windows'
         run: node native/package/ci/windows.ts old
-        timeout-minutes: 15
+        # longer than all it waits for, so that a failure is told and pictured by the step itself
+        timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Windows, the new installer run silently over it

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { keep, losses } from '../package/ci/windows.ts';
+import { carried, inUse, keep, losses } from '../package/ci/windows.ts';
 
 /** The folders of an installed app: what Electron writes, and what the server keeps. */
 function installed(context: TestContext) {
@@ -67,4 +67,23 @@ test('a made up folder with nothing in it is refused, so that an empty compariso
   const { userData, office } = installed(context);
   rmSync(userData, { recursive: true });
   assert.throws(() => keep(userData, office), /nothing to compare/);
+});
+
+test('the published app is seen in its folder, whether it is the Electron one or the native one', (context) => {
+  const { userData, write } = installed(context);
+  const native = path.join(path.dirname(userData), 'Atrium');
+  assert.equal(inUse(userData, native), false, 'only what the step put there');
+  write('Atrium/preferences.json', JSON.stringify({ 'poste:listWidth': 320, 'poste:sound': false }));
+  assert.equal(inUse(userData, native), true, 'the native app writes no Local State when it starts');
+  rmSync(native, { recursive: true });
+  write('open-space/Local State', '{}');
+  assert.equal(inUse(userData, native), true);
+});
+
+test('what the new app did not carry over is told, a folder it never made included', (context) => {
+  const { userData, write } = installed(context);
+  const native = path.join(path.dirname(userData), 'Atrium');
+  assert.deepEqual(carried(native), [String.raw`nothing was carried over: no preferences.json in %APPDATA%\Atrium`]);
+  write('Atrium/preferences.json', JSON.stringify({ 'poste:listWidth': 320 }));
+  assert.deepEqual(carried(native), ['poste:sound is undefined, not false']);
 });

@@ -162,12 +162,18 @@ async function stop(folder: string, all: boolean) {
   await until('the app and its server gone', 60, async () => runningFrom(folder).length === 0 && !await listens(PORT));
 }
 
-/** The values the fixtures gave the published app, as the new one keeps them. */
-function carried(): string[] {
-  const file = path.join(newFolder(), 'preferences.json');
+/** What the native app did not take over, in its folder, of the values the fixtures gave the published app. */
+export function carried(folder: string): string[] {
+  const file = path.join(folder, 'preferences.json');
   if (!existsSync(file)) return ['nothing was carried over: no preferences.json in %APPDATA%\\Atrium'];
   const kept = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
   return Object.entries({ 'poste:listWidth': 320, 'poste:sound': false }).filter(([key, value]) => kept[key] !== value).map(([key, value]) => `${key} is ${JSON.stringify(kept[key])}, not ${JSON.stringify(value)}`);
+}
+
+/** Whether the published app works in the folder it was given: the Electron one writes there when it starts, a native
+ *  one takes what it needs to its own folder. */
+export function inUse(userData: string, native: string): boolean {
+  return existsSync(path.join(userData, 'Local State')) || carried(native).length === 0;
 }
 
 async function picture() {
@@ -196,13 +202,13 @@ async function old() {
   rmSync(DATA, { recursive: true, force: true });
   seed(DATA, 130);
   // eslint-disable-next-line sonarjs/no-os-command-from-path -- the runner's own gh
-  run('gh', ['release', 'download', '--repo', REPOSITORY, '--pattern', 'Atrium-Setup-*-x64.exe', '--dir', folder], 10);
+  run('gh', ['release', 'download', '--repo', REPOSITORY, '--pattern', 'Atrium-Setup-*-x64.exe', '--dir', folder], 5);
   run(installer(folder), ['/S'], 5);
   const app = installFolder();
   cpSync(path.join(ROOT, 'native', 'app', 'src', 'desktop', 'old_data', 'fixtures', 'userData'), userDataFolder(), { recursive: true });
   await start(app, 'published');
   // the folder this step filled is the one the published app uses
-  await until('the published app writing in its folder', 60, () => existsSync(path.join(userDataFolder(), 'Local State')));
+  await until('the published app using its folder', 60, () => inUse(userDataFolder(), newFolder()));
   await sleep(5000);
   screen('published.png');
   await stop(app, true);
@@ -223,7 +229,7 @@ async function over() {
 async function startAndStop() {
   const app = installFolder();
   await start(app, 'new');
-  await until('what the published app kept, carried over', 60, () => carried().length === 0);
+  await until('what the published app kept, carried over', 60, () => carried(newFolder()).length === 0);
   await sleep(5000);
   screen('new.png');
   if (!runningFrom(app).includes('node.exe')) throw new Error('the server is not the one the app ships');
@@ -233,8 +239,9 @@ async function startAndStop() {
 function compare() {
   const kept = JSON.parse(readFileSync(path.join(RESULTS, 'kept.json'), 'utf8')) as Kept;
   const missing = ['window.json', 'out-windows.json'].filter((file) => !existsSync(path.join(newFolder(), file))).map((file) => `${file} was not carried over`);
-  copyFileSync(path.join(newFolder(), 'preferences.json'), path.join(RESULTS, 'preferences.json'));
-  fail([...losses(kept, userDataFolder(), OFFICE), ...missing, ...carried()]);
+  const preferences = path.join(newFolder(), 'preferences.json');
+  if (existsSync(preferences)) copyFileSync(preferences, path.join(RESULTS, 'preferences.json'));
+  fail([...losses(kept, userDataFolder(), OFFICE), ...missing, ...carried(newFolder())]);
   console.log(`still there: ${Object.keys(kept.userData).length} files of the published app, ${kept.sessions.length} sessions, ${Object.keys(kept.logs).length} conversations`);
 }
 
@@ -249,6 +256,10 @@ async function main(step: string) {
   mkdirSync(RESULTS, { recursive: true });
   try {
     await steps[step]();
+  } catch (error) {
+    // what was on the screen when it failed: the app is still there, nothing was stopped yet
+    if (step !== 'picture') screen(`failed-${step}.png`);
+    throw error;
   } finally {
     // whatever happened, the server's own words are kept
     const log = path.join(OFFICE, 'server.log');
