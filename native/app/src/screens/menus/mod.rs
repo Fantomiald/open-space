@@ -1,10 +1,9 @@
 //! The menus of sessions, folders, people and models: opened by a screen at a point or under a button, drawn over it.
 
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{Cx, El, Key, KeyEvent, PointerKind, PointerPress, TextEdit, Tx, el};
+use rune::{Cx, El, Key, KeyEvent, PointerKind, PointerPress, Tx, el};
 use rune_kit::{Kit, MenuCheckPlacement, MenuMetrics, MenuState, PopupRowMetrics, Radius};
 
 use crate::kit::over::over;
@@ -16,7 +15,7 @@ mod pickers;
 mod project;
 mod session;
 mod tune;
-pub use items::{Action, Choose, Entry, Item, MenuItems};
+pub use items::{Action, Entry, Item, MenuItems};
 pub use pickers::{
     AUTO, FolderCallback, FolderEdit, FolderMenuProps, FolderPickerProps, PersonPickerProps, SessionFolderCallback, SessionWhoCallback, Who, WhoCallback, folder_menu,
     folder_picker, person_picker, who_picker,
@@ -25,7 +24,7 @@ pub use project::under as project_menu;
 pub use session::{
     LeaveCallback, Leaving, SessionActions, SessionCallback, SessionRows, leave_now, menu_items as session_menu_items, send_leaving, session_context_menu, session_menu_under,
 };
-pub use tune::{menu_items as tune_menu_items, tune_context_menu, tune_menu_under};
+pub use tune::{AccountChoice, ProviderChoice, TuneChange, Tuned, Tuning, session_tune_menu, tune_menu};
 
 #[cfg(test)]
 mod tests;
@@ -45,20 +44,19 @@ struct OpenMenu {
     return_to: String,
     items: Items,
     state: MenuState,
-    queries: BTreeMap<String, TextEdit>,
-    committed: BTreeMap<String, String>,
 }
 
 enum Open {
     Menu(OpenMenu),
     Picker(Box<pickers::OpenPicker>),
+    Tune(Box<tune::OpenTune>),
 }
 
 /// What is open in the window that asked for it. Screens keep their own drafts; this keeps only the menu machine.
 #[derive(Default)]
 pub struct Menus {
     open: Option<Open>,
-    now: f64,
+    typed: tune::Typed,
 }
 
 impl Menus {
@@ -66,32 +64,8 @@ impl Menus {
         match &self.open {
             Some(Open::Menu(open)) => open.state.is_open(),
             Some(Open::Picker(open)) => open.state.is_open(),
+            Some(Open::Tune(_)) => true,
             None => false,
-        }
-    }
-
-    pub(crate) fn now(&self) -> f64 {
-        self.now
-    }
-
-    pub(crate) fn query(&self, key: &str) -> &str {
-        match &self.open {
-            Some(Open::Menu(open)) => open.queries.get(key).map(|query| query.text.as_str()).unwrap_or(""),
-            _ => "",
-        }
-    }
-
-    pub(crate) fn query_edit(&self, key: &str) -> TextEdit {
-        match &self.open {
-            Some(Open::Menu(open)) => open.queries.get(key).cloned().unwrap_or_default(),
-            _ => TextEdit::default(),
-        }
-    }
-
-    pub(crate) fn query_mut(&mut self, key: &str) -> Option<&mut TextEdit> {
-        match &mut self.open {
-            Some(Open::Menu(open)) => Some(open.queries.entry(key.to_owned()).or_default()),
-            _ => None,
         }
     }
 
@@ -107,48 +81,14 @@ impl Menus {
             && open.state.is_open()
         {
             open.state.close();
-            open.queries.clear();
-            open.committed.clear();
             return;
-        }
-        let mut queries = BTreeMap::new();
-        let mut committed = BTreeMap::new();
-        for (key, value) in (items)(app).initial_inputs() {
-            queries.insert(key.clone(), TextEdit::new(value.clone()));
-            committed.insert(key, value);
         }
         let return_to = match anchor {
             Anchor::At(_, _) => key.clone(),
             Anchor::Under => format!("{key}-trigger"),
         };
-        let input_keys: Vec<String> = queries.keys().cloned().collect();
-        app.menus.open =
-            Some(Open::Menu(OpenMenu { key, window: tx.window_key().map(str::to_owned), anchor, return_to, items, state: MenuState::with_open(true), queries, committed }));
+        app.menus.open = Some(Open::Menu(OpenMenu { key, window: tx.window_key().map(str::to_owned), anchor, return_to, items, state: MenuState::with_open(true) }));
         tx.focus_when_shown(focus, false);
-        for key in input_keys {
-            tx.focus_when_shown(key, false);
-        }
-    }
-
-    /// Closes a side list but keeps the main tuning panel open, as the web does.
-    pub(crate) fn close_submenus(app: &mut Atrium, tx: &mut Tx) {
-        let Some(Open::Menu(open)) = &mut app.menus.open else { return };
-        let Some(parent) = open.state.open_submenu_path().last().cloned() else { return };
-        open.state = MenuState::with_open(true);
-        open.queries.clear();
-        open.committed.clear();
-        tx.focus_when_shown(parent, false);
-    }
-
-    /// Commits a free-text row once, when Enter or blur gives it a new value.
-    pub(crate) fn commit_input(app: &mut Atrium, tx: &mut Tx, key: &str, action: items::Choose) {
-        let Some(Open::Menu(open)) = &mut app.menus.open else { return };
-        let value = open.queries.get(key).map(|query| query.text.trim().to_owned()).unwrap_or_default();
-        if open.committed.get(key) == Some(&value) {
-            return;
-        }
-        open.committed.insert(key.to_owned(), value.clone());
-        action(app, &value, tx);
     }
 }
 
@@ -189,20 +129,20 @@ pub fn menu_under(key: impl Into<String>, trigger: El, items: impl Fn(&Atrium) -
 }
 
 impl Place for Menus {
-    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
+    fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
         if message != r#"{"openSpace":"pressed"}"# {
             return;
         }
         match &mut app.menus.open {
             Some(Open::Menu(open)) => open.state.close(),
             Some(Open::Picker(open)) => open.state.close(),
+            Some(Open::Tune(_)) => tune::leave(app, tx),
             None => {}
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
-        app.menus.now = now;
-        let picker = pickers::poll(app, tx);
+    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+        let changed = pickers::poll(app, tx) | tune::poll(app, tx);
         let empty = match &app.menus.open {
             Some(Open::Menu(open)) if open.state.is_open() => (open.items)(app).entries.is_empty(),
             _ => false,
@@ -210,7 +150,7 @@ impl Place for Menus {
         if empty && let Some(Open::Menu(open)) = &mut app.menus.open {
             open.state.close();
         }
-        picker || empty
+        changed || empty
     }
 
     fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -252,6 +192,7 @@ impl Place for Menus {
                 Some(over(el(), layer).absolute(0.0, 0.0).w_full().h_full())
             }
             Some(Open::Picker(open)) => pickers::overlay(app, open, cx),
+            Some(Open::Tune(open)) => tune::overlay(app, open, cx),
             None => None,
         }
     }

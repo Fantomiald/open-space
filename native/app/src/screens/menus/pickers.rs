@@ -364,7 +364,7 @@ fn person_model(props: &PersonPickerProps, query: &str) -> Model {
         .iter()
         .filter(|agent| {
             let role = &agent.agent.role;
-            let hint = if role.trim().eq_ignore_ascii_case(agent.agent.name.trim()) { "" } else { role };
+            let hint = if role.trim().to_lowercase() == agent.agent.name.trim().to_lowercase() { "" } else { role };
             matches(&agent.agent.name, hint)
         })
         .collect();
@@ -374,7 +374,7 @@ fn person_model(props: &PersonPickerProps, query: &str) -> Model {
             let who = Who::Agent(agent.agent.id.clone());
             let selected = props.chosen == who;
             let role = &agent.agent.role;
-            let hint = if role.trim().eq_ignore_ascii_case(agent.agent.name.trim()) { "" } else { role };
+            let hint = if role.trim().to_lowercase() == agent.agent.name.trim().to_lowercase() { "" } else { role };
             let item = PopupItem::new(format!("agent-{}", agent.agent.id), &agent.agent.name).description(hint).leading(icons::agent()).disabled(disabled(&who));
             rows.push(Row { item: marked(item, selected), choice: Some(Choice { id: format!("agent-{}", agent.agent.id), emission: Emission::Who(who) }), selected });
         }
@@ -536,10 +536,11 @@ fn blur_external(app: &mut Atrium, key: &str, content: Content) {
     close(app, key);
 }
 
-fn search_edit<'a>(app: &'a mut Atrium, key: &str) -> &'a mut TextEdit {
+/// None in the frame that closes it.
+fn search_edit<'a>(app: &'a mut Atrium, key: &str) -> Option<&'a mut TextEdit> {
     match &mut app.menus.open {
-        Some(Open::Picker(open)) if open.key == key => &mut open.state.query,
-        _ => panic!("the picker search field lost its state"),
+        Some(Open::Picker(open)) if open.key == key => Some(&mut open.state.query),
+        _ => None,
     }
 }
 
@@ -641,7 +642,7 @@ fn search_header(key: &str, search: Search, content: Content, kit: &Kit) -> El {
         .label(search.label)
         .placeholder(search.placeholder)
         .select_all_on_focus(true)
-        .on_edit(move |app: &mut Atrium| search_edit(app, &edited))
+        .on_edit_opt(move |app: &mut Atrium| search_edit(app, &edited))
         .on_change(move |app: &mut Atrium, _| search_changed(app, &changed))
         .on_key(move |app: &mut Atrium, event, tx| handle_key(app, tx, &keys, event, content.clone()))
         .build(kit)

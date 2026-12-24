@@ -9,8 +9,6 @@ use crate::Atrium;
 
 /// What picking a row does.
 pub type Action = Rc<dyn Fn(&mut Atrium, &mut Tx)>;
-/// What choosing a picker row does, with the row's id.
-pub type Choose = Rc<dyn Fn(&mut Atrium, &str, &mut Tx)>;
 
 /// One action or choice in a menu.
 pub struct Item {
@@ -32,9 +30,6 @@ pub struct Item {
     pub(crate) close: bool,
     pub(crate) action: Option<Action>,
     pub(crate) children: Option<Vec<Item>>,
-    pub(crate) custom: Option<El>,
-    pub(crate) input_value: Option<String>,
-    pub(crate) submenu_action: Option<Action>,
 }
 
 impl Item {
@@ -58,28 +53,6 @@ impl Item {
             close: true,
             action: None,
             children: None,
-            custom: None,
-            input_value: None,
-            submenu_action: None,
-        }
-    }
-
-    /// A row drawn by the calling screen, such as a search field.
-    pub fn custom(custom: El) -> Self {
-        Self { custom: Some(custom), ..Self::new("") }
-    }
-
-    /// A free-text row and the value its draft starts with.
-    pub fn input(custom: El, initial: impl Into<String>) -> Self {
-        Self { custom: Some(custom), input_value: Some(initial.into()), ..Self::new("") }
-    }
-
-    fn initial_inputs(&self, out: &mut Vec<(String, String)>) {
-        if let (Some(key), Some(value)) = (&self.key, &self.input_value) {
-            out.push((key.clone(), value.clone()));
-        }
-        for child in self.children.as_deref().into_iter().flatten() {
-            child.initial_inputs(out);
         }
     }
 
@@ -176,12 +149,6 @@ impl Item {
         self.children = Some(children);
         self
     }
-
-    /// Runs when this row's submenu opens, for example to focus its search field.
-    pub fn on_submenu(mut self, action: impl Fn(&mut Atrium, &mut Tx) + 'static) -> Self {
-        self.submenu_action = Some(Rc::new(action));
-        self
-    }
 }
 
 /// A row that is not an action.
@@ -250,16 +217,6 @@ impl MenuItems {
         self
     }
 
-    pub(crate) fn initial_inputs(&self) -> Vec<(String, String)> {
-        let mut out = vec![];
-        for entry in &self.entries {
-            if let Entry::Item(item) = entry {
-                item.initial_inputs(&mut out);
-            }
-        }
-        out
-    }
-
     pub(crate) fn build(self, key: &str) -> Menu {
         let label = if self.label.is_empty() { atrium_core::words::t().session.detail.more } else { &self.label };
         let mut menu = Menu::new(key).label(label).min_width(self.min_width).placement(self.placement).gutter(self.gutter);
@@ -268,11 +225,7 @@ impl MenuItems {
         }
         for entry in self.entries {
             menu = match entry {
-                Entry::Item(item) => match rune_entry(*item) {
-                    MenuEntry::Item(item) => menu.item(*item),
-                    MenuEntry::Custom(row) => menu.custom(row),
-                    _ => unreachable!(),
-                },
+                Entry::Item(item) => menu.item(rune_item(*item)),
                 Entry::Separator => menu.separator(),
                 Entry::Label(label) => menu.group_label(label),
                 Entry::Custom(row) => menu.custom(row),
@@ -302,9 +255,6 @@ fn rune_item(item: Item) -> RuneItem {
         close,
         action,
         children,
-        custom: _,
-        input_value: _,
-        submenu_action,
     } = item;
     let mut row = RuneItem::new(label).danger(danger).disabled(disabled).aria_disabled(aria_disabled).selected(selected).wrap(wrap).close_on_select(close);
     if let Some(key) = key {
@@ -331,13 +281,6 @@ fn rune_item(item: Item) -> RuneItem {
     if let Some(children) = children {
         row = row.submenu_entries(rune_entries(children)).submenu_gutter(8.0);
     }
-    if let Some(action) = submenu_action {
-        row = row.on_submenu_tx(move |app: &mut Atrium, open: bool, tx: &mut Tx| {
-            if open {
-                action(app, tx);
-            }
-        });
-    }
     if let Some(action) = action {
         row = row.on_select_tx(move |app: &mut Atrium, tx: &mut Tx| action(app, tx));
     }
@@ -350,15 +293,7 @@ fn rune_entries(items: Vec<Item>) -> Vec<MenuEntry> {
         if !entries.is_empty() && item.apart.unwrap_or(item.danger) {
             entries.push(MenuEntry::Separator);
         }
-        entries.push(rune_entry(item));
+        entries.push(MenuEntry::item(rune_item(item)));
     }
     entries
-}
-
-fn rune_entry(item: Item) -> MenuEntry {
-    if item.custom.is_some() {
-        let Item { custom, .. } = item;
-        return MenuEntry::Custom(custom.expect("a custom row"));
-    }
-    MenuEntry::item(rune_item(item))
 }
