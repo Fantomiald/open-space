@@ -370,7 +370,11 @@ impl Inner {
         true
     }
 
+    /// Cuts the pages and the Mac's picture streams of these devices: at once, without waiting for their goodbye.
     fn disconnect(&self, gone: &[DeviceInfo]) {
+        if let Some(app) = self.hub.app() {
+            app.computer.cut_off(&gone.iter().map(|device| device.id.clone()).collect::<Vec<_>>());
+        }
         for page in self.hub.pages() {
             if page.device_id().is_some_and(|id| gone.iter().any(|device| device.id == id)) {
                 self.hub.leave(&page);

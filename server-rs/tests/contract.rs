@@ -307,7 +307,6 @@ const NOT_PLUGGED_IN: &[(&str, &str)] = &[
     ("a session switched off", "branches"),
     // contract/refusals.test.ts
     ("a body too large is refused and nothing is made of it", "messengers"),
-    ("without the cookie, or with another, nothing kept is given", "browser, computer"),
     // contract/mcp.test.ts: they call through a bot's door
     ("each caller is listed its tools, word for word", "messengers"),
     ("the tools on sessions", "messengers"),
@@ -342,6 +341,7 @@ fn passes_the_contract_tests_of_the_plugged_in_areas() {
             "contract/refusals.test.ts",
             "contract/automation.test.ts",
             "contract/mcp.test.ts",
+            "contract/computer.test.ts",
         ])
         .status()
         .unwrap();
