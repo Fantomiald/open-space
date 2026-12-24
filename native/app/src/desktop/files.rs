@@ -323,10 +323,12 @@ pub fn open_file(app: &mut Atrium, address: String, title: &str, tx: &mut Tx) {
     fetch(&link, address, app.waker.clone(), move |answer| *arrived.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer));
     let key = format!("file:{}", NEXT.fetch_add(1, Ordering::Relaxed));
     app.system_files.open.insert(key.clone(), file);
-    let spec = SharedWindowSpec::new(key, title.to_owned(), (1100.0, 800.0), file_view).on_close(file_close);
+    let mut spec = SharedWindowSpec::new(key, title.to_owned(), (1100.0, 800.0), file_view).on_close(file_close);
+    spec.color_scheme = rune::ColorScheme::Dark;
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let spec = spec.poll(file_poll);
-    tx.open_shared_window(crate::desktop::window::dress(spec));
+    // not `window::dress`, made for a session taken out: always above, without buttons, with a close of its own
+    tx.open_shared_window(spec);
 }
 
 /// Asks where to save a copy of a sent file.
