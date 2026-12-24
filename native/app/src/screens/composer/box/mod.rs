@@ -225,16 +225,20 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
                 draft.note = None;
             }
         } else {
-            boxes.sent.retain(|sent| sent.session != left);
             lost |= boxes.drafts.remove(&left).is_some_and(|draft| !draft.edit.text.trim().is_empty() || !draft.files.is_empty());
         }
     }
     if lost {
-        match app.state.opened() {
-            Some(open) => boxes.draft(open).note = Some(REMOVED),
-            // no box shows to say it above
-            None => app.act(tx, |desk| desk.toast(desk::ToastKind::Error, REMOVED)),
-        }
+        say_removed(app, tx);
+    }
+}
+
+/// Says that a session went with text that was not sent.
+fn say_removed(app: &mut Atrium, tx: &mut Tx) {
+    match app.state.opened() {
+        Some(open) => app.message_box.draft(open).note = Some(REMOVED),
+        // no box shows to say it above
+        None => app.act(tx, |desk| desk.toast(desk::ToastKind::Error, REMOVED)),
     }
 }
 

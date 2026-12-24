@@ -462,6 +462,41 @@ mod sending {
     }
 
     #[test]
+    fn one_that_came_back_and_is_sent_again_does_not_come_back_once_it_arrived() {
+        let refused = json!({ "t": "toast", "kind": "error", "text": "No such session" });
+        for lost in [None, Some(refused)] {
+            let mut desk = Desk::two();
+            desk.hears(&json!({ "t": "log", "sessionId": "a", "events": [] }));
+            desk.types("precious");
+            desk.key(Key::Enter);
+            if let Some(refused) = lost {
+                desk.hears(&refused);
+            } else {
+                desk.gone();
+                desk.up.store(true, Ordering::SeqCst);
+                desk.hears(&json!({ "t": "hello", "sessions": [session("a", &json!({}))] }));
+                desk.hears(&json!({ "t": "log", "sessionId": "a", "events": [] }));
+            }
+            assert_eq!(desk.text("a"), "precious");
+            desk.key(Key::Enter);
+            assert_eq!(desk.text("a"), "");
+            desk.hears(&said_by_the_user("a", 1, "precious"));
+            desk.window.rt.state.message_box.age(Duration::from_secs(61));
+            desk.window.frame();
+            assert_eq!(desk.text("a"), "", "it arrived");
+        }
+    }
+
+    #[test]
+    fn a_session_removed_before_it_shows_what_was_sent_is_said() {
+        let mut desk = Desk::two();
+        desk.types("precious");
+        desk.key(Key::Enter);
+        desk.hears(&json!({ "t": "forgotten", "sessionId": "a" }));
+        assert!(desk.said().contains(super::super::REMOVED), "{}", desk.said());
+    }
+
+    #[test]
     fn a_command_of_the_shell_and_a_question_aside_come_back_too() {
         for (typed, shows) in [
             ("!ls -la", json!({ "t": "ev", "sessionId": "a", "seq": 1, "at": 1.0, "ev": { "k": "shell", "id": "1", "command": "ls -la" } })),
@@ -918,6 +953,73 @@ mod files {
         drop(desk);
         assert_eq!(start(&[]).text("a"), "next", "told once");
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn what_is_held_outlives_a_start_without_a_server_and_a_session_removed_meanwhile_is_said() {
+        let folder = folder("no-server");
+        let start = || {
+            let (outbox, up, sent) = Outbox::kept();
+            let mut desk = Desk { window: Window::new(outbox), up, sent };
+            desk.window.rt.update(|app, _| app.remember(&folder));
+            desk
+        };
+        let hello = |id: &str| json!({ "t": "hello", "sessions": [session(id, &json!({}))] });
+        let mut desk = start();
+        desk.hears(&hello("a"));
+        desk.at("a");
+        desk.types("precious");
+        desk.key(Key::Enter);
+        drop(desk);
+
+        let mut desk = start();
+        desk.gone();
+        drop(desk);
+
+        let mut desk = start();
+        desk.gone();
+        desk.up.store(true, Ordering::SeqCst);
+        desk.hears(&hello("a"));
+        assert_eq!(desk.text("a"), "precious");
+        drop(desk);
+
+        let mut desk = start();
+        desk.hears(&hello("b"));
+        assert!(desk.said().contains(super::super::REMOVED), "{}", desk.said());
+        drop(desk);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_machine_closed_for_a_while_loses_nothing_and_doubles_nothing() {
+        let there = "ab12cd34_s";
+        for refused in [false, true] {
+            let mut desk = Desk::two();
+            let listed = |state: &str| json!({ "t": "machines", "machines": [{ "id": "ab12cd34", "name": "Studio", "state": state }] });
+            let theirs = json!({ "t": "machine", "id": "ab12cd34", "sessions": [session(there, &json!({ "machine": "ab12cd34" }))], "hello": {} });
+            desk.hears(&listed("online"));
+            desk.hears(&theirs);
+            desk.at(there);
+            desk.window.rt.paste_content(ClipboardContent::default().with_image(ClipboardImage::from_png(png(4, 4)).unwrap()));
+            desk.window.frame();
+            desk.until("the picture", |desk| waiting(desk) == 1);
+            desk.types("precious");
+            desk.key(Key::Enter);
+            assert_eq!((desk.sent().len(), desk.text(there)), (1, ""));
+            if refused {
+                desk.hears(&json!({ "t": "toast", "kind": "error", "text": "Not now" }));
+                assert_eq!(desk.text(there), "precious");
+            }
+            desk.at("a");
+            desk.window.rt.update(|app, tx| app.act(tx, |desk| desk.close(there)));
+            desk.window.frame();
+            desk.hears(&listed("revoked"));
+            desk.hears(&listed("online"));
+            desk.hears(&theirs);
+            assert_eq!(desk.text(there), "precious");
+            desk.until("the picture", |desk| !desk.window.rt.state.message_box.drafts[there].files.preparing());
+            assert_eq!(desk.window.rt.state.message_box.files(there).len(), 1, "refused: {refused}");
+        }
     }
 
     #[test]

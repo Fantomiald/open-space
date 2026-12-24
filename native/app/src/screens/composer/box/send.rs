@@ -20,7 +20,7 @@ use rune::Tx;
 use serde_json::{Value, json};
 
 use super::files::{File, MAX_FILES};
-use super::{commands, keep, open, say, session, write};
+use super::{commands, keep, open, say, say_removed, session, write};
 use crate::Atrium;
 use crate::screens::shared::marks::can;
 
@@ -173,14 +173,16 @@ fn send(app: &mut Atrium, session: &Session, text: &str, tx: &mut Tx) {
 }
 
 fn hold(app: &mut Atrium, id: &str, text: String, files: Vec<File>, alike: usize, tx: &mut Tx) {
+    // what had come back to this box left with it: only the new one is still to show
+    app.message_box.sent.retain(|one| one.session != id || one.back.is_none());
     app.message_box.sent.push(Sent { session: id.to_owned(), text, files, alike, at: Instant::now(), back: None });
     remember(app, tx);
     tx.wake_after(LOOK);
 }
 
-/// The same words of the user that this session shows, or is still to show.
+/// The same words of the user that this session shows, or is still to show: those back in the box are not on their way.
 fn alike(app: &Atrium, id: &str, text: &str) -> usize {
-    shown(app, id, text) + app.message_box.sent.iter().filter(|one| one.session == id && one.text == text).count()
+    shown(app, id, text) + app.message_box.sent.iter().filter(|one| one.session == id && one.text == text && one.back.is_none()).count()
 }
 
 /// How often the user's words show in this session: in its queue, its conversation, or aside.
@@ -199,29 +201,50 @@ fn shown(app: &Atrium, id: &str, text: &str) -> usize {
     queued + said.count() + asides
 }
 
+/// What is remembered of a message.
+fn kept(app: &Atrium, one: &Sent) -> Value {
+    let files: Vec<Value> = match &one.back {
+        None => one.files.iter().map(File::kept).collect(),
+        Some(numbers) => app.message_box.drafts.get(&one.session).map(|draft| draft.files.kept(numbers)).unwrap_or_default(),
+    };
+    // "back": its words are in the draft again
+    json!({ "session": one.session, "text": one.text, "files": files, "alike": one.alike, "back": one.back.is_some() })
+}
+
 /// Writes what is held, for a window that quits before it is known to have arrived.
 fn remember(app: &mut Atrium, tx: &mut Tx) {
-    let held = app.message_box.sent.iter().map(|one| {
-        let files: Vec<Value> = match &one.back {
-            None => one.files.iter().map(File::kept).collect(),
-            Some(numbers) => app.message_box.drafts.get(&one.session).map(|draft| draft.files.kept(numbers)).unwrap_or_default(),
-        };
-        // "back": its words are in the draft again
-        json!({ "session": one.session, "text": one.text, "files": files, "alike": one.alike, "back": one.back.is_some() })
-    });
+    // what the last window left is not written over before it was read
+    read(app);
+    let held = app.message_box.sent.iter().map(|one| kept(app, one));
     let value = held.chain(app.message_box.waiting.iter().flatten().cloned()).collect();
     app.act(tx, |desk| desk.keep(KEY, value));
 }
 
-/// Puts back what was held when the window quit, once its sessions are there.
+/// What was held when the window last quit, read the first time it is needed.
+fn read(app: &mut Atrium) -> &mut Vec<Value> {
+    let kept = &app.state.desk;
+    app.message_box.waiting.get_or_insert_with(|| kept.kept(KEY).and_then(Value::as_array).cloned().unwrap_or_default())
+}
+
+/// The sessions changed: puts back what was held when the window quit, or when its machine went away, once its session
+/// is there. What was held for one that was removed is said.
 pub(super) fn restore(app: &mut Atrium, tx: &mut Tx) {
-    let kept = |app: &Atrium| app.state.desk.kept(KEY).and_then(Value::as_array).cloned().unwrap_or_default();
-    let waiting = app.message_box.waiting.take().unwrap_or_else(|| kept(app));
-    app.message_box.waiting = Some(vec![]);
+    let (sent, left): (Vec<_>, _) = std::mem::take(&mut app.message_box.sent).into_iter().partition(|one| session(app, &one.session).is_some());
+    app.message_box.sent = sent;
+    let mut waiting = std::mem::take(read(app));
+    for one in left {
+        waiting.push(kept(app, &one));
+        // the files in the box wait with it: they are put back once, unless the user changed its words
+        if let (Some(files), Some(draft)) = (&one.back, app.message_box.drafts.get_mut(&one.session))
+            && after(&draft.edit.text, &one.text).is_some()
+        {
+            draft.files.remove(files);
+        }
+    }
     if waiting.is_empty() {
         return;
     }
-    let mut later = vec![];
+    let (mut later, mut gone) = (vec![], false);
     // the last one first: each goes before the others
     for one in waiting.into_iter().rev() {
         let (Some(id), Some(text)) = (one["session"].as_str(), one["text"].as_str()) else { continue };
@@ -229,6 +252,9 @@ pub(super) fn restore(app: &mut Atrium, tx: &mut Tx) {
             // that of a machine not heard from yet is waited for
             if machine_of(id).is_some() {
                 later.insert(0, one);
+            } else {
+                // a command may have been done without a word
+                gone |= !text.starts_with('/');
             }
             continue;
         }
@@ -245,6 +271,9 @@ pub(super) fn restore(app: &mut Atrium, tx: &mut Tx) {
     }
     app.message_box.waiting = Some(later);
     remember(app, tx);
+    if gone {
+        say_removed(app, tx);
+    }
     tx.wake_after(LOOK);
 }
 
