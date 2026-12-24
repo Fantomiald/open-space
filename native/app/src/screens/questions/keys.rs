@@ -157,7 +157,9 @@ impl KeyRows {
 
     /// True when the paste was taken whole here; a lone value goes in its field as anywhere.
     fn paste(&mut self, at: usize, in_value: bool, pasted: &str) -> bool {
-        if let Some(block) = env_block(pasted) {
+        // in a value, lines that all end at their `=` are a key in base64 with its padding: taken as names, it would show
+        let key = |block: &Vec<(String, Secret)>| in_value && block.iter().all(|(_, value)| value.trim_matches('=').is_empty());
+        if let Some(block) = env_block(pasted).filter(|block| !key(block)) {
             let mut index = 0;
             self.rows.retain(|row| {
                 index += 1;
@@ -331,7 +333,8 @@ fn scope(place: &str, rows: &KeyRows, at: usize, theme: &Theme) -> Option<El> {
     let c = &theme.colors;
     let said = &t().composer.secrets;
     let (scopes, project) = rows.scopes.as_ref()?;
-    let written = rows.rows[at].name.text.clone();
+    // as it is sent, without the spaces around it
+    let written = rows.rows[at].name().to_owned();
     let chosen = scopes.get(&written).cloned().unwrap_or(PasteScope::Session);
     let name = (said.keep_for)(if written.is_empty() { said.name } else { &written });
     let face = row().h(TALL).pl(sizes::SPACE_3).pr(sizes::SPACE_3).gap(6.0).items_center().radius(TALL / 2.0).fill(c.field).hover_fill(c.tint_2).border(1.0, c.line);

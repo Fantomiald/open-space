@@ -690,3 +690,40 @@ fn a_request_that_comes_back_on_screen_waits_again() {
     bench.draw();
     assert!(bench.off("Allow"));
 }
+
+#[test]
+fn a_base64_key_pasted_in_a_value_is_no_name_of_a_key() {
+    // made up; what ends one is no `=` of a NAME=value line, on one line or cut in two
+    for key in ["q7Zk3mP9xT2vB8nR4wL6yH1cJ5dF0gSaQeUiOpAsDfG=", "Zm9vYmFyMTIzNDU2Nzg5MA==", "Zm9vYmFy=\nMTIzNDU2=="] {
+        let mut bench = Bench::asked_by(&[session("a", &[keys(&["TOKEN"], json!({ "stored": [] }))])]);
+        bench.click("ask-a-keys-0-value");
+        bench.paste(key);
+        assert!(key.split('\n').all(|line| !bench.reads(line.trim_end_matches('='))), "it is on screen as a name");
+        bench.press("button", "Give");
+        assert_eq!(bench.answered()[0]["entries"], json!([{ "name": "TOKEN", "value": key }]));
+    }
+}
+
+#[test]
+fn a_block_with_an_empty_value_still_fills_the_rows() {
+    let mut bench = Bench::asked_by(&[session("a", &[keys(&["ONE"], json!({ "stored": [] }))])]);
+    bench.click("ask-a-keys-0-value");
+    bench.paste("ONE=first\nTWO=");
+    assert!(bench.reads("TWO") && bench.off("Give"));
+}
+
+#[test]
+fn the_scope_shown_is_the_scope_sent_whatever_is_around_the_name() {
+    let mut bench = Bench::asked_by(&[session("a", &[keys(&["TOKEN"], json!({ "stored": [], "canSave": true, "project": "/w/garden" }))])]);
+    bench.click("ask-a-keys-0-value");
+    bench.paste("v1");
+    bench.click("ask-a-keys-add");
+    bench.click("ask-a-keys-1-name");
+    bench.types("EXTRA ");
+    bench.click("ask-a-keys-1-value");
+    bench.paste("v2");
+    bench.click("ask-a-keys-1-scope-trigger");
+    bench.press("menuitemradio", "Everywhere");
+    bench.press("button", "Give");
+    assert_eq!(bench.answered()[0]["entries"][1], json!({ "name": "EXTRA", "value": "v2", "scope": "all" }));
+}
