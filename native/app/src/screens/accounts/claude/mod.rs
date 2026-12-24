@@ -19,6 +19,7 @@ mod tests;
 mod usage;
 
 pub use relay::relays;
+pub use usage::reset_label;
 
 #[derive(Default)]
 pub struct Claude {
