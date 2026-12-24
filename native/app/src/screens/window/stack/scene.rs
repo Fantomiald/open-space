@@ -82,14 +82,8 @@ impl Scene {
         let max = max_columns(app.stack.width(), TILING);
         let size = area_size(area);
         let boxes = |columns: &Columns| grid_boxes(columns, ui.grid_sizes.as_ref(), size, TILING, FOCUS_GAP);
-        let floating: BTreeMap<String, Rect> = app
-            .state
-            .desk
-            .shown()
-            .iter()
-            .filter(|id| !is_docked(ui, id))
-            .filter_map(|id| Some((id.clone(), clamp_box(to_pixels(*ui.free.boxes.get(id)?, size), size))))
-            .collect();
+        let floating: BTreeMap<String, Rect> =
+            app.state.desk.shown().iter().filter(|id| !is_docked(ui, id)).filter_map(|id| Some((id.clone(), clamp_box(to_pixels(*ui.free.boxes.get(id)?, size), size)))).collect();
 
         let carry = app.stack.carry.as_ref().and_then(|carry| Some((carry, carry.pointer?)));
         let docking = carry.and_then(|(_, pointer)| {

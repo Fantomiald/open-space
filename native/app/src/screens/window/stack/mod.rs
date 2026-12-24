@@ -378,7 +378,8 @@ impl Stack {
             if let (None, Some(pointer)) = (afloat, carry.pointer) {
                 // docked, it is lifted over the place it would land in
                 window = window.offset((pointer.x - carry.grab.x - rect.left) as f32, (pointer.y - carry.grab.y - rect.top) as f32).offset_motion(Anim::INSTANT);
-                slot = slot.child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(sizes::RADIUS_LG).border(sizes::BORDER, c.border).border_dash(3.0, 3.0).fill(c.tint_1));
+                let place = el().key("place").a11y_hidden().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+                slot = slot.child(place.radius(sizes::RADIUS_LG).border(sizes::BORDER, c.border).border_dash(3.0, 3.0).fill(c.tint_1));
             }
         }
         slot = slot.child(window);

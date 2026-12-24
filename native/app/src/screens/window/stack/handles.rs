@@ -142,7 +142,15 @@ fn pull(app: &mut Atrium, line: Line, drag: &mut Drag, tx: &mut Tx) {
 pub fn handles(key: &str, pulled: impl Fn(&mut Atrium, Edge, &mut Drag, &mut Tx) + Clone + 'static) -> El {
     let (out, corner) = (Some(-3.0), Some(12.0));
     let handles = EDGES.map(|(edge, name, cursor)| {
-        let side = |here: bool, there: bool| if here { out } else if there { None } else { corner };
+        let side = |here: bool, there: bool| {
+            if here {
+                out
+            } else if there {
+                None
+            } else {
+                corner
+            }
+        };
         let handle = el().key(format!("{key}-{name}")).a11y_hidden().cursor(cursor).pin(
             side(edge.west(), edge.east()),
             side(edge.north(), edge.south()),
