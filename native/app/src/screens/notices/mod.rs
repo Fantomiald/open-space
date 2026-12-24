@@ -1,7 +1,7 @@
 //! Toasts, the trust question and the other notices.
 
 use std::collections::HashSet;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atrium_core::help::format::{self, home_relative};
 use atrium_core::protocol::{AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, SwitchOff, Trust, WorkerSignIn};
@@ -10,7 +10,7 @@ use atrium_core::state::Change;
 use atrium_core::state::accounts::agents::{agent_default, agent_name};
 use atrium_core::state::accounts::notices::{Notice, NoticeFacts, notice_shown};
 use atrium_core::state::accounts::star::{DAYS_NEEDED, StarPrompt, ended, parse_prompt, postponed, star_due, with_finished};
-use atrium_core::state::desk::{Toast as ToastState, ToastKind};
+use atrium_core::state::desk::{self, Toast as ToastState, ToastKind};
 use atrium_core::state::list::labels::{Words, background_work};
 use atrium_core::state::list::queue::{AttentionKind, agent_on, attention_kind, attention_queue, display_name, is_working};
 use atrium_core::state::list::status::not_hidden;
@@ -77,6 +77,10 @@ impl Place for Notices {
     }
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        // `poll` gives a new toast its time, and starts or stops looking at the caches
+        if matches!(change, Change::Desk(desk::Change::Toasts) | Change::Store(store::Change::Preferences)) {
+            tx.wake_after(Duration::ZERO);
+        }
         if app.notices.switch_off.is_some() && switch_off_session(app).is_none() {
             app.notices.switch_off = None;
         }
@@ -111,6 +115,7 @@ impl Place for Notices {
         if tx.window_key() == Some(MAIN) {
             tick_at(app, wall_now(), tx);
             cache_poll(app, tx);
+            wake_for_next(app, tx);
         }
         before != shown_toasts(app)
     }
@@ -131,7 +136,16 @@ fn shown_toasts(app: &Atrium) -> Vec<ToastState> {
     shown
 }
 
-fn hover(app: &mut Atrium, id: u64, over: bool) {
+/// A window nobody touches draws nothing and polls nothing: it is woken for the next toast to go or look at the caches.
+fn wake_for_next(app: &Atrium, tx: &mut Tx) {
+    let toasts = app.state.desk.ui().toasts.iter().filter_map(|toast| toast.until);
+    let held = app.notices.held.as_ref().and_then(|held| held.until);
+    if let Some(due) = toasts.chain(held).chain(app.notices.cache_next).reduce(f64::min) {
+        tx.wake_after(Duration::from_secs_f64((due - wall_now()).max(0.0) / 1000.0));
+    }
+}
+
+fn hover(app: &mut Atrium, id: u64, over: bool, tx: &mut Tx) {
     let now = wall_now();
     if over {
         let Some(toast) = shown_toasts(app).into_iter().find(|toast| toast.id == id) else { return };
@@ -148,6 +162,7 @@ fn hover(app: &mut Atrium, id: u64, over: bool) {
         app.notices.hovered = None;
         if let Some(held) = &mut app.notices.held {
             held.until = Some(now + held.remaining);
+            tx.wake_after(Duration::ZERO);
         }
     }
 }
@@ -273,38 +288,40 @@ fn trust_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     }
     intro.push_str(words.never_trusted);
 
-    let section = |title: &str, rows: &[String]| {
-        let item = |code: &String| {
+    let section = |key: &str, title: &str, rows: &[String]| {
+        let item = |(at, code): (usize, &String)| {
             row()
+                .key(format!("trust-{key}-{at}"))
                 .w_full()
                 .gap(sizes::SPACE_2)
                 .role("listitem")
                 .label(code.clone())
                 .child(text("•").font(sizes::SMALL).color(colors.text).w(sizes::SPACE_2).shrink_by(0.0).a11y_hidden())
-                .child(text(code.clone()).font(sizes::SMALL.mono()).color(colors.text).wrap().grow(1.0).min_w(0.0).a11y_hidden())
+                .child(text(code.clone()).font(sizes::SMALL.mono()).color(colors.text).wrap_anywhere().grow(1.0).min_w(0.0).a11y_hidden())
         };
         col()
             .w_full()
             .gap(sizes::SPACE_1)
             .child(text(title).font(sizes::STRONG).color(colors.text_muted).role("heading").label(title))
-            .child(col().w_full().gap(sizes::SPACE_1).role("list").children(rows.iter().map(item)))
+            .child(col().w_full().gap(sizes::SPACE_1).role("list").children(rows.iter().enumerate().map(item)))
     };
-    let mut body = col().w_full().max_w(640.0).gap(sizes::SPACE_3).child(rich(intro, vec![Span::new(0, folder_end).bold()]).font(sizes::READING).color(colors.text));
+    let mut body =
+        col().w_full().max_w(640.0).gap(sizes::SPACE_3).child(rich(intro, vec![Span::new(0, folder_end).bold()]).wrap_anywhere().font(sizes::READING).color(colors.text));
     if !request.code.hooks.is_empty() {
-        body = body.child(section(words.hooks, &request.code.hooks));
+        body = body.child(section("hook", words.hooks, &request.code.hooks));
     }
     if !request.code.mcp_servers.is_empty() {
-        body = body.child(section(words.mcp_servers, &request.code.mcp_servers));
+        body = body.child(section("mcp", words.mcp_servers, &request.code.mcp_servers));
     }
     if !request.code.settings.is_empty() {
-        body = body.child(section(words.settings, &request.code.settings));
+        body = body.child(section("setting", words.settings, &request.code.settings));
     }
     if let Some(ref agent) = agent {
         let said = if trusts { (words.agent_untrusted)(agent) } else { (words.agent_untrusted_phone)(agent) };
-        body = body.child(text(said).font(sizes::READING).color(colors.text).wrap());
+        body = body.child(text(said).font(sizes::READING).color(colors.text).wrap_anywhere());
     }
     let without = format!("{}{}", words.without_settings, if request.code.instructions { words.instructions_read } else { "" });
-    body = body.child(text(without).font(sizes::READING).color(colors.text_muted).wrap());
+    body = body.child(text(without).font(sizes::READING).color(colors.text_muted).wrap_anywhere());
 
     let cancel = Button::new("trust-cancel", words.cancel).on_press(|app: &mut Atrium, tx: &mut Tx| answer(app, None, tx)).build(theme);
     let restricted = Button::new("trust-restricted", if agent.is_some() { words.start_on_claude } else { words.start_restricted })
@@ -359,7 +376,7 @@ fn notice(key: &str, said: &str, dot: Color, theme: &Theme) -> El {
         .border(sizes::BORDER, colors.line)
         .box_shadow(Shadow { x: 0.0, y: 16.0, blur: 40.0, spread: 0.0, color: colors.shade_3, inset: false })
         .child(el().key(format!("{key}-dot")).w(6.0).h(6.0).radius(3.0).fill(dot).shrink_by(0.0).a11y_hidden())
-        .child(text(said).font(sizes::SMALL).color(colors.text).wrap().min_w(0.0).shrink())
+        .child(text(said).font(sizes::SMALL).color(colors.text).wrap_anywhere().min_w(0.0).shrink())
 }
 
 /// The messages at the top, each a button that dismisses itself but the first, which stays while it is true.
@@ -393,7 +410,7 @@ fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             }
         });
         let builder = if toast.kind == ToastKind::Error { Toast::alert(key) } else { Toast::new(key) };
-        builder.label(said).content(content).on_hover_change(move |app: &mut Atrium, over: bool, _: &mut Tx| hover(app, id, over)).build()
+        builder.label(said).content(content).on_hover_change(move |app: &mut Atrium, over: bool, tx: &mut Tx| hover(app, id, over, tx)).build()
     });
     let stack = col().w(width).gap(sizes::SPACE_2).items_center().children(standing).children(toasts);
     Some(row().absolute(0.0, sizes::SPACE_2).w_full().justify_center().child(stack))
@@ -544,7 +561,7 @@ fn notice_card(app: &Atrium, key: &str, icon: El, title: &str, said: String, clo
         .gap(sizes::SPACE_2)
         .items_center()
         .child(icon)
-        .child(text(title).key(title_key.clone()).font(sizes::STRONG).color(theme.colors.text).wrap().grow(1.0));
+        .child(text(title).key(title_key.clone()).font(sizes::STRONG).color(theme.colors.text).wrap_anywhere().grow(1.0));
     if let Some((name, handler)) = close {
         head = head.child(icon_button(format!("{key}-close"), name, icons::close()).small().on_press(handler).build(theme));
     }
@@ -552,7 +569,7 @@ fn notice_card(app: &Atrium, key: &str, icon: El, title: &str, said: String, clo
         .w_full()
         .gap(6.0)
         .child(head)
-        .child(text(said).font(sizes::SMALL).color(theme.colors.text_secondary).wrap().pr(8.0))
+        .child(text(said).font(sizes::SMALL).color(theme.colors.text_secondary).wrap_anywhere().pr(8.0))
         .child(row().key(format!("{key}-actions")).gap(sizes::SPACE_2).pt(6.0).flex_wrap().children(actions))
         .children(note);
     card(app, body, cx).key(key).role("complementary").label(title).labelled_by(title_key)
@@ -608,7 +625,8 @@ fn switch_choice(key: &str, icon: El, title: &str, detail: String, tone: Tone, s
         .fill(colors.node)
         .border(sizes::BORDER, colors.tint_2)
         .child(icons::sized(icon, sizes::ICON_LG).color(colors.text_secondary));
-    let words = col().grow(1.0).min_w(0.0).gap(2.0).child(text(title).font(sizes::STRONG).color(ink)).child(text(detail).font(sizes::SMALL).color(colors.text_muted).wrap());
+    let words =
+        col().grow(1.0).min_w(0.0).gap(2.0).child(text(title).font(sizes::STRONG).color(ink)).child(text(detail).font(sizes::SMALL).color(colors.text_muted).wrap_anywhere());
     let content = row()
         .key(key)
         .w_full()
@@ -639,15 +657,16 @@ fn switch_off_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let branch = Span::new(start, start + worktree.branch.len()).mono().weight(sizes::MEDIUM).color(theme.colors.accent);
     let mut body = col().w_full().gap(sizes::SPACE_4).child(
         rich(format!("{} {}{}", words.branch, worktree.branch, (words.has)(status.ahead as f64, status.dirty as f64)), vec![branch])
+            .wrap_anywhere()
             .font(sizes::READING)
             .color(theme.colors.text_muted),
     );
     let working = background_work(&session);
     if !working.is_empty() {
-        body = body.child(text((t().session.detail.stops_with)(&working.join(", "))).font(sizes::READING).color(theme.colors.text_muted).wrap());
+        body = body.child(text((t().session.detail.stops_with)(&working.join(", "))).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere());
     }
     if worktree.borrowed == Some(true) {
-        body = body.child(text(words.desktop).font(sizes::READING).color(theme.colors.text_muted).wrap());
+        body = body.child(text(words.desktop).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere());
     }
     let mut choices = Vec::new();
     if branches {
@@ -733,7 +752,7 @@ fn restart_warning(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let anyway = Button::new("update-warning-anyway", words.restart_anyway).tone(Tone::Primary).on_press(|app: &mut Atrium, tx: &mut Tx| restart(app, tx)).build(theme).autofocus();
     Some(
         Dialog::new("update-warning", words.restart_question)
-            .child(text(said).font(sizes::READING).color(theme.colors.text_muted).wrap())
+            .child(text(said).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere())
             .actions([cancel, anyway])
             .on_close(|app: &mut Atrium, _: &mut Tx| app.notices.restart_warning = false)
             .build(theme, cx.window_size()),

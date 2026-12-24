@@ -46,6 +46,10 @@ fn has_state(node: &Value, state: &str) -> bool {
 }
 
 fn trust_window(provider: Option<&str>) -> Window {
+    trust_window_on(provider, "npm run hook")
+}
+
+fn trust_window_on(provider: Option<&str>, hook: &str) -> Window {
     let (outbox, _news) = nowhere();
     let mut window = Window::new(outbox);
     live(&mut window, json!({ "t": "hello", "sessions": [] }));
@@ -60,7 +64,7 @@ fn trust_window(provider: Option<&str>) -> Window {
             "t": "trustNeeded",
             "cwd": "/work/x",
             "code": {
-                "hooks": ["npm run hook"],
+                "hooks": [hook],
                 "mcpServers": ["docs"],
                 "settings": [".claude/settings.json"],
                 "instructions": true
@@ -99,6 +103,63 @@ fn restricted_answer_closes_the_trust_question() {
     click(&mut window, "trust-restricted");
     assert!(window.rt.state.state.desk.ui().trust.is_none());
     assert!(window.rt.state.state.desk.ui().awaiting_new);
+}
+
+/// What is past the edge of the dialog cannot be read, and the folder could still be trusted.
+#[test]
+fn a_long_command_with_no_space_is_shown_whole_before_it_is_trusted() {
+    let window = trust_window_on(None, &format!("X={};run_the_hidden_payload", "a".repeat(400)));
+    let [.., height] = element(&window, "trust-hook-0").rect;
+    assert!(height >= 5.0 * 18.0, "more than 400 letters take at least five lines: {height}");
+}
+
+#[test]
+fn a_long_word_wraps_in_a_toast() {
+    let window = toast_window(ToastKind::Error, &"a".repeat(200));
+    let [_, _, width, height] = element(&window, "toast-1").rect;
+    assert!(width <= 448.0 && height >= 3.0 * 18.0, "{width} x {height}");
+}
+
+/// In seconds, when the window draws again with nobody touching it.
+fn wakes_in(window: &Window) -> Option<f64> {
+    window.rt.next_wake().map(|wait| wait.as_secs_f64())
+}
+
+#[test]
+fn a_quiet_window_wakes_when_a_toast_has_to_go() {
+    let mut window = fresh_window();
+    assert_eq!(wakes_in(&window), None, "nothing to wait for");
+    window.rt.update(|app, tx| app.act(tx, |desk| desk.toast(ToastKind::Info, "copied")));
+    // as the shell does after an event, before it sleeps
+    window.rt.schedule_pending_wakes();
+    assert!(wakes_in(&window).is_some_and(|wait| wait < 0.1), "its time starts at once: {:?}", wakes_in(&window));
+    window.frame();
+    assert!(wakes_in(&window).is_some_and(|wait| (4.0..=4.6).contains(&wait)), "{:?}", wakes_in(&window));
+}
+
+#[test]
+fn a_quiet_window_wakes_for_the_toast_the_pointer_left() {
+    let mut window = toast_window(ToastKind::Info, "copied");
+    let [x, y, width, height] = element(&window, "toast-1").rect;
+    window.rt.pointer_move(x + width / 2.0, y + height / 2.0);
+    window.frame();
+    window.rt.update(|app, tx| super::tick_at(app, epoch_ms() + 6000.0, tx));
+    window.frame();
+    window.rt.pointer_move(0.0, 0.0);
+    window.frame();
+    assert!(window.rt.elements().iter().any(|one| one.key.as_deref() == Some("toast-1")));
+    assert!(wakes_in(&window).is_some_and(|wait| wait <= 4.6), "{:?}", wakes_in(&window));
+}
+
+#[test]
+fn a_quiet_window_keeps_looking_at_the_caches_while_their_timer_is_on() {
+    let window = cache_window(false, vec![]);
+    assert_eq!(wakes_in(&window), None);
+    let mut window = cache_window(true, vec![]);
+    assert!(wakes_in(&window).is_some_and(|wait| (4.0..=5.1).contains(&wait)), "{:?}", wakes_in(&window));
+    live(&mut window, json!({ "t": "preferences", "preferences": { "cacheTimer": false } }));
+    window.rt.frame(6.0);
+    assert_eq!(wakes_in(&window), None, "off again, it rests");
 }
 
 #[test]
