@@ -1,4 +1,5 @@
 // Compares the speed of this checkout, as it is, with its base: both built here, measured in turns, then judged.
+//   npm run speed -- --native [--base <ref>] [--minutes 10]    the native window beside the page (beside.ts)
 //   npm run speed -- [--base <ref>] [--rounds 3] [--summary <file>] [--description <file>] [--json <file>]
 // Exits 0 when nothing is clearly slower (or every slowdown is accepted), 1 when something is, 2 when it could not measure.
 import { type ChildProcess, execFileSync, type SpawnOptions } from 'node:child_process';
@@ -54,7 +55,7 @@ export function baseCommit(project: string, ref?: string): Base {
 }
 
 /** Waits for a program to end; one that fails says why in the line of what it wrote that looks like the reason. */
-async function finished(child: ChildProcess, what: string) {
+export async function finished(child: ChildProcess, what: string) {
   let said = '';
   const hear = (chunk: Buffer) => { said = `${said}${chunk.toString()}`.slice(-4000); };
   child.stderr?.on('data', hear);
@@ -79,7 +80,7 @@ export function serverBuild(folder: string): string {
 
 const quiet = (folder: string): SpawnOptions => ({ cwd: folder, stdio: ['ignore', 'ignore', 'pipe'] });
 
-const TOOLS: Tools = {
+export const TOOLS: Tools = {
   async install(here, folder) {
     // of its own, not a link to the checkout's: the built code would name their longer paths, and weigh more
     await finished(here.run('npm', ['ci', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund'], quiet(folder)), 'npm ci');
@@ -97,7 +98,7 @@ const TOOLS: Tools = {
   },
 };
 
-async function unpack(here: Throwaway, project: string, sha: string, into: string) {
+export async function unpack(here: Throwaway, project: string, sha: string, into: string) {
   mkdirSync(into);
   const archive = here.run(GIT, ['archive', sha], { cwd: project, stdio: ['ignore', 'pipe', 'pipe'] });
   const tar = here.run('tar', ['-x', '-C', into], { stdio: ['pipe', 'ignore', 'pipe'] });
@@ -108,14 +109,14 @@ async function unpack(here: Throwaway, project: string, sha: string, into: strin
 }
 
 /** What ships: the bytes of the app's code, in MB. */
-function sizeMB(folder: string) {
+export function sizeMB(folder: string) {
   const bytes = readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .reduce((sum, entry) => sum + statSync(path.join(entry.parentPath, entry.name)).size, 0);
   return Math.round((bytes / 1_048_576) * 100) / 100;
 }
 
-const oneLine = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 300);
+export const oneLine = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 300);
 
 type Side = 'base' | 'branch';
 
@@ -212,6 +213,8 @@ async function prepare(args: string[], project: string) {
 
 async function main(args: string[]) {
   const project = path.join(import.meta.dirname, '..', '..', '..');
+  // another comparison, with nothing judged: loaded only when asked for
+  if (args.includes('--native')) return (await import('./beside.ts')).beside(args, project);
   let options: Awaited<ReturnType<typeof prepare>>;
   try {
     options = await prepare(args, project);
@@ -234,8 +237,10 @@ async function main(args: string[]) {
 }
 
 if (import.meta.main) {
-  const { code, interrupted } = await main(process.argv.slice(2));
-  process.exitCode = code;
-  // the sockets to what was stopped would hold the process open; after Ctrl+C the throwaway folder's own handler leaves
-  if (!interrupted) process.exit();
+  // not awaited here: beside.ts imports this module, which would still be loading
+  void main(process.argv.slice(2)).then(({ code, interrupted }) => {
+    process.exitCode = code;
+    // the sockets to what was stopped would hold the process open; after Ctrl+C the throwaway folder's own handler leaves
+    if (!interrupted) process.exit();
+  });
 }
