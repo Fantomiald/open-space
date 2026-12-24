@@ -388,9 +388,9 @@ fn switching_off_a_branch_with_work_asks_what_becomes_of_it() {
         desk.press("more-a-trigger");
         desk.press("off");
         assert!(desk.says(&(words.title)("Session a")));
-        desk.press(&format!("leave-{choice}"));
+        desk.press(&format!("switch-off-{choice}"));
         assert_eq!(desk.sent("forget"), [json!({ "t": "forget", "sessionId": "a", "branch": choice })]);
-        assert!(!desk.there("leave-dialog"));
+        assert!(!desk.there(&format!("switch-off-{choice}")));
         // merging first: the session stays open until it is merged, to follow it
         assert_eq!(!desk.rt.state.state.desk.shown().is_empty(), stays, "{choice}");
     }
