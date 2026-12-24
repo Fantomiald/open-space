@@ -15,7 +15,8 @@ use crate::screens::shared::media::testing::Server;
 use crate::{Atrium, Panel};
 
 const NONE: Mods = Mods::NONE;
-const CMD: Mods = Mods { cmd: true, ..Mods::NONE };
+/// The key of the shortcuts as the window gives it: Ctrl off macOS, which is both.
+const CMD: Mods = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::NONE };
 const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
 const ALT: Mods = Mods { alt: true, ..Mods::NONE };
 
