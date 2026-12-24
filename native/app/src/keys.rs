@@ -38,7 +38,7 @@ fn physical_code(event: &KeyEvent, tx: &Tx) -> String {
     tx.physical_key().and_then(rune::dom_code).unwrap_or(&fallback).to_owned()
 }
 
-fn combo(event: &KeyEvent, tx: &Tx) -> Option<String> {
+pub(crate) fn combo(event: &KeyEvent, tx: &Tx) -> Option<String> {
     let key = rune::dom_key(&event.key)?;
     let fallback = usual_code(&key);
     let code = tx.physical_key().and_then(rune::dom_code).unwrap_or(&fallback);
