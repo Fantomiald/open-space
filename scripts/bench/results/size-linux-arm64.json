@@ -1,0 +1,11 @@
+{
+  "measured": "2026-12-24",
+  "base": {
+    "server download": 347064702,
+    "server installed": 1123926766
+  },
+  "branch": {
+    "server download": 14425563,
+    "server installed": 34223127
+  }
+}
