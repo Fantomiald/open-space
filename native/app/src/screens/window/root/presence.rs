@@ -22,8 +22,8 @@ pub(super) struct Presence {
     /// the main window has the keyboard of the system, as it was last drawn
     drawn_in_front: Cell<bool>,
     in_front: bool,
-    /// what the server was told on this connection
-    told: Option<bool>,
+    /// what the server knows on this connection: that nobody is in front, until told
+    told: bool,
     /// when it was last told that the user is doing something
     input_at: f64,
     /// when they last did, none before the first frame
@@ -43,9 +43,9 @@ impl Presence {
         now
     }
 
-    /// A connection opens, or is lost: it is told everything again.
-    pub fn connection(&mut self, _live: bool) {
-        self.told = None;
+    /// A connection opens, or is lost: the server knows nothing of what the last one was told.
+    pub fn forget_told(&mut self) {
+        self.told = false;
     }
 }
 
@@ -72,24 +72,26 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) -> f64 {
         me.in_front = me.drawn_in_front.get() && visible;
     }
     let touched = tx.input_waiting();
-    if touched || me.touched.is_none() {
+    let front = me.in_front || app.out.front.is_some();
+    let turned = me.told != front;
+    // coming back to a window is doing something
+    if touched || turned && front || me.touched.is_none() {
         me.touched = Some(now);
     }
-    let front = me.in_front || app.out.front.is_some();
-    let turned = me.told != Some(front);
     if live && (turned || touched && front && !device && now - me.input_at >= INPUT_EVERY) {
         let input = front && !device;
         if input {
             me.input_at = now;
         }
-        me.told = Some(front);
+        me.told = front;
         app.act(tx, |desk| desk.send(&ClientMessage::Presence { active: front, input }));
     }
     let me = &mut app.root.presence;
     let left = AWAY - (now - me.touched.unwrap_or(now));
     let here = left > 0.0;
-    if here {
-        // nobody draws a window at rest: it is woken to see that they left
+    // (a window that never had the keyboard has nobody to see leave)
+    if here && live && (me.in_front || me.input_at > 0.0) {
+        // nobody draws a window at rest: it is woken to see that they left, before the next news
         tx.wake_after(Duration::from_secs_f64(left / 1000.0));
     }
     let state = (if main { visible } else { me.state.is_none_or(|(visible, _)| visible) }, here);

@@ -398,6 +398,8 @@ fn what_happens_while_the_user_is_away_is_not_seen_until_they_are_back() {
     bench.rt.window_focus(true);
     bench.click("conversation");
     assert_eq!(seen(&bench), Some(1));
+    let wake = bench.rt.next_wake().expect("a window at rest is woken to see them leave");
+    assert!(wake.as_secs_f64() * 1000.0 <= AWAY, "{wake:?}");
     bench.later(AWAY);
     bench.hears(&json!({ "t": "session", "session": session("a", 2) }));
     assert_eq!(seen(&bench), Some(1), "nobody saw it");

@@ -80,7 +80,7 @@ impl Place for Root {
     fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         presence::look(app, cx);
         let session = app.state.opened().unwrap_or_default();
-        let whole = col().w_full().h_full();
+        let whole = col().w_full().h_full().children(app.part.map(|_| connection(app)));
         match app.part {
             Some(Part::Graph) => whole.child(Graph::view(app, cx)),
             Some(Part::Terminal) => whole.child(Terminal::of(app, session, cx)),
@@ -99,7 +99,7 @@ impl Place for Root {
 
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         match change {
-            Change::Store(store::Change::Server) => app.root.presence.connection(app.state.store.connection() == Connection::Live),
+            Change::Store(store::Change::Server) => app.root.presence.forget_told(),
             Change::Desk(desk::Change::Dialogs) => app.root.unfolded |= app.state.desk.ui().new_session.is_some(),
             Change::Desk(desk::Change::Shown | desk::Change::Mods) => {
                 app.root.unfolded &= app.state.opened().is_none();
@@ -141,6 +141,18 @@ impl Place for Root {
         }
         folds
     }
+}
+
+/// Over a piece shown alone, for who tries it: whether the server is there.
+fn connection(app: &Atrium) -> El {
+    let words = if app.state.gone() {
+        "The Atrium server is gone. Trying again."
+    } else if app.connected {
+        "connected"
+    } else {
+        "Connecting to the server"
+    };
+    row().key("connection").role("status").label(words).w_full().px(12.0).py(4.0).child(text(words).font(sizes::LABEL).color(app.look.theme.colors.text_secondary))
 }
 
 fn frame(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
