@@ -1,13 +1,15 @@
-// The packages of the app: the same zip, dmg, NSIS installer, block maps and latest*.yml as the Electron releases had, and an AppImage and a deb for Linux. This script lays the program out with what it starts (Node from its
-// official build, port.mjs, the server's bundle, node-pty, codex-acp, the page for phones, the licences), signs it, and
-// has `electron-builder --prepackaged` pack that folder. electron-builder signs and edits nothing in that mode, so the
+// The packages of the app: the same zip, dmg, NSIS installer, block maps and latest*.yml as the Electron releases had,
+// and an AppImage and a deb for Linux. This script lays the program out with what it starts (Node from its official
+// build, port.mjs, the server's bundle, node-pty, codex-acp, the page for phones, the licences), signs it, and has
+// `electron-builder --prepackaged` pack that folder. electron-builder signs and edits nothing in that mode, so the
 // signature, the notarisation and the Windows icon are done here first.
 //
 //   node scripts/package-native.ts dev|app|release|publish [--mac|--win|--linux] [--x64|--arm64] [--headless-tools]
 //
-// dev: the app run from the sources, nothing packed. app: for this computer, signed ad hoc on macOS. release: signed and notarised, both chips on macOS. publish: release
-// of macOS and Windows, uploaded to a draft of the GitHub release. --headless-tools keeps Rune's --snap and --tree in
-// the program, to look at the packaged app without a window (app only). Everything comes out in release/native/.
+// dev: the app run from the sources, nothing packed. app: for this computer, signed ad hoc on macOS. release: signed and
+// notarised, both chips on macOS. publish: release of macOS and Windows, uploaded to a draft of the GitHub release.
+// --headless-tools (dev and app) keeps Rune's --shot and --tree in the program, to look at it without a window. What
+// is packed comes out in release/native/.
 //
 // macOS is built on macOS, Linux on Linux (node-pty is compiled there). Windows is built on Windows, or elsewhere with
 // cargo-xwin. The Rust target of each must be installed (rustup target add).
