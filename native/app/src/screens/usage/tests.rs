@@ -1,7 +1,8 @@
 //! The panel in the settings, on made up reports, with real clicks. What it writes is held to the page's own code.
 
+use std::io::Write;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
@@ -168,9 +169,14 @@ fn page(script: &str, given: &Value) -> Value {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let head = "import * as usage from './src/state/usage.ts'; import * as rules from './shared/usage.ts'; import * as format from './src/lib/format.ts';
         import { setLanguage, t } from './src/i18n/index.ts'; setLanguage('en'); format.setClockFormat('24h');
-        const report = JSON.parse(process.argv[1]); const today = rules.dayOf(report.generatedAt); const out = [];";
+        import { text } from 'node:stream/consumers'; const report = JSON.parse(await text(process.stdin)); const today = rules.dayOf(report.generatedAt); const out = [];";
     let script = format!("{head}\n{script}\nconsole.log(JSON.stringify(out));");
-    let done = Command::new("node").current_dir(root).args(["--input-type=module", "-e", &script, &given.to_string()]).output().expect("Node runs the page's code");
+    // on its input: a report is longer than Linux takes as one argument, and Windows as a command line
+    let mut node = Command::new("node");
+    node.current_dir(root).args(["--input-type=module", "-e", &script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut node = node.spawn().expect("Node runs the page's code");
+    node.stdin.take().expect("its input").write_all(given.to_string().as_bytes()).expect("the report is given");
+    let done = node.wait_with_output().expect("Node ends");
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     serde_json::from_slice(&done.stdout).expect("what the page answers")
 }
