@@ -159,6 +159,29 @@ describe('mods folder', () => {
     assert.equal((await prepared('catalog-taken')).install('kanban', 'fr')?.id, 'kanban-2', 'a folder of that name is left alone');
   });
 
+  it('updates by itself a mod of the catalogue left as it was installed, never one whose page was edited', async () => {
+    const mods = await prepared('untouched');
+    const kept = mods.install('kanban', 'en'), edited = mods.install('kanban', 'en', { called: 'Mine' });
+    assert.ok(kept && edited);
+    await mods.configure(kept.id, { name: 'Mon tableau', description: '', icon: 'star', refresh: 0, refreshTrigger: null, env: [] });
+    writeFileSync(path.join(edited.folder, 'index.html'), 'my own page');
+    shipped('kanban', 2, '<!doctype html>two');
+    mods.updateUntouched('en');
+    shipped('kanban', 1, '<!doctype html>one');
+    assert.equal(readFileSync(path.join(kept.folder, 'index.html'), 'utf8'), '<!doctype html>two');
+    assert.equal(readFileSync(path.join(edited.folder, 'index.html'), 'utf8'), 'my own page');
+    const versionOf = (id: string) => mods.list().find((mod) => mod.id === id)?.catalog?.version;
+    assert.deepEqual([versionOf(kept.id), versionOf(edited.id), mods.list().find((mod) => mod.id === kept.id)?.name], [2, 1, 'Mon tableau']);
+  });
+
+  it('is no longer new once opened, even without data', async () => {
+    const mods = await prepared('opened');
+    const made = mods.create('sans data');
+    assert.equal(mods.list()[0].opened, false);
+    await mods.markSeen(made.id);
+    assert.equal(mods.list()[0].opened, true);
+  });
+
   it('leaves no empty folder behind when a mod cannot be copied', { skip: process.platform === 'win32' }, async () => {
     const mods = await prepared('half-installed');
     const page = path.join(catalogDir, 'unreadable', 'index.html');

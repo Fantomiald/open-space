@@ -3,7 +3,7 @@
 // (OFFICE_DIR/mods-seen.json). The variables the user gives a mod in its settings are kept apart from its folder, which its
 // session reads (in the vault, else OFFICE_DIR/mods-env.json: see `keys`), and go only to its page when it asks. The folder's CLAUDE.md, the rules a session writing a mod reads, is Open Space's own
 // (the kit's GUIDE.md): written again whenever it differs.
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
@@ -12,6 +12,7 @@ import type { Language } from '../shared/i18n.ts';
 import { hasNewData, isLogoFile, isModId, MAX_MOD_NAME, MOD_DATA_FOLDER, modIdFor, readCatalogMod, readManifest, toolOfMod, type CatalogMod, type ModInfo, type ModMaking, type ModSettings } from '../shared/mods.ts';
 import { isLogoPicture } from '../shared/tool-logos.ts';
 import { asJson } from './json.ts';
+import { SHIPPED_PAGES } from './mod-shipped-pages.ts';
 import { resolveInside } from './paths.ts';
 import { pruneShelf, type KeyShelf } from './vault.ts';
 import { moveToTrash } from './trash.ts';
@@ -106,6 +107,22 @@ function copyFolder(from: string, to: string, takes: (name: string) => boolean =
     if (entry.isDirectory()) copyFolder(source, target);
     else if (entry.isFile()) writeFileSync(target, readFileSync(source));
   }
+}
+
+const isPreview = (name: string) => /^preview\.\w+\.webp$/.test(name);
+const isPageFile = (name: string) => isShown(name) && ![MOD_DATA_FOLDER, LOGO_FILE, 'mod.json'].includes(name) && !isPreview(name);
+
+export function pagePrint(folder: string): string {
+  const hash = createHash('sha256');
+  const add = (directory: string, within: string, names: string[]) => {
+    for (const name of names.sort()) {
+      const file = path.join(directory, name), relative = `${within}${name}`;
+      if (statSync(file).isDirectory()) add(file, `${relative}/`, readdirSync(file).filter(isShown));
+      else hash.update(`${relative}\0`).update(createHash('sha256').update(readFileSync(file)).digest());
+    }
+  };
+  add(folder, '', readdirSync(folder).filter(isPageFile));
+  return hash.digest('hex').slice(0, 16);
 }
 
 export class Mods {
@@ -251,6 +268,7 @@ export class Mods {
         unread: hasNewData(dataAt, this.seen[id]),
         dataAt,
         addedAt: statSync(own).birthtimeMs,
+        opened: id in this.seen,
         envSet,
         uses,
         connected: read.connection !== null && (uses !== null || (read.env.length > 0 && read.env.every((need) => envSet.includes(need.name)))),
@@ -306,7 +324,7 @@ export class Mods {
   private copyPage(entry: CatalogMod, own: string) {
     const source = resolveInside(this.options.catalogDir ?? '', entry.id);
     if (!source) throw new Error(`mod ${entry.id} is not in the catalogue`);
-    copyFolder(source, own, (name) => name !== 'mod.json' && !/^preview\.\w+\.webp$/.test(name));
+    copyFolder(source, own, (name) => name !== 'mod.json' && !isPreview(name));
   }
 
   /** What a catalogue's mod says of its service, written in the installed copy's mod.json. */
@@ -331,7 +349,7 @@ export class Mods {
     mkdirSync(own, { mode: 0o700 });
     try { this.copyPage(entry, own); } catch (error) { rmSync(own, { recursive: true, force: true }); throw error; }
     const { icon, width, height, refresh, version } = entry;
-    writeFileSync(path.join(own, 'mod.json'), `${JSON.stringify({ name, description: entry.description[language], icon, width, height, refresh, draft: false, ...this.connectionOf(entry, language), catalog: { id: entry.id, version } }, null, 2)}\n`);
+    writeFileSync(path.join(own, 'mod.json'), `${JSON.stringify({ name, description: entry.description[language], icon, width, height, refresh, draft: false, ...this.connectionOf(entry, language), catalog: { id: entry.id, version, page: pagePrint(own) } }, null, 2)}\n`);
     this.announce();
     const mod = this.list().find((each) => each.id === made);
     if (mod) this.writeAddress(mod);
@@ -350,9 +368,22 @@ export class Mods {
     const manifest = path.join(mod.folder, 'mod.json');
     let raw: Record<string, unknown> = {};
     try { raw = asJson(JSON.parse(readFileSync(manifest, 'utf8'))); } catch { /* rewritten whole */ }
-    writeFileSync(manifest, `${JSON.stringify({ ...raw, ...this.connectionOf(entry, language), catalog: { id: entry.id, version: entry.version } }, null, 2)}\n`);
+    writeFileSync(manifest, `${JSON.stringify({ ...raw, ...this.connectionOf(entry, language), catalog: { id: entry.id, version: entry.version, page: pagePrint(mod.folder) } }, null, 2)}\n`);
     this.announce();
     return true;
+  }
+
+  updateUntouched(language: Language) {
+    for (const mod of this.list()) {
+      try { if (mod.catalog && this.isUntouched(mod.folder, mod.catalog.id)) this.update(mod.id, language); }
+      catch (error) { this.options.log(`cannot update mod ${mod.id}`, error); }
+    }
+  }
+
+  private isUntouched(folder: string, entry: string): boolean {
+    const { page } = asJson(asJson(JSON.parse(readFileSync(path.join(folder, 'mod.json'), 'utf8'))).catalog);
+    const now = pagePrint(folder);
+    return typeof page === 'string' ? page === now : SHIPPED_PAGES[entry]?.includes(now) === true;
   }
 
   /** The rules for writing a mod: the folder's CLAUDE.md. */
@@ -451,8 +482,8 @@ export class Mods {
   /** The user has the mod in sight: its data as it is now counts as seen. */
   async markSeen(id: string) {
     const own = this.folderOf(id);
-    const at = own ? changedAt(path.join(own, MOD_DATA_FOLDER)) : null;
-    if (at === null || at <= (this.seen[id] ?? 0)) return;
+    const at = own ? changedAt(path.join(own, MOD_DATA_FOLDER)) ?? 0 : null;
+    if (at === null || at <= (this.seen[id] ?? -1)) return;
     this.seen[id] = at;
     await this.saveSeen();
     this.announce();

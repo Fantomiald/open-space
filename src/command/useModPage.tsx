@@ -134,7 +134,7 @@ export function useModPage(mod: ModInfo, paced: boolean) {
   }, [mod.refresh, mod.draft, paced]);
 
   // its data changed while it was not shown: now it is seen
-  useEffect(() => { if (mod.unread) quietSend({ t: 'modSeen', id: mod.id }); }, [mod.unread, mod.id, quietSend]);
+  useEffect(() => { if (mod.unread || (!mod.opened && !mod.draft)) quietSend({ t: 'modSeen', id: mod.id }); }, [mod.unread, mod.opened, mod.draft, mod.id, quietSend]);
 
   // what the page asks for, told again whenever it changes, until the page stops asking or it is no longer shown
   useEffect(() => {

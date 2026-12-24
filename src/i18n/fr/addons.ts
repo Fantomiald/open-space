@@ -127,7 +127,6 @@ export const addons = {
       reply: 'Répondre',
       cancel: 'Annuler ce mod',
       confirmCancel: 'Annuler ?',
-      readyIn: (duration: string) => `Prêt en ${duration}`,
     },
     fresh: 'Nouveau',
     sort: 'Trier tes mods',

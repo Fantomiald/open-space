@@ -128,6 +128,7 @@ export interface ModInfo extends ModManifest {
   dataAt: number | null;
   /** when it was made or installed */
   addedAt: number;
+  opened: boolean;
   /** the names of the variables the user gave it (their values stay on the server until its page asks) */
   envSet: string[];
   /** the connection of the Tools page the user gave it, by id; null: none, it works with its keys if it has them */

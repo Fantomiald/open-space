@@ -31,10 +31,9 @@ export const mods = {
     install: 'Installer',
     installTitle: (name: string) => `Ajouter ${name} à tes mods`,
     installNamed: (name: string) => `Installer ${name}`,
-    official: 'Officiel',
     officialTitle: 'Vient du catalogue d’Atrium',
     update: 'Mettre à jour',
-    updateTitle: 'Remplace sa page par la nouvelle version. Ses données et ses réglages restent.',
+    updateTitle: 'Remplace ta version modifiée par celle d’Atrium. Ses données et ses réglages restent.',
   },
   /** a mod's window (ModWindows.tsx) */
   callRefused: 'Atrium n’a pas pu faire cette demande.',

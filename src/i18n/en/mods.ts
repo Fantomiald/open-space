@@ -30,10 +30,9 @@ export const mods: Dictionary['mods'] = {
     install: 'Install',
     installTitle: (name: string) => `Add ${name} to your mods`,
     installNamed: (name: string) => `Install ${name}`,
-    official: 'Official',
     officialTitle: 'From Atrium’s catalog',
     update: 'Update',
-    updateTitle: 'Replaces its page with the new version. Its data and settings stay.',
+    updateTitle: 'Replaces your edited version with Atrium’s. Its data and settings stay.',
   },
   callRefused: 'Atrium could not make this request.',
   connect: {

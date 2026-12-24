@@ -67,7 +67,7 @@ export function ModAccountSwitch({ mod, service, tool }: { mod: ModInfo; service
   const loaded = useSessions((s) => s.tools !== null);
   const { giveConnection, installBeside, openModConnect, send } = useSessions.getState();
   useEffect(() => { if (live && !loaded) send({ t: 'tools', list: true }); }, [live, loaded, send]);
-  const words = t.mods.connect, name = words.services[service], logo = <ToolMark id={tool} />;
+  const words = t.mods.connect, name = words.services[service], logo = <ToolMark id={tool === GH_TOOL ? 'github' : tool} />;
   const labelOf = (each: ToolConnection, at: number) => each.label || (connections.length > 1 ? t.addons.panel.unnamed(at + 1) : name);
   const at = connections.findIndex((each) => each.id === mod.uses);
   if (at < 0) return null;

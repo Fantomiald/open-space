@@ -129,7 +129,6 @@ export const addons: Dictionary['addons'] = {
       reply: 'Answer',
       cancel: 'Cancel this mod',
       confirmCancel: 'Cancel it?',
-      readyIn: (duration) => `Ready in ${duration}`,
     },
     fresh: 'New',
     sort: 'Sort your mods',

@@ -1937,6 +1937,7 @@ const mods = new Mods({ folder: modsFolder(config.dataDir), kitDir: MOD_KIT, cat
   broadcast({ t: 'mods', mods: list });
 }, log });
 await mods.prepare();
+mods.updateUntouched(settings.preferences.language ?? 'fr');
 /** Installs a mod of the catalogue, with the connection of its tool when it can only mean one: the user picks among several. */
 function installMod(id: string, another: boolean): ModInfo | null {
   const entry = mods.catalog().find((each) => each.id === id), tool = entry && toolOfMod(entry);
