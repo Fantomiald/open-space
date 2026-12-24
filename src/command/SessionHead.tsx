@@ -4,7 +4,7 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { shownUrl } from '../state/pip.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
-import type { Subagent } from './Feed.tsx';
+import { AgentFace, type Subagent } from './Feed.tsx';
 import { AgentIcon, BranchIcon, OverviewIcon } from './Icons.tsx';
 import { type Tab, useToolTabs } from './useToolTabs.tsx';
 import type { WorkView } from './SessionTabs.tsx';
@@ -46,7 +46,7 @@ export function AgentsButton({ agents, onAgent }: { agents: readonly Subagent[];
   const listed = [...working, ...agents.filter((each) => each.status !== 'working').reverse()];
   return (
     <HeadMenu label={words.agentsTitle(working.length, agents.length)} title={words.agentsList} button={<><AgentIcon /><span>{working.length || agents.length}</span></>}>
-      {(close) => <section>{listed.map((each) => <Row key={each.agentId} icon={<AgentIcon />} label={each.task || each.name} detail={words.subagentStatus[each.status]} state={each.status === 'working' ? 'acts' : undefined} onClick={() => { close(); onAgent(each.agentId); }} />)}</section>}
+      {(close) => <section>{listed.map((each) => <Row key={each.agentId} icon={<AgentFace agent={each} />} label={each.task || each.name} detail={words.subagentStatus[each.status]} state={each.status === 'working' ? 'acts' : undefined} onClick={() => { close(); onAgent(each.agentId); }} />)}</section>}
     </HeadMenu>
   );
 }

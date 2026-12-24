@@ -92,7 +92,8 @@
 .cp-session-card__row::-webkit-details-marker { display: none; }
 .cp-session-card__row:is(:hover, :focus-visible) { background: var(--tint-2); }
 .cp-session-card__row > .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; color: var(--color-text-muted); }
-.cp-session-card__row > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-session-card__row > .cp-agent-face { flex: none; width: 1rem; height: 1rem; }
+.cp-session-card__row > span:not(.cp-agent-face) { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-session-card__row > small { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 0.375rem; min-width: 0; max-width: 9rem; overflow: hidden; color: var(--color-text-muted); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cp-session-card__row > small[data-state]::before { content: ''; flex: none; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--tone-work); }
 .cp-session-card__row > small[data-state='asks'] { color: var(--tone-permission); }
