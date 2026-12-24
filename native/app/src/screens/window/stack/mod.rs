@@ -23,7 +23,8 @@ use rune::{Anim, Cursor, Curve, Cx, Drag, Easing, El, Phase, PointerButton, Poin
 use serde_json::{Value, json};
 
 pub use self::handles::handles;
-use self::scene::{Carry, LAUNCHER, Scene, is_docked, movable, to_fractions, wide};
+pub use self::scene::movable;
+use self::scene::{Carry, LAUNCHER, Scene, is_docked, to_fractions, wide};
 use crate::screens::new_session::NewSession;
 use crate::screens::window::session::SessionWindow;
 use crate::theme::sizes;

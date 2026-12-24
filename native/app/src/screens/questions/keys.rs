@@ -125,6 +125,12 @@ impl KeyRows {
         Self { rows: names.iter().map(|name| Row::new(name)).collect(), fixed: names.to_vec(), ..Self::default() }
     }
 
+    /// And a row for each of these, which can be changed or taken off.
+    pub fn and(mut self, names: impl IntoIterator<Item = String>) -> Self {
+        self.rows.extend(names.into_iter().map(|name| Row::new(&name)));
+        self
+    }
+
     pub(super) fn asked(prompt: &PermissionPrompt) -> Option<Self> {
         let card = prompt.keys.as_ref();
         let scopes = card.filter(|card| card.can_save).map(|card| (card.scopes.clone().unwrap_or_default(), card.project.clone().unwrap_or_default()));

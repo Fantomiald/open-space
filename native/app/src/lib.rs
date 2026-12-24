@@ -125,6 +125,8 @@ places! {
     look: theme::Look,
     shortcuts: keys::Shortcuts,
     access: access::Access,
+    // first of those drawn over the window: a menu, a dialog, the floating browser go over the mods
+    mod_windows: screens::mods::windows::ModWindows,
     menus: screens::menus::Menus,
     marks: screens::shared::marks::Marks,
     media: screens::shared::media::Media,
@@ -156,7 +158,6 @@ places! {
     agents: screens::accounts::agents::Agents,
     automations: screens::automations::board::Automations,
     editor: screens::automations::editor::Editor,
-    mod_windows: screens::mods::windows::ModWindows,
     dashboards: screens::mods::dashboards::Dashboards,
     files: screens::files::Files,
     claude_views: screens::claude_views::ClaudeViews,

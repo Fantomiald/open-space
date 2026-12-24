@@ -2,7 +2,7 @@
 //! or the page that takes their place, at every width. A dialog is drawn over it by the `overlay` of its own place.
 //!
 //! What each place gives it: `Settings`, `Board` (the recap), `PipelinesPage`, `Automations`, `Dashboards` and
-//! `ModWindows` (the mod shown as a page) are the `view` of theirs, in the whole room at the right of the rail. The first
+//! `ModWindows` (the room of the mod shown as a page) are the `view` of theirs, in the whole room at the right of the rail. The first
 //! start covers the window by its `overlay`; the aquarium's `view` is the strip at the bottom, with its own margins.
 
 use std::cell::Cell;
@@ -199,10 +199,7 @@ fn page(app: &Atrium, width: f32, cx: &mut Cx<Atrium>) -> El {
     };
     let covered = shown.is_some();
     let sessions = sessions(app, width, cx).key("sessions");
-    let mut all = el().w_full().h_full().child(if covered { behind(sessions) } else { sessions });
-    if !covered && !ui.open_mods.is_empty() {
-        all = all.child(mods(app, cx));
-    }
+    let all = el().w_full().h_full().child(if covered { behind(sessions) } else { sessions });
     all.children(shown.map(|(name, page)| el().key(format!("page-{name}")).w_full().h_full().child(page)))
 }
 
@@ -263,15 +260,6 @@ fn unfold(app: &Atrium) -> El {
     let field = row().key("launcher-unfold").w_full().h(48.0).px(12.0).items_center().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line).cursor(Cursor::Text);
     let field = field.child(text(said).font(sizes::BODY).color(ink).truncate().min_w(0.0));
     headless::Button::new(ring(field, theme)).label(words.label).on_press(|app: &mut Atrium, _: &mut Tx| app.root.unfolded = true).build()
-}
-
-/// The mods open over the sessions, at the right.
-// ponytail: one panel for the mod there is, until `mods::windows` draws each in its own window by its `overlay`
-fn mods(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    let c = &app.look.theme.colors;
-    let gap = 2.0 * sizes::GAP;
-    let panel = col().key("mods").w_full().max_w(320.0).h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.nav).border(1.0, c.border);
-    row().pin(Some(gap), Some(gap), Some(gap), Some(gap)).justify_end().child(panel.child(ModWindows::view(app, cx)))
 }
 
 fn shown(app: &Atrium) -> (Option<String>, Vec<String>) {

@@ -1,43 +1,76 @@
-//! Drives the real page in the never shown window of `examples/mod_hidden.rs`, one step a second, and writes what it
-//! saw under `ATRIUM_MOD_PROOF`: the page's own answers to a click and a key, its picture, a press in the page with the
-//! menu open, and what is left after the page's process dies, when no page comes and after the mod is removed.
+//! Drives two real pages at once in the never shown window of `examples/mod_hidden.rs`, ten steps a second, and writes
+//! what it saw. `ATRIUM_MOD_PROOF` is a folder for the pictures, `ATRIUM_MOD_OFFICE` the `office` folder of the
+//! throwaway server (`tools/serve.ts` prints where its data is): two mods are written there. With `ATRIUM_DATA`, what
+//! the pages keep is kept; a second run with `ATRIUM_MOD_AGAIN=1` finds it again.
 //!
-//! Rune draws no frame in a hidden window, so it never puts the holder of a page into it, and neither hides it nor cuts
-//! anything out of it there. The proof puts the holder in itself; the cut for the menu is tried headless instead, by
-//! the tests of `modview`.
+//! Rune draws no frame in a hidden window: nothing asks for the pages nor puts their holders in the window, neither
+//! hides them nor cuts a menu out of them. The proof does the first two itself; the rest is in `tests`, headless.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use atrium_core::protocol::{ClientMessage, ModEnvValue, ModSettings};
 use objc2::{MainThreadMarker, msg_send};
 use objc2_app_kit::{NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSView};
 use objc2_foundation::{NSDictionary, NSError, NSPoint, NSRect, NSSize};
-use rune::NativeView;
 use rune::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use rune::{NativeView, Tx};
 use wry::WebViewExtMacOS;
 
-use super::{PATIENCE, Page};
+use super::{WINDOW, listed, page};
 use crate::Atrium;
 
-/// A click and a key, as the page's own handlers get them, then what the page reads.
-const SCRIPT: &str = "document.getElementById('count').click(); \
-    document.getElementById('field').dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })); \
-    document.body.innerText";
-const READ: &str = "document.body.innerText";
-const PRESS: &str = "document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))";
-/// the step that waits for the mod to be removed
-const LAST: u8 = 11;
+const MODS: [&str; 2] = ["proof-left", "proof-right"];
+/// The page of both mods: `R` holds what it was given.
+const PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>Proof</title>
+<link rel="stylesheet" href="/mod-kit/kit.css"><script src="/mod-kit/kit.js"></script>
+<h1>Proof</h1><p id="said">Waiting</p>
+<script>
+  const R = window.R = { refreshed: 0 };
+  OpenSpace.ready.then(() => { R.theme = getComputedStyle(document.documentElement).getPropertyValue('--color-text').trim(); });
+  for (const name of ['sessions', 'quota', 'costs', 'pipeline']) OpenSpace.watch(name, (value) => { R[name] = Array.isArray(value) ? value.length : value === null ? 'nothing' : value.name ?? 'something'; });
+  OpenSpace.onRefresh(async () => { R.refreshed += 1; });
+  setInterval(() => { document.getElementById('said').textContent = JSON.stringify(R); }, 200);
+</script>"#;
+const SAID: &str = "JSON.stringify(window.R)";
+/// Tries to read Atrium's own address and the other mod's; `K` is this mod's key, which opens nothing else.
+const REACH: &str = r#"(() => {
+  if (window.X) return JSON.stringify(window.X);
+  window.X = {};
+  const port = location.port, key = location.pathname.split('/')[2], other = location.hostname.startsWith('proof-left') ? 'proof-right' : 'proof-left';
+  const read = (name, address) => fetch(address, { credentials: 'include' }).then(async (answer) => { X[name] = answer.ok ? 'READ ' + (await answer.text()).slice(0, 40) : 'refused ' + answer.status; }, () => { X[name] = 'refused'; });
+  read('atrium', ATRIUM + '/'); read('sessions', ATRIUM + '/api/sessions');
+  read('other', `http://${other}.localhost:${port}/mods/${key}/${other}/index.html`);
+  read('otherHere', `/mods/${key}/${other}/index.html`);
+  try {
+    const socket = new WebSocket(ATRIUM.replace('http', 'ws') + '/ws');
+    socket.onopen = () => { X.socket = 'OPEN'; }; socket.onerror = () => { X.socket = 'refused'; };
+  } catch { X.socket = 'refused at once'; }
+  return '';
+})()"#;
 
 pub struct Proof {
     folder: PathBuf,
+    office: PathBuf,
+    again: bool,
     step: u8,
     since: Instant,
+    /// the step at hand did what it does once
+    begun: bool,
+    /// what was written, each once
+    written: RefCell<Vec<String>>,
+    /// the last answer of a page to each thing asked
+    answers: Rc<RefCell<HashMap<(String, String), String>>>,
+    number: Option<u64>,
 }
 
 /// Once a frame: true when something shown was changed.
-pub fn step(app: &mut Atrium) -> bool {
+pub fn step(app: &mut Atrium, tx: &mut Tx) -> bool {
     if app.mod_windows.proof.is_none() {
-        let (Some(folder), Some(wake)) = (std::env::var_os("ATRIUM_MOD_PROOF"), app.waker.clone()) else { return false };
+        let (Some(folder), Some(office), Some(wake)) = (std::env::var_os("ATRIUM_MOD_PROOF"), std::env::var_os("ATRIUM_MOD_OFFICE"), app.waker.clone()) else { return false };
         // frames go on while nothing happens
         std::thread::spawn(move || {
             loop {
@@ -45,20 +78,36 @@ pub fn step(app: &mut Atrium) -> bool {
                 wake();
             }
         });
-        app.mod_windows.proof = Some(Proof { folder: folder.into(), step: 0, since: Instant::now() });
+        if let Some(data) = crate::desktop::old_data::own_folder() {
+            app.remember(&data);
+        }
+        let again = std::env::var_os("ATRIUM_MOD_AGAIN").is_some();
+        let proof = Proof {
+            folder: folder.into(),
+            office: office.into(),
+            again,
+            step: 0,
+            since: Instant::now(),
+            begun: false,
+            written: RefCell::default(),
+            answers: Rc::default(),
+            number: None,
+        };
+        app.mod_windows.proof = Some(proof);
     }
     never_shown();
-    if let Some(page) = &app.mod_windows.page
-        && !page.slot.in_window()
-    {
-        attach(&page.slot);
+    for (at, slot) in app.mod_windows.pages.slots().iter().enumerate().filter(|(_, slot)| !slot.in_window()) {
+        attach(slot, at);
     }
     let Some(mut proof) = app.mod_windows.proof.take() else { return false };
-    let waited = proof.since.elapsed();
-    let done = waited >= Duration::from_secs(1) && run(app, &proof, waited);
+    let done = proof.run(app, tx);
     if done {
         proof.step += 1;
         proof.since = Instant::now();
+        proof.begun = false;
+    } else if proof.since.elapsed() > Duration::from_secs(20) {
+        proof.answers.borrow().iter().for_each(|((id, code), said)| println!("last, {id}, {}: {said}", code.lines().next().unwrap_or_default()));
+        end(&format!("step {} never ended; the left page: {:?}; {:?}", proof.step, proof.asked(app, MODS[0], SAID), app.mod_windows.pages.standing()), 1);
     }
     app.mod_windows.proof = Some(proof);
     done
@@ -78,9 +127,13 @@ fn end(why: &str, code: i32) -> ! {
     std::process::exit(code);
 }
 
-/// What Rune does when it draws the first frame of a window that shows: the holder of the page goes into it, where the
-/// panel is.
-fn attach(slot: &NativeView) {
+/// Atrium's own address.
+fn origin() -> String {
+    std::env::var("ATRIUM_PAIR").ok().and_then(|pair| Some(pair.split_once("/pair")?.0.to_owned())).unwrap_or_default()
+}
+
+/// What Rune does when it draws the first frame of a window that shows: the holder of a page goes into it.
+fn attach(slot: &NativeView, at: usize) {
     let Some(main) = MainThreadMarker::new() else { return };
     let windows = NSApplication::sharedApplication(main).windows();
     let Some(content) = windows.iter().find_map(|window| window.contentView()) else { return };
@@ -88,99 +141,196 @@ fn attach(slot: &NativeView) {
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
     // SAFETY: the holder is a live NSView for as long as the slot, and this is the main thread
     let holder: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    let size = content.frame().size;
-    holder.setFrame(NSRect::new(NSPoint::new(size.width - 320.0, 0.0), NSSize::new(320.0, size.height - 60.0)));
+    holder.setFrame(NSRect::new(NSPoint::new(20.0 + 360.0 * at as f64, 20.0), NSSize::new(340.0, 420.0)));
     content.addSubview(holder);
 }
 
-/// Still waiting for something, until it is too late.
-fn wait(late: bool, why: &str) -> bool {
-    if late {
-        end(why, 1);
+impl Proof {
+    /// What `code` gave in the page of `id` when it was last asked; asked again each time.
+    fn asked(&self, app: &Atrium, id: &str, code: &str) -> Option<String> {
+        let key = (id.to_owned(), code.to_owned());
+        let answers = send_wrapper(self.answers.clone());
+        let to = key.clone();
+        app.mod_windows.pages.with_view(id, move |web| {
+            let _ = web.evaluate_script_with_callback(code, move |said| {
+                // a string comes in quotes
+                let said = serde_json::from_str::<String>(&said).unwrap_or(said);
+                answers.with(|answers| answers.borrow_mut().insert(to.clone(), said));
+            });
+        });
+        self.answers.borrow().get(&key).cloned()
     }
-    false
+
+    /// Whether the page of `id` says all of `words` by now.
+    fn says(&self, app: &Atrium, id: &str, code: &str, words: &[&str]) -> bool {
+        self.asked(app, id, code).is_some_and(|said| {
+            let all = words.iter().all(|word| said.contains(word));
+            let line = format!("{id}: {said}");
+            if all && !self.written.borrow().contains(&line) {
+                println!("{line}");
+                self.written.borrow_mut().push(line);
+            }
+            all
+        })
+    }
+
+    fn act(&self, app: &Atrium, id: &str, code: &str) {
+        app.mod_windows.pages.with_view(id, |web| web.evaluate_script(code).is_ok());
+    }
+
+    /// Does the step at hand: false while it still waits for something.
+    fn run(&mut self, app: &mut Atrium, tx: &mut Tx) -> bool {
+        let [left, right] = MODS;
+        let first = !std::mem::replace(&mut self.begun, true);
+        match self.step {
+            0 => {
+                if first && !self.again {
+                    for id in MODS {
+                        let folder = self.office.join("mods").join(id);
+                        let manifest = r#"{"name":"Proof","icon":"star","width":340,"height":420,"pipeline":"team00000002","env":[{"name":"TOKEN","label":"Made up"}]}"#;
+                        std::fs::create_dir_all(&folder)
+                            .and_then(|()| std::fs::write(folder.join("index.html"), PAGE))
+                            .and_then(|()| std::fs::write(folder.join("mod.json"), manifest))
+                            .unwrap_or_else(|error| end(&format!("{}: {error}", folder.display()), 1));
+                    }
+                }
+                MODS.iter().all(|id| listed(app, id).is_some())
+            }
+            1 => {
+                for id in MODS {
+                    app.act(tx, |desk| desk.open_mod(id));
+                    app.mod_windows.pages.hold(id);
+                }
+                true
+            }
+            2 => {
+                // both live at once, each told the look and all four kinds of data
+                let words = ["\"theme\":\"#", "\"sessions\":", "\"quota\":", "\"costs\":", "\"pipeline\":\"Release\""];
+                MODS.iter().all(|id| self.says(app, id, SAID, &words))
+            }
+            _ if self.again => match self.step {
+                3 => {
+                    self.act(app, left, "OpenSpace.store.get('kept').then((value) => { R.store = value; }); R.local = localStorage.getItem('kept');");
+                    self.act(app, right, "OpenSpace.store.get('kept').then((value) => { R.store = value; }); R.local = localStorage.getItem('kept');");
+                    true
+                }
+                4 => self.says(app, left, SAID, &["\"store\":{\"a\":1}", "\"local\":\"by the page\""]) && self.says(app, right, SAID, &["\"store\":null", "\"local\":null"]),
+                _ => end("after a restart: what the left page saved is there, and the right one sees none of it", 0),
+            },
+            3 => {
+                let env = vec![ModEnvValue { name: "TOKEN".into(), value: "made-up".to_owned().into() }];
+                let settings = ModSettings { name: "Proof".into(), icon: "bolt".into(), env, ..ModSettings::default() };
+                app.act(tx, |desk| desk.send(&ClientMessage::ConfigureMod { id: left.into(), settings }));
+                self.act(app, left, "OpenSpace.store.set('kept', { a: 1 }); localStorage.setItem('kept', 'by the page');");
+                true
+            }
+            4 => {
+                // asked again until the server has them
+                for id in MODS {
+                    self.act(app, id, "OpenSpace.env().then((env) => { R.env = env; }); OpenSpace.store.get('kept').then((value) => { R.store = value; });");
+                }
+                self.says(app, left, SAID, &["\"TOKEN\":\"made-up\"", "\"store\":{\"a\":1}"]) && self.says(app, right, SAID, &["\"env\":{}", "\"store\":null"])
+            }
+            5 => {
+                // its settings wrote its mod.json: the page was loaded again, and must listen before it is asked
+                if self.since.elapsed() < Duration::from_secs(3) || !self.says(app, left, SAID, &["\"theme\":\"#"]) {
+                    self.begun = false;
+                    return false;
+                }
+                if first {
+                    page::refresh(app, WINDOW, left, tx);
+                }
+                self.says(app, left, SAID, &["\"refreshed\":1"]) && !page::shown(app, WINDOW, left, None).refreshing && page::shown(app, WINDOW, left, None).fit.is_some()
+            }
+            6 => {
+                if first {
+                    self.act(app, left, "OpenSpace.launchPipeline('Ship the made up thing')");
+                }
+                let Some((number, name, asked)) = page::question(app, None) else { return false };
+                println!("a question for the user: {name} asks to start {} on {:?}", asked.name, asked.task);
+                page::answer_question(app, number, false, tx);
+                true
+            }
+            7 => {
+                let code = REACH.replace("ATRIUM", &serde_json::json!(origin()).to_string());
+                let words = ["\"atrium\":\"refused", "\"sessions\":\"refused", "\"other\":\"refused", "\"otherHere\":\"refused", "\"socket\":\"refused"];
+                MODS.iter().all(|id| self.says(app, id, &code, &words))
+            }
+            8 => {
+                // it cannot go there either: the page stays
+                if first {
+                    self.act(app, left, &format!("location.href = {}", serde_json::json!(origin())));
+                    return false;
+                }
+                self.since.elapsed() > Duration::from_secs(1) && self.says(app, left, "location.host + ' ' + !!window.R", &["proof-left.localhost", "true"])
+            }
+            9 => {
+                for id in MODS {
+                    let file = self.folder.join(format!("{id}.png"));
+                    app.mod_windows.pages.with_view(id, |web| snapshot(web, file));
+                }
+                self.act(app, left, "window.before = true");
+                self.act(app, right, "window.before = true");
+                self.number = app.mod_windows.pages.number(left);
+                true
+            }
+            10 => {
+                self.since.elapsed() > Duration::from_secs(1)
+                    && app
+                        .mod_windows
+                        .pages
+                        .with_view(left, |web| {
+                            // SAFETY: a private getter of a live WKWebView, in a debug proof only
+                            let process: i32 = unsafe { msg_send![&*web.webview(), _webProcessIdentifier] };
+                            println!("ending the process of the left page");
+                            process > 0 && std::process::Command::new("/bin/kill").args(["-9", &process.to_string()]).status().is_ok_and(|done| done.success())
+                        })
+                        .unwrap_or(false)
+            }
+            11 => {
+                let loaded_again = app.mod_windows.pages.number(left).is_some_and(|number| Some(number) != self.number);
+                loaded_again
+                    && self.says(app, left, "'loaded again: ' + !window.before + ' ' + JSON.stringify(window.R)", &["loaded again: true", "\"theme\":\"#"])
+                    && self.says(app, right, "'the same page: ' + window.before", &["the same page: true"])
+            }
+            12 => {
+                if first {
+                    std::fs::rename(self.office.join("mods").join(right), self.folder.join(right)).unwrap_or_else(|error| end(&format!("{error}"), 1));
+                }
+                let gone = app.state.desk.ui().open_mods.iter().all(|id| id != right);
+                if gone {
+                    println!("the right mod removed while shown: its window is gone");
+                    // the frame that would no longer draw it
+                    app.mod_windows.pages.let_go(right, &mut app.state.workspace.pages);
+                    let _ = std::fs::rename(self.folder.join(right), self.office.join("mods").join(right));
+                }
+                gone
+            }
+            13 => {
+                let trouble = app.mod_windows.pages.trouble(left);
+                self.since.elapsed() > Duration::from_secs(1) && trouble.is_none() && self.says(app, left, "'still there: ' + !!window.R", &["true"])
+            }
+            _ => {
+                app.flush();
+                end("all of it was seen", 0)
+            }
+        }
+    }
 }
 
-/// Does the step at hand: false while it still waits for something.
-fn run(app: &mut Atrium, proof: &Proof, waited: Duration) -> bool {
-    let late = waited > Duration::from_secs(20);
-    let asked = app.mod_windows.page.as_ref().is_some_and(|page| page.web.is_some() && page.ready && page.watching);
-    // the last step: the mod is removed by whoever runs this
-    if proof.step == LAST {
-        if app.mod_windows.page.is_none() {
-            end("the mod removed: no page, the panel says \"No mod\"", 0);
-        }
-        return wait(late, "the mod was never removed");
+/// The callback of a script must be `Send`, and is called on the main thread.
+struct Main<T>(T);
+// SAFETY: `with` refuses any other thread
+unsafe impl<T> Send for Main<T> {}
+
+impl<T> Main<T> {
+    fn with<R>(&self, act: impl FnOnce(&T) -> R) -> Option<R> {
+        MainThreadMarker::new().map(|_| act(&self.0))
     }
-    let Some(page) = &app.mod_windows.page else { return wait(late, "no mod was told") };
-    let web = page.web.as_ref().map(|web| &web.view);
-    let say = |words: &'static str| move |value: String| println!("{words}: {value}");
-    match proof.step {
-        0 => {
-            if !asked {
-                return wait(late, &format!("the page never asked: in a window {}, web view {}", page.slot.in_window(), web.is_some()));
-            }
-            println!("the page asked for the theme and the sessions");
-        }
-        1 => script(web, SCRIPT, say("the page at once")),
-        2 => script(web, READ, say("the page after a click and a key")),
-        3 => {
-            if let Some(web) = web {
-                snapshot(web, proof.folder.join("mod.png"));
-            }
-            println!("the page loaded: {}", page.loaded);
-            app.mod_windows.menu = true;
-        }
-        4 => script(web, PRESS, |_| {}),
-        5 => println!("the menu after a press in the page: {}", if app.mod_windows.menu { "open" } else { "closed" }),
-        6 => {
-            let Some(web) = web else { return false };
-            // SAFETY: a private getter of a live WKWebView, in a debug proof only
-            let process: i32 = unsafe { msg_send![&*web.webview(), _webProcessIdentifier] };
-            if process <= 0 {
-                end("the page has no process to end", 1);
-            }
-            println!("ending the page's process");
-            let _ = std::process::Command::new("/bin/kill").args(["-9", &process.to_string()]).status();
-        }
-        7 => {
-            // first the line, then the menu's reload, then the new page asks again
-            if let Some(trouble) = app.mod_windows.trouble.clone() {
-                println!("the panel says: {trouble}");
-                app.mod_windows.follow(&app.state, true);
-                return false;
-            }
-            if !asked {
-                return wait(late, "after its process ended: no line, or no new page");
-            }
-            script(web, READ, say("the reloaded page"));
-        }
-        8 => {
-            // a page nothing serves: the port is closed
-            app.mod_windows.page = Some(Page { name: page.name.clone(), url: "http://127.0.0.1:1/mods/none/".to_owned(), ..Page::default() });
-        }
-        9 => {
-            if !page.stuck(Instant::now()) {
-                return wait(waited > PATIENCE * 2, "a page nothing serves: no line");
-            }
-            println!("a page nothing serves: the panel says it is not loading");
-            app.mod_windows.follow(&app.state, true);
-        }
-        _ => {
-            if !asked {
-                return wait(late, "after the page that never came: no new page");
-            }
-            println!("remove the mod now");
-        }
-    }
-    true
 }
 
-/// Runs `code` in the page and hands on what it returns.
-fn script(web: Option<&wry::WebView>, code: &str, said: impl Fn(String) + Send + 'static) {
-    if let Some(Err(error)) = web.map(|web| web.evaluate_script_with_callback(code, said)) {
-        println!("the page could not be asked: {error}");
-    }
+fn send_wrapper<T>(value: T) -> Main<T> {
+    Main(value)
 }
 
 fn snapshot(web: &wry::WebView, file: PathBuf) {

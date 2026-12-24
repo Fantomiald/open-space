@@ -1,757 +1,493 @@
-//! The panel of the first mod: its page in a web view (wry) held by Rune's `native_view`, and a menu of the app drawn
-//! above it. What the window answers to the mod kit is in `atrium_core::state::workspace::modview`.
+//! The mods' windows over the sessions (`src/command/ModWindows.tsx`): one each, left free, docked in the grid over the
+//! slot the stack lays out for it, or on the whole page; and the dialog that lists them (`ModsPanel.tsx`: `panel`,
+//! `settings`). They are drawn by the `overlay`, in one tree wherever each one is, so that a page is never loaded again
+//! because its window moved. What a page shows and is told is in `page`.
 
-use std::cell::Cell;
-use std::time::{Duration, Instant};
+mod look;
+mod page;
+mod panel;
+/// What a headless picture cannot hold, tried on real pages: `examples/mod_hidden.rs`.
+#[cfg(all(target_os = "macos", debug_assertions))]
+mod proof;
+mod settings;
+#[cfg(test)]
+mod tests;
 
-use atrium_core::protocol::Session;
-use atrium_core::state::workspace::modview::{Ask, answer, asked, sessions_data, theme};
-use atrium_core::state::{Change, State, store};
-use rune::tok::{self, type_};
-use rune::{Cx, El, NativeView, PresentedOutcome, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Kit, Placement, Popover};
-use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::desktop::webview::{self, Heard};
-use crate::{Atrium, Place};
+use atrium_core::protocol::Mod;
+use atrium_core::state::desk::{self, Ui, View};
+use atrium_core::state::layout::docking::{mod_slot, within};
+use atrium_core::state::layout::out::{MOD_HEAD, OutTarget, out_key, parse_out};
+use atrium_core::state::layout::pip::{Surface, place_pip};
+use atrium_core::state::layout::windows::Edge;
+use atrium_core::state::layout::{DRAG_THRESHOLD, Point, Rect, Size};
+use atrium_core::state::store::Connection;
+use atrium_core::state::workspace::mods::{ModPlacement, WindowSize, mod_box, opening_spots, placement_key, resize_mod};
+use atrium_core::state::{Change, layout, store};
+use atrium_core::words::t;
+use rune::{Anim, Cursor, Cx, Drag, El, Phase, PointerButton, PointerEvent, Tx, col, el, row, text};
+use serde_json::json;
 
-/// how long a page has to load before the panel says it is not coming
-const PATIENCE: Duration = Duration::from_secs(10);
-/// what the page tells of a mouse button going down in it (`webview::PRESS`)
-const PRESSED: &str = r#"{"openSpace":"pressed"}"#;
+pub use self::page::{Shown, page, refresh, shown};
+pub use self::settings::settings;
+use crate::kit::shown::skeleton;
+use crate::kit::{Button, Dialog, Tone, icon_button};
+use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
+use crate::screens::rail::pin_item;
+use crate::screens::shared::marks::can;
+use crate::screens::window::{out, stack};
+use crate::theme::sizes;
+use crate::{Atrium, MAIN, Place, icons};
+
+/// The place of a page in the window of its mod (`page`).
+const WINDOW: &str = "window";
+/// What paints over what: the windows left free from here, in the order they were touched, then the one carried.
+const FREE: i16 = 10;
+const CARRIED: i16 = i16::MAX;
+
+/// A window moved or resized by hand, where the stack does not carry it.
+struct Held {
+    id: String,
+    start: Rect,
+    /// none while the press may still be a click
+    rect: Option<Rect>,
+}
+
+/// A window as last drawn, in its own points, and how large these are.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Drawn {
+    width: f32,
+    height: f32,
+    zoom: f32,
+}
 
 #[derive(Default)]
 pub struct ModWindows {
-    page: Option<Page>,
-    menu: bool,
-    hidden: bool,
-    /// why there is no page, when there is a mod
-    trouble: Option<String>,
-    /// the theme the window was last drawn in: what the page is told
-    dark: Cell<bool>,
-    /// the page's place in the pixels of the screen; kept from page to page, as layout tells only of changes
-    size: (u32, u32),
+    pages: page::Pages,
+    /// where the mod shown as a page goes, once laid out
+    room: Option<Rect>,
+    /// each window with mods, by key
+    windows: RefCell<BTreeMap<String, Drawn>>,
+    held: Option<Held>,
+    /// the mods open, in the order they were opened: the state's order is the one they were touched in
+    opened: Vec<String>,
+    /// the size a window of its own had when it was last asked to be no taller than its content
+    fitted: BTreeMap<String, (Drawn, f64)>,
+    panel: panel::Panel,
+    form: settings::Form,
     #[cfg(all(target_os = "macos", debug_assertions))]
     proof: Option<proof::Proof>,
 }
 
-#[derive(Default)]
-struct Page {
-    name: String,
-    /// what was loaded: the page is made again when either changes
-    url: String,
-    version: u64,
-    // before the slot, which holds it
-    web: Option<web::Web>,
-    slot: NativeView,
-    /// the kit asked for the theme
-    ready: bool,
-    /// the theme it was told
-    told: Option<bool>,
-    watching: bool,
-    /// the sessions changed since it was told
-    stale: bool,
-    /// the height its content needs, once the kit said it
-    fit: Option<f32>,
-    /// when the web view was made
-    opened: Option<Instant>,
-    loaded: bool,
-    /// the panel was drawn again to say it is late
-    late: bool,
-    /// asked to be told when its holder is on screen
-    awaited: bool,
+/// Where a mod is in the main window.
+struct Seat<'a> {
+    of: &'a Mod,
+    rect: Rect,
+    how: How,
+    order: i16,
+    folded: bool,
+    /// out of sight, with its page kept
+    away: bool,
 }
 
-impl Page {
-    fn hear(&mut self, message: &str) {
-        match asked(message) {
-            Some(Ask::Ready) => {
-                self.ready = true;
-                self.told = None;
-            }
-            Some(Ask::Size(height)) => self.fit = Some(height),
-            Some(Ask::Watch(watching)) => {
-                self.watching = watching;
-                self.stale = watching;
-            }
-            None => {}
-        }
-    }
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    Page,
+    Docked,
+    Free,
+}
 
-    /// The frame asked about is done: true when the web view can now be made. A frame that was dropped (the window was
-    /// hidden) is asked for again; a holder that a drawn frame left out is not, or frames would follow each other.
-    fn presented(&mut self, on_screen: bool, in_window: bool) -> bool {
-        if !on_screen {
-            self.awaited = false;
-        }
-        on_screen && in_window
-    }
+fn listed<'a>(app: &'a Atrium, id: &str) -> Option<&'a Mod> {
+    app.state.mods().iter().find(|each| each.id == id)
+}
 
-    fn sessions_changed(&mut self) {
-        self.stale = true;
-    }
+fn placement(app: &Atrium, id: &str) -> ModPlacement {
+    app.state.desk.kept(&placement_key(id)).and_then(|kept| serde_json::from_value(kept.clone()).ok()).unwrap_or_default()
+}
 
-    /// The web view was made long ago and no page came: nothing else would ever say so.
-    fn stuck(&self, now: Instant) -> bool {
-        !self.loaded && self.opened.is_some_and(|at| now.duration_since(at) > PATIENCE)
-    }
+fn own_size(of: &Mod) -> Size {
+    Size { width: of.width as f64, height: of.height as f64 }
+}
 
-    /// What the page is owed, once each. A hidden page is told its sessions when it is shown again.
-    // ponytail: the whole list at each frame that brought news, as the page does; send at most every so often if it shows
-    fn due(&mut self, dark: bool, shown: bool, sessions: &[Session]) -> Vec<Value> {
-        let mut due = Vec::new();
-        if self.ready && self.told != Some(dark) {
-            self.told = Some(dark);
-            due.push(theme(dark));
-        }
-        if shown && self.watching && std::mem::take(&mut self.stale) {
-            due.push(sessions_data(sessions));
-        }
-        due
+/// The window the free ones stay within.
+// ponytail: without the aquarium at its foot, not drawn yet: the window ends where it starts
+fn surface(app: &Atrium) -> Surface {
+    let drawn = app.mod_windows.windows.borrow().get(MAIN).copied().unwrap_or_default();
+    Surface { width: drawn.width.into(), height: drawn.height.into(), top: None }
+}
+
+fn docked(ui: &Ui, id: &str) -> bool {
+    let slot = mod_slot(id);
+    ui.columns.iter().flatten().any(|each| *each == slot)
+}
+
+/// The mods of the main window, in one order whatever is on top.
+fn seats(app: &Atrium) -> Vec<Seat<'_>> {
+    let ui = app.state.desk.ui();
+    if ui.view == View::Dashboards {
+        return vec![];
+    }
+    let shown: Vec<&Mod> = ui.open_mods.iter().filter(|id| !ui.out.contains(&out_key(&OutTarget::Mod { mod_id: (*id).clone() }))).filter_map(|id| listed(app, id)).collect();
+    let surface = surface(app);
+    // the ones never placed by hand open side by side, in the order they were opened
+    let mut unplaced: Vec<&Mod> = shown.iter().copied().filter(|of| !docked(ui, &of.id) && placement(app, &of.id).left.is_none()).collect();
+    unplaced.sort_by_key(|of| app.mod_windows.opened.iter().position(|id| *id == of.id).unwrap_or(usize::MAX));
+    let spots = opening_spots(&unplaced.iter().map(|of| own_size(of)).collect::<Vec<_>>(), surface);
+    let layout = &app.state.layout;
+    let mut seats: Vec<Seat> = shown
+        .iter()
+        .enumerate()
+        .map(|(at, of)| {
+            let id = of.id.as_str();
+            let as_page = ui.mod_page.as_deref() == Some(id);
+            let lifted = layout.carried().filter(|(carried, _)| *carried == id).map(|(_, rect)| rect);
+            let how = match (as_page, docked(ui, id)) {
+                (true, _) => How::Page,
+                (_, true) => How::Docked,
+                _ => How::Free,
+            };
+            let placed = placement(app, id);
+            // a page over the sessions covers the grid too
+            let slot = layout.slots().get(id).copied().filter(|_| !ui.sessions_covered());
+            let rect = match how {
+                How::Page => app.mod_windows.room,
+                How::Docked => lifted.or(slot),
+                How::Free => lifted.or_else(|| {
+                    let held = app.mod_windows.held.as_ref().filter(|held| held.id == id).and_then(|held| held.rect);
+                    let spot = unplaced.iter().position(|each| each.id == id).and_then(|at| spots.get(at)).copied().unwrap_or(Point { x: 0.0, y: 0.0 });
+                    let fit = page::shown(app, WINDOW, id, None).fit;
+                    Some(held.unwrap_or_else(|| mod_box(own_size(of), &placed, spot, surface, fit)))
+                }),
+            };
+            let away = rect.is_none() || ui.settings_open || !as_page && ui.mod_page.is_some() || how == How::Docked && lifted.is_none() && layout.covered();
+            let order = match how {
+                _ if lifted.is_some() => CARRIED,
+                How::Free => FREE.saturating_add(i16::try_from(at).unwrap_or(i16::MAX)),
+                _ => 0,
+            };
+            Seat { of, rect: rect.unwrap_or_default(), how, order, folded: how == How::Free && placed.folded, away }
+        })
+        .collect();
+    seats.sort_by(|a, b| a.of.id.cmp(&b.of.id));
+    seats
+}
+
+/// What the window of a mod takes on screen: folded, its title bar alone.
+fn taken(seat: &Seat) -> Rect {
+    if seat.folded { Rect { height: MOD_HEAD + 2.0, ..seat.rect } } else { seat.rect }
+}
+
+/// The mod whose window is in front at this point of the main window.
+fn front(app: &Atrium, point: Point) -> Option<String> {
+    let under = seats(app).into_iter().filter(|seat| !seat.away && within(taken(seat), point, 0.0));
+    under.max_by_key(|seat| seat.order).map(|seat| seat.of.id.clone())
+}
+
+fn keep(app: &mut Atrium, id: &str, placed: &ModPlacement, tx: &mut Tx) {
+    app.act(tx, |desk| desk.keep(&placement_key(id), json!(placed)));
+}
+
+fn fold(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let mut placed = placement(app, id);
+    placed.folded = !placed.folded;
+    keep(app, id, &placed, tx);
+}
+
+fn close(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let as_page = app.state.desk.ui().mod_page.as_deref() == Some(id);
+    app.act(tx, |desk| if as_page { desk.open_mod_page(None) } else { desk.close_mod(id) });
+}
+
+/// The window pressed comes over the others. Those it covers hear the press too.
+fn raise(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let ui = app.state.desk.ui();
+    if ui.mod_page.is_none() && ui.open_mods.last().is_some_and(|last| last != id) {
+        app.act(tx, |desk| desk.open_mod(id));
     }
 }
 
-impl ModWindows {
-    /// Only macOS has a web view that follows its holder by itself: the others are told.
-    fn sized(&mut self, size: (u32, u32)) {
-        self.size = size;
-        if let Some(web) = self.page.as_ref().and_then(|page| page.web.as_ref()) {
-            web.resize(size);
-        }
+/// A side or a corner pulled, or the title bar (no `edge`) where the stack does not carry windows.
+fn pull(app: &mut Atrium, id: &str, edge: Option<Edge>, drag: &Drag, tx: &mut Tx) {
+    if drag.phase == Phase::Down {
+        let start = seats(app).into_iter().find(|seat| seat.of.id == id && seat.how == How::Free).map(|seat| seat.rect);
+        app.mod_windows.held = start.map(|start| Held { id: id.to_owned(), start, rect: None });
+        return;
     }
-
-    /// The web view needs its holder in the window, and Rune puts it there once the frame is drawn, after its `poll`,
-    /// waking nobody: asks to be told when that frame is on screen.
-    fn await_holder(&mut self, tx: &mut Tx) {
-        let Some(page) = &mut self.page else { return };
-        if self.hidden || self.trouble.is_some() || page.web.is_some() || page.awaited {
-            return;
-        }
-        page.awaited = true;
-        tx.after_presented(|app: &mut Atrium, outcome, _| {
-            let Some(page) = &mut app.mod_windows.page else { return };
-            if page.presented(outcome != PresentedOutcome::Discarded, page.slot.in_window())
-                && let Some(wake) = &app.waker
-            {
-                wake();
-            }
+    let (surface, fit) = (surface(app), page::shown(app, WINDOW, id, None).fit);
+    let Some(held) = app.mod_windows.held.as_mut().filter(|held| held.id == id) else { return };
+    tx.instant();
+    let (dx, dy) = (f64::from(drag.dx), f64::from(drag.dy));
+    // a press on the title bar goes a little way before it carries the window
+    if held.rect.is_some() || (dx, dy) != (0.0, 0.0) && (edge.is_some() || dx.hypot(dy) >= DRAG_THRESHOLD) {
+        held.rect = Some(match edge {
+            Some(edge) => resize_mod(held.start, edge, dx, dy, surface, fit),
+            None => place_pip(Rect { left: held.start.left + dx, top: held.start.top + dy, ..held.start }, surface),
         });
     }
-
-    fn said(&mut self, message: &str) {
-        if message == PRESSED {
-            self.menu = false;
-        } else if let Some(page) = &mut self.page {
-            page.hear(message);
-        }
+    if drag.phase != Phase::Up {
+        return;
     }
-
-    /// Holds the page of the first mod, made again when it is not the one held or `again` is asked.
-    fn follow(&mut self, state: &State, again: bool) {
-        let first = state.mods().first();
-        if !again && first.map(|first| (&*first.url, first.version)) == self.page.as_ref().map(|page| (&page.url, page.version)) {
-            return;
-        }
-        // a menu left open would open again over the next page
-        self.menu = false;
-        self.trouble = first.and_then(|_| webview::why_not());
-        self.page = first.map(|first| Page { name: first.name.clone(), url: first.url.0.clone(), version: first.version, ..Page::default() });
+    let Some(rect) = app.mod_windows.held.take().and_then(|held| held.rect).filter(|_| !drag.cancelled()) else { return };
+    let mut placed = placement(app, id);
+    (placed.left, placed.top) = (Some(rect.left), Some(rect.top));
+    if edge.is_some() {
+        placed.size = Some(WindowSize { width: rect.width, height: rect.height - MOD_HEAD });
     }
+    keep(app, id, &placed, tx);
 }
 
-/// The window of one mod.
-pub fn window(_: &Atrium, _id: &str, _: &mut Cx<Atrium>) -> El {
-    el()
+/// What the menu of a window offers: its settings, folding it, its place in the rail, taking it out.
+fn items(app: &Atrium, id: &str) -> MenuItems {
+    let Some(of) = listed(app, id) else { return MenuItems::new("") };
+    let (words, ui) = (&t().mods, app.state.desk.ui());
+    let mut menu = MenuItems::new(of.name.clone());
+    if can(&app.state.store, "configureMod", None) {
+        let id = id.to_owned();
+        let open = move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_mod_settings(Some(&id)));
+        menu = menu.item(Item::new(words.settings).key("mod-settings").icon(icons::settings()).on_select(open));
+    }
+    let target = OutTarget::Mod { mod_id: id.to_owned() };
+    let is_out = ui.out.contains(&out_key(&target));
+    if !is_out && !docked(ui, id) && ui.mod_page.as_deref() != Some(id) {
+        let folded = placement(app, id).folded;
+        let (name, icon) = if folded { (words.unfold, icons::chevron_down()) } else { (words.fold, icons::chevron_up()) };
+        let id = id.to_owned();
+        menu = menu.item(Item::new(name).key("mod-fold").icon(icon).on_select(move |app: &mut Atrium, tx| fold(app, &id, tx)));
+    }
+    if let Some(pin) = pin_item(app, id) {
+        menu = menu.item(pin);
+    }
+    if !is_out {
+        let pop_out = move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.pop_out(&target));
+        menu = menu.item(Item::new(t().common.out.pop_out).key("mod-pop-out").icon(icons::pop_out()).on_select(pop_out));
+    }
+    menu
 }
 
-/// The button of the mods, in the header.
-pub fn button(_: &Atrium, _: &mut Cx<Atrium>) -> El {
-    el()
+/// The title bar of a mod's window; `ends` are its last buttons.
+fn head(app: &Atrium, of: &Mod, refreshing: bool, ends: El) -> El {
+    let (words, theme) = (&t().mods, &app.look.theme);
+    let c = &theme.colors;
+    let (id, key) = (of.id.as_str(), format!("mod-{}", of.id));
+    let mut controls = row().gap(sizes::SPACE_1).items_center();
+    if !of.draft {
+        let named = app.state.teams.automations().triggers.iter().find(|each| Some(&each.id) == of.refresh_trigger.as_ref());
+        let help = named.map_or_else(|| (words.reload_title)(of.refresh as f64), |trigger| (words.rerun_title)(&trigger.input.name));
+        let again = id.to_owned();
+        let reload = icon_button(format!("{key}-reload"), words.reload, icons::refresh()).help(help).busy(refreshing);
+        controls = controls.child(reload.on_press(move |app: &mut Atrium, tx: &mut Tx| page::refresh(app, WINDOW, &again, tx)).build(theme));
+    }
+    let more = icon_button(format!("{key}-more-trigger"), t().session.detail.more, icons::more()).build(theme);
+    let listed = id.to_owned();
+    controls = controls.child(menu_under(format!("{key}-more"), more, move |app| items(app, &listed))).child(ends);
+    let bar = row().w_full().h(MOD_HEAD as f32 - 1.0).px(sizes::SPACE_3).gap(sizes::SPACE_2).items_center();
+    let bar = bar
+        .child(icons::sized(icons::mod_icon(of.icon.as_str()), sizes::ICON_MD).color(c.accent))
+        .child(text(of.name.clone()).font(sizes::HEADING).color(c.text).truncate().grow(1.0).min_w(0.0))
+        .child(controls);
+    let listed = id.to_owned();
+    context_menu(format!("{key}-head"), bar, move |app| items(app, &listed))
 }
 
-/// The settings of one mod.
-pub fn settings(_: &Atrium, _id: &str, _: &mut Cx<Atrium>) -> El {
-    el()
+/// What is under the title bar: the page, or who is writing it.
+fn body(app: &Atrium, of: &Mod, shown: bool, cx: &mut Cx<Atrium>) -> El {
+    if !of.draft {
+        return page::page(app, WINDOW, &of.id, shown, cx);
+    }
+    let (words, theme) = (&t().mods, &app.look.theme);
+    let c = &theme.colors;
+    let writer = app.state.sessions().iter().find(|session| session.machine.is_none() && session.cwd == of.folder);
+    let title = (words.building)(writer.map(|session| if session.hidden { "Claude" } else { session.name.as_str() }));
+    let mut body = col().w_full().px(sizes::SPACE_3).pt(sizes::SPACE_2).pb(sizes::SPACE_3).gap(sizes::SPACE_2).busy(true);
+    body = body.child(text(title).font(sizes::STRONG).color(c.text).wrap()).child(text(words.building_text).font(sizes::BODY).color(c.text_muted).wrap());
+    body = body.children([0.9, 0.65, 0.78].map(|width| skeleton(width, 10.0, 5.0, theme)));
+    if let Some(session) = writer {
+        let id = session.id.clone();
+        let show = Button::new(format!("mod-{}-session", of.id), words.show_session).on_press(move |app: &mut Atrium, tx: &mut Tx| app.show(&id, tx));
+        body = body.child(row().pt(sizes::SPACE_1).child(show.build(theme)));
+    }
+    body
 }
 
-/// The menu of what can be done with one mod.
-pub fn actions(_: &Atrium, _id: &str, _: &mut Cx<Atrium>) -> El {
-    el()
+fn line(app: &Atrium) -> El {
+    el().w_full().h(1.0).fill(app.look.theme.colors.border)
+}
+
+/// The window of a mod over the main one.
+fn seated(app: &Atrium, seat: &Seat, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let id = seat.of.id.as_str();
+    let key = format!("mod-{id}");
+    let carried = seat.order == CARRIED || app.mod_windows.held.as_ref().is_some_and(|held| held.id == id && held.rect.is_some());
+
+    let closed = id.to_owned();
+    let cross = icon_button(format!("{key}-close"), t().mods.close, icons::close()).on_press(move |app: &mut Atrium, tx: &mut Tx| close(app, &closed, tx)).build(theme);
+    let mut bar = head(app, seat.of, page::shown(app, WINDOW, id, None).refreshing, cross);
+    if seat.how != How::Page {
+        bar = if stack::movable(app) {
+            stack::title_bar(bar, &mod_slot(id))
+        } else {
+            let id = id.to_owned();
+            bar.on_drag(move |app: &mut Atrium, drag: &mut Drag, tx| pull(app, &id, None, drag, tx))
+        };
+        bar = bar.cursor(if carried { Cursor::Grabbing } else { Cursor::Grab });
+    }
+    if seat.how == How::Free {
+        let id = id.to_owned();
+        bar = bar.on_double_press(move |app: &mut Atrium, tx: &mut Tx| fold(app, &id, tx));
+    }
+    let mut panel = col().key("panel").w_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.nav).border(1.0, c.border).child(bar);
+    if !seat.folded {
+        // what is being built is as tall as what is said of it
+        panel = if seat.of.draft { panel } else { panel.h_full() };
+        panel = panel.child(line(app)).child(body(app, seat.of, !seat.away, cx));
+    }
+    let shadows = if carried { &theme.overlay } else { &theme.glass };
+    let panel = shadows.iter().fold(panel, |panel, shadow| panel.box_shadow(*shadow));
+
+    let Rect { left, top, width, height } = layout::boxes::whole_pixels(seat.rect);
+    let raised = id.to_owned();
+    let mut window = el().key(key.clone()).role("region").label((t().mods.window_label)(&seat.of.name)).pin(Some(left as f32), Some(top as f32), None, None).w(width as f32);
+    if !seat.folded && !seat.of.draft {
+        window = window.h(height as f32);
+    }
+    // what is only painted lets the pointer through: this keeps it from what is under the window
+    let back = el().key("back").a11y_hidden().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).hit().cursor(Cursor::Default);
+    window = window
+        .paint_order(seat.order)
+        .frame_motion(Anim::INSTANT)
+        .on_any_press(move |app: &mut Atrium, _: PointerButton, at: PointerEvent, tx: &mut Tx| {
+            let at = at.window();
+            if front(app, Point { x: at.x.into(), y: at.y.into() }).as_deref() == Some(&*raised) {
+                raise(app, &raised, tx);
+            }
+        })
+        .child(back.on_press(|_: &mut Atrium, _: &mut Tx| {}).focusable(false))
+        .child(panel);
+    if seat.how == How::Free && !seat.folded {
+        let id = id.to_owned();
+        window = window.child(stack::handles(&format!("{key}-edge"), move |app, edge, drag, tx| pull(app, &id, Some(edge), drag, tx)));
+    }
+    window.hidden(seat.away)
+}
+
+/// A mod alone in a window of its own, which it fills: that window carries and resizes it.
+pub fn window(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    let Some(of) = listed(app, id) else { return el() };
+    let refreshing = page::shown(app, WINDOW, id, cx.window_key()).refreshing;
+    let controls = out::controls(app, cx);
+    let bar = head(app, of, refreshing, controls).window_drag();
+    col().key(format!("mod-{id}")).role("region").label((t().mods.window_label)(&of.name)).w_full().h_full().child(bar).child(line(app)).child(body(app, of, true, cx))
+}
+
+/// What a page asked to start, until the user says yes or no.
+fn question(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    use atrium_core::state::workspace::modpage::QuestionKind;
+
+    let (number, name, asked) = page::question(app, cx.window_key())?;
+    let (words, theme) = (&t().mods, &app.look.theme);
+    let c = &theme.colors;
+    let answer = move |yes: bool| move |app: &mut Atrium, tx: &mut Tx| page::answer_question(app, number, yes, tx);
+    let said = if asked.kind == QuestionKind::Trigger { (words.run_text)(name) } else { (words.launch_text)(name) };
+    let mut dialog = Dialog::new("mod-ask", &(words.run_question)(&asked.name)).child(text(said).font(sizes::BODY).color(c.text_muted).wrap());
+    if !asked.task.is_empty() {
+        let task = text(asked.task.clone()).font(sizes::BODY).color(c.text).wrap_anywhere();
+        let task = col().key("task").w_full().max_h(192.0).padding(sizes::SPACE_3).radius(sizes::RADIUS_MD).fill(c.tint_1).scroll(rune::ScrollSpec::default()).child(task);
+        dialog = dialog.child(task);
+    }
+    let no = Button::new("mod-ask-no", words.cancel).on_press(answer(false)).build(theme);
+    let yes = Button::new("mod-ask-yes", words.run).tone(Tone::Primary).on_press(answer(true)).build(theme).autofocus();
+    Some(dialog.actions([no, yes]).on_close(answer(false)).build(theme, cx.window_size()))
 }
 
 impl Place for ModWindows {
-    fn view(app: &Atrium, _: &mut Cx<Atrium>) -> El {
-        let me = &app.mod_windows;
-        let dark = !app.look.theme.light;
-        // the page is told from `poll`, which ran before this frame
-        if me.dark.replace(dark) != dark
-            && let Some(wake) = &app.waker
-        {
-            wake();
-        }
-        let t = tok::theme(dark);
-        let line = |words: &str| {
-            let words = words.to_owned();
-            col().key("mod-line").w_full().role("status").label(words.clone()).padding(12.0).child(text(words).font(type_::BODY).color(t.text_secondary).wrap())
-        };
-        let kit = Kit::neutral(dark);
-        let mut overlays = Vec::new();
-        let mut header = row().w_full().px(12.0).py(6.0).gap(8.0).items_center();
-        let body = match &me.page {
-            None => line("No mod"),
-            Some(page) => {
-                let item = |key: &str, words: &str| Button::new(words).variant(ButtonVariant::Ghost).build(&kit).key(key).role("menuitem").w_full();
-                let items = col()
-                    .role("menu")
-                    .label("Mod menu")
-                    .gap(2.0)
-                    .child(item("mod-reload", "Reload the mod").on_press(|app: &mut Atrium, tx: &mut Tx| {
-                        app.mod_windows.menu = false;
-                        app.mod_windows.follow(&app.state, true);
-                        app.mod_windows.await_holder(tx);
-                    }))
-                    .child(item("mod-hide", if me.hidden { "Show the mod" } else { "Hide the mod" }).on_press(|app: &mut Atrium, tx: &mut Tx| {
-                        app.mod_windows.menu = false;
-                        app.mod_windows.hidden = !app.mod_windows.hidden;
-                        // a page hidden before it was made may have asked about a frame that did not hold it
-                        if let Some(page) = &mut app.mod_windows.page {
-                            page.awaited = false;
-                        }
-                        app.mod_windows.await_holder(tx);
-                    }));
-                let button = Button::new("Menu").build(&kit).on_press(|app: &mut Atrium, _: &mut Tx| app.mod_windows.menu = !app.mod_windows.menu);
-                // no scrim and no focus trap: a modal would hide the whole page instead of cutting the menu out of it
-                let menu = Popover::new("mod-menu")
-                    .trigger(button)
-                    .open(me.menu)
-                    .placement(Placement::BottomEnd)
-                    .padding(4.0)
-                    .non_blocking_dismiss(true)
-                    .close_on_escape(true)
-                    .on_close(|app: &mut Atrium| app.mod_windows.menu = false)
-                    .child(items)
-                    .build(&kit, &mut overlays);
-                header = header.child(col().grow(1.0).min_w(0.0).child(text(page.name.clone()).font(type_::LABEL).color(t.text_secondary))).child(menu);
-                match (&me.trouble, me.hidden) {
-                    (Some(trouble), _) => line(trouble),
-                    (None, true) => line("The mod is hidden"),
-                    (None, false) => {
-                        let late = (page.opened.is_some() && page.stuck(Instant::now())).then(|| line("The mod is not loading. Reload it from the menu."));
-                        let slot = el().key("mod-page").w_full().grow(1.0).min_h(0.0).native_view(&page.slot).on_layout_tx(|app: &mut Atrium, [_, _, width, height], tx| {
-                            let pixels = |points: f32| (points * tx.scale()).round() as u32;
-                            app.mod_windows.sized((pixels(width), pixels(height)));
-                        });
-                        // as tall as its content, no taller than the panel
-                        let slot = match page.fit {
-                            Some(fit) => slot.max_h(fit),
-                            None => slot,
-                        };
-                        match late {
-                            Some(late) => col().w_full().grow(1.0).min_h(0.0).child(late).child(slot),
-                            None => slot,
-                        }
-                    }
-                }
-            }
-        };
-        let panel = col().key("mod").role("region").label("Mod").w_full().h_full().child(header).child(body);
-        rune_kit::root(panel, overlays)
+    /// The room of the mod shown as a page: its window is drawn over it with the others.
+    fn view(_: &Atrium, _: &mut Cx<Atrium>) -> El {
+        el().key("mod-room").w_full().h_full().on_layout_tx(|app: &mut Atrium, [left, top, width, height], tx| {
+            let [left, top, width, height] = [left, top, width, height].map(f64::from);
+            app.mod_windows.room = Some(Rect { left, top, width, height }).filter(|room| room.width > 0.0 && room.height > 0.0);
+            tx.instant();
+        })
     }
 
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+        let (width, height) = cx.window_size();
+        let drawn = Drawn { width, height, zoom: app.look.zoom() * cx.system_text_scale() };
+        let key = cx.window_key().unwrap_or(MAIN).to_owned();
+        app.mod_windows.windows.borrow_mut().insert(key.clone(), drawn);
+        let mut over = el().absolute(0.0, 0.0).w_full().h_full();
+        if key == MAIN && app.part.is_none() {
+            let seats = seats(app);
+            over = over.child(el().key("mods").absolute(0.0, 0.0).w_full().h_full().children(seats.iter().map(|seat| seated(app, seat, cx)).collect::<Vec<_>>()));
+            over = over.children(panel::dialog(app, cx));
+        }
+        page::window_drawn(app, cx.window_key());
+        Some(over.children(question(app, cx)))
+    }
+
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        page::changed(app, change);
         match change {
-            Change::Store(store::Change::Mods) => app.mod_windows.follow(&app.state, false),
-            Change::Store(store::Change::Sessions | store::Change::Session(_)) => {
-                if let Some(page) = &mut app.mod_windows.page {
-                    page.sessions_changed();
+            // a mod deleted elsewhere: its window goes
+            Change::Store(store::Change::Mods) if app.state.store.connection() == Connection::Live => {
+                let gone: Vec<String> = app.state.desk.ui().open_mods.iter().filter(|id| listed(app, id).is_none()).cloned().collect();
+                for id in gone {
+                    app.act(tx, |desk| desk.close_mod(&id));
                 }
+            }
+            Change::Desk(desk::Change::Dialogs) => {
+                panel::follow(app);
+                settings::follow(app, tx);
             }
             _ => {}
         }
     }
 
     fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
-        // the page lives in the main window
-        if tx.window_key().is_some_and(|key| key != crate::MAIN) {
-            return false;
-        }
         #[cfg(all(target_os = "macos", debug_assertions))]
-        let driven = proof::step(app);
+        let driven = proof::step(app, tx);
         #[cfg(not(all(target_os = "macos", debug_assertions)))]
         let driven = false;
-        let me = &mut app.mod_windows;
-        let Some(page) = &mut me.page else { return driven };
-        let mut changed = driven;
-        if page.web.is_none() && me.trouble.is_none() && page.slot.in_window() {
-            match web::Web::open(&page.slot, &page.url, me.size, app.waker.clone()) {
-                Ok(web) => {
-                    // a frame once patience ran out, to say that no page came
-                    if let Some(wake) = app.waker.clone() {
-                        std::thread::spawn(move || {
-                            std::thread::sleep(PATIENCE + Duration::from_secs(1));
-                            wake();
-                        });
-                    }
-                    page.web = Some(web);
-                    page.opened = Some(Instant::now());
-                }
-                Err(error) => me.trouble = Some(format!("The mod could not be shown: {error}")),
-            }
-            changed = true;
+        let changed = page::poll(app, tx);
+        match tx.window_key().map(str::to_owned) {
+            Some(key) if key != MAIN => fit(app, &key, tx),
+            _ => note(app, tx),
         }
-        while let Some(heard) = me.page.as_ref().and_then(|page| page.web.as_ref()).and_then(web::Web::heard) {
-            match heard {
-                Heard::Said(message) => me.said(&message),
-                Heard::Loaded => {
-                    if let Some(page) = &mut me.page {
-                        page.loaded = true;
-                    }
-                }
-                // a page that asks for a bad address is not worth a word
-                Heard::Left(url) => drop(tx.open_url(&url)),
-                Heard::Stopped => me.trouble = Some("The mod stopped. Reload it from the menu.".to_owned()),
-            }
-            changed = true;
-        }
-        me.await_holder(tx);
-        let Some(page) = &mut me.page else { return changed };
-        // the frame asked once patience ran out: nothing else changed, and the line must be drawn
-        let late = page.opened.is_some() && page.stuck(Instant::now());
-        changed |= std::mem::replace(&mut page.late, late) != late;
-        for message in page.due(me.dark.get(), !me.hidden, app.state.sessions()) {
-            if let Some(web) = &page.web {
-                web.tell(&answer(&message));
-            }
-        }
-        changed
+        driven | changed
     }
 }
 
-/// What a picture from `headless.sh` cannot hold, tried on the real page: `examples/mod_hidden.rs`.
-#[cfg(all(target_os = "macos", debug_assertions))]
-mod proof;
-
-/// The web view itself, and what it tells. On Linux a process of its own draws the page.
-#[cfg(target_os = "linux")]
-use crate::desktop::webview::helper as web;
-#[cfg(not(target_os = "linux"))]
-mod web {
-    use std::sync::mpsc::{Receiver, channel};
-
-    use atrium_core::state::workspace::modview::{base, bridge, leaving, stays};
-    use rune::{NativeView, Waker};
-
-    #[cfg(target_os = "windows")]
-    use crate::desktop::webview;
-    use crate::desktop::webview::{Heard, PRESS, top_only};
-
-    pub struct Web {
-        pub view: wry::WebView,
-        heard: Receiver<Heard>,
+/// Says where the free windows are, for the stack to carry them from there.
+fn note(app: &mut Atrium, tx: &mut Tx) {
+    let (open, opened) = (&app.state.desk.ui().open_mods, &mut app.mod_windows.opened);
+    opened.retain(|id| open.contains(id));
+    opened.extend(open.iter().filter(|id| !opened.contains(id)).cloned().collect::<Vec<_>>());
+    let free: BTreeMap<String, Rect> = seats(app).iter().filter(|seat| seat.how == How::Free && !seat.away).map(|seat| (seat.of.id.clone(), taken(seat))).collect();
+    if app.mod_windows.held.as_ref().is_some_and(|held| !free.contains_key(&held.id)) {
+        app.mod_windows.held = None;
     }
-
-    impl Web {
-        pub fn open(slot: &NativeView, url: &str, size: (u32, u32), waker: Option<Waker>) -> wry::Result<Self> {
-            let (send, heard) = channel();
-            let say = move |one| {
-                if send.send(one).is_ok()
-                    && let Some(wake) = &waker
-                {
-                    wake();
-                }
-            };
-            let own = base(url).to_owned();
-            let (said, spoken, kept, left, loaded) = (say.clone(), own.clone(), own.clone(), say.clone(), say.clone());
-            #[cfg(target_os = "windows")]
-            let mut context = webview::context();
-            #[cfg(target_os = "windows")]
-            let builder = wry::WebViewBuilder::new_with_web_context(&mut context);
-            #[cfg(not(target_os = "windows"))]
-            let builder = wry::WebViewBuilder::new();
-            let builder = builder
-                .with_url(url)
-                .with_initialization_script(top_only(&bridge(&own)))
-                .with_initialization_script(top_only(PRESS))
-                .with_on_page_load_handler(move |event, _| {
-                    if matches!(event, wry::PageLoadEvent::Finished) {
-                        loaded(Heard::Loaded);
-                    }
-                })
-                .with_ipc_handler(move |request| {
-                    // every frame has the channel: only the mod's own page is listened to
-                    if request.uri().to_string().starts_with(&spoken) {
-                        said(Heard::Said(request.into_body()));
-                    }
-                })
-                .with_navigation_handler(move |to| stays(&to, &kept))
-                .with_new_window_req_handler(move |to, _| {
-                    if leaving(&to, &own) {
-                        left(Heard::Left(to));
-                    }
-                    wry::NewWindowResponse::Deny
-                })
-                .with_download_started_handler(|_, _| false)
-                .with_permission_handler(|_| wry::PermissionResponse::Deny)
-                // the keyboard stays where it is until the page is clicked
-                .with_focused(false)
-                // nothing of it is left on the disk
-                .with_incognito(true);
-            #[cfg(target_os = "macos")]
-            let builder = {
-                use wry::WebViewBuilderExtDarwin;
-                builder.with_on_web_content_process_terminate_handler(move || say(Heard::Stopped))
-            };
-            let view = builder.build_as_child(slot)?;
-            #[cfg(target_os = "windows")]
-            webview::watch(&view, say)?;
-            #[cfg(target_os = "macos")]
-            {
-                use wry::WebViewExtMacOS;
-                // as in a browser, only a click opens a window: a script cannot fill the browser with tabs
-                // SAFETY: called on the main thread, on a web view that is alive
-                unsafe { view.webview().configuration().preferences().setJavaScriptCanOpenWindowsAutomatically(false) };
-            }
-            let web = Self { view, heard };
-            web.resize(size);
-            Ok(web)
-        }
-
-        /// The web view of macOS follows its holder; WebView2 is told.
-        pub fn resize(&self, _size: (u32, u32)) {
-            #[cfg(target_os = "windows")]
-            {
-                use wry::dpi::{PhysicalPosition, PhysicalSize};
-                let size = PhysicalSize::new(_size.0.max(1), _size.1.max(1));
-                // a page that is going away keeps its size
-                let _ = self.view.set_bounds(wry::Rect { position: PhysicalPosition::new(0, 0).into(), size: size.into() });
-            }
-        }
-
-        pub fn heard(&self) -> Option<Heard> {
-            self.heard.try_recv().ok()
-        }
-
-        pub fn tell(&self, script: &str) {
-            // a page that is going away hears nothing
-            let _ = self.view.evaluate_script(script);
-        }
+    // the one carried by the stack is told by the stack
+    let carried = app.state.layout.carried().map(|(id, _)| id.to_owned());
+    let ids: BTreeSet<String> = app.state.layout.floating().keys().chain(free.keys()).filter(|id| Some(*id) != carried.as_ref()).cloned().collect();
+    let moved: Vec<String> = ids.into_iter().filter(|id| app.state.layout.floating().get(id) != free.get(id)).collect();
+    if moved.is_empty() {
+        return;
     }
+    let ((), effects) = app.state.edit(|state, effects| moved.iter().for_each(|id| state.layout.note_floating(id, free.get(id).copied(), effects)));
+    app.apply(effects, tx);
 }
 
-#[cfg(test)]
-mod tests {
-    use std::time::{Duration, Instant};
-
-    use atrium_core::Part;
-    use atrium_core::net::link::{self, Link, News};
-    use atrium_core::protocol::{self, Session};
-    use futures::channel::mpsc::{UnboundedSender, unbounded};
-    use rune::native_view::cutout::ClipMask;
-    use rune::native_view::draw::AppliedState;
-    use rune::{Cx, El, Env, Runtime, col, el, row};
-    use serde_json::{Value, json};
-
-    use super::{ModWindows, PATIENCE, Page};
-    use crate::{Atrium, Place, app};
-
-    /// The panel at the right of an empty window.
-    fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-        let beside = |app: &Atrium, cx: &mut Cx<Atrium>| row().w_full().h_full().child(el().grow(1.0)).child(col().w(320.0).h_full().child(ModWindows::view(app, cx)));
-        crate::frame(beside, app, cx)
-    }
-
-    fn window() -> (Runtime<Atrium>, UnboundedSender<News>) {
-        window_at(1.0)
-    }
-
-    fn window_at(scale: f32) -> (Runtime<Atrium>, UnboundedSender<News>) {
-        let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
-        let (send, news) = unbounded();
-        let mut app = app(Atrium::new(outbox, news, None, None::<Part>));
-        app.spec.view = panel;
-        let mut rt = app.headless_runtime((1200., 800.), Env { system_dark: true, scale });
-        rt.frame(0.0);
-        (rt, send)
-    }
-
-    fn mods(version: u64) -> Value {
-        json!([{ "id": "demo", "name": "Demo", "url": "http://demo.localhost:9/mods/k3y/demo/", "version": version }])
-    }
-
-    fn tell(send: &UnboundedSender<News>, value: Value) {
-        send.unbounded_send(News::Message(Box::new(protocol::parse(&value.to_string()).expect("a message")))).unwrap();
-    }
-
-    /// Frames until `done`: news comes from a thread of its own.
-    fn until(rt: &mut Runtime<Atrium>, what: &str, done: impl Fn(&mut Runtime<Atrium>) -> bool) {
-        let end = Instant::now() + Duration::from_secs(10);
-        loop {
-            rt.frame(1.0 / 60.0);
-            if done(rt) {
-                return;
-            }
-            assert!(Instant::now() < end, "never {what}: {}", rt.accessibility_json());
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    fn says(rt: &mut Runtime<Atrium>, words: &str) {
-        until(rt, words, |rt| rt.accessibility_json().to_string().contains(words));
-    }
-
-    fn settle(rt: &mut Runtime<Atrium>) {
-        rt.frame(1.0 / 60.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-    }
-
-    fn press(rt: &mut Runtime<Atrium>, key: &str) {
-        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}: {}", rt.accessibility_json()));
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        settle(rt);
-    }
-
-    fn with_mod() -> (Runtime<Atrium>, UnboundedSender<News>) {
-        let (mut rt, send) = window();
-        tell(&send, json!({ "t": "hello", "sessions": [], "mods": mods(1) }));
-        until(&mut rt, "a place for the page", |rt| !rt.native_views().is_empty());
-        settle(&mut rt);
-        (rt, send)
-    }
-
-    #[test]
-    fn without_a_mod_a_line_says_so_and_nothing_is_held_for_a_page() {
-        let (mut rt, send) = window();
-        tell(&send, json!({ "t": "hello", "sessions": [], "mods": [] }));
-        until(&mut rt, "connected", |rt| rt.state.connected);
-        says(&mut rt, "No mod");
-        assert!(rt.native_views().is_empty());
-    }
-
-    #[test]
-    fn a_mod_has_its_place_in_the_panel_and_a_mod_removed_leaves_the_line() {
-        let (mut rt, send) = with_mod();
-        says(&mut rt, "Demo");
-        assert_eq!(rt.native_views().len(), 1);
-        let [x, y, w, h] = rt.presented("mod-page").expect("the page's place").0;
-        assert!(x >= 880.0 && w >= 300.0 && h > 600.0, "in the panel on the right: {x} {y} {w} {h}");
-        tell(&send, json!({ "t": "mods", "mods": [] }));
-        says(&mut rt, "No mod");
-        settle(&mut rt);
-        assert!(rt.native_views().is_empty());
-    }
-
-    #[test]
-    fn the_open_menu_is_cut_out_of_the_page_and_the_page_stays() {
-        let (mut rt, _send) = with_mod();
-        assert!(rt.native_views()[0].occluders.is_empty(), "nothing above it: {:?}", rt.native_views()[0].occluders);
-        press(&mut rt, "mod-menu-trigger");
-        let [x, y, w, h] = rt.presented("mod-menu-content").expect("the menu").0;
-        let [_, page_y, _, _] = rt.presented("mod-page").unwrap().0;
-        assert!(y + h > page_y + 20.0, "the menu is over the page: {y} {h} {page_y}");
-        // a menu that were modal would hide the page: it is still there
-        assert_eq!(rt.native_views().len(), 1);
-        let holes = &rt.native_views()[0].occluders;
-        let covers = |hole: [f32; 4]| hole[0] <= x + 0.5 && hole[1] <= y + 0.5 && hole[0] + hole[2] >= x + w - 0.5 && hole[1] + hole[3] >= y + h - 0.5;
-        assert!(holes.iter().any(|hole| covers(hole.rect)), "the menu at {x} {y} {w} {h} is not given up: {holes:?}");
-        assert!(holes.iter().all(|hole| hole.rect[3] < 300.0), "the rest of the page stays: {holes:?}");
-
-        // the mask macOS and Windows make of it, by Rune's own code: what is drawn and what takes a click
-        let state = AppliedState::from_draw(&rt.native_views()[0], 1.0);
-        let [page_x, page_y, width, height] = state.clip_frame;
-        let mask = ClipMask::new(width, height, state.cutouts);
-        assert!(mask.occludes_point(f64::from(x + w / 2.0) - page_x, f64::from(y + h / 2.0) - page_y), "the menu takes the click");
-        assert!(!mask.occludes_point(width / 2.0, height - 10.0), "the page takes it elsewhere");
-    }
-
-    #[test]
-    fn a_press_in_the_page_closes_the_menu() {
-        // Rune hears nothing of a click that lands in the page
-        let mut view = ModWindows { page: Some(Page::default()), menu: true, ..ModWindows::default() };
-        view.said(r#"{"openSpace":"ready"}"#);
-        assert!(view.menu);
-        view.said(r#"{"openSpace":"pressed"}"#);
-        assert!(!view.menu);
-    }
-
-    #[test]
-    fn a_menu_left_open_does_not_come_back_with_the_next_mod() {
-        let (mut rt, send) = with_mod();
-        press(&mut rt, "mod-menu-trigger");
-        tell(&send, json!({ "t": "mods", "mods": [] }));
-        says(&mut rt, "No mod");
-        tell(&send, json!({ "t": "mods", "mods": mods(1) }));
-        until(&mut rt, "the page again", |rt| !rt.native_views().is_empty());
-        settle(&mut rt);
-        assert!(rt.find("mod-menu-content").is_none());
-    }
-
-    fn asked_for_its_holder(rt: &Runtime<Atrium>) -> bool {
-        rt.state.mod_windows.page.as_ref().is_some_and(|page| page.awaited)
-    }
-
-    #[test]
-    fn a_page_asks_to_be_told_when_its_holder_is_on_screen() {
-        // the web view needs its holder in the window, which Rune does after the frame's poll and wakes nobody
-        let (mut rt, send) = with_mod();
-        assert!(asked_for_its_holder(&rt), "a new page asks");
-        press(&mut rt, "mod-menu-trigger");
-        press(&mut rt, "mod-reload");
-        assert!(asked_for_its_holder(&rt), "a reloaded page asks");
-        press(&mut rt, "mod-menu-trigger");
-        press(&mut rt, "mod-hide");
-        tell(&send, json!({ "t": "mods", "mods": mods(2) }));
-        until(&mut rt, "the new version", |rt| rt.state.mod_windows.page.as_ref().is_some_and(|page| page.version == 2));
-        settle(&mut rt);
-        assert!(!asked_for_its_holder(&rt), "a hidden page has no holder to wait for");
-        press(&mut rt, "mod-menu-trigger");
-        press(&mut rt, "mod-hide");
-        assert!(asked_for_its_holder(&rt), "shown, it asks");
-    }
-
-    #[test]
-    fn a_frame_on_screen_wakes_the_window_only_when_the_holder_is_in_it() {
-        let mut page = Page { awaited: true, ..Page::default() };
-        assert!(page.presented(true, true), "the web view can be made");
-        // headless, or a panel not drawn: asking again would draw frame after frame
-        assert!(!page.presented(true, false));
-        assert!(page.awaited);
-        // the frame was dropped (the window was hidden): the next frame asks again
-        assert!(!page.presented(false, false));
-        assert!(!page.awaited);
-    }
-
-    #[test]
-    fn a_page_that_does_not_load_is_said() {
-        let start = Instant::now();
-        let mut page = Page::default();
-        assert!(!page.stuck(start + PATIENCE * 2), "no web view yet");
-        page.opened = Some(start);
-        assert!(!page.stuck(start + PATIENCE / 2));
-        assert!(page.stuck(start + PATIENCE * 2));
-        page.loaded = true;
-        assert!(!page.stuck(start + PATIENCE * 2));
-    }
-
-    #[test]
-    fn a_window_left_alone_still_says_that_no_page_came() {
-        let (mut rt, _send) = with_mod();
-        // as if the web view had been made longer ago than a page takes
-        rt.state.mod_windows.page.as_mut().unwrap().opened = Instant::now().checked_sub(PATIENCE * 2);
-        // the frame the timer asks for: nothing else happens
-        rt.frame(1.0 / 60.0);
-        rt.frame(1.0 / 60.0);
-        assert!(rt.accessibility_json().to_string().contains("The mod is not loading"), "{}", rt.accessibility_json());
-    }
-
-    #[test]
-    fn the_menu_hides_the_page_and_shows_it_again() {
-        let (mut rt, _send) = with_mod();
-        press(&mut rt, "mod-menu-trigger");
-        press(&mut rt, "mod-hide");
-        assert!(rt.find("mod-menu-content").is_none(), "a chosen item closes the menu");
-        assert!(rt.native_views().is_empty());
-        says(&mut rt, "The mod is hidden");
-        press(&mut rt, "mod-menu-trigger");
-        press(&mut rt, "mod-hide");
-        assert_eq!(rt.native_views().len(), 1);
-    }
-
-    #[test]
-    fn a_reload_or_a_new_version_makes_the_page_again() {
-        let (mut rt, send) = with_mod();
-        let first = rt.native_views()[0].view_id;
-        press(&mut rt, "mod-menu-trigger");
-        press(&mut rt, "mod-reload");
-        let second = rt.native_views()[0].view_id;
-        assert_ne!(first, second, "reloaded");
-        // the same mod told again is the same page
-        tell(&send, json!({ "t": "mods", "mods": mods(1) }));
-        tell(&send, json!({ "t": "session", "session": { "id": "a", "name": "A", "state": "wait" } }));
-        says(&mut rt, "A");
-        assert_eq!(rt.native_views()[0].view_id, second);
-        tell(&send, json!({ "t": "mods", "mods": mods(2) }));
-        until(&mut rt, "a new page", |rt| rt.native_views().first().is_some_and(|draw| draw.view_id != second));
-    }
-
-    #[test]
-    fn a_system_with_no_web_view_says_why_and_the_rest_works() {
-        let why = "Mods need the system's web view, which is not installed.";
-        crate::desktop::webview::pretend(Some(why));
-        let (mut rt, send) = window();
-        tell(&send, json!({ "t": "hello", "sessions": [{ "id": "a", "name": "Count the lines", "state": "wait" }], "mods": mods(1) }));
-        says(&mut rt, why);
-        until(&mut rt, "the session", |rt| rt.state.state.sessions().len() == 1);
-        settle(&mut rt);
-        // the words are longer than the panel is wide: all of them must be there to read
-        let [_, _, _, height] = rt.presented("mod-line").expect("the line").0;
-        assert!(height > 50.0, "on one line, cut at the edge: {height}");
-        assert!(rt.native_views().is_empty(), "no place is held for a page that cannot come");
-        assert!(!asked_for_its_holder(&rt));
-        // still so after a reload, and gone with the mod
-        press(&mut rt, "mod-menu-trigger");
-        press(&mut rt, "mod-reload");
-        says(&mut rt, why);
-        tell(&send, json!({ "t": "mods", "mods": [] }));
-        says(&mut rt, "No mod");
-        crate::desktop::webview::pretend(None);
-    }
-
-    #[test]
-    fn the_page_is_given_the_size_of_its_place_in_pixels() {
-        let (mut rt, send) = window_at(2.0);
-        tell(&send, json!({ "t": "hello", "sessions": [], "mods": mods(1) }));
-        until(&mut rt, "a place for the page", |rt| !rt.native_views().is_empty());
-        settle(&mut rt);
-        let [_, _, w, h] = rt.presented("mod-page").expect("the page's place").0;
-        let size = rt.state.mod_windows.size;
-        assert_eq!(size, ((w * 2.0).round() as u32, (h * 2.0).round() as u32));
-        assert!(size.0 > 600);
-        // the place does not change for a page made again, and layout only tells of changes
-        press(&mut rt, "mod-menu-trigger");
-        press(&mut rt, "mod-reload");
-        assert_eq!(rt.state.mod_windows.size, size, "a reloaded page");
-        tell(&send, json!({ "t": "mods", "mods": mods(2) }));
-        until(&mut rt, "the new version", |rt| rt.state.mod_windows.page.as_ref().is_some_and(|page| page.version == 2));
-        settle(&mut rt);
-        assert_eq!(rt.state.mod_windows.size, size, "a new version");
-    }
-
-    #[test]
-    fn what_the_page_asks_is_answered() {
-        let session: Session = serde_json::from_value(json!({ "id": "a", "name": "A", "state": "wait" })).unwrap();
-        let sessions = std::slice::from_ref(&session);
-        let said = |told: &[Value]| told.iter().map(|one| one["openSpace"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
-        let mut page = Page::default();
-        assert!(page.due(true, true, sessions).is_empty(), "nothing before it asks");
-
-        page.hear(r#"{"openSpace":"ready"}"#);
-        let told = page.due(true, true, sessions);
-        assert_eq!(said(&told), ["theme"]);
-        assert_eq!(told[0]["vars"]["color-scheme"], "dark");
-        assert!(page.due(true, true, sessions).is_empty(), "once");
-        assert_eq!(page.due(false, true, sessions)[0]["vars"]["color-scheme"], "light");
-
-        page.hear(r#"{"openSpace":"watch","name":"sessions"}"#);
-        let told = page.due(false, true, sessions);
-        assert_eq!(said(&told), ["data"]);
-        assert_eq!(told[0]["value"].as_array().unwrap().len(), 1);
-        assert!(page.due(false, true, sessions).is_empty());
-
-        page.sessions_changed();
-        assert!(page.due(false, false, sessions).is_empty(), "not while hidden");
-        assert_eq!(said(&page.due(false, true, sessions)), ["data"], "once shown again");
-
-        page.hear(r#"{"openSpace":"unwatch","name":"sessions"}"#);
-        page.sessions_changed();
-        assert!(page.due(false, true, sessions).is_empty());
-
-        // a page that reloaded itself asks again, and is answered again
-        page.hear(r#"{"openSpace":"ready"}"#);
-        assert_eq!(said(&page.due(false, true, sessions)), ["theme"]);
-
-        page.hear(r#"{"openSpace":"size","height":212}"#);
-        assert_eq!(page.fit, Some(212.0));
+/// A window of its own is never taller than what the mod has to show.
+fn fit(app: &mut Atrium, key: &str, tx: &mut Tx) {
+    let Some(OutTarget::Mod { mod_id }) = parse_out(key) else { return };
+    let Some(drawn) = app.mod_windows.windows.borrow().get(key).copied() else { return };
+    let Some(fit) = page::shown(app, WINDOW, &mod_id, Some(key)).fit else { return };
+    let tallest = (MOD_HEAD + fit) as f32;
+    // asked once for each size: the system may refuse to make it so small
+    if drawn.height - tallest > 1.0 && app.mod_windows.fitted.insert(key.to_owned(), (drawn, fit)) != Some((drawn, fit)) {
+        tx.resize_window_instant((drawn.width * drawn.zoom, tallest * drawn.zoom));
     }
 }
