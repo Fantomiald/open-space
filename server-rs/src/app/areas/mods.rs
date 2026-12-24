@@ -102,6 +102,13 @@ impl Mods {
         Some(Rc::new(WebMods { mods, kit: self.kit.clone(), port: u16::try_from(config.mods_port).unwrap_or(0), secret: self.hub.policy.borrow().secret.clone() }))
     }
 
+    /// A key of the vault changed: the pages show which keys each mod has.
+    pub fn keys_changed(&self) {
+        if let Some(mods) = self.mods.borrow().clone() {
+            self.hub.broadcast(OwnMessage::Mods { mods: mods.list() });
+        }
+    }
+
     /// A mod and the session that writes it, for the page and the MCP tools.
     pub async fn make_mod(&self, request: &str, background: bool, from_run: bool) -> Result<(ModInfo, String), String> {
         let app = self.hub.app().ok_or_else(|| "the app is stopping".to_owned())?;

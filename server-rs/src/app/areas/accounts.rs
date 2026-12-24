@@ -1,19 +1,22 @@
 //! Accounts and agents.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use shared::accounts::api::{counts_at_end, is_free_api, runs_claude};
 use shared::accounts::claude_settings::changed_settings;
-use shared::accounts::providers::{added_agent, is_built_in};
+use shared::accounts::providers::{account_relay, added_agent, is_built_in};
+use shared::lists::list_sections::{keep_open_sessions, rename_tag_sections};
+use shared::lists::tags::renamed_saved_tags;
 use shared::types::{
-    AccountInfo, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, Num, OfficeEvent, OwnMessage, Record, Secret, SecretEntry, WorkerCli, WorkerDetails, WorkerLimit,
-    WorkerModel, WorkerOption, WorkerSignIn,
+    AccountInfo, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret, SecretEntry, WorkerCli, WorkerDetails,
+    WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
 };
 
 use super::{Area, Asker};
@@ -28,21 +31,73 @@ use crate::agents::specs::worker_models::{ModelMemory, OptionMemory};
 use crate::agents::tasks::registry::{HostInfo, SavedImage, WorkerHost, Workers, WorkersDeps};
 use crate::agents::tasks::run::{AcpDriverOptions, codex_acp_script, create_acp_driver, find_agents, find_node, sign_in_state};
 use crate::agents::tasks::worker_details::compose_worker_details;
+use crate::app::App;
 use crate::app::hub::{Hub, Page};
 use crate::base::environment::{Environment, build_claude_environment, without_claude_only};
 use crate::base::now_ms;
-use crate::claude::process::{ClaudeBinary, find_claude, read_account, read_version, run_auth, run_update};
+use crate::claude::process::{ClaudeBinary, find_claude, read_account, read_claude_defaults, read_version, run_auth, run_update};
 use crate::files::guard::attachments::{attachments_folder, save_attachment};
 use crate::files::guard::hidden::key_paths;
 use crate::files::guard::paths::resolve_allowed_directory;
 use crate::git::changes::forges::{Forges, ForgesDeps, run_cli};
 use crate::i18n::set_server_language;
 use crate::keys::key_file::KeyFile;
-use crate::keys::vault::{ACCOUNT_KEY, KeyShelf, ShelfKind, Vault, VaultShelf, migrate_shelf};
+use crate::keys::vault::{ACCOUNT_KEY, KeyShelf, ShelfKind, Vault, VaultShelf, migrate_shelf, write_vault_owners};
 use crate::sessions::manager::{AcpFactory, ClaudeAccounts, SessionManager, SessionWorkers};
 use crate::settings::accounts::Accounts as AccountStore;
 use crate::settings::agent_roles::roles_for;
 use tokio::task::spawn_local;
+use tokio::time::{Instant, sleep};
+
+/// how often the installed Claude Code is read again, its updater working in the background, and Codex's usage
+const CLAUDE_CHECK: Duration = Duration::from_secs(10 * 60);
+const WORKER_DETAILS_EVERY: Duration = Duration::from_secs(60);
+/// how long after one a page connecting asks again
+const CONNECTION_CHECK: Duration = Duration::from_secs(30);
+const WORKER_CHECK: Duration = Duration::from_secs(5 * 60);
+
+/// What a connection has read again: one at a time, and not again before `every` passed since the last one ended.
+struct Check {
+    every: Duration,
+    running: Cell<bool>,
+    done_at: Cell<Option<Instant>>,
+}
+
+impl Check {
+    fn new(every: Duration) -> Self {
+        Self { every, running: Cell::new(false), done_at: Cell::new(None) }
+    }
+
+    async fn run(&self, task: impl Future<Output = ()>) {
+        if self.running.get() || self.done_at.get().is_some_and(|at| at.elapsed() < self.every) {
+            return;
+        }
+        self.running.set(true);
+        task.await;
+        self.running.set(false);
+        self.done_at.set(Some(Instant::now()));
+    }
+}
+
+struct Checks {
+    version: Check,
+    account: Check,
+    accounts: Check,
+    defaults: Check,
+    workers: Check,
+}
+
+/// Runs `task` every `period` for as long as the server runs.
+fn every<F: Future<Output = ()>>(hub: &Rc<Hub>, period: Duration, task: impl Fn(Rc<App>) -> F + 'static) {
+    let hub = Rc::downgrade(hub);
+    spawn_local(async move {
+        loop {
+            sleep(period).await;
+            let Some(app) = hub.upgrade().filter(|hub| !hub.stopping()).and_then(|hub| hub.app()) else { return };
+            task(app).await;
+        }
+    });
+}
 
 fn signed_out() -> ClaudeAccount {
     ClaudeAccount { logged_in: false, email: None, org: None, org_id: None, plan: None, via: None, busy: None, failed: None }
@@ -96,7 +151,8 @@ struct Center {
     hub: Rc<Hub>,
     store: RefCell<AccountStore>,
     states: RefCell<HashMap<String, ClaudeAccount>>,
-    main: RefCell<ClaudeAccount>,
+    /// None until it was read
+    main: RefCell<Option<ClaudeAccount>>,
     signing: Cell<bool>,
     account_keys: Rc<RefCell<Rc<dyn KeyShelf>>>,
     mod_keys: RefCell<Rc<dyn KeyShelf>>,
@@ -121,8 +177,14 @@ impl Center {
         Ok(env)
     }
 
+    /// Who an account is signed in as, "" being the main one.
+    fn state_of(&self, id: &str) -> ClaudeAccount {
+        let state = if id.is_empty() { self.main.borrow().clone() } else { self.states.borrow().get(id).cloned() };
+        state.unwrap_or_else(signed_out)
+    }
+
     fn found_email(&self, id: &str) -> Option<String> {
-        let state = if id.is_empty() { self.main.borrow().clone() } else { self.states.borrow().get(id).cloned().unwrap_or_else(signed_out) };
+        let state = self.state_of(id);
         state.logged_in.then_some(state.email).flatten().filter(|email| !email.is_empty())
     }
 
@@ -144,7 +206,7 @@ impl Center {
         let manager = self.hub.app().map(|app| app.sessions.manager.clone());
         let quota = |id: &str| manager.as_ref().and_then(|manager| manager.quota_of(id));
         let store = self.store.borrow();
-        let main = self.main.borrow().clone();
+        let main = self.state_of("");
         let mut list = vec![AccountInfo {
             account: main,
             id: String::new(),
@@ -388,10 +450,13 @@ impl Center {
         }
         self.tell_worker_details();
         self.tell_workers();
-        self.check_workers_sign_in(Some(&found)).await;
+        // an agent can be slow to answer: nothing waits for it
+        let center = self.clone();
+        spawn_local(async move { center.check_workers_sign_in(Some(&found)).await });
     }
 
-    async fn refresh_agents(self: &Rc<Self>) {
+    /// The agents installed on this computer.
+    async fn find_built_ins(self: &Rc<Self>) {
         let node = self.node().await;
         let script = self.codex_script();
         let env = self.worker_env();
@@ -403,6 +468,10 @@ impl Center {
         }
         self.worker.borrow_mut().catalog_found = find_catalog(&env);
         self.tell_workers();
+    }
+
+    async fn refresh_agents(self: &Rc<Self>) {
+        self.find_built_ins().await;
         self.refresh_added_agents(true).await;
         self.check_workers_sign_in(None).await;
         self.read_worker_details().await;
@@ -486,8 +555,7 @@ impl ClaudeAccounts for Center {
     }
 
     fn signed_in(&self, id: &str) -> bool {
-        let state = if id.is_empty() { self.main.borrow().clone() } else { self.states.borrow().get(id).cloned().unwrap_or_else(signed_out) };
-        state.logged_in && self.moved(id).is_none()
+        self.state_of(id).logged_in && self.moved(id).is_none()
     }
 
     fn on_key(&self, id: &str) -> bool {
@@ -652,6 +720,7 @@ pub struct Accounts {
     center: Rc<Center>,
     forges: Rc<Forges>,
     updating: Cell<bool>,
+    checks: Checks,
 }
 
 impl Accounts {
@@ -670,7 +739,7 @@ impl Accounts {
             hub: hub.clone(),
             store: RefCell::new(store),
             states: RefCell::default(),
-            main: RefCell::new(signed_out()),
+            main: RefCell::default(),
             signing: Cell::new(false),
             account_keys,
             mod_keys: RefCell::new(Rc::new(KeyFile::new(&config.data_dir.join("mods-env.json"), log(hub)))),
@@ -683,7 +752,14 @@ impl Accounts {
             workers: RefCell::default(),
         });
         let forges = Rc::new(Forges::new(Rc::new(ForgeDeps(Rc::downgrade(&center)))));
-        Self { hub: hub.clone(), center, forges, updating: Cell::new(false) }
+        let checks = Checks {
+            version: Check::new(CONNECTION_CHECK),
+            account: Check::new(CONNECTION_CHECK),
+            accounts: Check::new(CONNECTION_CHECK),
+            defaults: Check::new(CONNECTION_CHECK),
+            workers: Check::new(WORKER_CHECK),
+        };
+        Self { hub: hub.clone(), center, forges, updating: Cell::new(false), checks }
     }
 
     fn agents_changed(&self) {
@@ -738,46 +814,164 @@ impl Accounts {
 
     pub fn preferences_changed(&self) {
         self.hub.apply_settings();
+        let language = self.hub.settings.borrow().preferences.language.as_ref().map_or("fr", |language| language.as_str()).to_owned();
+        set_server_language(&language);
+        self.hub.broadcast(self.preferences_message());
+        self.agents_changed();
+    }
+
+    fn preferences_message(&self) -> OwnMessage {
         let settings = self.hub.settings.borrow();
-        let message = OwnMessage::Preferences {
+        OwnMessage::Preferences {
             preferences: Box::new(settings.preferences.clone()),
             roots: self.hub.config().roots.iter().map(|root| root.to_string_lossy().into_owned()).collect(),
             onboarded: settings.onboarded,
             claude_defaults: self.hub.claude_defaults.borrow().clone(),
+        }
+    }
+
+    /// Changes settings already checked, and tells every page.
+    pub async fn apply_preferences(&self, mut changes: PartialPreferences) -> Result<(), String> {
+        let default_before = self.default_account();
+        let (claude_before, browser_before, forges_before) = {
+            let settings = self.hub.settings.borrow();
+            (settings.preferences.claude.clone(), settings.preferences.accounts_browser.clone(), settings.preferences.forges.clone())
         };
-        let language = settings.preferences.language.as_ref().map_or("fr", |language| language.as_str()).to_owned();
-        drop(settings);
-        set_server_language(&language);
-        self.hub.broadcast(message);
-        self.agents_changed();
+        if self.hub.config().max_live_locked {
+            changes.max_live = None;
+        }
+        if self.hub.config().roots_locked {
+            changes.roots = None;
+        }
+        if changes.default_account.as_ref().is_some_and(|id| !self.center.store.borrow().has(id)) {
+            changes.default_account = None;
+        }
+        // a forge left out of the change keeps its setting
+        if let Some(change) = changes.forges.take() {
+            let mut merged = self.hub.settings.borrow().preferences.forges.clone().unwrap_or_default();
+            for (forge, enabled) in change.iter() {
+                merged.insert(forge.to_owned(), *enabled);
+            }
+            changes.forges = Some(merged);
+        }
+        let refresh = changes.agents.is_some();
+        self.hub.settings.borrow_mut().update(changes, None).map_err(|error| error.to_string())?;
+        if refresh {
+            let center = self.center.clone();
+            spawn_local(async move { center.refresh_added_agents(false).await });
+        }
+        self.preferences_changed();
+        let Some(app) = self.hub.app() else { return Ok(()) };
+        if self.default_account() != default_before
+            && let Some(quota) = app.sessions.manager.quota()
+        {
+            self.hub.broadcast(OwnMessage::Quota { quota });
+        }
+        let (claude_after, browser_after, forges_after) = {
+            let settings = self.hub.settings.borrow();
+            (settings.preferences.claude.clone(), settings.preferences.accounts_browser.clone(), settings.preferences.forges.clone())
+        };
+        app.sessions.manager.apply_settings(&changed_settings(&claude_before, &claude_after)).await;
+        if browser_after != browser_before {
+            app.sessions.manager.accounts_browser_changed();
+        }
+        if forges_after != forges_before {
+            self.detect_forges().await;
+        }
+        Ok(())
+    }
+
+    /// The sections of the list, without the sessions no longer open.
+    fn keep_sections(&self) {
+        let Some(app) = self.hub.app() else { return };
+        spawn_local(async move {
+            let Some(current) = app.hub.settings.borrow().preferences.list_sections.clone() else { return };
+            let open: HashSet<String> = app.sessions.manager.list().into_iter().map(|session| session.id).collect();
+            // the pipelines are not plugged in: what a run is filed under stays
+            let filed = current.placed.iter().map(|(key, _)| key.to_owned()).chain(current.pinned.iter().flatten().cloned());
+            let runs: Record<Vec<String>> = filed.filter_map(|key| key.strip_prefix("run:").map(|run| (run.to_owned(), Vec::new()))).collect();
+            let kept = keep_open_sessions(&current, &open, &runs);
+            if kept != current
+                && let Err(error) = app.accounts.apply_preferences(PartialPreferences { list_sections: Some(kept), ..PartialPreferences::default() }).await
+            {
+                app.hub.log("cannot update the list sections", Some(&error));
+            }
+        });
     }
 
     fn broadcast(&self) {
         self.center.broadcast();
     }
 
+    /// Who Claude Code is signed in as: told to the pages when it changed, and always after a sign-in or out (`after`: why
+    /// it failed).
+    async fn check_main(&self, after: Option<Option<String>>) {
+        let found = match self.hub.claude() {
+            Some(claude) => read_account(&claude.binary.path, &build_claude_environment(&self.hub.env, &self.hub.config().passthrough)).await,
+            None => None,
+        };
+        let previous = self.center.main.borrow().clone();
+        let next = found.or_else(|| previous.clone()).unwrap_or_else(signed_out);
+        let changed = previous.as_ref() != Some(&next);
+        *self.center.main.borrow_mut() = Some(next.clone());
+        self.center.pin_first_email("");
+        if changed || after.is_some() {
+            self.hub.broadcast(OwnMessage::ClaudeAccount { account: ClaudeAccount { failed: after.flatten(), ..next } });
+        }
+        if changed {
+            self.broadcast();
+        }
+    }
+
+    /// Reads the added accounts again.
     async fn check_accounts(&self) {
         let Some(claude) = self.hub.claude() else { return };
-        let main = read_account(&claude.binary.path, &build_claude_environment(&self.hub.env, &self.hub.config().passthrough)).await.unwrap_or_else(signed_out);
-        *self.center.main.borrow_mut() = main;
-        self.center.pin_first_email("");
-        let ids: Vec<String> = self.center.store.borrow().list().iter().map(|account| account.id.clone()).collect();
-        for id in ids {
-            if self.center.store.borrow().api_of(&id).is_some() || self.center.states.borrow().get(&id).is_some_and(|state| state.busy.is_some()) {
-                continue;
-            }
-            let env = match self.center.env(&id) {
+        let ids: Vec<String> = self.center.store.borrow().list().iter().filter(|account| account.api.is_none()).map(|account| account.id.clone()).collect();
+        let busy = |id: &str| self.center.states.borrow().get(id).is_some_and(|state| state.busy.is_some());
+        futures_util::future::join_all(ids.iter().filter(|id| !busy(id)).map(async |id| {
+            let env = match self.center.env(id) {
                 Ok(env) => env,
-                Err(error) => {
-                    self.hub.log("cannot read an account", Some(&error));
-                    continue;
-                }
+                Err(error) => return self.hub.log("cannot read an account", Some(&error)),
             };
             let state = read_account(&claude.binary.path, &env).await.unwrap_or_else(signed_out);
-            self.center.states.borrow_mut().insert(id.clone(), state);
-            self.center.pin_first_email(&id);
-        }
+            // a sign-in started meanwhile has the last word
+            if !busy(id) {
+                self.center.states.borrow_mut().insert(id.clone(), state);
+                self.center.pin_first_email(id);
+            }
+        }))
+        .await;
         self.broadcast();
+    }
+
+    async fn check_claude_defaults(&self) {
+        let found = read_claude_defaults(Path::new(&self.hub.home)).await;
+        if *self.hub.claude_defaults.borrow() != found {
+            *self.hub.claude_defaults.borrow_mut() = found;
+            self.hub.broadcast(self.preferences_message());
+        }
+    }
+
+    /// A page connected: what may have changed outside Atrium since is read again.
+    async fn connected(&self) {
+        let checks = &self.checks;
+        futures_util::join!(
+            checks.version.run(async {
+                self.check_claude_version().await;
+            }),
+            async {
+                if !self.center.signing.get() {
+                    checks.account.run(self.check_main(None)).await;
+                }
+            },
+            checks.accounts.run(self.check_accounts()),
+            checks.defaults.run(self.check_claude_defaults()),
+            async {
+                if !self.center.found_clis().is_empty() {
+                    checks.workers.run(self.center.check_workers_sign_in(None)).await;
+                }
+            },
+        );
     }
 
     async fn sign_account(&self, id: &str, action: LoginStep) {
@@ -785,28 +979,18 @@ impl Accounts {
             return;
         }
         let Some(claude) = self.hub.claude() else { return };
-        let mut busy = self.center.states.borrow().get(id).cloned().unwrap_or_else(signed_out);
-        busy.busy = Some(action.clone());
-        busy.failed = None;
+        let busy = ClaudeAccount { busy: Some(action.clone()), failed: None, ..self.center.state_of(id) };
         self.center.states.borrow_mut().insert(id.to_owned(), busy);
         self.broadcast();
-        let env = match self.center.env(id) {
-            Ok(env) => env,
-            Err(error) => {
-                self.hub.log("cannot prepare an account", Some(&error));
-                return;
-            }
+        let failed = match self.center.env(id) {
+            Ok(env) => run_auth(&claude.binary.path, &env, action).await.err(),
+            Err(error) => Some(error),
         };
-        let failed = run_auth(&claude.binary.path, &env, action).await.err();
-        let env = match self.center.env(id) {
-            Ok(env) => env,
-            Err(error) => {
-                self.hub.log("cannot read an account", Some(&error));
-                return;
-            }
+        let state = match self.center.env(id) {
+            Ok(env) => read_account(&claude.binary.path, &env).await,
+            Err(_) => None,
         };
-        let mut state = read_account(&claude.binary.path, &env).await.unwrap_or_else(signed_out);
-        state.failed = failed;
+        let state = ClaudeAccount { failed, ..state.unwrap_or_else(signed_out) };
         self.center.states.borrow_mut().insert(id.to_owned(), state);
         self.center.pin_first_email(id);
         self.broadcast();
@@ -818,19 +1002,12 @@ impl Accounts {
         }
         let Some(claude) = self.hub.claude() else { return };
         self.center.signing.set(true);
-        let mut busy = self.center.main.borrow().clone();
-        busy.busy = Some(action.clone());
-        *self.center.main.borrow_mut() = busy.clone();
+        let busy = ClaudeAccount { busy: Some(action.clone()), ..self.center.state_of("") };
         self.hub.broadcast(OwnMessage::ClaudeAccount { account: busy });
         let env = build_claude_environment(&self.hub.env, &self.hub.config().passthrough);
         let failed = run_auth(&claude.binary.path, &env, action).await.err();
         self.center.signing.set(false);
-        let mut state = read_account(&claude.binary.path, &env).await.unwrap_or_else(signed_out);
-        state.failed = failed;
-        *self.center.main.borrow_mut() = state.clone();
-        self.center.pin_first_email("");
-        self.hub.broadcast(OwnMessage::ClaudeAccount { account: state });
-        self.broadcast();
+        self.check_main(Some(failed)).await;
     }
 
     async fn migrate(&self, kind: ShelfKind, file: &str) {
@@ -842,6 +1019,33 @@ impl Accounts {
             Ok(()) => self.center.set_key_shelf(kind, shelf),
             Err(error) => self.hub.log(&format!("cannot move {file} into the keys vault"), Some(&error)),
         }
+    }
+
+    /// A key added, replaced or removed: the names kept beside the data, the sessions handed it, the mods.
+    fn watch_vault(&self) {
+        let Some(vault) = self.vault() else { return };
+        let owners = self.hub.config().data_dir.join("vault-keys.json");
+        let write = {
+            let hub = Rc::downgrade(&self.hub);
+            let vault = Rc::downgrade(&vault);
+            move || {
+                if let (Some(hub), Some(vault)) = (hub.upgrade(), vault.upgrade())
+                    && let Err(error) = write_vault_owners(&owners, &vault)
+                {
+                    hub.log("cannot write the names of the vault's keys", Some(&error.to_string()));
+                }
+            }
+        };
+        write();
+        let hub = Rc::downgrade(&self.hub);
+        vault.watch(Box::new(move || {
+            write();
+            let Some(app) = hub.upgrade().and_then(|hub| hub.app()) else { return };
+            if let Some(secrets) = app.mcp.secret_store() {
+                secrets.vault_changed();
+            }
+            app.mods.keys_changed();
+        }));
     }
 
     /// The shared vault, once the accounts area has started.
@@ -918,7 +1122,9 @@ impl Accounts {
     }
 
     /// A session is gone: it leaves the sections of the list.
-    pub fn session_forgotten(&self, _session_id: &str) {}
+    pub fn session_forgotten(&self, _session_id: &str) {
+        self.keep_sections();
+    }
 }
 
 impl Area for Accounts {
@@ -931,72 +1137,87 @@ impl Area for Accounts {
         self.migrate(ShelfKind::Account, "account-keys.json").await;
         self.migrate(ShelfKind::Mod, "mods-env.json").await;
         self.migrate(ShelfKind::Trigger, "trigger-keys.json").await;
-        self.check_accounts().await;
-        self.detect_forges().await;
+        self.watch_vault();
+        // a forge's CLI can be slow to answer: nothing waits for it
+        if let Some(app) = self.hub.app() {
+            spawn_local(async move { app.accounts.detect_forges().await });
+        }
         Ok(())
     }
 
     async fn loaded(&self) {
-        self.center.refresh_agents().await;
+        self.center.find_built_ins().await;
+        self.center.refresh_added_agents(false).await;
         self.center.load_memories();
+        self.center.read_worker_details().await;
         self.center.attach_workers();
+    }
+
+    fn listening(&self) {
+        every(&self.hub, CLAUDE_CHECK, async |app: Rc<App>| {
+            app.accounts.check_claude_version().await;
+        });
+        every(&self.hub, WORKER_DETAILS_EVERY, async |app: Rc<App>| app.accounts.center.read_worker_details().await);
+        // what was closed while the server was not there
+        self.keep_sections();
     }
 
     async fn handle(&self, message: ClientMessage, from: &Asker) -> Result<Option<ClientMessage>, String> {
         use ClientMessage as M;
         match message {
             M::Preferences { preferences } => {
-                let mut changes = *preferences;
-                let default_before = self.default_account();
-                let (claude_before, browser_before, forges_before) = {
+                let placed = || self.hub.settings.borrow().preferences.list_sections.clone().map(|sections| sections.placed).unwrap_or_default();
+                let before = placed();
+                let after = preferences.list_sections.as_ref().map(|sections| sections.placed.clone());
+                self.apply_preferences(*preferences).await?;
+                // what the user just filed, the tag rules leave there
+                if let (Some(after), Some(app)) = (after, self.hub.app()) {
+                    let moved = before.iter().chain(after.iter()).map(|(id, _)| id).filter(|id| before.get(id) != after.get(id));
+                    moved.for_each(|id| app.sessions.manager.section_by_hand(id));
+                }
+            }
+            M::RenameTag { from: old, to } => {
+                if let Some(app) = self.hub.app() {
+                    app.sessions.manager.rename_tag(&old, &to)?;
+                }
+                let changes = {
                     let settings = self.hub.settings.borrow();
-                    (settings.preferences.claude.clone(), settings.preferences.accounts_browser.clone(), settings.preferences.forges.clone())
+                    let preferences = &settings.preferences;
+                    PartialPreferences {
+                        saved_tags: Some(renamed_saved_tags(&preferences.saved_tags, &old, &to)),
+                        list_sections: preferences.list_sections.as_ref().filter(|_| preferences.sections_by_tag).map(|sections| rename_tag_sections(sections, &old, &to)),
+                        ..PartialPreferences::default()
+                    }
                 };
-                if self.hub.config().max_live_locked {
-                    changes.max_live = None;
+                self.apply_preferences(changes).await?;
+            }
+            M::Onboard { preferences } => {
+                let mut changes: PartialPreferences =
+                    serde_json::to_value(*preferences).ok().and_then(|raw| serde_json::from_value(raw).ok()).ok_or_else(|| "invalid onboarding settings".to_owned())?;
+                // who did it once already is only asked these again
+                if self.hub.settings.borrow().returning {
+                    changes = PartialPreferences {
+                        roots: changes.roots,
+                        default_folder: changes.default_folder,
+                        model: changes.model,
+                        permission_mode: changes.permission_mode,
+                        isolate: changes.isolate,
+                        language: changes.language,
+                        default_provider: changes.default_provider,
+                        codex_model: changes.codex_model,
+                        gemini_model: changes.gemini_model,
+                        kimi_model: changes.kimi_model,
+                        opencode_model: changes.opencode_model,
+                        agents: changes.agents,
+                        ..PartialPreferences::default()
+                    };
                 }
                 if self.hub.config().roots_locked {
                     changes.roots = None;
                 }
-                if changes.default_account.as_ref().is_some_and(|id| !self.center.store.borrow().has(id)) {
-                    changes.default_account = None;
-                }
-                if let Some(change) = changes.forges.clone() {
-                    let mut merged = self.hub.settings.borrow().preferences.forges.clone().unwrap_or_default();
-                    for (forge, enabled) in change.iter() {
-                        merged.insert(forge.to_owned(), *enabled);
-                    }
-                    changes.forges = Some(merged);
-                }
-                let refresh = changes.agents.is_some();
-                self.hub.settings.borrow_mut().update(changes, None).map_err(|error| error.to_string())?;
-                if refresh {
-                    let center = self.center.clone();
-                    spawn_local(async move { center.refresh_added_agents(false).await });
-                }
-                self.preferences_changed();
-                if let Some(app) = self.hub.app() {
-                    if self.default_account() != default_before
-                        && let Some(quota) = app.sessions.manager.quota()
-                    {
-                        self.hub.broadcast(OwnMessage::Quota { quota });
-                    }
-                    let (claude_after, browser_after, forges_after) = {
-                        let settings = self.hub.settings.borrow();
-                        (settings.preferences.claude.clone(), settings.preferences.accounts_browser.clone(), settings.preferences.forges.clone())
-                    };
-                    app.sessions.manager.apply_settings(&changed_settings(&claude_before, &claude_after)).await;
-                    if browser_after != browser_before {
-                        app.sessions.manager.accounts_browser_changed();
-                    }
-                    if forges_after != forges_before {
-                        self.detect_forges().await;
-                    }
-                }
-            }
-            M::Onboard { preferences } => {
-                let changes = serde_json::to_value(*preferences).ok().and_then(|raw| serde_json::from_value(raw).ok()).ok_or_else(|| "invalid onboarding settings".to_owned())?;
                 self.hub.settings.borrow_mut().update(changes, Some(true)).map_err(|error| error.to_string())?;
+                let crew = self.hub.crew.borrow().list();
+                self.hub.broadcast(OwnMessage::Crew { crew });
                 self.preferences_changed();
             }
             M::AddAccount { name } => {
@@ -1051,21 +1272,31 @@ impl Area for Accounts {
                     if let Some(app) = self.hub.app() {
                         app.sessions.manager.account_removed(&id);
                     }
-                    let default = self.hub.settings.borrow().preferences.default_account.clone();
+                    let (default, mut order) = {
+                        let settings = self.hub.settings.borrow();
+                        (settings.preferences.default_account.clone(), settings.preferences.provider_fallback_order.clone())
+                    };
                     if default == id {
-                        let changes = shared::types::PartialPreferences { default_account: Some(String::new()), ..Default::default() };
-                        self.hub.settings.borrow_mut().update(changes, None).map_err(|error| error.to_string())?;
-                        self.preferences_changed();
+                        self.apply_preferences(PartialPreferences { default_account: Some(String::new()), ..PartialPreferences::default() }).await?;
+                    }
+                    let relay = account_relay(&id);
+                    if order.contains(&relay) {
+                        order.retain(|each| *each != relay);
+                        self.apply_preferences(PartialPreferences { provider_fallback_order: Some(order), ..PartialPreferences::default() }).await?;
                     }
                     self.broadcast();
                 }
             }
             M::Forges => self.detect_forges().await,
             M::CheckSetup => {
-                self.refresh_claude().await;
-                self.check_accounts().await;
-                self.center.refresh_agents().await;
-                self.detect_forges().await;
+                futures_util::join!(
+                    async {
+                        self.refresh_claude().await;
+                        self.check_main(None).await;
+                    },
+                    self.center.refresh_agents(),
+                    self.detect_forges(),
+                );
                 let git = run_cli("git", &["--version".to_owned()], None).await;
                 let version =
                     if git.code == 0 { git.stdout.trim().strip_prefix("git version ").unwrap_or(git.stdout.trim()).split_whitespace().next().map(str::to_owned) } else { None };
@@ -1130,12 +1361,15 @@ impl Area for Accounts {
             hello.catalog_found = Some(worker.catalog_found.clone());
         }
         let mut messages = Vec::new();
-        let main = self.center.main.borrow().clone();
-        if main.logged_in || main.busy.is_some() || main.failed.is_some() {
-            messages.push(OwnMessage::ClaudeAccount { account: main });
+        if let Some(account) = self.center.main.borrow().clone() {
+            messages.push(OwnMessage::ClaudeAccount { account });
         }
         messages.push(OwnMessage::Accounts { accounts: self.center.list() });
         messages.push(OwnMessage::Forges { forges: self.forges.status() });
+        // read once the page was told what is known
+        if let Some(app) = self.hub.app() {
+            spawn_local(async move { app.accounts.connected().await });
+        }
         messages
     }
 
@@ -1156,7 +1390,7 @@ mod tests {
 
     use futures_util::StreamExt;
     use serde_json::Value;
-    use shared::types::{Agent, OrEmpty};
+    use shared::types::{Agent, OrEmpty, VaultScope};
     use tokio::io::{DuplexStream, duplex};
     use tokio::task::LocalSet;
     use tokio_tungstenite::WebSocketStream;
@@ -1165,6 +1399,7 @@ mod tests {
 
     use super::*;
     use crate::app::App;
+    use crate::keys::app_port::AppPort;
     use crate::web::http::socket;
     use crate::web::security::Principal;
 
@@ -1274,5 +1509,307 @@ mod tests {
                 assert_eq!(answer["update"]["version"], "2.0.0", "{answer}");
             })
             .await;
+    }
+
+    /// A stand-in `claude` in `folder`: at the version its file `version` holds, signed in as `account.json` says.
+    #[cfg(unix)]
+    fn claude(app: &Rc<App>, folder: &Path, account: &str, status: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let script = folder.join("claude");
+        std::fs::write(folder.join("version"), "1.0.0").unwrap();
+        std::fs::write(folder.join("account.json"), account).unwrap();
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\nhere=$(dirname \"$0\")\ncase \"$1 $2\" in\n\"--version \") echo \"$(cat \"$here/version\") (Claude Code)\";;\n\"auth status\") {status};;\n\"auth \"*) ;;\n*) exec cat >/dev/null;;\nesac\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        app.hub.set_claude(ClaudeBinary { path: script.to_string_lossy().into_owned(), version: "1.0.0".to_owned() });
+    }
+
+    #[cfg(unix)]
+    const SIGNED_IN: &str = r#"{"loggedIn":true,"email":"sam@example.com","authMethod":"claude.ai"}"#;
+    #[cfg(unix)]
+    const ANSWERS: &str = "cat \"$here/account.json\"";
+
+    /// The next message of one kind.
+    async fn until(screen: &mut WebSocketStream<DuplexStream>, kind: &str) -> Value {
+        loop {
+            let answer = tokio::time::timeout(Duration::from_secs(5), screen.next()).await.expect("an answer").expect("connected").unwrap();
+            // a ping of the connection among them, once the clock was moved
+            let Message::Text(text) = answer else { continue };
+            let message: Value = serde_json::from_str(&text).unwrap();
+            if message["t"] == kind {
+                return message;
+            }
+        }
+    }
+
+    /// An app with one open session in an allowed folder.
+    #[cfg(unix)]
+    async fn with_session(folder: &Path) -> (Rc<App>, String) {
+        let app = crate::app::tests::app(folder);
+        claude(&app, folder, SIGNED_IN, ANSWERS);
+        let work = folder.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        app.hub.settings.borrow_mut().preferences.roots = vec![work.to_string_lossy().into_owned()];
+        app.hub.apply_settings();
+        let options = serde_json::from_value(serde_json::json!({ "cwd": work.to_string_lossy() })).unwrap();
+        let (session, _) = app.sessions.start_session(options, Default::default()).await.expect("a session");
+        (app, session.id)
+    }
+
+    fn changes(preferences: Value) -> ClientMessage {
+        ClientMessage::Preferences { preferences: Box::new(serde_json::from_value(preferences).unwrap()) }
+    }
+
+    /// a sign-in made in a terminal shows when a page connects
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_connection_reads_the_account_again() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                claude(&app, folder.path(), SIGNED_IN, ANSWERS);
+                let (from, mut screen) = asker(&app).await;
+                app.greet(&from.page);
+                assert_eq!(until(&mut screen, "claudeAccount").await["account"]["email"], "sam@example.com");
+            })
+            .await;
+    }
+
+    /// checking the setup tells the main account
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn check_setup_tells_the_main_account() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                claude(&app, folder.path(), r#"{"loggedIn":false}"#, ANSWERS);
+                let (from, mut screen) = asker(&app).await;
+                app.accounts.handle(ClientMessage::CheckSetup, &from).await.unwrap();
+                assert_eq!(until(&mut screen, "claudeAccount").await["account"]["loggedIn"], false);
+            })
+            .await;
+    }
+
+    /// the Claude Code installed is read again every ten minutes
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_claude_version_is_read_again_by_itself() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                claude(&app, folder.path(), SIGNED_IN, ANSWERS);
+                let (_from, mut screen) = asker(&app).await;
+                app.accounts.listening();
+                tokio::task::yield_now().await;
+                std::fs::write(folder.path().join("version"), "2.0.0").unwrap();
+                tokio::time::pause();
+                tokio::time::advance(Duration::from_secs(10 * 60)).await;
+                tokio::time::resume();
+                assert_eq!(until(&mut screen, "claude").await["claude"]["version"], "2.0.0");
+            })
+            .await;
+    }
+
+    /// the server starts whether or not a program it asks ever answers
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_start_waits_for_no_account() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                claude(&app, folder.path(), SIGNED_IN, "exec sleep 20");
+                tokio::time::timeout(Duration::from_secs(3), app.accounts.start()).await.expect("the start waits for claude").unwrap();
+            })
+            .await;
+    }
+
+    /// an added agent that never answers does not hold the start
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_start_waits_for_no_agent() {
+        use std::os::unix::fs::PermissionsExt;
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let script = folder.path().join("agent");
+                std::fs::write(&script, "#!/bin/sh\nexec sleep 20\n").unwrap();
+                std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+                let added = serde_json::json!([{ "id": "slow", "name": "Slow", "command": script.to_string_lossy(), "on": true, "model": "" }]);
+                app.hub.settings.borrow_mut().preferences.agents = serde_json::from_value(added).unwrap();
+                tokio::time::timeout(Duration::from_secs(3), app.accounts.loaded()).await.expect("the start waits for the agent");
+                assert_eq!(app.accounts.agents_found(), ["slow"]);
+            })
+            .await;
+    }
+
+    /// a session filed in a section by hand is left there by the rules
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_session_filed_by_hand_is_remembered() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let (app, id) = with_session(folder.path()).await;
+                let (from, _screen) = asker(&app).await;
+                let placed = serde_json::json!({ id.clone(): "mine" });
+                app.accounts.handle(changes(serde_json::json!({ "listSections": { "sections": [{ "id": "mine", "name": "Mine" }], "placed": placed } })), &from).await.unwrap();
+                let session = app.sessions.manager.list().into_iter().find(|session| session.id == id).unwrap();
+                assert!(session.manual.is_some_and(|manual| manual.section), "the rules may still move it");
+            })
+            .await;
+    }
+
+    /// a renamed tag changes on the sessions, the saved tags and the sections named after it
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_tag_is_renamed_everywhere() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let (app, id) = with_session(folder.path()).await;
+                let (from, _screen) = asker(&app).await;
+                app.sessions.manager.set_tags(&id, &["old".to_owned()], true).unwrap();
+                let saved = serde_json::json!({
+                    "savedTags": [{ "name": "old", "hint": "" }],
+                    "sectionsByTag": true,
+                    "listSections": { "sections": [{ "id": "s", "name": "old" }], "placed": {} },
+                });
+                app.accounts.handle(changes(saved), &from).await.unwrap();
+                let left = app.accounts.handle(ClientMessage::RenameTag { from: "old".to_owned(), to: "new".to_owned() }, &from).await.unwrap();
+                assert!(left.is_none(), "renameTag was not taken");
+                let session = app.sessions.manager.list().into_iter().find(|session| session.id == id).unwrap();
+                assert_eq!(session.tags, Some(vec!["new".to_owned()]));
+                let preferences = app.hub.settings.borrow().preferences.clone();
+                assert_eq!(preferences.saved_tags[0].name, "new");
+                assert_eq!(preferences.list_sections.unwrap().sections[0].name, "new");
+            })
+            .await;
+    }
+
+    /// onboarding again changes what it asks and nothing else
+    #[tokio::test]
+    async fn a_second_onboarding_keeps_the_rest() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let (from, mut screen) = asker(&app).await;
+                app.hub.settings.borrow_mut().returning = true;
+                app.hub.settings.borrow_mut().preferences.favorite_notes = vec!["plan.md".to_owned()];
+                let mut preferences = app.hub.settings.borrow().preferences.clone();
+                preferences.favorite_notes.clear();
+                preferences.default_folder = "/work/app".to_owned();
+                app.accounts.handle(ClientMessage::Onboard { preferences: Box::new(preferences) }, &from).await.unwrap();
+                assert_eq!(app.hub.settings.borrow().preferences.favorite_notes, ["plan.md"]);
+                assert_eq!(app.hub.settings.borrow().preferences.default_folder, "/work/app");
+                assert!(until(&mut screen, "crew").await["crew"].is_array());
+            })
+            .await;
+    }
+
+    /// an account removed leaves the order sessions fall back on
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_removed_account_leaves_the_fallback_order() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                claude(&app, folder.path(), SIGNED_IN, ANSWERS);
+                let (from, _screen) = asker(&app).await;
+                let id = app.accounts.center.store.borrow_mut().add("Work", None).unwrap().id;
+                app.hub.settings.borrow_mut().preferences.provider_fallback_order = vec![shared::accounts::providers::account_relay(&id)];
+                app.accounts.handle(ClientMessage::RemoveAccount { id }, &from).await.unwrap();
+                assert!(app.hub.settings.borrow().preferences.provider_fallback_order.is_empty());
+            })
+            .await;
+    }
+
+    /// an account that cannot be prepared says why, and is not left signing in for good
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_account_that_cannot_be_prepared_is_not_left_busy() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                claude(&app, folder.path(), SIGNED_IN, ANSWERS);
+                let (from, _screen) = asker(&app).await;
+                let added = app.accounts.center.store.borrow_mut().add("Work", None).unwrap();
+                let own = app.accounts.center.env(&added.id).unwrap()["CLAUDE_CONFIG_DIR"].clone();
+                std::fs::remove_dir_all(&own).unwrap();
+                std::fs::write(&own, "in the way").unwrap();
+                app.accounts.handle(ClientMessage::AccountLogin { id: added.id.clone() }, &from).await.unwrap();
+                let account = app.accounts.center.states.borrow()[&added.id].clone();
+                assert_eq!(account.busy, None);
+                assert!(account.failed.is_some(), "nothing says why");
+            })
+            .await;
+    }
+
+    /// a session that is gone leaves the sections; a pipeline run stays where it was filed
+    #[tokio::test]
+    async fn a_forgotten_session_leaves_the_sections() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let sections = serde_json::json!({ "sections": [{ "id": "s", "name": "Mine" }], "placed": { "gone": "s", "run:r1": "s" } });
+                app.hub.settings.borrow_mut().preferences.list_sections = serde_json::from_value(sections).unwrap();
+                app.accounts.session_forgotten("gone");
+                tokio::task::yield_now().await;
+                let placed = app.hub.settings.borrow().preferences.list_sections.clone().unwrap().placed;
+                assert_eq!(placed.iter().map(|(key, _)| key.to_owned()).collect::<Vec<String>>(), ["run:r1"]);
+            })
+            .await;
+    }
+
+    /// a key added to the vault is named beside the data, and the pages hear of the mods again
+    #[tokio::test]
+    async fn a_key_of_the_vault_is_named_and_told() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let home = folder.path().to_string_lossy().into_owned();
+                let vault = folder.path().join("outside/vault.json").to_string_lossy().into_owned();
+                let env = Environment::from([
+                    ("OFFICE_DIR".to_owned(), home.clone()),
+                    ("OPEN_SPACE_VAULT".to_owned(), vault),
+                    ("OPEN_SPACE_VAULT_STORAGE".to_owned(), "keychain".to_owned()),
+                ]);
+                let app = crate::app::tests::app_from(folder.path(), env, Some(AppPort::new(std::io::empty(), std::io::sink()).0));
+                app.accounts.start().await.unwrap();
+                app.mods.start().await.unwrap();
+                let owners = folder.path().join("vault-keys.json");
+                assert!(owners.exists(), "the names are not written at the start");
+                let (_from, mut screen) = asker(&app).await;
+                app.accounts.vault().unwrap().set("API_KEY", VaultScope::Mod { id: "hello".to_owned() }, &Secret::from("made-up".to_owned()));
+                assert!(until(&mut screen, "mods").await["mods"].is_array());
+                assert!(std::fs::read_to_string(&owners).unwrap().contains("API_KEY"), "the key is not named");
+                app.mods.shutdown().await;
+            })
+            .await;
+    }
+
+    /// what connections ask for is read once at a time, and not again right after
+    #[tokio::test(start_paused = true)]
+    async fn a_check_is_not_run_again_at_once() {
+        let check = Check::new(CONNECTION_CHECK);
+        let runs = Cell::new(0);
+        let count = async || runs.set(runs.get() + 1);
+        check.run(count()).await;
+        check.run(count()).await;
+        assert_eq!(runs.get(), 1);
+        tokio::time::advance(CONNECTION_CHECK).await;
+        check.run(count()).await;
+        assert_eq!(runs.get(), 2);
     }
 }

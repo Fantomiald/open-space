@@ -14,18 +14,18 @@ use crate::files::explorer::file_mentions::PathFinder;
 use crate::files::explorer::files::{change_files, file_at, list_folder, read_session_file, reveal_file, write_session_file};
 use crate::files::explorer::journal::{delete_note, list_notes, read_note, rename_note, search_notes, write_note};
 use crate::files::guard::hidden::{closed_to_explorer, key_paths};
-use crate::files::guard::paths::{is_within, real_path, resolve_allowed_directory, suggest_roots};
+use crate::files::guard::paths::{resolve_allowed_directory, suggest_roots};
 use crate::files::guard::system_folders::windows_known_folders;
 use crate::i18n::st;
 use crate::terminal::desktop::{open_folder, open_in_editor};
 use crate::web::http::SessionFile;
 
-fn root(hub: &Hub, session_id: &str) -> Option<PathBuf> {
-    let app = hub.app()?;
-    let session = app.sessions.manager.list().into_iter().find(|session| session.id == session_id)?;
-    let cwd = real_path(Path::new(&session.cwd)).ok()?;
+/// The real folder a session's explorer works in: its own, as long as it stays among the allowed ones.
+fn root(hub: &Hub, session_id: &str) -> Result<PathBuf, String> {
+    let cwd = hub.app().and_then(|app| app.sessions.manager.folder_of(session_id)).ok_or_else(|| st().sessions.not_found.to_owned())?;
     let config = hub.config();
-    config.roots.iter().chain(&config.own_roots).any(|root| real_path(root).is_ok_and(|root| is_within(&root, &cwd))).then_some(cwd)
+    let roots: Vec<PathBuf> = config.roots.iter().chain(&config.own_roots).cloned().collect();
+    resolve_allowed_directory(&cwd, &roots, &hub.home).ok_or_else(|| st().files.outside.to_owned())
 }
 
 fn closed(hub: &Hub, from_device: bool) -> impl Fn(&Path) -> bool + use<> {
@@ -49,8 +49,7 @@ impl Files {
     }
 
     fn folder(&self, session_id: &str, from: &Asker) -> Result<(PathBuf, impl Fn(&Path) -> bool + use<>), String> {
-        let root = root(&self.hub, session_id).ok_or_else(|| st().files.outside.to_owned())?;
-        Ok((root, closed(&self.hub, from.from_device)))
+        Ok((root(&self.hub, session_id)?, closed(&self.hub, from.from_device)))
     }
 
     fn journal(&self) -> (String, PathBuf) {
@@ -82,7 +81,7 @@ impl Files {
         let hub = Rc::downgrade(&self.hub);
         Some(Box::new(move |session_id, relative, from_device| {
             let hub = hub.upgrade()?;
-            let root = root(&hub, session_id)?;
+            let root = root(&hub, session_id).ok()?;
             let closed = closed(&hub, from_device);
             file_at(&root, relative, &closed)
         }))
@@ -136,8 +135,8 @@ impl Area for Files {
                 reveal_file(&root, &path, &closed)?;
             }
             M::OpenIn { session_id, target } => {
-                let root = root(&self.hub, &session_id).ok_or_else(|| st().files.outside.to_owned())?;
-                let folder = root.to_string_lossy().into_owned();
+                // the session's own folder, as the server knows it, never one from the page
+                let folder = self.hub.app().and_then(|app| app.sessions.manager.folder_of(&session_id)).ok_or_else(|| st().terminal.no_folder.to_owned())?;
                 match target {
                     OpenTarget::Folder => open_folder(&folder),
                     OpenTarget::Vscode => open_in_editor(&folder, &EditorKind::Vscode)?,
@@ -148,15 +147,13 @@ impl Area for Files {
             }
             M::FindPaths { id, query, session_id, cwd, .. } => {
                 let root = match session_id {
-                    Some(session_id) => root(&self.hub, &session_id).ok_or_else(|| st().files.outside.to_owned())?,
-                    None => {
-                        let config = self.hub.config();
-                        let roots: Vec<PathBuf> = config.roots.iter().chain(&config.own_roots).cloned().collect();
-                        resolve_allowed_directory(&cwd.unwrap_or_default(), &roots, &self.hub.home).ok_or_else(|| st().files.outside.to_owned())?
-                    }
+                    Some(session_id) => root(&self.hub, &session_id).ok(),
+                    None => resolve_allowed_directory(&cwd.unwrap_or_default(), &self.hub.config().roots, &self.hub.home),
                 };
-                let closed = closed(&self.hub, from.from_device);
-                let paths = self.finder.find(&root, &query, &closed).await;
+                let paths = match root {
+                    Some(root) => self.finder.find(&root, &query, &closed(&self.hub, from.from_device)).await,
+                    None => Vec::new(),
+                };
                 self.hub.send(&from.page, OwnMessage::Paths { id, query, paths });
             }
             M::Notes => self.send_notes(&from.page),
@@ -253,6 +250,41 @@ mod tests {
                 let closed = closed(&app.hub, false);
                 assert!(closed(&vault), "the external vault is readable");
                 assert!(!closed(&folder.path().join("ordinary.txt")));
+            })
+            .await;
+    }
+
+    async fn asker(app: &Rc<App>) -> (Asker, crate::app::tests::Screen) {
+        let (page, screen) = crate::app::tests::page(app, crate::web::security::Principal::Master, false).await;
+        (Asker { page, from_device: false }, screen)
+    }
+
+    /// a mention from a session that is gone finds nothing, with no error
+    #[tokio::test]
+    async fn a_mention_from_a_session_that_is_gone_finds_nothing() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let (from, mut screen) = asker(&app).await;
+                let message = ClientMessage::FindPaths { id: 1.0.into(), query: "a".to_owned(), session_id: Some("gone".to_owned()), cwd: None, machine: None };
+                app.files.handle(message, &from).await.expect("no error");
+                let answer = screen.next().await;
+                assert_eq!((&answer["t"], &answer["paths"]), (&json!("paths"), &json!([])));
+            })
+            .await;
+    }
+
+    /// opening the folder of a session that is gone says there is none
+    #[tokio::test]
+    async fn opening_what_has_no_folder_says_so() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let (from, _screen) = asker(&app).await;
+                let message = ClientMessage::OpenIn { session_id: "gone".to_owned(), target: OpenTarget::Folder };
+                assert_eq!(app.files.handle(message, &from).await.err().as_deref(), Some(st().terminal.no_folder));
             })
             .await;
     }

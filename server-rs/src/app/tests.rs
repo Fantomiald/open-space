@@ -16,6 +16,7 @@ use super::App;
 use super::hub::{Page, Started};
 use crate::base::config::load_config;
 use crate::base::environment::Environment;
+use crate::keys::app_port::AppPort;
 use crate::settings::agents::Agents;
 use crate::settings::crew::Crew;
 use crate::settings::preferences::Settings;
@@ -24,8 +25,13 @@ use crate::web::security::{Principal, create_secret, loopback_policy};
 
 /// An app on an empty folder, with no Claude Code.
 pub(crate) fn app(folder: &std::path::Path) -> Rc<App> {
+    let env = Environment::from([("OFFICE_DIR".to_owned(), folder.to_string_lossy().into_owned())]);
+    app_from(folder, env, None)
+}
+
+/// The same with an environment of its own, and the desktop app's channel.
+pub(crate) fn app_from(folder: &std::path::Path, env: Environment, app_port: Option<Rc<AppPort>>) -> Rc<App> {
     let home = folder.to_string_lossy().into_owned();
-    let env = Environment::from([("OFFICE_DIR".to_owned(), home.clone())]);
     let config = load_config(&env, &home, std::path::Path::exists);
     let mut settings = Settings::new(folder.join("settings.json"), home.clone());
     settings.preferences.notifications = false;
@@ -40,7 +46,7 @@ pub(crate) fn app(folder: &std::path::Path) -> Rc<App> {
         agents: Agents::new(folder.join("agents.json")),
         claude_defaults: serde_json::from_value(json!({ "current": {}, "outputStyles": [] })).unwrap(),
         policy: loopback_policy(&[4848], create_secret()),
-        app_port: None,
+        app_port,
     })
 }
 
@@ -48,7 +54,7 @@ pub(crate) fn app(folder: &std::path::Path) -> Rc<App> {
 pub(crate) struct Screen(WebSocketStream<DuplexStream>);
 
 impl Screen {
-    async fn next(&mut self) -> Value {
+    pub(crate) async fn next(&mut self) -> Value {
         let message = tokio::time::timeout(Duration::from_secs(5), self.0.next()).await.expect("a message").expect("connected").unwrap();
         match message {
             Message::Text(text) => serde_json::from_str(&text).unwrap(),

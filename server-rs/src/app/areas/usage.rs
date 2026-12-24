@@ -126,7 +126,7 @@ impl Area for Usage {
         if self.ledger.needs_scan(fresh)
             && let Some(report) = self.ledger.current()
         {
-            self.hub.send(&from.page, OwnMessage::Costs { report: self.with_agents(report) });
+            self.hub.send(&from.page, OwnMessage::Costs { report: self.with_agents(CostReport { scanning: true, ..report }) });
         }
         if let Some(report) = self.ledger.report(fresh).await {
             self.hub.send(&from.page, OwnMessage::Costs { report: self.with_agents(report) });
@@ -209,6 +209,30 @@ mod tests {
                 let app = crate::app::tests::app(folder.path());
                 app.usage.shutdown().await;
                 assert!(folder.path().join("absence.json").exists(), "the last activity was not saved");
+            })
+            .await;
+    }
+
+    /// the figures sent while the transcripts are read again say so
+    #[tokio::test]
+    async fn a_report_sent_before_the_reading_is_over_says_it_is_still_reading() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let (near, far) = duplex(1 << 20);
+                let (client, _) = socket::open(WebSocketStream::from_raw_socket(near, Role::Server, None).await);
+                let page = app.hub.join(client, &Principal::Master, false, "127.0.0.1".to_owned());
+                let from = Asker { page, from_device: false };
+                app.usage.ledger.report(false).await;
+                app.usage.handle(ClientMessage::Costs { fresh: Some(true) }, &from).await.unwrap();
+                let mut screen = WebSocketStream::from_raw_socket(far, Role::Client, None).await;
+                let mut said = Vec::new();
+                for _ in 0..2 {
+                    let Message::Text(text) = screen.next().await.expect("an answer").expect("connected") else { panic!("not a text answer") };
+                    said.push(serde_json::from_str::<Value>(&text).unwrap()["report"]["scanning"].clone());
+                }
+                assert_eq!(said, [Value::Bool(true), Value::Bool(false)]);
             })
             .await;
     }
