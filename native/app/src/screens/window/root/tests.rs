@@ -251,6 +251,8 @@ fn every_page_takes_the_place_of_the_sessions_and_gives_it_back() {
             assert!(bench.there("rail-sessions"), "the rail stays beside {page}");
             let (said, reached) = (bench.says(&new_session), bench.focusable("message"));
             assert!(!said && !reached, "what {page} covers: read out {said}, reached {reached}");
+            let unnamed: Vec<_> = bench.rt.a11y_audit().into_iter().filter(|issue| issue.rule == rune::A11yAuditRule::UnnamedControl).collect();
+            assert!(unnamed.is_empty(), "{page} at {width}: {unnamed:#?}");
             bench.act(close);
             assert!(bench.there("conversation") && !bench.there(&format!("page-{page}")), "{page} at {width}");
         }
