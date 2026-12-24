@@ -1,0 +1,622 @@
+//! The agents found or added, as accounts of the settings: their rows, their sheet, and who draws the images.
+
+use atrium_core::help::format::{TimeWords, capitalized};
+use atrium_core::protocol::{Preferences, WorkerDetails, WorkerLimit, WorkerSignIn};
+use atrium_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
+use atrium_core::rules::js;
+use atrium_core::rules::providers::{IMAGE_AGENTS, added_agent, agent_clis, image_order, is_built_in, is_worker_cli, provider_order};
+use atrium_core::state::accounts::agents::{agent_default, agent_name, worker_limit};
+use atrium_core::state::accounts::catalog::without_agent;
+use atrium_core::state::accounts::windows::live_limits;
+use atrium_core::state::list::labels::Words;
+use atrium_core::state::list::queue::agent_on;
+use atrium_core::words::{language, t};
+use rune::time::LocalTime;
+use rune::{Cursor, Cx, El, Key, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune_kit::headless;
+
+use super::{actions, badge, command_error, hold, make_default, muted, now, preferences, set, stack, status, tag};
+use crate::kit::frames::line;
+use crate::kit::{Button, Choice, Dialog, Field, Opt, Popover, Tone, icon_button, over, segmented, select, switch};
+use crate::screens::menus::{Item, MenuItems, menu_under};
+use crate::screens::shared::marks::account_meter;
+use crate::theme::{Theme, sizes};
+use crate::{Atrium, icons};
+
+const MAX_NAME: usize = 30;
+const MAX_MODEL: usize = 100;
+/// A field, a menu of a row.
+const CONTROL: f32 = 256.0;
+const TITLE: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING);
+
+/// A line saved when it is left or at Enter, not at each key.
+#[derive(Default)]
+struct Line {
+    edit: TextEdit,
+    /// what the settings have
+    saved: String,
+}
+
+impl Line {
+    fn of(saved: &str) -> Self {
+        let mut line = Self { saved: saved.to_owned(), ..Self::default() };
+        line.edit.replace_text(saved);
+        line
+    }
+
+    fn typed(&self) -> bool {
+        self.edit.text != self.saved
+    }
+
+    /// Changed elsewhere: shown, unless something is being typed here.
+    fn follow(&mut self, saved: &str) {
+        if !self.typed() && self.saved != saved {
+            self.edit.replace_text(saved);
+        }
+        saved.clone_into(&mut self.saved);
+    }
+}
+
+/// What an agent's sheet keeps while it is open.
+#[derive(Default)]
+pub(super) struct Sheet {
+    name: Line,
+    command: Line,
+    model: Line,
+    models: bool,
+}
+
+impl Sheet {
+    fn of(cli: &str, preferences: &Preferences) -> Self {
+        let added = added_agent(preferences.agents.as_deref().unwrap_or_default(), cli);
+        Self {
+            name: Line::of(added.map_or("", |agent| &agent.name)),
+            command: Line::of(added.and_then(|agent| agent.command.as_ref()).map_or("", |command| command.as_str())),
+            model: Line::of(&agent_model(cli, preferences)),
+            models: false,
+        }
+    }
+
+    fn typed(&self) -> bool {
+        self.name.typed() || self.command.typed() || self.model.typed()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Name,
+    Command,
+    Model,
+}
+
+impl Part {
+    fn line(self, sheet: &mut Sheet) -> &mut Line {
+        match self {
+            Self::Name => &mut sheet.name,
+            Self::Command => &mut sheet.command,
+            Self::Model => &mut sheet.model,
+        }
+    }
+
+    fn most(self) -> usize {
+        match self {
+            Self::Name => MAX_NAME,
+            Self::Command => MAX_CUSTOM_COMMAND,
+            Self::Model => MAX_MODEL,
+        }
+    }
+}
+
+/// The model an agent runs on when nothing else names one, "" for its own (`agentModel`, shared/protocol.ts).
+fn agent_model(cli: &str, preferences: &Preferences) -> String {
+    let named = match cli {
+        "codex" => &preferences.codex_model,
+        "gemini" => &preferences.gemini_model,
+        "kimi" => &preferences.kimi_model,
+        "opencode" => &preferences.opencode_model,
+        _ => return added_agent(preferences.agents.as_deref().unwrap_or_default(), cli).map(|agent| agent.model.clone()).unwrap_or_default(),
+    };
+    named.clone().unwrap_or_default()
+}
+
+/// The settings to change for an agent to be on or off, or on another model (`agentChange`, shared/protocol.ts).
+fn agent_change(cli: &str, preferences: &Preferences, on: Option<bool>, model: Option<String>) -> Preferences {
+    let mut change = Preferences::default();
+    match cli {
+        "codex" => (change.codex_worker, change.codex_model) = (on, model),
+        "gemini" => (change.gemini_worker, change.gemini_model) = (on, model),
+        "kimi" => (change.kimi_worker, change.kimi_model) = (on, model),
+        "opencode" => (change.opencode_worker, change.opencode_model) = (on, model),
+        _ => {
+            let mut agents = preferences.agents.clone().unwrap_or_default();
+            if let Some(agent) = agents.iter_mut().find(|agent| agent.id == cli) {
+                agent.on = on.unwrap_or(agent.on);
+                agent.model = model.unwrap_or(std::mem::take(&mut agent.model));
+            }
+            change.agents = Some(agents);
+        }
+    }
+    change
+}
+
+/// Saves what was typed in a line: true when nothing is left to save.
+fn save(app: &mut Atrium, cli: &str, part: Part, tx: &mut Tx) -> bool {
+    let Some(line) = app.agents.sheets.get_mut(cli).map(|sheet| part.line(sheet)) else { return true };
+    if !line.typed() {
+        return true;
+    }
+    let typed = line.edit.text.clone();
+    let known = preferences(app);
+    let change = match part {
+        Part::Model => agent_change(cli, known, None, Some(typed.clone())),
+        // an agent keeps its command: an empty line is not one
+        Part::Command if js::trim(&typed).is_empty() => return true,
+        Part::Name | Part::Command => {
+            let mut agents = known.agents.clone().unwrap_or_default();
+            let Some(agent) = agents.iter_mut().find(|agent| agent.id == cli) else { return true };
+            if part == Part::Name {
+                agent.name.clone_from(&typed);
+            } else {
+                agent.command = Some(typed.clone().into());
+            }
+            Preferences { agents: Some(agents), ..Preferences::default() }
+        }
+    };
+    let sent = set(app, change, tx);
+    if let Some(line) = app.agents.sheets.get_mut(cli).map(|sheet| part.line(sheet)).filter(|_| sent) {
+        line.saved = typed;
+    }
+    sent
+}
+
+fn open(app: &mut Atrium, cli: &str) {
+    let fresh = Sheet::of(cli, preferences(app));
+    app.agents.sheets.entry(cli.to_owned()).or_insert(fresh);
+    app.agents.sheet = Some(cli.to_owned());
+}
+
+/// Closes the sheet: what is typed is saved, or kept for the next time when it cannot be.
+pub(super) fn close(app: &mut Atrium, tx: &mut Tx) {
+    let Some(cli) = app.agents.sheet.take() else { return };
+    if [Part::Name, Part::Command, Part::Model].into_iter().all(|part| save(app, &cli, part, tx)) {
+        app.agents.sheets.remove(&cli);
+    }
+}
+
+fn remove(app: &mut Atrium, cli: &str, tx: &mut Tx) {
+    if set(app, without_agent(preferences(app), cli), tx) {
+        app.agents.sheets.remove(cli);
+        if app.agents.sheet.as_deref() == Some(cli) {
+            app.agents.sheet = None;
+        }
+    }
+}
+
+/// The settings changed, here or elsewhere.
+pub(super) fn follow(app: &mut Atrium) {
+    let known = preferences(app);
+    let there: Vec<(String, Sheet)> = app
+        .agents
+        .sheets
+        .keys()
+        .filter(|cli| is_built_in(cli) || added_agent(known.agents.as_deref().unwrap_or_default(), cli).is_some())
+        .map(|cli| (cli.clone(), Sheet::of(cli, known)))
+        .collect();
+    app.agents.sheets.retain(|cli, _| there.iter().any(|(each, _)| each == cli));
+    for (cli, now) in there {
+        if let Some(sheet) = app.agents.sheets.get_mut(&cli) {
+            for (line, now) in [(&mut sheet.name, now.name), (&mut sheet.command, now.command), (&mut sheet.model, now.model)] {
+                line.follow(&now.saved);
+            }
+        }
+    }
+    let open = app.agents.sheet.take().filter(|cli| app.agents.sheets.contains_key(cli));
+    // closed, and nothing left to save
+    app.agents.sheets.retain(|cli, sheet| open.as_ref() == Some(cli) || sheet.typed());
+    app.agents.sheet = open;
+}
+
+/// How an agent stands: signed in, signed out and what to run, not found, or off.
+fn hint(app: &Atrium, cli: &str) -> String {
+    let words = &t().common.accounts.agents;
+    let rows = &t().settings.prefs.rows;
+    let known = preferences(app);
+    if !agent_on(cli, known) {
+        return words.off.to_owned();
+    }
+    let (signed_out, missing) = match cli {
+        "codex" => (rows.codex_worker.signed_out, Some(rows.codex_worker.missing)),
+        "gemini" => (rows.gemini_worker.signed_out, Some(rows.gemini_worker.missing)),
+        "kimi" => (rows.kimi_worker.signed_out, Some(rows.kimi_worker.missing)),
+        "opencode" => (rows.opencode_worker.signed_out, Some(rows.opencode_worker.missing)),
+        _ => (words.signed_out, None),
+    };
+    match status(app).get(cli) {
+        Some(WorkerSignIn::Ready) => {
+            let plan = details(app, cli).and_then(|details| details.plan.as_deref()).map(capitalized);
+            (words.ready)(plan.as_deref())
+        }
+        Some(_) => signed_out.to_owned(),
+        None => missing
+            .unwrap_or_else(|| {
+                let command = added_agent(known.agents.as_deref().unwrap_or_default(), cli).and_then(|agent| agent.command.as_ref());
+                match command.map(|command| parse_custom_command(command)) {
+                    None => words.on_computer,
+                    Some(Ok(_)) => words.not_found,
+                    Some(Err(error)) => command_error(error),
+                }
+            })
+            .to_owned(),
+    }
+}
+
+fn details<'a>(app: &'a Atrium, cli: &str) -> Option<&'a WorkerDetails> {
+    app.state.store.home(None).worker_details.get(cli)
+}
+
+fn ready(app: &Atrium, cli: &str) -> bool {
+    status(app).get(cli) == Some(&WorkerSignIn::Ready)
+}
+
+/// "today at 19:40", "Monday at 14:00": `help::format::reset_label` on the system's clock, whose time zone only the
+/// core's own library reads. Both in milliseconds.
+fn reset_label(at: f64, now: f64, zone: fn(i64) -> LocalTime) -> String {
+    // the server says some in seconds
+    let at = if at < 1e12 { at * 1000.0 } else { at } as i64;
+    let (then, today) = (zone(at), zone(now as i64));
+    let day_of = |ms: i64, time: LocalTime| (ms.div_euclid(1000) + i64::from(time.offset)).div_euclid(86_400);
+    let day = day_of(at, then);
+    let name = match day - day_of(now as i64, today) {
+        ..=0 => Words.today(),
+        1 => Words.tomorrow(),
+        2..7 => {
+            let french = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+            let english = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+            // 1 January 1970 was a Thursday
+            (if language() == "fr" { french } else { english })[(day + 3).rem_euclid(7) as usize].to_owned()
+        }
+        _ => Words.on_date(then.day as u8, &format!("{:02}", then.month)),
+    };
+    Words.at(&name, &format!("{:02}:{:02}", then.hour, then.minute))
+}
+
+fn usage(key: &str, limit: &WorkerLimit, theme: &Theme) -> El {
+    let window = (t().settings.prefs.rows.codex_worker.window)(limit.window_minutes);
+    let label = format!("{window} · {}", reset_label(limit.resets_at, now(), LocalTime::at));
+    account_meter(key, &label, Some(js::round(limit.percent)), None, false, theme)
+}
+
+/// The agents found or added, those ready to work first; one not installed is only in the catalogue.
+fn shown(app: &Atrium) -> Vec<String> {
+    let known = preferences(app);
+    let status = status(app);
+    let added = known.agents.as_deref().unwrap_or_default();
+    let chosen = agent_default(known, status);
+    let mut shown = provider_order(added, known.provider_fallback_order.as_deref().unwrap_or_default());
+    shown.retain(|cli| is_worker_cli(cli) && (status.contains_key(cli) || added_agent(added, cli).is_some()));
+    shown.sort_by_key(|cli| match status.get(cli) {
+        _ if chosen.as_ref() == Some(cli) => 0,
+        Some(WorkerSignIn::Ready) => 1,
+        Some(_) => 2,
+        None => 3,
+    });
+    shown
+}
+
+/// One row for each agent, to be put under those of the Claude accounts.
+pub fn rows(app: &Atrium) -> Vec<El> {
+    let chosen = agent_default(preferences(app), status(app));
+    shown(app).iter().map(|cli| agent_row(app, cli, chosen.as_ref() == Some(cli))).collect()
+}
+
+fn agent_row(app: &Atrium, cli: &str, is_default: bool) -> El {
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let words = &t().common.accounts;
+    let name = agent_name(cli, preferences(app));
+    let missing = !status(app).contains_key(cli);
+    let limit = if ready(app, cli) { worker_limit(details(app, cli), now()) } else { None };
+    let title = text(name.clone()).font(TITLE).color(if missing { c.text_muted } else { c.text }).truncate().shrink();
+    let title = row().w_full().gap(8.0).items_center().child(title);
+    let title = title.children(is_default.then(|| tag(words.is_default, c.accent, c.accent_soft)));
+    let title = title.children(limit.as_ref().filter(|limit| limit.percent >= 90.0).map(|_| tag(words.near_limit, c.error, c.error_soft)));
+    let said = col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).child(muted(&hint(app, cli), sizes::SMALL, theme));
+    let meter = match &limit {
+        Some(limit) => Some(usage(&format!("agent-{cli}-usage"), limit, theme)),
+        None if cli == "codex" && ready(app, cli) => Some(text(words.no_usage).font(sizes::SMALL).color(c.text_faint).wrap()),
+        None => None,
+    };
+    let more = icon_button("more", (words.more)(&name), icons::more()).build(theme);
+    let id = cli.to_owned();
+    let more = menu_under(format!("agent-{cli}"), more, move |app| row_menu(app, &id));
+    row()
+        .key(format!("setting-agent-{cli}"))
+        .w_full()
+        .min_h(56.0)
+        .py(14.0)
+        .gap(32.0)
+        .items_center()
+        .role("group")
+        .label(name)
+        .child(badge(cli, missing, 36.0, c))
+        .child(said)
+        .child(col().w(304.0).shrink().min_w(0.0).children(meter))
+        .child(more)
+}
+
+fn row_menu(app: &Atrium, cli: &str) -> MenuItems {
+    let words = &t().common.accounts;
+    let known = preferences(app);
+    let mut menu = MenuItems::new((words.more)(&agent_name(cli, known)));
+    if ready(app, cli) && agent_default(known, status(app)).as_deref() != Some(cli) {
+        let cli = cli.to_owned();
+        menu = menu.item(Item::new(words.make_default).key("default").icon(icons::star()).on_select(move |app, tx| make_default(app, &cli, tx)));
+    }
+    let id = cli.to_owned();
+    menu = menu.item(Item::new(words.agents.settings).key("settings").icon(icons::settings()).on_select(move |app, _| open(app, &id)));
+    if is_built_in(cli) {
+        return menu;
+    }
+    let id = cli.to_owned();
+    menu.item(Item::new(words.agents.remove_custom).key("remove").icon(icons::remove()).danger(true).apart(false).on_select(move |app, tx| remove(app, &id, tx)))
+}
+
+/// The sheet of an agent: its usage, its switch, its model, and the name and the command of one the user added.
+pub(super) fn sheet(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    let cli = app.agents.sheet.as_deref()?;
+    let sheet = app.agents.sheets.get(cli)?;
+    let theme = &app.look.theme;
+    let words = &t().common.accounts.agents;
+    let known = preferences(app);
+    let name = agent_name(cli, known);
+    let command = added_agent(known.agents.as_deref().unwrap_or_default(), cli).is_some_and(|agent| agent.command.is_some());
+    let mut layer = vec![];
+
+    let limits = if ready(app, cli) { details(app, cli).map(|details| live_limits(&details.limits, now())).unwrap_or_default() } else { vec![] };
+    let usage = (!limits.is_empty()).then(|| stack(8.0).children(limits.iter().enumerate().map(|(at, limit)| usage(&format!("agent-window-{at}"), limit, theme))));
+
+    let mut card = col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(theme.colors.node).border(1.0, theme.colors.border);
+    let field = |key: &str, part: Part, line: &Line, name: &str, placeholder: &str| line_field(cli, key, part, line, name, placeholder);
+    if command {
+        let own = field("agent-name", Part::Name, &sheet.name, words.name, words.name_placeholder).build(theme);
+        card = card.child(sheet_row(icons::r#type(), words.name, words.name_hint, col().w(CONTROL).child(own), false, theme)).child(line(theme));
+        let command = field("agent-command", Part::Command, &sheet.command, words.command, words.command_placeholder).code().build(theme);
+        card = card.child(sheet_row(icons::terminal(), words.command, words.command_hint, command, true, theme)).child(line(theme));
+    }
+    let id = cli.to_owned();
+    let on = switch("agent-use", (words.r#use)(&name), agent_on(cli, known)).on_change(move |app: &mut Atrium, on, tx| {
+        let change = agent_change(&id, preferences(app), Some(on), None);
+        set(app, change, tx);
+    });
+    card = card.child(sheet_row(icons::power(), &(words.r#use)(&name), words.use_hint, on.build(theme), false, theme)).child(line(theme));
+    let models = details(app, cli).map(|details| details.models.as_slice()).unwrap_or_default();
+    let model = if models.is_empty() {
+        field("agent-model", Part::Model, &sheet.model, words.model, words.model_placeholder).build(theme)
+    } else {
+        let chosen = agent_model(cli, known);
+        let mut options = vec![Opt::new("", words.model_placeholder)];
+        options.extend(models.iter().map(|model| Opt::new(&model.id, &model.name)));
+        if !chosen.is_empty() && !models.iter().any(|model| model.id == chosen) {
+            options.push(Opt::new(&chosen, &chosen));
+        }
+        let (id, own) = (cli.to_owned(), cli.to_owned());
+        select("agent-model", words.model, options, Some(&chosen), sheet.models)
+            .tall()
+            .list_width(CONTROL)
+            .on_open(move |app: &mut Atrium, open, _| {
+                if let Some(sheet) = app.agents.sheets.get_mut(&own) {
+                    sheet.models = open;
+                }
+            })
+            .on_choose(move |app: &mut Atrium, model, tx| {
+                let change = agent_change(&id, preferences(app), None, Some(model.to_owned()));
+                set(app, change, tx);
+            })
+            .build(theme, &mut layer)
+    };
+    card = card.child(sheet_row(icons::sparkles(), words.model, words.model_hint, col().w(CONTROL).child(model), false, theme));
+
+    let mut buttons = vec![];
+    if command {
+        let id = cli.to_owned();
+        let press = move |app: &mut Atrium, tx: &mut Tx| remove(app, &id, tx);
+        buttons.push(Button::new("agent-remove", words.remove_custom).icon(icons::remove()).tone(Tone::Danger).on_press(press).build(theme));
+    }
+    if ready(app, cli) && agent_default(known, status(app)).as_deref() != Some(cli) {
+        let id = cli.to_owned();
+        let press = move |app: &mut Atrium, tx: &mut Tx| make_default(app, &id, tx);
+        buttons.push(Button::new("agent-default", t().common.accounts.make_default).icon(icons::star()).on_press(press).build(theme));
+    }
+    buttons.push(Button::new("agent-done", words.done).tone(Tone::Primary).on_press(close).build(theme).autofocus());
+
+    let dialog = Dialog::new("agent-sheet", &name)
+        .child(muted(&hint(app, cli), sizes::BODY, theme))
+        .on_close(close)
+        .child(stack(16.0).children(usage).child(card).child(muted(words.claude_only, sizes::BODY, theme)).child(actions(buttons)));
+    Some(over(dialog.build(theme, cx.window_size()), layer).absolute(0.0, 0.0).w_full().h_full())
+}
+
+fn line_field(cli: &str, key: &str, part: Part, line: &Line, name: &str, placeholder: &str) -> Field {
+    let [edits, changes, enters, leaves] = [(); 4].map(|()| cli.to_owned());
+    Field::new(key, name, &line.edit)
+        .placeholder(placeholder)
+        .tall()
+        .on_edit(move |app: &mut Atrium| &mut part.line(app.agents.sheets.entry(edits.clone()).or_default()).edit)
+        .on_change(move |app: &mut Atrium, _| {
+            if let Some(sheet) = app.agents.sheets.get_mut(&changes) {
+                hold(&mut part.line(sheet).edit, part.most());
+            }
+        })
+        .on_submit(move |app: &mut Atrium, tx| {
+            save(app, &enters, part, tx);
+        })
+        .on_blur(move |app: &mut Atrium, tx| {
+            save(app, &leaves, part, tx);
+        })
+}
+
+/// A setting in a dialog: its icon in a tile, its words, and its control on the right, or under them for a wide one.
+fn sheet_row(icon: El, title: &str, hint: &str, control: El, wide: bool, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let tile = row().size(32.0, 32.0).center().radius(sizes::RADIUS_SM).fill(c.tint_1).child(icons::sized(icon, sizes::ICON_MD).color(c.text_muted));
+    let words = col().w_full().gap(2.0).child(text(title.to_owned()).font(TITLE).color(c.text).wrap()).child(muted(hint, sizes::SMALL, theme));
+    let line = row().w_full().px(16.0).py(12.0).gap(12.0).items_start().child(tile);
+    if wide {
+        return line.child(col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(4.0).child(words).child(control));
+    }
+    line.items_center().child(col().grow(1.0).flex_basis(0.0).min_w(0.0).child(words)).child(control)
+}
+
+/// What the sessions a usage limit stops do: ask, or go on with the first agent ready. None with no agent signed in.
+pub fn limit_row(app: &Atrium) -> Option<El> {
+    let theme = &app.look.theme;
+    let words = &t().common.accounts.agents;
+    let known = preferences(app);
+    if !agent_clis(known.agents.as_deref().unwrap_or_default()).iter().any(|cli| ready(app, cli)) {
+        return None;
+    }
+    let go = known.provider_fallback == Some(true);
+    let choices = vec![Choice::new("ask", words.ask), Choice::new("go", words.go)];
+    let choice = segmented("agent-limit", words.at_limit, choices, Some(usize::from(go))).on_choose(|app: &mut Atrium, at, tx| {
+        set(app, Preferences { provider_fallback: Some(at == 1), ..Preferences::default() }, tx);
+    });
+    Some(setting("setting-providerFallback", words.at_limit, words.at_limit_hint, choice.build(theme), theme))
+}
+
+/// A setting on the ground of its section: `kit::frames::Setting` is for one in a card.
+fn setting(key: &str, title: &str, hint: &str, control: El, theme: &Theme) -> El {
+    let title = text(title.to_owned()).key(format!("{key}-title")).font(TITLE).color(theme.colors.text).wrap();
+    let said = col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).child(muted(hint, sizes::SMALL, theme).max_w(640.0));
+    row().key(key.to_owned()).w_full().min_h(56.0).py(14.0).gap(32.0).items_center().child(said).child(control)
+}
+
+/// A group of settings: its title, a line, then its rows with a lighter one between them.
+fn group(key: &str, title: &str, rows: Vec<El>, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let title = text(title.to_owned()).font(TextStyle::new(sizes::TEXT_LG, sizes::SEMIBOLD).lh(24.0)).color(c.text).role("heading");
+    let line = |ink| el().w_full().h(1.0).fill(ink);
+    let rows = rows.into_iter().enumerate().flat_map(|(at, one)| [line(if at == 0 { c.tint_4 } else { c.tint_1 }), one]);
+    col().key(key.to_owned()).w_full().role("group").pt(40.0).gap(12.0).child(title).child(col().w_full().children(rows))
+}
+
+/// Why an agent that draws cannot be picked for the images.
+fn blocked(app: &Atrium, cli: &str) -> Option<&'static str> {
+    let words = &t().common.accounts.agents.images;
+    if !status(app).contains_key(cli) {
+        return Some(words.not_found);
+    }
+    (!agent_on(cli, preferences(app))).then_some(words.off)
+}
+
+/// Which agent draws the pictures Claude is asked for, and whether another takes over.
+pub fn image_section(app: &Atrium) -> El {
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let words = &t().common.accounts.agents.images;
+    let known = preferences(app);
+    let usable: Vec<String> = IMAGE_AGENTS.iter().filter(|cli| blocked(app, cli).is_none()).map(|&cli| cli.to_owned()).collect();
+    let chosen = match known.image_agent.as_deref() {
+        Some("off") => "off",
+        Some(cli) if usable.iter().any(|each| each == cli) => cli,
+        _ => "auto",
+    };
+    let named = agent_name(chosen, known);
+    let name = match chosen {
+        "off" => words.none,
+        "auto" => words.auto,
+        _ => &named,
+    };
+    let mark = |id: &str| {
+        let dashed = |icon: El| el().size(24.0, 24.0).center().radius(12.0).border(1.5, c.line).border_dash(3.0, 3.0).child(icons::sized(icon, 14.0).color(c.text_secondary));
+        match id {
+            "off" => dashed(icons::off()),
+            "auto" => dashed(icons::image()),
+            cli => badge(cli, !status(app).contains_key(cli), 24.0, c),
+        }
+    };
+    let mut layer = vec![];
+    let open = app.agents.images;
+    let said = format!("{}: {name}", words.who);
+    let body = row().key("agent-images").w(CONTROL).h(sizes::CONTROL).pl(4.0).pr(8.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
+    let body = body.cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).child(mark(chosen));
+    let body = body.child(text(name.to_owned()).font(TITLE).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden());
+    let body = body.child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted));
+    let toggle = move |app: &mut Atrium, _: &mut Tx| app.agents.images = !open;
+    let button = headless::Button::new(body).label(said).on_press(toggle).build().expanded(open);
+
+    let menu = || {
+        let heading = |words: &str| row().w_full().px(8.0).pt(4.0).pb(8.0).child(muted(words, sizes::SMALL, theme));
+        let line = || el().mx(8.0).my(4.0).h(1.0).fill(c.tint_2);
+        let choice = |id: &'static str, name: &str, meta: &str, off: bool| {
+            let on = chosen == id;
+            let said = col().grow(1.0).flex_basis(0.0).min_w(0.0).child(text(name.to_owned()).font(TITLE).color(c.text).truncate());
+            let said = said.child(text(meta.to_owned()).key("meta").font(sizes::SMALL).color(c.text_muted).truncate());
+            let body = row().key(format!("agent-images-{id}")).w_full().padding(8.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).no_focus_ring();
+            let body = body.child(if off { mark(id).opacity(0.5) } else { mark(id) }).child(if off { said.opacity(0.5) } else { said }.a11y_hidden());
+            let body = body.children(on.then(|| icons::sized(icons::check(), sizes::ICON_MD).color(c.text))).help_when_descendant_truncated("meta", meta.to_owned(), None);
+            let body = if on { body.fill(c.tint_2) } else { body };
+            let body = if off { body } else { body.cursor(Cursor::Pointer).hover_fill(c.tint_2).focus_fill(c.tint_2) };
+            let pick = move |app: &mut Atrium, tx: &mut Tx| {
+                app.agents.images = false;
+                tx.return_focus("agent-images", true);
+                set(app, Preferences { image_agent: Some(id.to_owned()), ..Preferences::default() }, tx);
+            };
+            headless::Button::new(body).label(name.to_owned()).description(meta.to_owned()).disabled(off).on_press(pick).build().role("menuitemradio").checked(on)
+        };
+        let automatic: Vec<String> =
+            image_order(Some("auto"), None, known.provider_fallback_order.as_deref().unwrap_or_default(), &usable).iter().map(|cli| agent_name(cli, known)).collect();
+        let order = if automatic.is_empty() { words.none_ready.to_owned() } else { (words.auto_order)(&automatic) };
+        let mut menu = col().w(288.0).gap(2.0).role("menu").label(words.who).on_key(arrows);
+        menu = menu.child(heading(words.who)).child(choice("off", words.none, words.none_hint, false)).child(choice("auto", words.auto, &order, false)).child(line());
+        for cli in IMAGE_AGENTS {
+            let tool = match cli {
+                "codex" => words.tool.codex,
+                "gemini" => words.tool.gemini,
+                _ => words.tool.opencode,
+            };
+            let why = blocked(app, cli);
+            let meta = why.unwrap_or(if status(app).get(cli) == Some(&WorkerSignIn::SignedOut) { words.signed_out } else { tool });
+            menu = menu.child(choice(cli, &agent_name(cli, known), meta, why.is_some()));
+        }
+        let others: Vec<String> = agent_clis(known.agents.as_deref().unwrap_or_default())
+            .iter()
+            .filter(|cli| !IMAGE_AGENTS.contains(&cli.as_str()) && status(app).contains_key(*cli))
+            .map(|cli| agent_name(cli, known))
+            .collect();
+        if others.is_empty() { menu } else { menu.child(line()).child(heading(&(words.others)(&others))) }
+    };
+    let who = Popover::new("agent-images-menu", words.who, button, open).on_close(|app: &mut Atrium, _| app.agents.images = false).content(menu).build(theme, &mut layer);
+
+    let fixed = chosen == "auto" || chosen == "off";
+    let on = if fixed { chosen == "auto" } else { known.image_relay != Some(false) };
+    let relay = switch("agent-images-relay", words.relay, on).disabled(fixed).on_change(|app: &mut Atrium, on, tx| {
+        set(app, Preferences { image_relay: Some(on), ..Preferences::default() }, tx);
+    });
+    let hint = match chosen {
+        "off" => words.relay_off,
+        "auto" => words.relay_auto,
+        _ => words.relay_hint,
+    };
+    let rows = vec![setting("setting-imageAgent", words.who, words.who_hint, who, theme), setting("setting-imageRelay", words.relay, hint, relay.build(theme), theme)];
+    over(group("agents-images", words.title, rows, theme), layer)
+}
+
+/// The arrows go from one choice of an open menu to the next, as Tab does.
+fn arrows(_: &mut Atrium, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    match event.key {
+        Key::Down => tx.focus_next_in("agent-images-menu-content", true),
+        Key::Up => tx.focus_previous_in("agent-images-menu-content", true),
+        _ => return false,
+    }
+    true
+}
+
+/// The agents found and their accounts, as a section of the settings.
+pub fn signed_in(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let words = &t().common.accounts;
+    let rows = rows(app);
+    let agents = (!rows.is_empty()).then(|| group("agents-found", words.agents.others, rows, theme));
+    let limit = limit_row(app).map(|limit| group("agents-limit", words.at_limit, vec![limit], theme));
+    col().key("agents").w_full().children(agents).children(limit).child(image_section(app))
+}

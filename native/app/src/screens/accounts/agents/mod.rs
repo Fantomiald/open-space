@@ -1,25 +1,168 @@
-//! The other agents and their catalogue.
+//! The other agents and their catalogue: their rows, their sheet and who draws the images
+//! (`src/command/AgentAccounts.tsx`), the ones to add (`AgentCatalog.tsx`), and the page of an agent of the library
+//! (`AgentsView.tsx`).
 
-use rune::{Cx, El, el};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::LazyLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::{Atrium, Place};
+use atrium_core::protocol::{self, ClientMessage, Message, Preferences, WorkerSignIn};
+use atrium_core::rules::custom_command::CustomCommandError;
+use atrium_core::rules::js;
+use atrium_core::state::{Change, desk, store, teams};
+use atrium_core::words::t;
+use rune::{Cx, El, TextEdit, TextStyle, Tx, col, row, text};
+
+use crate::icons::marks::{Badge, agent_badge};
+use crate::kit::Copied;
+use crate::theme::{Colors, Theme, sizes};
+use crate::{Atrium, MAIN, Place};
+
+mod accounts;
+mod catalog;
+mod library;
+#[cfg(test)]
+mod tests;
+
+pub use accounts::{image_section, limit_row, rows, signed_in};
+pub use catalog::{catalog, grid, open_catalog, search, start_catalog, step};
+pub use library::library;
 
 #[derive(Default)]
-pub struct Agents;
-
-impl Place for Agents {}
-
-/// The agents found and their accounts, as a section of the settings.
-pub fn signed_in(_: &Atrium, _: &mut Cx<Atrium>) -> El {
-    el()
+pub struct Agents {
+    /// the agent whose sheet is open
+    sheet: Option<String>,
+    /// one closed on something not saved keeps it
+    sheets: HashMap<String, accounts::Sheet>,
+    /// the menu of who draws the images
+    images: bool,
+    offers: catalog::Offers,
+    /// the agents of the catalogue whose program is on this computer: none until the server said so
+    found: Option<Vec<String>>,
+    copied: [Copied; 2],
+    /// the agents of the library changed here
+    roles: BTreeMap<String, library::Role>,
 }
 
-/// The catalogue an agent is added from.
-pub fn catalog(_: &Atrium, _: &mut Cx<Atrium>) -> El {
-    el()
+fn preferences(app: &Atrium) -> &Preferences {
+    static NONE: LazyLock<Preferences> = LazyLock::new(Preferences::default);
+    app.state.store.preferences().unwrap_or(&NONE)
 }
 
-/// The agents of a folder, as the pipelines pick from them.
-pub fn library(_: &Atrium, _: &str, _: &mut Cx<Atrium>) -> El {
-    el()
+fn status(app: &Atrium) -> &BTreeMap<String, WorkerSignIn> {
+    &app.state.store.home(None).worker_status
+}
+
+/// Asks for a change of the settings: false, and said, when the server is not there.
+fn set(app: &mut Atrium, preferences: Preferences, tx: &mut Tx) -> bool {
+    app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences: Box::new(preferences) }))
+}
+
+fn make_default(app: &mut Atrium, cli: &str, tx: &mut Tx) {
+    set(app, Preferences { default_provider: Some(cli.to_owned()), ..Preferences::default() }, tx);
+}
+
+fn now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_millis() as f64)
+}
+
+/// Tells the server without a word when it is not there.
+fn tell(app: &Atrium, message: &ClientMessage) -> bool {
+    serde_json::to_value(message).is_ok_and(|message| app.outbox.send(&message))
+}
+
+fn command_error(error: CustomCommandError) -> &'static str {
+    let words = &t().common.accounts.agents.invalid;
+    match error {
+        CustomCommandError::Empty => words.empty,
+        CustomCommandError::Operator => words.operator,
+        CustomCommandError::Unclosed => words.unclosed,
+        CustomCommandError::NoProgram => words.no_program,
+    }
+}
+
+fn badge(cli: &str, missing: bool, size: f32, c: &Colors) -> El {
+    let look = match cli {
+        _ if missing => Badge::Missing { edge: c.line, text: c.text_muted },
+        "codex" => Badge::Here(c.codex),
+        "gemini" => Badge::Here(c.gemini),
+        "kimi" => Badge::Here(c.kimi),
+        "opencode" => Badge::Here(c.opencode),
+        _ => Badge::Here(c.custom_agent),
+    };
+    agent_badge(cli, size, look)
+}
+
+/// A few words set apart after a name: the default one, one installed.
+fn tag(words: &str, ink: rune::Color, ground: rune::Color) -> El {
+    row().px(8.0).py(1.0).radius(sizes::RADIUS_SM).fill(ground).shrink().child(text(words.to_owned()).font(sizes::LABEL).color(ink).nowrap())
+}
+
+fn muted(words: &str, font: TextStyle, theme: &Theme) -> El {
+    text(words.to_owned()).font(font).color(theme.colors.text_muted).wrap().w_full()
+}
+
+/// What a field takes, in UTF-16 units: the server cuts what is longer.
+fn hold(edit: &mut TextEdit, most: usize) {
+    if js::len(&edit.text) > most {
+        let kept = js::head(&edit.text, most);
+        edit.replace_text(kept.as_str());
+    }
+}
+
+/// The buttons at the foot of what a dialog shows.
+fn actions(buttons: Vec<El>) -> El {
+    row().w_full().gap(8.0).justify_end().items_center().children(buttons)
+}
+
+/// What is said, under what it is about.
+fn stack(gap: f32) -> El {
+    col().w_full().gap(gap)
+}
+
+impl Place for Agents {
+    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+        if cx.window_key().unwrap_or(MAIN) != MAIN {
+            return None;
+        }
+        catalog::dialog(app, cx).or_else(|| accounts::sheet(app, cx))
+    }
+
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+        match change {
+            Change::Store(store::Change::Preferences) => accounts::follow(app),
+            // it may have been installed elsewhere, on another server
+            Change::Store(store::Change::Server) => {
+                app.agents.found = None;
+                catalog::ask(app);
+            }
+            Change::Teams(teams::Change::Agents) => library::follow(app),
+            Change::Desk(desk::Change::Dialogs) if !app.state.desk.ui().settings_open => {
+                accounts::close(app, tx);
+                app.agents.images = false;
+            }
+            _ => {}
+        }
+    }
+
+    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
+        if !message.contains("\"workerStatus\"") {
+            return;
+        }
+        if let Some(Message::WorkerStatus { catalog_found, machine: None, .. }) = protocol::parse(message) {
+            app.agents.found = catalog_found.or(app.agents.found.take());
+            app.agents.offers.checking = None;
+        }
+    }
+
+    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+        if tx.window_key().unwrap_or(MAIN) != MAIN {
+            return false;
+        }
+        let mut changed = catalog::poll(app, tx);
+        for copied in &mut app.agents.copied {
+            changed |= copied.poll(now);
+        }
+        changed | library::poll(app, tx)
+    }
 }
