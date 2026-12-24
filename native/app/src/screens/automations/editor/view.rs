@@ -36,7 +36,7 @@ const RUNS: u64 = 3;
 /// In a window no wider than these, what it will do is not shown, then the parts are over the form.
 const ROOMY: f32 = 1120.0;
 const NARROW: f32 = 960.0;
-/// How wide the control of a row is, beside its words.
+/// How wide a list is, beside the words of its row.
 const CONTROL: f32 = 208.0;
 const MEDIUM: TextStyle = TextStyle { weight: sizes::MEDIUM, ..sizes::BODY };
 
@@ -222,12 +222,12 @@ impl<'a> Row<'a> {
         if self.wide {
             return body(col()).gap(4.0).child(row().w_full().child(words)).child(col().w_full().gap(8.0).child(control));
         }
-        body(row()).gap(16.0).items_center().child(words).child(row().max_w(CONTROL).justify_end().child(control))
+        body(row()).gap(16.0).items_center().child(words).child(row().justify_end().child(control))
     }
 }
 
-fn half_wide(control: El) -> El {
-    col().w(CONTROL).child(control)
+fn sized(width: f32, control: El) -> El {
+    col().w(width).child(control)
 }
 
 pub fn editor(app: &Atrium, draft: &Draft, cx: &mut Cx<Atrium>) -> El {
@@ -479,7 +479,7 @@ impl Form<'_> {
         let (only, piped) = (only(input), !input.team.is_empty());
         let mut rows = Vec::new();
         let name = self.field(Text::Name, fields.name, |field| field.placeholder(fields.name_placeholder));
-        rows.push(Row::new("name", fields.name, fields.name_hint).build(half_wide(name), theme));
+        rows.push(Row::new("name", fields.name, fields.name_hint).build(sized(170.0, name), theme));
 
         let mut options = vec![Opt::new("", fields.a_session)];
         if piped && self.team().is_none() {
@@ -492,7 +492,7 @@ impl Form<'_> {
             let folder = proposed(&app.state);
             edited(app, |input| *input = starts_changed(input, chosen, &folder), tx);
         });
-        rows.push(Row::new("launches", fields.launches, fields.launches_hint).build(half_wide(starts), theme));
+        rows.push(Row::new("launches", fields.launches, fields.launches_hint).build(sized(CONTROL, starts), theme));
 
         if !piped {
             let root = home_relative(self.app.state.store.home(None).roots.first().map_or("", String::as_str));
@@ -575,10 +575,7 @@ impl Form<'_> {
             let custom = app.editor.draft().is_some_and(|draft| schedule_of(&draft.input.cron) == Schedule::Custom);
             kept(app).custom = custom;
         });
-        // as wide as its two names: more than the other controls in French
-        let mut kind = Row::new("kind", fields.kind, fields.kind_hint);
-        kind.wide = false;
-        rows.push(kind.build(kinds.build(theme), theme));
+        rows.push(Row::new("kind", fields.kind, fields.kind_hint).build(kinds.build(theme), theme));
 
         if !hooked {
             let next = match self.clock.next(input, self.clock.now) {
@@ -639,7 +636,9 @@ impl Form<'_> {
                 });
             };
             let link = row().key("auto-hook-public").role("button").label(words.hook_go_public).w_fit().shrink().focusable(true).press_on_return().cursor(Cursor::Pointer);
-            let link = ring(link, self.theme).child(text(words.hook_go_public).font(sizes::SMALL).color(c.accent).wrap().a11y_hidden()).on_press(go);
+            let link =
+                ring(link, self.theme).border_sides([0.0, 0.0, 1.0, 0.0], c.accent).child(text(words.hook_go_public).font(sizes::SMALL).color(c.accent).a11y_hidden()).on_press(go);
+            let link = row().child(link).child(note(".").a11y_hidden());
             shown = shown.child(row().w_full().flex_wrap().gap(4.0).child(note(words.hook_local_only.trim())).child(link));
         }
         let hint = if only(self.input) { words.hook_script_hint } else { words.hook_hint };
@@ -674,7 +673,7 @@ impl Form<'_> {
                 |app: &mut Atrium, open, _| kept(app).select = open.then_some("auto-agent"),
                 |app: &mut Atrium, provider, tx| edited(app, |input| on_provider(input, provider), tx),
             );
-            rows.push(Row::new("agent", fields.agent, fields.agent_hint).build(half_wide(agent), theme));
+            rows.push(Row::new("agent", fields.agent, fields.agent_hint).build(sized(CONTROL, agent), theme));
         }
 
         let roles = app.state.teams.roles_in(input.cwd.trim());
@@ -688,11 +687,11 @@ impl Form<'_> {
         }));
         let role = self.select("auto-role", fields.role, options, &input.role, |app, role, tx| edited(app, |input| role.clone_into(&mut input.role), tx));
         let hint = if provider_can(provider, Capability::Roles) { fields.role_hint } else { fields.role_agent_note };
-        rows.push(Row::new("role", fields.role, hint).build(half_wide(role), theme));
+        rows.push(Row::new("role", fields.role, hint).build(sized(CONTROL, role), theme));
 
         let model = self.model();
         let hint = if provider.is_some() { fields.agent_model_hint } else { fields.model_hint };
-        rows.push(Row::new("model", fields.model, hint).build(half_wide(model), theme));
+        rows.push(Row::new("model", fields.model, hint).build(sized(CONTROL, model), theme));
 
         let (efforts, _) = run_options(store, provider);
         if !efforts.is_empty() {
@@ -700,12 +699,12 @@ impl Form<'_> {
             let mut options = vec![Opt::new("", fields.effort_default)];
             options.extend(efforts.iter().map(|effort| Opt::new(effort.as_str(), capitalized(names.get(effort.as_str()).unwrap_or(effort.as_str())))));
             let effort = self.select("auto-effort", fields.effort, options, input.effort.as_str(), |app, effort, tx| edited(app, |input| input.effort = Effort::from(effort), tx));
-            rows.push(Row::new("effort", fields.effort, fields.effort_hint).build(half_wide(effort), theme));
+            rows.push(Row::new("effort", fields.effort, fields.effort_hint).build(sized(CONTROL, effort), theme));
         }
         let modes = MODES.iter().map(|mode| Opt::new(mode.as_str(), mode_label(mode.clone(), true))).collect();
         let mode = self
             .select("auto-mode", fields.mode, modes, input.permission_mode.as_str(), |app, mode, tx| edited(app, |input| input.permission_mode = PermissionMode::from(mode), tx));
-        rows.push(Row::new("mode", fields.mode, fields.mode_hint).build(half_wide(mode), theme));
+        rows.push(Row::new("mode", fields.mode, fields.mode_hint).build(sized(CONTROL, mode), theme));
 
         if provider_can(provider, Capability::Chrome) {
             let named = |browser: &str| fields.browsers.get(browser).unwrap_or_default();
@@ -716,18 +715,18 @@ impl Form<'_> {
                 let browser = if browser.is_empty() { AccountsBrowser::default() } else { AccountsBrowser::from(browser) };
                 edited(app, |input| input.browser = browser, tx);
             });
-            rows.push(Row::new("browser", fields.browser, fields.browser_hint).build(half_wide(browser), theme));
+            rows.push(Row::new("browser", fields.browser, fields.browser_hint).build(sized(CONTROL, browser), theme));
         }
         let accounts = app.state.accounts.accounts();
         if accounts.len() > 1 && provider_can(provider, Capability::Account) {
             let title = t().common.accounts.session;
-            rows.push(Row::new("account", title, fields.account_hint).build(half_wide(self.account(accounts)), theme));
+            rows.push(Row::new("account", title, fields.account_hint).build(sized(CONTROL, self.account(accounts)), theme));
         }
         for (what, key, title, hint) in
             [(Text::MaxCost, "max-cost", fields.max_cost, fields.max_cost_hint), (Text::MaxMinutes, "max-minutes", fields.max_minutes, fields.max_minutes_hint)]
         {
             let number = self.field(what, title, |field| field.placeholder(fields.no_cap));
-            rows.push(Row::new(key, title, hint).build(half_wide(number), theme));
+            rows.push(Row::new(key, title, hint).build(sized(88.0, number), theme));
         }
         rows.extend(self.at_once());
         rows
@@ -854,7 +853,7 @@ impl Form<'_> {
         let mut rows: Vec<El> = lists
             .into_iter()
             .map(|(what, key, title, hint, placeholder)| {
-                Row::wide(key, title, hint).build(self.field(what, title, |field| field.placeholder(placeholder).rows(2, 12).code()), self.theme)
+                Row::wide(key, title, hint).build(self.field(what, title, |field| field.placeholder(placeholder).rows(3, 12).code()), self.theme)
             })
             .collect();
         let memory = self.switch("auto-memory-off", fields.memory_off, self.input.restrict.auto_memory_off, |input, off| input.restrict.auto_memory_off = off);

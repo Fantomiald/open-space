@@ -31,7 +31,7 @@ pub fn fields(form: &Form, script: &Script) -> El {
     let c = &theme.colors;
     let field = |what: Text, label: &str, field: El| labelled(label, field, theme).key(format!("{}-field", what.key()));
     let command = form.field(Text::Command, words.command, |field| field.placeholder("npm test").rows(3, 12).code());
-    let minutes = col().w(128.0).child(form.field(Text::Minutes, words.minutes, |field| field));
+    let minutes = form.field(Text::Minutes, words.minutes, |field| field);
     let keys = form.field(Text::Keys, words.keys, |field| field.placeholder("GITHUB_TOKEN").rows(2, 12).code());
     let wrong = script.keys.iter().find(|name| !is_key(name)).map(|name| (words.bad_key)(name));
     let once: std::collections::BTreeSet<&String> = script.keys.iter().collect();
