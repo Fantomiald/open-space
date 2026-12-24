@@ -79,9 +79,12 @@ async function computer(over: Partial<ComputersDeps> = {}, wrap = (driver: Compu
     /** turns a session on and has TextEdit agreed and opened */
     opened: async (id = 'a') => {
       if (!mac.state(id)?.on) await mac.turnOn(id);
-      const opening = mac.act(id, { kind: 'open', app: 'TextEdit' });
+      const open: ComputerRequest = { kind: 'open', app: 'TextEdit' };
+      const opening = mac.act(id, open);
       await at.answer('allow', id);
-      ok(await opening);
+      // `waitMs` may run out before the yes, which then serves the same call made again, as an agent does
+      const outcome = await opening;
+      ok(outcome.done === 'waiting' && outcome.for === 'card' ? await mac.act(id, open) : outcome);
     },
   };
   await mac.turnOn('a');
