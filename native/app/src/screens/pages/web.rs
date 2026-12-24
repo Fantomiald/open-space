@@ -38,15 +38,16 @@ pub(super) fn sign_out(app: &mut Atrium, store: &str, tx: &mut Tx) {
 }
 
 /// Runs `script` in the page: its answer comes later, as JSON. None while there is no page to ask.
-// ponytail: `claude_pages` cannot ask a page yet, so one is shown as it is after `SILENCE`; call it here once it can
 #[cfg(not(test))]
-pub(super) fn ask(_: &Atrium, _: At, _: &str, _: &Tx) -> Option<Receiver<String>> {
-    None
+pub(super) fn ask(app: &Atrium, at: At, script: &'static str, tx: &Tx) -> Option<Receiver<String>> {
+    real::ask(app, at.panel, at.store, at.url, script, tx)
 }
 
 /// Back to the page's own address, after a sign-in that ended elsewhere.
 #[cfg(not(test))]
-pub(super) fn go_back(_: &Atrium, _: At, _: &Tx) {}
+pub(super) fn go_back(app: &Atrium, at: At, tx: &Tx) {
+    real::go_back(app, at.panel, at.store, at.url, tx);
+}
 
 #[cfg(test)]
 pub(super) use stand_in::{again, ask, go_back, page, problem, sign_out};
@@ -105,7 +106,7 @@ pub(super) mod stand_in {
     }
 
     /// An account nothing is said of does not answer, as a page that is still coming.
-    pub fn ask(_: &Atrium, at: At, script: &str, _: &Tx) -> Option<Receiver<String>> {
+    pub fn ask(_: &Atrium, at: At, script: &'static str, _: &Tx) -> Option<Receiver<String>> {
         assert!(script.contains("frame-slot") && at.panel == "pages-s");
         let (state, org, title) = claude(|claude| claude.says.get(at.store).copied())?;
         let (send, answer) = channel();

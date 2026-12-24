@@ -297,6 +297,34 @@ pub fn retry(app: &mut Atrium, panel: &str, account: &str, url: &str, tx: &mut T
     app.claude_pages.pages.get_mut().remove(&Key::new(tx.window_key(), panel, account, url));
 }
 
+/// The most a page may answer to [`ask`], in bytes.
+const ANSWER: usize = 4096;
+
+/// Runs a script of the app in the panel's page; what it gives comes later, as JSON. None while there is no page. The
+/// page decides what is answered: it is to be read as anything else that comes from outside.
+pub fn ask(app: &Atrium, panel: &str, account: &str, url: &str, script: &'static str, tx: &Tx) -> Option<Receiver<String>> {
+    let pages = app.claude_pages.pages.borrow();
+    let web = pages.get(&Key::new(tx.window_key(), panel, account, url))?.web.as_ref()?;
+    let (send, answer) = channel();
+    let waker = app.waker.clone();
+    let asked = web.ask(script, move |said| {
+        if said.len() <= ANSWER
+            && send.send(said).is_ok()
+            && let Some(wake) = &waker
+        {
+            wake();
+        }
+    });
+    asked.then_some(answer)
+}
+
+/// Takes the panel's page back to its own address.
+pub fn go_back(app: &Atrium, panel: &str, account: &str, url: &str, tx: &Tx) {
+    if let Some(web) = app.claude_pages.pages.borrow().get(&Key::new(tx.window_key(), panel, account, url)).and_then(|page| page.web.as_ref()) {
+        web.go_back(url);
+    }
+}
+
 pub fn sign_out(app: &mut Atrium, account: &str, _: &mut Tx) {
     sign_out_where(app, account, system::keeps_sign_in());
 }
@@ -650,6 +678,16 @@ mod system {
             self.heard.try_recv().ok()
         }
 
+        /// False when the script cannot run; `answer` is dropped when nothing will come.
+        pub(super) fn ask(&self, script: &'static str, answer: impl Fn(String) + Send + 'static) -> bool {
+            self.view.evaluate_script_with_callback(script, answer).is_ok()
+        }
+
+        pub(super) fn go_back(&self, url: &str) {
+            // refused: the page stays where it is, and says so when it is asked again
+            let _ = self.view.load_url(url);
+        }
+
         pub(super) fn view(&self) -> &wry::WebView {
             &self.view
         }
@@ -861,6 +899,16 @@ mod system {
             self.heard.try_recv().ok()
         }
 
+        /// False when the script cannot run; `answer` is dropped when nothing will come.
+        pub(super) fn ask(&self, script: &'static str, answer: impl Fn(String) + Send + 'static) -> bool {
+            self.view.evaluate_script_with_callback(script, answer).is_ok()
+        }
+
+        pub(super) fn go_back(&self, url: &str) {
+            // refused: the page stays where it is, and says so when it is asked again
+            let _ = self.view.load_url(url);
+        }
+
         pub(super) fn resize(&self, size: (u32, u32)) {
             let size = wry::dpi::PhysicalSize::new(size.0.max(1), size.1.max(1));
             let _ = self.view.set_bounds(wry::Rect { position: wry::dpi::PhysicalPosition::new(0, 0).into(), size: size.into() });
@@ -979,6 +1027,12 @@ mod system {
         pub(super) fn heard(&self) -> Option<Event> {
             None
         }
+
+        pub(super) fn ask(&self, _: &'static str, _: impl Fn(String) + Send + 'static) -> bool {
+            false
+        }
+
+        pub(super) fn go_back(&self, _: &str) {}
 
         pub(super) fn resize(&self, _: (u32, u32)) {}
     }

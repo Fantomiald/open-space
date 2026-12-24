@@ -28,7 +28,7 @@ pub(super) const PROBE: &str = r"(() => {
     if (error && error.getClientRects().length) return error.querySelector('[data-sign-in]') || !org ? 'signedOut' : 'denied';
     return 'loading';
   })();
-  return { state, org, title: document.title };
+  return { state, org: org.slice(0, 100), title: document.title.slice(0, 200) };
 })()";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -250,7 +250,12 @@ impl Live {
 fn title(whole: &str) -> String {
     let name = whole.trim_end().strip_suffix("Claude").map(str::trim_end).and_then(|start| start.strip_suffix(['-', '–', '|']));
     let own = name.unwrap_or(whole).trim();
-    if own == "Claude" { String::new() } else { own.to_owned() }
+    if own == "Claude" {
+        return String::new();
+    }
+    // a page writes what it wants there: one line, that does not turn over the words around it
+    let odd = |letter: &char| letter.is_control() || matches!(letter, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    own.chars().filter(|letter| !odd(letter)).take(200).collect()
 }
 
 #[cfg(test)]
@@ -271,9 +276,22 @@ mod tests {
 
     #[test]
     fn the_name_of_the_site_is_no_title() {
-        for (whole, own) in [("Sales - Claude", "Sales"), ("Sales | Claude", "Sales"), ("Claude", ""), (" ", ""), ("About Claude", "About Claude"), ("A - B – Claude", "A - B")] {
+        for (whole, own) in [
+            ("Sales - Claude", "Sales"),
+            ("Sales | Claude", "Sales"),
+            ("Claude", ""),
+            (" ", ""),
+            ("About Claude", "About Claude"),
+            ("A - B – Claude", "A - B"),
+            ("Two\nlines\u{202e}", "Twolines"),
+        ] {
             assert_eq!(title(whole), own, "{whole}");
         }
+    }
+
+    #[test]
+    fn a_title_is_no_longer_than_a_line_can_be() {
+        assert_eq!(title(&"é".repeat(5000)).chars().count(), 200);
     }
 
     #[test]
