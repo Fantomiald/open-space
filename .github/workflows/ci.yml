@@ -77,6 +77,32 @@ jobs:
           key: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock') }}
           restore-keys: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: npm run native:app
+      # Windows: the installer just made goes silently over the last published Atrium, with made up data. One command
+      # a step, so that a red run names what failed (native/package/ci/windows.ts)
+      - name: Windows, the published Atrium installed and run with made up data
+        if: runner.os == 'Windows'
+        run: node native/package/ci/windows.ts old
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Windows, the new installer run silently over it
+        if: runner.os == 'Windows'
+        run: node native/package/ci/windows.ts over
+        timeout-minutes: 10
+      - name: Windows, the new app started and stopped
+        if: runner.os == 'Windows'
+        run: node native/package/ci/windows.ts run
+        timeout-minutes: 10
+      - name: Windows, what the published app had compared
+        if: runner.os == 'Windows'
+        run: node native/package/ci/windows.ts compare
+        timeout-minutes: 5
+      # a red run keeps them too
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        with:
+          name: windows-over-published
+          path: release/native-ci/windows/
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ runner.os }}
@@ -119,3 +145,15 @@ jobs:
           restore-keys: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: node scripts/native.ts lint
       - run: node scripts/native.ts test
+      - name: Windows, a picture of the window without a screen
+        if: runner.os == 'Windows'
+        run: node native/package/ci/windows.ts picture
+        timeout-minutes: 45
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        with:
+          name: windows-picture
+          path: release/native-ci/windows/
