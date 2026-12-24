@@ -194,12 +194,13 @@ fn a_button_brings_back_to_the_end() {
 fn the_scrollbar_counts_the_rows_never_drawn() {
     let mut rt = window(long(500));
     let [_, top, right, bottom] = bounds(&rt, "conversation");
-    rt.pointer_move(right - 4.0, bottom - 6.0);
+    // beside the edge of the panel, which is pulled from 4 px inside
+    rt.pointer_move(right - 7.0, bottom - 6.0);
     draw(&mut rt);
-    rt.pointer_down(right - 4.0, bottom - 6.0);
-    rt.pointer_move(right - 4.0, (top + bottom) / 2.0);
+    rt.pointer_down(right - 7.0, bottom - 6.0);
+    rt.pointer_move(right - 7.0, (top + bottom) / 2.0);
     draw(&mut rt);
-    rt.pointer_up(right - 4.0, (top + bottom) / 2.0);
+    rt.pointer_up(right - 7.0, (top + bottom) / 2.0);
     draw(&mut rt);
     assert!((100..400).any(|i| drawn(&rt, &format!("row-{i}"))));
 }
@@ -941,6 +942,16 @@ fn a_thread_of_an_agent_opens_from_its_line_and_the_conversation_comes_back() {
     assert_eq!(count(&rt), "No results", "the bar stays, on what is read now");
 }
 
+/// By the button of the agents, or in the panel beside where there is room for it.
+fn choose_agent(rt: &mut Window, id: &str) {
+    let line = format!("agents-a-row-{id}");
+    if !drawn(rt, &line) {
+        let list = if drawn(rt, "agents-a-trigger") { "agents-a-trigger" } else { "work-a-agents" };
+        tap(rt, list);
+    }
+    tap(rt, &line);
+}
+
 #[test]
 fn an_agent_chosen_in_the_tabs_is_searched_in_its_own_thread_and_the_one_chosen_here_gives_way() {
     let hire = |id: &str, name: &str| json!({ "k": "hire", "id": id, "type": "x", "name": name, "task": "Reads", "prompt": "" });
@@ -948,11 +959,7 @@ fn an_agent_chosen_in_the_tabs_is_searched_in_its_own_thread_and_the_one_chosen_
     let mut rt = window(vec![hire("s1", "Mila"), hire("s2", "Theo"), told("s1", "from Mila"), told("s2", "needle of Theo"), say("needle here"), say("needle there")]);
     tap(&mut rt, "row-0-agent");
     assert!(tree(&mut rt).contains("from Mila"));
-    for key in ["agents-a-trigger", "agents-a-row-s2"] {
-        if !drawn(&rt, "agents-a-row-s2") || key.ends_with("s2") {
-            tap(&mut rt, key);
-        }
-    }
+    choose_agent(&mut rt, "s2");
     assert!(tree(&mut rt).contains("needle of Theo") && !tree(&mut rt).contains("from Mila"));
     find_in(&mut rt, "needle");
     assert_eq!(count(&rt), "1 of 1");
@@ -1020,10 +1027,7 @@ fn the_search_stays_open_from_a_conversation_to_the_thread_of_an_agent_and_back(
     tap(&mut rt, "thread-back");
     assert_eq!((there(&rt), count(&rt)), ((true, true, 1), whole.clone()));
     // from the tabs too, whose screen says nothing of it
-    if !drawn(&rt, "agents-a-row-s1") {
-        tap(&mut rt, "agents-a-trigger");
-    }
-    tap(&mut rt, "agents-a-row-s1");
+    choose_agent(&mut rt, "s1");
     assert_eq!((there(&rt), count(&rt).as_str()), ((true, true, 1), "1 of 1"));
     // closed there, it is closed
     tap(&mut rt, "found-close");
