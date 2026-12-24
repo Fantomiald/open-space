@@ -152,7 +152,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
     what: [draft.name.trim(), draft.team ? team?.name : homeRelative(draft.cwd) || folderName(draft.cwd)].filter(Boolean).join(', '),
     when: scheduleLabel(draft),
     how: [runsOn, draft.effort, modeLabel(draft.permissionMode, 'short')].filter(Boolean).join(' · '),
-    rules: keysAlone ? (triggers.keys[trigger.id] ?? []).join(', ') : detail.toolsCount(draft.allowedTools.length),
+    rules: keysAlone ? [...(triggers.links[trigger.id] ?? []).map((link) => link.name), ...(triggers.keys[trigger.id] ?? [])].join(', ') : detail.toolsCount(draft.allowedTools.length),
     restrict: offCount ? editor.off(offCount) : editor.nothingOff,
     options: bots.length ? bots.join(', ') : editor.nobody,
   };

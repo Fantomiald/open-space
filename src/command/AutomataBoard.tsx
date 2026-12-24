@@ -19,6 +19,7 @@ import { EmptyState } from './PrefsRow.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { MenuItems } from './MenuItems.tsx';
 import { ScriptResult } from './ScriptFields.tsx';
+import { BrokenLinks } from './SecretPrompt.tsx';
 import { Segmented } from './Segmented.tsx';
 import { Switch } from './Switch.tsx';
 import { useCan, useCanSet } from './useCan.ts';
@@ -555,6 +556,7 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
           )}
         </div>
         {sessionStrip || scriptStrip || idleStrip}
+        <BrokenLinks triggerId={trigger.id} />
       </header>
       <div className="cp-autos__body" data-tab={tab} key={tab}>
         {tab === 'runs' ? (

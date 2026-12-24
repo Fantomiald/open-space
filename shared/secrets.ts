@@ -51,8 +51,17 @@ export interface StoredKey {
   owner?: string;
   /** the projects whose sessions used it */
   usedIn: string[];
+  /** the triggers it is linked to (KeyLink), by id */
+  triggers?: string[];
+  /** its value cannot be opened on this computer any more */
+  unreadable?: true;
   lastUsed?: { at: number; by: string };
 }
+
+/** Why a linked key cannot be given: deleted, its value not readable any more, or kept for another project than the trigger's. */
+export type KeyLinkProblem = 'gone' | 'unreadable' | 'otherProject';
+/** A saved key the user linked to a trigger (its name and scope, never a copy of its value): each run gets the value it has then. */
+export interface KeyLink { name: string; scope: 'project' | 'all'; project?: string; problem?: KeyLinkProblem }
 
 /** How the saved keys are kept: by the macOS Keychain, Windows (for the user's account), a Linux keyring, or not at all (memory only). */
 export type KeysStorage = 'keychain' | 'windows' | 'linux' | 'memory';

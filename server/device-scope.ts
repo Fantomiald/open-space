@@ -190,7 +190,7 @@ function cut(message: ServerMessage, permissions: DevicePermissions): ServerMess
   switch (message.t) {
     case 'triggers': {
       const { state } = message;
-      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...blankScript(trigger), token: '' })), history: {}, deleted: [] } };
+      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...blankScript(trigger), token: '' })), history: {}, deleted: [], links: {}, projects: {} } };
     }
     case 'teams': {
       const { state } = message;

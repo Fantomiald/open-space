@@ -112,6 +112,7 @@ import { ModelMemory, OptionMemory } from './worker-models.ts';
 import { Seats, SeatTimeout } from './seats.ts';
 import { Wakes } from './wakes.ts';
 import { KeyFile } from './key-file.ts';
+import { TriggerKeys } from './trigger-keys.ts';
 import { ACCOUNT_KEY, migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf, type ShelfKind } from './vault.ts';
 import { projectOf } from './worktrees.ts';
 import { hookChoices } from './hook-choices.ts';
@@ -1113,8 +1114,9 @@ setInterval(() => {
 }, PULL_REQUEST_POLL_MS).unref();
 
 /** the keys each trigger hands its runs: in the vault, else in a file (server/key-file.ts) */
-const triggerKeys = await keyShelf('trigger', 'trigger-keys.json');
-keyStores.triggerKeys = triggerKeys;
+const triggerShelf = await keyShelf('trigger', 'trigger-keys.json');
+keyStores.triggerKeys = triggerShelf;
+const triggerKeys = new TriggerKeys(triggerShelf, vault);
 
 /** The places among the live processes for the automatons' runs and the pipelines' agents: they wait for one rather than fail (server/seats.ts). */
 const seats = new Seats({ free: (wanted) => sessions.sharedRoomFor(wanted), places: () => sharedPlaces(config.maxLive), limitMs: config.seatWaitMs, timedOut: (minutes, places) => st.triggers.noSeat(minutes, places, config.maxLive - places, !!config.maxLiveLocked) });
@@ -1180,7 +1182,10 @@ const scripts = createScripts({
   runShell: createShellRunner(withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough))),
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
   keysOf: (owner, names, cwd) => {
-    if (owner.kind === 'trigger') return triggerKeys.entries(owner.id);
+    if (owner.kind === 'trigger') {
+      const trigger = triggers.get(owner.id);
+      return trigger ? triggerKeys.forRun(trigger, names) : [];
+    }
     // what the user gave the run comes first, then what they saved for this project or for every session
     const project = projectOf(cwd);
     const stored = names.flatMap((name) => {
@@ -1207,12 +1212,16 @@ const triggers = new Triggers({
     if (vaultElsewhere?.triggers[trigger.id]?.some((name) => !triggerKeys.names(trigger.id).includes(name))) throw new Error(st.triggers.keysElsewhere);
     try {
       const model = runModel(trigger, tune);
-      const { session } = await seated(trigger.name, onWait, () => runRefused(trigger, tune), () => startSession(
-        { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(model ? (trigger.provider ? { providerModel: model } : { model }) : {}), ...(trigger.effort ? { effort: trigger.effort } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
-        { trigger: { id: trigger.id, name: trigger.name, ...(trigger.role ? { role: trigger.role } : {}) }, ...(trigger.role ? { role: trigger.role } : {}), allowedTools: trigger.allowedTools, restrict: trigger.restrict, remote: trigger.remote, caps: { cost: trigger.maxCost, minutes: trigger.maxMinutes }, ...(trigger.browser ? { accountsBrowser: trigger.browser } : {}), ...(trigger.provider ? { provider: trigger.provider } : {}) },
-      ));
-      const keys = triggerKeys.entries(trigger.id);
-      if (keys.length) { sessions.giveSecrets(session.id, undefined, keys); vault?.touchOwner({ kind: 'trigger', id: trigger.id }, trigger.name); }
+      const { session, keys } = await seated(trigger.name, onWait, () => runRefused(trigger, tune), async () => {
+        // read once its place is there, before anything starts: a linked key gone since stops the run
+        const keys = triggerKeys.forRun(trigger);
+        const { session } = await startSession(
+          { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(model ? (trigger.provider ? { providerModel: model } : { model }) : {}), ...(trigger.effort ? { effort: trigger.effort } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
+          { trigger: { id: trigger.id, name: trigger.name, ...(trigger.role ? { role: trigger.role } : {}) }, ...(trigger.role ? { role: trigger.role } : {}), allowedTools: trigger.allowedTools, restrict: trigger.restrict, remote: trigger.remote, caps: { cost: trigger.maxCost, minutes: trigger.maxMinutes }, ...(trigger.browser ? { accountsBrowser: trigger.browser } : {}), ...(trigger.provider ? { provider: trigger.provider } : {}) },
+        );
+        return { session, keys };
+      });
+      if (keys.length) sessions.giveSecrets(session.id, undefined, keys);
       return session;
     } catch (error) {
       // nobody is there to answer the trust question: the folder must be approved once from the page
@@ -1351,7 +1360,7 @@ function tellUser(title: string, text: string, sessionId = '') {
 }
 await triggers.load();
 // keys of triggers deleted before their keys went with them; not when triggers.json could not be read (its triggers are unknown)
-if (readableOrMissing(path.join(config.dataDir, 'triggers.json'))) pruneShelf(triggerKeys, (id) => !!triggers.get(id));
+if (readableOrMissing(path.join(config.dataDir, 'triggers.json'))) triggerKeys.prune((id) => !!triggers.get(id));
 triggers.start();
 messengers.start();
 /** the open-space MCP access of another program of this computer (server/mcp.ts) */
@@ -1371,7 +1380,7 @@ let accessWatch: AccessWatch = { known: null, since: Date.now() };
 let phoneChange = Promise.resolve();
 const triggersMessage = (): ServerMessage => {
   const state: TriggersState = {
-    triggers: triggers.list(), runs: triggers.recentRuns(), messengers: messengers.list(), keys: triggerKeys.all(), hookBase: `http://${HOST}:${config.port}/hooks`, hooksPort,
+    triggers: triggers.list(), runs: triggers.recentRuns(), messengers: messengers.list(), ...triggerKeys.shown(triggers.list()), hookBase: `http://${HOST}:${config.port}/hooks`, hooksPort,
     externalMcp: externalKey.current ? `http://${HOST}:${config.port}/mcp/external/${externalKey.current}` : null,
     history: triggers.versions(), deleted: triggers.removed(),
   };
@@ -2708,9 +2717,16 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'triggerKeys':
       if (!triggers.list().some((trigger) => trigger.id === message.id)) break;
-      triggerKeys.set(message.id, message.entries);
+      triggerKeys.paste(message.id, message.entries);
       broadcast(triggersMessage());
       break;
+    case 'linkTriggerKeys': {
+      const trigger = triggers.get(message.id);
+      if (!trigger) break;
+      triggerKeys.link(trigger, message.keys);
+      broadcast(triggersMessage());
+      break;
+    }
     case 'saveMessenger': messengers.save(message.id, message.messenger); break;
     case 'deleteMessenger': messengers.remove(message.id); break;
     case 'testMessenger': await messengers.test(message.id); break;

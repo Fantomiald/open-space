@@ -1346,6 +1346,8 @@ export type ClientMessage =
   | { t: 'teamSay'; runId: string; text: string; images?: ImageUpload[]; files?: string[] }
   /** keys a trigger hands each of its runs' `os-secret` (in the vault, else server/key-file.ts), added or replaced */
   | { t: 'triggerKeys'; id: string; entries: SecretEntry[] }
+  /** links saved keys (`keys`, their ids in the vault) to a trigger, whose runs then get them; forgetTriggerKey undoes it */
+  | { t: 'linkTriggerKeys'; id: string; keys: string[] }
   /** Settings > Keys: a key added to the vault (`scope`, a project's folder checked by the server) or one replaced (`id`) */
   | { t: 'saveKey'; name: string; value: string; scope: VaultScope }
   | { t: 'replaceKey'; id: string; value: string }

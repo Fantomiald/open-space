@@ -565,6 +565,7 @@ export const fr = {
     scriptTimedOut: (minutes: number) => `Le script a été arrêté au bout de ${minutes} min, son temps limite.`,
     scriptNothing: 'Rien à faire: le script n’a rien trouvé.',
     scriptStopped: 'Le script a été arrêté avant la fin.',
+    linkedKeys: (names: readonly string[]) => `Pas lancé: ${names.length > 1 ? `les clés enregistrées ${names.join(', ')} ne peuvent plus être données` : `la clé enregistrée ${names[0]} ne peut plus être donnée`} (supprimée, illisible ou d’un autre projet). Choisis-en une autre dans les Clés de l’automate, ou enregistre-la à nouveau dans Réglages > Clés.`,
     keysElsewhere: 'Les clés de ce déclencheur sont dans le coffre de l’app Atrium, que ce serveur lancé hors de l’app ne peut pas lire: lance Atrium depuis son app pour ce run.',
     trustNeeded: (folder: string) => `Le dossier ${folder} fait tourner du code à lui (hooks, serveurs MCP) et n’a jamais été approuvé: ouvre une fois une session dans ce dossier depuis Atrium pour l’approuver.`,
     errors: {

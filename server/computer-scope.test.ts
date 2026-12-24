@@ -28,7 +28,7 @@ const SENDS: Record<ClientMessage['t'], boolean> = {
   mcpAction: false, tools: false, addTool: false, addServer: false, connection: false, nameConnection: false, removeServer: false, serverLogin: false, serverLoginCancel: false, serverLogout: false, saveAgent: false, removeAgent: false, resetAgent: false,
   notes: false, readNote: false, writeNote: false, renameNote: false, deleteNote: false, searchNotes: false,
   createMod: false, installMod: false, updateMod: false, connectMod: false, disconnectMod: false, modCall: false, deleteMod: false, modSeen: false, configureMod: false, modEnv: false, modStoreGet: false, modStoreSet: false,
-  automatonLog: false, saveTrigger: false, deleteTrigger: false, restoreTrigger: false, triggerKeys: false, forgetTriggerKey: false, runTrigger: false, cancelTriggerRun: false,
+  automatonLog: false, saveTrigger: false, deleteTrigger: false, restoreTrigger: false, triggerKeys: false, linkTriggerKeys: false, forgetTriggerKey: false, runTrigger: false, cancelTriggerRun: false,
   saveTeam: false, deleteTeam: false, launchTeam: false, approveTeamMember: false, sendBackTeamMember: false, stopTeamRun: false, haltTeamRun: false, continueTeamRun: false,
   teamAccount: false, forgetTeamRun: false, renameTeamRun: false, tagTeamRun: false, teamSecrets: false, reopenTeamRun: false, relaunchTeamMember: false, teamSay: false,
   saveKey: false, replaceKey: false, deleteKey: false, saveMessenger: false, deleteMessenger: false, testMessenger: false, relinkMessenger: false,

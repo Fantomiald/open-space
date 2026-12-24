@@ -20,7 +20,7 @@ A trigger starts a session on its own, at a set time (cron) or when another prog
 | Permission mode | What the session may do without asking you. | `auto` |
 | Rules | Tools it may use without asking, on top of its mode. One rule per line in Claude Code's format, 40 at most. | none |
 | May start | The other triggers its runs may start themselves with `run_trigger` (a coordinator and its workers). Set in Atrium only, never from a session. | none |
-| Keys | Values handed to every run through `os-secret` (see below). | none |
+| Keys | Values handed to every run through `os-secret`, pasted here or chosen among your saved keys (see below). | none |
 | Remote Control | Follow the run and approve from the Claude app on your phone. | on |
 | Browser for your accounts | As in the settings, the shared browser, or "My Chrome" (your real Chrome through Claude in Chrome). Atrium opens Chrome in the background when it is closed (macOS). Set in Atrium only, never from a session. | as in the settings |
 | Tell | The Telegram bots that get what its runs wait for and the files they send. | none |
@@ -85,7 +85,13 @@ The trigger keeps its last 100 runs. Each has a source (`cron`, `webhook`, `manu
 
 ## Keys
 
-The keys of a trigger are given to each run's `os-secret` when it starts. The session uses them without seeing their value. Once saved they cannot be read again, only replaced. They are kept in the vault with the scope "this trigger" (without a vault, in `trigger-keys.json`). A trigger's runs only get their own trigger's keys, never the project or everywhere ones. They never go through the MCP server. See [Secrets](secrets.md).
+The keys of a trigger are given to each run's `os-secret` when it starts. The session uses them without seeing their value. Once saved they cannot be read again, only replaced. They are kept in the vault with the scope "this trigger" (without a vault, in `trigger-keys.json`). They never go through the MCP server.
+
+**Choose a saved key** gives the trigger one or more keys of **Settings > Keys**: those kept for everywhere, and those of its project (its folder's, or its condition's folder's when it launches a pipeline). The trigger keeps a link, not a copy: replace the key in the settings, and the next run of every linked trigger gets the new one. One name stands for one key: choosing one replaces the key pasted here under the same name, and the other way round.
+
+A linked key that is deleted, unreadable or another project's shows in amber on the trigger. A run that needs it does not start, and says which one is missing. Saving it again, under the same name and scope, is enough to repair the link.
+
+Only you make this link, in Atrium: never a session, a bot or an external program. Without a link, the runs get no key of a project or of everywhere. It takes the vault, so the desktop app. See [Secrets](secrets.md).
 
 ## Ending a run
 

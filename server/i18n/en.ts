@@ -536,6 +536,7 @@ export const en: ServerDictionary = {
     scriptTimedOut: (minutes: number) => `The script was stopped after ${minutes} min, its time limit.`,
     scriptNothing: 'Nothing to do: the script found nothing.',
     scriptStopped: 'The script was stopped before it ended.',
+    linkedKeys: (names: readonly string[]) => `Not started: the saved ${names.length > 1 ? 'keys' : 'key'} ${names.join(', ')} can no longer be given (deleted, unreadable or another project’s). Choose another one in the automaton’s Keys, or save it again in Settings > Keys.`,
     keysElsewhere: 'This trigger’s keys are in the Atrium app’s vault, which this server started outside the app cannot read: start Atrium from its app for this run.',
     trustNeeded: (folder: string) => `The folder ${folder} runs code of its own (hooks, MCP servers) and was never approved: open a session in it once from Atrium to approve it.`,
     errors: {

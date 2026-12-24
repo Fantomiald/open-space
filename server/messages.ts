@@ -639,6 +639,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const entries = Array.isArray(raw.entries) && raw.entries.length <= MAX_SECRETS ? raw.entries.map(parseSecret) : null;
       return entries?.length && entries.every((entry) => entry) ? { t: raw.t, id: raw.id, entries: entries as SecretEntry[] } : null;
     }
+    case 'linkTriggerKeys': {
+      if (typeof raw.id !== 'string' || !TRIGGER_ID.test(raw.id) || !Array.isArray(raw.keys) || !raw.keys.length || raw.keys.length > MAX_SECRETS) return null;
+      const keys = raw.keys.filter((key): key is string => typeof key === 'string' && KEY_ID.test(key));
+      return keys.length === raw.keys.length ? { t: raw.t, id: raw.id, keys } : null;
+    }
     case 'saveMessenger': {
       const id = raw.id === undefined ? undefined : typeof raw.id === 'string' && MESSENGER_ID.test(raw.id) ? raw.id : null;
       const parsed = id === null ? null : parseMessengerInput(raw.messenger, id === undefined);

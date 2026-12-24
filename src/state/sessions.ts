@@ -558,6 +558,7 @@ export interface CommandPostState {
   deleteMessenger: (id: string) => void;
   /** keys a trigger hands each of its runs, added or replaced by name; false when they could not leave */
   setTriggerKeys: (id: string, entries: SecretEntry[]) => boolean;
+  linkTriggerKeys: (id: string, keys: string[]) => boolean;
   forgetTriggerKey: (id: string, name: string) => void;
   askAgentRoles: (cwd: string) => void;
   /** the open-space MCP access for other programs: on with a new key, or off */
@@ -2133,6 +2134,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   saveMessenger: (id, messenger) => get().send({ t: 'saveMessenger', ...(id ? { id } : {}), messenger }),
   deleteMessenger: (id) => get().send({ t: 'deleteMessenger', id }),
   setTriggerKeys: (id, entries) => get().send({ t: 'triggerKeys', id, entries }),
+  linkTriggerKeys: (id, keys) => get().send({ t: 'linkTriggerKeys', id, keys }),
   forgetTriggerKey: (id, name) => get().send({ t: 'forgetTriggerKey', id, name }),
   askAgentRoles: (cwd) => get().send({ t: 'agentRoles', cwd }),
   setExternalMcp: (enabled) => get().send({ t: 'externalMcp', enabled }),
