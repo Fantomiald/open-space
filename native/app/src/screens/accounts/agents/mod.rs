@@ -11,9 +11,9 @@ use atrium_core::rules::custom_command::CustomCommandError;
 use atrium_core::rules::js;
 use atrium_core::state::{Change, desk, store, teams};
 use atrium_core::words::t;
-use rune::{Cx, El, TextEdit, TextStyle, Tx, col, row, text};
+use rune::{Cx, El, TextEdit, TextStyle, Tx, col, el, row, text};
 
-use crate::icons::marks::{Badge, agent_badge};
+use crate::icons::marks::agent_logo;
 use crate::kit::Copied;
 use crate::theme::{Colors, Theme, sizes};
 use crate::{Atrium, MAIN, Place};
@@ -81,16 +81,20 @@ fn command_error(error: CustomCommandError) -> &'static str {
     }
 }
 
+/// An agent's logo in a round badge: `icons::marks::agent_badge` keeps its logo small in one this large.
 fn badge(cli: &str, missing: bool, size: f32, c: &Colors) -> El {
-    let look = match cli {
-        _ if missing => Badge::Missing { edge: c.line, text: c.text_muted },
-        "codex" => Badge::Here(c.codex),
-        "gemini" => Badge::Here(c.gemini),
-        "kimi" => Badge::Here(c.kimi),
-        "opencode" => Badge::Here(c.opencode),
-        _ => Badge::Here(c.custom_agent),
+    let ink = match cli {
+        _ if missing => c.text_muted,
+        "codex" => c.codex,
+        "gemini" => c.gemini,
+        "kimi" => c.kimi,
+        "opencode" => c.opencode,
+        _ => c.custom_agent,
     };
-    agent_badge(cli, size, look)
+    let badge = el().size(size, size).center().radius(size / 2.0);
+    let badge = if missing { badge.border(1.0, c.line).border_dash(3.0, 3.0) } else { badge.fill(ink.alpha(0.14)).border(1.0, ink.alpha(0.24)) };
+    // an even number of points, as the page rounds it
+    badge.child(agent_logo(cli, (size * 0.31).round() * 2.0).color(ink)).a11y_hidden()
 }
 
 /// A few words set apart after a name: the default one, one installed.

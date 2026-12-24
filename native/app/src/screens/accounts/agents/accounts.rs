@@ -1,6 +1,7 @@
 //! The agents found or added, as accounts of the settings: their rows, their sheet, and who draws the images.
 
 use atrium_core::help::format::{TimeWords, capitalized};
+use atrium_core::help::media;
 use atrium_core::protocol::{Preferences, WorkerDetails, WorkerLimit, WorkerSignIn};
 use atrium_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
 use atrium_core::rules::js;
@@ -304,12 +305,13 @@ fn shown(app: &Atrium) -> Vec<String> {
 }
 
 /// One row for each agent, to be put under those of the Claude accounts.
-pub fn rows(app: &Atrium) -> Vec<El> {
+pub fn rows(app: &Atrium, cx: &Cx<Atrium>) -> Vec<El> {
+    let small = !media::is_wide(cx.window_width());
     let chosen = agent_default(preferences(app), status(app));
-    shown(app).iter().map(|cli| agent_row(app, cli, chosen.as_ref() == Some(cli))).collect()
+    shown(app).iter().map(|cli| agent_row(app, cli, chosen.as_ref() == Some(cli), small)).collect()
 }
 
-fn agent_row(app: &Atrium, cli: &str, is_default: bool) -> El {
+fn agent_row(app: &Atrium, cli: &str, is_default: bool, small: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts;
@@ -317,7 +319,7 @@ fn agent_row(app: &Atrium, cli: &str, is_default: bool) -> El {
     let missing = !status(app).contains_key(cli);
     let limit = if ready(app, cli) { worker_limit(details(app, cli), now()) } else { None };
     let title = text(name.clone()).font(TITLE).color(if missing { c.text_muted } else { c.text }).truncate().shrink();
-    let title = row().w_full().gap(8.0).items_center().child(title);
+    let title = row().w_full().gap(16.0).items_center().child(title);
     let title = title.children(is_default.then(|| tag(words.is_default, c.accent, c.accent_soft)));
     let title = title.children(limit.as_ref().filter(|limit| limit.percent >= 90.0).map(|_| tag(words.near_limit, c.error, c.error_soft)));
     let said = col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).child(muted(&hint(app, cli), sizes::SMALL, theme));
@@ -329,19 +331,12 @@ fn agent_row(app: &Atrium, cli: &str, is_default: bool) -> El {
     let more = icon_button("more", (words.more)(&name), icons::more()).build(theme);
     let id = cli.to_owned();
     let more = menu_under(format!("agent-{cli}"), more, move |app| row_menu(app, &id));
-    row()
-        .key(format!("setting-agent-{cli}"))
-        .w_full()
-        .min_h(56.0)
-        .py(14.0)
-        .gap(32.0)
-        .items_center()
-        .role("group")
-        .label(name)
-        .child(badge(cli, missing, 36.0, c))
-        .child(said)
-        .child(col().w(304.0).shrink().min_w(0.0).children(meter))
-        .child(more)
+    let row = row().key(format!("setting-agent-{cli}")).w_full().min_h(56.0).py(14.0).gap(16.0).items_center().role("group").label(name).child(badge(cli, missing, 36.0, c));
+    if small {
+        // under what is said of it, as there is no room beside
+        return row.child(said.children(meter.map(|meter| col().w_full().pt(4.0).child(meter)))).child(more);
+    }
+    row.child(said).child(col().w(304.0).shrink().min_w(0.0).children(meter)).child(more)
 }
 
 fn row_menu(app: &Atrium, cli: &str) -> MenuItems {
@@ -430,9 +425,9 @@ pub(super) fn sheet(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     buttons.push(Button::new("agent-done", words.done).tone(Tone::Primary).on_press(close).build(theme).autofocus());
 
     let dialog = Dialog::new("agent-sheet", &name)
-        .child(muted(&hint(app, cli), sizes::BODY, theme))
+        .child(muted(&hint(app, cli), sizes::READING, theme))
         .on_close(close)
-        .child(stack(16.0).children(usage).child(card).child(muted(words.claude_only, sizes::BODY, theme)).child(actions(buttons)));
+        .child(stack(16.0).children(usage).child(card).child(muted(words.claude_only, sizes::READING, theme)).child(actions(buttons)));
     Some(over(dialog.build(theme, cx.window_size()), layer).absolute(0.0, 0.0).w_full().h_full())
 }
 
@@ -458,7 +453,7 @@ fn line_field(cli: &str, key: &str, part: Part, line: &Line, name: &str, placeho
 /// A setting in a dialog: its icon in a tile, its words, and its control on the right, or under them for a wide one.
 fn sheet_row(icon: El, title: &str, hint: &str, control: El, wide: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    let tile = row().size(32.0, 32.0).center().radius(sizes::RADIUS_SM).fill(c.tint_1).child(icons::sized(icon, sizes::ICON_MD).color(c.text_muted));
+    let tile = row().size(32.0, 32.0).center().self_start().radius(sizes::RADIUS_SM).fill(c.tint_1).child(icons::sized(icon, sizes::ICON_MD).color(c.text_muted));
     let words = col().w_full().gap(2.0).child(text(title.to_owned()).font(TITLE).color(c.text).wrap()).child(muted(hint, sizes::SMALL, theme));
     let line = row().w_full().px(16.0).py(12.0).gap(12.0).items_start().child(tile);
     if wide {
@@ -550,10 +545,10 @@ pub fn image_section(app: &Atrium) -> El {
         let choice = |id: &'static str, name: &str, meta: &str, off: bool| {
             let on = chosen == id;
             let said = col().grow(1.0).flex_basis(0.0).min_w(0.0).child(text(name.to_owned()).font(TITLE).color(c.text).truncate());
-            let said = said.child(text(meta.to_owned()).key("meta").font(sizes::SMALL).color(c.text_muted).truncate());
+            let said = said.child(text(meta.to_owned()).font(sizes::SMALL.lh(18.0)).color(c.text_muted).wrap().w_full());
             let body = row().key(format!("agent-images-{id}")).w_full().padding(8.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).no_focus_ring();
             let body = body.child(if off { mark(id).opacity(0.5) } else { mark(id) }).child(if off { said.opacity(0.5) } else { said }.a11y_hidden());
-            let body = body.children(on.then(|| icons::sized(icons::check(), sizes::ICON_MD).color(c.text))).help_when_descendant_truncated("meta", meta.to_owned(), None);
+            let body = body.children(on.then(|| icons::sized(icons::check(), sizes::ICON_MD).color(c.text)));
             let body = if on { body.fill(c.tint_2) } else { body };
             let body = if off { body } else { body.cursor(Cursor::Pointer).hover_fill(c.tint_2).focus_fill(c.tint_2) };
             let pick = move |app: &mut Atrium, tx: &mut Tx| {
@@ -612,11 +607,34 @@ fn arrows(_: &mut Atrium, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// The agents found and their accounts, as a section of the settings.
-pub fn signed_in(app: &Atrium, _: &mut Cx<Atrium>) -> El {
+pub fn signed_in(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let words = &t().common.accounts;
-    let rows = rows(app);
+    let rows = rows(app, cx);
     let agents = (!rows.is_empty()).then(|| group("agents-found", words.agents.others, rows, theme));
     let limit = limit_row(app).map(|limit| group("agents-limit", words.at_limit, vec![limit], theme));
     col().key("agents").w_full().children(agents).children(limit).child(image_section(app))
+}
+
+#[cfg(test)]
+mod tests {
+    use atrium_core::words;
+    use rune::time::LocalTime;
+
+    use super::reset_label;
+
+    #[test]
+    fn a_reset_is_said_by_its_day() {
+        words::follow(Some("en"));
+        // Monday 14 December 2026, 23:30 one hour east of Greenwich
+        let (now, hour) = (1_797_287_400_000.0, 3_600_000.0);
+        let label = |hours: f64| reset_label(now + hours * hour, now, |at| LocalTime::at_offset(at, 3600));
+        assert_eq!(label(0.25), "today at 23:45");
+        assert_eq!(label(1.0), "tomorrow at 00:30");
+        assert_eq!(label(48.0), "Wednesday at 23:30");
+        assert!(label(24.0 * 9.0).contains("12"), "{}", label(24.0 * 9.0));
+        assert_eq!(reset_label((now + 48.0 * hour) / 1000.0, now, |at| LocalTime::at_offset(at, 3600)), "Wednesday at 23:30", "in seconds");
+        words::follow(Some("fr"));
+        assert!(label(48.0).starts_with("mercredi"));
+    }
 }

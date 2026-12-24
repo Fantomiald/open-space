@@ -159,8 +159,11 @@ fn add_skill(app: &mut Atrium, id: &str, tx: &mut Tx) {
 /// Shows another agent of the library, or their list where there is room for one thing at a time.
 fn show(_app: &mut Atrium, _id: Option<String>, _tx: &mut Tx) {}
 
-/// Shows the pipeline.
-fn mission(_app: &mut Atrium, _team: &str, _tx: &mut Tx) {}
+/// Shows the pipeline. The page takes the one it is given as it opens.
+fn mission(app: &mut Atrium, team: &str, tx: &mut Tx) {
+    app.act(tx, |desk| desk.open_teams(false, None));
+    app.act(tx, |desk| desk.open_teams(true, Some(team)));
+}
 
 /// The agents of a folder, as the pipelines pick from them.
 pub fn library(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
@@ -177,7 +180,7 @@ pub fn library(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     };
     let missions: Vec<&Team> = app.state.teams.pipelines().teams.iter().filter(|team| team.input.members.iter().any(|member| member.agent.as_deref() == Some(id))).collect();
     let mut layer = vec![];
-    let work = words_of(id, role, small, theme);
+    let work = words_of(id, role, theme);
     let side = side(id, role, &missions, theme, &mut layer);
     let sheet = if small {
         col().w_full().gap(sizes::GAP).child(work).child(side)
@@ -221,7 +224,7 @@ fn head(id: &str, stored: &LibraryAgent, role: &Role, small: bool, theme: &Theme
     }
     let back = small.then(|| icon_button("role-back", t().settings.close, icons::chevron_left()).on_press(|app: &mut Atrium, tx: &mut Tx| show(app, None, tx)).build(theme));
     let head = row().key("role-head").w_full().min_h(48.0).pl(16.0).pr(12.0).py(6.0).gap(12.0).items_center().radius(sizes::RADIUS_LG).fill(c.head).border(1.0, c.border);
-    let head = head.children(back).child(face).child(col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).children(about));
+    let head = head.children(back).children((!small).then_some(face)).child(col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).children(about));
     head.child(row().gap(8.0).items_center().children(buttons))
 }
 
@@ -230,7 +233,7 @@ fn label(words: &str, theme: &Theme) -> El {
 }
 
 /// The name and the instructions.
-fn words_of(id: &str, role: &Role, small: bool, theme: &Theme) -> El {
+fn words_of(id: &str, role: &Role, theme: &Theme) -> El {
     let words = &t().teams.agents;
     let [a, b, d, e] = [(); 4].map(|()| id.to_owned());
     let name = Field::new("role-name", words.name, &role.name).placeholder(words.role_placeholder).tall().on_edit(move |app: &mut Atrium| &mut self::role(app, &a).name).on_change(
@@ -243,7 +246,7 @@ fn words_of(id: &str, role: &Role, small: bool, theme: &Theme) -> El {
     );
     let prompt = Field::new("role-prompt", words.prompt, &role.prompt)
         .placeholder(words.prompt_placeholder)
-        .rows(if small { 9 } else { 17 }, 400)
+        .rows(9, 400)
         .on_edit(move |app: &mut Atrium| &mut self::role(app, &d).prompt)
         .on_change(move |app: &mut Atrium, tx| {
             let role = self::role(app, &e);

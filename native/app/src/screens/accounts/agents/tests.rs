@@ -136,7 +136,7 @@ impl Bench {
     }
 
     fn open(&mut self) {
-        self.rt.update(|app, tx| open_catalog(app, tx));
+        self.rt.update(open_catalog);
         self.draw();
     }
 
@@ -430,6 +430,9 @@ fn a_role_of_ones_own_is_removed_after_a_second_press_that_names_its_pipelines()
         "lead": { "name": "Lena", "prompt": "", "model": "", "effort": "" }, "members": [member] });
     bench.hears(&json!({ "t": "teams", "state": { "teams": [team], "runs": [] } }));
     assert!(bench.reads("Fridays"));
+    bench.click("role-mission-team00000001");
+    let ui = bench.rt.state.state.desk.ui();
+    assert!(ui.teams_open && ui.team_id.as_deref() == Some("team00000001"), "its pipeline opens");
     bench.click("role-remove");
     assert_eq!(bench.said(), Vec::<Value>::new());
     assert!(bench.reads(&(t().teams.agents.used_in)("Release")));
