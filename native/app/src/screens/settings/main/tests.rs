@@ -166,6 +166,11 @@ impl Desk {
     /// The settings sent, all of them together.
     fn changes(&mut self) -> Vec<Value> {
         self.wait(0.7);
+        self.saved()
+    }
+
+    /// The same, without waiting for them. The other screens ask for things of their own, when they want.
+    fn saved(&self) -> Vec<Value> {
         self.asked().into_iter().filter(|message| message["t"] == "preferences").map(|message| message["preferences"].clone()).collect()
     }
 
@@ -352,7 +357,7 @@ fn a_change_is_saved_a_moment_after_the_last_one() {
     let mut desk = Desk::at(SettingsSection::General);
     desk.click("timestamps-switch");
     desk.click("turnDuration-switch");
-    assert_eq!(desk.asked(), Vec::<Value>::new(), "not at each click");
+    assert_eq!(desk.saved(), Vec::<Value>::new(), "not at each click");
     assert!(desk.heard().contains(t().common.save.pending));
     assert_eq!(desk.changes(), [json!({ "timestamps": true, "turnDuration": true })]);
     assert!(desk.heard().contains(t().common.save.saved));
@@ -363,7 +368,7 @@ fn closing_the_settings_saves_what_was_waiting() {
     let mut desk = Desk::at(SettingsSection::General);
     desk.click("timestamps-switch");
     desk.close();
-    assert_eq!(desk.asked(), [json!({ "t": "preferences", "preferences": { "timestamps": true } })]);
+    assert_eq!(desk.saved(), [json!({ "timestamps": true })]);
     assert!(desk.rt.state.settings.draft.as_ref().is_none_or(super::Draft::is_saved));
 }
 
@@ -377,7 +382,13 @@ fn a_wrong_value_is_kept_with_its_reason_until_it_is_right() {
     // closed on it: said again, and still there
     desk.close();
     assert_eq!(desk.toasts(), [why]);
+    // the toast stays on screen for a while with the same words: only the field's own are looked for below
+    desk.rt.update(|app, tx| {
+        let id = app.state.desk.ui().toasts[0].id;
+        app.act(tx, |desk| desk.dismiss_toast(id));
+    });
     desk.open(SettingsSection::Connections, None);
+    assert!(desk.heard().contains(why), "the field no longer says why");
     assert_eq!(desk.rt.state.settings.fields.hooks_address.text, "hooks");
     for _ in 0.."hooks".len() {
         desk.click("hooksAddress-field");
@@ -571,7 +582,10 @@ fn a_style_is_shown_at_once_and_its_colours_changed() {
 
 #[test]
 fn the_logs_are_asked_while_they_are_shown() {
-    let kinds = |desk: &Desk| desk.asked().iter().map(|message| message["t"].as_str().unwrap_or_default().to_owned()).collect::<Vec<_>>();
+    let kinds = |desk: &Desk| {
+        let kinds = desk.asked().into_iter().map(|message| message["t"].as_str().unwrap_or_default().to_owned());
+        kinds.filter(|kind| kind.ends_with("Logs")).collect::<Vec<_>>()
+    };
     let mut desk = Desk::at(SettingsSection::General);
     desk.click("settings-to-logs");
     assert_eq!(kinds(&desk), ["getLogs"]);
@@ -584,7 +598,7 @@ fn the_logs_are_asked_while_they_are_shown() {
     desk.gone();
     desk.up.store(true, Ordering::SeqCst);
     desk.hears(&hello(json!({})));
-    assert!(kinds(&desk).contains(&"getLogs".to_owned()));
+    assert_eq!(kinds(&desk), ["getLogs"]);
     desk.click("settings-to-general");
     assert_eq!(kinds(&desk), ["stopLogs"]);
 }
