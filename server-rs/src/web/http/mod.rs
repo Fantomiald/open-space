@@ -23,7 +23,7 @@ mod upgrade;
 
 use std::cell::RefCell;
 use std::convert::Infallible;
-use std::io;
+use std::io::{self, Write as _};
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -251,12 +251,25 @@ pub fn logged_path(target: &str) -> String {
     if target.len() > first.len() { format!("{first}/…") } else { first.to_owned() }
 }
 
+/// A panic says where it happened, never what it carried: a key may be in it, and the error output is a log.
+pub fn quiet_panics() {
+    std::panic::set_hook(Box::new(|panic| {
+        let place = panic.location().map_or_else(String::new, |place| format!(" at {}:{}", place.file(), place.line()));
+        // not eprintln!, which panics once the pipe behind stderr is gone
+        let _ = writeln!(io::stderr(), "  !  panicked{place}");
+    }));
+}
+
 pub struct Server {
     options: Options,
 }
 
 impl Server {
     pub fn new(options: Options) -> Rc<Self> {
+        // for the whole program, once it serves; a test keeps what its own panics say
+        if !cfg!(test) {
+            quiet_panics();
+        }
         Rc::new(Self { options })
     }
 
@@ -311,7 +324,8 @@ impl Server {
         let error = match handled.await {
             Ok(Ok(response) | Err(Stop::Answered(response))) => return response,
             Ok(Err(Stop::Failed(error))) => error.to_string(),
-            Err(error) => error.to_string(),
+            // a handler that panicked: what it carried may be a key
+            Err(_) => "its handler panicked".to_owned(),
         };
         self.log(&failed, Some(&error));
         reply::empty(StatusCode::INTERNAL_SERVER_ERROR)

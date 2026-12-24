@@ -2,6 +2,7 @@
 
 mod agents;
 mod app;
+mod panics;
 mod phone;
 mod sockets;
 
