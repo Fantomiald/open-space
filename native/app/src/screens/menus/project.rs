@@ -15,6 +15,11 @@ fn projects(app: &Atrium) -> Vec<Project> {
     projects_of(app.state.sessions(), app.state.store.seen(), &app.state.teams.pipelines().runs, |id| app.state.store.machine(id).map(|machine| machine.listed.name.as_str()))
 }
 
+/// The tick of the one chosen comes before its name, and the others keep its place.
+fn tick(on: bool) -> El {
+    if on { icons::check() } else { el() }
+}
+
 /// The localized choices, or none when the web component would not be shown.
 fn menu(projects: &[Project], picked: &str) -> Option<MenuItems> {
     if projects.len() < 2 {
@@ -24,7 +29,12 @@ fn menu(projects: &[Project], picked: &str) -> Option<MenuItems> {
     let picked = active_project(projects, picked);
     let total = projects.iter().map(|project| project.count).sum::<usize>();
     let mut menu = MenuItems::new(words.projects).item(
-        Item::new(words.all_projects).key("all").badge(total.to_string()).radio(picked.is_empty()).on_select(|app: &mut Atrium, tx| app.act(tx, |desk| desk.set_project(""))),
+        Item::new(words.all_projects)
+            .key("all")
+            .badge(total.to_string())
+            .icon(tick(picked.is_empty()))
+            .radio(picked.is_empty())
+            .on_select(|app: &mut Atrium, tx| app.act(tx, |desk| desk.set_project(""))),
     );
     for project in projects {
         let folder = project.folder.clone();
@@ -32,6 +42,8 @@ fn menu(projects: &[Project], picked: &str) -> Option<MenuItems> {
             Item::new(project.name.clone())
                 .key(project.folder.clone())
                 .badge(project.count.to_string())
+                .waits(project.waiting)
+                .icon(tick(picked == project.folder))
                 .help((words.project_title)(&project.path, project.waiting))
                 .radio(picked == project.folder)
                 .on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.set_project(&folder))),

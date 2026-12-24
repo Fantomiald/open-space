@@ -3,8 +3,8 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{Cx, El, Key, KeyEvent, PointerKind, PointerPress, Tx, el};
-use rune_kit::{Kit, MenuCheckPlacement, MenuMetrics, MenuState, PopupRowMetrics, Radius};
+use rune::{Color, Cx, El, Key, KeyEvent, PointerKind, PointerPress, Tx, el};
+use rune_kit::{Kit, MenuMetrics, MenuState, PopupRowMetrics, Radius};
 
 use crate::kit::over::over;
 use crate::theme::{Theme, sizes};
@@ -179,7 +179,8 @@ impl Place for Menus {
                     return None;
                 }
                 let content = (open.items)(app);
-                let mut menu = content.build(&open.key).modal(false).open_state(&open.state, |app: &mut Atrium| {
+                let least = if matches!(open.anchor, Anchor::At(..)) { 212.0 } else { 240.0 };
+                let mut menu = content.build(&open.key, least, &app.look.theme, cx).modal(false).open_state(&open.state, |app: &mut Atrium| {
                     let Some(Open::Menu(open)) = &mut app.menus.open else { unreachable!() };
                     &mut open.state
                 });
@@ -188,7 +189,10 @@ impl Place for Menus {
                 }
                 menu = menu.focus_return(open.return_to.clone());
                 let mut layer = vec![];
-                menu.build_overlay(&kit(&app.look.theme), &mut layer);
+                let mut kit = kit(&app.look.theme);
+                // its chevrons: `items` draws the page's
+                kit.c.text_faint = Color::TRANSPARENT;
+                menu.build_overlay(&kit, &mut layer);
                 Some(over(el(), layer).absolute(0.0, 0.0).w_full().h_full())
             }
             Some(Open::Picker(open)) => pickers::overlay(app, open, cx),
@@ -218,7 +222,7 @@ fn kit(theme: &Theme) -> Kit {
     kit.c.icon_muted = c.text_secondary;
     kit.c.icon_faint = c.text_muted;
     kit.c.icon_accent = c.accent;
-    kit.c.border_muted = c.border;
+    kit.c.border_muted = c.tint_2;
     kit.c.border_base = c.line;
     kit.c.border_strong = c.line;
     kit.c.border_focus = c.focus;
@@ -254,12 +258,12 @@ fn kit(theme: &Theme) -> Kit {
     let menu = MenuMetrics::kit(&kit);
     kit.metrics.menu = Some(MenuMetrics {
         padding: 4.0,
-        standard_padding: 4.0,
+        separator_above: 4.0,
+        separator_below: 4.0,
         border_width: 1.0,
         border_color: Some(c.line),
         fill: Some(c.field),
-        check_placement: MenuCheckPlacement::Leading,
-        check_color: Some(c.text),
+        check_color: Some(Color::TRANSPARENT),
         selected_fill: Some(c.tint_2),
         ..menu
     });

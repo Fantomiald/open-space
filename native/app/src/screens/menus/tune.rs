@@ -164,7 +164,7 @@ pub(super) struct OpenTune {
 /// What is typed in the panel. Not in `OpenTune`: a field may still be drawn in the frame that closes it.
 #[derive(Default)]
 pub(super) struct Typed {
-    find: TextEdit,
+    pub(super) find: TextEdit,
     model: TextEdit,
 }
 
@@ -218,14 +218,8 @@ fn toggle(app: &mut Atrium, tx: &mut Tx, key: &str, tuning: &Tunings, emit: &Emi
     tx.focus_when_shown(format!("{key}-{first}"), false);
     let sent = read.agent_chosen.clone();
     app.menus.typed = Typed { model: TextEdit::new(&sent), ..Typed::default() };
-    app.menus.open = Some(Open::Tune(Box::new(OpenTune {
-        key: key.to_owned(),
-        window: tx.window_key().map(str::to_owned),
-        tuning: tuning.clone(),
-        emit: emit.clone(),
-        list: None,
-        sent,
-    })));
+    app.menus.open =
+        Some(Open::Tune(Box::new(OpenTune { key: key.to_owned(), window: tx.window_key().map(str::to_owned), tuning: tuning.clone(), emit: emit.clone(), list: None, sent })));
 }
 
 fn opened(app: &mut Atrium) -> Option<&mut OpenTune> {
@@ -407,12 +401,12 @@ fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
     if tuning.ultracode { body.child(turning(theme, sizes::RADIUS_MD)) } else { body }
 }
 
-/// A title over a choice, and the steps of an effort.
+/// A title over a choice.
 const MARK: TextStyle = TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM).lh(sizes::TEXT_2XS * sizes::LEADING);
 const WIDTH: f32 = 336.0;
 const LIST_WIDTH: f32 = 304.0;
 /// from a row to the edge of the panel
-const INSET: f32 = 5.0;
+const INSET: f32 = 4.0;
 
 pub(super) fn overlay(app: &Atrium, open: &OpenTune, cx: &mut Cx<Atrium>) -> Option<El> {
     if open.window.as_deref() != cx.window_key() {
@@ -508,10 +502,9 @@ fn segments(key: &str, name: &str, choices: Vec<Segment>, chosen: Option<usize>,
         let on = chosen == Some(at);
         let ink = if on { c.text } else { c.text_muted };
         let hot = choice.heat.as_deref().and_then(|effort| heat(effort, c)).filter(|_| on);
-        let style = if choice.heat.is_some() { MARK.mono() } else { sizes::LABEL };
-        let words = text(choice.name.clone()).key("words").font(style).color(hot.map_or(ink, |(color, _)| color)).truncate().shrink().a11y_hidden();
+        let words = text(choice.name.clone()).key("words").font(sizes::LABEL).color(hot.map_or(ink, |(color, _)| color)).truncate().shrink().a11y_hidden();
         let words = if on || choice.disabled { words } else { words.group_color(c.text) };
-        let mut body = row().h(sizes::HEIGHT_SMALL).px(4.0).items_center().justify_center().radius(sizes::RADIUS_SM).hover_group().child(words);
+        let mut body = row().h(sizes::HEIGHT_SMALL).px(1.0).items_center().justify_center().radius(sizes::RADIUS_SM).hover_group();
         body = if columns.is_some() { body.w(quarter) } else { body.grow(1.0).flex_basis(0.0).min_w(0.0) };
         body = match hot {
             Some((color, glow)) => {
@@ -519,13 +512,14 @@ fn segments(key: &str, name: &str, choices: Vec<Segment>, chosen: Option<usize>,
                 let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: color.alpha(0.45), inset: true };
                 let shine = |blur: f32, spread, alpha| Shadow { x: 0.0, y: 0.0, blur, spread, color: color.alpha(alpha), inset: false };
                 let body = body.linear_gradient(std::f32::consts::FRAC_PI_2, lit).box_shadow(edge).box_shadow(shine(glow, glow / 4.0, 0.45));
-                // the highest one breathes
-                let breath = || el().absolute(0.0, 0.0).w_full().h_full().radius(sizes::RADIUS_SM).box_shadow(shine(18.0, 4.0, 0.6)).looping(LoopSpec::opacity(1.4, 0.0, 0.0, 1.0));
-                body.children((choice.heat.as_deref() == Some("max")).then(|| breath().inert().a11y_hidden()))
+                // the highest one breathes, under its words
+                let breath = el().absolute(0.0, 0.0).w_full().h_full().radius(sizes::RADIUS_SM).box_shadow(shine(18.0, 4.0, 0.3)).looping(LoopSpec::opacity(1.4, 0.0, 0.0, 1.0));
+                body.children((choice.heat.as_deref() == Some("max")).then(|| breath.inert().a11y_hidden()))
             }
             None if on => body.fill(c.tint_2),
             None => body,
         };
+        body = body.child(words);
         body = match choice.help {
             Some(help) => body.help(help),
             None => body.help_when_descendant_truncated("words", choice.name.clone(), None),
@@ -692,7 +686,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Atrium) -> Vec<
             // from one edge of the panel to the other
             shown.push(el().key(format!("line{at}")).h(1.0).mx(-4.0).fill(c.tint_2));
         }
-        shown.push(col().key(format!("section{at}")).w_full().pb(4.0).children(section));
+        shown.push(col().key(format!("section{at}")).w_full().gap(2.0).pb(4.0).children(section));
     }
     shown
 }

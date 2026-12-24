@@ -6,13 +6,13 @@ use atrium_core::help::format::{folder_name, home_relative, is_absolute_folder, 
 use atrium_core::protocol::{LibraryAgent, Team};
 use atrium_core::state::list::folders::match_folders;
 use atrium_core::words::t;
-use rune::{Align, Cx, El, Key, KeyEvent, Side, TextEdit, Tx, el, row};
-use rune_kit::{Kit, PopupItem, PopupList, TextInput};
+use rune::{Align, Cx, El, Key, KeyEvent, Side, TextEdit, TextStyle, Tx, el, row, text};
+use rune_kit::{PopupItem, PopupList, TextInput};
 
 use super::Open;
-use crate::kit::Button;
 use crate::kit::over::over;
-use crate::theme::sizes;
+use crate::kit::{Button, Field, Tone};
+use crate::theme::{Colors, Theme, sizes};
 use crate::{Atrium, icons};
 
 /// The person or pipeline which takes a session.
@@ -84,9 +84,47 @@ struct Choice {
 
 struct Row {
     item: PopupItem,
+    looks: Looks,
     choice: Option<Choice>,
     #[allow(dead_code)] // read by the headless assertions
     selected: bool,
+}
+
+/// What is seen of a row: Rune's has the role, the keys and the pointer.
+#[derive(Clone, Default)]
+struct Looks {
+    name: String,
+    hint: String,
+    /// a path
+    code: bool,
+    title: bool,
+    /// the hint right after the name, and no more
+    close: bool,
+}
+
+impl Looks {
+    fn draw(self, c: &Colors) -> El {
+        let caption = |weight| TextStyle::new(sizes::TEXT_2XS, weight).lh(sizes::TEXT_2XS * sizes::LEADING);
+        let (name, hint, ink) = match (self.title, self.close) {
+            (true, _) => (caption(sizes::MEDIUM), caption(sizes::REGULAR), c.text_muted),
+            (_, true) => (TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM), sizes::SMALL, c.text),
+            _ => (sizes::BODY, sizes::SMALL, c.text),
+        };
+        let hint = if self.code { hint.mono() } else { hint };
+        let name = text(self.name).font(name).color(ink).truncate();
+        let hint = text(self.hint).font(hint).color(c.text_muted).truncate().shrink().min_w(0.0);
+        let between = if self.close { el() } else { el().grow(1.0) };
+        row().min_w(0.0).gap(8.0).items_center().child(name.max_w(240.0)).child(between).child(hint)
+    }
+}
+
+/// `name` and what is said after it, read out as one.
+fn both(name: &str, hint: &str) -> String {
+    if hint.is_empty() { name.to_owned() } else { format!("{name}, {hint}") }
+}
+
+fn small(icon: El) -> El {
+    icons::sized(icon, sizes::ICON_SM)
 }
 
 #[derive(Default)]
@@ -187,8 +225,8 @@ impl Content {
                     empty: t().composer.folder_menu.none.into(),
                     anchor: format!("{key}-trigger"),
                     side: Side::Bottom,
-                    width: 320.0,
-                    max_height: 360.0,
+                    width: 416.0,
+                    max_height: 480.0,
                     active,
                     visible: state.open,
                 }
@@ -206,8 +244,8 @@ impl Content {
                     empty: t().composer.folder_menu.none.into(),
                     anchor: key.into(),
                     side: if props.field { Side::Bottom } else { Side::Top },
-                    width: 320.0,
-                    max_height: 240.0,
+                    width: if props.field { 0.0 } else { 448.0 },
+                    max_height: 352.0,
                     active,
                     visible,
                 }
@@ -223,8 +261,8 @@ impl Content {
                     empty: t().composer.person_picker.none.into(),
                     anchor: format!("{key}-trigger"),
                     side: Side::Bottom,
-                    width: 320.0,
-                    max_height: 360.0,
+                    width: 384.0,
+                    max_height: 480.0,
                     active,
                     visible: state.open,
                 }
@@ -257,23 +295,26 @@ impl Content {
 fn marked(mut item: PopupItem, selected: bool) -> PopupItem {
     item = item.selected(selected);
     if selected {
-        item = item.trailing(icons::check());
+        item = item.trailing(small(icons::check()));
     }
     item
 }
 
 fn folder_row(path: &str, id: String, selected: bool, hint: String, default: bool) -> Row {
     let emission = if default { String::new() } else { home_relative(path) };
-    let item = PopupItem::new(id.clone(), folder_name(path)).description(hint).leading(icons::folder());
-    Row { item: marked(item, selected), choice: Some(Choice { id, emission: Emission::Folder(emission) }), selected }
+    let name = folder_name(path).to_owned();
+    let item = PopupItem::new(id.clone(), both(&name, &hint)).leading(small(icons::folder()));
+    Row {
+        item: marked(item, selected),
+        looks: Looks { name, hint, code: !default, ..Looks::default() },
+        choice: Some(Choice { id, emission: Emission::Folder(emission) }),
+        selected,
+    }
 }
 
-fn header(id: &str, label: &str) -> Row {
-    Row { item: PopupItem::section_header(id, label), choice: None, selected: false }
-}
-
-fn header_hint(id: &str, label: &str, hint: &str) -> Row {
-    Row { item: PopupItem::section_header(id, label).description(hint), choice: None, selected: false }
+fn header(id: &str, label: &str, hint: &str) -> Row {
+    let looks = Looks { name: label.to_owned(), hint: hint.to_owned(), title: true, ..Looks::default() };
+    Row { item: PopupItem::section_header(id, both(label, hint)).height(28.0), looks, choice: None, selected: false }
 }
 
 fn folder_menu_model(props: &FolderMenuProps, query: &str) -> Model {
@@ -288,7 +329,7 @@ fn folder_menu_model(props: &FolderMenuProps, query: &str) -> Model {
             rows.push(folder_row(wanted, format!("typed:{wanted}"), home_relative(wanted) == cwd && !props.value.trim().is_empty(), home_relative(wanted), false));
         }
         if typed || !found.is_empty() {
-            rows.insert(0, header("folders", t().composer.folder_menu.folders));
+            rows.insert(0, header("folders", t().composer.folder_menu.folders, ""));
         }
         for path in found {
             let selected = home_relative(path) == cwd && !props.value.trim().is_empty();
@@ -298,13 +339,13 @@ fn folder_menu_model(props: &FolderMenuProps, query: &str) -> Model {
         let start = home_relative(&props.start_folder);
         let recent: Vec<_> = props.recent.iter().filter(|path| home_relative(path) != start).take(5).collect();
         if !recent.is_empty() {
-            rows.push(header("recent", t().composer.folder_menu.recent));
+            rows.push(header("recent", t().composer.folder_menu.recent, ""));
             for path in recent {
                 let selected = home_relative(path) == cwd && !props.value.trim().is_empty();
                 rows.push(folder_row(path, path.clone(), selected, home_relative(path), false));
             }
         }
-        rows.push(header("default", t().composer.folder_menu.by_default));
+        rows.push(header("default", t().composer.folder_menu.by_default, ""));
         let hint = if props.quick_keys.is_empty() { String::new() } else { (t().composer.folder_menu.quick_hint)(&props.quick_keys) };
         rows.push(folder_row(&props.start_folder, "default".into(), props.value.trim().is_empty(), hint, true));
         // desktop::files::pick_folder is a no-op for now: never offer a Browse row which cannot work.
@@ -319,8 +360,13 @@ fn folder_picker_model(props: &FolderPickerProps, query: &str, typed: bool) -> M
         .map(|path| {
             let relative = home_relative(path);
             let (parent, name) = split_path(&relative);
-            let item = PopupItem::new(path, name).description(without_trailing_separator(parent)).leading(icons::folder());
-            Row { item, choice: Some(Choice { id: path.to_owned(), emission: Emission::Folder(relative) }), selected: false }
+            let (name, hint) = (name.to_owned(), without_trailing_separator(parent).to_owned());
+            Row {
+                item: PopupItem::new(path, both(&name, &hint)),
+                looks: Looks { name, hint, close: true, ..Looks::default() },
+                choice: Some(Choice { id: path.to_owned(), emission: Emission::Folder(relative) }),
+                selected: false,
+            }
         })
         .collect();
     Model { rows }
@@ -336,8 +382,9 @@ fn person_model(props: &PersonPickerProps, query: &str) -> Model {
     if matches(words.auto, words.auto_hint) {
         let who = Who::Auto;
         let selected = props.chosen == who;
-        let item = PopupItem::new("auto", words.auto).description(words.auto_hint).leading(icons::person()).disabled(disabled(&who));
-        rows.push(Row { item: marked(item, selected), choice: Some(Choice { id: "auto".into(), emission: Emission::Who(who) }), selected });
+        let item = PopupItem::new("auto", both(words.auto, words.auto_hint)).leading(small(icons::person())).disabled(disabled(&who));
+        let looks = Looks { name: words.auto.into(), hint: words.auto_hint.into(), ..Looks::default() };
+        rows.push(Row { item: marked(item, selected), looks, choice: Some(Choice { id: "auto".into(), emission: Emission::Who(who) }), selected });
     }
 
     let pipelines: Vec<_> = props
@@ -349,13 +396,14 @@ fn person_model(props: &PersonPickerProps, query: &str) -> Model {
         })
         .collect();
     if !pipelines.is_empty() {
-        rows.push(header_hint("pipelines", words.pipelines, words.pipelines_hint));
+        rows.push(header("pipelines", words.pipelines, words.pipelines_hint));
         for team in pipelines {
             let who = Who::Pipeline(team.id.clone());
             let selected = props.chosen == who;
             let hint = (words.agent_count)(team.input.members.len() as f64);
-            let item = PopupItem::new(format!("pipeline-{}", team.id), &team.input.name).description(hint).leading(icons::pipeline()).disabled(disabled(&who));
-            rows.push(Row { item: marked(item, selected), choice: Some(Choice { id: format!("pipeline-{}", team.id), emission: Emission::Who(who) }), selected });
+            let item = PopupItem::new(format!("pipeline-{}", team.id), both(&team.input.name, &hint)).leading(small(icons::pipeline())).disabled(disabled(&who));
+            let looks = Looks { name: team.input.name.clone(), hint, ..Looks::default() };
+            rows.push(Row { item: marked(item, selected), looks, choice: Some(Choice { id: format!("pipeline-{}", team.id), emission: Emission::Who(who) }), selected });
         }
     }
 
@@ -369,14 +417,15 @@ fn person_model(props: &PersonPickerProps, query: &str) -> Model {
         })
         .collect();
     if !agents.is_empty() {
-        rows.push(header("agents", words.agents));
+        rows.push(header("agents", words.agents, ""));
         for agent in agents {
             let who = Who::Agent(agent.agent.id.clone());
             let selected = props.chosen == who;
             let role = &agent.agent.role;
             let hint = if role.trim().to_lowercase() == agent.agent.name.trim().to_lowercase() { "" } else { role };
-            let item = PopupItem::new(format!("agent-{}", agent.agent.id), &agent.agent.name).description(hint).leading(icons::agent()).disabled(disabled(&who));
-            rows.push(Row { item: marked(item, selected), choice: Some(Choice { id: format!("agent-{}", agent.agent.id), emission: Emission::Who(who) }), selected });
+            let item = PopupItem::new(format!("agent-{}", agent.agent.id), both(&agent.agent.name, hint)).leading(small(icons::agent())).disabled(disabled(&who));
+            let looks = Looks { name: agent.agent.name.clone(), hint: hint.into(), ..Looks::default() };
+            rows.push(Row { item: marked(item, selected), looks, choice: Some(Choice { id: format!("agent-{}", agent.agent.id), emission: Emission::Who(who) }), selected });
         }
     }
     Model { rows }
@@ -536,11 +585,11 @@ fn blur_external(app: &mut Atrium, key: &str, content: Content) {
     close(app, key);
 }
 
-/// None in the frame that closes it.
-fn search_edit<'a>(app: &'a mut Atrium, key: &str) -> Option<&'a mut TextEdit> {
+/// In the frame that closes it, one that nobody reads.
+fn search_edit<'a>(app: &'a mut Atrium, key: &str) -> &'a mut TextEdit {
     match &mut app.menus.open {
-        Some(Open::Picker(open)) if open.key == key => Some(&mut open.state.query),
-        _ => None,
+        Some(Open::Picker(open)) if open.key == key => &mut open.state.query,
+        _ => &mut app.menus.typed.find,
     }
 }
 
@@ -634,26 +683,28 @@ fn handle_key(app: &mut Atrium, tx: &mut Tx, key: &str, event: &KeyEvent, conten
     }
 }
 
-fn search_header(key: &str, search: Search, content: Content, kit: &Kit) -> El {
+fn search_header(key: &str, search: Search, content: Content, theme: &Theme) -> El {
     let edited = key.to_owned();
     let changed = key.to_owned();
     let keys = key.to_owned();
-    let input = TextInput::new(&search.edit)
-        .label(search.label)
+    let field = Field::new(format!("{key}-search"), search.label, &search.edit)
         .placeholder(search.placeholder)
-        .select_all_on_focus(true)
-        .on_edit_opt(move |app: &mut Atrium| search_edit(app, &edited))
+        .icon(icons::search())
+        .tall()
+        .on_edit(move |app: &mut Atrium| search_edit(app, &edited))
         .on_change(move |app: &mut Atrium, _| search_changed(app, &changed))
-        .on_key(move |app: &mut Atrium, event, tx| handle_key(app, tx, &keys, event, content.clone()))
-        .build(kit)
-        .key(format!("{key}-search"))
-        .w_full();
-    row().padding(8.0).gap(6.0).items_center().child(icons::sized(icons::search(), sizes::ICON_SM).color(kit.c.text_muted)).child(input.grow(1.0).min_w(0.0))
+        .on_key(move |app: &mut Atrium, event, tx| handle_key(app, tx, &keys, event, content.clone()));
+    el().w_full().px(8.0).pt(8.0).child(field.build(theme))
 }
 
-fn build(key: &str, content: &Content, view: View, kit: &Kit, layer: &mut Vec<El>) {
+fn build(key: &str, content: &Content, view: View, theme: &Theme, cx: &Cx<Atrium>, layer: &mut Vec<El>) {
     let View { model, search, label, empty, anchor, side, width, max_height, active, .. } = view;
-    let rows = model.rows.into_iter().map(|row| row.item).collect::<Vec<_>>();
+    let c = &theme.colors;
+    let rows = model.rows.into_iter().map(|row| row.item.label_with(row.looks.draw(c))).collect::<Vec<_>>();
+    // under a field of a form, as wide as it
+    let width = if width > 0.0 { width } else { cx.layout_size(&anchor).map_or(320.0, |[width, _]| width) }.min(cx.window_width() - 16.0);
+    let mut kit = super::kit(theme);
+    kit.c.icon_base = c.text_secondary;
     let active_key = key.to_owned();
     let choose_key = key.to_owned();
     let close_key = key.to_owned();
@@ -666,15 +717,17 @@ fn build(key: &str, content: &Content, view: View, kit: &Kit, layer: &mut Vec<El
         .active(active)
         .empty_message(empty)
         .label(label)
+        .padding(if search.is_some() { 8.0 } else { 4.0 })
+        .header_divider(false)
         .non_blocking_dismiss(true)
         .exclude_anchor_press(true)
         .on_active(move |app: &mut Atrium, at| set_active(app, &active_key, at))
         .on_choose(move |app: &mut Atrium, id, tx| choose(app, tx, &choose_key, id))
         .on_close(move |app: &mut Atrium| close(app, &close_key));
     if let Some(search) = search {
-        list = list.header(search_header(key, search, content.clone(), kit));
+        list = list.header(search_header(key, search, content.clone(), theme));
     }
-    list.build(kit, layer);
+    list.build(&kit, layer);
 }
 
 pub(crate) fn overlay(app: &Atrium, open: &OpenPicker, cx: &mut Cx<Atrium>) -> Option<El> {
@@ -686,7 +739,7 @@ pub(crate) fn overlay(app: &Atrium, open: &OpenPicker, cx: &mut Cx<Atrium>) -> O
         return None;
     }
     let mut layer = Vec::new();
-    build(&open.key, &open.content, view, &super::kit(&app.look.theme), &mut layer);
+    build(&open.key, &open.content, view, &app.look.theme, cx, &mut layer);
     Some(over(el(), layer).absolute(0.0, 0.0).w_full().h_full())
 }
 
@@ -702,8 +755,8 @@ pub fn folder_menu(app: &Atrium, key: impl Into<String>, props: impl Fn(&Atrium)
     let toggle = key.clone();
     Button::new(format!("{key}-trigger"), folder_name(&cwd))
         .icon(icons::folder())
-        .after(icons::chevron_down())
-        .small()
+        .after(small(icons::chevron_down()))
+        .tone(Tone::Quiet)
         .disabled(current.disabled)
         .help(current.title.unwrap_or_else(|| cwd.clone()))
         .on_press(move |app: &mut Atrium, tx: &mut Tx| show(app, tx, toggle.clone(), open.clone(), true))
@@ -747,6 +800,8 @@ pub fn folder_picker(
     let key_key = key.clone();
     let focus_key = key.clone();
     let blur_key = key.clone();
+    let mut kit = super::kit(&app.look.theme);
+    kit.radius.md = sizes::RADIUS_MD;
     let input = TextInput::new(&shown)
         .label(t().composer.folder_picker.label)
         .placeholder(placeholder)
@@ -760,7 +815,7 @@ pub fn folder_picker(
             }
         })
         .on_blur(move |app: &mut Atrium, _| blur_external(app, &blur_key, blurred.clone()))
-        .build(&super::kit(&app.look.theme))
+        .build(&kit)
         .key(key.clone())
         .help(if current.value.is_empty() { current.placeholder.clone() } else { current.value.clone() });
     if current.field { input.w_full() } else { input }
@@ -792,8 +847,8 @@ pub fn person_picker(app: &Atrium, key: impl Into<String>, props: impl Fn(&Atriu
     let toggle = key.clone();
     Button::new(format!("{key}-trigger"), label.clone())
         .icon(icon)
-        .after(icons::chevron_down())
-        .small()
+        .after(small(icons::chevron_down()))
+        .tone(Tone::Quiet)
         .help(title)
         .on_press(move |app: &mut Atrium, tx: &mut Tx| show(app, tx, toggle.clone(), open.clone(), true))
         .build(&app.look.theme)
@@ -1067,7 +1122,10 @@ mod tests {
     fn outside_press_closes_without_swallowing_the_underlying_action() {
         let mut rt = runtime();
         click(&mut rt, "folders-trigger");
-        click(&mut rt, "outside");
+        // clear of the menu, which covers the middle
+        rt.pointer_down(480.0, 390.0);
+        rt.pointer_up(480.0, 390.0);
+        settle(&mut rt);
         assert_eq!(rt.state.state.desk.ui().project, "outside");
         assert!(!rt.state.menus.is_open());
     }

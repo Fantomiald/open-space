@@ -216,3 +216,34 @@ fn a_danger_row_insides_a_submenu_has_its_separator() {
     assert!(rt.presented("more-sub-menu").is_some(), "the submenu did not open");
     assert_eq!(role_count(&rt, "splitter"), 1);
 }
+
+#[test]
+fn what_ends_a_row_is_at_the_edge_of_the_menu_which_keeps_its_width() {
+    let mut rt = window((700.0, 400.0));
+    let rows = |_: &Atrium| {
+        MenuItems::new("Actions")
+            .item(Item::new("A name far longer than the least width of this menu").key("long").shortcut("F"))
+            .item(Item::new("On").key("on").checked(true))
+            .item(Item::new("More").key("more").submenu(vec![Item::new("One").key("one").radio(true), Item::new("Two").key("two").radio(false)]))
+    };
+    rt.update(|app, tx| Menus::show(app, "actions".into(), Anchor::At(20.0, 20.0), Rc::new(rows), tx, false));
+    let mut widths = vec![];
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        widths.push(rt.presented("actions-menu").expect("the menu").0[2]);
+    }
+    assert!(widths[0] > 240.0 && widths.iter().all(|width| (width - widths[0]).abs() < 0.6), "{widths:?}");
+    let ([x, _, w, _], [left, _, across, _]) = (rt.presented("switch").expect("the switch").0, rt.presented("on").expect("its row").0);
+    assert!((left + across - 8.0 - x - w).abs() < 0.6, "the switch ends at {}, its row at {}", x + w, left + across);
+}
+
+#[test]
+fn a_row_is_read_out_by_its_name() {
+    let mut rt = window((400.0, 300.0));
+    open(&mut rt, 20.0, 20.0);
+    let tree = rt.accessibility_json().to_string();
+    for name in ["Alpha", "Beta", "More"] {
+        assert!(tree.contains(&format!("\"{name}\"")), "{name} is not in {tree}");
+    }
+}

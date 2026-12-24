@@ -230,7 +230,8 @@ fn the_arrows_move_along_the_efforts_and_enter_chooses() {
 
 #[test]
 fn the_models_open_beside_the_panel_under_the_pointer_and_close_once_chosen() {
-    let mut desk = Desk::open(json!({}), json!({"models":[{"value":"default","label":"Default (recommended)","efforts":["low"]},{"value":"opus","label":"Opus (latest)","efforts":[]}]}));
+    let mut desk =
+        Desk::open(json!({}), json!({"models":[{"value":"default","label":"Default (recommended)","efforts":["low"]},{"value":"opus","label":"Opus (latest)","efforts":[]}]}));
     desk.hover("tune-model");
     let ([x, y, ..], [left, _, w, _], [_, top, ..]) = (desk.rect("tune-list"), desk.rect("tune-panel"), desk.rect("tune-model"));
     assert!((x - left - w - 8.0).abs() < 1.5 && (y - top).abs() < 1.5, "the list is at {x} {y}, the panel ends at {} and its row at {top}", left + w);
