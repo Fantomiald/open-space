@@ -83,6 +83,8 @@ pub struct Automation {
     rules_seen: RefCell<Option<TagRules>>,
     places_sent: RefCell<String>,
     places_timer: RefCell<Option<AbortHandle>>,
+    /// triggers.json was read: before, no trigger's keys can be told from a deleted one's
+    triggers_read: Cell<bool>,
     /// all that is kept was read: before, a session's news is nobody's
     started: Cell<bool>,
 }
@@ -114,6 +116,7 @@ impl Automation {
             rules_seen: RefCell::default(),
             places_sent: RefCell::default(),
             places_timer: RefCell::default(),
+            triggers_read: Cell::default(),
             started: Cell::default(),
         }
     }
@@ -139,18 +142,36 @@ impl Automation {
     pub async fn use_vault(&self, vault: Rc<Vault>) {
         let file = self.hub.config().data_dir.join("trigger-keys.json");
         let shelf = VaultShelf::new(vault.clone(), ShelfKind::Trigger);
-        let own = self.trigger_keys();
-        if let Some(own) = &own
-            && let Err(error) = migrate_shelf(&file, own.as_ref(), &shelf, &vault).await
-        {
+        let own = self.trigger_keys().unwrap_or_else(|| Rc::new(self.key_file()));
+        if let Err(error) = migrate_shelf(&file, own.as_ref(), &shelf, &vault).await {
             // the file stays the keys' home for this start: the next one tries again
             self.hub.log("cannot move trigger-keys.json into the keys vault", Some(&error));
+            *self.trigger_keys.borrow_mut() = Some(own);
         } else {
             *self.trigger_keys.borrow_mut() = Some(Rc::new(shelf));
         }
         *self.elsewhere.borrow_mut() = None;
         *self.vault.borrow_mut() = Some(vault);
+        self.prune_keys();
         self.vault_changed();
+    }
+
+    fn key_file(&self) -> KeyFile {
+        KeyFile::new(&self.hub.config().data_dir.join("trigger-keys.json"), |message| self.hub.log(message, None))
+    }
+
+    /// Forgets the keys of triggers deleted before their keys went with them, once the triggers are all known: not when
+    /// triggers.json cannot be read, nor while one set aside as damaged is still there (its triggers' keys are to be had
+    /// back with it).
+    fn prune_keys(&self) {
+        let data = self.hub.config().data_dir.clone();
+        if self.triggers_read.get()
+            && whole_triggers_file(&data)
+            && let Some(keys) = self.trigger_keys()
+            && let Err(error) = prune_shelf(keys.as_ref(), |id| self.triggers.get(id).is_some())
+        {
+            self.hub.log("cannot forget the keys of deleted triggers", Some(&error.to_string()));
+        }
     }
 
     /// A key of the vault changed: the names kept beside the data, and the triggers' as the pages show them.
@@ -354,9 +375,11 @@ fn saved<T>(done: io::Result<T>) -> Result<T, String> {
 impl Area for Automation {
     async fn start(&self) -> io::Result<()> {
         let data = self.hub.config().data_dir.clone();
-        let keys = KeyFile::new(&data.join("trigger-keys.json"), |message| self.hub.log(message, None));
-        *self.trigger_keys.borrow_mut() = Some(Rc::new(keys));
-        *self.elsewhere.borrow_mut() = read_vault_owners(&data.join("vault-keys.json"));
+        // a vault opened already holds them
+        if self.vault.borrow().is_none() {
+            *self.trigger_keys.borrow_mut() = Some(Rc::new(self.key_file()));
+            *self.elsewhere.borrow_mut() = read_vault_owners(&data.join("vault-keys.json"));
+        }
 
         self.teams.load();
         {
@@ -371,14 +394,8 @@ impl Area for Automation {
         self.teams.start();
 
         self.triggers.load();
-        // keys of triggers deleted before their keys went with them; not when triggers.json could not be read (its
-        // triggers are unknown)
-        if readable_or_missing(&data.join("triggers.json"))
-            && let Some(keys) = self.trigger_keys()
-            && let Err(error) = prune_shelf(keys.as_ref(), |id| self.triggers.get(id).is_some())
-        {
-            self.hub.log("cannot forget the keys of deleted triggers", Some(&error.to_string()));
-        }
+        self.triggers_read.set(true);
+        self.prune_keys();
         self.triggers.start();
         self.automata.start();
 
@@ -573,9 +590,15 @@ impl Area for Automation {
     }
 }
 
-/// Whether a JSON file reads, or is not there yet.
-fn readable_or_missing(file: &Path) -> bool {
-    match std::fs::read(file) {
+/// Whether triggers.json holds every trigger there is: it was read or never written, and none was set aside.
+fn whole_triggers_file(data: &Path) -> bool {
+    // a damaged one is moved aside as it is loaded (base/stored_file.rs): its name is all that is left of it
+    let aside = |entry: io::Result<std::fs::DirEntry>| entry.is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with("triggers.json.corrupt-"));
+    if std::fs::read_dir(data).is_ok_and(|mut entries| entries.any(aside)) {
+        return false;
+    }
+    // one that could not be moved is still there
+    match std::fs::read(data.join("triggers.json")) {
         Ok(text) => serde_json::from_slice::<serde_json::Value>(&text).is_ok(),
         Err(error) => error.kind() == io::ErrorKind::NotFound,
     }
@@ -1458,6 +1481,10 @@ mod tests {
         }
     }
 
+    async fn vault(folder: &std::path::Path) -> Rc<Vault> {
+        Vault::open(&folder.join("vault.json"), Rc::new(Plain), shared::types::KeysStorage::Keychain, Box::new(|| 0), Box::new(|_| {})).await
+    }
+
     #[tokio::test]
     async fn once_the_vault_is_open_the_triggers_keys_are_kept_there() {
         on_a_folder(|folder| async move {
@@ -1465,12 +1492,62 @@ mod tests {
             let (from, _screen) = page(&app).await;
             let id = saved_trigger(&app, &from, &folder).await.id;
             says(&app, &from, ClientMessage::TriggerKeys { id: id.clone(), entries: vec![key("made-up-4242")] }).await;
-            let vault = Vault::open(&folder.join("vault.json"), Rc::new(Plain), shared::types::KeysStorage::Keychain, Box::new(|| 0), Box::new(|_| {})).await;
+            let vault = vault(&folder).await;
             app.automation.use_vault(vault.clone()).await;
             assert!(!folder.join("trigger-keys.json").exists(), "the file went into the vault");
             assert_eq!(app.automation.trigger_keys().unwrap().names(&id), ["API_TOKEN"]);
             assert_eq!(vault.list().len(), 1);
             assert!(std::fs::read_to_string(folder.join("vault-keys.json")).unwrap().contains(&id));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_damaged_triggers_file_does_not_cost_the_triggers_their_keys() {
+        on_a_folder(|folder| async move {
+            let app = started(&folder).await;
+            let (from, _screen) = page(&app).await;
+            let id = saved_trigger(&app, &from, &folder).await.id;
+            says(&app, &from, ClientMessage::TriggerKeys { id: id.clone(), entries: vec![key("made-up-4242")] }).await;
+            std::fs::write(folder.join("triggers.json"), "{ broken").unwrap();
+            // the file is set aside at this start, and only missing at the next one
+            for _ in 0..2 {
+                let again = started(&folder).await;
+                assert_eq!(again.automation.trigger_keys().unwrap().names(&id), ["API_TOKEN"]);
+            }
+            // a trigger saved since writes the file again: the one set aside still has its keys to get back
+            let again = started(&folder).await;
+            saved_trigger(&again, &from, &folder).await;
+            assert_eq!(started(&folder).await.automation.trigger_keys().unwrap().names(&id), ["API_TOKEN"]);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_vault_opened_before_the_triggers_are_read_keeps_their_keys() {
+        on_a_folder(|folder| async move {
+            let app = started(&folder).await;
+            let (from, _screen) = page(&app).await;
+            let id = saved_trigger(&app, &from, &folder).await.id;
+            says(&app, &from, ClientMessage::TriggerKeys { id: id.clone(), entries: vec![key("made-up-4242")] }).await;
+            let again = test_app(&folder);
+            again.automation.use_vault(vault(&folder).await).await;
+            again.automation.start().await.unwrap();
+            assert_eq!(again.automation.trigger_keys().unwrap().names(&id), ["API_TOKEN"]);
+            assert!(!folder.join("trigger-keys.json").exists(), "the file went into the vault");
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_vault_opened_after_the_start_forgets_the_keys_of_deleted_triggers() {
+        on_a_folder(|folder| async move {
+            let app = started(&folder).await;
+            let vault = vault(&folder).await;
+            let gone = shared::types::VaultScope::Trigger { id: "gone".to_owned() };
+            vault.set("API_TOKEN", gone, &Secret::from("made-up-4242".to_owned()));
+            app.automation.use_vault(vault.clone()).await;
+            assert!(vault.list().is_empty());
         })
         .await;
     }
