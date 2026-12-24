@@ -20,7 +20,8 @@ concurrency:
 jobs:
   speed:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # the server of each side is built in release
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +33,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       # Read now, not from the event: a line added to accept a slowdown counts when the job is run again.
       # Through a file: nothing of the text reaches a script.
       - name: Read the description
