@@ -57,11 +57,13 @@ pub fn until(rt: &mut Runtime<Atrium>, what: &str, done: impl Fn(&Atrium) -> boo
 
 /// Lets the window go on until `many` files are `here`, then a little more: the server was asked for each once.
 pub fn all_come(rt: &mut Runtime<Atrium>, server: &Server, many: usize, here: fn(&Atrium) -> usize) {
-    // 40 sounds take 16 s on Linux with no sound card (a debug build in a container)
-    let end = Instant::now() + Duration::from_secs(60);
+    // Without a screen on Linux, Rune probes a sound with GStreamer on this thread, which at times waits out its own 15 s,
+    // once or more among 40 sounds (a real window does not take that path)
+    let end = Instant::now() + Duration::from_secs(180);
     let mut calm = 0;
     while calm < 20 {
-        assert!(Instant::now() < end, "{} of {many} came, the server heard {} requests", here(&rt.state), server.files_asked());
+        // the time is for the files to come: the draws after are counted, however slow each is
+        assert!(calm > 0 || Instant::now() < end, "{} of {many} came, the server heard {} requests", here(&rt.state), server.files_asked());
         std::thread::sleep(Duration::from_millis(5));
         draw(rt);
         calm = if here(&rt.state) == many { calm + 1 } else { 0 };
