@@ -44,9 +44,9 @@ impl Tab {
         body = body.child(icons::sized(self.icon, sizes::ICON_MD).color(ink).group_color(c.text));
         if self.news {
             let dot = el().key(format!("{}-news", self.key.trim_end_matches("-tab"))).size(7.0, 7.0).radius(3.5).fill(c.permission).box_shadow(halo(c.nav));
-            body = body.child(dot.pin(None, Some(6.0), Some(6.0), None).a11y_hidden());
+            body = body.child(dot.pin(None, Some(7.0), Some(7.0), None).a11y_hidden());
         }
-        body = body.children(self.count.map(|count| count.pin(None, Some(2.0), Some(1.0), None)));
+        body = body.children(self.count.map(|count| count.pin(None, Some(3.0), Some(2.0), None)));
         let help = self.help.map_or_else(|| self.name.clone(), str::to_owned);
         let mut button = headless::Button::new(helped_beside(ring(body.key(self.key), theme).help(help))).label(self.name).pressed(self.pressed);
         if let Some(said) = self.help {
@@ -112,12 +112,13 @@ fn badge(count: usize, hot: bool, signal: Option<SessionsSignal>, pressed: bool,
         Some(SessionsSignal::Ask) => (c.permission, c.accent_text),
         Some(SessionsSignal::Error) => (c.error, c.accent_text),
         Some(SessionsSignal::Finished) => (c.reply, c.accent_text),
-        Some(SessionsSignal::Working) | None => (c.nav.mix(c.text, 0.14), c.text_secondary),
+        Some(SessionsSignal::Working) | None => (c.text.alpha(0.14), c.text_secondary),
     };
     let said = if signal == Some(SessionsSignal::Ask) { "!".to_owned() } else { count.to_string() };
     let words = digits(text(said).font(TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD).lh(15.0))).color(ink);
-    let mut badge = row().h(15.0).min_w(15.0).px(4.0).center().radius(sizes::RADIUS_SM).fill(fill);
-    badge = badge.box_shadow(halo(if pressed { c.panel_selected } else { c.nav })).child(words);
+    let mut badge = row().h(15.0).min_w(15.0).px(4.0).center().radius(sizes::RADIUS_SM).fill(fill).child(words);
+    // the quiet one is seen through: the icon it covers is not
+    badge = row().radius(sizes::RADIUS_SM).fill(c.nav).child(badge).box_shadow(halo(if pressed { c.panel_selected } else { c.nav }));
     if signal == Some(SessionsSignal::Working) {
         let work = c.working;
         let stops = [(0.0, work.alpha(0.0)), (0.6, work.alpha(0.0)), (0.74, work.alpha(0.4)), (0.86, work.mix(Color::WHITE, 0.4)), (0.94, work.alpha(0.0)), (1.0, work.alpha(0.0))];
@@ -190,7 +191,7 @@ fn signal(app: &Atrium) -> Option<El> {
 
 fn card(key: &str, theme: &Theme) -> El {
     let ground = theme.nav_fill();
-    col().key(key.to_owned()).w_full().padding(4.0).gap(2.0).items_center().radius(sizes::RADIUS_LG).linear_gradient(std::f32::consts::PI, ground).border(1.0, theme.colors.border)
+    col().key(key.to_owned()).w_full().padding(5.0).gap(2.0).items_center().radius(sizes::RADIUS_LG).linear_gradient(std::f32::consts::PI, ground).border(1.0, theme.colors.border)
 }
 
 /// The rail, 56 points wide and as tall as the window. `tools` (the search, the usage, the settings) are at its foot,

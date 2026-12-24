@@ -267,7 +267,7 @@ fn chip(app: &Atrium, id: &str, at: usize, tag: &str, hue: usize) -> El {
             app.rail.tags.lit = None;
         }
     };
-    let chip = row().key(format!("tags-{id}-{at}-chip")).h(sizes::HEIGHT_TAG).pl(6.0).pr(4.0).items_center().radius(sizes::RADIUS_SM).border(1.0, c.tint_2).min_w(0.0);
+    let chip = row().key(format!("tags-{id}-{at}-chip")).h(sizes::HEIGHT_TAG).pl(7.0).pr(5.0).items_center().radius(sizes::RADIUS_SM).border(1.0, c.tint_2).min_w(0.0);
     chip.child(name).child(cross).on_hover_change(light.clone()).on_focus_within_change(light)
 }
 
@@ -381,7 +381,7 @@ pub fn session_tags(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     if tags.len() < MAX_TAGS {
         let open = app.shortcuts.tag.as_deref() == Some(id);
         let ink = |el: El| el.color(c.text_muted).group_color(c.text_secondary);
-        let mut add = row().key(format!("tags-{id}-add")).h(22.0).px(6.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).opacity(0.8);
+        let mut add = row().key(format!("tags-{id}-add")).h(sizes::BADGE).px(8.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).opacity(0.8);
         add = add.hover_group().hover_fill(c.text.alpha(0.06)).cursor(Cursor::Pointer).child(ink(icons::sized(icons::plus(), sizes::ICON_XS)));
         if width > COUNT {
             add = add.child(ink(text(words.tag_short).font(small(sizes::TEXT_XS, sizes::MEDIUM))));
@@ -451,8 +451,8 @@ impl Line<'_> {
         if create {
             body = body.child(icons::sized(icons::plus(), sizes::ICON_SM).color(c.text_muted));
         } else {
-            let tick = row().size(14.0, 14.0).center().radius(sizes::RADIUS_XS);
-            let tick = if ticked { tick.fill(c.accent).child(icons::sized(icons::check(), 10.0).color(c.accent_text)) } else { tick.border(1.0, c.tint_4) };
+            let tick = row().size(16.0, 16.0).center().radius(sizes::RADIUS_XS);
+            let tick = if ticked { tick.fill(c.accent).child(icons::sized(icons::check(), sizes::ICON_SM).color(c.accent_text)) } else { tick.border(1.5, c.tint_4) };
             body = body.child(tick).child(dot(tags::hue(&offer.name), theme));
         }
         let name = text(said.clone()).font(sizes::SMALL).color(if create { c.text_secondary } else { c.text }).truncate().grow(1.0).min_w(0.0);
@@ -538,17 +538,17 @@ pub fn tag_editor(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
         list = list.child(Line { offer, index, active: index == active, ticked: has_tag(tagged.tags, &offer.name), digit, full: saved.len() >= MAX_SAVED_TAGS }.build(theme));
     }
 
-    let manage = row().key("tag-pick-manage").h(sizes::HEIGHT_SMALL).px(8.0).items_center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer);
-    let manage = headless::Button::new(ring(manage.child(said(words.manage_tags.to_owned(), c.text_muted)), theme)).label(words.manage_tags);
+    let manage = row().key("tag-pick-manage").h(sizes::HEIGHT).px(8.0).items_center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer);
+    let manage = headless::Button::new(ring(manage.child(text(words.manage_tags).font(sizes::SMALL).color(c.text_muted)), theme)).label(words.manage_tags);
     let manage = manage.on_press(|app: &mut Atrium, tx: &mut Tx| {
         app.shortcuts.tag = None;
         app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Tags), Some("savedTags")));
     });
     let foot = row().w_full().pl(12.0).pr(4.0).py(4.0).gap(8.0).items_center().justify_between().child(said(words.tag_picker_hint.to_owned(), c.text_faint)).child(manage.build());
 
-    let body = col().w(288.0).child(head).child(edge()).child(list).child(edge()).child(foot);
+    let body = col().w(278.0).child(head).child(edge()).child(list).child(edge()).child(foot);
     let mut layer = vec![];
-    let picker = Popover::new(&key, words.add_tag, el(), true).from_left().padding(0.0).on_close(|app: &mut Atrium, _| app.shortcuts.tag = None);
+    let picker = Popover::new(&key, words.add_tag, el(), true).from_left().padding(5.0).on_close(|app: &mut Atrium, _| app.shortcuts.tag = None);
     picker.content(|| body).build(theme, &mut layer);
     whole(layer)
 }

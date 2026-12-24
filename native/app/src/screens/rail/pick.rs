@@ -159,14 +159,14 @@ fn typed_key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
 fn line(index: usize, active: bool, kind: &ShortcutKind, choice: &Choice, theme: &Theme) -> El {
     let c = &theme.colors;
     let icon = icons::sized(icon_of(kind, &choice.name), sizes::ICON_MD).color(if active { c.accent } else { c.text_muted });
-    let tile = row().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(c.work).child(icon);
+    let tile = row().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(c.glass_tint).child(icon);
     let name = text(choice.name.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING)).color(c.text).truncate();
     let detail = (!choice.detail.is_empty()).then(|| text(choice.detail.clone()).font(sizes::SMALL).color(c.text_muted).truncate());
     let words = col().grow(1.0).min_w(0.0).gap(2.0).child(name).children(detail);
     let label = if choice.detail.is_empty() { choice.name.clone() } else { format!("{}, {}", choice.name, choice.detail) };
     let mut line = row().key(format!("rail-pick-{index}")).w_full().px(12.0).py(8.0).gap(12.0).items_center().radius(sizes::RADIUS_MD);
     if active {
-        line = line.fill(c.field).border(1.0, c.border);
+        line = line.fill(c.tint_2);
     }
     line.child(tile.a11y_hidden())
         .child(words.a11y_hidden())
@@ -195,10 +195,10 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     };
     let (shown, all) = found(app, pick);
     let active = pick.active.min(shown.len().saturating_sub(1));
-    let mut field = TextField::input(&pick.query, TextStyle::new(sizes::TEXT_LG, sizes::REGULAR).lh(sizes::TEXT_LG * sizes::LEADING))
+    let mut field = TextField::input(&pick.query, sizes::BODY)
         .key("rail-pick-search")
         .label(title)
-        .placeholder(title, c.text_faint)
+        .placeholder(title, c.text_muted)
         .on_edit(|app: &mut Atrium| match &mut app.rail.pick {
             Some(pick) => &mut pick.query,
             None => app.rail.tags.spare(),
@@ -218,8 +218,15 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     if !shown.is_empty() {
         field = field.active_descendant(format!("rail-pick-{active}"));
     }
-    let edge = || el().w_full().h(1.0).fill(c.border);
-    let head = row().w_full().px(16.0).py(12.0).gap(12.0).items_center().child(icons::sized(icons::search(), sizes::ICON_MD).color(c.text_muted)).child(field.grow(1.0).min_w(0.0));
+    let edge = || el().w_full().h(1.0).fill(c.tint_2);
+    let head = row()
+        .w_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(12.0)
+        .items_center()
+        .child(icons::sized(icons::search(), sizes::ICON_MD).color(c.text_muted))
+        .child(row().grow(1.0).min_w(0.0).h(34.0).px(13.0).items_center().child(field.w_full()));
     let mut list = col().key("rail-choices").w_full().min_h(0.0).shrink().padding(8.0).scroll(ScrollSpec::default()).role("listbox").label(title);
     if shown.is_empty() {
         let typed = js::trim(&pick.query.text);

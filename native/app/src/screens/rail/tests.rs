@@ -31,6 +31,14 @@ fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     crate::frame(body, app, cx)
 }
 
+/// The head of a session whose window is `WIDTH` points wide.
+fn head<const WIDTH: u16>(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    let tags = session_tags(app, "a", cx);
+    crate::frame(|_, _| col(), app, cx).child(row().absolute(0.0, 0.0).key("s-a").w(f32::from(WIDTH)).child(tags))
+}
+
+type Drawn = fn(&Atrium, &mut Cx<Atrium>) -> El;
+
 struct Bench {
     rt: Runtime<Atrium>,
     up: Arc<AtomicBool>,
@@ -39,6 +47,10 @@ struct Bench {
 
 impl Bench {
     fn new(preferences: Value) -> Self {
+        Self::of(view, preferences)
+    }
+
+    fn of(view: Drawn, preferences: Value) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
         let mut spec = AppSpec::<Atrium>::without_init("Rail", (1200., 900.), view);
@@ -577,6 +589,40 @@ fn a_session_that_goes_takes_its_picker_with_it() {
     bench.hears(&json!({ "t": "hello", "sessions": [], "preferences": {} }));
     assert!(!bench.there("tag-pick-search"));
     assert_eq!(bench.rt.state.shortcuts.tag, None);
+}
+
+#[test]
+fn a_narrow_head_counts_the_tags_and_lists_them_at_a_click() {
+    for (view, chips) in [(head::<900> as Drawn, 3), (head::<700>, 1), (head::<400>, 0)] {
+        let mut bench = Bench::of(view, json!({}));
+        bench.hears(&json!({ "t": "session", "session": { "id": "a", "name": "a", "state": "wait", "cwd": "/work/a", "tags": ["Pro", "PDF", "Late"] } }));
+        assert_eq!((0..3).filter(|at| bench.there(&format!("tags-a-{at}"))).count(), chips);
+        assert_eq!(bench.there("tags-a-pile"), chips < 3);
+        if chips == 3 {
+            continue;
+        }
+        bench.click("tags-a-pile");
+        bench.click("tag-pile-1-remove");
+        assert_eq!(bench.said(), [json!({ "t": "tags", "sessionId": "a", "tags": ["Pro", "Late"] })]);
+        bench.click("tag-pile-2");
+        assert!(!bench.there("tag-pile-2"), "the list gives its place to the field");
+        bench.press(Key::Command('a'), Mods::CMD);
+        bench.types("Soon");
+        bench.key(Key::Enter);
+        assert_eq!(bench.said(), [json!({ "t": "tags", "sessionId": "a", "tags": ["Pro", "PDF", "Soon"] })]);
+    }
+}
+
+#[test]
+fn escape_leaves_a_tag_as_it_was_and_the_keyboard_reaches_its_cross() {
+    let mut bench = Bench::new(json!({}));
+    bench.click("tags-a-0");
+    bench.types("x");
+    bench.key(Key::Escape);
+    assert!(bench.said().is_empty() && !bench.there("tags-a-field"));
+    bench.focus("tags-a-0-remove");
+    bench.key(Key::Enter);
+    assert_eq!(bench.said()[0]["tags"], json!([]));
 }
 
 #[test]
