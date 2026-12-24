@@ -217,13 +217,15 @@ async fn plain_words_go_to_an_agent_at_the_bots_own_door() {
     let office = std::fs::canonicalize(folder.path()).unwrap();
     let script = office.join("claude");
     let asked = office.join("asked");
-    std::fs::write(&script, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\necho '{{\"result\":\"on it\"}}'\n", asked.display())).unwrap();
+    // the server also starts Claude Code for its list of models, at any time: only what is given a bot's door is written
+    let body = format!("case \"$*\" in *'/mcp/messenger/'*) printf '%s\\n' \"$@\" > '{}' ;; esac\necho '{{\"result\":\"on it\"}}'\n", asked.display());
+    std::fs::write(&script, format!("#!/bin/sh\n{body}")).unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
     local(async move {
         let server = started(office.clone(), &script.to_string_lossy()).await;
         server.fake.message("what is going on?", json!({}));
         until(|| server.fake.said("on it")).await;
-        let asked = std::fs::read_to_string(&asked).unwrap();
+        let asked = std::fs::read_to_string(&asked).expect("the agent was given a bot's door");
         let key = crate::web::security::messenger_mcp_key(&server.app.hub.policy.borrow().secret, BOT);
         assert!(asked.contains(&format!("/mcp/messenger/{BOT}/{}", key.expose())), "{asked}");
         assert!(asked.contains("messengers.json"), "{asked}");
