@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import beforePack, { archive, buildProgram } from './server-rs.ts';
+import beforePack, { archive, buildProgram, develop } from './server.ts';
 
-const SCRIPT = fileURLToPath(new URL('server-rs.ts', import.meta.url));
+const SCRIPT = fileURLToPath(new URL('server.ts', import.meta.url));
 // the stand-in cargo is a shell script
 const unix = { skip: process.platform === 'win32' };
 
@@ -17,7 +19,7 @@ function run(step: string, folder: string, env: Record<string, string> = {}) {
 }
 
 function folderWith(t: import('node:test').TestContext, cargo?: string): string {
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'server-rs-'));
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'atrium-server-test-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   if (cargo !== undefined) {
     const file = path.join(folder, 'cargo');
@@ -47,7 +49,7 @@ test('each step runs cargo on the server, with warnings refused by clippy', unix
   assert.match(lines[0], /^clippy .*--all-targets.* -- -D warnings$/);
   assert.match(lines[1], /^fmt .*--all --check$/);
   assert.match(lines[2], /^test .*--workspace/);
-  for (const line of lines) assert.match(line, /--manifest-path \S*server-rs[\\/]Cargo\.toml/);
+  for (const line of lines) assert.match(line, /--manifest-path \S*server[\\/]Cargo\.toml/);
 });
 
 test('a cargo that fails or is killed fails the step', unix, (t) => {
@@ -133,4 +135,102 @@ test('an archive without the built pages is refused', unix, (t) => {
   const { root } = building(t);
   writeFileSync(path.join(root, 'package.json'), '{"version":"9.8.7"}');
   assert.throws(() => archive('linux-x64', root), /npm run build/);
+});
+
+/**
+ * A stand-in cargo whose build leaves a stand-in server where cargo would: a script that says it started, then runs
+ * `then`. `FAIL` naming a file that exists makes the build fail.
+ */
+function serving(t: import('node:test').TestContext, then: string) {
+  const { root, said } = building(t);
+  writeFileSync(path.join(root, 'cargo'), [
+    '#!/bin/sh',
+    'PATH=/usr/bin:/bin',
+    'echo "cargo $@" >> "$SAID"',
+    '[ -e "$FAIL" ] && exit 101',
+    'profile=debug; case "$*" in *--release*) profile=release;; esac',
+    'mkdir -p "$CARGO_TARGET_DIR/$profile"',
+    `cp '${path.join(root, 'server.sh')}' "$CARGO_TARGET_DIR/$profile/atrium-server"`,
+  ].join('\n'));
+  writeFileSync(path.join(root, 'server.sh'), `#!/bin/sh\nPATH=/usr/bin:/bin\necho "started $$ $*" >> "$SAID"\n${then}\n`);
+  chmodSync(path.join(root, 'server.sh'), 0o755);
+  return { root, said: () => { try { return said(); } catch { return []; } }, fail: path.join(root, 'fail') };
+}
+
+/** Waits until the stand-ins have said a line like `wanted` `times` times. */
+async function heard(said: () => string[], wanted: RegExp, times = 1) {
+  const end = Date.now() + 10_000;
+  while (said().filter((line) => wanted.test(line)).length < times) {
+    assert.ok(Date.now() < end, `waited for ${wanted} (${times}), heard:\n${said().join('\n')}`);
+    await sleep(20);
+  }
+}
+
+/** Serves until it is asked to stop, then takes a moment to save. */
+const UNTIL_ASKED = `trap 'sleep 0.3; echo saved >> "$SAID"; exit 0' INT TERM HUP
+while :; do sleep 0.05; done`;
+
+test('start builds the server in release, runs it with its arguments and ends with its code', unix, (t) => {
+  const { said } = serving(t, 'exit 3');
+  const result = spawnSync(process.execPath, [SCRIPT, 'start', '--open'], { encoding: 'utf8' });
+  assert.equal(result.status, 3, result.stderr);
+  assert.match(said()[0]!, /^cargo build .*--release/);
+  assert.match(said()[1]!, /^started \d+ --open$/);
+});
+
+test('start runs no server when it cannot be built, and says why without Rust', unix, (t) => {
+  const { said, fail } = serving(t, 'exit 0');
+  writeFileSync(fail, '');
+  const failed = spawnSync(process.execPath, [SCRIPT, 'start'], { encoding: 'utf8', env: { ...process.env, FAIL: fail } });
+  assert.equal(failed.status, 101);
+  assert.equal(said().length, 1, 'the build alone');
+  const without = run('start', folderWith(t));
+  assert.equal(without.status, 1);
+  assert.match(without.stderr, /Rust is not installed/);
+});
+
+test('a signal to start reaches the server, which is waited for while it saves', unix, async (t) => {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    const { said } = serving(t, UNTIL_ASKED);
+    const started = spawn(process.execPath, [SCRIPT, 'start'], { stdio: 'ignore' });
+    t.after(() => started.kill('SIGKILL'));
+    await heard(said, /^started/);
+    const gone = once(started, 'exit');
+    started.kill(signal);
+    const [code] = await gone;
+    assert.equal(code, 0, signal);
+    assert.equal(said().at(-1), 'saved', signal);
+  }
+});
+
+test('contract says so without Rust, fails in CI, and runs nothing on a build that failed', unix, (t) => {
+  assert.equal(run('contract', folderWith(t)).status, 0);
+  assert.equal(run('contract', folderWith(t), { CI: 'true' }).status, 1);
+  assert.equal(run('contract', folderWith(t, 'exit 101')).status, 101);
+});
+
+test('dev starts the server again when its sources change, and keeps it while they do not compile', unix, async (t) => {
+  const { said, fail } = serving(t, UNTIL_ASKED);
+  const sources = folderWith(t);
+  process.env.FAIL = fail;
+  t.after(() => { delete process.env.FAIL; });
+  const server = develop([sources]);
+  t.after(() => server.stop());
+  await heard(said, /^started \d+ --dev$/);
+
+  writeFileSync(path.join(sources, 'page-only.ts'), '1');
+  writeFileSync(fail, '');
+  writeFileSync(path.join(sources, 'main.rs'), '1');
+  await heard(said, /^cargo build/, 2);
+  await sleep(300);
+  assert.equal(said().filter((line) => line.startsWith('started')).length, 1, 'the one that worked goes on');
+  assert.ok(!said().includes('saved'));
+
+  rmSync(fail);
+  writeFileSync(path.join(sources, 'main.rs'), '2');
+  await heard(said, /^started/, 2);
+  assert.ok(said().indexOf('saved') < said().findLastIndex((line) => line.startsWith('started')), 'the old one ends first');
+
+  await server.stop();
+  assert.equal(said().filter((line) => line === 'saved').length, 2);
 });

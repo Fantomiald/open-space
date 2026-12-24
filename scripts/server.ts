@@ -1,0 +1,245 @@
+// The server (server/, in Rust) for the npm commands: its checks and tests, its start, and its release builds.
+//
+//   node scripts/server.ts clippy|fmt|test
+//   node scripts/server.ts contract              contract/ on the program built here (after npm run build)
+//   node scripts/server.ts start [--open]        the server from the sources, built in release (`npm start`)
+//   node scripts/server.ts app [<system>]        the program the app ships, in out/native/<system>/
+//   node scripts/server.ts archive [<system>]    the server alone, in release/ (after npm run build)
+//
+// <system> is darwin, win32 or linux, then -x64 or -arm64: this computer's when left out. electron-builder also loads
+// this file (beforePack, electron-builder.yml), so that whatever it packages has its program built.
+//
+// `develop` is `npm run dev`'s: the server, built and started again when its sources change.
+//
+// Without Rust the checks say so in one line and let the other checks go on, but fail under CI, where nothing may pass
+// unchecked. A build fails.
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const MANIFEST = ['--manifest-path', fileURLToPath(new URL('../server/Cargo.toml', import.meta.url))];
+const STEPS: Record<string, string[]> = {
+  clippy: ['clippy', ...MANIFEST, '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings'],
+  fmt: ['fmt', ...MANIFEST, '--all', '--check'],
+  test: ['test', ...MANIFEST, '--workspace', '--locked'],
+};
+/** cargo's name for each system, as Node and electron-builder name it */
+const TARGETS: Record<string, string> = {
+  'darwin-arm64': 'aarch64-apple-darwin',
+  'darwin-x64': 'x86_64-apple-darwin',
+  'win32-arm64': 'aarch64-pc-windows-msvc',
+  'win32-x64': 'x86_64-pc-windows-msvc',
+  'linux-arm64': 'aarch64-unknown-linux-gnu',
+  'linux-x64': 'x86_64-unknown-linux-gnu',
+};
+/** electron-builder's Arch, by its number */
+const ARCHS = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'];
+/** the oldest macOS the app runs on */
+const MACOS_MIN = '12.0';
+const NO_RUST = 'Rust is not installed (https://rustup.rs)';
+
+// CARGO: the variable cargo itself sets, to name another one than the first of the PATH
+const cargo = (args: string[], env = process.env) => spawnSync(process.env.CARGO || 'cargo', args, { stdio: 'inherit', env });
+const isMissing = (result: ReturnType<typeof cargo>) => (result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
+
+/** Runs one check and gives the exit code of the command. */
+function check(step: string): number {
+  const result = cargo(STEPS[step]);
+  if (isMissing(result)) {
+    console.error(`${NO_RUST}: server/ was not checked (cargo ${step}).`);
+    return process.env.CI ? 1 : 0;
+  }
+  if (result.error) console.error(result.error.message);
+  // no status: cargo did not start, or was killed
+  return result.status ?? 1;
+}
+
+/** Builds the server of one system and lays it in out/native/<system>/; gives the program's path. */
+export function buildProgram(system: string, root = ROOT): string {
+  const target = TARGETS[system];
+  if (!target) throw new Error(`no server is built for ${system}: ${Object.keys(TARGETS).join(', ')}`);
+  const windows = system.startsWith('win32');
+  // a CI's toolchain has this computer's target alone
+  if (process.env.CI) spawnSync(process.env.RUSTUP || 'rustup', ['target', 'add', target], { stdio: 'inherit' });
+  // away from Windows, its SDK comes through cargo-xwin (cargo install cargo-xwin)
+  const through = windows && process.platform !== 'win32' ? ['xwin'] : [];
+  const env = system.startsWith('darwin') ? { ...process.env, MACOSX_DEPLOYMENT_TARGET: MACOS_MIN } : process.env;
+  const result = cargo([...through, 'build', '--release', '--locked', ...MANIFEST, '--target', target], env);
+  if (isMissing(result)) throw new Error(`${NO_RUST}: the server cannot be built.`);
+  if (result.status !== 0) throw new Error(`cargo could not build the server for ${system} (target ${target})`);
+  const name = windows ? 'atrium-server.exe' : 'atrium-server';
+  const folder = path.join(root, 'out', 'native', system);
+  mkdirSync(folder, { recursive: true });
+  // a new file: macOS keeps what it knew of a signed program written over
+  rmSync(path.join(folder, name), { force: true });
+  copyFileSync(path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'server', 'target'), target, 'release', name), path.join(folder, name));
+  return path.join(folder, name);
+}
+
+/** The server alone, for a computer without the app: the program, the pages, the adapter of Codex and the licences. */
+export function archive(system: string, root = ROOT): string {
+  const pages = path.join(root, 'dist');
+  if (!existsSync(path.join(pages, 'index.html'))) throw new Error('no pages to put in the archive: npm run build first.');
+  const { version } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string };
+  const name = `atrium-server-${version}-${system.replace('darwin', 'macos')}`;
+  const program = buildProgram(system, root);
+  const staged = mkdtempSync(path.join(os.tmpdir(), 'atrium-server-'));
+  try {
+    const folder = path.join(staged, name);
+    mkdirSync(folder);
+    const adapter = path.join(root, 'node_modules', '@agentclientprotocol', 'codex-acp');
+    copyFileSync(program, path.join(folder, path.basename(program)));
+    chmodSync(path.join(folder, path.basename(program)), 0o755);
+    cpSync(pages, path.join(folder, 'dist'), { recursive: true });
+    copyFileSync(path.join(adapter, 'dist', 'index.js'), path.join(folder, 'codex-acp.mjs'));
+    copyFileSync(path.join(adapter, 'LICENSE'), path.join(folder, 'codex-acp.LICENSE'));
+    copyFileSync(path.join(root, 'LICENSE'), path.join(folder, 'LICENSE'));
+    mkdirSync(path.join(root, 'release'), { recursive: true });
+    const file = path.join(root, 'release', `${name}.tar.gz`);
+    // COPYFILE_DISABLE: macOS's tar would add a ._ file beside each one that carries attributes
+    const packed = spawnSync('/usr/bin/tar', ['-czf', file, '-C', staged, name], { stdio: 'inherit', env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    if (packed.status !== 0) throw new Error(`tar could not write ${file}`);
+    return file;
+  } finally {
+    rmSync(staged, { recursive: true, force: true });
+  }
+}
+
+/** electron-builder calls this before it packages each system. */
+export default async function beforePack(context: { electronPlatformName: string; arch: number; packager: { projectDir: string } }): Promise<void> {
+  buildProgram(`${context.electronPlatformName}-${ARCHS[context.arch]}`, context.packager.projectDir);
+}
+
+const PROGRAM = process.platform === 'win32' ? 'atrium-server.exe' : 'atrium-server';
+
+/** Where `cargo build` leaves the program of this computer. */
+const builtHere = (profile: 'debug' | 'release', name = PROGRAM) => path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'server', 'target'), profile, name);
+
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+/** `npm start`: builds the server and runs it, ending as it ends. */
+async function start(args: string[]): Promise<number> {
+  const result = cargo(['build', '--release', '--locked', ...MANIFEST]);
+  if (result.error) console.error(isMissing(result) ? `${NO_RUST}: the server cannot be built.` : result.error.message);
+  if (result.status !== 0) return result.status ?? 1;
+  const server = spawn(builtHere('release'), args, { stdio: 'inherit' });
+  // asked to end, the server is asked too, and waited for while it saves its sessions. Windows has no such signal to
+  // pass on: Ctrl+C reaches both
+  for (const signal of SIGNALS) process.on(signal, () => { if (process.platform !== 'win32') server.kill(signal); });
+  const [code] = await once(server, 'exit') as [number | null];
+  return code ?? 1;
+}
+
+/** contract/ on the program built here, or on the one ATRIUM_SERVER_CMD names. */
+function contract(): number {
+  // the stand-ins are scripts Windows does not run as they are, and the tests expect the paths and file modes of Unix
+  if (process.platform === 'win32') {
+    console.error('contract/ is not run on Windows yet.');
+    return 0;
+  }
+  let command = process.env.ATRIUM_SERVER_CMD;
+  if (!command) {
+    const result = cargo(['build', '--locked', ...MANIFEST]);
+    if (isMissing(result)) {
+      console.error(`${NO_RUST}: contract/ was not run.`);
+      return process.env.CI ? 1 : 0;
+    }
+    if (result.status !== 0) return result.status ?? 1;
+    command = builtHere('debug');
+  }
+  const tests = spawnSync(process.execPath, ['--test', 'contract/**/*.test.ts'], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ATRIUM_SERVER_CMD: command } });
+  return tests.status ?? 1;
+}
+
+const SOURCES = ['server/src', 'server/shared/src', 'shared'].map((folder) => path.join(ROOT, folder));
+/** what the program is made of; shared/ holds the page's TypeScript too */
+const COMPILED = /\.(rs|json|toml|applescript)$/;
+
+/**
+ * `npm run dev`: the server, started again each time its sources change. While they do not compile, the last one that
+ * did goes on.
+ */
+export function develop(folders = SOURCES) {
+  let server: ChildProcess | undefined;
+  let building: ChildProcess | undefined;
+  let stopped = false;
+  let queued = false;
+  let work = Promise.resolve();
+  let timer: NodeJS.Timeout | undefined;
+
+  const end = async () => {
+    if (!server || server.exitCode !== null || server.signalCode !== null) return;
+    const gone = once(server, 'exit');
+    server.kill('SIGTERM');
+    await gone;
+  };
+  const compile = () => new Promise<boolean>((resolve) => {
+    building = spawn(process.env.CARGO || 'cargo', ['build', '--locked', ...MANIFEST], { stdio: 'inherit' });
+    building.on('error', (error) => {
+      console.error((error as NodeJS.ErrnoException).code === 'ENOENT' ? `${NO_RUST}: the server cannot be built.` : error.message);
+      resolve(false);
+    });
+    building.on('exit', (code) => resolve(code === 0));
+  });
+  const restart = async () => {
+    queued = false;
+    if (stopped || !await compile() || stopped) return;
+    await end();
+    let program = builtHere('debug');
+    // Windows keeps a running program from being written over: a copy runs
+    if (process.platform === 'win32') {
+      program = builtHere('debug', `dev-${PROGRAM}`);
+      copyFileSync(builtHere('debug'), program);
+    }
+    if (stopped) return;
+    server = spawn(program, ['--dev'], { stdio: 'inherit' });
+    server.on('error', (error) => console.error(error.message));
+  };
+  const rebuild = () => {
+    if (queued) return;
+    queued = true;
+    work = work.then(restart).catch((error: unknown) => console.error((error as Error).message));
+  };
+  const watchers = folders.map((folder) => watch(folder, { recursive: true }, (_, file) => {
+    if (file && !COMPILED.test(file)) return;
+    clearTimeout(timer);
+    timer = setTimeout(rebuild, 100);
+  }));
+  rebuild();
+
+  return {
+    async stop() {
+      stopped = true;
+      for (const watcher of watchers) watcher.close();
+      clearTimeout(timer);
+      building?.kill();
+      await work;
+      await end();
+    },
+  };
+}
+
+async function run(step: string, rest: string[]): Promise<number> {
+  if (Object.hasOwn(STEPS, step)) return check(step);
+  if (step === 'start') return start(rest);
+  if (step === 'contract') return contract();
+  if (step !== 'app' && step !== 'archive') {
+    console.error(`node scripts/server.ts ${[...Object.keys(STEPS), 'contract', 'start', 'app', 'archive'].join('|')}`);
+    return 2;
+  }
+  const system = rest[0] ?? `${process.platform}-${process.arch}`;
+  try {
+    console.log(step === 'app' ? buildProgram(system) : archive(system));
+    return 0;
+  } catch (error) {
+    console.error((error as Error).message);
+    return 1;
+  }
+}
+
+// run as a command, not loaded by electron-builder or a test
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await run(process.argv[2] ?? '', process.argv.slice(3));
