@@ -20,5 +20,5 @@ step check npm run check
 step lint npm run lint
 step test npm test
 step build npm run build
-step package npm run native:app
+step package npm run app
 cp release/native/linux/*.deb release/native/linux/*.AppImage /results/

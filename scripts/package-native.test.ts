@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { NODE_SUMS, NODE_VERSION, buildEnv, download, infoPlist, layOut, mergeUpdates, missingVariables, options, publish } from './package-native.ts';
+import { NODE_SUMS, NODE_VERSION, buildEnv, download, infoPlist, layOut, mergeUpdates, missingVariables, devLayout, options, publish } from './package-native.ts';
 
 const repository = path.join(import.meta.dirname, '..');
 
@@ -115,11 +115,13 @@ test('the Info.plist keeps the names, the identity and the texts of the app of t
   const config = readFileSync(path.join(repository, 'electron-builder.yml'), 'utf8');
   // the same identifier: the update checks the signature against it, and the system keeps what was allowed
   const id = /^appId: (.+)$/m.exec(config)![1];
+  assert.equal(id, 'io.github.fantomiald.open-space');
   assert.ok(plist.includes(`<key>CFBundleIdentifier</key>\n  <string>${id}</string>`));
-  for (const key of ['NSAppleEventsUsageDescription', 'NSMicrophoneUsageDescription']) {
-    const words = new RegExp(`${key}: (.+)$`, 'm').exec(config)![1];
-    assert.ok(plist.includes(`<key>${key}</key>\n  <string>${words}</string>`), key);
-  }
+  const texts = {
+    NSAppleEventsUsageDescription: 'Atrium ouvre ton terminal.',
+    NSMicrophoneUsageDescription: 'Atrium écoute ta voix quand tu dictes un message, et la transcrit sur ton Mac.',
+  };
+  for (const [key, words] of Object.entries(texts)) assert.ok(plist.includes(`<key>${key}</key>\n  <string>${words}</string>`), key);
   assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>9\.0\.0<\/string>/);
   assert.match(plist, /<key>CFBundleExecutable<\/key>\s*<string>Atrium<\/string>/);
   assert.match(plist, /<key>LSMinimumSystemVersion<\/key>\s*<string>13\.5<\/string>/);
@@ -175,9 +177,9 @@ test('what is already there is used again, unless it changed', async (t) => {
   assert.equal(readFileSync(file, 'utf8'), 'the right one');
 });
 
-/** A repository as `npm run app:build` and `npm ci` leave it, with made up files. */
+/** A repository as `npm run server:build` and `npm ci` leave it, with made up files. */
 function built(root: string) {
-  for (const file of ['out/server/index.js', 'out/chunks/a.js', 'out/dist/index.html', 'out/codex-acp.mjs', 'out/codex-acp.LICENSE', 'out/desktop/main.js']) write(root, file);
+  for (const file of ['out/server/index.js', 'out/chunks/a.js', 'out/dist/index.html', 'out/codex-acp.mjs', 'out/codex-acp.LICENSE']) write(root, file);
   write(root, 'package.json', '{"version":"9.0.0","type":"module"}');
   write(root, 'native/package/port.mjs');
   const pty = 'node_modules/node-pty';
@@ -244,4 +246,54 @@ test('a release is made as a draft, and its update files go up last', () => {
 test('a draft of this version is completed, a published one is never written over', () => {
   assert.equal(published({ isDraft: true }).filter((args) => args[1] === 'create').length, 0);
   assert.throws(() => published({ isDraft: false }), /already published/);
+});
+
+const manifest = (file: string) => JSON.parse(readFileSync(path.join(repository, file), 'utf8'));
+
+test('the app commands make the native app, under the names they had', () => {
+  const { scripts } = manifest('package.json') as { scripts: Record<string, string> };
+  const asked = {
+    'app:dev': 'dev', app: 'app', 'app:release': 'release', 'app:publish': 'publish',
+    'app:win': 'app --win --x64', 'app:win:arm64': 'app --win --arm64',
+  };
+  for (const [name, words] of Object.entries(asked)) assert.equal(scripts[name], `node scripts/package-native.ts ${words}`, name);
+  assert.deepEqual(Object.keys(scripts).filter((name) => name.startsWith('native:')), []);
+});
+
+test('Electron is neither asked for nor installed', () => {
+  const { main, dependencies, devDependencies } = manifest('package.json');
+  assert.equal(main, undefined);
+  const installed = Object.keys(manifest('package-lock.json').packages);
+  for (const name of ['electron', 'electron-updater']) {
+    assert.equal({ ...dependencies, ...devDependencies }[name], undefined, name);
+    assert.deepEqual(installed.filter((folder) => folder.endsWith(`node_modules/${name}`)), [], name);
+  }
+});
+
+test('the packager is told the version it can no longer read from an installed Electron', () => {
+  const config = readFileSync(path.join(repository, 'electron-builder.yml'), 'utf8');
+  assert.match(config, /^electronVersion: \d+\.\d+\.\d+$/m);
+  assert.match(config, /^ {2}buildResources: native\/package$/m);
+});
+
+test('what the packages are made with is in native/package', () => {
+  // electron-builder picks installer.nsh there by its name: missing, the installer is made without it and says nothing
+  for (const file of ['icon.png', 'icon.ico', 'installer.nsh', 'entitlements.mac.plist', 'node.entitlements.plist', 'node.entitlements.adhoc.plist']) {
+    assert.ok(existsSync(path.join(repository, 'native', 'package', file)), file);
+  }
+});
+
+test('the app run from the sources is for this computer', () => {
+  assert.deepEqual(builds(['dev']), ['mac-arm64']);
+  assert.deepEqual(builds(['dev'], 'linux', 'x64'), ['linux-x64']);
+  assert.equal(options(['dev', '--headless-tools'], 'darwin', 'arm64').headlessTools, true);
+  for (const flag of ['--win', '--mac', '--x64']) assert.throws(() => options(['dev', flag], 'darwin', 'arm64'), new RegExp(flag));
+});
+
+test('the program run from the sources is laid out in a folder of its own, as desktop/server.rs looks for it', () => {
+  // in debug/ or release/, the server's files would make every later build of the window act as the installed app
+  const app = path.join('target', 'dev-app');
+  assert.deepEqual(devLayout('target', 'darwin'), { program: path.join(app, 'MacOS', 'atrium-rune'), resources: path.join(app, 'Resources') });
+  assert.deepEqual(devLayout('target', 'linux'), { program: path.join(app, 'atrium-rune'), resources: path.join(app, 'resources') });
+  assert.deepEqual(devLayout('target', 'win32'), { program: path.join(app, 'atrium-rune.exe'), resources: path.join(app, 'resources') });
 });

@@ -1,12 +1,11 @@
-// The packages of the native app: the same zip, dmg, NSIS installer, block maps and latest*.yml as the Electron app
-// publishes, and an AppImage and a deb for Linux. This script lays the program out with what it starts (Node from its
+// The packages of the app: the same zip, dmg, NSIS installer, block maps and latest*.yml as the Electron releases had, and an AppImage and a deb for Linux. This script lays the program out with what it starts (Node from its
 // official build, port.mjs, the server's bundle, node-pty, codex-acp, the page for phones, the licences), signs it, and
 // has `electron-builder --prepackaged` pack that folder. electron-builder signs and edits nothing in that mode, so the
 // signature, the notarisation and the Windows icon are done here first.
 //
-//   node scripts/package-native.ts app|release|publish [--mac|--win|--linux] [--x64|--arm64] [--headless-tools]
+//   node scripts/package-native.ts dev|app|release|publish [--mac|--win|--linux] [--x64|--arm64] [--headless-tools]
 //
-// app: for this computer, signed ad hoc on macOS. release: signed and notarised, both chips on macOS. publish: release
+// dev: the app run from the sources, nothing packed. app: for this computer, signed ad hoc on macOS. release: signed and notarised, both chips on macOS. publish: release
 // of macOS and Windows, uploaded to a draft of the GitHub release. --headless-tools keeps Rune's --snap and --tree in
 // the program, to look at the packaged app without a window (app only). Everything comes out in release/native/.
 //
@@ -20,11 +19,13 @@ import path from 'node:path';
 
 export type System = 'mac' | 'win' | 'linux';
 export type Arch = 'x64' | 'arm64';
-export type Mode = 'app' | 'release' | 'publish';
+export type Mode = 'dev' | 'app' | 'release' | 'publish';
 export interface Options { mode: Mode; builds: { system: System; arch: Arch }[]; headlessTools?: boolean }
 
 const ROOT = path.join(import.meta.dirname, '..');
 const OUT = path.join(ROOT, 'release', 'native');
+/** the icons, the entitlements and what the Windows installer runs */
+const PACKAGE = path.join(ROOT, 'native', 'package');
 /** appId of electron-builder.yml: the update checks the signature against it, the system keeps what was allowed */
 const APP_ID = 'io.github.fantomiald.open-space';
 const REPOSITORY = 'Fantomiald/open-space';
@@ -53,21 +54,22 @@ const TRIPLES: Record<System, Record<Arch, string>> = {
   linux: { x64: 'x86_64-unknown-linux-gnu', arm64: 'aarch64-unknown-linux-gnu' },
 };
 
-const USAGE = 'node scripts/package-native.ts app|release|publish [--mac|--win|--linux] [--x64|--arm64] [--headless-tools]';
+const USAGE = 'node scripts/package-native.ts dev|app|release|publish [--mac|--win|--linux] [--x64|--arm64] [--headless-tools]';
 
 /** What the command line asks for, on a computer of `platform` and `arch`. */
 export function options(args: string[], platform: string, arch: string): Options {
   const [mode, ...flags] = args;
-  if (mode !== 'app' && mode !== 'release' && mode !== 'publish') throw new Error(USAGE);
+  if (mode !== 'dev' && mode !== 'app' && mode !== 'release' && mode !== 'publish') throw new Error(USAGE);
   const here = SYSTEMS[platform];
   if (!here) throw new Error(`No package is made on ${platform}.`);
   let system: System | undefined;
   let chosen: Arch | undefined;
   let headlessTools = false;
   for (const flag of flags) {
-    if (flag === '--mac' || flag === '--win' || flag === '--linux') system = flag.slice(2) as System;
-    else if (flag === '--x64' || flag === '--arm64') chosen = flag.slice(2) as Arch;
-    else if (flag === '--headless-tools' && mode === 'app') headlessTools = true;
+    // what is run from the sources is run here: no system nor chip to choose
+    if (mode !== 'dev' && (flag === '--mac' || flag === '--win' || flag === '--linux')) system = flag.slice(2) as System;
+    else if (mode !== 'dev' && (flag === '--x64' || flag === '--arm64')) chosen = flag.slice(2) as Arch;
+    else if (flag === '--headless-tools' && (mode === 'dev' || mode === 'app')) headlessTools = true;
     else throw new Error(`${flag} is not known here: ${USAGE}`);
   }
   // today's app:publish: macOS and Windows
@@ -86,9 +88,10 @@ function archsOf(system: System, mode: Mode, chosen: Arch | undefined, host: str
     if (system === 'linux' && chosen !== host) throw new Error('The Linux app is built on the chip it is for: node-pty is compiled there.');
     return [chosen];
   }
-  if (mode !== 'app' && system === 'mac') return ['x64', 'arm64'];
+  const released = mode === 'release' || mode === 'publish';
+  if (released && system === 'mac') return ['x64', 'arm64'];
   // as today's installer: one for x64
-  if (mode !== 'app' && system === 'win') return ['x64'];
+  if (released && system === 'win') return ['x64'];
   return [host === 'arm64' ? 'arm64' : 'x64'];
 }
 
@@ -105,9 +108,10 @@ const notaryOf = (env: NodeJS.ProcessEnv) => NOTARY.find((group) => Object.keys(
 export function missingVariables(mode: Mode, systems: System | System[], env: NodeJS.ProcessEnv): string[] {
   const asked = [systems].flat();
   const needed: string[] = [];
-  if (mode !== 'app' && asked.includes('mac')) needed.push(...Object.keys(notaryOf(env)));
+  const released = mode === 'release' || mode === 'publish';
+  if (released && asked.includes('mac')) needed.push(...Object.keys(notaryOf(env)));
   // Windows is not signed today: a certificate given is used, and needs its password
-  if (mode !== 'app' && asked.includes('win') && env.WIN_CSC_LINK) needed.push('WIN_CSC_KEY_PASSWORD');
+  if (released && asked.includes('win') && env.WIN_CSC_LINK) needed.push('WIN_CSC_KEY_PASSWORD');
   if (mode === 'publish') needed.push('GH_TOKEN');
   return needed.filter((name) => !env[name]);
 }
@@ -141,7 +145,7 @@ export function infoPlist(version: string): string {
     LSApplicationCategoryType: 'public.app-category.developer-tools',
     LSMinimumSystemVersion: MACOS,
     NSHumanReadableCopyright: 'Fantomiald',
-    // the texts of electron-builder.yml, asked once by the system
+    // asked once by the system, the first time Atrium opens a terminal or hears a message
     NSAppleEventsUsageDescription: 'Atrium ouvre ton terminal.',
     NSMicrophoneUsageDescription: 'Atrium écoute ta voix quand tu dictes un message, et la transcrit sur ton Mac.',
   };
@@ -191,7 +195,7 @@ export async function download(url: string, file: string, sha256: string): Promi
   renameSync(`${file}.part`, file);
 }
 
-/** node-pty as electron-builder.yml ships it: its JavaScript, and the terminal of one system. */
+/** node-pty as the app ships it: its JavaScript, and the terminal of one system. */
 function layTerminal(root: string, app: string, platform: string, arch: string) {
   const from = path.join(root, 'node_modules', 'node-pty');
   const to = path.join(app, 'node_modules', 'node-pty');
@@ -214,10 +218,8 @@ export function layOut(root: string, resources: string, node: string, platform: 
   cpSync(node, program);
   chmodSync(program, 0o755);
   cpSync(path.join(root, 'native', 'package', 'port.mjs'), path.join(resources, 'port.mjs'));
-  // the server's bundle, the page and codex-acp (npm run app:build), without the Electron app's main process
-  for (const name of readdirSync(path.join(root, 'out'))) {
-    if (name !== 'desktop') cpSync(path.join(root, 'out', name), path.join(app, name), { recursive: true });
-  }
+  // the server's bundle, the page and codex-acp (npm run server:build)
+  cpSync(path.join(root, 'out'), app, { recursive: true });
   cpSync(path.join(root, 'package.json'), path.join(app, 'package.json'));
   layTerminal(root, app, platform, arch);
 }
@@ -238,7 +240,16 @@ export function publish(version: string, files: string[], gh: Gh): void {
   done(['release', 'upload', tag, ...updates, '--clobber']);
 }
 
-// Everything below runs the tools: tried by `npm run native:app`.
+/** The app run from the sources, under `target`: the program and where it looks for what a package lays beside it
+ *  (desktop/server.rs). A folder of its own, so that no other build of the window finds those files. */
+export function devLayout(target: string, platform: string): { program: string; resources: string } {
+  const app = path.join(target, 'dev-app');
+  if (platform === 'darwin') return { program: path.join(app, 'MacOS', 'atrium-rune'), resources: path.join(app, 'Resources') };
+  const program = platform === 'win32' ? 'atrium-rune.exe' : 'atrium-rune';
+  return { program: path.join(app, program), resources: path.join(app, 'resources') };
+}
+
+// Everything below runs the tools: tried by `npm run app`.
 
 function run(program: string, args: string[], extra: SpawnSyncOptions = {}): string {
   const done = spawnSync(program, args, { cwd: ROOT, stdio: 'inherit', maxBuffer: 128 * 1024 * 1024, ...extra });
@@ -316,7 +327,7 @@ function notices(resources: string, nodeLicence: string) {
   for (const [name, file] of Object.entries(files)) cpSync(file, path.join(folder, name));
 }
 
-/** macOS: the icon of the Electron app, in the form the system wants. */
+/** macOS: the icon, in the form the system wants. */
 function icns(file: string) {
   const temporary = mkdtempSync(path.join(os.tmpdir(), 'atrium-icon-'));
   const set = path.join(temporary, 'icon.iconset');
@@ -324,7 +335,7 @@ function icns(file: string) {
   for (const size of [16, 32, 128, 256, 512]) {
     for (const [scale, suffix] of [[1, ''], [2, '@2x']] as const) {
       const pixels = String(size * scale);
-      said('/usr/bin/sips', ['-z', pixels, pixels, path.join(ROOT, 'desktop', 'build', 'icon.png'), '--out', path.join(set, `icon_${size}x${size}${suffix}.png`)]);
+      said('/usr/bin/sips', ['-z', pixels, pixels, path.join(PACKAGE, 'icon.png'), '--out', path.join(set, `icon_${size}x${size}${suffix}.png`)]);
     }
   }
   run('/usr/bin/iconutil', ['-c', 'icns', set, '-o', file]);
@@ -343,15 +354,14 @@ function identity(mode: Mode): string {
 /** Signs what runs inside the app, then the app: macOS wants them from the inside out. */
 function sign(bundle: string, by: string) {
   const resources = path.join(bundle, 'Contents', 'Resources');
-  const build = path.join(ROOT, 'desktop', 'build');
   const common = ['--force', '--sign', by, '--options', 'runtime', by === '-' ? '--timestamp=none' : '--timestamp'];
   const inside = readdirSync(resources, { recursive: true, encoding: 'utf8' }).filter((file) => /(^node|\.node|\.dylib|spawn-helper)$/.test(file));
   for (const file of inside) {
     // an ad hoc signature has no team to check a library against
-    const entitlements = file === 'node' ? ['--identifier', `${APP_ID}.node`, '--entitlements', path.join(build, by === '-' ? 'entitlements.adhoc.plist' : 'entitlements.mac.plist')] : [];
+    const entitlements = file === 'node' ? ['--identifier', `${APP_ID}.node`, '--entitlements', path.join(PACKAGE, by === '-' ? 'node.entitlements.adhoc.plist' : 'node.entitlements.plist')] : [];
     run('/usr/bin/codesign', [...common, ...entitlements, path.join(resources, file)]);
   }
-  run('/usr/bin/codesign', [...common, '--entitlements', path.join(ROOT, 'native', 'package', 'entitlements.mac.plist'), bundle]);
+  run('/usr/bin/codesign', [...common, '--entitlements', path.join(PACKAGE, 'entitlements.mac.plist'), bundle]);
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle]);
   // a release builds a chip that is not tried here: a library with no path to it would stop the app at its launch
   const lost = said('/usr/bin/otool', ['-L', path.join(bundle, 'Contents', 'MacOS', 'Atrium')]).split('\n').filter((line) => line.includes('@rpath'));
@@ -386,7 +396,7 @@ async function dress(exe: string, version: string, release: boolean) {
   const ResEdit = await import(library);
   const file = ResEdit.NtExecutable.from(readFileSync(exe), { ignoreCert: true });
   const resources = ResEdit.NtExecutableResource.from(file);
-  const icon = ResEdit.Data.IconFile.from(readFileSync(path.join(ROOT, 'desktop', 'build', 'icon.ico')));
+  const icon = ResEdit.Data.IconFile.from(readFileSync(path.join(PACKAGE, 'icon.ico')));
   ResEdit.Resource.IconGroupEntry.replaceIconsForResource(resources.entries, 1, 1033, icon.icons.map((each: { data: unknown }) => each.data));
   const info = ResEdit.Resource.VersionInfo.createEmpty();
   const [major, minor, patch] = version.split(/[.-]/).map(Number);
@@ -434,6 +444,25 @@ function osslsigncode(temporary: string, certificate: string, password: string, 
   const done = spawnSync('osslsigncode', ['sign', '-pkcs12', certificate, '-readpass', pass, '-h', 'sha256', '-ts', stamp, '-in', exe, '-out', signed], { stdio: 'inherit' });
   if (done.status === 0) cpSync(signed, exe);
   return done;
+}
+
+/** The app run from the sources, until it is quit: a debug build, the server and the page as packed, nothing signed. It
+ *  joins the Atrium already on the port, else starts its own, as the installed app does. */
+async function dev({ system, arch }: { system: System; arch: Arch }, headlessTools: boolean) {
+  const node = await officialNode(system, arch, path.join(OUT, 'dev-node'));
+  const target = path.resolve(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'native', 'target'));
+  const env = system === 'mac' ? { ...process.env, MACOSX_DEPLOYMENT_TARGET: MACOS } : process.env;
+  const features = headlessTools ? ['--features', 'tooling'] : [];
+  // `build`, not `run`: on Linux it also makes the program that draws the mods' pages
+  run(process.env.CARGO || 'cargo', ['build', '--locked', '--manifest-path', path.join(ROOT, 'native', 'Cargo.toml'), '-p', 'atrium-rune', ...features], { env: { ...env, CARGO_TARGET_DIR: target } });
+  const { program, resources } = devLayout(target, PLATFORMS[system]);
+  // removed, not written over: macOS kills a program whose file changed under its signature
+  rmSync(path.join(target, 'dev-app'), { recursive: true, force: true });
+  layOut(ROOT, resources, node.program, PLATFORMS[system], arch);
+  mkdirSync(path.dirname(program), { recursive: true });
+  cpSync(path.join(target, 'debug', path.basename(program)), program);
+  if (system === 'linux') cpSync(path.join(target, 'debug', 'atrium-webview'), path.join(path.dirname(program), 'atrium-webview'));
+  run(program, []);
 }
 
 /** The folder electron-builder packs, ready and signed. */
@@ -496,7 +525,8 @@ async function main(args: string[]) {
   if (asked.mode === 'publish') said('gh', ['--version']);
   const { version } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string };
   if (process.platform === 'linux' && !existsSync(path.join(ROOT, 'node_modules', 'node-pty', 'build', 'Release', 'pty.node'))) npm(['rebuild', 'node-pty']);
-  npm(['run', 'app:build']);
+  npm(['run', 'server:build']);
+  if (asked.mode === 'dev') return dev(asked.builds[0], asked.headlessTools ?? false);
   const files: string[] = [];
   for (const system of systems) {
     files.push(...await packages(system, asked.builds.filter((build) => build.system === system).map((build) => build.arch), asked, version));

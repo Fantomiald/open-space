@@ -1,4 +1,4 @@
-; Picked up by electron-builder for the Windows installer (desktop/build is its buildResources).
+; Picked up by electron-builder for the Windows installer (native/package is its buildResources).
 
 ; Up to 1.32 the installer could put Open Space in Program Files for all users. The one-click installer is per user
 ; and would leave that copy behind, out of date: its uninstaller is run once (UAC asks), the user's data stays.

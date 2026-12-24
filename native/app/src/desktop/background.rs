@@ -120,7 +120,7 @@ fn another_instance(headless: bool, claim: impl FnOnce() -> bool) -> bool {
 
 #[cfg(not(target_os = "macos"))]
 fn install_tray(handle: &AppHandle<Atrium>, slot: &Arc<Mutex<Option<Arc<Tray>>>>, language: &'static str) {
-    let icon = TrayIcon::from_png_resized(include_bytes!("../../../../desktop/build/icon.png"), 32).expect("the bundled icon is a PNG");
+    let icon = TrayIcon::from_png_resized(include_bytes!("../../../package/icon.png"), 32).expect("the bundled icon is a PNG");
     let spec = TraySpec::new(APP_ID, "Atrium", icon).tooltip("Atrium").menu(tray_items(language));
     let handle = handle.clone();
     match Tray::new(spec, move |event| match event {

@@ -71,6 +71,12 @@ export interface Tools {
   measure(here: Throwaway, folder: string): Promise<Record<string, number>>;
 }
 
+/** The script of `folder` that builds what its app ships: a commit compared with may still call it app:build. */
+export function serverBuild(folder: string): string {
+  const { scripts } = JSON.parse(readFileSync(path.join(folder, 'package.json'), 'utf8')) as { scripts?: Record<string, string> };
+  return scripts?.['server:build'] ? 'server:build' : 'app:build';
+}
+
 const quiet = (folder: string): SpawnOptions => ({ cwd: folder, stdio: ['ignore', 'ignore', 'pipe'] });
 
 const TOOLS: Tools = {
@@ -81,7 +87,8 @@ const TOOLS: Tools = {
   async build(here, folder) {
     // dist/ is what the server serves, out/ what the app ships
     await finished(here.run(process.execPath, [path.join(folder, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn'], quiet(folder)), 'vite build');
-    await finished(here.run('npm', ['run', 'app:build'], quiet(folder)), 'npm run app:build');
+    const script = serverBuild(folder);
+    await finished(here.run('npm', ['run', script], quiet(folder)), `npm run ${script}`);
   },
   async measure(here, folder) {
     // loaded here: it needs the dependencies, which are checked first

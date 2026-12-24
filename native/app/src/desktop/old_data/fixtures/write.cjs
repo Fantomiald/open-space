@@ -1,7 +1,7 @@
-// Writes the folder the tests of old_data.rs read: the userData of the installed app, made by the project's own Electron
-// with made up data. From the root of the repository:
+// Writes the folder the tests of old_data.rs read: the userData of an installed Electron app (what Atrium was before the
+// native one), made by the Electron it last used, with made up data. From the root of the repository:
 //
-//   node native/app/src/desktop/old_data/fixtures/write.cjs
+//   npm install --no-save electron@44.5.1 && node native/app/src/desktop/old_data/fixtures/write.cjs
 //
 // It writes `userData/` (the database as Chromium leaves it, window.json, out-windows.json) and `values.json` (what
 // must come back). No window is shown. The port is not 4848, so that an Atrium in use is never touched.
