@@ -14,7 +14,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 
 | Screen or dialog | Page | Window | Same, or the difference and its reason |
 | --- | --- | --- | --- |
-| Rail: recap, rooms, counts, connection dot | src/command/Header.tsx | screens/rail/pages.rs | same |
+| Rail: recap, rooms, counts, connection dot | src/command/Header.tsx | screens/rail/pages.rs | same: a button of the rooms, a pinned mod or a shortcut leaves the settings; the recap mark opens beneath them, on both |
 | Header tools: search, usage, accounts, phone alert, mods, settings | src/command/Header.tsx | screens/window/root/tools.rs | same (in the rail, without the "Search everywhere" label) |
 | Rail mods | src/command/RailMods.tsx | screens/rail/mods.rs | same |
 | Rail shortcuts, rail menu, shortcut picker | src/command/RailShortcuts.tsx | screens/rail/shortcuts.rs, pick.rs, order.rs | same |

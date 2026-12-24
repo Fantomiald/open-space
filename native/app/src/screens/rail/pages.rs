@@ -52,7 +52,18 @@ impl Tab {
         if let Some(said) = self.help {
             button = button.description(said);
         }
-        button.on_press(press).build()
+        let button = button.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            leave_settings(app, tx);
+            press(app, tx);
+        });
+        button.build()
+    }
+}
+
+/// The settings lie over the page: a button of the rail's groups leaves them before it does its own (the page's `onHeader`).
+pub(super) fn leave_settings(app: &mut Atrium, tx: &mut Tx) {
+    if app.state.desk.ui().settings_open {
+        app.act(tx, |desk| desk.open_settings(false, None, None));
     }
 }
 

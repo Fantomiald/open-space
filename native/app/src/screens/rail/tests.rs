@@ -248,6 +248,37 @@ fn a_page_opens_and_is_lit() {
     assert!(bench.rt.state.state.desk.ui().recap_open);
 }
 
+/// The settings lie over the page: a button of the rail's groups leaves them, as on the page (`onHeader`).
+#[test]
+fn a_click_or_a_key_on_the_rail_leaves_the_settings() {
+    let mut bench = Bench::new(pinned());
+    let open = |bench: &mut Bench| {
+        bench.rt.update(|app, tx| app.act(tx, |desk| desk.open_settings(true, None, None)));
+        bench.draw();
+    };
+    let shut = |bench: &Bench| !bench.rt.state.state.desk.ui().settings_open;
+    for key in ["rail-sessions", "rail-pipelines", "rail-automations", "rail-dashboards", "rail-mod-coins-tab", "rail-shortcut-pipeline:team-tab", "rail-shortcut-session:b-tab"] {
+        open(&mut bench);
+        bench.click(key);
+        assert!(shut(&bench), "{key}");
+    }
+    for key in ["rail-pipelines", "rail-mod-clock-tab", "rail-shortcut-session:b-tab"] {
+        open(&mut bench);
+        bench.focus(key);
+        bench.press(Key::Enter, Mods::default());
+        assert!(shut(&bench), "Enter on {key}");
+    }
+    // a shortcut opened alone, by Shift
+    open(&mut bench);
+    bench.focus("rail-shortcut-session:b-tab");
+    bench.press(Key::Enter, Mods { shift: true, ..Mods::default() });
+    assert!(shut(&bench), "Shift+Enter");
+    // the recap mark is not of those groups: the page leaves the settings over it
+    open(&mut bench);
+    bench.click("rail-recap");
+    assert!(!shut(&bench));
+}
+
 #[test]
 fn a_mod_with_news_has_a_dot_until_it_is_open() {
     let mut bench = Bench::new(pinned());

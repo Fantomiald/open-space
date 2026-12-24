@@ -12,7 +12,7 @@ use atrium_core::words::t;
 use rune::{El, Key, KeyEvent, Mods, Tx};
 
 use super::order::{List, movable};
-use super::pages::{Tab, nav};
+use super::pages::{Tab, leave_settings, nav};
 use super::{keep, mods, pick};
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::shared::marks::can;
@@ -142,10 +142,14 @@ pub(super) fn buttons(app: &Atrium) -> Option<El> {
         let (plain, alone, of) = (shortcut.clone(), shortcut.clone(), shortcut.clone());
         let (named, again, keyed) = (name.clone(), name.clone(), shortcut.clone());
         let button = tab.build(&app.look.theme, move |app, tx| run(app, &plain, &named, false, tx));
-        let button = button.on_press_with(Mods::SHIFT, move |app: &mut Atrium, tx: &mut Tx| run(app, &alone, &name, true, tx));
+        let button = button.on_press_with(Mods::SHIFT, move |app: &mut Atrium, tx: &mut Tx| {
+            leave_settings(app, tx);
+            run(app, &alone, &name, true, tx);
+        });
         let button = button.chain_on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
             let shift = event.key == Key::Enter && event.mods.shift;
             if shift {
+                leave_settings(app, tx);
                 run(app, &keyed, &again, true, tx);
             }
             shift
