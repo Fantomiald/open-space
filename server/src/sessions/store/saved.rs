@@ -293,6 +293,14 @@ pub fn parse_stored_session(raw: &Value) -> Option<SessionInfo> {
         restrict: parse_restrict(&raw["restrict"], &no_restrict()).ok().filter(is_restricted),
         id,
         name,
+        checkpoint_from: None,
+        files_moved_on: false,
+        fork_at: None,
+        left_conversations: None,
+        rewound: None,
+        unread: false,
+        versions: None,
+        signed_out: false,
     })
 }
 

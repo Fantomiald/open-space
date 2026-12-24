@@ -212,6 +212,7 @@ impl PullRequests {
             changes_at,
             watched,
             checked_at: Num(self.deps.now()),
+            conflicts: None,
         };
         let mut links = self.links(session_id);
         match links.iter_mut().find(|each| same_pull_request(each, &link.url)) {

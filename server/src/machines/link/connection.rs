@@ -394,7 +394,7 @@ impl Inner {
 
     fn not_arrived(&self, reference: Option<String>) {
         let name = self.options.machines.get(&self.options.id).map(|machine| machine.name).unwrap_or_default();
-        let toast = OwnMessage::Toast { kind: ToastKind::Error, text: (st().machines.not_arrived)(&name), r#ref: reference };
+        let toast = OwnMessage::Toast { kind: ToastKind::Error, text: (st().machines.not_arrived)(&name), r#ref: reference, back: None };
         (self.options.on_message)(ServerMessage { message: toast, machine: Some(self.options.id.clone()) });
     }
 

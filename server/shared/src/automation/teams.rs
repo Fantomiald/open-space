@@ -82,7 +82,7 @@ pub const POST_KINDS: [PostKind; 22] = [
 
 pub const KEPT_POSTS: usize = 300;
 pub const KEPT_ENDED_POSTS: usize = 100;
-pub const MAX_POST: usize = 6000;
+pub const MAX_POST: usize = MAX_TEAM_TASK;
 pub const MAX_CHATTER: u32 = 30;
 /// How many times one member can be sent back to work in a run, apart from the room's chatter: a loop between two stops
 /// there.

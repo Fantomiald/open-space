@@ -414,7 +414,10 @@ mod tests {
         let alone = build_claude_args(&LaunchOptions { open_space_mcp: Some(open_space), ..base() });
         assert_eq!(after(&alone, "--append-system-prompt"), identity_prompt(&Identity { pending: true, ..told("Iris") }));
         // switch_browser always waits for the user's yes, even in auto mode or allowed by the trigger
-        assert_eq!(settings_of(&alone)["permissions"], json!({ "ask": ["mcp__open-space__switch_browser", "mcp__open-space__keep_signed_in", "mcp__open-space__with_approval"] }));
+        assert_eq!(
+            settings_of(&alone)["permissions"],
+            json!({ "ask": ["mcp__open-space__switch_browser", "mcp__open-space__keep_signed_in", "mcp__open-space__with_approval", "mcp__open-space__use_mac_apps", "mcp__open-space__connect_tool"] })
+        );
         assert!(!has(&build_claude_args(&base()), "--settings"), "no open-space server, no rule");
     }
 
@@ -572,7 +575,7 @@ mod tests {
                 "claudeMdExcludes": ["/tmp/work/CLAUDE.md", "/tmp/notes/**"],
                 "skillOverrides": { "deploy": "off", "anthropic-skills:pdf": "off" },
                 "autoMemoryEnabled": false,
-                "permissions": { "ask": ["mcp__open-space__switch_browser", "mcp__open-space__keep_signed_in", "mcp__open-space__with_approval"] },
+                "permissions": { "ask": ["mcp__open-space__switch_browser", "mcp__open-space__keep_signed_in", "mcp__open-space__with_approval", "mcp__open-space__use_mac_apps", "mcp__open-space__connect_tool"] },
                 "fastMode": true,
             })
         );

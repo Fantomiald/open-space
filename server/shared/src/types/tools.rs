@@ -86,7 +86,7 @@ words! {
 }
 words! { enum ComputerHidden { Password = "password" } }
 words! { enum ComputerSupport { Yes = "yes", NotMac = "notMac", OldMac = "oldMac" } }
-words! { enum ComputerAnswer { Allow = "allow", Refuse = "refuse" } }
+words! { enum ComputerAnswer { Allow = "allow", Refuse = "refuse", Always = "always" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ComputerCard {
@@ -116,7 +116,17 @@ words! {
     enum ModIcon {
         Puzzle = "puzzle", Chart = "chart", Bars = "bars", Coins = "coins", Timer = "timer", List = "list", Bell = "bell", Calendar = "calendar", Star = "star",
         Heart = "heart", Bolt = "bolt", Globe = "globe", Note = "note", Terminal = "terminal", Trophy = "trophy", Shield = "shield", Message = "message",
-        Hourglass = "hourglass",
+        Hourglass = "hourglass", PullRequest = "pull-request", Branch = "branch", Merge = "merge", Commit = "commit", Code = "code", Bug = "bug",
+        Test = "test", Robot = "robot", Workflow = "workflow", Webhook = "webhook", Server = "server", Database = "database", Cloud = "cloud", Cpu = "cpu",
+        Package = "package", Rocket = "rocket", Plug = "plug", Key = "key", Lock = "lock", Wrench = "wrench", Activity = "activity", Gauge = "gauge",
+        Trend = "trend", Pie = "pie", Target = "target", Table = "table", Layers = "layers", Board = "board", Dashboard = "dashboard", Search = "search",
+        Eye = "eye", Alert = "alert", Inbox = "inbox", Mail = "mail", Send = "send", Tasks = "tasks", Ticket = "ticket", Flag = "flag", Pin = "pin",
+        Tag = "tag", Bookmark = "bookmark", Clock = "clock", Alarm = "alarm", Folder = "folder", File = "file", Book = "book", Link = "link",
+        Briefcase = "briefcase", Building = "building", User = "user", Users = "users", Bulb = "bulb", Brain = "brain", Sparkles = "sparkles",
+        Palette = "palette", Image = "image", Camera = "camera", Video = "video", Music = "music", Headphones = "headphones", Mic = "mic",
+        Game = "game", Phone = "phone", Monitor = "monitor", Card = "card", Wallet = "wallet", Receipt = "receipt", Cart = "cart", Store = "store",
+        Gift = "gift", Home = "home", Sun = "sun", Moon = "moon", Fire = "fire", Leaf = "leaf", Paw = "paw", Coffee = "coffee", Food = "food",
+        Fitness = "fitness", School = "school", Car = "car", Plane = "plane", Map = "map", Compass = "compass",
     }
 }
 
@@ -170,6 +180,9 @@ pub struct ModSettings {
     pub name: String,
     pub description: String,
     pub icon: ModIcon,
+    /// a shipped logo or a picture, `null` for none; left out, it stays as it is
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub logo: Option<Option<String>>,
     pub refresh: Num,
     pub refresh_trigger: Option<String>,
     pub env: Vec<ModEnvValue>,
@@ -261,9 +274,10 @@ pub enum VaultScope {
     Trigger { id: String },
     Mod { id: String },
     Account { id: String },
+    Tool { id: String },
 }
 
-words! { enum VaultScopeKind { Project = "project", All = "all", Trigger = "trigger", Mod = "mod", Account = "account" } }
+words! { enum VaultScopeKind { Project = "project", All = "all", Trigger = "trigger", Mod = "mod", Account = "account", Tool = "tool" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LastUsed {
@@ -281,8 +295,28 @@ pub struct StoredKey {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
     pub used_in: Vec<String>,
+    /// the triggers it is linked to, by id
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub triggers: Option<Vec<String>>,
+    /// its value cannot be opened on this computer any more
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unreadable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_used: Option<LastUsed>,
+}
+
+words! { enum KeyLinkProblem { Gone = "gone", Unreadable = "unreadable", OtherProject = "otherProject" } }
+words! { enum KeyLinkScope { Project = "project", All = "all" } }
+
+/// A saved key the user linked to a trigger: its name and scope, never its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyLink {
+    pub name: String,
+    pub scope: KeyLinkScope,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<KeyLinkProblem>,
 }
 
 words! { enum KeysStorage { Keychain = "keychain", Windows = "windows", Linux = "linux", Memory = "memory" } }

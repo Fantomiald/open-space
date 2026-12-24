@@ -14,6 +14,7 @@ use shared::accounts::claude_settings::parse_claude_settings;
 use shared::accounts::devices::{DEFAULT_DEVICE_PERMISSIONS, DEFAULT_PUSH_DETAIL, is_push_detail, parse_device_permissions};
 use shared::accounts::mods::parse_rail_mods;
 use shared::accounts::providers::{BUILT_IN_CLIS, IMAGE_AGENTS, is_added_cli, is_worker_cli, provider_order};
+use shared::accounts::tools::{NO_CONNECTION, is_connection_id, is_logo_picture, is_server_name};
 use shared::automation::automata::is_automata_folder;
 use shared::automation::triggers::hooks_address_of;
 use shared::lists::custom_style::{is_style_id, parse_saved_styles, parse_style_overrides};
@@ -22,7 +23,7 @@ use shared::lists::i18n::is_language;
 use shared::lists::journal::is_note_name;
 use shared::lists::list_sections::parse_list_sections;
 use shared::lists::paths::{expand_home_path, is_full_path};
-use shared::lists::rail::parse_rail_shortcuts;
+use shared::lists::rail::{parse_rail_hidden, parse_rail_shortcuts};
 use shared::lists::shortcuts::parse_shortcuts;
 use shared::lists::tag_rules::parse_tag_rules;
 use shared::lists::tags::{TAG_FALLBACKS, parse_saved_tags};
@@ -33,8 +34,9 @@ use crate::base::json::{self, Json};
 use crate::base::stored_file::{read_stored_json, write_whole};
 use crate::base::text;
 use shared::types::{
-    AccountsBrowser, AddedAgent, CacheCostStyle, CacheTtlChoice, Effort, ImageAgentChoice, IsolateMode, Language, Num, OrEmpty, PartialPreferences, PermissionMode, Preferences,
-    PushDetail, Record, Secret, TagFallback, TerminalKind, TerminalMode, ThreadFont, TimeFormat, WindowStyle,
+    AccountsBrowser, AddedAgent, CacheCostStyle, CacheTtlChoice, Effort, GitStyle, HiddenServers, ImageAgentChoice, IsolateMode, Language, MergeMethod, ModSort, Num, OrEmpty,
+    PartialPreferences, PermissionMode, Preferences, PushDetail, Record, Secret, SessionLayout, TagFallback, TerminalKind, TerminalMode, ThreadFont, TimeFormat, ToolUses,
+    WindowStyle,
 };
 
 pub const MAX_AGENT_NOTE: usize = 600;
@@ -134,6 +136,23 @@ pub fn default_preferences(home: &str) -> Preferences {
         agents: None,
         shortcuts: None,
         forges: None,
+        git_suggest: Some(true),
+        git_style: Some(GitStyle::Repo),
+        git_rule: Some(String::new()),
+        git_pull_rule: Some(String::new()),
+        git_review: Some(true),
+        git_merge: Some(OrEmpty(None)),
+        session_layout: Some(SessionLayout::Windows),
+        tabs_by_section: Some(true),
+        quiet_tabs: Some(Num(0.0)),
+        restore_tabs: Some(true),
+        next_after_answer: Some(false),
+        keep_checkpoints: Some(true),
+        mod_sort: None,
+        rail_hidden: None,
+        hidden_servers: None,
+        tool_uses: None,
+        tool_logos: None,
     }
 }
 
@@ -274,6 +293,30 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     found.rail_shortcuts = parse_rail_shortcuts(&raw["railShortcuts"]);
     found.custom_styles = parse_saved_styles(&raw["customStyles"]);
     found.custom_style_id = string("customStyleId").filter(|id| is_style_id(id)).map(str::to_owned);
+    found.rail_hidden = parse_rail_hidden(&raw["railHidden"]);
+    found.mod_sort = word(&raw["modSort"], &[ModSort::Recent, ModSort::Oldest, ModSort::Name]);
+    found.hidden_servers = raw["hiddenServers"].as_object().map(hidden_servers);
+    found.tool_uses = raw["toolUses"].as_object().map(tool_uses);
+    found.tool_logos = raw["toolLogos"].as_object().map(|logos| {
+        let kept = logos.iter().filter_map(|(name, picture)| Some((name.clone(), picture.as_str().filter(|picture| is_server_name(name) && is_logo_picture(picture))?.to_owned())));
+        kept.take(MAX_HIDDEN_SERVERS).collect()
+    });
+    found.session_layout = word(&raw["sessionLayout"], &[SessionLayout::Windows, SessionLayout::Tabs]);
+    found.tabs_by_section = flag("tabsBySection");
+    found.quiet_tabs = among(&raw["quietTabs"], &[0.0, 1.0, 7.0]);
+    found.restore_tabs = flag("restoreTabs");
+    found.next_after_answer = flag("nextAfterAnswer");
+    found.keep_checkpoints = flag("keepCheckpoints");
+    found.git_suggest = flag("gitSuggest");
+    found.git_review = flag("gitReview");
+    found.git_rule = string("gitRule").map(|rule| short(rule, MAX_TAG_RULE));
+    found.git_pull_rule = string("gitPullRule").map(|rule| short(rule, MAX_TAG_RULE));
+    found.git_style = word(&raw["gitStyle"], &[GitStyle::Repo, GitStyle::Conventional, GitStyle::Short]);
+    found.git_merge = if string("gitMerge") == Some("") {
+        Some(OrEmpty(None))
+    } else {
+        word(&raw["gitMerge"], &[MergeMethod::Squash, MergeMethod::Merge, MergeMethod::Rebase]).map(|method| OrEmpty(Some(method)))
+    };
     let built_in: Vec<WindowStyle> = window_styles().into_iter().filter(|style| *style != WindowStyle::Custom).collect();
     found.style_overrides = parse_style_overrides(&raw["styleOverrides"], &built_in.iter().map(WindowStyle::as_str).collect::<Vec<_>>());
     found.shortcuts = raw.get("shortcuts").map(parse_shortcuts);
@@ -325,6 +368,31 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
         .map(|forges| ["github", "gitea"].iter().filter_map(|forge| forges.get(*forge).and_then(Value::as_bool).map(|on| ((*forge).to_owned(), on))).collect::<Record<bool>>());
     found.hooks_address = string("hooksAddress").and_then(hooks_address_of);
     found
+}
+
+const MAX_HIDDEN_SERVERS: usize = 100;
+
+/// The servers each account's sessions start without, by account id.
+fn hidden_servers(accounts: &Json) -> HiddenServers {
+    let kept = accounts.iter().filter_map(|(account, names)| {
+        let names = once(json::as_array(names).iter().filter_map(Value::as_str).filter(|name| is_server_name(name)).map(str::to_owned), MAX_HIDDEN_SERVERS);
+        (is_account_id(account) && !names.is_empty()).then(|| (account.clone(), names))
+    });
+    kept.collect()
+}
+
+/// The connection each account or agent uses of each tool.
+fn tool_uses(runners: &Json) -> ToolUses {
+    let kept = runners.iter().filter_map(|(runner, own)| {
+        let uses = own.as_object().into_iter().flatten().filter_map(|(name, used)| {
+            let used = used.as_str().filter(|used| is_server_name(name) && (*used == NO_CONNECTION || is_connection_id(used)))?;
+            Some((name.clone(), used.to_owned()))
+        });
+        let uses: Record<String> = uses.take(MAX_HIDDEN_SERVERS).collect();
+        let known = is_account_id(runner) || runner.strip_prefix("agent:").is_some_and(is_worker_cli);
+        (known && !uses.is_empty()).then(|| (runner.clone(), uses))
+    });
+    kept.collect()
 }
 
 fn window_styles() -> [WindowStyle; 15] {
@@ -799,6 +867,63 @@ mod tests {
     #[test]
     fn ignores_styles_that_are_not_a_list() {
         assert_eq!(parsed(json!({ "customStyles": { "id": "style-a" } })), json!({}));
+    }
+
+    // what arrived on main after the server was rewritten (server/settings.test.ts)
+
+    /// keeps how the open sessions show, and refuses what is not a choice
+    #[test]
+    fn keeps_how_the_open_sessions_show() {
+        let chosen = json!({ "sessionLayout": "tabs", "tabsBySection": false, "quietTabs": 7, "restoreTabs": false, "nextAfterAnswer": true });
+        assert_eq!(parsed(chosen.clone()), chosen);
+        assert_eq!(parsed(json!({ "sessionLayout": "grid", "tabsBySection": 1, "quietTabs": 3, "restoreTabs": "no" })), json!({}));
+    }
+
+    /// keeps the checkpoints by default, until they are turned off
+    #[test]
+    fn keeps_the_checkpoints_until_turned_off() {
+        assert_eq!(defaults()["keepCheckpoints"], true);
+        assert_eq!(parsed(json!({ "keepCheckpoints": false })), json!({ "keepCheckpoints": false }));
+        assert_eq!(parsed(json!({ "keepCheckpoints": "no" })), json!({}));
+    }
+
+    /// has of each new setting the value main starts with
+    #[test]
+    fn starts_with_what_main_starts_with() {
+        let found = defaults();
+        let new = ["gitSuggest", "gitStyle", "gitRule", "gitPullRule", "gitReview", "gitMerge", "sessionLayout", "tabsBySection", "quietTabs", "restoreTabs", "nextAfterAnswer"];
+        assert_eq!(Value::Array(new.iter().map(|key| found[*key].clone()).collect()), json!([true, "repo", "", "", true, "", "windows", true, 0, true, false]));
+        for left_out in ["modSort", "railHidden", "hiddenServers", "toolUses", "toolLogos"] {
+            assert_eq!(found[left_out], Value::Null, "{left_out}");
+        }
+    }
+
+    /// keeps the Git panel’s choices, its rules trimmed and cut
+    #[test]
+    fn keeps_the_choices_of_the_git_panel() {
+        let chosen = json!({ "gitSuggest": false, "gitStyle": "short", "gitReview": false, "gitMerge": "rebase" });
+        assert_eq!(parsed(chosen.clone()), chosen);
+        assert_eq!(parsed(json!({ "gitMerge": "" })), json!({ "gitMerge": "" }));
+        assert_eq!(parsed(json!({ "gitStyle": "long", "gitMerge": "force", "gitRule": 1 })), json!({}));
+        let found = parsed(json!({ "gitRule": format!(" {} ", "a".repeat(400)), "gitPullRule": " p " }));
+        assert_eq!((found["gitRule"].as_str().unwrap().len(), &found["gitPullRule"]), (300, &json!("p")));
+    }
+
+    /// hides only the pages that can be, once each, and keeps the order of the mods
+    #[test]
+    fn hides_only_the_pages_that_can_be() {
+        assert_eq!(parsed(json!({ "railHidden": ["mods", "tools", "mods", "sessions", "settings", 4] })), json!({ "railHidden": ["tools", "mods"] }));
+        assert_eq!(parsed(json!({ "railHidden": [] })), json!({ "railHidden": [] }));
+        assert_eq!(parsed(json!({ "railHidden": "tools", "modSort": "size" })), json!({}));
+        assert_eq!(parsed(json!({ "modSort": "name" })), json!({ "modSort": "name" }));
+    }
+
+    /// keeps the pictures chosen for the user’s servers, PNG in base64 only
+    #[test]
+    fn keeps_the_logos_of_the_users_servers() {
+        let picture = "data:image/png;base64,iVBORw0KGgo=";
+        let found = parsed(json!({ "toolLogos": { "mine": picture, "x y": picture, "other": "data:image/svg+xml;base64,PHN2Zz4=", "url": "https://x/y.png" } }));
+        assert_eq!(found, json!({ "toolLogos": { "mine": picture } }));
     }
 
     /// saves native Windows notes settings and expands legacy native home paths

@@ -169,7 +169,7 @@ mod tests {
             who: "chef".into(),
             id: "a1".into(),
             ok: true,
-            output: Some(ToolOutput { lines: vec!["42 passing".into()], total: Num(1.0), read: false, image: None }),
+            output: Some(ToolOutput { lines: vec!["42 passing".into()], total: Num(1.0), read: false, image: None, end: None, tests: None }),
             quiet: false,
         }
     }

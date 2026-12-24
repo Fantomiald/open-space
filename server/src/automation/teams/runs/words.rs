@@ -61,7 +61,21 @@ pub(crate) fn member_mut<'a>(run: &'a mut shared::types::TeamRun, id: &str) -> O
 
 /// A line of the room with nothing but its kind; `post` numbers and dates it.
 pub(crate) fn note(kind: PostKind) -> TeamPost {
-    TeamPost { id: Num(0.0), at: Num(0.0), kind, from: None, text: None, members: None, files: None }
+    TeamPost {
+        id: Num(0.0),
+        at: Num(0.0),
+        kind,
+        from: None,
+        text: None,
+        members: None,
+        files: None,
+        cut: false,
+        generated: None,
+        images: None,
+        page: None,
+        result: None,
+        uploads: None,
+    }
 }
 
 pub(crate) fn current_language() -> Language {

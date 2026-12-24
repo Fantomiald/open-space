@@ -438,7 +438,7 @@ pub struct RailShortcut {
 words! {
     enum ShortcutAction {
         Search = "search", Settings = "settings", Usage = "usage", Terminal = "terminal", ThreadSearch = "threadSearch", NewSession = "newSession",
-        QuickSession = "quickSession", TagSession = "tagSession", WindowLeft = "windowLeft", WindowRight = "windowRight", WindowZoom = "windowZoom",
+        QuickSession = "quickSession", TagSession = "tagSession", NextWaiting = "nextWaiting", LastTab = "lastTab", WindowLeft = "windowLeft", WindowRight = "windowRight", WindowZoom = "windowZoom",
     }
 }
 
@@ -453,6 +453,15 @@ pub struct KeyNames {
     pub shift: String,
     pub mac: bool,
 }
+
+words! { enum RailPage { Pipelines = "pipelines", Automata = "automata", Tools = "tools", Mods = "mods", Dashboards = "dashboards" } }
+words! { enum GitStyle { Repo = "repo", Conventional = "conventional", Short = "short" } }
+words! { enum SessionLayout { Windows = "windows", Tabs = "tabs" } }
+
+/// The user's MCP servers each account's sessions start without, by account id.
+pub type HiddenServers = Record<Vec<String>>;
+/// The connection each account or agent uses of each tool, by runner then tool name.
+pub type ToolUses = Record<Record<String>>;
 
 // ── The settings ────────────────────────────────────────────────────────────
 
@@ -565,5 +574,24 @@ preferences! {
         shortcuts: Shortcuts,
         // by [`Forge`]
         forges: Record<bool>,
+        // what a settings file or a page from before them leaves out; the server always has a value of each but the last six
+        git_suggest: bool,
+        git_style: GitStyle,
+        git_rule: String,
+        git_pull_rule: String,
+        git_review: bool,
+        // '' : as the repository says
+        git_merge: OrEmpty<MergeMethod>,
+        session_layout: SessionLayout,
+        tabs_by_section: bool,
+        quiet_tabs: Num,
+        restore_tabs: bool,
+        next_after_answer: bool,
+        keep_checkpoints: bool,
+        mod_sort: ModSort,
+        rail_hidden: Vec<RailPage>,
+        hidden_servers: HiddenServers,
+        tool_uses: ToolUses,
+        tool_logos: Record<String>,
     }
 }

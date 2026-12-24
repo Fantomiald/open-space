@@ -490,5 +490,6 @@ fn waiting(member: &TeamMember) -> TeamRunMember {
         late: None,
         nudged: None,
         script: None,
+        blocked_again: None,
     }
 }

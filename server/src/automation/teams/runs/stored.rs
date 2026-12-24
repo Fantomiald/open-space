@@ -115,6 +115,7 @@ fn member_of(raw: &Value) -> Option<TeamRunMember> {
         late: flag(&raw["late"]),
         nudged: flag(&raw["nudged"]),
         script: outcome_of(&raw["script"]),
+        blocked_again: None,
     })
 }
 

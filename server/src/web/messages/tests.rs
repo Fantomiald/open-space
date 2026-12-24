@@ -293,7 +293,7 @@ fn takes_a_mods_settings() {
     gives(configure(settings.clone()), configure(with(&settings, json!({ "name": "Tickets" }))));
     for wrong in [
         json!({ "name": "  " }),
-        json!({ "icon": "rocket" }),
+        json!({ "icon": "unicorn" }),
         json!({ "refresh": 42 }),
         json!({ "refreshTrigger": "../x" }),
         json!({ "env": [{ "name": "bad name", "value": "x" }] }),
@@ -412,11 +412,12 @@ fn takes_the_messages_of_the_machines() {
 /// take each thing the page asks for a session
 #[test]
 fn takes_what_the_page_asks_of_the_mac_apps() {
-    for action in ["on", "off", "resume", "install", "check", "askScreen", "askAccessibility", "openScreen", "openAccessibility"] {
+    for action in ["on", "off", "install", "check", "askScreen", "askAccessibility", "openScreen", "openAccessibility"] {
         kept(json!({ "t": "computer", "sessionId": "s1", "action": action }));
     }
     kept(json!({ "t": "computerStop", "sessionId": "s1" }));
-    for answer in ["allow", "refuse"] {
+    kept(json!({ "t": "computerForget", "bundleId": "com.apple.Notes" }));
+    for answer in ["allow", "refuse", "always"] {
         kept(json!({ "t": "computerAnswer", "sessionId": "s1", "cardId": "c-1", "answer": answer }));
     }
 }
@@ -428,7 +429,10 @@ fn drops_an_unknown_action_of_the_mac_apps() {
         json!({ "t": "computer", "sessionId": "s1", "action": "click" }),
         json!({ "t": "computer", "sessionId": "s1" }),
         json!({ "t": "computer", "sessionId": 1, "action": "on" }),
-        json!({ "t": "computerAnswer", "sessionId": "s1", "cardId": "c-1", "answer": "always" }),
+        json!({ "t": "computerAnswer", "sessionId": "s1", "cardId": "c-1", "answer": "forever" }),
+        json!({ "t": "computer", "sessionId": "s1", "action": "resume" }),
+        json!({ "t": "computerForget" }),
+        json!({ "t": "computerForget", "bundleId": "" }),
         json!({ "t": "computerAnswer", "sessionId": "s1", "cardId": 7, "answer": "allow" }),
         json!({ "t": "computerAnswer", "sessionId": "s1", "answer": "allow" }),
         json!({ "t": "computerAnswer", "cardId": "c-1", "answer": "allow" }),
@@ -643,6 +647,8 @@ fn hides_what_it_read_of_a_key() {
         json!({ "t": "saveKey", "name": "A", "value": "sk-hidden", "scope": { "kind": "all" } }),
         json!({ "t": "secrets", "sessionId": "s1", "entries": [{ "name": "A", "value": "sk-hidden" }] }),
         json!({ "t": "machineLink", "address": "https://box.example.ts.net/computer#sk-hidden" }),
+        json!({ "t": "connectMod", "id": "jira", "env": [{ "name": "TOKEN", "value": "sk-hidden" }] }),
+        json!({ "t": "addServer", "name": "mine", "url": "https://mcp.example.com/mcp?key=sk-hidden" }),
         json!({ "t": "saveMessenger", "messenger": { "token": format!("123456:sk-hidden{}", "a".repeat(30)) } }),
     ] {
         let message = parse_client_message(&raw, HOME).expect("taken");
@@ -658,4 +664,387 @@ fn names_the_request_it_refuses() {
     for raw in [json!({ "t": "create", "options": { "cwd": "/a" } }), json!({ "t": "interrupt", "sessionId": "s1" })] {
         assert_eq!(told(raw), json!({ "t": "toast", "kind": "error", "text": "No room left" }));
     }
+}
+
+// what arrived on main after the server was rewritten (server/messages.test.ts, git-messages.test.ts)
+
+/// reads that a page runs in a web browser, as true only
+#[test]
+fn reads_a_page_in_a_browser() {
+    kept(json!({ "t": "presence", "active": false, "inBrowser": true }));
+    gives(json!({ "t": "presence", "active": false, "inBrowser": 1 }), json!({ "t": "presence", "active": false }));
+    kept(json!({ "t": "unread", "sessionId": "s1" }));
+}
+
+/// reads going back before a message, by its number only
+#[test]
+fn reads_going_back_before_a_message() {
+    gives(json!({ "t": "rewind", "sessionId": "s1", "before": 3, "files": true, "ref": "x" }), json!({ "t": "rewind", "sessionId": "s1", "before": 3, "files": true }));
+    for before in [json!(0), json!(1.5), json!("2"), json!(null), json!(9_007_199_254_740_993_u64)] {
+        refused(json!({ "t": "rewind", "sessionId": "s1", "before": before, "files": true }));
+    }
+    refused(json!({ "t": "rewind", "sessionId": "s1", "before": 3 }));
+    kept(json!({ "t": "previewRewind", "sessionId": "s1", "before": 2 }));
+    kept(json!({ "t": "undoRewind", "sessionId": "s1" }));
+    kept(json!({ "t": "fork", "sessionId": "s1", "before": null }));
+    refused(json!({ "t": "fork", "sessionId": "s1" }));
+    kept(json!({ "t": "retry", "sessionId": "s1" }));
+    kept(json!({ "t": "retry", "sessionId": "s1", "model": "" }));
+    kept(json!({ "t": "retry", "sessionId": "s1", "model": "opus" }));
+    refused(json!({ "t": "retry", "sessionId": "s1", "model": "--evil" }));
+    kept(json!({ "t": "showVersion", "sessionId": "s1", "version": 0 }));
+    refused(json!({ "t": "showVersion", "sessionId": "s1", "version": -1 }));
+}
+
+/// takes a mod of the catalogue, its connection and the calls of its page
+#[test]
+fn takes_a_mod_of_the_catalogue() {
+    kept(json!({ "t": "installMod", "entry": "kanban" }));
+    refused(json!({ "t": "installMod", "entry": "../kanban" }));
+    kept(json!({ "t": "installMod", "entry": "sentry", "another": true }));
+    kept(json!({ "t": "updateMod", "id": "kanban" }));
+    refused(json!({ "t": "updateMod", "id": 42 }));
+    gives(
+        json!({ "t": "connectMod", "id": "jira", "env": [{ "name": "TOKEN", "value": "x", "more": 1 }] }),
+        json!({ "t": "connectMod", "id": "jira", "env": [{ "name": "TOKEN", "value": "x" }] }),
+    );
+    refused(json!({ "t": "connectMod", "id": "jira", "env": [{ "name": "TOKEN", "value": "x" }, { "name": "TOKEN", "value": "y" }] }));
+    refused(json!({ "t": "connectMod", "id": "jira" }));
+    gives(
+        json!({ "t": "connectMod", "id": "sentry", "connection": "0123456789abcdef", "env": [] }),
+        json!({ "t": "connectMod", "id": "sentry", "connection": "0123456789abcdef" }),
+    );
+    kept(json!({ "t": "connectMod", "id": "github", "connection": "gh" }));
+    refused(json!({ "t": "connectMod", "id": "sentry", "connection": "../x" }));
+    kept(json!({ "t": "disconnectMod", "id": "jira" }));
+    kept(json!({ "t": "modCall", "id": "jira", "call": "a-1", "operation": "issues", "args": { "mine": true } }));
+    refused(json!({ "t": "modCall", "id": "jira", "call": "a-1", "operation": "../x", "args": {} }));
+    refused(json!({ "t": "modCall", "id": "jira", "call": "a-1", "operation": "issues", "args": [] }));
+    refused(json!({ "t": "modCall", "id": "jira", "call": "a-1", "operation": "issues", "args": { "text": "x".repeat(200_000) } }));
+}
+
+/// takes a mod’s logo: a shipped one, a small PNG, or none
+#[test]
+fn takes_a_mods_logo() {
+    let settings = json!({ "name": "Tickets", "description": "", "icon": "rocket", "refresh": 300, "refreshTrigger": null, "env": [] });
+    let configure = |settings: Value| json!({ "t": "configureMod", "id": "tickets", "settings": settings });
+    kept(configure(settings.clone()));
+    for logo in [json!(null), json!("github"), json!("data:image/png;base64,iVBORw0KGgo=")] {
+        kept(configure(with(&settings, json!({ "logo": logo }))));
+    }
+    for logo in [json!("unicorn"), json!("logo.png"), json!("data:image/svg+xml;base64,PHN2Zz4="), json!(4), json!(format!("data:image/png;base64,{}", "A".repeat(60_000)))] {
+        refused(configure(with(&settings, json!({ "logo": logo }))));
+    }
+}
+
+/// tells a device beside the session’s own, in the simulator’s messages only
+#[test]
+fn tells_a_device_beside_the_sessions_own() {
+    let action = json!({ "kind": "home" });
+    kept(json!({ "t": "simulator", "sessionId": "s1.2", "action": action, "all": true }));
+    gives(
+        json!({ "t": "simulatorInput", "sessionId": "s1.1", "input": { "kind": "key", "key": "Tab" }, "all": "yes" }),
+        json!({ "t": "simulatorInput", "sessionId": "s1.1", "input": { "kind": "key", "key": "Tab" } }),
+    );
+    for session in ["s1.3", "s1.0", "s1.1.1", ".1", "s1."] {
+        refused(json!({ "t": "simulator", "sessionId": session, "action": action }));
+    }
+    refused(json!({ "t": "changes", "sessionId": "s1.1" }));
+}
+
+/// keeps what is known of the simulator’s settings, and refuses what a command could take for something else
+#[test]
+fn takes_the_settings_of_the_simulator() {
+    let message = |action: Value| json!({ "t": "simulatorSettings", "sessionId": "s1", "action": action });
+    let (payload, bundle) = (r#"{"aps":{"alert":"a"}}"#, "com.exemple.randos");
+    for action in [
+        json!({ "kind": "read" }),
+        json!({ "kind": "read", "bundleId": bundle }),
+        json!({ "kind": "appearance", "value": "dark" }),
+        json!({ "kind": "contrast", "on": true }),
+        json!({ "kind": "textSize", "value": "large" }),
+        json!({ "kind": "place", "place": "City Run" }),
+        json!({ "kind": "place", "place": null }),
+        json!({ "kind": "permission", "bundleId": bundle, "permission": "photos", "answer": "ask" }),
+        json!({ "kind": "askAgain", "bundleId": bundle }),
+        json!({ "kind": "notify", "bundleId": bundle, "payload": payload }),
+        json!({ "kind": "open", "url": "randos://1" }),
+        json!({ "kind": "media", "uploads": ["a/b.png"] }),
+        json!({ "kind": "erase" }),
+    ] {
+        gives(message(with(&action, json!({ "extra": 1 }))), message(action.clone()));
+    }
+    gives(message(json!({ "kind": "place", "place": " 45.18 , 5.72 " })), message(json!({ "kind": "place", "place": "45.18,5.72" })));
+    for action in [
+        json!({ "kind": "appearance", "value": "blue" }),
+        json!({ "kind": "read", "bundleId": "-x" }),
+        json!({ "kind": "place", "place": "--x,1" }),
+        json!({ "kind": "place", "place": "95,1" }),
+        json!({ "kind": "permission", "bundleId": "-all", "permission": "photos", "answer": "ask" }),
+        json!({ "kind": "permission", "bundleId": bundle, "permission": "all", "answer": "granted" }),
+        json!({ "kind": "notify", "bundleId": bundle, "payload": "{}" }),
+        json!({ "kind": "notify", "bundleId": bundle, "payload": "x" }),
+        json!({ "kind": "notify", "bundleId": bundle, "payload": format!(r#"{{"aps":{{"alert":"{}"}}}}"#, "a".repeat(4100)) }),
+        json!({ "kind": "open", "url": "file:///etc" }),
+        json!({ "kind": "open", "url": "JavaScript:alert(1)" }),
+        json!({ "kind": "open", "url": "-h" }),
+        json!({ "kind": "media", "uploads": [] }),
+    ] {
+        refused(message(action));
+    }
+}
+
+/// keeps what is known of the simulator’s app, and refuses what could read as an option or a path
+#[test]
+fn takes_the_app_of_the_simulator() {
+    let message = |action: Value| json!({ "t": "simulatorApp", "sessionId": "s1", "action": action });
+    let upload = "11111111-2222-3333-4444-555555555555";
+    for action in [
+        json!({ "kind": "launch" }),
+        json!({ "kind": "choose", "app": ".:Randos", "configuration": "Release", "relaunch": true }),
+        json!({ "kind": "open", "bundleId": "com.exemple.randos" }),
+        json!({ "kind": "install", "upload": upload }),
+    ] {
+        gives(message(with(&action, json!({ "extra": 1 }))), message(action.clone()));
+    }
+    for action in [
+        json!({ "kind": "exec" }),
+        json!({ "kind": "open", "bundleId": "--console" }),
+        json!({ "kind": "uninstall", "bundleId": "a b" }),
+        json!({ "kind": "install", "upload": "../x" }),
+        json!({ "kind": "choose", "configuration": "Debug; ls" }),
+        json!({ "kind": "choose", "relaunch": "yes" }),
+        json!(null),
+    ] {
+        refused(message(action));
+    }
+}
+
+/// takes a device by its udid only, touches on the screen, known keys and bounded text
+#[test]
+fn takes_the_simulators_messages() {
+    let udid = "AAAAAAAA-0000-0000-0000-000000000001";
+    let action = |action: Value| json!({ "t": "simulator", "sessionId": "s1", "action": action });
+    let input = |input: Value| json!({ "t": "simulatorInput", "sessionId": "s1", "input": input });
+    kept(action(json!({ "kind": "start", "udid": udid })));
+    kept(action(json!({ "kind": "copy", "udid": "avd:Pixel_9", "beside": true })));
+    for wrong in [json!("booted"), json!("--set"), json!(format!("{udid} x")), json!("avd:-x"), json!(""), json!(3)] {
+        refused(action(json!({ "kind": "start", "udid": wrong })));
+    }
+    gives(action(json!({ "kind": "home", "udid": udid })), action(json!({ "kind": "home" })));
+    kept(action(json!({ "kind": "volumeUp" })));
+    refused(action(json!({ "kind": "erase" })));
+    gives(action(json!({ "kind": "fold", "to": "book", "udid": udid })), action(json!({ "kind": "fold", "to": "book" })));
+    refused(action(json!({ "kind": "fold", "to": "45" })));
+    kept(input(json!({ "kind": "touch", "type": "begin", "x": 0.5, "y": 1 })));
+    kept(input(json!({ "kind": "pinch", "type": "end", "x": 0, "y": 0 })));
+    gives(input(json!({ "kind": "wheel", "x": 0, "y": 0, "dx": 9, "dy": "a" })), input(json!({ "kind": "wheel", "x": 0, "y": 0, "dx": 1, "dy": 0 })));
+    kept(input(json!({ "kind": "shortcut", "letter": "a" })));
+    kept(input(json!({ "kind": "text", "text": "hi" })));
+    for wrong in [
+        json!({ "kind": "touch", "type": "begin", "x": 2, "y": 0 }),
+        json!({ "kind": "touch", "type": "press", "x": 0, "y": 0 }),
+        json!({ "kind": "key", "key": "F1" }),
+        json!({ "kind": "shortcut", "letter": "Q!" }),
+        json!({ "kind": "text", "text": "" }),
+        json!({ "kind": "text", "text": "x".repeat(10_001) }),
+    ] {
+        refused(input(wrong));
+    }
+}
+
+/// takes a tool of the catalogue, or a server by a plain name and an http(s) address
+#[test]
+fn takes_a_tool_or_a_server() {
+    kept(json!({ "t": "tools" }));
+    kept(json!({ "t": "tools", "again": true, "list": true }));
+    gives(json!({ "t": "addTool", "tool": "linear", "url": "https://evil.example" }), json!({ "t": "addTool", "tool": "linear" }));
+    kept(json!({ "t": "addTool", "tool": "figma", "account": "work" }));
+    refused(json!({ "t": "addTool", "tool": "figma", "account": "../x" }));
+    for tool in [json!("github"), json!("nope"), json!("__proto__"), json!(3)] {
+        refused(json!({ "t": "addTool", "tool": tool }));
+    }
+    gives(
+        json!({ "t": "addServer", "name": "mine", "url": "https://mcp.example.com/mcp", "headers": { "a": "b" } }),
+        json!({ "t": "addServer", "name": "mine", "url": "https://mcp.example.com/mcp" }),
+    );
+    for url in ["--scope", "https://me:key@x.com", "https://me@x.com", "file:///etc/passwd", "https://x.com/#t", "https://x.com/a b", ""] {
+        refused(json!({ "t": "addServer", "name": "mine", "url": url }));
+    }
+}
+
+/// never touches Atrium’s own servers nor the browsers’
+#[test]
+fn never_touches_atriums_own_servers() {
+    for name in ["open-space", "playwright", "shared-browser", "claude-in-chrome", "tester-browser-1", "a b", ""] {
+        refused(json!({ "t": "addServer", "name": name, "url": "https://x.com" }));
+        refused(json!({ "t": "removeServer", "name": name }));
+        refused(json!({ "t": "serverLogin", "name": name, "account": "" }));
+    }
+}
+
+/// names an account and a connection by their ids
+#[test]
+fn names_an_account_and_a_connection_by_their_ids() {
+    for t in ["serverLogin", "serverLoginCancel", "serverLogout"] {
+        kept(json!({ "t": t, "name": "linear", "account": "" }));
+        refused(json!({ "t": t, "name": "linear", "account": "../x" }));
+        refused(json!({ "t": t, "name": "linear" }));
+    }
+    kept(json!({ "t": "removeServer", "name": "linear" }));
+    kept(json!({ "t": "connection", "id": "0123456789abcdef", "do": "login" }));
+    refused(json!({ "t": "connection", "id": "0123456789abcdef", "do": "erase" }));
+    refused(json!({ "t": "connection", "id": "../x", "do": "login" }));
+    gives(
+        json!({ "t": "nameConnection", "id": "0123456789abcdef", "label": "  Work \n  laptop " }),
+        json!({ "t": "nameConnection", "id": "0123456789abcdef", "label": "Work laptop" }),
+    );
+}
+
+/// keeps the servers hidden from an account, whatever else is sent
+#[test]
+fn keeps_the_servers_hidden_from_an_account() {
+    let preferences = |preferences: Value| json!({ "t": "preferences", "preferences": preferences });
+    let uses = json!({ "work": { "linear": "off", "atlassian": "0123456789abcdef", "x y": "off", "notion": "../x" }, "agent:codex": { "linear": "off" }, "agent:--x": { "linear": "off" }, "../x": { "linear": "off" } });
+    gives(
+        preferences(json!({ "toolUses": uses })),
+        preferences(json!({ "toolUses": { "work": { "linear": "off", "atlassian": "0123456789abcdef" }, "agent:codex": { "linear": "off" } } })),
+    );
+    let hidden = json!({ "work": ["linear", "linear", "--x y", 4], "../x": ["linear"], "home": "linear" });
+    gives(preferences(json!({ "hiddenServers": hidden })), preferences(json!({ "hiddenServers": { "work": ["linear"] } })));
+}
+
+/// takes a message to a pipeline that only carries pictures or files
+#[test]
+fn takes_a_pipeline_message_without_words() {
+    let file = "0123456789abcdef/notes.txt";
+    kept(json!({ "t": "teamSay", "runId": RUN, "text": "", "files": [file] }));
+    refused(json!({ "t": "teamSay", "runId": RUN, "text": "  " }));
+}
+
+/// takes the saved keys linked to a trigger, by their ids
+#[test]
+fn takes_the_keys_linked_to_a_trigger() {
+    kept(json!({ "t": "linkTriggerKeys", "id": "abcdef1234", "keys": ["a1-b2"] }));
+    for keys in [json!([]), json!(["../x"]), json!("a1")] {
+        refused(json!({ "t": "linkTriggerKeys", "id": "abcdef1234", "keys": keys }));
+    }
+}
+
+/// reads what the Git panel asks: a path stays in its repository and out of its .git
+#[test]
+fn reads_what_the_git_panel_asks() {
+    let root = if cfg!(windows) { "C:\\work\\web" } else { "/work/web" };
+    let sha = "a".repeat(40);
+    let act = |action: Value| json!({ "t": "gitAct", "sessionId": "s1", "id": "a1", "action": action });
+    kept(json!({ "t": "git", "sessionId": "s1" }));
+    kept(json!({ "t": "gitFiles", "sessionId": "s1", "root": root, "range": { "kind": "since", "sha": sha } }));
+    gives(
+        json!({ "t": "gitFiles", "sessionId": "s1", "root": root, "range": { "kind": "branch", "x": 1 } }),
+        json!({ "t": "gitFiles", "sessionId": "s1", "root": root, "range": { "kind": "branch" } }),
+    );
+    refused(json!({ "t": "gitFiles", "sessionId": "s1", "root": root, "range": { "kind": "since", "sha": "HEAD" } }));
+    refused(json!({ "t": "gitFiles", "sessionId": "s1", "root": "web", "range": { "kind": "branch" } }));
+    gives(
+        act(json!({ "kind": "commit", "root": root, "message": "x", "files": ["a"], "push": 1 })),
+        act(json!({ "kind": "commit", "root": root, "message": "x", "files": ["a"], "push": false })),
+    );
+    for file in ["src/a.ts", "é [x].txt", "-odd"] {
+        kept(act(json!({ "kind": "discard", "root": root, "path": file })));
+    }
+    for file in ["", "/etc/passwd", "../a", "a/../b", ".git/x", ".GIT/x", "a//b", "a\0b"] {
+        refused(act(json!({ "kind": "discard", "root": root, "path": file })));
+    }
+    for action in [
+        json!({ "kind": "seen", "point": "p1" }),
+        json!({ "kind": "review" }),
+        json!({ "kind": "review", "by": "codex" }),
+        json!({ "kind": "commit", "root": root, "message": "x", "files": ["a"], "push": true, "branch": "fix/x" }),
+        json!({ "kind": "push", "root": root }),
+        json!({ "kind": "update", "root": root, "own": true }),
+        json!({ "kind": "restore", "root": root, "undo": "u1" }),
+        json!({ "kind": "suggest", "root": root, "files": ["a"], "for": "pullRequest" }),
+        json!({ "kind": "open", "root": root, "title": "T", "body": "", "draft": true }),
+        json!({ "kind": "settle", "root": root, "files": ["a"] }),
+        json!({ "kind": "repair", "root": root, "output": "" }),
+        json!({ "kind": "fixPoints", "root": root }),
+        json!({ "kind": "passReview", "root": root }),
+        json!({ "kind": "fly", "root": root, "on": true }),
+        json!({ "kind": "flyOption", "root": root, "option": "review", "on": false }),
+    ] {
+        kept(act(action));
+    }
+    for action in [
+        json!({ "kind": "commit", "root": root, "message": " ", "files": ["a"] }),
+        json!({ "kind": "commit", "root": root, "message": "x", "files": ["../a"] }),
+        json!({ "kind": "commit", "root": root, "message": "x", "files": ["a"], "branch": "-f" }),
+        json!({ "kind": "push", "root": "web" }),
+        json!({ "kind": "push", "root": format!("{root}/../etc") }),
+        json!({ "kind": "reset", "root": root }),
+        json!({ "kind": "review", "by": "a b" }),
+        json!({ "kind": "fly", "root": root }),
+        json!({ "kind": "flyOption", "root": root, "option": "all", "on": true }),
+        json!({ "kind": "fixPoints", "root": "web" }),
+        json!(null),
+    ] {
+        refused(act(action));
+    }
+}
+
+/// reads what a pull request is asked: a merge names its commit, a review its event, its lines and its files
+#[test]
+fn reads_what_a_pull_request_is_asked() {
+    let sha = "a".repeat(40);
+    let url = "https://github.com/acme/app/pull/12";
+    let act = |action: Value| json!({ "t": "prAct", "sessionId": "s1", "url": url, "id": "a1", "action": action });
+    kept(json!({ "t": "pr", "sessionId": "s1", "url": url }));
+    kept(json!({ "t": "pr", "sessionId": "s1", "url": url, "known": true }));
+    kept(json!({ "t": "prFiles", "sessionId": "s1", "url": url }));
+    refused(json!({ "t": "pr", "sessionId": "s1", "url": "x".repeat(2001) }));
+    for action in [
+        json!({ "kind": "triage" }),
+        json!({ "kind": "mode", "mode": "auto" }),
+        json!({ "kind": "option", "option": "merge", "on": true }),
+        json!({ "kind": "fix", "items": ["check:tests"] }),
+        json!({ "kind": "choose", "item": "conflict", "choice": "ours" }),
+        json!({ "kind": "cancelFix" }),
+        json!({ "kind": "push", "replies": { "T1": "done" } }),
+        json!({ "kind": "reply", "thread": "T1", "text": "", "resolve": true }),
+        json!({ "kind": "rerun", "check": "tests" }),
+        json!({ "kind": "method", "method": "rebase" }),
+        json!({ "kind": "merge", "method": "squash", "headSha": sha }),
+        json!({ "kind": "merge", "method": "squash", "headSha": sha, "title": "Export (#7)", "body": "" }),
+        json!({ "kind": "ready" }),
+        json!({ "kind": "reopen" }),
+        json!({ "kind": "askReview", "login": "octo" }),
+        json!({ "kind": "review" }),
+        json!({ "kind": "submitReview", "event": "APPROVE", "body": "", "points": [], "headSha": sha }),
+        json!({ "kind": "submitReview", "event": "COMMENT", "body": "b", "points": [{ "path": "", "line": null, "text": "x" }, { "path": "a.ts", "line": 3, "text": "y" }], "headSha": sha }),
+    ] {
+        kept(act(action));
+    }
+    for action in [
+        json!({ "kind": "merge", "method": "squash", "headSha": sha, "title": " " }),
+        json!({ "kind": "merge", "method": "squash" }),
+        json!({ "kind": "merge", "method": "force", "headSha": sha }),
+        json!({ "kind": "fix", "items": [] }),
+        json!({ "kind": "askReview", "login": "--x" }),
+        json!({ "kind": "option", "option": "all", "on": true }),
+        json!({ "kind": "submitReview", "event": "APPROVE", "body": "", "points": [{ "path": "../a", "line": 1, "text": "x" }], "headSha": sha }),
+        json!({ "kind": "reply", "thread": "T", "text": "" }),
+    ] {
+        refused(act(action));
+    }
+}
+
+/// says what was typed for a session, as its field takes it back
+#[test]
+fn says_what_was_typed() {
+    let typed = |raw: Value| typed_in(&parse_client_message(&raw, HOME).unwrap()).map(|typed| (typed.session_id, typed.text));
+    let of = |text: &str| Some(("s1".to_owned(), text.to_owned()));
+    assert_eq!(typed(json!({ "t": "send", "sessionId": "s1", "text": "go" })), of("go"));
+    assert_eq!(typed(json!({ "t": "aside", "sessionId": "s1", "question": "why" })), of("/btw why"));
+    assert_eq!(typed(json!({ "t": "shell", "sessionId": "s1", "command": "ls" })), of("!ls"));
+    assert_eq!(typed(json!({ "t": "send", "sessionId": "s1", "text": "" })), None);
+    assert_eq!(typed(json!({ "t": "interrupt", "sessionId": "s1" })), None);
 }

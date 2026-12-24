@@ -558,7 +558,7 @@ impl sides::Devices for Web {
                 }
                 LinkedLink::Cancelled => {
                     inner.device_news(st().devices.twice);
-                    inner.hub.broadcast_to(OwnMessage::Toast { kind: ToastKind::Error, text: st().devices.twice.to_owned(), r#ref: None }, To::Master);
+                    inner.hub.broadcast_to(OwnMessage::Toast { kind: ToastKind::Error, text: st().devices.twice.to_owned(), r#ref: None, back: None }, To::Master);
                     inner.pairing_changed();
                 }
                 _ => {}
@@ -694,7 +694,7 @@ impl Devices {
         if raw.get("t").and_then(Value::as_str) != Some("pushSubscribe") {
             return;
         }
-        self.inner.hub.send(page, OwnMessage::Toast { kind: ToastKind::Error, text: st().push.bad_subscription.to_owned(), r#ref: None });
+        self.inner.hub.send(page, OwnMessage::Toast { kind: ToastKind::Error, text: st().push.bad_subscription.to_owned(), r#ref: None, back: None });
         self.inner.hub.send(page, OwnMessage::Push { on: self.inner.linked.push_on(device_id) });
     }
 
@@ -777,7 +777,7 @@ impl Area for Devices {
                 | ClientMessage::ApnsActivity { .. }
         ) && from.page.device_id().is_none()
         {
-            self.inner.hub.send(&from.page, OwnMessage::Toast { kind: ToastKind::Error, text: st().push.only_device.to_owned(), r#ref: None });
+            self.inner.hub.send(&from.page, OwnMessage::Toast { kind: ToastKind::Error, text: st().push.only_device.to_owned(), r#ref: None, back: None });
             return Ok(None);
         }
         match message {
@@ -848,7 +848,7 @@ impl Area for Devices {
             ClientMessage::UnlinkMe => {
                 match from.page.device_id().filter(|_| from.page.computer()) {
                     Some(device_id) => self.inner.revoke(device_id)?,
-                    None => self.inner.hub.send(&from.page, OwnMessage::Toast { kind: ToastKind::Error, text: st().devices.forbidden.to_owned(), r#ref: None }),
+                    None => self.inner.hub.send(&from.page, OwnMessage::Toast { kind: ToastKind::Error, text: st().devices.forbidden.to_owned(), r#ref: None, back: None }),
                 }
                 Ok(None)
             }
@@ -1688,7 +1688,7 @@ mod tests {
             // with full access it is told what the computer is told, then its page is closed to start over
             phone_screen.until_closed().await;
             // a linked computer's scope never depends on these: it is told nothing and stays
-            app.hub.send(&laptop, OwnMessage::Toast { kind: ToastKind::Info, text: "still here".to_owned(), r#ref: None });
+            app.hub.send(&laptop, OwnMessage::Toast { kind: ToastKind::Info, text: "still here".to_owned(), r#ref: None, back: None });
             assert_eq!(laptop_screen.next().await["text"], "still here");
         })
         .await;

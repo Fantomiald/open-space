@@ -121,6 +121,8 @@ pub fn no_triggers() -> TriggersState {
         runs: Vec::new(),
         messengers: Vec::new(),
         keys: Default::default(),
+        links: Some(Default::default()),
+        projects: Some(Default::default()),
         hook_base: String::new(),
         hooks_port: None,
         external_mcp: None,
@@ -564,9 +566,15 @@ pub const KEEP_SIGNED_IN: &str = "keep_signed_in";
 pub const KEEP_SIGNED_IN_TOOL: &str = "mcp__open-space__keep_signed_in";
 pub const WITH_APPROVAL: &str = "with_approval";
 pub const WITH_APPROVAL_TOOL: &str = "mcp__open-space__with_approval";
+/// The open-space tool a session asks for the Mac's apps with: the yes only counts when given in Atrium, at the Mac.
+pub const USE_MAC_APPS: &str = "use_mac_apps";
+pub const USE_MAC_APPS_TOOL: &str = "mcp__open-space__use_mac_apps";
+/// The open-space tool a session has the user sign in to a tool of the Tools page with.
+pub const CONNECT_TOOL: &str = "connect_tool";
+pub const CONNECT_TOOL_TOOL: &str = "mcp__open-space__connect_tool";
 pub const APPROVED_TOOLS: [&str; 3] = ["run_trigger", "launch_pipeline", "create_trigger"];
 /// The open-space tools Claude Code always asks the user about, whatever the mode or the rules that allow them.
-pub const ALWAYS_ASKED_TOOLS: [&str; 3] = [SWITCH_BROWSER_TOOL, KEEP_SIGNED_IN_TOOL, WITH_APPROVAL_TOOL];
+pub const ALWAYS_ASKED_TOOLS: [&str; 5] = [SWITCH_BROWSER_TOOL, KEEP_SIGNED_IN_TOOL, WITH_APPROVAL_TOOL, USE_MAC_APPS_TOOL, CONNECT_TOOL_TOOL];
 
 #[cfg(test)]
 mod tests {

@@ -76,7 +76,7 @@ fn device(id: &str) -> Principal {
 }
 
 fn toast(text: &str) -> OwnMessage {
-    OwnMessage::Toast { kind: ToastKind::Info, text: text.to_owned(), r#ref: None }
+    OwnMessage::Toast { kind: ToastKind::Info, text: text.to_owned(), r#ref: None, back: None }
 }
 
 async fn on_an_app<F: Future<Output = ()>>(test: impl FnOnce(Rc<App>) -> F) {
@@ -122,6 +122,60 @@ async fn what_a_device_may_not_do_is_refused_whatever_its_page_shows() {
         app.hear(&computer, json!({ "t": "clearLogs" }).to_string());
         let answer = screen.next().await;
         assert_eq!((&answer["t"], answer["text"].as_str()), (&json!("toast"), Some(crate::i18n::st().devices.forbidden)));
+    })
+    .await;
+}
+
+/// Read and checked, but no part of the server does it yet: the page is told, nothing runs.
+#[tokio::test]
+async fn what_the_server_cannot_do_yet_is_refused_out_loud() {
+    on_an_app(|app| async move {
+        let (master, mut screen) = page(&app, Principal::Master, false).await;
+        let udid = "AAAAAAAA-0000-0000-0000-000000000001";
+        let id = "0123456789abcdef";
+        let url = "https://github.com/acme/app/pull/12";
+        let mut messages = vec![
+            json!({ "t": "tools" }),
+            json!({ "t": "addTool", "tool": "linear" }),
+            json!({ "t": "addServer", "name": "mine", "url": "https://mcp.example.com" }),
+            json!({ "t": "connection", "id": id, "do": "login" }),
+            json!({ "t": "nameConnection", "id": id, "label": "Work" }),
+            json!({ "t": "removeServer", "name": "linear" }),
+            json!({ "t": "unread", "sessionId": "s1" }),
+            json!({ "t": "fork", "sessionId": "s1", "before": null }),
+            json!({ "t": "previewRewind", "sessionId": "s1", "before": 2 }),
+            json!({ "t": "rewind", "sessionId": "s1", "before": 2, "files": true }),
+            json!({ "t": "undoRewind", "sessionId": "s1" }),
+            json!({ "t": "retry", "sessionId": "s1" }),
+            json!({ "t": "showVersion", "sessionId": "s1", "version": 0 }),
+            json!({ "t": "git", "sessionId": "s1" }),
+            json!({ "t": "gitFiles", "sessionId": "s1", "root": "/w", "range": { "kind": "branch" } }),
+            json!({ "t": "gitAct", "sessionId": "s1", "id": "a", "action": { "kind": "review" } }),
+            json!({ "t": "pr", "sessionId": "s1", "url": url }),
+            json!({ "t": "prFiles", "sessionId": "s1", "url": url }),
+            json!({ "t": "prAct", "sessionId": "s1", "url": url, "id": "a", "action": { "kind": "ready" } }),
+            json!({ "t": "installMod", "entry": "kanban" }),
+            json!({ "t": "updateMod", "id": "kanban" }),
+            json!({ "t": "connectMod", "id": "jira", "env": [] }),
+            json!({ "t": "disconnectMod", "id": "jira" }),
+            json!({ "t": "modCall", "id": "jira", "call": "a", "operation": "issues", "args": {} }),
+            json!({ "t": "linkTriggerKeys", "id": "abcdef1234", "keys": ["a1"] }),
+            json!({ "t": "simulator", "sessionId": "s1", "action": { "kind": "start", "udid": udid } }),
+            json!({ "t": "simulatorInput", "sessionId": "s1", "input": { "kind": "text", "text": "a" } }),
+            json!({ "t": "simulatorApp", "sessionId": "s1", "action": { "kind": "launch" } }),
+            json!({ "t": "simulatorSettings", "sessionId": "s1", "action": { "kind": "erase" } }),
+            json!({ "t": "computerForget", "bundleId": "com.apple.Notes" }),
+            // "always" is not "allow": the card stays, unanswered
+            json!({ "t": "computerAnswer", "sessionId": "s1", "cardId": "c", "answer": "always" }),
+        ];
+        for t in ["serverLogin", "serverLoginCancel", "serverLogout"] {
+            messages.push(json!({ "t": t, "name": "linear", "account": "" }));
+        }
+        for message in messages {
+            app.hear(&master, message.to_string());
+            let answer = screen.next().await;
+            assert_eq!((&answer["t"], &answer["kind"], answer["text"].as_str()), (&json!("toast"), &json!("error"), Some(crate::i18n::st().server.not_yet)), "{message}");
+        }
     })
     .await;
 }

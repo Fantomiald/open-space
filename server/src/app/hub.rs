@@ -274,7 +274,7 @@ impl Hub {
     /// characters or more: shorter ones would hide ordinary words) and is kept once for Settings > Logs.
     fn outgoing(&self, message: OwnMessage) -> ServerMessage {
         let message = match message {
-            OwnMessage::Toast { kind, text, r#ref } => {
+            OwnMessage::Toast { kind, text, r#ref, back } => {
                 let known = self.app().map(|app| app.known_secrets()).unwrap_or_default();
                 let level = match kind {
                     ToastKind::Error => Level::Error,
@@ -282,7 +282,7 @@ impl Hub {
                 };
                 self.server_log.add_with(level, Source::Toast, &text, true, Some(&known));
                 let text = mask_known(&text, &known, false);
-                OwnMessage::Toast { kind, text, r#ref }
+                OwnMessage::Toast { kind, text, r#ref, back }
             }
             other => other,
         };
@@ -356,7 +356,7 @@ impl Hub {
             title,
             text,
             self.page_in_front(),
-            |words| self.send_to(&self.pages_in_front(), OwnMessage::Toast { kind: ToastKind::Info, text: words.to_owned(), r#ref: None }, To::All),
+            |words| self.send_to(&self.pages_in_front(), OwnMessage::Toast { kind: ToastKind::Info, text: words.to_owned(), r#ref: None, back: None }, To::All),
             |heading, body| notify_text(self.app_port.as_deref(), &self.env, heading, body, session_id, self.log_later()),
         );
     }

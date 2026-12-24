@@ -12,6 +12,8 @@ use super::js::{self, SPACES};
 pub const SWITCH_BROWSER_TOOL: &str = "mcp__open-space__switch_browser";
 pub const KEEP_SIGNED_IN_TOOL: &str = "mcp__open-space__keep_signed_in";
 pub const WITH_APPROVAL_TOOL: &str = "mcp__open-space__with_approval";
+pub const USE_MAC_APPS_TOOL: &str = "mcp__open-space__use_mac_apps";
+pub const CONNECT_TOOL_TOOL: &str = "mcp__open-space__connect_tool";
 
 const DETAIL_MAX: usize = 1500;
 /// The largest whole number JavaScript counts exactly (2^53).
@@ -189,6 +191,12 @@ pub fn permission_detail(tool: &str, input: &Value, folder: &str, as_asked: bool
         SWITCH_BROWSER_TOOL => format!("→ {}{}", if input["browser"] == "shared" { "Shared Browser" } else { "Chrome" }, reason_given(&input["reason"], as_asked)),
         KEEP_SIGNED_IN_TOOL => format!("{}{}", text_of(&input["site"]), reason_given(&input["reason"], as_asked)),
         WITH_APPROVAL_TOOL => shortened(approved_call(input, within), max),
+        CONNECT_TOOL_TOOL => format!("{}{}", text_of(&input["tool"]), reason_given(&input["reason"], as_asked)),
+        USE_MAC_APPS_TOOL => match input["reason"].as_str() {
+            Some(reason) if as_asked => reason.to_owned(),
+            Some(reason) => cut(js::trim(reason), DETAIL_MAX),
+            None => String::new(),
+        },
         _ => shortened(rel_to_folder(&pretty(input), within), max),
     }
 }
@@ -296,5 +304,14 @@ mod tests {
         assert_eq!(from_sentence("…pull/1261: la CI tourne"), "la CI tourne");
         assert_eq!(from_sentence("…sans fin de phrase"), "…sans fin de phrase");
         assert_eq!(from_sentence("Un message entier. Deux phrases."), "Un message entier. Deux phrases.");
+    }
+    /// says which tool a session asks to connect, and why it asks for the Mac's apps
+    #[test]
+    fn says_what_a_tool_or_the_mac_apps_are_asked_for() {
+        let reason = "to read\nthe tickets";
+        assert_eq!(permission_detail("mcp__open-space__connect_tool", &json!({ "tool": "linear", "reason": reason }), "", true), "linear · to read\nthe tickets");
+        assert_eq!(permission_detail("mcp__open-space__use_mac_apps", &json!({ "reason": reason }), "", true), reason);
+        assert_eq!(permission_detail("mcp__open-space__use_mac_apps", &json!({ "reason": format!(" {} ", "a".repeat(2000)) }), "", false).chars().count(), 1500);
+        assert_eq!(permission_detail("mcp__open-space__use_mac_apps", &json!({}), "", false), "");
     }
 }

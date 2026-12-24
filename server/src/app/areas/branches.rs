@@ -44,7 +44,7 @@ impl Area for Branches {
             M::CleanBranches { cwd, branches: chosen, .. } => {
                 // the panel waits for this answer: it comes even when the cleaning failed as a whole
                 let failed = manager.clean_branches(&cwd, &chosen).await.unwrap_or_else(|text| {
-                    reply(OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None });
+                    reply(OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None });
                     let name = |branch: String, folder: Option<String>| if branch.is_empty() { folder.unwrap_or_default() } else { branch };
                     chosen.into_iter().map(|row| name(row.branch, row.folder)).collect()
                 });

@@ -110,7 +110,7 @@ impl Sessions {
         match self.start_session(options, started).await {
             Ok((session, Some(taken))) => {
                 let text = (st().server.name_taken)(&taken, &session.name);
-                self.hub.send(&from.page, OwnMessage::Toast { kind: ToastKind::Info, text, r#ref: None });
+                self.hub.send(&from.page, OwnMessage::Toast { kind: ToastKind::Info, text, r#ref: None, back: None });
                 Ok(())
             }
             Ok(_) => Ok(()),
@@ -136,7 +136,7 @@ impl Sessions {
         self.searches.borrow_mut().remove(&page.id);
         let answer = match found {
             Ok(conversations) => OwnMessage::Conversations { cwd, query: query.filter(|query| !query.is_empty()), conversations },
-            Err(text) => OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None },
+            Err(text) => OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None },
         };
         self.hub.send(page, answer);
     }

@@ -79,7 +79,8 @@ impl Teams {
     /// The user writes in the room: to those tagged with @Name, else to the lead, who dispatches.
     pub async fn user_says(self: &Rc<Self>, run_id: &str, words: &str, attached: Attached) -> bool {
         let Some(run) = self.run(run_id).filter(|run| run.borrow().ended != Some(true)) else { return false };
-        let Some(plan) = self.plan_of(&run).filter(|_| !text::trim(words).is_empty()) else { return false };
+        let said = !text::trim(words).is_empty();
+        let Some(plan) = self.plan_of(&run).filter(|_| said || !attached.images.is_empty() || !attached.files.is_empty()) else { return false };
         let mut to = self.tagged(&plan, words);
         if to.is_empty() {
             to.push(LEAD.to_owned());
@@ -89,7 +90,7 @@ impl Teams {
             let held = &mut *run.borrow_mut();
             (held.chatter, held.auto) = (Some(Num(0.0)), None);
         }
-        self.post(&run, TeamPost { text: Some(words.to_owned()), members: Some(to.clone()), ..note(PostKind::User) });
+        self.post(&run, TeamPost { text: said.then(|| words.to_owned()), members: Some(to.clone()), ..note(PostKind::User) });
         for id in &to {
             self.deliver(&run, id, words, true, Some(attached.clone()));
         }

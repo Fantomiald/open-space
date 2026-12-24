@@ -146,6 +146,8 @@ pub enum OfficeEvent {
         files: Vec<SentFile>,
         #[serde(skip_serializing_if = "Option::is_none")]
         generated: Option<GeneratedPicture>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        result: Option<ResultInfo>,
     },
     Artifact {
         who: String,
@@ -177,6 +179,29 @@ pub enum OfficeEvent {
         state: SessionState,
         #[serde(skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
+    },
+    Checkpoint {
+        n: Num,
+        turn: Num,
+        files: Num,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        undo: Option<Num>,
+    },
+    Cut {
+        why: CutReason,
+        from: Num,
+        to: Num,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        exchanges: Option<Num>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        files: Option<Num>,
+    },
+    Uncut {
+        of: Num,
+    },
+    Forked {
+        from: String,
+        name: String,
     },
     /// an event of another version, or a line of an old log that lacks a field: the thread keeps it as it is
     #[serde(untagged)]
@@ -316,6 +341,41 @@ pub struct ToolOutput {
     pub read: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// its last lines, when `lines` stops before them
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<Vec<String>>,
+    /// what a test runner counted
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tests: Option<TestCount>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TestCount {
+    pub passed: Num,
+    pub failed: Num,
+}
+
+words! { enum CheckStatus { Passed = "passed", Failed = "failed", Stale = "stale", Unseen = "unseen" } }
+words! { enum CutReason { Rewind = "rewind", Retry = "retry", Version = "version" } }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResultCheck {
+    pub command: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub status: CheckStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<ToolOutput>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
+}
+
+/// A result card (the show_result tool).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResultInfo {
+    pub title: String,
+    pub labels: Vec<String>,
+    pub checks: Vec<ResultCheck>,
 }
 
 words! {

@@ -37,6 +37,8 @@ pub struct ClaudeAccount {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub via: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub signed_in_until: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub busy: Option<LoginStep>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
@@ -48,6 +50,9 @@ pub struct ClaudeAccount {
 pub struct AccountInfo {
     #[serde(flatten)]
     pub account: ClaudeAccount,
+    /// signed in as far as Claude Code knows, but Claude refused it
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub expired: bool,
     pub id: String,
     pub name: String,
     pub quota: Option<Quota>,
@@ -394,6 +399,47 @@ pub struct Manual {
     pub by_hand: TagsByHand,
 }
 
+/// Where a session is in its Claude Code conversations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationPlace {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fork_of: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fork_at: Option<String>,
+    pub resumable: bool,
+}
+
+/// A rewind that can still be undone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Rewound {
+    pub cut: Num,
+    pub place: ConversationPlace,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<Num>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnswerVersion {
+    pub from: Num,
+    pub to: Num,
+    pub model: String,
+    pub place: ConversationPlace,
+    /// its cut, while another one is shown
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut: Option<Num>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<Num>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnswerVersions {
+    pub shown: Num,
+    pub list: Vec<AnswerVersion>,
+}
+
 /// A session, as the server tells it and keeps it. What each field is for is in shared/protocol.ts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -409,6 +455,8 @@ pub struct SessionInfo {
     pub active_model: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fork_of: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fork_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub claude_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -580,6 +628,21 @@ pub struct SessionInfo {
     pub allowed_tools: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restrict: Option<TriggerRestrict>,
+    /// Claude refused its account's sign-in: it goes on once the account is signed in again
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub signed_out: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkpoint_from: Option<Num>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_conversations: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rewound: Option<Rewound>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub versions: Option<AnswerVersions>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub files_moved_on: bool,
 }
 
 words! { enum Compacting { Auto = "auto", Manual = "manual" } }
@@ -924,6 +987,9 @@ pub struct PullRequestLink {
     pub head_sha: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changes_at: Option<String>,
+    /// it conflicts with its base; absent: not known
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conflicts: Option<bool>,
     pub watched: bool,
     pub checked_at: Num,
 }

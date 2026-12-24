@@ -930,7 +930,7 @@ impl Normalizer {
         }
         let picture = if tool == "Read" { picture_of(&block["content"]).and_then(|picture| line.host.save_image(&picture)) } else { None };
         let output = match picture {
-            Some(name) => Some(ToolOutput { lines: vec![], total: Num(0.0), read: false, image: Some(name) }),
+            Some(name) => Some(ToolOutput { lines: vec![], total: Num(0.0), read: false, image: Some(name), end: None, tests: None }),
             None => tool_output(&tool, &block["content"], result),
         };
         let quiet = block["quiet"] == true && output.is_none();

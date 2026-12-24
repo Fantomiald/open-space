@@ -100,7 +100,7 @@ fn every<F: Future<Output = ()>>(hub: &Rc<Hub>, period: Duration, task: impl Fn(
 }
 
 fn signed_out() -> ClaudeAccount {
-    ClaudeAccount { logged_in: false, email: None, org: None, org_id: None, plan: None, via: None, busy: None, failed: None }
+    ClaudeAccount { logged_in: false, email: None, org: None, org_id: None, plan: None, via: None, busy: None, failed: None, signed_in_until: None }
 }
 
 #[derive(Clone)]
@@ -217,6 +217,7 @@ impl Center {
             uncounted: None,
             pinned_email: store.pinned_email("").map(str::to_owned),
             color: store.color_of(""),
+            expired: false,
         }];
         for each in store.list() {
             if let Some(api) = &each.api {
@@ -230,6 +231,7 @@ impl Center {
                     uncounted: Some(store.uncounted_of(&each.id, now_ms() as f64)),
                     pinned_email: None,
                     color: None,
+                    expired: false,
                 });
             } else {
                 list.push(AccountInfo {
@@ -242,6 +244,7 @@ impl Center {
                     uncounted: None,
                     pinned_email: store.pinned_email(&each.id).map(str::to_owned),
                     color: store.color_of(&each.id),
+                    expired: false,
                 });
             }
         }

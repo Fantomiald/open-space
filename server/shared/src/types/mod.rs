@@ -12,19 +12,25 @@ mod base;
 mod automation;
 mod devices;
 mod events;
+mod git;
 mod messages;
 mod session;
 mod settings;
+mod simulator;
 mod tools;
+mod tools_page;
 
 pub use automation::*;
 pub use base::*;
 pub use devices::*;
 pub use events::*;
+pub use git::*;
 pub use messages::*;
 pub use session::*;
 pub use settings::*;
+pub use simulator::*;
 pub use tools::*;
+pub use tools_page::*;
 
 #[cfg(test)]
 mod tests;

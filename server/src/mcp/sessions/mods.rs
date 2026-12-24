@@ -99,7 +99,7 @@ fn asked_settings(call: &ToolCall<'_>, current: &ModInfo) -> Result<ModSettings,
     }
     // a name with "" keeps its value
     let env = current.env_set.iter().map(|name| ModEnvValue { name: name.clone(), value: String::new().into() }).collect();
-    Ok(ModSettings { name, description: manifest.description.clone(), icon, refresh, refresh_trigger, env })
+    Ok(ModSettings { name, description: manifest.description.clone(), icon, refresh, refresh_trigger, env, logo: None })
 }
 
 pub(super) async fn configure(call: ToolCall<'_>) -> ToolResult {

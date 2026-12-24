@@ -18,7 +18,7 @@ fn results() -> Vec<(Value, Value)> {
 }
 
 fn output(lines: &[&str], total: f64) -> ToolOutput {
-    ToolOutput { lines: lines.iter().map(|line| (*line).to_owned()).collect(), total: Num(total), read: false, image: None }
+    ToolOutput { lines: lines.iter().map(|line| (*line).to_owned()).collect(), total: Num(total), read: false, image: None, end: None, tests: None }
 }
 
 /// keeps the lines a command wrote, and how many there were

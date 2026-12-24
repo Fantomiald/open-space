@@ -11,7 +11,7 @@ use std::io;
 use std::rc::Rc;
 
 use serde_json::Value;
-use shared::types::{ClientMessage, EditorChoice, Hello, OwnMessage, ToastKind};
+use shared::types::{ClientMessage, ComputerAnswer, EditorChoice, Hello, OwnMessage, ToastKind};
 use tokio::task::{spawn_local, yield_now};
 
 use areas::{
@@ -47,6 +47,49 @@ pub struct App {
     once: Once,
     /// all that is kept was read
     ready: Cell<bool>,
+}
+
+/// What a page may already ask and no part of the server answers: the page is told rather than left waiting. Whoever
+/// answers one of these takes it out of the list.
+fn not_yet(message: &ClientMessage) -> bool {
+    use ClientMessage as M;
+    matches!(
+        message,
+        M::Tools { .. }
+            | M::AddTool { .. }
+            | M::AddServer { .. }
+            | M::Connection { .. }
+            | M::NameConnection { .. }
+            | M::RemoveServer { .. }
+            | M::ServerLogin { .. }
+            | M::ServerLoginCancel { .. }
+            | M::ServerLogout { .. }
+            | M::Unread { .. }
+            | M::Fork { .. }
+            | M::PreviewRewind { .. }
+            | M::Rewind { .. }
+            | M::UndoRewind { .. }
+            | M::Retry { .. }
+            | M::ShowVersion { .. }
+            | M::Git { .. }
+            | M::GitFiles { .. }
+            | M::GitAct { .. }
+            | M::Pr { .. }
+            | M::PrFiles { .. }
+            | M::PrAct { .. }
+            | M::InstallMod { .. }
+            | M::UpdateMod { .. }
+            | M::ConnectMod { .. }
+            | M::DisconnectMod { .. }
+            | M::ModCall { .. }
+            | M::LinkTriggerKeys { .. }
+            | M::Simulator { .. }
+            | M::SimulatorInput { .. }
+            | M::SimulatorApp { .. }
+            | M::SimulatorSettings { .. }
+            | M::ComputerForget { .. }
+            | M::ComputerAnswer { answer: ComputerAnswer::Always, .. }
+    )
 }
 
 /// The same with every area, in the order they start: what the sessions need before them, what needs them after.
@@ -241,13 +284,19 @@ impl App {
             version: None,
             boot: None,
             device: None,
+            android_support: None,
+            ios_folders: None,
+            mod_catalog: None,
+            simulator_apps: None,
+            simulator_support: None,
+            simulators: None,
         }
     }
 
     /// One message of a page: checked, then passed to whoever answers it. Returns at once.
     fn hear(self: &Rc<Self>, page: &Rc<Page>, data: String) {
         if self.hub.stopping() {
-            return self.hub.send(page, OwnMessage::Toast { kind: ToastKind::Error, text: st().server.stopping_retry.to_owned(), r#ref: None });
+            return self.hub.send(page, OwnMessage::Toast { kind: ToastKind::Error, text: st().server.stopping_retry.to_owned(), r#ref: None, back: None });
         }
         // a number JavaScript would take and serde refuses reads as no message, as anything that is not JSON
         let raw: Value = serde_json::from_str(&data).unwrap_or_default();
@@ -283,7 +332,7 @@ impl App {
             return;
         }
         match &message {
-            ClientMessage::Presence { active, input } => return self.presence(page, *active, *input),
+            ClientMessage::Presence { active, input, .. } => return self.presence(page, *active, *input),
             ClientMessage::StopLogs => return page.reads_log.set(false),
             ClientMessage::GetLogs => page.reads_log.set(true),
             _ => {}
@@ -300,6 +349,9 @@ impl App {
 
     /// The first area that takes it answers it; one not plugged in yet leaves it unanswered.
     async fn handle(&self, message: ClientMessage, from: &Asker) -> Result<(), String> {
+        if not_yet(&message) {
+            return Err(st().server.not_yet.to_owned());
+        }
         let mut left = Some(message);
         every_area!(self, area => if let Some(message) = left.take() {
             left = area.handle(message, from).await?;

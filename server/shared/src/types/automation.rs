@@ -175,6 +175,9 @@ pub struct TeamRunMember {
     pub takes_back: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked: Option<Vec<String>>,
+    /// the same lines as when its turn before ended: the user already saw them
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked_again: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Verdict>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -213,6 +216,26 @@ pub struct TeamPost {
     pub members: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<Vec<SentFile>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<ResultInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generated: Option<GeneratedPicture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<PostPage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub images: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uploads: Option<Vec<UploadedFile>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PostPage {
+    pub title: String,
+    pub url: String,
+    pub stored: Option<String>,
+    pub bundle: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -469,6 +492,12 @@ pub struct TriggersState {
     pub messengers: Vec<Messenger>,
     /// the names of each trigger's keys, by trigger id
     pub keys: Record<Vec<String>>,
+    /// the saved keys linked to each trigger; always sent
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub links: Option<Record<Vec<KeyLink>>>,
+    /// the project of each trigger, whose saved keys it may be linked to; always sent
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub projects: Option<Record<String>>,
     pub hook_base: String,
     pub hooks_port: Option<Num>,
     /// the MCP address of the other programs, with its key

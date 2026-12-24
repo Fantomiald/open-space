@@ -11,7 +11,7 @@ use super::secrets::is_secret_name;
 use crate::types::{ModEnvNeed, ModIcon, ModManifest, Num};
 
 /// The pictures a mod may wear in the panel and on its window.
-pub const MOD_ICONS: [ModIcon; 18] = [
+pub const MOD_ICONS: [ModIcon; 102] = [
     ModIcon::Puzzle,
     ModIcon::Chart,
     ModIcon::Bars,
@@ -30,6 +30,90 @@ pub const MOD_ICONS: [ModIcon; 18] = [
     ModIcon::Shield,
     ModIcon::Message,
     ModIcon::Hourglass,
+    ModIcon::PullRequest,
+    ModIcon::Branch,
+    ModIcon::Merge,
+    ModIcon::Commit,
+    ModIcon::Code,
+    ModIcon::Bug,
+    ModIcon::Test,
+    ModIcon::Robot,
+    ModIcon::Workflow,
+    ModIcon::Webhook,
+    ModIcon::Server,
+    ModIcon::Database,
+    ModIcon::Cloud,
+    ModIcon::Cpu,
+    ModIcon::Package,
+    ModIcon::Rocket,
+    ModIcon::Plug,
+    ModIcon::Key,
+    ModIcon::Lock,
+    ModIcon::Wrench,
+    ModIcon::Activity,
+    ModIcon::Gauge,
+    ModIcon::Trend,
+    ModIcon::Pie,
+    ModIcon::Target,
+    ModIcon::Table,
+    ModIcon::Layers,
+    ModIcon::Board,
+    ModIcon::Dashboard,
+    ModIcon::Search,
+    ModIcon::Eye,
+    ModIcon::Alert,
+    ModIcon::Inbox,
+    ModIcon::Mail,
+    ModIcon::Send,
+    ModIcon::Tasks,
+    ModIcon::Ticket,
+    ModIcon::Flag,
+    ModIcon::Pin,
+    ModIcon::Tag,
+    ModIcon::Bookmark,
+    ModIcon::Clock,
+    ModIcon::Alarm,
+    ModIcon::Folder,
+    ModIcon::File,
+    ModIcon::Book,
+    ModIcon::Link,
+    ModIcon::Briefcase,
+    ModIcon::Building,
+    ModIcon::User,
+    ModIcon::Users,
+    ModIcon::Bulb,
+    ModIcon::Brain,
+    ModIcon::Sparkles,
+    ModIcon::Palette,
+    ModIcon::Image,
+    ModIcon::Camera,
+    ModIcon::Video,
+    ModIcon::Music,
+    ModIcon::Headphones,
+    ModIcon::Mic,
+    ModIcon::Game,
+    ModIcon::Phone,
+    ModIcon::Monitor,
+    ModIcon::Card,
+    ModIcon::Wallet,
+    ModIcon::Receipt,
+    ModIcon::Cart,
+    ModIcon::Store,
+    ModIcon::Gift,
+    ModIcon::Home,
+    ModIcon::Sun,
+    ModIcon::Moon,
+    ModIcon::Fire,
+    ModIcon::Leaf,
+    ModIcon::Paw,
+    ModIcon::Coffee,
+    ModIcon::Food,
+    ModIcon::Fitness,
+    ModIcon::School,
+    ModIcon::Car,
+    ModIcon::Plane,
+    ModIcon::Map,
+    ModIcon::Compass,
 ];
 
 /// The sizes a window may be given in one direction, in CSS pixels, and the one it opens at.
@@ -50,6 +134,16 @@ pub const MAX_MOD_REQUEST: usize = 2000;
 /// How often a mod's window refreshes it, in seconds (0: never by itself), as the settings offer it.
 pub const MOD_REFRESH: [f64; 7] = [0.0, 60.0, 300.0, 900.0, 1800.0, 3600.0, 21600.0];
 pub const MAX_MOD_ENV: usize = 30;
+/// The connection to GitHub: the `gh` command, not one of the Tools page.
+pub const GH_ACCOUNT: &str = "gh";
+/// The largest call a mod's page may make through the server, in bytes of JSON.
+pub const MAX_MOD_CALL: usize = 128 * 1024;
+
+/// What names an operation of a service the server speaks to, or a call waiting for its answer: `^[\\w-]{1,64}$`.
+pub fn is_mod_call_name(name: &str) -> bool {
+    is_mod_store_name(name)
+}
+
 /// What a mod's page saves (the kit's OpenSpace.store): a name per value, a JSON value of this many bytes at most.
 pub const MAX_MOD_STORE: usize = 256 * 1024;
 /// The https port `tailscale serve` gives the mods on the phone: <mod>.localhost only reaches the Mac itself.
@@ -184,7 +278,7 @@ mod tests {
             json!({ "name": "ventes", "description": "", "icon": "puzzle", "width": 380, "height": 320, "draft": false, "refresh": 0, "env": [],
                 "trigger": null, "pipeline": null, "refreshTrigger": null })
         );
-        let read = read_manifest(&json!({ "name": "  Mes   apps ", "description": "x".repeat(500), "icon": "rocket", "width": 5000, "height": 10, "draft": true }), "apps");
+        let read = read_manifest(&json!({ "name": "  Mes   apps ", "description": "x".repeat(500), "icon": "unicorn", "width": 5000, "height": 10, "draft": true }), "apps");
         assert_eq!(read.name, "Mes apps");
         assert_eq!(read.description.len(), 120);
         assert_eq!(read.icon.as_str(), "puzzle", "an icon it does not know");

@@ -49,7 +49,7 @@ async fn changes_a_mods_settings() {
     for args in [
         json!({ "id": "nope", "name": "x" }),
         json!({ "id": "couts" }),
-        json!({ "id": "couts", "icon": "rocket" }),
+        json!({ "id": "couts", "icon": "unicorn" }),
         json!({ "id": "couts", "refresh": 42 }),
         json!({ "id": "couts", "refreshTrigger": "916f9cd5fbc90b8c" }),
         json!({ "id": "couts", "env": [{ "name": "A", "value": "1" }] }),

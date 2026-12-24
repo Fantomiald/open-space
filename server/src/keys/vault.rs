@@ -95,6 +95,7 @@ fn parse_scope(raw: Option<&Value>) -> Option<VaultScope> {
         "trigger" => id().map(|id| VaultScope::Trigger { id }),
         "mod" => id().map(|id| VaultScope::Mod { id }),
         "account" => id().map(|id| VaultScope::Account { id }),
+        "tool" => id().map(|id| VaultScope::Tool { id }),
         _ => None,
     }
 }
@@ -201,9 +202,18 @@ impl Vault {
                 VaultScope::Project { path } => (VaultScopeKind::Project, Some(path.clone())),
                 VaultScope::Trigger { id } => (VaultScopeKind::Trigger, Some(id.clone())),
                 VaultScope::Mod { id } => (VaultScopeKind::Mod, Some(id.clone())),
-                VaultScope::Account { .. } => return None,
+                VaultScope::Account { .. } | VaultScope::Tool { .. } => return None,
             };
-            Some(StoredKey { id: entry.id.clone(), name: entry.name.clone(), scope, owner, used_in: entry.used_in.clone(), last_used: entry.last_used.clone() })
+            Some(StoredKey {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                scope,
+                owner,
+                used_in: entry.used_in.clone(),
+                last_used: entry.last_used.clone(),
+                triggers: None,
+                unreadable: false,
+            })
         });
         listed.collect()
     }

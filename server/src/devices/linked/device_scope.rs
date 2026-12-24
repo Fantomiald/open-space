@@ -179,7 +179,7 @@ pub fn device_may(message: &ClientMessage, permissions: &DevicePermissions, pair
     // the permissions stay the computer's, and so do the settings that hold a command: a message carrying one is refused,
     // and the onboarding, which writes them all. Whoever lets a session use the Mac's apps sits at the Mac
     if permissions.full {
-        let at_the_computer = matches!(message, M::Onboard { .. } | M::Computer { .. } | M::ComputerAnswer { .. });
+        let at_the_computer = matches!(message, M::Onboard { .. } | M::Computer { .. } | M::ComputerAnswer { .. } | M::ComputerForget { .. });
         return !at_the_computer && !(matches!(message, M::Preferences { .. }) && carried(&sent).any(|key| MASTER_ONLY_PREFERENCES.contains(&key)));
     }
     let scope = device_scope(permissions);
@@ -278,6 +278,11 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } => Sees::Deny,
         // the forges' CLI and the accounts they are signed in to: Settings > Connections, the computer's only
         M::Forges { .. } | M::Setup { .. } => Sees::Deny,
+        // nothing sends these yet: denied to every device until the feature that does says who sees them
+        M::MachineCut { .. } | M::Tools { .. } | M::Git { .. } | M::GitStale { .. } | M::GitFiles { .. } | M::GitDone { .. } | M::Pr { .. } | M::PrFiles { .. } => Sees::Deny,
+        M::ModAnswer { .. } | M::RewindPreview { .. } | M::ComputerApps { .. } => Sees::Deny,
+        M::Simulator { .. } | M::SimulatorDevices { .. } | M::SimulatorElements { .. } | M::SimulatorSupport { .. } | M::AndroidSupport { .. } => Sees::Deny,
+        M::SimulatorApp { .. } | M::SimulatorSettings { .. } | M::SimulatorLog { .. } | M::InstalledApps { .. } | M::IosFolders { .. } => Sees::Deny,
         // of another version: nobody decided
         M::Other(_) => Sees::Deny,
     }

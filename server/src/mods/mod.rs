@@ -494,7 +494,8 @@ impl Mods {
         let Some((_, manifest)) = self.manifest_of(id) else { return Ok(()) };
         // one that cannot be read is set aside, and rewritten whole
         let mut raw = read_object(&manifest, |message| self.log(message)).unwrap_or_default();
-        let ModSettings { name, description, icon, refresh, refresh_trigger, env } = settings;
+        // a logo is not written yet: it comes with the official mods, which show it
+        let ModSettings { name, description, icon, logo: _, refresh, refresh_trigger, env } = settings;
         for (key, value) in [
             ("name", Value::from(name.as_str())),
             ("description", Value::from(description.as_str())),

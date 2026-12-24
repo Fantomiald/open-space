@@ -264,7 +264,7 @@ impl SessionManager {
         // told from inside a write: nothing that may be borrowed by then is waited for
         let session = self.state.try_borrow().ok().and_then(|state| state.sessions.get(id).cloned());
         let name = session.map_or_else(|| crate::base::text::slice(id, 0, Some(8)), |session| session.snapshot().name);
-        self.tell(OwnMessage::Toast { kind: ToastKind::Error, text: (st().sessions.log_failed)(&name, &error.to_string()), r#ref: None });
+        self.tell(OwnMessage::Toast { kind: ToastKind::Error, text: (st().sessions.log_failed)(&name, &error.to_string()), r#ref: None, back: None });
     }
 
     pub(super) fn tell(&self, message: OwnMessage) {

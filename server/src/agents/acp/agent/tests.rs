@@ -98,6 +98,8 @@ impl AcpHost for Host {
             total: Num(text.trim_end().split('\n').count() as f64),
             read: false,
             image: None,
+            end: None,
+            tests: None,
         })
     }
     fn allow(&self, call: &ToolCallUpdate) -> bool {

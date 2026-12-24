@@ -433,7 +433,7 @@ impl Session {
                 .collect();
             let caption = Some(sent.caption).filter(|caption| !text::trim(caption).is_empty());
             if let Some(session) = session.upgrade() {
-                session.on_event(OfficeEvent::Files { who: sent.who, caption, files, generated: sent.generated });
+                session.on_event(OfficeEvent::Files { who: sent.who, caption, files, generated: sent.generated, result: None });
             }
         });
     }

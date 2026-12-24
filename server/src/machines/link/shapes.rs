@@ -238,6 +238,11 @@ const STORED: Shape = Check(is_attachment_name);
 const CLI: Shape = Check(is_worker_cli);
 const AGENT: Shape = Any(&[Word(&["claude"]), CLI]);
 const RAW_ID: Shape = Check(is_raw_id);
+/// where a session is in its conversations, and what going back or asking again left there
+const PLACE: Shape = Object(&[("conversationId", May, RAW_ID), ("forkOf", May, RAW_ID), ("forkAt", May, RAW_ID), ("resumable", Must, Bool)]);
+const REWOUND: Shape = Object(&[("cut", Must, Num), ("place", Must, PLACE), ("checkpoint", May, Num)]);
+const VERSION: Shape = Object(&[("from", Must, Num), ("to", Must, Num), ("model", Must, Str), ("place", Must, PLACE), ("cut", May, Num), ("checkpoint", May, Num)]);
+const VERSIONS: Shape = Object(&[("shown", Must, Num), ("list", Must, Each(&VERSION))]);
 const OPTION_ID: Shape = Check(is_option_id);
 const EFFORT: Shape = Word(&["low", "medium", "high", "xhigh", "max"]);
 const AGENT_OPTIONS: Shape = Custom(agent_options);
@@ -367,6 +372,7 @@ const PULL_REQUEST: Shape = Object(&[
     ("review", Must, Word(&["approved", "changes_requested", "commented", "none"])),
     ("headSha", May, Str),
     ("changesAt", May, Str),
+    ("conflicts", May, Bool),
     ("watched", Must, Bool),
     ("checkedAt", Must, Num),
 ]);
@@ -440,6 +446,12 @@ const SESSION_FIELDS: Shape = Object(&[
     ("model", Must, Str),
     ("activeModel", Must, Str),
     ("forkOf", May, RAW_ID),
+    ("forkAt", May, RAW_ID),
+    ("checkpointFrom", May, Num),
+    ("filesMovedOn", May, Yes),
+    ("leftConversations", May, Each(&RAW_ID)),
+    ("rewound", May, REWOUND),
+    ("versions", May, VERSIONS),
     ("claudeVersion", May, Str),
     ("compacting", May, Word(&["auto", "manual"])),
     ("quietFrom", May, Num),
@@ -491,9 +503,11 @@ const SESSION_FIELDS: Shape = Object(&[
     ("result", May, RESULT),
     ("error", May, Str),
     ("turnFailed", May, Yes),
+    ("signedOut", May, Yes),
     ("resumable", Must, Bool),
     ("lastSeq", Must, Num),
     ("seenSeq", May, Num),
+    ("unread", May, Yes),
     ("conversationId", May, RAW_ID),
     ("context", May, CONTEXT),
     ("agentCostUsd", May, Num),

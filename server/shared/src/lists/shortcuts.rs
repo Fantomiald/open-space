@@ -10,13 +10,14 @@ use serde_json::Value;
 use super::js::{self, SPACES};
 use crate::types::{KeyNames, Record, ShortcutAction};
 
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 11] = {
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 13] = {
     use ShortcutAction::*;
-    [Search, Settings, Usage, Terminal, ThreadSearch, NewSession, QuickSession, TagSession, WindowLeft, WindowRight, WindowZoom]
+    [Search, Settings, Usage, Terminal, ThreadSearch, NewSession, QuickSession, TagSession, NextWaiting, LastTab, WindowLeft, WindowRight, WindowZoom]
 };
 
 /// The combo of each action of SHORTCUT_ACTIONS, in its order, until the user changes it.
-const DEFAULTS: [&str; 11] = ["Mod+k", "Mod+,", "Mod+Shift+u", "Mod+Alt+t", "Mod+f", "n", "Shift+n", "t", "Mod+Alt+ArrowLeft", "Mod+Alt+ArrowRight", "Mod+Alt+ArrowUp"];
+const DEFAULTS: [&str; 13] =
+    ["Mod+k", "Mod+,", "Mod+Shift+u", "Mod+Alt+t", "Mod+f", "n", "Shift+n", "t", "Mod+j", "Mod+Alt+ArrowDown", "Mod+Alt+ArrowLeft", "Mod+Alt+ArrowRight", "Mod+Alt+ArrowUp"];
 
 pub fn default_shortcuts() -> Record<String> {
     SHORTCUT_ACTIONS.iter().zip(DEFAULTS).map(|(action, combo)| (action.as_str().to_owned(), combo.to_owned())).collect()
@@ -207,11 +208,21 @@ pub fn parse_shortcuts(raw: &Value) -> Record<String> {
     found
 }
 
+/// These came after the others: a combo the user had already given elsewhere stays there, and they have none.
+const LATECOMERS: [ShortcutAction; 2] = [ShortcutAction::NextWaiting, ShortcutAction::LastTab];
+
 /// Every action's combo: the user's own, the default for the others.
 pub fn resolve_shortcuts(overrides: &Record<String>) -> Record<String> {
     let mut all = default_shortcuts();
     for (action, combo) in overrides.iter() {
         all.insert(action.to_owned(), combo.clone());
+    }
+    let defaults = default_shortcuts();
+    for late in LATECOMERS.iter().map(ShortcutAction::as_str) {
+        let taken = defaults.get(late).is_some_and(|wanted| all.iter().any(|(action, combo)| action != late && combo == wanted));
+        if overrides.get(late).is_none_or(String::is_empty) && taken {
+            all.insert(late.to_owned(), String::new());
+        }
     }
     all
 }
@@ -255,6 +266,9 @@ pub fn with_shortcut(overrides: &Record<String>, action: &ShortcutAction, combo:
 
 /// The keys of a combo as shown, one `<kbd>` each; on a Mac the modifiers come in Apple's order (⌥⇧⌘).
 pub fn combo_keys(combo: &str, names: &KeyNames) -> Vec<String> {
+    if combo.is_empty() {
+        return vec!["—".to_owned()];
+    }
     let parts = parts_of(combo);
     let (command, alt, shift) = ((parts.command, &names.r#mod), (parts.alt, &names.alt), (parts.shift, &names.shift));
     let order = if names.mac { [alt, shift, command] } else { [command, alt, shift] };
@@ -443,5 +457,17 @@ mod tests {
         assert_eq!(combo_keys("Mod+Alt+Shift+ArrowUp", &mac), ["⌥", "⇧", "⌘", "↑"]);
         assert_eq!(combo_keys("Mod+Alt+Shift+k", &other), ["Ctrl", "Alt", "Shift", "K"]);
         assert_eq!(combo_keys("Mod++", &mac), ["⌘", "+"]);
+    }
+    /// a combo given to another action before the next session had it stays there (shared/shortcuts.test.ts on main)
+    #[test]
+    fn leaves_a_combo_where_the_user_put_it() {
+        let taken = parse_shortcuts(&json!({ "search": "Mod+j" }));
+        assert_eq!(taken.get("search").map(String::as_str), Some("Mod+j"));
+        assert_eq!(action_of("Mod+j", &resolve_shortcuts(&taken)), Some(ShortcutAction::Search));
+        assert_eq!(resolve_shortcuts(&taken).get("nextWaiting").map(String::as_str), Some(""));
+        assert_eq!(action_of("Mod+j", &resolve_shortcuts(&Record::default())), Some(ShortcutAction::NextWaiting));
+        assert_eq!(action_of("Mod+Alt+ArrowDown", &resolve_shortcuts(&Record::default())), Some(ShortcutAction::LastTab));
+        let names = KeyNames { r#mod: "Ctrl".to_owned(), alt: "Alt".to_owned(), shift: "Shift".to_owned(), mac: false };
+        assert_eq!(combo_keys("", &names), ["—"]);
     }
 }

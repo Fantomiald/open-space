@@ -557,6 +557,7 @@ fn shown(run: &str, request: &DelegateRequest, picture: &ImageUpload, saved: Sav
             height: size.map(|(_, height)| Num(f64::from(height))),
             run: Some(run.to_owned()),
         }),
+        result: None,
     }
 }
 

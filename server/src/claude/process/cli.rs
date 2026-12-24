@@ -135,7 +135,7 @@ pub async fn read_account(file: &str, environment: &Environment) -> Option<Claud
 pub fn parse_account(status: &Value) -> Option<ClaudeAccount> {
     let status = status.as_object()?;
     let logged_in = status.get("loggedIn")?.as_bool()?;
-    let mut account = ClaudeAccount { logged_in, email: None, org: None, org_id: None, plan: None, via: None, busy: None, failed: None };
+    let mut account = ClaudeAccount { logged_in, email: None, org: None, org_id: None, plan: None, via: None, busy: None, failed: None, signed_in_until: None };
     if !logged_in {
         return Some(account);
     }

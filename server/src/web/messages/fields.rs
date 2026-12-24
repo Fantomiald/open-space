@@ -5,15 +5,19 @@ use shared::accounts::agents::{is_agent_id, stored_choices};
 use shared::accounts::mods::{MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MOD_ICONS, MOD_REFRESH};
 use shared::accounts::providers::is_worker_cli;
 use shared::accounts::secrets::{MAX_SECRET_LENGTH, MAX_SECRETS, is_paste_scope, is_secret_name};
+use shared::accounts::tools::{TOOL_LOGOS, is_logo_picture};
 use shared::automation::triggers::is_trigger_id;
 use shared::lists::js;
+use shared::lists::simulator::{MAX_MEDIA, MAX_SIMULATOR_TEXT, is_app_upload, is_bundle_id, is_route, is_udid, openable_url, place_of, push_payload};
 use shared::types::{
-    Background, BrowserAction, BrowserFormat, BrowserInput, CleanedBranch, Effort, FileAction, ImageType, ImageUpload, Isolate, KeyEvent, ModEnvValue, ModSettings, MouseButton,
-    MouseEvent, Num, PartialPreferences, PasteScope, PermissionMode, Preferences, Record, Secret, SecretEntry, SessionOptions, Trust, VaultScope,
+    AppConfiguration, Appearance, Background, BrowserAction, BrowserFormat, BrowserInput, CleanedBranch, Effort, FileAction, ImageType, ImageUpload, Isolate, KeyEvent,
+    ModEnvValue, ModSettings, MouseButton, MouseEvent, Num, PartialPreferences, PasteScope, PermissionAnswer, PermissionMode, Preferences, Record, Secret, SecretEntry,
+    SessionOptions, SimulatorAction, SimulatorAppAction, SimulatorFold, SimulatorInput, SimulatorKey, SimulatorPermission, SimulatorSettingsAction, TextSize, TouchType, Trust,
+    VaultScope,
 };
 
 use super::{MAX_IMAGES, MAX_NAME, MAX_TEXT};
-use crate::base::text;
+use crate::base::{json, text};
 use crate::files::explorer::files::is_entry_name;
 use crate::files::guard::attachments::image_extension;
 use crate::files::guard::uploads::{MAX_FILES, is_upload_id};
@@ -334,20 +338,168 @@ fn mod_variable(raw: &Value) -> Option<ModEnvValue> {
     Some(ModEnvValue { name: matching(&raw["name"], is_secret_name)?, value: bounded(&raw["value"], MAX_SECRET_LENGTH)?.into() })
 }
 
+/// The variables given to a mod, each name once.
+pub(super) fn mod_variables(raw: &Value) -> Option<Vec<ModEnvValue>> {
+    let env = list_of(raw, MAX_MOD_ENV, mod_variable)?;
+    let twice = env.iter().enumerate().any(|(at, variable)| env[..at].iter().any(|before| before.name == variable.name));
+    (!twice).then_some(env)
+}
+
+/// A mod's logo: a shipped one, a picture, or `null` for none.
+fn logo(raw: &Value) -> Option<Option<String>> {
+    if raw.is_null() {
+        return Some(None);
+    }
+    matching(raw, |logo| TOOL_LOGOS.contains(&logo) || is_logo_picture(logo)).map(Some)
+}
+
 /// A mod's settings: a name, a known icon and pace, a trigger's id or null for its refresh button, and distinct variables.
 pub(super) fn mod_settings(raw: &Value) -> Option<ModSettings> {
-    let env = list_of(&raw["env"], MAX_MOD_ENV, mod_variable)?;
-    if env.iter().enumerate().any(|(at, variable)| env[..at].iter().any(|before| before.name == variable.name)) {
-        return None;
-    }
+    let env = mod_variables(&raw["env"])?;
     let refresh_trigger = raw.get("refreshTrigger")?;
     Some(ModSettings {
         name: trimmed(&raw["name"], MAX_MOD_NAME)?,
         description: text::trim(&bounded(&raw["description"], MAX_MOD_DESCRIPTION)?).to_owned(),
         icon: MOD_ICONS.iter().find(|icon| raw["icon"].as_str() == Some(icon.as_str()))?.clone(),
+        logo: optional(raw, "logo", logo)?,
         refresh: Num(raw["refresh"].as_f64().filter(|pace| MOD_REFRESH.contains(pace))?),
         refresh_trigger: if refresh_trigger.is_null() { None } else { Some(matching(refresh_trigger, is_trigger_id)?) },
         env,
+    })
+}
+
+// ── The simulator ───────────────────────────────────────────────────────────
+
+/// A session, or a device beside its own: `^[\w-]{1,100}(?:\.[12])?$`.
+pub(super) fn simulator_at(value: &Value) -> Option<String> {
+    matching(value, |id| {
+        let session = id.strip_suffix(".1").or_else(|| id.strip_suffix(".2")).unwrap_or(id);
+        js::is_id(session, 100)
+    })
+}
+
+/// A number of the screen, as a fraction of it.
+fn place(value: &Value) -> Option<Num> {
+    value.as_f64().filter(|at| (0.0..=1.0).contains(at)).map(Num)
+}
+
+pub(super) fn simulator_action(raw: &Value) -> Option<SimulatorAction> {
+    use SimulatorAction as A;
+    let udid = || matching(&raw["udid"], is_udid);
+    let beside = raw["beside"] == true;
+    Some(match raw["kind"].as_str()? {
+        "start" => A::Start { udid: udid()?, beside },
+        "copy" => A::Copy { udid: udid()?, beside },
+        "fold" => A::Fold { to: word::<SimulatorFold>(&raw["to"], &["closed", "book", "open"])? },
+        "stop" => A::Stop,
+        "home" => A::Home,
+        "back" => A::Back,
+        "rotate" => A::Rotate { to: None },
+        "devices" => A::Devices,
+        "check" => A::Check,
+        "elements" => A::Elements,
+        "film" => A::Film,
+        "cut" => A::Cut,
+        "dropVideo" => A::DropVideo,
+        "lock" => A::Lock,
+        "appSwitcher" => A::AppSwitcher,
+        "volumeUp" => A::VolumeUp,
+        "volumeDown" => A::VolumeDown,
+        _ => return None,
+    })
+}
+
+pub(super) fn simulator_input(raw: &Value) -> Option<SimulatorInput> {
+    use SimulatorInput as I;
+    let (x, y) = (|| place(&raw["x"]), || place(&raw["y"]));
+    let touch = || word::<TouchType>(&raw["type"], &["begin", "move", "end"]);
+    // a scroll, as a fraction of the screen
+    let share = |key: &str| Num(raw[key].as_f64().map_or(0.0, |share| share.clamp(-1.0, 1.0)));
+    Some(match raw["kind"].as_str()? {
+        "touch" => I::Touch { r#type: touch()?, x: x()?, y: y()? },
+        "pinch" => I::Pinch { r#type: touch()?, x: x()?, y: y()? },
+        "wheel" => I::Wheel { x: x()?, y: y()?, dx: share("dx"), dy: share("dy") },
+        "key" => I::Key { key: word::<SimulatorKey>(&raw["key"], &["Enter", "Escape", "Backspace", "Delete", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"])? },
+        "shortcut" => I::Shortcut { letter: matching(&raw["letter"], |letter| letter.len() == 1 && letter.bytes().all(|byte| byte.is_ascii_lowercase()))? },
+        "text" => I::Text { text: filled(&raw["text"], MAX_SIMULATOR_TEXT)? },
+        _ => return None,
+    })
+}
+
+pub(super) fn simulator_app_action(raw: &Value) -> Option<SimulatorAppAction> {
+    use SimulatorAppAction as A;
+    let bundle_id = || matching(&raw["bundleId"], is_bundle_id);
+    Some(match raw["kind"].as_str()? {
+        "look" => A::Look,
+        "launch" => A::Launch,
+        "reload" => A::Reload,
+        "stop" => A::Stop,
+        "installed" => A::Installed,
+        "pick" => A::Pick,
+        "clearLog" => A::ClearLog,
+        "readLog" => A::ReadLog,
+        "choose" => A::Choose {
+            app: optional(raw, "app", |app| bounded(app, 1000))?.filter(|app| !app.is_empty()),
+            configuration: optional(raw, "configuration", |found| word::<AppConfiguration>(found, &["Debug", "Release"]))?,
+            relaunch: optional(raw, "relaunch", Value::as_bool)?,
+        },
+        "open" => A::Open { bundle_id: bundle_id()? },
+        "close" => A::Close { bundle_id: bundle_id()? },
+        "uninstall" => A::Uninstall { bundle_id: bundle_id()? },
+        "install" => A::Install { upload: matching(&raw["upload"], is_app_upload)? },
+        _ => return None,
+    })
+}
+
+const TEXT_SIZES: [&str; 12] = [
+    "extra-small",
+    "small",
+    "medium",
+    "large",
+    "extra-large",
+    "extra-extra-large",
+    "extra-extra-extra-large",
+    "accessibility-medium",
+    "accessibility-large",
+    "accessibility-extra-large",
+    "accessibility-extra-extra-large",
+    "accessibility-extra-extra-extra-large",
+];
+const PERMISSIONS: [&str; 10] = ["photos", "location", "contacts", "calendar", "reminders", "microphone", "motion", "media-library", "camera", "notifications"];
+
+pub(super) fn simulator_settings_action(raw: &Value) -> Option<SimulatorSettingsAction> {
+    use SimulatorSettingsAction as A;
+    let bundle_id = || matching(&raw["bundleId"], is_bundle_id);
+    Some(match raw["kind"].as_str()? {
+        "read" => A::Read { bundle_id: optional(raw, "bundleId", |id| matching(id, is_bundle_id))? },
+        "appearance" => A::Appearance { value: word::<Appearance>(&raw["value"], &["light", "dark"])? },
+        "contrast" => A::Contrast { on: raw["on"].as_bool()? },
+        "textSize" => A::TextSize { value: word::<TextSize>(&raw["value"], &TEXT_SIZES)? },
+        "place" => {
+            let asked = &raw["place"];
+            let place = match raw.get("place")? {
+                Value::Null => None,
+                _ => Some(matching(asked, is_route).or_else(|| asked.as_str().and_then(place_of))?),
+            };
+            A::Place { place }
+        }
+        "permission" => A::Permission {
+            bundle_id: bundle_id()?,
+            permission: word::<SimulatorPermission>(&raw["permission"], &PERMISSIONS)?,
+            answer: word::<PermissionAnswer>(&raw["answer"], &["ask", "granted", "denied"])?,
+        },
+        "askAgain" => A::AskAgain { bundle_id: bundle_id()? },
+        "notify" => A::Notify { bundle_id: bundle_id()?, payload: raw["payload"].as_str().and_then(push_payload)? },
+        "open" => A::Open { url: raw["url"].as_str().and_then(openable_url)? },
+        "media" => {
+            let uploads: Vec<String> = json::as_array(&raw["uploads"]).iter().filter_map(|upload| bounded(upload, 300)).collect();
+            if uploads.is_empty() || uploads.len() > MAX_MEDIA {
+                return None;
+            }
+            A::Media { uploads }
+        }
+        "erase" => A::Erase,
+        _ => return None,
     })
 }
 

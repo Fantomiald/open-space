@@ -44,7 +44,7 @@ pub fn tool_output(tool: &str, content: &Value, result: &Value) -> Option<ToolOu
     }
     if tool == "Read" {
         let total = as_number(&result["file"]["numLines"], 0.0);
-        return (total != 0.0).then(|| ToolOutput { lines: vec![], total: Num(total), read: true, image: None });
+        return (total != 0.0).then(|| ToolOutput { lines: vec![], total: Num(total), read: true, image: None, end: None, tests: None });
     }
     let text = without_reminders(&text_of(content));
     let text = text.trim_end_matches(js::is_space);
@@ -52,7 +52,14 @@ pub fn tool_output(tool: &str, content: &Value, result: &Value) -> Option<ToolOu
         return None;
     }
     let lines: Vec<&str> = text.split('\n').collect();
-    Some(ToolOutput { lines: lines.iter().take(MAX_OUTPUT_LINES).map(|line| js::head(line, MAX_LINE)).collect(), total: Num(lines.len() as f64), read: false, image: None })
+    Some(ToolOutput {
+        lines: lines.iter().take(MAX_OUTPUT_LINES).map(|line| js::head(line, MAX_LINE)).collect(),
+        total: Num(lines.len() as f64),
+        read: false,
+        image: None,
+        end: None,
+        tests: None,
+    })
 }
 
 #[cfg(test)]

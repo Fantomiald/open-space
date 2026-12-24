@@ -82,6 +82,18 @@ const TABLES: &[&str] = &[
     "access",
     "more",
     "askedBy",
+    "verdicts",
+    "choices",
+    "replies",
+    "beside",
+    "permissions",
+    "simulators",
+    "simulatorApps",
+    "links",
+    "projects",
+    "hiddenServers",
+    "toolUses",
+    "toolLogos",
 ];
 
 /// Every object inside `value`, one at a time, given one more field. `tables`: how many levels from here are tables.
@@ -249,6 +261,102 @@ const NOT_WORDS: &[&[&str]] = &[
     &["apiKey", "token", "bedrock"],
 ];
 
+/// Words main has and the TypeScript of this branch has not yet: they come with the merge of main, and then this list goes
+/// (the test fails on a word listed here that the TypeScript has).
+const AHEAD: &[(&str, &[&str])] = &[
+    ("ComputerAnswer", &["always"]),
+    ("ShortcutAction", &["nextWaiting", "lastTab"]),
+    (
+        "ModIcon",
+        &[
+            "pull-request",
+            "branch",
+            "merge",
+            "commit",
+            "code",
+            "bug",
+            "test",
+            "robot",
+            "workflow",
+            "webhook",
+            "server",
+            "database",
+            "cloud",
+            "cpu",
+            "package",
+            "rocket",
+            "plug",
+            "key",
+            "lock",
+            "wrench",
+            "activity",
+            "gauge",
+            "trend",
+            "pie",
+            "target",
+            "table",
+            "layers",
+            "board",
+            "dashboard",
+            "search",
+            "eye",
+            "alert",
+            "inbox",
+            "mail",
+            "send",
+            "tasks",
+            "ticket",
+            "flag",
+            "pin",
+            "tag",
+            "bookmark",
+            "clock",
+            "alarm",
+            "folder",
+            "file",
+            "book",
+            "link",
+            "briefcase",
+            "building",
+            "user",
+            "users",
+            "bulb",
+            "brain",
+            "sparkles",
+            "palette",
+            "image",
+            "camera",
+            "video",
+            "music",
+            "headphones",
+            "mic",
+            "game",
+            "phone",
+            "monitor",
+            "card",
+            "wallet",
+            "receipt",
+            "cart",
+            "store",
+            "gift",
+            "home",
+            "sun",
+            "moon",
+            "fire",
+            "leaf",
+            "paw",
+            "coffee",
+            "food",
+            "fitness",
+            "school",
+            "car",
+            "plane",
+            "map",
+            "compass",
+        ],
+    ),
+];
+
 #[test]
 fn every_word_of_a_union_of_shared_is_known() {
     let union = Regex::new(r"'[^'\n]*'(?:\s*\|\s*'[^'\n]*')+").unwrap();
@@ -267,6 +375,12 @@ fn every_word_of_a_union_of_shared_is_known() {
             (group(&found, 1).to_string(), variant.captures_iter(group(&found, 2)).map(|word| group(&word.unwrap(), 1).to_string()).collect())
         })
         .filter(|(_, words): &(String, BTreeSet<String>)| !words.is_empty())
+        .map(|(name, mut words)| {
+            for (_, ahead) in AHEAD.iter().filter(|(own, _)| *own == name) {
+                words.retain(|word| !ahead.contains(&word.as_str()));
+            }
+            (name, words)
+        })
         .collect();
 
     let mut missing = Vec::new();
@@ -485,4 +599,148 @@ fn the_shapes_no_message_shows_read_and_write_back() {
     same::<RuleOutcome>(json!({ "tags": [], "section": "Done" }));
     same::<SeenFolder>(json!({ "folder": "/w", "count": 1, "repos": [{ "main": "/w/a", "count": 1, "copies": 0 }] }));
     same::<TailscaleSeen>(json!({ "checked": false, "installed": false, "name": "box", "serve": { "name": "box", "ok": true } }));
+}
+
+// what arrived on main after the server was rewritten: written from the TypeScript of main's shared/*.ts
+
+#[test]
+fn what_main_added_to_the_thread_reads_and_writes_back() {
+    let output = json!({ "lines": ["1 failed"], "total": 40, "end": ["done"], "tests": { "passed": 2, "failed": 1 } });
+    for event in [
+        json!({ "k": "files", "who": "chef", "files": [], "result": { "title": "T", "labels": ["After"], "checks": [{ "command": "npm test", "label": "Tests", "status": "passed", "output": output, "fixed": true }] } }),
+        json!({ "k": "checkpoint", "n": 1, "turn": 2, "files": 3, "undo": 1 }),
+        json!({ "k": "cut", "why": "rewind", "from": 3, "to": 9, "exchanges": 1, "files": 2 }),
+        json!({ "k": "cut", "why": "version", "from": 3, "to": 9 }),
+        json!({ "k": "uncut", "of": 12 }),
+        json!({ "k": "forked", "from": "s1", "name": "Ana" }),
+    ] {
+        same::<OfficeEvent>(event);
+    }
+}
+
+#[test]
+fn what_main_added_to_a_session_and_an_account_reads_and_writes_back() {
+    let place = json!({ "conversationId": "c", "forkOf": "p", "forkAt": "m", "resumable": true });
+    let mut session = serde_json::to_value(samples("server.jsonl").into_iter().find(|line| line["t"] == "session").unwrap()).unwrap()["session"].take();
+    for (key, value) in json!({
+        "forkAt": "m-1", "signedOut": true, "unread": true, "checkpointFrom": 2, "leftConversations": ["c0"], "filesMovedOn": true,
+        "rewound": { "cut": 7, "place": place, "checkpoint": 2 },
+        "versions": { "shown": 1, "list": [{ "from": 1, "to": 4, "model": "opus", "place": { "resumable": false }, "cut": 9, "checkpoint": 1 }] },
+    })
+    .as_object()
+    .unwrap()
+    {
+        session[key] = value.clone();
+    }
+    same::<SessionInfo>(session);
+    same::<ClaudeAccount>(json!({ "loggedIn": true, "signedInUntil": "2027-01-13T23:24:08.695Z" }));
+    same::<AccountInfo>(json!({ "loggedIn": true, "expired": true, "id": "", "name": "Main", "quota": null }));
+}
+
+#[test]
+fn what_main_added_to_the_settings_reads_and_writes_back() {
+    same::<PartialPreferences>(json!({
+        "gitSuggest": false, "gitStyle": "conventional", "gitRule": "r", "gitPullRule": "p", "gitReview": false, "gitMerge": "squash",
+        "sessionLayout": "tabs", "tabsBySection": false, "quietTabs": 7, "restoreTabs": false, "nextAfterAnswer": true,
+        "keepCheckpoints": false, "modSort": "name", "railHidden": ["tools"], "hiddenServers": { "": ["linear"] },
+        "toolUses": { "agent:codex": { "linear": "off" } }, "toolLogos": { "mine": "data:image/png;base64,AA==" },
+        "shortcuts": { "nextWaiting": "Mod+j", "lastTab": "" },
+    }));
+}
+
+#[test]
+fn what_main_added_to_a_pipeline_and_its_keys_reads_and_writes_back() {
+    same::<TeamPost>(json!({
+        "id": 1, "at": 2, "kind": "say", "from": "lead",
+        "files": [], "result": { "title": "T", "labels": [], "checks": [] }, "generated": { "by": "codex", "prompt": "a cat" },
+        "page": { "title": "P", "url": "https://claude.ai/x", "stored": null, "bundle": null }, "images": ["a.png"],
+        "uploads": [], "cut": true,
+    }));
+    same::<StoredKey>(json!({ "id": "a1", "name": "TOKEN", "scope": "tool", "owner": "linear", "usedIn": [], "triggers": ["t1"], "unreadable": true }));
+    same::<KeyLink>(json!({ "name": "TOKEN", "scope": "project", "project": "/repo", "problem": "otherProject" }));
+    same::<VaultScope>(json!({ "kind": "tool", "id": "linear" }));
+}
+
+#[test]
+fn every_new_message_of_a_server_reads_and_writes_back() {
+    let file = json!({ "path": "a.ts", "status": "conflict", "added": 1, "removed": 0, "patch": "@@", "binary": true, "truncated": true, "mine": true, "by": "Ana" });
+    let point = json!({ "id": "p1", "path": "a.ts", "line": null, "text": "look", "root": "/w" });
+    let options = json!({ "review": true, "checks": true, "comments": false, "conflicts": true, "merge": false });
+    let flight = json!({ "options": options, "step": "review", "attempts": 1, "costUsd": 0.5, "stopped": "budget", "problem": "x" });
+    let repo = json!({
+        "root": "/w", "name": "web", "branch": null, "base": "main", "onBase": false, "behind": 0, "unpushed": 1, "published": true,
+        "remote": { "host": "github.com", "repo": "acme/web" }, "operation": "cherry-pick", "files": [file], "more": 0,
+        "commits": [{ "sha": "abc", "subject": "s", "author": "Ana", "at": 1, "pushed": false }], "reviewed": "fixed", "flight": flight, "options": options,
+    });
+    let detail = json!({
+        "url": "u", "number": 7, "host": "github.com", "repo": "acme/web", "title": "T", "body": "", "state": "open", "author": "a", "viewer": "v",
+        "mine": true, "canWrite": true, "base": "main", "head": "fix", "headSha": "abc", "conflicts": false, "moved": true, "computing": false, "held": false,
+        "needsReview": true, "checks": [{ "name": "tests", "state": "skipped", "url": "u", "job": "1", "run": "2", "redOnBase": true }],
+        "threads": [{ "id": "T1", "path": "", "line": 3, "side": "old", "resolved": false, "outdated": true, "trusted": true, "url": "u",
+            "comments": [{ "id": 1, "author": "a", "bot": true, "body": "b", "at": 2 }] }],
+        "reviewers": [{ "login": "l", "state": "changes_requested" }], "methods": ["squash", "merge", "rebase"], "added": 1, "removed": 2, "files": 3,
+        "root": null, "readAt": 4,
+    });
+    let pilot = json!({
+        "mode": "auto", "options": options, "attempts": 0, "costUsd": 0, "stopped": "moved", "problem": "p",
+        "verdicts": { "T1": { "verdict": "ask", "title": "t", "reason": "r", "reply": "y", "options": ["a"], "heard": 1 } }, "choices": { "T1": "a" }, "busy": "triage",
+        "fix": { "status": "ready", "items": ["T1"], "from": "abc", "at": 1, "replies": { "T1": "done" }, "commits": ["def"], "files": 1, "auto": true },
+        "points": [point], "heads": ["abc"], "method": "rebase", "toldReady": "abc",
+    });
+    let element = json!({ "type": "Button", "role": "button", "label": "Go", "value": "", "named": true, "enabled": true, "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4 });
+    let simulator = json!({
+        "udid": "avd:Pixel", "name": "Pixel", "version": "Android 16", "platform": "android", "family": "iphone", "phase": "failed", "step": "boot", "since": 1, "owned": true,
+        "failure": { "reason": "timeout", "detail": "d" }, "orientation": "landscape_left", "fold": "book", "size": { "width": 1, "height": 2 },
+        "pointer": { "x": 0.5, "y": 0.5, "touches": 1 }, "act": "screenshot", "film": { "phase": "ending", "since": 1 }, "video": { "id": "v", "ms": 1, "size": 2 },
+    });
+    let app = json!({
+        "apps": [{ "id": ".:a", "name": "a", "kind": "react-native" }], "chosen": null, "configuration": "Release", "bundleId": null, "relaunch": true, "outdated": false,
+        "phase": "launching", "step": "pods", "file": "", "since": 1, "built": 2, "usual": { "ms": 1, "built": 2, "whole": true }, "took": 0, "failure": "modules",
+        "errors": [{ "file": "a.swift", "line": 1, "message": "m", "code": "c" }], "output": "", "metro": "theirs", "beside": { "U": "crashed" }, "warned": 0, "failed": 0,
+    });
+    let server = json!({ "name": "linear", "kind": "remote", "tool": null, "logo": "linear", "keyed": true, "accounts": { "": { "status": null, "busy": "login", "problem": "noSignIn" } } });
+    let connection = json!({ "id": "0123456789abcdef", "label": "", "status": "signedOut", "problem": "keyNeeded", "place": "p", "waiting": { "link": null } });
+    let catalog = json!({
+        "id": "kanban", "version": 1, "name": { "fr": "T", "en": "B" }, "description": { "fr": "", "en": "" }, "icon": "board", "width": 1, "height": 2, "refresh": 0,
+        "connection": null, "env": [{ "name": "TOKEN", "label": { "fr": "", "en": "" }, "url": "https://x", "example": "e", "plain": true }],
+    });
+    for message in [
+        json!({ "t": "machineCut", "id": "m1" }),
+        json!({ "t": "tools", "state": { "servers": [server], "connected": [{ "name": "linear", "tool": "linear", "logo": "linear", "connections": [connection] }], "working": ["x"] } }),
+        json!({ "t": "git", "sessionId": "s", "state": { "repos": [repo], "outside": ["/tmp/a"], "points": [point], "reviewing": false, "fixing": true } }),
+        json!({ "t": "gitStale", "sessionId": "s" }),
+        json!({ "t": "gitFiles", "sessionId": "s", "root": "/w", "range": { "kind": "commit", "sha": "abc" }, "files": [file] }),
+        json!({ "t": "gitDone", "id": "a", "outcome": { "ok": true, "undo": "u", "text": "t", "title": "T", "url": "u" } }),
+        json!({ "t": "gitDone", "id": "a", "outcome": { "ok": false, "why": "w", "refused": "push", "conflict": ["a.ts"] } }),
+        json!({ "t": "pr", "sessionId": "s", "url": "u", "detail": detail, "pilot": pilot, "error": "e" }),
+        json!({ "t": "prFiles", "sessionId": "s", "url": "u", "files": [], "error": "e" }),
+        json!({ "t": "modAnswer", "call": "c", "answer": { "ok": true, "value": [1] } }),
+        json!({ "t": "modAnswer", "call": "c", "answer": { "ok": false, "reason": "disconnected", "message": "m", "fields": [{}] } }),
+        json!({ "t": "rewindPreview", "sessionId": "s", "before": 1, "exchanges": 2, "files": null, "why": "w" }),
+        json!({ "t": "toast", "kind": "error", "text": "x", "back": [{ "sessionId": "s", "text": "go" }] }),
+        json!({ "t": "simulator", "sessionId": "s", "simulator": simulator }),
+        json!({ "t": "simulator", "sessionId": "s", "simulator": null }),
+        json!({ "t": "simulatorDevices", "devices": [{ "udid": "u", "name": "n", "version": "v", "family": "ipad", "broken": "img", "booted": true, "sessionId": null, "last": false }] }),
+        json!({ "t": "simulatorElements", "sessionId": "s", "udid": "u", "elements": [element] }),
+        json!({ "t": "simulatorElements", "sessionId": "s", "udid": "u", "elements": null }),
+        json!({ "t": "simulatorSupport", "support": "intel" }),
+        json!({ "t": "androidSupport", "support": "noEmulator" }),
+        json!({ "t": "simulatorApp", "sessionId": "s", "app": app }),
+        json!({ "t": "simulatorSettings", "sessionId": "s", "settings": { "appearance": null, "contrast": true, "textSize": "accessibility-large", "sizes": ["small"], "place": null, "bundleId": "b", "permissions": { "photos": "granted" } } }),
+        json!({ "t": "simulatorLog", "sessionId": "s", "entries": [{ "n": 1, "at": 2, "level": "warn", "text": "t" }], "cleared": false }),
+        json!({ "t": "installedApps", "sessionId": "s", "apps": [{ "bundleId": "b", "name": "n", "version": "1", "own": true, "running": false }] }),
+        json!({ "t": "iosFolders", "folders": ["/w"] }),
+        json!({ "t": "computerApps", "apps": [{ "bundleId": "b", "name": "n" }] }),
+    ] {
+        same::<ServerMessage>(message);
+    }
+    let mut hello = samples("server.jsonl").into_iter().find(|line| line["t"] == "hello").unwrap();
+    for (key, value) in json!({ "simulators": { "s": simulator }, "simulatorApps": { "s": app }, "simulatorSupport": "ready", "androidSupport": "noSdk", "iosFolders": [], "modCatalog": [catalog] }).as_object().unwrap() {
+        hello[key] = value.clone();
+    }
+    same::<ServerMessage>(hello);
+    let mut triggers = samples("server.jsonl").into_iter().find(|line| line["t"] == "triggers").unwrap();
+    triggers["state"]["links"] = json!({ "t1": [{ "name": "TOKEN", "scope": "all" }] });
+    triggers["state"]["projects"] = json!({ "t1": "/repo" });
+    same::<ServerMessage>(triggers);
 }

@@ -102,6 +102,20 @@ fn keeps_the_feed_of_the_team() {
     });
 }
 
+/// takes a message that only carries a file, without a text in the room; an empty one is none
+#[test]
+fn takes_a_message_that_only_carries_a_file() {
+    local(async {
+        let (made, _, run) = launched(json!({})).await;
+        assert!(!made.teams.user_says(&id_of(&run), "  ", Attached::default()).await);
+        let file = Attached { files: vec!["0123456789abcdef/notes.txt".to_owned()], ..Attached::default() };
+        let from = made.sent_count();
+        assert!(made.teams.user_says(&id_of(&run), "", file).await);
+        assert_eq!(made.sent_count(), from + 1, "handed to the lead");
+        assert_eq!((last_post(&run).kind.clone(), last_post(&run).text.clone()), (PostKind::User, None));
+    });
+}
+
 /// stops passing messages on after a long back-and-forth, until the user writes
 #[test]
 fn stops_passing_messages_on_after_a_long_back_and_forth() {

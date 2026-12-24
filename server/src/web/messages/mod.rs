@@ -7,18 +7,19 @@ use shared::accounts::api::{MAX_KEY, api_key_for, is_account_color, parse_accoun
 use shared::accounts::devices::device_name;
 use shared::accounts::machines::is_machine_id;
 use shared::accounts::messengers::{is_messenger_id, parse_messenger_input};
-use shared::accounts::mods::{MAX_MOD_REQUEST, MAX_MOD_STORE, is_mod_id, is_mod_store_name};
+use shared::accounts::mods::{GH_ACCOUNT, MAX_MOD_CALL, MAX_MOD_REQUEST, MAX_MOD_STORE, is_mod_call_name, is_mod_id, is_mod_store_name};
 use shared::accounts::providers::is_worker_cli;
 use shared::accounts::secrets::{MAX_SECRETS, is_secret_name};
+use shared::accounts::tools::{ADDABLE_TOOLS, clean_label, is_connection_id, is_server_name, server_url};
 use shared::automation::automata::is_run_id;
 use shared::automation::teams::{MAX_TEAM_TASK, is_member_id, is_team_id, parse_team_input};
-use shared::automation::triggers::{MAX_HOOK_BODY, default_trigger, is_trigger_id, parse_trigger_input};
+use shared::automation::triggers::{MAX_HOOK_BODY, default_trigger, is_own_server, is_trigger_id, parse_trigger_input};
 use shared::lists::journal::{MAX_NOTE, is_note_name};
 use shared::lists::js::head;
 use shared::lists::tags::{MAX_TAG, stored_tags};
 use shared::types::{
-    AccountColor, AccountsBrowser, BranchAction, ClientMessage, ComputerAnswer, ComputerCommand, DeviceKind, DeviceVia, ForgetBranch, InspectView, McpAction, Num, OpenTarget,
-    OrEmpty, OwnMessage, PermissionDecision, PushKeys, PushSubscription, ServerMessage, ToastKind, TuneChange,
+    AccountColor, AccountsBrowser, BranchAction, ClientMessage, ComputerAnswer, ComputerCommand, ConnectionDo, DeviceKind, DeviceVia, ForgetBranch, InspectView, McpAction, Num,
+    OpenTarget, OrEmpty, OwnMessage, PermissionDecision, PushKeys, PushSubscription, ServerMessage, ToastKind, TuneChange, TypedText,
 };
 
 use crate::agents::specs::limit_question::is_limit_choice;
@@ -29,6 +30,7 @@ use crate::files::explorer::files::MAX_SESSION_FILE;
 use crate::settings::preferences::parse_preferences;
 
 mod fields;
+mod git;
 #[cfg(test)]
 mod tests;
 
@@ -42,6 +44,8 @@ pub const MAX_TEXT: usize = 500_000;
 pub const MAX_IMAGES: usize = 8;
 /// A machine's link as printed: an address and the offer after it.
 const MAX_LINK: usize = 500;
+/// `Number.MAX_SAFE_INTEGER`.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 /// The search over every session's threads takes a few words.
 const MAX_QUERY: usize = 200;
 const MAX_NOTE_QUERY: usize = 200;
@@ -60,7 +64,18 @@ pub fn refusal(message: &ClientMessage, text: &str) -> ServerMessage {
         ClientMessage::Create { options, .. } => options.r#ref.clone(),
         _ => None,
     };
-    ServerMessage { message: OwnMessage::Toast { kind: ToastKind::Error, text: text.to_owned(), r#ref: named }, machine: None }
+    ServerMessage { message: OwnMessage::Toast { kind: ToastKind::Error, text: text.to_owned(), r#ref: named, back: None }, machine: None }
+}
+
+/// What the user typed in a message to a session, as its field takes it back.
+pub fn typed_in(message: &ClientMessage) -> Option<TypedText> {
+    let (session_id, text) = match message {
+        ClientMessage::Send { session_id, text, .. } if !text.is_empty() => (session_id, text.clone()),
+        ClientMessage::Aside { session_id, question, .. } => (session_id, format!("/btw {question}")),
+        ClientMessage::Shell { session_id, command } => (session_id, format!("!{command}")),
+        _ => return None,
+    };
+    Some(TypedText { session_id: session_id.clone(), text })
 }
 
 /// The message a page sent, checked field by field; `None` when it is dropped. `home`: the user's folder, for the settings.
@@ -78,6 +93,13 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
     let mod_id = || matching(&raw["id"], is_mod_id);
     let terminal = || identifier(&raw["terminalId"]);
     let preferences = || parse_preferences(&raw["preferences"], home);
+    // the number of a message in its thread: whole, one or more, as far as JavaScript counts exactly
+    let seq = |value: &Value| whole(value).filter(|seq| (1.0..=MAX_SAFE_INTEGER).contains(seq)).map(Num);
+    let url = || bounded(&raw["url"], 2000).filter(|url| !url.is_empty());
+    let server = || matching(&raw["name"], |name| is_server_name(name) && !is_own_server(name));
+    let connection = || matching(&raw["id"], is_connection_id);
+    let server_account = || matching(&raw["account"], is_account_id);
+    let simulator = || simulator_at(&raw["sessionId"]);
     Some(match t {
         "create" => M::Create { options: Box::new(session_options(&raw["options"])?), machine: machine()? },
         "send" => M::Send { session_id: session()?, text: bounded(&raw["text"], MAX_TEXT)?, images: images(raw.get("images"))?, files: files(raw.get("files"))? },
@@ -108,7 +130,59 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "switchProvider" => M::SwitchProvider { session_id: session()?, to: matching(&raw["to"], |to| to == "claude" || is_worker_cli(to))? },
         "aside" => M::Aside { session_id: session()?, question: trimmed(&raw["question"], MAX_TEXT)?, follow: (raw["follow"] == true).then_some(true) },
         "asideClose" => M::AsideClose { session_id: session()? },
-        "presence" => M::Presence { active: raw["active"].as_bool()?, input: raw["input"] == true },
+        "unread" => M::Unread { session_id: session()? },
+        "fork" => {
+            let before = raw.get("before")?;
+            M::Fork { session_id: session()?, before: if before.is_null() { None } else { Some(seq(before)?) } }
+        }
+        "previewRewind" => M::PreviewRewind { session_id: session()?, before: seq(&raw["before"])? },
+        "rewind" => M::Rewind { session_id: session()?, before: seq(&raw["before"])?, files: raw["files"].as_bool()? },
+        "undoRewind" => M::UndoRewind { session_id: session()? },
+        "retry" => M::Retry { session_id: session()?, model: optional(raw, "model", model)? },
+        "showVersion" => M::ShowVersion { session_id: session()?, version: Num(whole(&raw["version"]).filter(|version| *version <= MAX_SAFE_INTEGER)?) },
+        "git" => M::Git { session_id: session()? },
+        "gitFiles" => M::GitFiles { session_id: session()?, root: git::git_root(&raw["root"])?, range: git::git_range(&raw["range"])? },
+        "gitAct" => M::GitAct { session_id: session()?, id: identifier(&raw["id"])?, action: git::git_action(&raw["action"])? },
+        "pr" => M::Pr { session_id: session()?, url: url()?, known: raw["known"] == true },
+        "prFiles" => M::PrFiles { session_id: session()?, url: url()? },
+        "prAct" => M::PrAct { session_id: session()?, url: url()?, id: identifier(&raw["id"])?, action: git::pr_action(&raw["action"])? },
+        "tools" => M::Tools { again: raw["again"] == true, list: raw["list"] == true },
+        "addTool" => {
+            M::AddTool { tool: matching(&raw["tool"], |tool| ADDABLE_TOOLS.contains(&tool))?, account: optional(raw, "account", |account| matching(account, is_account_id))? }
+        }
+        "addServer" => M::AddServer { name: server()?, url: server_url(&raw["url"])?.into() },
+        "connection" => M::Connection { id: connection()?, r#do: word::<ConnectionDo>(&raw["do"], &["login", "cancel", "remove"])? },
+        "nameConnection" => M::NameConnection { id: connection()?, label: clean_label(raw["label"].as_str()?) },
+        "removeServer" => M::RemoveServer { name: server()? },
+        "serverLogin" => M::ServerLogin { name: server()?, account: server_account()? },
+        "serverLoginCancel" => M::ServerLoginCancel { name: server()?, account: server_account()? },
+        "serverLogout" => M::ServerLogout { name: server()?, account: server_account()? },
+        "installMod" => M::InstallMod { entry: matching(&raw["entry"], is_mod_id)?, another: raw["another"] == true },
+        "updateMod" => M::UpdateMod { id: mod_id()? },
+        "connectMod" => {
+            // with a connection of the Tools page, else with the variables it asked for
+            let (env, connection) = match raw.get("connection") {
+                Some(connection) => (None, Some(matching(connection, |found| found == GH_ACCOUNT || is_connection_id(found))?)),
+                None => (Some(mod_variables(&raw["env"])?), None),
+            };
+            M::ConnectMod { id: mod_id()?, env, connection }
+        }
+        "disconnectMod" => M::DisconnectMod { id: mod_id()? },
+        "modCall" => {
+            let args = raw.get("args").filter(|args| args.is_object() && text::len(&json::stringify(args)) <= MAX_MOD_CALL)?;
+            let call = |key: &str| matching(&raw[key], is_mod_call_name);
+            M::ModCall { id: mod_id()?, call: call("call")?, operation: call("operation")?, args: args.clone() }
+        }
+        "linkTriggerKeys" => {
+            let keys = list_of(&raw["keys"], MAX_SECRETS, |key| matching(key, is_key_id)).filter(|keys| !keys.is_empty())?;
+            M::LinkTriggerKeys { id: trigger()?, keys }
+        }
+        "simulator" => M::Simulator { session_id: simulator()?, action: simulator_action(&raw["action"])?, all: raw["all"] == true },
+        "simulatorInput" => M::SimulatorInput { session_id: simulator()?, input: simulator_input(&raw["input"])?, all: raw["all"] == true },
+        "simulatorApp" => M::SimulatorApp { session_id: simulator()?, action: simulator_app_action(&raw["action"])? },
+        "simulatorSettings" => M::SimulatorSettings { session_id: simulator()?, action: simulator_settings_action(&raw["action"])? },
+        "computerForget" => M::ComputerForget { bundle_id: filled(&raw["bundleId"], 200)? },
+        "presence" => M::Presence { active: raw["active"].as_bool()?, input: raw["input"] == true, in_browser: raw["inBrowser"] == true },
         "pushSubscribe" => {
             // an address of the push services we send to, and the phone's keys, checked field by field
             let kept = parse_push_subscription(&raw["subscription"])?;
@@ -300,8 +374,12 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         },
         "sendBackTeamMember" => M::SendBackTeamMember { run_id: run()?, member_id: member()?, note: head(raw["note"].as_str()?, MAX_TEAM_TASK) },
         "teamSay" => {
-            let said = raw["text"].as_str().filter(|said| !text::trim(said).is_empty())?;
-            M::TeamSay { run_id: run()?, text: head(said, MAX_TEAM_TASK), images: images(raw.get("images"))?, files: files(raw.get("files"))? }
+            let (said, images, files) = (raw["text"].as_str()?, images(raw.get("images"))?, files(raw.get("files"))?);
+            // words, or else something attached
+            if text::trim(said).is_empty() && images.is_none() && files.is_none() {
+                return None;
+            }
+            M::TeamSay { run_id: run()?, text: head(said, MAX_TEAM_TASK), images, files }
         }
         "forgetTeamRun" => M::ForgetTeamRun { run_id: run()? },
         "tagTeamRun" => M::TagTeamRun { run_id: run()?, tags: raw["tags"].is_array().then(|| stored_tags(raw))? },
@@ -346,10 +424,10 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "browserInput" => M::BrowserInput { session_id: session()?, lane: lane(&raw["lane"]), input: browser_input(&raw["input"])? },
         "computer" => M::Computer {
             session_id: session()?,
-            action: word::<ComputerCommand>(&raw["action"], &["on", "off", "resume", "install", "check", "askScreen", "askAccessibility", "openScreen", "openAccessibility"])?,
+            action: word::<ComputerCommand>(&raw["action"], &["on", "off", "install", "check", "askScreen", "askAccessibility", "openScreen", "openAccessibility"])?,
         },
         "computerAnswer" => {
-            M::ComputerAnswer { session_id: session()?, card_id: identifier(&raw["cardId"])?, answer: word::<ComputerAnswer>(&raw["answer"], &["allow", "refuse"])? }
+            M::ComputerAnswer { session_id: session()?, card_id: identifier(&raw["cardId"])?, answer: word::<ComputerAnswer>(&raw["answer"], &["allow", "always", "refuse"])? }
         }
         "computerStop" => M::ComputerStop { session_id: session()? },
         "deviceOffer" => M::DeviceOffer { via: word::<DeviceVia>(&raw["via"], &["tailscale"])?, kind: word::<DeviceKind>(&raw["kind"], &["mobile", "computer"])? },

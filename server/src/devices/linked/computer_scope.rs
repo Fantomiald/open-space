@@ -151,6 +151,11 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         M::Absence { .. } | M::Crew { .. } | M::Agents { .. } | M::Machines { .. } | M::Machine(_) => Sees::Deny,
         // its places and what waits for one (titles of its runs): the limit is this computer's setting
         M::Places { .. } => Sees::Deny,
+        // nothing sends these yet: denied to every device until the feature that does says who sees them
+        M::MachineCut { .. } | M::Tools { .. } | M::Git { .. } | M::GitStale { .. } | M::GitFiles { .. } | M::GitDone { .. } | M::Pr { .. } | M::PrFiles { .. } => Sees::Deny,
+        M::ModAnswer { .. } | M::RewindPreview { .. } | M::ComputerApps { .. } => Sees::Deny,
+        M::Simulator { .. } | M::SimulatorDevices { .. } | M::SimulatorElements { .. } | M::SimulatorSupport { .. } | M::AndroidSupport { .. } => Sees::Deny,
+        M::SimulatorApp { .. } | M::SimulatorSettings { .. } | M::SimulatorLog { .. } | M::InstalledApps { .. } | M::IosFolders { .. } => Sees::Deny,
         // of another version: nobody decided
         M::Other(_) => Sees::Deny,
     }

@@ -805,3 +805,22 @@ mod of_an_api_account {
 
 // not carried: takes a scope per key, keys of the vault handed over, and the settings’ changes, nothing else
 // because: checking what a page sends is web/messages/, to be carried there
+
+/// keeps the key of a connection to a tool through a save, and never lists it for the page
+#[tokio::test]
+async fn keeps_the_key_of_a_connection_to_a_tool() {
+    local(async {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("vault.json");
+        let vault = open(&file).await;
+        vault.set("TOKEN", VaultScope::Tool { id: "0123456789abcdef".to_owned() }, &secret("made-up"));
+        vault.flush().await.unwrap();
+        let again = open(&file).await;
+        assert!(again.list().is_empty(), "not one of the user's keys");
+        again.set("OTHER", all(), &secret("made-up-too"));
+        again.flush().await.unwrap();
+        assert_eq!(saved(&file)["keys"].as_array().unwrap().len(), 2);
+        assert_eq!(saved(&file)["keys"][0]["scope"], json!({ "kind": "tool", "id": "0123456789abcdef" }));
+    })
+    .await;
+}

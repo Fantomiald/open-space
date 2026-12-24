@@ -94,6 +94,8 @@ pub enum ClientMessage {
         active: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         input: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        in_browser: bool,
     },
     PushSubscribe {
         subscription: PushSubscription,
@@ -596,6 +598,162 @@ pub enum ClientMessage {
     TerminalClose {
         terminal_id: String,
     },
+    Tools {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        again: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        list: bool,
+    },
+    AddTool {
+        tool: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        account: Option<String>,
+    },
+    AddServer {
+        name: String,
+        /// an address of the user's, which may carry a key
+        url: Secret,
+    },
+    Connection {
+        id: String,
+        r#do: ConnectionDo,
+    },
+    NameConnection {
+        id: String,
+        label: String,
+    },
+    RemoveServer {
+        name: String,
+    },
+    ServerLogin {
+        name: String,
+        account: String,
+    },
+    ServerLoginCancel {
+        name: String,
+        account: String,
+    },
+    ServerLogout {
+        name: String,
+        account: String,
+    },
+    Unread {
+        session_id: String,
+    },
+    Fork {
+        session_id: String,
+        before: Option<Num>,
+    },
+    PreviewRewind {
+        session_id: String,
+        before: Num,
+    },
+    Rewind {
+        session_id: String,
+        before: Num,
+        files: bool,
+    },
+    UndoRewind {
+        session_id: String,
+    },
+    Retry {
+        session_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
+    ShowVersion {
+        session_id: String,
+        version: Num,
+    },
+    Git {
+        session_id: String,
+    },
+    GitFiles {
+        session_id: String,
+        root: String,
+        range: GitRange,
+    },
+    GitAct {
+        session_id: String,
+        id: String,
+        action: GitAction,
+    },
+    Pr {
+        session_id: String,
+        url: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        known: bool,
+    },
+    PrFiles {
+        session_id: String,
+        url: String,
+    },
+    PrAct {
+        session_id: String,
+        url: String,
+        id: String,
+        action: PrAction,
+    },
+    InstallMod {
+        entry: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        another: bool,
+    },
+    UpdateMod {
+        id: String,
+    },
+    /// with variables (`env`) or with a connection of the Tools page, one of the two
+    ConnectMod {
+        id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        env: Option<Vec<ModEnvValue>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        connection: Option<String>,
+    },
+    DisconnectMod {
+        id: String,
+    },
+    ModCall {
+        id: String,
+        call: String,
+        operation: String,
+        args: Value,
+    },
+    LinkTriggerKeys {
+        id: String,
+        keys: Vec<String>,
+    },
+    Simulator {
+        session_id: String,
+        action: SimulatorAction,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        all: bool,
+    },
+    SimulatorInput {
+        session_id: String,
+        input: SimulatorInput,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        all: bool,
+    },
+    SimulatorApp {
+        session_id: String,
+        action: SimulatorAppAction,
+    },
+    SimulatorSettings {
+        session_id: String,
+        action: SimulatorSettingsAction,
+    },
+    ComputerForget {
+        bundle_id: String,
+    },
+}
+
+/// What the user typed for a session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TypedText {
+    pub session_id: String,
+    pub text: String,
 }
 
 /// What the server says: `machine` names the machine of what no prefixed id says it of.
@@ -683,6 +841,18 @@ pub struct Hello {
     pub boot: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub device: Option<HelloDevice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub simulators: Option<Record<SimulatorState>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub simulator_apps: Option<Record<SimulatorApp>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub simulator_support: Option<SimulatorSupport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub android_support: Option<AndroidSupport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ios_folders: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mod_catalog: Option<Vec<CatalogMod>>,
 }
 
 /// A `ServerMessage` without the `machine` any of them may carry.
@@ -933,6 +1103,9 @@ pub enum OwnMessage {
         text: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         r#ref: Option<String>,
+        /// what was typed for a session of a machine and did not reach it: back in its field
+        #[serde(skip_serializing_if = "Option::is_none")]
+        back: Option<Vec<TypedText>>,
     },
     Logs {
         entries: Vec<LogEntry>,
@@ -961,6 +1134,98 @@ pub enum OwnMessage {
         locked: bool,
         memory: Num,
         waiting: Vec<Waiting>,
+    },
+    MachineCut {
+        id: String,
+    },
+    Tools {
+        state: ToolsState,
+    },
+    Git {
+        session_id: String,
+        state: GitState,
+    },
+    GitStale {
+        session_id: String,
+    },
+    GitFiles {
+        session_id: String,
+        root: String,
+        range: GitRange,
+        files: Vec<GitFile>,
+    },
+    GitDone {
+        id: String,
+        outcome: GitOutcome,
+    },
+    Pr {
+        session_id: String,
+        url: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<PrDetail>,
+        pilot: PrPilot,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    PrFiles {
+        session_id: String,
+        url: String,
+        files: Vec<GitFile>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    ModAnswer {
+        call: String,
+        answer: ModAnswer,
+    },
+    RewindPreview {
+        session_id: String,
+        before: Num,
+        exchanges: Num,
+        files: Option<Vec<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+    },
+    Simulator {
+        session_id: String,
+        simulator: Option<SimulatorState>,
+    },
+    SimulatorDevices {
+        devices: Vec<SimulatorDevice>,
+    },
+    SimulatorElements {
+        session_id: String,
+        udid: String,
+        elements: Option<Vec<ScreenElement>>,
+    },
+    SimulatorSupport {
+        support: SimulatorSupport,
+    },
+    AndroidSupport {
+        support: AndroidSupport,
+    },
+    SimulatorApp {
+        session_id: String,
+        app: Option<SimulatorApp>,
+    },
+    SimulatorSettings {
+        session_id: String,
+        settings: SimulatorSettings,
+    },
+    SimulatorLog {
+        session_id: String,
+        entries: Vec<AppLog>,
+        cleared: bool,
+    },
+    InstalledApps {
+        session_id: String,
+        apps: Vec<InstalledApp>,
+    },
+    IosFolders {
+        folders: Vec<String>,
+    },
+    ComputerApps {
+        apps: Vec<ComputerApp>,
     },
     /// a message of another version, kept whole
     #[serde(untagged)]

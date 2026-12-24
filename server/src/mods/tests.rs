@@ -83,7 +83,7 @@ impl Base {
 
 fn settings(name: &str, env: &[(&str, &str)]) -> ModSettings {
     let env = env.iter().map(|&(name, value)| ModEnvValue { name: name.to_owned(), value: Secret::from(value.to_owned()) }).collect();
-    ModSettings { name: name.to_owned(), description: String::new(), icon: ModIcon::List, refresh: Num(0.0), refresh_trigger: None, env }
+    ModSettings { name: name.to_owned(), description: String::new(), icon: ModIcon::List, refresh: Num(0.0), refresh_trigger: None, env, logo: None }
 }
 
 fn env(mods: &Mods, id: &str) -> Value {

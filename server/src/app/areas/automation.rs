@@ -310,6 +310,8 @@ impl Automation {
             external_mcp: self.external_mcp.borrow().clone(),
             history: self.triggers.versions(),
             deleted: self.triggers.removed(),
+            links: Some(Default::default()),
+            projects: Some(Default::default()),
         };
         OwnMessage::Triggers { state }
     }
@@ -542,7 +544,7 @@ impl Area for Automation {
             }
             M::ReopenTeamRun { run_id } => {
                 if let Err(text) = teams.reopen(&run_id).await {
-                    self.hub.send(&from.page, OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None });
+                    self.hub.send(&from.page, OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None });
                 }
             }
             M::RelaunchTeamMember { run_id, member_id } => {
