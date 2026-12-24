@@ -1,4 +1,4 @@
-//! scripts/machine.test.ts: the command run against a server in this process made of the real pieces (the upgrade check,
+//! The command run against a server in this process made of the real pieces (the upgrade check,
 //! the devices, the message parser, the access states). Tailscale is only what the test says of it.
 
 use std::cell::{Cell, RefCell};

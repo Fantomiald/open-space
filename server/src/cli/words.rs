@@ -1,4 +1,4 @@
-//! What `atrium-server machine` says (scripts/machine-words.ts), in the two languages Atrium speaks.
+//! What `atrium-server machine` says, in the two languages Atrium speaks.
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;

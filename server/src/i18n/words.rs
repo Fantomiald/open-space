@@ -1,4 +1,3 @@
-// Written by scripts/convert-server-words.ts from server/i18n/: change the texts there and run it again.
 //! The shape of the texts, which fr.rs and en.rs both fill: a key one of them lacks does not compile.
 
 #[derive(Clone, Copy, Debug)]

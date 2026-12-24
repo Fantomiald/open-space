@@ -1,9 +1,8 @@
 //! The MCP server and its list of tools.
 //!
-//! The server itself (server/mcp.ts): the JSON-RPC messages, the keys, who is given which tool and the short list of an
+//! The server itself: the JSON-RPC messages, the keys, who is given which tool and the short list of an
 //! agent that sends every schema to its model. What the tools reach of Atrium is [`OpenSpaceApi`]; what each tool does is
-//! in the folders beside this one, plugged in as [`ToolGroup`]s. The tools' words and schemas are in tools.json, written by
-//! scripts/convert-mcp-tools.ts from server/mcp.ts.
+//! in the folders beside this one, plugged in as [`ToolGroup`]s. The tools' words and schemas are in tools.json.
 
 mod api;
 mod call;

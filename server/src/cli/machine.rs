@@ -1,4 +1,4 @@
-//! `atrium-server machine <command>` (scripts/machine.ts): what Settings > Devices does to link another computer, for a
+//! `atrium-server machine <command>`: what Settings > Devices does to link another computer, for a
 //! computer with no screen. It talks to the Atrium running here as a page of this computer does
 //! (ws://127.0.0.1:PORT, its Origin, the cookie of OFFICE_DIR/secret), so the server decides and checks everything. The
 //! secret is read and sent, never printed.

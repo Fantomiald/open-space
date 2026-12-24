@@ -18,7 +18,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const RUST = fileURLToPath(new URL('../server-rs', import.meta.url));
+const RUST = fileURLToPath(new URL('../server', import.meta.url));
 
 /** A call of `it` or `test` (also `t.test`, `.skip`) at the start of a line, up to its first argument. */
 const CALL = /^[ \t]*(?:await )?(?:t\.)?(?:it|test)(?:\.(?:skip|only|todo))?\(\s*/gm;

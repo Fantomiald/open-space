@@ -1,5 +1,4 @@
-//! The tools there are and who is given which. Their words and schemas come from tools.json, written by
-//! scripts/convert-mcp-tools.ts from TOOLS of server/mcp.ts.
+//! The tools there are and who is given which. Their words and schemas come from tools.json.
 
 use std::sync::LazyLock;
 
@@ -70,7 +69,7 @@ pub(super) struct Catalog {
     tools: Vec<Tool>,
 }
 
-pub(super) static CATALOG: LazyLock<Catalog> = LazyLock::new(|| serde_json::from_str(include_str!("tools.json")).expect("tools.json is written by scripts/convert-mcp-tools.ts"));
+pub(super) static CATALOG: LazyLock<Catalog> = LazyLock::new(|| serde_json::from_str(include_str!("tools.json")).expect("tools.json holds the tools"));
 
 /// The settings the MCP server reads and changes: how the office looks and behaves, nothing about access or safety.
 pub fn mcp_settings() -> &'static [String] {

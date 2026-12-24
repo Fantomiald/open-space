@@ -1,4 +1,3 @@
-// Written by scripts/convert-server-words.ts from server/i18n/: change the texts there and run it again.
 
 use super::words::*;
 
