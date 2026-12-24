@@ -7,7 +7,7 @@ use atrium_core::rules::session_names::display_name;
 use atrium_core::words::t;
 use rune::{Cursor, Cx, El, Family, Span, TextEdit, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
 
-use super::{above, files, keep, offers, send, session};
+use super::{above, files, is_run, keep, offers, send, session};
 use crate::Atrium;
 use crate::theme::sizes;
 
@@ -36,8 +36,7 @@ fn hint<'a>(app: &'a Atrium, id: &str, shell: bool, cx: &Cx<Atrium>) -> &'a str 
         return said;
     }
     let Some(session) = session(app, id) else {
-        let run = app.state.teams.pipelines().runs.iter().any(|run| run.id == id);
-        return if run { words.group_placeholder } else { words.placeholder };
+        return if is_run(app, id) { words.group_placeholder } else { words.placeholder };
     };
     if let Some(expected) = expected(app, id) {
         return expected;
@@ -94,7 +93,7 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
             offers::typed(app, &changed);
             keep(app, &changed, tx);
         })
-        .on_input_paste(move |app: &mut Atrium, content, tx| session(app, &pasted).is_some() && files::paste(app, &pasted, content, tx))
+        .on_input_paste(move |app: &mut Atrium, content, tx| (session(app, &pasted).is_some() || is_run(app, &pasted)) && files::paste(app, &pasted, content, tx))
         .on_submit(move |app: &mut Atrium, tx: &mut Tx| submit(app, &sent, tx));
     if let Some(line) = list {
         input = input.controls(offers::list_key(id)).active_descendant(line);
@@ -118,6 +117,15 @@ pub(super) fn add(app: &mut Atrium, id: &str, mark: &str, tx: &mut Tx) {
     let typed = app.message_box.text(id);
     let space = if typed.is_empty() || typed.ends_with(js::is_space) { "" } else { " " };
     let next = format!("{typed}{space}{mark}");
+    super::write(app, id, &next, tx);
+    offers::typed(app, id);
+    super::focus(app, id, tx);
+}
+
+/// A "/" at the start of the text, for the list of the commands.
+pub(super) fn command(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let typed = app.message_box.text(id);
+    let next = if typed.starts_with('/') { typed.to_owned() } else { format!("/{typed}") };
     super::write(app, id, &next, tx);
     offers::typed(app, id);
     super::focus(app, id, tx);

@@ -10,7 +10,7 @@ use atrium_core::protocol;
 use atrium_core::state::desk::{PanelView, TeamView};
 use atrium_core::words;
 use futures::channel::mpsc::unbounded;
-use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
+use rune::{AppSpec, ClipboardContent, ClipboardImage, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
 
 use super::{Room, bar};
@@ -767,4 +767,86 @@ fn the_search_marks_what_a_script_wrote() {
         assert!((feed[1]..feed[1] + feed[3]).contains(&y), "{word} is out of sight at {y}");
         desk.key(Key::Escape);
     }
+}
+
+/// A picture of a few points, as a file of a folder of its own.
+fn shot(name: &str) -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!("atrium-room-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("shot.png");
+    std::fs::write(&file, ClipboardImage::from_rgba(2, 2, &[255; 16]).unwrap().png()).unwrap();
+    file
+}
+
+impl Desk {
+    /// The thumbnails waiting in the box, once `count` of them are ready: a picture is read on a thread of its own.
+    fn pictures(&mut self, count: usize) {
+        let end = Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            self.draw();
+            let there = self.rt.elements().iter().filter(|one| !one.exiting && one.key.as_deref().is_some_and(|key| key.starts_with("file-off-"))).count();
+            if there == count {
+                return;
+            }
+            assert!(Instant::now() < end, "{there} pictures, not {count}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// The lines of the list over the field.
+    fn offered(&self) -> Vec<String> {
+        fn walk(node: &Value, lines: &mut Vec<String>) {
+            if node["role"] == "list-box-option" {
+                lines.push(node["name"].as_str().unwrap_or_default().to_owned());
+            }
+            node["children"].as_array().into_iter().flatten().for_each(|child| walk(child, lines));
+        }
+        let mut lines = vec![];
+        walk(&serde_json::from_str(&self.tree()).expect("a tree"), &mut lines);
+        lines
+    }
+}
+
+#[test]
+fn what_is_dropped_on_the_group_box_is_shown_and_goes_with_the_message() {
+    let file = shot("drop");
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
+    let field = desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("message")).expect("the field").path;
+    let at = desk.rt.find(&field);
+    desk.rt.drop_files(vec![file.clone()], at);
+    desk.pictures(1);
+    desk.press("message");
+    desk.types("look");
+    desk.press(&own("send"));
+    let sent = desk.said();
+    assert_eq!((sent[0]["text"].as_str(), sent[0]["images"].as_array().map(Vec::len)), (Some("look"), Some(1)), "{sent:?}");
+    desk.pictures(0);
+    // one that cannot leave keeps its words and its picture
+    desk.rt.drop_files(vec![file.clone()], at);
+    desk.pictures(1);
+    desk.press("message");
+    desk.types("again");
+    desk.cut();
+    desk.key(Key::Enter);
+    assert!(desk.said().is_empty());
+    desk.pictures(1);
+    assert_eq!(desk.rt.state.message_box.text(RUN), "again");
+    std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_picture_pasted_in_the_group_box_is_attached_and_its_plus_does_what_a_sessions_does() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
+    desk.press("message");
+    desk.rt.paste_content(ClipboardContent::default().with_image(ClipboardImage::from_rgba(2, 2, &[255; 16]).unwrap()));
+    desk.pictures(1);
+    let plus = format!("add-{RUN}-trigger");
+    desk.press(&plus);
+    assert!(desk.there(&format!("add-{RUN}-files")));
+    desk.press(&format!("add-{RUN}-mention"));
+    assert_eq!(desk.rt.state.message_box.text(RUN), "@");
+    desk.key(Key::Escape);
+    desk.press(&plus);
+    desk.press(&format!("add-{RUN}-commands"));
+    assert_eq!(desk.rt.state.message_box.text(RUN), "/@");
 }

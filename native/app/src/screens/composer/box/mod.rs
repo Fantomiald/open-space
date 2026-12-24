@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::Session;
+use atrium_core::protocol::{ImageUpload, Session};
 use atrium_core::state::thread::dictation::with_dictated;
 use atrium_core::state::{Change, desk, store, teams};
 use rune::{Cx, El, TextEdit, Tx};
@@ -26,8 +26,9 @@ use crate::{Atrium, Panel, Place};
 use files::Files;
 use offers::People;
 
+pub use above::add_menu;
 pub use field::field;
-pub use files::drop_overlay;
+pub use files::{drop_overlay, strip};
 
 const REMOVED: &str = "That session was removed, with the text not sent.";
 /// How long a word of a command ("copied") stays in the field.
@@ -74,6 +75,24 @@ impl MessageBox {
         if let Some(draft) = self.drafts.get_mut(id) {
             draft.edit.clear();
             draft.note = None;
+        }
+    }
+
+    /// Whether a file of the box of `id` is not ready: the message waits for it.
+    pub fn preparing(&self, id: &str) -> bool {
+        self.drafts.get(id).is_some_and(|draft| draft.files.preparing())
+    }
+
+    /// What a message says of the files of `id`: its pictures, and the numbers of its other files.
+    pub fn attached(&self, id: &str) -> (Option<Vec<ImageUpload>>, Option<Vec<String>>) {
+        let (images, files) = self.drafts.get(id).map(|draft| draft.files.sent()).unwrap_or_default();
+        (Some(images).filter(|images| !images.is_empty()), Some(files).filter(|files| !files.is_empty()))
+    }
+
+    /// The files of `id` left with its message.
+    pub fn detach(&mut self, id: &str) {
+        if let Some(draft) = self.drafts.get_mut(id) {
+            draft.files.take();
         }
     }
 
@@ -137,9 +156,14 @@ fn say(app: &mut Atrium, id: &str, word: &'static str, tx: &mut Tx) {
     tx.wake_after(Duration::from_secs_f64(SAID));
 }
 
+fn is_run(app: &Atrium, id: &str) -> bool {
+    app.state.teams.pipelines().runs.iter().any(|run| run.id == id)
+}
+
 /// Gives the keyboard to the field of `id`, in this window.
 fn focus(app: &Atrium, id: &str, tx: &mut Tx) {
-    if session(app, id).is_some() {
+    // a session's box and the room of a run are both keyed by their id
+    if session(app, id).is_some() || is_run(app, id) {
         tx.focus_in(format!("s-{id}"), field::KEY, false);
     }
 }

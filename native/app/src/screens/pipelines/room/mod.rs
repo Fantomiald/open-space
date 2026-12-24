@@ -343,16 +343,18 @@ fn close_find(app: &mut Atrium, run: &str, tx: &mut Tx) {
 /// Sends what is written to the group.
 fn say(app: &mut Atrium, run: &str, tx: &mut Tx) {
     let words = js::trim(app.message_box.text(run)).to_owned();
-    if words.is_empty() {
+    if words.is_empty() || app.message_box.preparing(run) {
         return;
     }
     if js::len(&words) > MAX_WORDS {
         app.warn(&(t().common.notices.too_long)(MAX_WORDS as f64), tx);
         return;
     }
-    // not sent, and said: what was typed stays
-    if app.act(tx, |desk| desk.send(&ClientMessage::TeamSay { run_id: run.to_owned(), text: words, images: None, files: None })) {
+    // not sent, and said: what was typed stays, with its files
+    let (images, files) = app.message_box.attached(run);
+    if app.act(tx, |desk| desk.send(&ClientMessage::TeamSay { run_id: run.to_owned(), text: words, images, files })) {
         app.message_box.clear(run);
+        app.message_box.detach(run);
     }
 }
 
@@ -501,14 +503,15 @@ fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.composer;
-    let empty = app.message_box.text(id).trim().is_empty();
+    let empty = app.message_box.text(id).trim().is_empty() || app.message_box.preparing(id);
     let sent = id.to_owned();
     let (fill, ink) = if empty { (c.text.alpha(0.08), c.text_faint) } else { (c.accent, c.accent_text) };
     let send = row().key(format!("send-{id}")).size(sizes::HEIGHT, sizes::HEIGHT).center().radius(sizes::RADIUS_MD).fill(fill).focus_ring(2.0, 2.0, c.focus).help(words.send);
     let send = if empty { send } else { send.cursor(Cursor::Pointer) }.child(icons::sized(icons::send_up(), sizes::ICON_MD).color(ink));
     let send = headless::Button::new(send).label(words.send).disabled(empty).on_press(move |app: &mut Atrium, tx: &mut Tx| say(app, &sent, tx)).build();
-    let line = row().w_full().px(8.0).pt(6.0).pb(8.0).justify_end().child(send);
-    col().key(format!("write-{id}")).w_full().child(message_box::field(app, id, say, cx)).child(line).child(message_box::drop_overlay(app, id, cx))
+    let line = row().w_full().px(8.0).pt(6.0).pb(8.0).items_center().child(message_box::add_menu(app, id)).child(el().grow(1.0)).child(send);
+    let write = col().key(format!("write-{id}")).w_full().children(message_box::strip(app, id)).child(message_box::field(app, id, say, cx)).child(line);
+    write.child(message_box::drop_overlay(app, id, cx))
 }
 
 /// The run as its canvas shows it, and the way to change the pipeline.

@@ -351,22 +351,21 @@ fn under(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// "+": files, a command, someone.
-fn add_menu(app: &Atrium, id: &str) -> El {
+/// "+" of a box: files, commands, a session to name.
+pub fn add_menu(app: &Atrium, id: &str) -> El {
     let key = format!("add-{id}");
     let button = icon_button(format!("{key}-trigger"), t().composer.attachments.add, icons::plus()).build(&app.look.theme);
-    let id = id.to_owned();
+    let (id, grouped) = (id.to_owned(), session(app, id).is_none());
     menu_under(key.clone(), button, move |_| {
         let words = &t().composer.attachments;
-        let (chosen, named) = (id.clone(), id.clone());
+        let (chosen, named, asked) = (id.clone(), id.clone(), id.clone());
         MenuItems::new(words.add)
             .item(Item::new(words.attach).key(format!("{key}-files")).icon(icons::paperclip()).on_select(move |_, tx| files::choose(&chosen, tx)))
-            .item(
-                Item::new(words.commands)
-                    .key(format!("{key}-commands"))
-                    .icon(icons::slash_command())
-                    .shortcut("/")
-                    .on_select(|app: &mut Atrium, tx| app.act(tx, |desk| desk.open_palette(Some("/")))),
-            )
+            .item(Item::new(words.commands).key(format!("{key}-commands")).icon(icons::slash_command()).shortcut("/").on_select(move |app: &mut Atrium, tx| match grouped {
+                // the palette's commands are those of a session: the group's box takes the "/" instead
+                true => field::command(app, &asked, tx),
+                false => app.act(tx, |desk| desk.open_palette(Some("/"))),
+            }))
             .item(Item::new(words.mention).key(format!("{key}-mention")).icon(icons::at()).shortcut("@").on_select(move |app, tx| field::add(app, &named, "@", tx)))
     })
 }

@@ -406,7 +406,7 @@ fn drop_here(theme: &Theme) -> El {
 const SIDE: f32 = 56.0;
 
 /// The files waiting to go: the pictures as thumbnails, opened large, the others by name, each with its cross.
-pub(super) fn strip(app: &Atrium, id: &str) -> Option<El> {
+pub fn strip(app: &Atrium, id: &str) -> Option<El> {
     let files = &app.message_box.drafts.get(id)?.files;
     if files.items.is_empty() && files.coming.is_empty() {
         return None;
