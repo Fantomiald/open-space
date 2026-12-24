@@ -147,3 +147,65 @@ fn clicking_a_toast_dismisses_it() {
     click(&mut window, "toast-1");
     assert!(window.rt.state.state.desk.ui().toasts.is_empty());
 }
+
+fn epoch_ms() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("the clock").as_secs_f64() * 1000.0
+}
+
+fn cache_session(id: &str, state: &str, at: f64, extra: Value) -> Value {
+    let mut request = json!({
+        "at": at,
+        "model": "claude-opus-5-5",
+        "read": 90000,
+        "write": 5000,
+        "uncached": 1000,
+        "output": 4000,
+        "ttl": "1h"
+    });
+    for (key, value) in extra.as_object().expect("an object") {
+        request[key] = value.clone();
+    }
+    json!({
+        "id": id,
+        "name": id,
+        "state": state,
+        "turns": 1,
+        "cache": {
+            "requests": [request],
+            "totals": { "requests": 1, "read": 0, "write": 0, "uncached": 0, "output": 0, "rebuilds": 0, "rebuildUsd": 0 }
+        }
+    })
+}
+
+fn cache_window(cache_timer: bool, sessions: Vec<Value>) -> Window {
+    let (outbox, _news) = nowhere();
+    let mut window = Window::new(outbox);
+    live(&mut window, json!({ "t": "hello", "sessions": sessions, "preferences": { "cacheTimer": cache_timer, "cacheCostLimit": 0.5 } }));
+    window
+}
+
+#[test]
+fn enabling_cache_alerts_checks_immediately_and_only_once() {
+    let now = epoch_ms();
+    let mut window = cache_window(true, vec![cache_session("Ada", "wait", now - 57.0 * 60_000.0, json!({}))]);
+    let toasts = &window.rt.state.state.desk.ui().toasts;
+    assert_eq!(toasts.len(), 1, "a costly cache expiring in three minutes is announced");
+    assert!(toasts[0].text.contains("Ada"), "{}", toasts[0].text);
+    let id = toasts[0].id;
+    window.frame();
+    assert_eq!(window.rt.state.state.desk.ui().toasts[0].id, id, "the same alert is not raised again");
+}
+
+#[test]
+fn cache_rebuilds_before_enable_are_not_announced() {
+    let now = epoch_ms();
+    let mut window = cache_window(true, vec![cache_session("Ada", "work", now - 1000.0, json!({ "rebuild": "idle", "rebuildUsd": 0.8 }))]);
+    assert!(window.rt.state.state.desk.ui().toasts.is_empty(), "history at enable is not announced");
+    live(&mut window, json!({ "t": "session", "session": cache_session("Ada", "work", now + 60_000.0, json!({ "rebuild": "compact", "rebuildUsd": 0.8 })) }));
+    let since = window.rt.state.notices.cache_since.expect("the enable time");
+    window.rt.update(|app, tx| super::cache_poll_at(app, since + 5000.0, tx));
+    window.frame();
+    let toasts = &window.rt.state.state.desk.ui().toasts;
+    assert_eq!(toasts.len(), 1, "a costly rebuild since enable is announced");
+    assert!(toasts[0].text.contains("Ada"), "{}", toasts[0].text);
+}

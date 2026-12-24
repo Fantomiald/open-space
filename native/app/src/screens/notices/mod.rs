@@ -1,10 +1,14 @@
 //! Toasts, the trust question and the other notices.
 
+use std::collections::HashSet;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use atrium_core::help::format::home_relative;
-use atrium_core::protocol::{AppUpdate, ClientMessage, Session, SessionState, Trust};
+use atrium_core::protocol::{AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, Trust};
 use atrium_core::state::accounts::agents::agent_name;
 use atrium_core::state::desk::ToastKind;
 use atrium_core::state::list::queue::display_name;
+use atrium_core::state::thread::cache::{CacheAlert, CacheAlertKind, CachePrefs, due_cache_alerts};
 use atrium_core::words::t;
 use rune::{Cx, El, Tx, col, el, row, text};
 use rune_kit::headless::Toast;
@@ -13,7 +17,7 @@ use crate::desktop::update as updater;
 use crate::kit::shown::progress;
 use crate::kit::{Button, Dialog, Tone};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Place, icons};
+use crate::{Atrium, MAIN, Place, icons};
 
 #[cfg(test)]
 mod tests;
@@ -26,6 +30,10 @@ pub struct Notices {
     hovered: bool,
     restart_warning: bool,
     restarting: bool,
+    cache_fired: HashSet<String>,
+    cache_since: Option<f64>,
+    cache_next: Option<f64>,
+    cache_enabled: bool,
 }
 
 impl Place for Notices {
@@ -36,12 +44,83 @@ impl Place for Notices {
 
     fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
         let before = app.state.desk.ui().toasts.clone();
-        if !app.notices.hovered {
-            // Rune's clock is in seconds, the state's in milliseconds.
-            let effects = app.state.tick(now * 1000.0);
-            app.apply(effects, tx);
+        if tx.window_key() == Some(MAIN) {
+            if !app.notices.hovered {
+                // Rune's clock is in seconds, the state's relative clock in milliseconds.
+                let effects = app.state.tick(now * 1000.0);
+                app.apply(effects, tx);
+            }
+            cache_poll(app, tx);
         }
         before != app.state.desk.ui().toasts
+    }
+}
+
+fn wall_now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0
+}
+
+fn cache_poll(app: &mut Atrium, tx: &mut Tx) {
+    cache_poll_at(app, wall_now(), tx);
+}
+
+fn cache_poll_at(app: &mut Atrium, now: f64, tx: &mut Tx) {
+    let enabled = app.state.store.preferences().is_some_and(|preferences| preferences.cache_timer == Some(true));
+    if enabled != app.notices.cache_enabled {
+        app.notices.cache_enabled = enabled;
+        app.notices.cache_since = enabled.then_some(now);
+        app.notices.cache_next = enabled.then_some(now);
+    }
+    if !enabled || app.notices.cache_next.is_none_or(|next| now < next) {
+        return;
+    }
+    app.notices.cache_next = Some(now + 5000.0);
+    let since = app.notices.cache_since.unwrap_or(now);
+    let preferences = CachePrefs::of(app.state.store.preferences());
+    let alerts: Vec<(String, String)> = due_cache_alerts(app.state.sessions(), now, &preferences, &app.notices.cache_fired, since)
+        .into_iter()
+        .map(|alert| {
+            let said = cache_text(&alert);
+            (alert.key, said)
+        })
+        .collect();
+    for (key, said) in alerts {
+        app.notices.cache_fired.insert(key);
+        app.act(tx, |desk| desk.toast(ToastKind::Info, &said));
+    }
+}
+
+fn duration(ms: f64) -> String {
+    let seconds = (ms.max(0.0) as u64 + 500) / 1000;
+    let (minutes, hours) = (seconds / 60, seconds / 3600);
+    let words = &t().common.duration;
+    if seconds < 60 {
+        (words.seconds)(seconds as f64)
+    } else if minutes < 60 {
+        (words.minutes)(minutes as f64)
+    } else if hours < 24 {
+        (words.hours)(hours as f64, &format!("{:02}", minutes % 60))
+    } else {
+        (words.days)(hours as f64 / 24.0)
+    }
+}
+
+fn cache_text(alert: &CacheAlert) -> String {
+    let words = &t().session.cache;
+    let name = display_name(&alert.session.name, alert.session.title.as_deref());
+    match &alert.kind {
+        CacheAlertKind::Expiring { remaining_ms } if *remaining_ms > 0.0 => (words.expiring)(name, &duration(*remaining_ms), &alert.cost),
+        CacheAlertKind::Expiring { .. } => (words.expired_alert)(name, &alert.cost),
+        CacheAlertKind::Rebuilt { cause } => {
+            let cause = match cause {
+                CacheRebuild::Idle => words.causes.idle,
+                CacheRebuild::Compact => words.causes.compact,
+                CacheRebuild::Model => words.causes.model,
+                CacheRebuild::Prefix => words.causes.prefix,
+                CacheRebuild::Other(word) => word,
+            };
+            (words.rebuilt)(name, cause, &alert.cost)
+        }
     }
 }
 
