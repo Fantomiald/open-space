@@ -235,6 +235,28 @@ fn it_opens_again_while_the_last_one_still_fades() {
     assert!(!bench.there(FIELD));
 }
 
+/// The many elements of the settings go at once: what is left takes other places, while the palette is drawn.
+#[test]
+fn it_opens_while_the_settings_still_fade() {
+    let mut bench = Bench::new();
+    bench.act(|desk| desk.open_settings(true, Some(SettingsSection::Usage), None));
+    bench.act(|desk| desk.open_settings(false, None, None));
+    bench.act(|desk| desk.open_palette(Some(t().settings.prefs.rows.max_live.title)));
+    bench.wait(1.0);
+    assert!(bench.is_open() && bench.there(FIELD));
+}
+
+#[test]
+fn it_is_drawn_over_the_notes_as_the_last_one_opened() {
+    let mut bench = Bench::new();
+    bench.act(|desk| desk.open_board(true));
+    bench.wait(1.0);
+    bench.open(t().settings.prefs.rows.max_live.title);
+    bench.wait(1.0);
+    bench.click("palette-0");
+    assert_eq!(bench.rt.state.state.desk.ui().settings_row.as_deref(), Some("maxLive"));
+}
+
 #[test]
 fn a_narrow_window_has_it_at_its_top_without_the_keys() {
     let mut bench = Bench::new();
