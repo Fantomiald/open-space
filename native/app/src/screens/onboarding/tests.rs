@@ -63,7 +63,7 @@ impl Desk {
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
         let mut atrium = Atrium::new(outbox, news, None, None);
-        atrium.onboarding.quiet = false;
+        atrium.onboarding.tried = true;
         if let Some(folder) = folder {
             atrium.remember(folder);
         }
@@ -363,7 +363,7 @@ fn a_folder_is_picked_or_typed_when_the_picker_does_not_open() {
     desk.frame();
     assert!(desk.says(&folder.0.display().to_string()));
 
-    desk.rt.update(|app, tx| super::setup::unpicked(app, tx));
+    desk.rt.update(super::setup::unpicked);
     desk.frame();
     assert!(desk.says("The folder picker would not open. Type the full path."));
     desk.click("setup-path");

@@ -17,18 +17,24 @@ mod tests;
 
 use opening::Opening;
 
+#[derive(Default)]
 pub struct Onboarding {
-    /// the tests of the other places give a server that says nothing of the first start: nothing opens over them
-    quiet: bool,
+    /// a test of this folder
+    #[cfg(test)]
+    tried: bool,
     setup: setup::Setup,
     news: news::News,
     /// the opening, asked for from the settings
     replay: Option<Opening>,
 }
 
-impl Default for Onboarding {
-    fn default() -> Self {
-        Self { quiet: cfg!(test), setup: setup::Setup::default(), news: news::News::default(), replay: None }
+impl Onboarding {
+    /// The tests of the other places give a server that says nothing of the first start: nothing opens over them.
+    fn quiet(&self) -> bool {
+        #[cfg(test)]
+        return !self.tried;
+        #[cfg(not(test))]
+        false
     }
 }
 

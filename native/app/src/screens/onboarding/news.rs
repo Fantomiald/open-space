@@ -84,7 +84,7 @@ fn told(release: &str) -> Option<Release> {
 /// Opens them by themselves, once, where it can be remembered that they were read.
 pub fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
     if app.onboarding.news.looked
-        || app.onboarding.quiet
+        || app.onboarding.quiet()
         || app.memory.is_none()
         || app.part.is_some()
         || !matches!(change, Change::Store(store::Change::Server | store::Change::Preferences))
@@ -294,7 +294,9 @@ mod tests {
 
     #[test]
     fn a_line_of_the_changelog_keeps_the_words_of_its_links_and_marks_its_code() {
-        assert_eq!(inline("See [the `docs`](https://a.b/c) [x] now"), ("See the docs [x] now".to_owned(), vec![8..12]));
+        let (words, codes) = inline("See [the `docs`](https://a.b/c) [x] now");
+        assert_eq!(words, "See the docs [x] now");
+        assert_eq!(codes.iter().map(|code| &words[code.clone()]).collect::<Vec<_>>(), ["docs"]);
     }
 
     #[test]

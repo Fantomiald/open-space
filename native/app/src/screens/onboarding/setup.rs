@@ -236,14 +236,14 @@ impl Facts {
 
 /// The first start is to be done: the server said so, and the window is Atrium's own.
 fn due(app: &Atrium) -> bool {
-    !app.onboarding.quiet && app.part.is_none() && app.state.store.preferences().is_some() && !app.state.store.onboarded()
+    !app.onboarding.quiet() && app.part.is_none() && app.state.store.preferences().is_some() && !app.state.store.onboarded()
 }
 
 /// Nobody knows yet whether it is: the window that never went through one shows nothing, not an empty Atrium.
 pub fn unknown(app: &Atrium) -> bool {
     let store = &app.state.store;
     let before = app.state.desk.kept("onboarded-2") == Some(&Value::Bool(true));
-    !app.onboarding.quiet && app.part.is_none() && app.memory.is_some() && !before && store.preferences().is_none() && store.connection() == Connection::Connecting
+    !app.onboarding.quiet() && app.part.is_none() && app.memory.is_some() && !before && store.preferences().is_none() && store.connection() == Connection::Connecting
 }
 
 pub fn facts(app: &Atrium, draft: &Draft) -> Facts {
@@ -290,7 +290,7 @@ pub fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         return;
     }
     let live = app.state.store.connection() == Connection::Live;
-    if live && !app.onboarding.quiet && app.state.store.onboarded() {
+    if live && !app.onboarding.quiet() && app.state.store.onboarded() {
         app.act(tx, |desk| desk.keep("onboarded-2", json!(true)));
         if app.onboarding.setup.draft.is_some() {
             app.onboarding.setup = Setup::default();
