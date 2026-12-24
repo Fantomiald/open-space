@@ -20,7 +20,7 @@ use crate::kit::over::Dialog;
 use crate::kit::{Button, Tone, digits, icon_button};
 use crate::screens::shared::marks::{away_note, can, machine_badge, session_pin, status_pin};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Atrium, MAIN, icons};
 
 /// The ages are told again this often, in seconds.
 const MINUTE: f64 = 60.0;
@@ -30,7 +30,7 @@ pub(super) struct Open {
     folder: String,
     machine: Option<String>,
     /// the window it was asked in
-    window: Option<String>,
+    pub(super) window: Option<String>,
     /// by [`key_of`], none until the branches are known
     checked: Option<HashSet<String>>,
     cleaning: bool,
@@ -66,6 +66,14 @@ pub(super) fn asked(app: &mut Atrium, tx: &Tx) {
         open.checked = defaults(app, &open);
         open
     });
+}
+
+/// A window of its own closed: the panel opened in it goes too.
+pub(super) fn left(app: &mut Atrium, tx: &mut Tx) {
+    let window = app.branches.panel.as_ref().and_then(|open| open.window.as_deref());
+    if window.is_some_and(|window| window != MAIN && !app.state.desk.ui().out.iter().any(|out| out == window)) {
+        app.act(tx, |desk| desk.open_branches(None, None));
+    }
 }
 
 /// The branches as they are now, read or cleaned: the merged ones are checked again.
@@ -149,7 +157,7 @@ fn pill(words: &str, tone: Color) -> El {
 fn check(on: bool, locked: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let mut check = el().size(18.0, 18.0).center().radius(sizes::RADIUS_SM);
-    check = if on { check.fill(c.accent).border(1.5, c.accent) } else { check.border(1.5, c.line) };
+    check = if on { check.fill(c.accent).border(1.5, c.accent) } else { check.border(1.5, c.tint_3) };
     if locked {
         check = check.border_dash(3.0, 3.0).opacity(0.6);
     }
@@ -197,12 +205,13 @@ fn branch(app: &Atrium, line: &BranchLine, at: usize, on: bool, now: f64) -> El 
         .key(key)
         .w_full()
         .gap(12.0)
-        .px(12.0)
-        .py(8.0)
+        // the page's paddings with its border, which takes no room here
+        .px(13.0)
+        .py(9.0)
         .items_center()
         .radius(sizes::RADIUS_MD)
-        .fill(c.work)
-        .border(1.0, if on { c.bubble_mine_edge } else { c.border })
+        .fill(c.glass_tint)
+        .border(1.0, if on { c.bubble_mine_edge } else { c.tint_2 })
         .focus_ring(2.0, 2.0, c.focus)
         .child(check(on, line.locked, theme))
         .child(face.size(28.0, 28.0))
@@ -215,7 +224,7 @@ fn branch(app: &Atrium, line: &BranchLine, at: usize, on: bool, now: f64) -> El 
         return control(body).description(why).build();
     }
     let of = key_of(line);
-    control(body.hover_fill(c.field).hover_border(c.line).cursor(Cursor::Pointer)).on_toggle(move |app: &mut Atrium| toggle(app, &of)).build().press_on_return()
+    control(body.hover_fill(c.tint_2).hover_border(c.tint_3).cursor(Cursor::Pointer)).on_toggle(move |app: &mut Atrium| toggle(app, &of)).build().press_on_return()
 }
 
 pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
@@ -240,7 +249,7 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let badge = machine_badge("branches-machine", &there, store, false, theme, |machine| (machine.state == MachineState::Offline).then(String::new));
     let name = text(title.clone()).font(sizes::HEADING).color(c.text).truncate().grow(1.0).min_w(0.0).role("heading");
     let head = row().w_full().gap(8.0).pl(24.0).pr(12.0).py(12.0).items_center().child(name).children(badge);
-    let head = head.child(icon_button("branches-close", words.close, icons::close()).on_press(close).build(theme));
+    let head = head.child(icon_button("branches-close", words.close, icons::close()).on_press(close).build(theme).size(sizes::CONTROL, sizes::CONTROL));
 
     let away = away_note("branches-away", machine, None, store, theme).map(|note| row().w_full().padding(24.0).child(note));
     let body = match list {

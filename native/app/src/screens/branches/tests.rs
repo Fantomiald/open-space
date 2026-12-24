@@ -430,6 +430,20 @@ fn a_cut_while_cleaning_gives_the_button_back_and_the_branches_are_read_again() 
     assert_eq!(bench.asked(), [json!({ "t": "branches", "cwd": "/w/garden" })], "read again, not cleaned again");
 }
 
+/// Opened in a session's own window, it goes with it: nothing stays open that no window shows.
+#[test]
+fn the_panel_goes_with_the_window_it_was_opened_in() {
+    let mut bench = Bench::new(vec![]);
+    let out = "session:a";
+    bench.rt.update(|app, tx| app.act(tx, |desk| desk.note_out(out, true)));
+    bench.open(None, garden());
+    bench.rt.state.branches.panel.as_mut().expect("the panel").window = Some(out.to_owned());
+    bench.rt.update(|app, tx| app.act(tx, |desk| desk.note_out("session:b", true)));
+    assert!(bench.rt.state.state.desk.ui().branches_for.is_some(), "another window is no matter");
+    bench.rt.update(|app, tx| app.act(tx, |desk| desk.note_out(out, false)));
+    assert!(bench.rt.state.state.desk.ui().branches_for.is_none());
+}
+
 fn machines(state: &str) -> Value {
     json!({ "t": "machines", "machines": [{ "id": "m1", "name": "Studio", "host": "studio.example.ts.net", "state": state }] })
 }

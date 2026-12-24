@@ -86,7 +86,8 @@ fn frame(key: String, icon: El, tone: Color, title: String, theme: &Theme) -> El
     let c = &theme.colors;
     let name = text(title.clone()).font(sizes::STRONG.lh(sizes::TEXT_SM * 1.4)).color(c.text).wrap().shrink().min_w(0.0);
     let head = row().w_full().gap(8.0).items_center().role("heading").label(title.clone()).child(icons::sized(icon, sizes::ICON_SM).color(tone)).child(name.a11y_hidden());
-    col().key(key).w_full().min_w(0.0).gap(6.0).padding(12.0).radius(sizes::RADIUS_LG).fill(c.node).border(1.0, c.tint_2).role("group").label(title).child(head)
+    // the page's padding with its border, which takes no room here
+    col().key(key).w_full().min_w(0.0).gap(6.0).padding(13.0).radius(sizes::RADIUS_LG).fill(c.node).border(1.0, c.tint_2).role("group").label(title).child(head)
 }
 
 fn paragraph(words: String, theme: &Theme) -> El {

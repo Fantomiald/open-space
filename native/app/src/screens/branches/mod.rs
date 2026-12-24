@@ -36,6 +36,7 @@ impl Place for Branches {
     fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Dialogs) => panel::asked(app, tx),
+            Change::Desk(desk::Change::Out) => panel::left(app, tx),
             Change::Desk(desk::Change::Toasts) | Change::Store(store::Change::Server | store::Change::Machines | store::Change::Sessions | store::Change::Session(_)) => {
                 card::follow(app);
                 panel::follow(app, tx);
