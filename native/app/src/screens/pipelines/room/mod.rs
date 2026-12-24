@@ -239,29 +239,34 @@ fn ask(app: &mut Atrium, run: &str, what: Asked, tx: &Tx) {
     app.room.asked = Some(Over { run: run.to_owned(), window: tx.window_key().map(str::to_owned), what });
 }
 
-/// The rooms that have a window, or whose session has one: read again, the others let go.
+/// Reads again the runs that have a window, and lets the others go.
 fn hold(app: &mut Atrium) {
-    let runs = || app.state.teams.pipelines().runs.iter();
-    let held: Vec<TeamRun> = {
-        let sessions: Vec<&Session> = app.state.desk.held().iter().filter_map(|id| find_session(app, id)).collect();
-        runs().filter(|run| sessions.iter().any(|session| is_of(session, &run.id))).cloned().collect()
-    };
+    let teams = app.state.teams.pipelines();
+    let sessions: Vec<&Session> = app.state.desk.held().iter().filter_map(|id| find_session(app, id)).collect();
+    let held = teams.runs.iter().filter(|run| sessions.iter().any(|session| is_of(session, &run.id)));
+    let read: Vec<_> = held
+        .map(|run| {
+            let people = people::people_of(run, teams.teams.iter().find(|team| team.id == run.team_id), app.state.teams.agents());
+            let lines = people::lines(run.feed.as_deref().unwrap_or_default(), &people);
+            (run.id.clone(), people, lines)
+        })
+        .collect();
+    let there: HashSet<String> = teams.runs.iter().map(|run| run.id.clone()).collect();
     let share = app.state.desk.kept("splitShare").and_then(Value::as_f64).map(|share| share as f32);
+    let room = &mut app.room;
     // what was written beside a go is kept while its window is only closed: it is lost with its run
-    let there: HashSet<String> = runs().map(|run| run.id.clone()).collect();
-    app.room.views.retain(|id, view| held.iter().any(|run| run.id == *id) || (there.contains(id) && view.words.values().any(|word| !word.text.is_empty())));
-    let gone = |id: &str| !there.contains(id);
-    app.room.asked = app.room.asked.take().filter(|asked| !gone(&asked.run));
-    app.room.open = app.room.open.take().filter(|open| !gone(&open.run));
-    for run in held {
-        let teams = app.state.teams.pipelines();
-        let people = people::people_of(&run, teams.teams.iter().find(|team| team.id == run.team_id), app.state.teams.agents());
-        let lines = people::lines(run.feed.as_deref().unwrap_or_default(), &people);
-        let view = app.room.views.entry(run.id.clone()).or_insert_with(|| View { share, ..View::default() });
+    room.views.retain(|id, view| read.iter().any(|(run, ..)| run == id) || (there.contains(id) && view.words.values().any(|word| !word.text.is_empty())));
+    room.asked = room.asked.take().filter(|asked| there.contains(&asked.run));
+    room.open = room.open.take().filter(|open| there.contains(&open.run));
+    for (id, people, lines) in read {
+        let view = room.views.entry(id).or_insert_with(|| View { share, ..View::default() });
         // a step that no longer waits took its word with it
         view.words.retain(|step, _| people.iter().any(|person| person.id == *step && person.asks_go));
         (view.people, view.lines) = (people, lines);
-        thread::reread(app, &run.id);
+    }
+    let searched: Vec<String> = app.room.views.iter().filter(|(_, view)| view.find.is_some()).map(|(id, _)| id.clone()).collect();
+    for id in searched {
+        thread::reread(app, &id);
     }
 }
 
@@ -424,12 +429,14 @@ impl Panel for Room {
     fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
         let window = cx.window_key().map(str::to_owned);
         let sized = id.to_owned();
-        let whole = col().key(format!("s-{id}")).w_full().h_full().min_h(0.0).on_layout_tx(move |app: &mut Atrium, [_, _, width, _]: [f32; 4], _: &mut Tx| {
-            // a width of 0 is a window out of sight, not a narrow one: its panel stays beside
-            if width > 0.0 {
-                app.room.widths.insert(sized.clone(), width);
-            }
-        });
+        let whole = col().key(format!("s-{id}")).w_full().h_full().min_h(0.0).fill(app.look.theme.colors.work).on_layout_tx(
+            move |app: &mut Atrium, [_, _, width, _]: [f32; 4], _: &mut Tx| {
+                // a width of 0 is a window out of sight, not a narrow one: its panel stays beside
+                if width > 0.0 {
+                    app.room.widths.insert(sized.clone(), width);
+                }
+            },
+        );
         let Some(shown) = shown(app, id, window.as_deref()) else { return whole };
         let whole = whole.role("region").label((t().teams.salon.label)(&name_of(shown.run))).child(head::head(app, &shown, cx));
         if shown.split {
@@ -459,7 +466,7 @@ fn foot(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
                     .build(theme),
             );
         }
-        return col().w_full().child(el().w_full().h(1.0).fill(c.panel_divider)).child(line);
+        return col().key("foot").w_full().child(el().w_full().h(1.0).fill(c.panel_divider)).child(line);
     }
     let asked = requests::draw(app, shown.run, shown.view, cx);
     let waits = asked.is_some();
@@ -467,20 +474,20 @@ fn foot(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let lit = [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))];
     let asked = asked.map(|asked| {
         let light = el().absolute(0.0, 0.0).w_full().h(64.0).linear_gradient(std::f32::consts::PI, lit).inert().a11y_hidden();
-        col().w_full().min_h(0.0).max_h(most).child(light).child(asked)
+        col().key("asked").w_full().min_h(0.0).max_h(most).child(light).child(asked)
     });
     let writes = allowed(app, "teamSay");
     let mut card =
         col().w_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.field).border(1.0, if waits { c.line } else { c.tint_3 }).children(asked);
     if writes {
         if waits {
-            card = card.child(el().w_full().h(1.0).fill(c.tint_2));
+            card = card.child(el().key("edge").w_full().h(1.0).fill(c.tint_2));
         }
         card = card.child(composer(app, id, cx));
     } else if !waits {
         return el();
     }
-    col().w_full().min_h(0.0).px(16.0).pb(16.0).child(card)
+    col().key("foot").w_full().min_h(0.0).px(16.0).pb(16.0).child(card)
 }
 
 fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {

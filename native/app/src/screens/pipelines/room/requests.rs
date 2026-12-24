@@ -126,6 +126,7 @@ fn pager(app: &Atrium, id: &str, all: &[Request], at: usize) -> El {
     let words = &t().teams.salon;
     let to = |key: &str, label: &str, icon: El, by: usize| {
         let (id, next) = (id.to_owned(), all[(at + by) % all.len()].id.clone());
+        let icon = row().center().child(icons::sized(icon, sizes::ICON_SM).color(theme.colors.text_muted).group_color(theme.colors.text));
         icon_button(format!("{key}-{id}"), label, icon).small().on_press(move |app: &mut Atrium, _: &mut Tx| {
             if let Some(view) = app.room.views.get_mut(&id) {
                 view.chosen = Some(next.clone());

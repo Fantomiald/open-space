@@ -692,3 +692,17 @@ fn a_device_is_only_offered_what_it_may_do() {
     assert_eq!(offered(&desk), [false; 3]);
     assert!(desk.there(&own("go")));
 }
+
+#[test]
+fn what_is_quick_to_know_is_said_beside_the_crew() {
+    let link = json!({ "url": "https://github.com/made/up/pull/12", "number": 12, "repo": "made/up", "title": "The total", "state": "open", "watched": true });
+    let lead = session("lead", "lead", json!({ "worktree": { "branch": "feat/total", "base": "main", "path": "/work", "home": "/work" } }));
+    let mut desk = Desk::of(WIDE, run(&at_work(), &[], json!({})), &[lead, session("dev", "dev", json!({ "pullRequests": [link] }))]);
+    assert!(desk.there(&own("room-branch")) && desk.there("room-pr-dev-trigger") && !desk.there(&own("room-changes")));
+    let file = json!({ "path": "a.ts", "status": "modified", "added": 3, "removed": 1, "binary": false, "patch": "" });
+    desk.hears(json!({ "t": "changes", "sessionId": "lead", "changes": { "ok": true, "files": [file], "added": 3, "removed": 1, "touched": 1 } }));
+    desk.press(&own("room-changes"));
+    assert_eq!(desk.rt.state.state.desk.ui().panel("lead"), PanelView::Changes);
+    desk.press("room-pr-dev-trigger");
+    desk.shows("The total");
+}

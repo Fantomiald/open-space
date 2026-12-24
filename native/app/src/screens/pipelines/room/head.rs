@@ -52,8 +52,8 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     // drawn without what they open: that is over the whole window
     let mut layer = vec![];
     let crew = crew_row(app, shown, cx, &mut layer);
-    let mut first = row().w_full().h(sizes::HEIGHT).gap(8.0).items_center().child(title(app, shown));
-    first = first.child(row().grow(1.0).min_w(0.0).child(rail::session_tags(app, &shown.run.id, cx)));
+    let mut first = row().key("first").w_full().h(sizes::HEIGHT).gap(8.0).items_center().child(title(app, shown));
+    first = first.child(row().key("tags").grow(1.0).min_w(0.0).child(rail::session_tags(app, &shown.run.id, cx)));
     let mut rows = col().w_full().px(14.0).gap(3.0);
     if two {
         rows = rows.child(first.child(controls(app, shown))).child(crew.w_full().justify_between());
@@ -71,7 +71,7 @@ pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
         let zoomed = shown.from.to_owned();
         head = head.on_double_press(move |app: &mut Atrium, tx: &mut Tx| zoom(app, &zoomed, tx));
     }
-    col().w_full().child(head).child(el().w_full().h(1.0).fill(c.tint_2))
+    col().key("head").w_full().child(head).child(el().w_full().h(1.0).fill(c.tint_2))
 }
 
 fn tone_and_words(app: &Atrium, shown: &Shown) -> (Color, String) {
@@ -127,7 +127,7 @@ fn title(app: &Atrium, shown: &Shown) -> El {
     let c = &theme.colors;
     let id = &shown.run.id;
     if let Some(edit) = &shown.view.rename {
-        return row().w(196.0).child(name_field(id, edit).build(theme));
+        return row().key("title").w(196.0).child(name_field(id, edit).build(theme));
     }
     let (tone, said) = tone_and_words(app, shown);
     let halo = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 3.0, color: tone.alpha(0.18), inset: false };
@@ -140,7 +140,15 @@ fn title(app: &Atrium, shown: &Shown) -> El {
     let name = name_of(shown.run);
     let words = text(name.clone()).font(NAME).color(c.text).truncate().shrink().min_w(0.0);
     let name = row().key(format!("room-name-{id}")).role("heading").label(name).shrink().min_w(0.0).child(words).help(t().session.detail.rename_hint);
-    row().shrink().min_w(68.0).max_w_frac(0.45).gap(8.0).items_center().child(dot).child(name.on_double_press(move |app: &mut Atrium, tx: &mut Tx| write_name(app, &renamed, tx)))
+    row()
+        .key("title")
+        .shrink()
+        .min_w(68.0)
+        .max_w_frac(0.45)
+        .gap(8.0)
+        .items_center()
+        .child(dot)
+        .child(name.on_double_press(move |app: &mut Atrium, tx: &mut Tx| write_name(app, &renamed, tx)))
 }
 
 fn name_field(id: &str, edit: &TextEdit) -> Field {
@@ -209,7 +217,7 @@ fn crew_row(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>, layer: &mut Vec<El
     }
     line = line.child(count(app, shown, &crew, cx, layer));
     let quick = quick(app, shown, width <= TIGHT || (width <= CROWDED && groups > 1), cx, layer);
-    let mut all = row().gap(8.0).items_center().child(line).children(quick);
+    let mut all = row().key("crew").gap(8.0).items_center().child(line).children(quick);
     if !shown.split {
         let on = shown.side == PanelView::Flow && shown.flow;
         let words = &t().session.feed;
@@ -251,7 +259,16 @@ fn group(app: &Atrium, id: &str, state: Standing, own: &[(&Person, Option<&Sessi
         headless::Button::new(body).label(label).aria_disabled(!reaches).on_press(open_person(id, &person.id)).build()
     });
     let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: tone.alpha(0.18), inset: true };
-    let mut whole = row().h(sizes::HEIGHT).shrink().min_w(0.0).items_center().radius(sizes::RADIUS_MD).fill(tone.alpha(0.1)).box_shadow(edge).children(marks.collect::<Vec<_>>());
+    let mut whole = row()
+        .key(format!("crew-group-{state:?}-{id}"))
+        .h(sizes::HEIGHT)
+        .shrink()
+        .min_w(0.0)
+        .items_center()
+        .radius(sizes::RADIUS_MD)
+        .fill(tone.alpha(0.1))
+        .box_shadow(edge)
+        .children(marks.collect::<Vec<_>>());
     if many {
         let count = (said)(own.len() as f64);
         let toggled = id.to_owned();
@@ -433,7 +450,7 @@ fn controls(app: &Atrium, shown: &Shown) -> El {
     let words = &t().session.detail;
     let id = &shown.run.id;
     let resting = run_state(Some(shown.run), app.state.sessions(), app.state.store.seen()) == RunState::Resting;
-    let mut controls = row().pl(4.0).gap(4.0);
+    let mut controls = row().key("controls").pl(4.0).gap(4.0);
     if !resting && allowed(app, "haltTeamRun") {
         let halted = shown.run.halted == Some(true);
         let run = &t().teams.run;
