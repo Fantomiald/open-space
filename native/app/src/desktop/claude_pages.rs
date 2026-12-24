@@ -1,11 +1,13 @@
 //! claude.ai pages inside the app, in the system's web view.
+// only macOS uses all of it: popups are kept there, and Linux embeds nothing
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-use std::sync::mpsc::{Receiver, channel};
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use rune::{Cx, El, NativeView, PresentedOutcome, Tx, el, text};
+use rune::{Cx, El, NativeView, OpenUrlError, PresentedOutcome, Tx, el, text};
 
 use crate::{Atrium, MAIN, Place};
 
@@ -17,6 +19,12 @@ struct Key {
     panel: String,
     account: String,
     url: String,
+}
+
+impl Key {
+    fn new(window: Option<&str>, panel: &str, account: &str, url: &str) -> Self {
+        Self { window: window.unwrap_or(MAIN).to_owned(), panel: panel.to_owned(), account: account.to_owned(), url: url.to_owned() }
+    }
 }
 
 struct Page {
@@ -33,6 +41,7 @@ struct Page {
     loaded: bool,
     failed: bool,
     reported: bool,
+    problem: Option<String>,
 }
 
 impl Page {
@@ -50,6 +59,7 @@ impl Page {
             loaded: false,
             failed: false,
             reported: false,
+            problem: None,
         }
     }
 
@@ -58,24 +68,39 @@ impl Page {
     }
 }
 
-type Signout = (String, Receiver<(String, Result<(), String>)>);
+type Signout = (Instant, Receiver<Result<(), String>>);
 
 #[derive(Default)]
 pub struct ClaudePages {
     pages: RefCell<HashMap<Key, Page>>,
-    generations: RefCell<HashMap<String, u64>>,
-    signing_out: RefCell<HashSet<String>>,
-    signouts: RefCell<Vec<Signout>>,
-    leaving: RefCell<Vec<String>>,
-    problem: RefCell<Option<String>>,
+    /// How many times each window was drawn: a page the last drawing did not ask for is closed.
+    drawn: RefCell<HashMap<String, u64>>,
+    /// Sign-outs waiting for the system's answer, and what the last one of an account could not do.
+    signouts: RefCell<HashMap<String, Signout>>,
+    unfinished: RefCell<HashMap<String, String>>,
+    /// Addresses for the browser, with the page that asked.
+    leaving: RefCell<Vec<(Key, String)>>,
 }
 
 impl ClaudePages {
-    fn leave(&self, url: &str) {
+    fn problem_of(&self, key: &Key) -> Option<String> {
+        let unfinished = self.unfinished.borrow().get(&key.account).cloned();
+        unfinished.or_else(|| self.pages.borrow().get(key).and_then(|page| page.problem.clone()))
+    }
+
+    fn opened(&self, key: &Key, result: Result<(), OpenUrlError>) {
+        if let Err(error) = result
+            && let Some(page) = self.pages.borrow_mut().get_mut(key)
+        {
+            page.problem = Some(format!("Your browser did not take the address: {error}"));
+        }
+    }
+
+    fn leave(&self, key: &Key, url: &str) {
         if Rules::outside(url) {
             let mut leaving = self.leaving.borrow_mut();
-            if !leaving.iter().any(|left| left == url) {
-                leaving.push(url.to_owned());
+            if !leaving.iter().any(|(asked, left)| asked == key && left == url) {
+                leaving.push((key.clone(), url.to_owned()));
             }
         }
     }
@@ -90,17 +115,41 @@ impl ClaudePages {
     }
 }
 
+fn handle_event(me: &ClaudePages, page: &mut Page, event: Event) -> bool {
+    match (event.source, event.heard) {
+        (Source::Main, Heard::Loaded(_)) => page.loaded = true,
+        (_, Heard::Left(url)) => me.leave(&page.key, &url),
+        (_, Heard::Loaded(_) | Heard::PopupOpened(_)) => {}
+        (_, Heard::PopupFailed(error)) => {
+            page.problem = Some(error);
+            return true;
+        }
+        (Source::Main, Heard::Stopped) => {
+            page.failed = true;
+            page.web = None;
+            page.problem = Some("The Claude page stopped. It will open in your browser.".to_owned());
+            return true;
+        }
+        (Source::Popup, Heard::Stopped) => {
+            page.problem = Some("The sign-in popup stopped. Open it again.".to_owned());
+            return true;
+        }
+    }
+    false
+}
+
 impl Place for ClaudePages {
+    /// Draws nothing: it is called once at the end of each drawing of a window.
+    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+        *app.claude_pages.drawn.borrow_mut().entry(cx.window_key().unwrap_or(MAIN).to_owned()).or_default() += 1;
+        None
+    }
+
     fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
         let window = tx.window_key().unwrap_or(MAIN).to_owned();
-        let previous = {
-            let mut generations = app.claude_pages.generations.borrow_mut();
-            let generation = generations.entry(window.clone()).or_default();
-            let previous = *generation;
-            *generation += 1;
-            previous
-        };
-        app.claude_pages.pages.borrow_mut().retain(|key, page| key.window != window || page.seen >= previous);
+        let drawn = app.claude_pages.drawn.borrow().get(&window).copied().unwrap_or(0);
+        // the second test is for a window that was closed: it is not drawn again
+        app.claude_pages.pages.borrow_mut().retain(|key, page| (key.window != window || page.seen + 1 >= drawn) && (page.web.is_none() || page.slot.in_window()));
 
         let mut changed = false;
         let waker = app.waker.clone();
@@ -110,11 +159,12 @@ impl Place for ClaudePages {
             if page.web.is_none() && !page.failed && page.slot.in_window() {
                 match system::Web::open(&page.slot, &page.account, &page.url, waker.clone(), Rules::production()) {
                     Ok(web) => {
+                        web.resize(page.size);
                         page.web = Some(web);
                         page.awaited = false;
                         page.opened = Some(Instant::now());
                         page.loaded = false;
-                        me.problem.replace(None);
+                        page.problem = None;
                         if let Some(wake) = waker.clone() {
                             std::thread::spawn(move || {
                                 std::thread::sleep(PATIENCE + Duration::from_secs(1));
@@ -124,35 +174,21 @@ impl Place for ClaudePages {
                     }
                     Err(error) => {
                         page.failed = true;
-                        me.problem.replace(Some(format!("The Claude page could not be shown here: {error}")));
+                        page.problem = Some(format!("The Claude page could not be shown here: {error}"));
                     }
                 }
                 changed = true;
             }
 
-            let heard: Vec<Heard> = page.web.as_ref().map(|web| std::iter::from_fn(|| web.heard()).collect()).unwrap_or_default();
-            for one in heard {
-                match one {
-                    Heard::Loaded(_) => page.loaded = true,
-                    Heard::Left(url) => me.leave(&url),
-                    Heard::PopupOpened(_) => {}
-                    Heard::PopupFailed(error) => {
-                        me.problem.replace(Some(error));
-                        changed = true;
-                    }
-                    Heard::Stopped => {
-                        page.failed = true;
-                        page.web = None;
-                        me.problem.replace(Some("The Claude page stopped. It will open in your browser.".to_owned()));
-                        changed = true;
-                    }
-                }
+            let heard: Vec<Event> = page.web.as_ref().map(|web| std::iter::from_fn(|| web.heard()).collect()).unwrap_or_default();
+            for event in heard {
+                changed |= handle_event(me, page, event);
             }
 
             if page.web.is_some() && page.stuck(Instant::now()) {
                 page.failed = true;
                 page.web = None;
-                me.problem.replace(Some("The Claude page did not load. It will open in your browser.".to_owned()));
+                page.problem = Some("The Claude page did not load. It will open in your browser.".to_owned());
                 changed = true;
             }
 
@@ -179,38 +215,34 @@ impl Place for ClaudePages {
         }
         drop(pages);
 
-        let mut signouts = me.signouts.borrow_mut();
-        let mut index = 0;
-        while index < signouts.len() {
-            match signouts[index].1.try_recv() {
-                Ok((account, result)) => {
-                    signouts.remove(index);
-                    match result {
-                        Ok(()) => {
-                            me.signing_out.borrow_mut().remove(&account);
-                            me.problem.replace(None);
-                        }
-                        Err(error) => {
-                            me.problem.replace(Some(format!("The Claude sign-out could not finish: {error}")));
-                        }
-                    }
-                    changed = true;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => index += 1,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    signouts.remove(index);
-                    changed = true;
-                }
+        me.signouts.get_mut().retain(|account, (since, received)| {
+            let result = match received.try_recv() {
+                Ok(result) => result,
+                Err(TryRecvError::Empty) if since.elapsed() <= PATIENCE => return true,
+                Err(TryRecvError::Empty) => Err("the system did not answer".to_owned()),
+                Err(TryRecvError::Disconnected) => Err("the system stopped before it answered".to_owned()),
+            };
+            if let Err(error) = result {
+                me.unfinished.get_mut().insert(account.clone(), unfinished(&error));
             }
-        }
-        drop(signouts);
+            changed = true;
+            false
+        });
 
-        let leaving: Vec<String> = me.leaving.borrow_mut().drain(..).collect();
-        for url in &leaving {
-            drop(tx.open_url(url));
+        let leaving = std::mem::take(me.leaving.get_mut());
+        for (key, url) in &leaving {
+            let asked = key.clone();
+            let sent = tx.open_url_then(url, move |app: &mut Atrium, result, _| app.claude_pages.opened(&asked, result));
+            if sent.is_err() {
+                me.opened(key, sent);
+            }
         }
         changed | !leaving.is_empty()
     }
+}
+
+fn unfinished(why: &str) -> String {
+    format!("You may still be signed in to Claude: {why}")
 }
 
 /// The page, signed in as `account`; None where it cannot be shown, and it opens in the browser.
@@ -220,26 +252,25 @@ pub fn page(app: &Atrium, account: &str, url: &str, cx: &mut Cx<Atrium>) -> Opti
 
 /// The page in the panel named by a stable id, so two sessions can show the same account and address.
 pub fn page_for(app: &Atrium, panel: &str, account: &str, url: &str, cx: &mut Cx<Atrium>) -> Option<El> {
-    let rules = Rules::production();
-    if !rules.starts_page(url) {
-        app.claude_pages.leave(url);
-        return None;
-    }
-    if app.claude_pages.signing_out.borrow().contains(account) {
-        let words = app.claude_pages.problem.borrow().clone().unwrap_or_else(|| "Signing out…".to_owned());
-        return Some(status(&words));
+    let inside = Rules::production().starts_page(url);
+    if inside && app.claude_pages.signouts.borrow().contains_key(account) {
+        return Some(status("Signing out…"));
     }
 
-    let window = cx.window_key().unwrap_or(MAIN).to_owned();
-    let generation = app.claude_pages.generations.borrow().get(&window).copied().unwrap_or(0);
-    let key = Key { window, panel: panel.to_owned(), account: account.to_owned(), url: url.to_owned() };
+    let key = Key::new(cx.window_key(), panel, account, url);
+    let drawn = app.claude_pages.drawn.borrow().get(&key.window).copied().unwrap_or(0);
     let mut pages = app.claude_pages.pages.borrow_mut();
     let page = pages.entry(key.clone()).or_insert_with(|| Page::new(key.clone()));
-    page.seen = generation;
+    page.seen = drawn;
+    // an address elsewhere is a page that cannot be shown: it goes to the browser once, not at each drawing
+    page.failed |= !inside;
     if page.failed {
         if !page.reported {
             page.reported = true;
-            app.claude_pages.leave(url);
+            app.claude_pages.leave(&key, url);
+            if let Some(wake) = &app.waker {
+                wake();
+            }
         }
         return None;
     }
@@ -253,22 +284,42 @@ pub fn page_for(app: &Atrium, panel: &str, account: &str, url: &str, cx: &mut Cx
     }))
 }
 
-/// Why the last page or sign-out could not finish, for the panel around the page.
-pub fn problem(app: &Atrium) -> Option<String> {
-    app.claude_pages.problem.borrow().clone()
+/// Why the panel's page, or the last sign-out of its account, could not finish: for the panel around the page.
+pub fn problem(app: &Atrium, panel: &str, account: &str, url: &str, cx: &mut Cx<Atrium>) -> Option<String> {
+    app.claude_pages.problem_of(&Key::new(cx.window_key(), panel, account, url))
+}
+
+/// Tries the panel's page again, in the app first, after [`problem`] said why it failed.
+pub fn retry(app: &mut Atrium, panel: &str, account: &str, url: &str, tx: &mut Tx) {
+    app.claude_pages.pages.get_mut().remove(&Key::new(tx.window_key(), panel, account, url));
 }
 
 pub fn sign_out(app: &mut Atrium, account: &str, _: &mut Tx) {
+    sign_out_where(app, account, system::keeps_sign_in());
+}
+
+fn sign_out_where(app: &mut Atrium, account: &str, kept_here: bool) {
     let account = account.to_owned();
-    app.claude_pages.pages.borrow_mut().retain(|_, page| page.account != account);
-    app.claude_pages.signing_out.borrow_mut().insert(account.clone());
-    app.claude_pages.problem.replace(Some("Signing out…".to_owned()));
+    let me = &mut app.claude_pages;
+    me.unfinished.get_mut().remove(&account);
+    if !kept_here {
+        // nothing to clear, and closing the page would open it in the browser again
+        me.unfinished.get_mut().insert(account, unfinished("this system opens Claude pages in your browser, sign out there"));
+        return;
+    }
+    me.pages.get_mut().retain(|_, page| page.account != account);
     let (send, received) = channel();
-    app.claude_pages.signouts.borrow_mut().push((account.clone(), received));
+    me.signouts.get_mut().insert(account.clone(), (Instant::now(), received));
     let waker = app.waker.clone();
-    let said = account.clone();
+    if let Some(wake) = waker.clone() {
+        // a frame once patience ran out, should the system never answer
+        std::thread::spawn(move || {
+            std::thread::sleep(PATIENCE + Duration::from_secs(1));
+            wake();
+        });
+    }
     system::clear_store(&account, move |result| {
-        if send.send((said, result)).is_ok()
+        if send.send(result).is_ok()
             && let Some(wake) = waker
         {
             wake();
@@ -370,6 +421,34 @@ enum Heard {
     Stopped,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    Main,
+    Popup,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Event {
+    source: Source,
+    heard: Heard,
+}
+
+#[derive(Clone)]
+struct Events {
+    sender: Sender<Event>,
+    source: Source,
+}
+
+impl Events {
+    fn new(sender: Sender<Event>, source: Source) -> Self {
+        Self { sender, source }
+    }
+
+    fn with_source(&self, source: Source) -> Self {
+        Self::new(self.sender.clone(), source)
+    }
+}
+
 #[cfg(all(target_os = "macos", debug_assertions))]
 #[doc(hidden)]
 pub fn proof_main() -> Result<(), String> {
@@ -381,7 +460,7 @@ mod system {
     use std::cell::RefCell;
     use std::ptr::NonNull;
     use std::rc::Rc;
-    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::sync::mpsc::{Receiver, channel};
 
     use objc2::rc::Retained;
     use objc2::{ClassType, MainThreadMarker};
@@ -392,7 +471,12 @@ mod system {
     use wry::raw_window_handle::{AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle};
     use wry::{WebViewBuilder, WebViewBuilderExtDarwin, WebViewBuilderExtMacos, WebViewExtMacOS};
 
-    use super::{Decision, Heard, Rules, chrome_agent, navigation, popup, store_id};
+    use super::{Decision, Event, Events, Heard, Rules, Source, chrome_agent, navigation, popup, store_id};
+
+    /// Older than macOS 14, there is no store per account: no page is shown, and there is none to clear.
+    pub(super) fn keeps_sign_in() -> bool {
+        persistent_stores_supported()
+    }
 
     pub(super) struct Host(Retained<NSView>);
 
@@ -427,7 +511,7 @@ mod system {
 
     pub(super) struct Web {
         view: wry::WebView,
-        heard: Receiver<Heard>,
+        heard: Receiver<Event>,
         popups: Rc<RefCell<Vec<Popup>>>,
     }
 
@@ -441,9 +525,10 @@ mod system {
                 return Err("this system cannot keep a separate Claude sign-in".to_owned());
             }
             let (send, heard) = channel();
+            let events = Events::new(send, Source::Main);
             let popups = Rc::new(RefCell::new(Vec::new()));
             let view =
-                builder(account, rules, send, waker, false, popups.clone()).with_data_store_identifier(expected).build_as_child(holder).map_err(|error| error.to_string())?;
+                builder(account, rules, events, waker, false, popups.clone()).with_data_store_identifier(expected).build_as_child(holder).map_err(|error| error.to_string())?;
             if !store_matches(&view, expected) {
                 return Err("the system web view did not use the account's persistent store".to_owned());
             }
@@ -451,7 +536,7 @@ mod system {
             Ok(Self { view, heard, popups })
         }
 
-        pub(super) fn heard(&self) -> Option<Heard> {
+        pub(super) fn heard(&self) -> Option<Event> {
             self.heard.try_recv().ok()
         }
 
@@ -459,6 +544,7 @@ mod system {
             &self.view
         }
 
+        /// Rune's native view holder sizes what it holds itself: the self-test checks it.
         pub(super) fn resize(&self, _: (u32, u32)) {}
 
         #[cfg(debug_assertions)]
@@ -508,7 +594,7 @@ mod system {
         }
     }
 
-    fn builder<'a>(account: &str, rules: Rules, events: Sender<Heard>, waker: Option<Waker>, from_popup: bool, popups: Rc<RefCell<Vec<Popup>>>) -> WebViewBuilder<'a> {
+    fn builder<'a>(account: &str, rules: Rules, events: Events, waker: Option<Waker>, from_popup: bool, popups: Rc<RefCell<Vec<Popup>>>) -> WebViewBuilder<'a> {
         let navigate_rules = rules.clone();
         let navigate_events = events.clone();
         let navigate_waker = waker.clone();
@@ -555,7 +641,7 @@ mod system {
         rules: &Rules,
         url: String,
         features: wry::NewWindowFeatures,
-        events: Sender<Heard>,
+        events: Events,
         waker: Option<Waker>,
         popups: Rc<RefCell<Vec<Popup>>>,
     ) -> wry::NewWindowResponse {
@@ -579,7 +665,7 @@ mod system {
             unsafe { window.setReleasedWhenClosed(false) };
             window.orderOut(None);
             let host = Host::new(&window)?;
-            let view = builder(account, rules.clone(), events.clone(), waker.clone(), true, Rc::new(RefCell::new(Vec::new())))
+            let view = builder(account, rules.clone(), events.with_source(Source::Popup), waker.clone(), true, Rc::new(RefCell::new(Vec::new())))
                 .with_webview_configuration(configuration)
                 .with_visible(false)
                 .build(&host)
@@ -609,8 +695,8 @@ mod system {
         }
     }
 
-    fn emit(events: &Sender<Heard>, waker: &Option<Waker>, heard: Heard) {
-        if events.send(heard).is_ok()
+    fn emit(events: &Events, waker: &Option<Waker>, heard: Heard) {
+        if events.sender.send(Event { source: events.source, heard }).is_ok()
             && let Some(wake) = waker
         {
             wake();
@@ -621,18 +707,22 @@ mod system {
 #[cfg(target_os = "windows")]
 mod system {
     use std::path::PathBuf;
-    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::sync::mpsc::{Receiver, channel};
 
     use rune::Waker;
     use wry::raw_window_handle::HasWindowHandle;
     use wry::{WebViewBuilder, WebViewExtWindows};
 
-    use super::{Decision, Heard, Rules, chrome_agent, navigation, popup, store_id};
+    use super::{Decision, Event, Events, Heard, Rules, Source, chrome_agent, navigation, popup, store_id};
+
+    pub(super) fn keeps_sign_in() -> bool {
+        true
+    }
 
     pub(super) struct Web {
         view: wry::WebView,
         _context: wry::WebContext,
-        heard: Receiver<Heard>,
+        heard: Receiver<Event>,
     }
 
     impl Web {
@@ -644,13 +734,14 @@ mod system {
             std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
             let mut context = wry::WebContext::new(Some(directory));
             let (send, heard) = channel();
-            let view = builder(&mut context, rules, send.clone(), waker.clone()).build_as_child(holder).map_err(|error| error.to_string())?;
-            watch(&view, send, waker).map_err(|error| error.to_string())?;
+            let events = Events::new(send, Source::Main);
+            let view = builder(&mut context, rules, events.clone(), waker.clone()).build_as_child(holder).map_err(|error| error.to_string())?;
+            watch(&view, events, waker).map_err(|error| error.to_string())?;
             view.load_url(url).map_err(|error| error.to_string())?;
             Ok(Self { view, _context: context, heard })
         }
 
-        pub(super) fn heard(&self) -> Option<Heard> {
+        pub(super) fn heard(&self) -> Option<Event> {
             self.heard.try_recv().ok()
         }
 
@@ -683,7 +774,7 @@ mod system {
         Ok(root.join("ClaudePages").join(name))
     }
 
-    fn builder<'a>(context: &'a mut wry::WebContext, rules: Rules, events: Sender<Heard>, waker: Option<Waker>) -> WebViewBuilder<'a> {
+    fn builder<'a>(context: &'a mut wry::WebContext, rules: Rules, events: Events, waker: Option<Waker>) -> WebViewBuilder<'a> {
         let navigate_rules = rules.clone();
         let navigate_events = events.clone();
         let navigate_waker = waker.clone();
@@ -722,7 +813,7 @@ mod system {
             .with_focused(false)
     }
 
-    fn watch(view: &wry::WebView, events: Sender<Heard>, waker: Option<Waker>) -> wry::Result<()> {
+    fn watch(view: &wry::WebView, events: Events, waker: Option<Waker>) -> wry::Result<()> {
         use webview2_com::Microsoft::Web::WebView2::Win32::{
             COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
         };
@@ -742,8 +833,8 @@ mod system {
         unsafe { view.webview().add_ProcessFailed(&handler, &mut token) }.map_err(wry::Error::from)
     }
 
-    fn emit(events: &Sender<Heard>, waker: &Option<Waker>, heard: Heard) {
-        if events.send(heard).is_ok()
+    fn emit(events: &Events, waker: &Option<Waker>, heard: Heard) {
+        if events.sender.send(Event { source: events.source, heard }).is_ok()
             && let Some(wake) = waker
         {
             wake();
@@ -756,7 +847,11 @@ mod system {
     use rune::Waker;
     use wry::raw_window_handle::HasWindowHandle;
 
-    use super::{Heard, Rules};
+    use super::{Event, Rules};
+
+    pub(super) fn keeps_sign_in() -> bool {
+        false
+    }
 
     pub(super) struct Web;
 
@@ -765,7 +860,7 @@ mod system {
             Err("this system opens Claude pages in the browser".to_owned())
         }
 
-        pub(super) fn heard(&self) -> Option<Heard> {
+        pub(super) fn heard(&self) -> Option<Event> {
             None
         }
 
@@ -773,7 +868,7 @@ mod system {
     }
 
     pub(super) fn clear_store(_: &str, done: impl FnOnce(Result<(), String>) + Send + 'static) {
-        done(Ok(()));
+        done(Err("this system keeps no Claude sign-in".to_owned()));
     }
 }
 
@@ -792,6 +887,8 @@ mod proof {
     use objc2::{MainThreadMarker, rc::autoreleasepool};
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSView, NSWindow, NSWindowStyleMask};
     use objc2_foundation::{NSDate, NSPoint, NSRect, NSRunLoop, NSSize, ns_string};
+    use rune::NativeView;
+    use wry::WebViewExtMacOS;
     use wry::raw_window_handle::{AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle};
 
     use super::system::Web;
@@ -825,8 +922,8 @@ mod proof {
         println!("Try Google and Apple sign-in. External links open in your browser. Close the window to quit.");
         loop {
             turn(mtm);
-            while let Some(heard) = web.heard() {
-                match heard {
+            while let Some(event) = web.heard() {
+                match event.heard {
                     Heard::Loaded(_) => {}
                     Heard::Left(url) => open_outside(&url),
                     Heard::PopupOpened(_) => println!("sign-in popup opened"),
@@ -867,6 +964,7 @@ mod proof {
             loaded(mtm, &second, &server.url("/set/two"))?;
             assert_eq!(cookie(&first)?, "one");
             assert_eq!(cookie(&second)?, "two");
+            follows_its_panel(mtm, &two, &server)?;
 
             drop(first);
             first = Web::open(&hidden_one.host, &one, &server.url("/cookie"), None, Rules::local())?;
@@ -952,6 +1050,27 @@ mod proof {
         Ok(())
     }
 
+    fn follows_its_panel(mtm: MainThreadMarker, account: &str, server: &Server) -> Result<(), String> {
+        let hidden = Hidden::new(mtm)?;
+        let slot = NativeView::default();
+        let RawWindowHandle::AppKit(raw) = slot.window_handle().map_err(|error| error.to_string())?.as_raw() else {
+            return Err("the Rune holder is not an AppKit view".to_owned());
+        };
+        // SAFETY: the holder keeps its view alive, and this is the main thread
+        let holder = unsafe { raw.ns_view.cast::<NSView>().as_ref() };
+        holder.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 300.0)));
+        hidden.host.0.addSubview(holder);
+        let web = Web::open(&slot, account, &server.url("/probe"), None, Rules::local())?;
+        loaded(mtm, &web, &server.url("/probe"))?;
+        for (width, height) in [(640.0, 480.0), (320.0, 240.0)] {
+            holder.setFrameSize(NSSize::new(width, height));
+            let size = web.view().webview().frame().size;
+            assert_eq!((size.width, size.height), (width, height), "the web view did not follow its panel");
+        }
+        holder.removeFromSuperview();
+        Ok(())
+    }
+
     struct Host(Retained<NSView>);
 
     impl HasWindowHandle for Host {
@@ -1011,8 +1130,8 @@ mod proof {
     fn next_event(mtm: MainThreadMarker, web: &Web) -> Result<Heard, String> {
         let end = Instant::now() + PATIENCE;
         loop {
-            if let Some(heard) = web.heard() {
-                return Ok(heard);
+            if let Some(event) = web.heard() {
+                return Ok(event.heard);
             }
             if Instant::now() >= end {
                 return Err("the page did not answer in time".to_owned());
@@ -1167,8 +1286,12 @@ mod tests {
     use futures::channel::mpsc::unbounded;
     use rune::{AppSpec, Cx, El, Env, Runtime, col, el};
 
-    use super::{Decision, Key, PATIENCE, Page, Rules, chrome_agent, navigation, page, page_for, popup, sign_out, store_id};
-    use crate::Atrium;
+    use rune::OpenUrlError;
+
+    use super::{
+        Decision, Event, Heard, Key, PATIENCE, Page, Rules, Source, chrome_agent, handle_event, navigation, page, page_for, popup, retry, sign_out, sign_out_where, store_id,
+    };
+    use crate::{Atrium, Place};
 
     #[test]
     fn only_claude_and_its_sign_in_pages_stay_inside() {
@@ -1266,6 +1389,21 @@ mod tests {
             .headless_runtime((800.0, 600.0), Env { system_dark: true, scale: 1.0 })
     }
 
+    /// The window as it runs: this place has its turn once a frame.
+    fn polled(view: fn(&Atrium, &mut Cx<Atrium>) -> El) -> Runtime<Atrium> {
+        let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
+        let (_send, news) = unbounded();
+        let mut spec = AppSpec::<Atrium>::without_init("Claude pages", (800.0, 600.0), view);
+        spec.poll = Some(<super::ClaudePages as Place>::poll);
+        spec.with_state(Atrium::new(outbox, news, None, None::<Part>)).headless_runtime((800.0, 600.0), Env { system_dark: true, scale: 1.0 })
+    }
+
+    fn frames(rt: &mut Runtime<Atrium>, count: u32) {
+        for one in 0..count {
+            rt.frame(f64::from(one) / 60.0);
+        }
+    }
+
     fn valid(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         page(app, "one", "https://claude.ai/public/artifacts/one", cx).unwrap_or_else(|| el().key("fallback"))
     }
@@ -1294,12 +1432,193 @@ mod tests {
         let mut rt = runtime(external);
         rt.frame(0.0);
         assert!(rt.native_views().is_empty());
-        assert_eq!(rt.state.claude_pages.leaving.borrow().as_slice(), ["https://evil.example/"]);
+        let leaving: Vec<String> = rt.state.claude_pages.leaving.borrow().iter().map(|(_, url)| url.clone()).collect();
+        assert_eq!(leaving, ["https://evil.example/"]);
 
         let mut rt = runtime(file);
         rt.frame(0.0);
         assert!(rt.native_views().is_empty());
         assert!(rt.state.claude_pages.leaving.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_page_stays_through_frames_where_nothing_changes() {
+        let mut rt = polled(valid);
+        frames(&mut rt, 1);
+        let first = rt.native_views()[0].view_id;
+        frames(&mut rt, 8);
+        assert_eq!(rt.native_views()[0].view_id, first);
+        assert_eq!(rt.state.claude_pages.pages.borrow().len(), 1);
+    }
+
+    #[test]
+    fn an_address_elsewhere_is_opened_once_however_often_it_is_drawn() {
+        let mut rt = polled(external);
+        let mut opened = 0;
+        for one in 0..8 {
+            rt.frame(f64::from(one) / 60.0);
+            opened += rt.take_url_requests().len();
+            rt.update(|_, _| {});
+        }
+        assert_eq!(opened, 1);
+    }
+
+    fn key(panel: &str) -> Key {
+        Key { window: "main".to_owned(), panel: panel.to_owned(), account: "one".to_owned(), url: "https://claude.ai/public/artifacts/one".to_owned() }
+    }
+
+    fn two_panels(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        let url = "https://claude.ai/public/artifacts/one";
+        col().w_full().grow(1.0).children(["a", "b"].map(|panel| page_for(app, panel, "one", url, cx).unwrap_or_else(|| el().key(format!("fallback-{panel}")))))
+    }
+
+    fn framed_two_panels(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        crate::frame(two_panels, app, cx)
+    }
+
+    /// Drawn only while connected: a panel that closes.
+    fn closing(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        if app.connected { el() } else { valid(app, cx) }
+    }
+
+    fn framed_closing(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        crate::frame(closing, app, cx)
+    }
+
+    #[test]
+    fn a_panel_that_closed_drops_its_page() {
+        let mut rt = polled(framed_closing);
+        frames(&mut rt, 3);
+        rt.update(|app, _| app.connected = true);
+        frames(&mut rt, 3);
+        assert!(rt.state.claude_pages.pages.borrow().is_empty());
+    }
+
+    #[test]
+    fn one_panel_s_trouble_is_not_said_by_another() {
+        let mut rt = polled(framed_two_panels);
+        frames(&mut rt, 2);
+        rt.update(|app, _| {
+            let pages = &app.claude_pages;
+            let mut page = pages.pages.borrow_mut().remove(&key("a")).expect("the first panel's page");
+            handle_event(pages, &mut page, Event { source: Source::Main, heard: Heard::PopupFailed("no popup".to_owned()) });
+            pages.pages.borrow_mut().insert(key("a"), page);
+        });
+        assert_eq!(rt.state.claude_pages.problem_of(&key("a")).as_deref(), Some("no popup"));
+        assert_eq!(rt.state.claude_pages.problem_of(&key("b")), None);
+    }
+
+    /// Lets a sign-out answer as the system would, or never.
+    fn signing_out(rt: &mut Runtime<Atrium>) -> std::sync::mpsc::Sender<Result<(), String>> {
+        let (send, received) = std::sync::mpsc::channel();
+        rt.update(|app, _| {
+            app.claude_pages.signouts.borrow_mut().insert("one".to_owned(), (Instant::now(), received));
+        });
+        send
+    }
+
+    fn polled_once(rt: &mut Runtime<Atrium>) {
+        rt.update(|app, tx| {
+            <super::ClaudePages as Place>::poll(app, 0.0, tx);
+        });
+    }
+
+    fn assert_released(rt: &Runtime<Atrium>) {
+        let me = &rt.state.claude_pages;
+        assert!(me.signouts.borrow().is_empty(), "the account is still held back");
+        let said = me.problem_of(&key("a")).expect("said");
+        assert!(said.starts_with("You may still be signed in to Claude"), "{said}");
+        let other = Key { account: "two".to_owned(), ..key("a") };
+        assert_eq!(me.problem_of(&other), None, "another account was told");
+    }
+
+    // only where a page is shown in the app is there something to sign out of
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn a_sign_out_that_fails_says_so_and_lets_the_page_back() {
+        let mut rt = polled(framed_two_panels);
+        let send = signing_out(&mut rt);
+        send.send(Err("the folder is in use".to_owned())).unwrap();
+        polled_once(&mut rt);
+        assert_released(&rt);
+        frames(&mut rt, 3);
+        assert_eq!(rt.native_views().len(), 2);
+        rt.update(|app, tx| sign_out(app, "one", tx));
+        assert_eq!(rt.state.claude_pages.problem_of(&key("a")), None, "trying again drops the old words");
+    }
+
+    #[test]
+    fn a_sign_out_that_stops_without_an_answer_says_so() {
+        let mut rt = polled(framed_two_panels);
+        drop(signing_out(&mut rt));
+        polled_once(&mut rt);
+        assert_released(&rt);
+    }
+
+    #[test]
+    fn a_sign_out_that_never_answers_says_so() {
+        let mut rt = polled(framed_two_panels);
+        let _send = signing_out(&mut rt);
+        polled_once(&mut rt);
+        assert!(!rt.state.claude_pages.signouts.borrow().is_empty(), "too soon to give up");
+        rt.update(|app, _| app.claude_pages.signouts.borrow_mut().get_mut("one").unwrap().0 = Instant::now() - PATIENCE * 2);
+        polled_once(&mut rt);
+        assert_released(&rt);
+    }
+
+    #[test]
+    fn a_system_that_keeps_no_sign_in_does_not_claim_a_sign_out() {
+        let mut rt = polled(framed_two_panels);
+        frames(&mut rt, 2);
+        rt.update(|app, _| sign_out_where(app, "one", false));
+        let me = &rt.state.claude_pages;
+        assert!(me.signouts.borrow().is_empty());
+        assert_eq!(me.pages.borrow().len(), 2, "nothing closed, so no page goes to the browser again");
+        assert!(me.problem_of(&key("a")).expect("said").contains("in your browser"));
+    }
+
+    #[test]
+    fn a_browser_that_does_not_open_is_said_and_can_be_tried_again() {
+        let mut rt = polled(framed_two_panels);
+        frames(&mut rt, 2);
+        rt.update(|app, _| app.claude_pages.opened(&key("a"), Err(OpenUrlError::Failed("no browser".to_owned()))));
+        let said = rt.state.claude_pages.problem_of(&key("a")).expect("said");
+        assert!(said.contains("no browser"), "{said}");
+        assert_eq!(rt.state.claude_pages.problem_of(&key("b")), None);
+        rt.update(|app, _| {
+            let mut pages = app.claude_pages.pages.borrow_mut();
+            let page = pages.get_mut(&key("a")).expect("kept");
+            (page.failed, page.reported) = (true, true);
+        });
+        rt.update(|app, tx| retry(app, "a", "one", &key("a").url, tx));
+        assert_eq!(rt.state.claude_pages.problem_of(&key("a")), None);
+        frames(&mut rt, 2);
+        assert!(!rt.state.claude_pages.pages.borrow()[&key("a")].failed, "the page is tried again");
+    }
+
+    #[test]
+    fn a_link_the_browser_refuses_is_said_on_its_page() {
+        let mut rt = polled(framed_two_panels);
+        frames(&mut rt, 2);
+        let long = format!("https://example.com/{}", "a".repeat(9000));
+        rt.update(|app, _| {
+            let pages = &app.claude_pages;
+            let mut page = pages.pages.borrow_mut().remove(&key("a")).expect("the first panel's page");
+            handle_event(pages, &mut page, Event { source: Source::Main, heard: Heard::Left(long) });
+            pages.pages.borrow_mut().insert(key("a"), page);
+        });
+        polled_once(&mut rt);
+        assert!(rt.state.claude_pages.problem_of(&key("a")).is_some(), "a refused link said nothing");
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[test]
+    fn sign_out_on_this_system_sends_the_person_to_the_browser() {
+        let mut rt = polled(framed_two_panels);
+        frames(&mut rt, 2);
+        rt.update(|app, tx| sign_out(app, "one", tx));
+        assert!(rt.state.claude_pages.signouts.borrow().is_empty());
+        assert!(rt.state.claude_pages.problem_of(&key("a")).expect("said").contains("in your browser"));
     }
 
     #[test]
@@ -1316,6 +1635,21 @@ mod tests {
     }
 
     #[test]
+    fn popup_events_do_not_finish_or_stop_the_main_page() {
+        let key = Key { window: "main".to_owned(), panel: "main".to_owned(), account: "one".to_owned(), url: "https://claude.ai/".to_owned() };
+        let mut page = Page::new(key);
+        page.opened = Some(Instant::now());
+        let pages = super::ClaudePages::default();
+        for heard in [Heard::Loaded("https://claude.ai/signin".to_owned()), Heard::Stopped] {
+            handle_event(&pages, &mut page, Event { source: Source::Popup, heard });
+            assert!(!page.loaded, "a popup finished the main page");
+            assert!(!page.failed, "a popup stopped the main page");
+        }
+        handle_event(&pages, &mut page, Event { source: Source::Main, heard: Heard::Loaded("https://claude.ai/".to_owned()) });
+        assert!(page.loaded);
+    }
+
+    #[test]
     fn a_page_that_never_loads_falls_back() {
         let key = Key { window: "main".to_owned(), panel: "main".to_owned(), account: "one".to_owned(), url: "https://claude.ai/".to_owned() };
         let mut page = Page::new(key);
@@ -1327,6 +1661,8 @@ mod tests {
         assert!(!page.stuck(start + PATIENCE * 2));
     }
 
+    // only where a page is shown in the app is there something to sign out of
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[test]
     fn sign_out_waits_before_the_page_can_return() {
         let mut rt = runtime(valid);
@@ -1334,7 +1670,7 @@ mod tests {
         assert_eq!(rt.native_views().len(), 1);
         rt.update(|app, tx| sign_out(app, "one", tx));
         assert!(rt.state.claude_pages.pages.borrow().is_empty());
-        assert!(rt.state.claude_pages.signing_out.borrow().contains("one"));
+        assert!(rt.state.claude_pages.signouts.borrow().contains_key("one"));
         rt.frame(1.0 / 60.0);
         assert!(rt.native_views().is_empty());
         assert!(rt.accessibility_json().to_string().contains("Signing out"));
