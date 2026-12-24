@@ -9,20 +9,19 @@ use atrium_core::net::link::{Link, News};
 use atrium_core::protocol;
 use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
-use rune::{AppSpec, Cx, El, Env, FakeMicrophone, Key, KeyEvent, MicPermission, Mods, Runtime, col, row};
+use rune::{AppSpec, Cx, El, Env, FakeMicrophone, Key, KeyEvent, MicPermission, Mods, Runtime, col};
 use serde_json::{Value, json};
 
-use super::{Dictation, busy, heard, note};
+use super::busy;
 use crate::screens::composer::r#box::MessageBox;
 use crate::testing::nowhere;
 use crate::{Atrium, Panel};
 
-/// The box of the first session shown, as the page lays it out: the note, the field, the tools.
+/// The box of the first session shown, which draws the note above its field and the microphone among its tools.
 fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     crate::theme::dress(app, cx);
     let Some(id) = app.state.opened() else { return col() };
-    let field = MessageBox::of(app, id, cx);
-    col().w_full().h_full().key(format!("s-{id}")).child(note(app, id, cx)).child(field).child(row().w_full().child(Dictation::of(app, id, cx)))
+    col().w_full().h_full().key(format!("s-{id}")).child(MessageBox::of(app, id, cx))
 }
 
 struct Desk {
@@ -110,8 +109,12 @@ impl Desk {
         busy(&self.rt.state, "a")
     }
 
+    /// What the box was given, taken out of it.
     fn heard(&mut self) -> Option<String> {
-        heard(&mut self.rt.state, "a")
+        self.pass(0.05);
+        let words = self.rt.state.message_box.text("a").to_owned();
+        self.rt.state.message_box.clear("a");
+        (!words.is_empty()).then_some(words)
     }
 }
 

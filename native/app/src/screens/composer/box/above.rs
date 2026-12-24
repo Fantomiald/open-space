@@ -26,17 +26,16 @@ use crate::screens::composer::dictation::{self, Dictation};
 use crate::screens::conversation::blocks;
 use crate::screens::menus::{Item, MenuItems, menu_under, session_tune_menu};
 use crate::screens::shared::marks::{cache_band, can};
+use crate::screens::window::{out, stack};
 use crate::theme::sizes;
 use crate::{Atrium, Panel, icons};
 
 /// The room around the box in its window.
 const MARGIN: f32 = 16.0;
 
-/// Whether the window of this session is one of several, none of them shown alone: the conversation keeps its height.
+/// Whether the window of this session is a small one: the conversation keeps its height.
 pub(super) fn compact(app: &Atrium, id: &str, cx: &Cx<Atrium>) -> bool {
-    let ui = app.state.desk.ui();
-    let several = ui.columns.iter().map(Vec::len).sum::<usize>() + usize::from(ui.launcher_open) > 1;
-    several && ui.zoomed.as_deref() != Some(id) && crate::screens::window::out::session_of(cx.window_key()).is_none()
+    out::session_of(cx.window_key()).is_none() && stack::compact(app, id)
 }
 
 pub(super) fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
@@ -338,13 +337,19 @@ fn closed_hints(app: &Atrium) -> Vec<String> {
 
 fn under(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> El {
     let id = &session.id;
+    let line = row().w_full().items_center().gap(8.0).pt(10.0).px(8.0).pb(8.0);
+    let mut tools = row().grow(1.0).min_w(0.0).items_center().gap(4.0).child(add_menu(app, id)).child(Dictation::of(app, id, cx));
+    if dictation::busy(app, id) {
+        // the wave takes the room of the others
+        return line.child(tools);
+    }
     let small = compact(app, id, cx);
     let tune = session_tune_menu(app, &format!("tune-{id}"), id, small, small.then(|| format!("s-{id}")).as_deref());
-    let mut tools = row().grow(1.0).min_w(0.0).items_center().gap(4.0).child(add_menu(app, id)).child(Dictation::of(app, id, cx)).child(el().grow(1.0)).children(tune);
+    tools = tools.child(el().grow(1.0)).children(tune);
     if can(&app.state.store, "inspect", session.machine.as_deref()) && session.context.as_ref().is_some_and(|context| context.max > 0) {
         tools = tools.child(claude_views::meter(app, id, cx));
     }
-    row().w_full().items_center().gap(8.0).pt(10.0).px(8.0).pb(8.0).child(tools).child(send_button(app, session))
+    line.child(tools).child(send_button(app, session))
 }
 
 /// "+": files, a command, someone.

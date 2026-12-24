@@ -17,9 +17,11 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atrium_core::protocol::Session;
+use atrium_core::state::thread::dictation::with_dictated;
 use atrium_core::state::{Change, desk, store, teams};
 use rune::{Cx, El, TextEdit, Tx};
 
+use crate::screens::composer::dictation;
 use crate::{Atrium, Panel, Place};
 use files::Files;
 use offers::People;
@@ -153,6 +155,12 @@ impl Place for MessageBox {
     }
 
     fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+        for id in app.message_box.shown.clone() {
+            if let Some(words) = dictation::heard(app, &id) {
+                let next = with_dictated(app.message_box.text(&id), &words);
+                write(app, &id, &next, tx);
+            }
+        }
         let mut changed = send::poll(app, tx) | files::poll(app, tx) | offers::poll(app, now, tx);
         for draft in app.message_box.drafts.values_mut() {
             if draft.said.is_some_and(|(_, until)| now >= until) {
