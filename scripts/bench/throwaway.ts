@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { signalTree } from '../../server/process-tree.ts';
+import { signalTree } from '../process-tree.ts';
 
 // long enough for the server's own shutdown, which gives up after 10 s
 const STOP_MS = 12_000;

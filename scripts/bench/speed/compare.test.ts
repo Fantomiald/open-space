@@ -197,7 +197,7 @@ describe('the command', unix, () => {
     refused(command(['--base', 'HEAD', '--description', '/no/file'], { OFFICE_CHROME: process.execPath }), /no\/file/);
     // a checkout that never had npm ci
     const bare = path.join(scratch, 'bare');
-    for (const folder of ['scripts/bench', 'server', 'shared']) cpSync(path.join(root, folder), path.join(bare, folder), { recursive: true });
+    for (const folder of ['scripts', 'shared']) cpSync(path.join(root, folder), path.join(bare, folder), { recursive: true });
     cpSync(path.join(root, 'package.json'), path.join(bare, 'package.json'));
     assert.ok(!existsSync(path.join(bare, 'node_modules')));
     refused(command([], {}, bare), /node_modules/);

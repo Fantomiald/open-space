@@ -10,7 +10,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { type Chrome, openChrome, sleep, until } from './chrome.ts';
 import { seed, type Seeded } from './seed.ts';
-import { connectDesk, startServer } from './server.ts';
+import { connectDesk, programOf, startServer } from './server.ts';
 import { assertUnderTemporary, type Throwaway, throwaway } from './throwaway.ts';
 
 const SESSIONS = 2300;
@@ -135,7 +135,7 @@ async function busy(chrome: Chrome, server: Server, desk: Desk, data: Seeded, mi
   await sleep(6000);
   await longTasks(chrome);
   desk.reset();
-  await server.start();
+  server.start();
   const from = Date.now();
   const busyness = await mainThread(chrome);
   const keys = await typing(chrome, data.open[0], 150);
@@ -147,7 +147,7 @@ async function busy(chrome: Chrome, server: Server, desk: Desk, data: Seeded, mi
   const renamed = await rename(chrome, () => desk.send({ t: 'rename', sessionId: data.renamed, name: RENAMED }));
   await sleep(Math.max(0, minutes * 60_000 - (Date.now() - from)));
   const restTasks = await longTasks(chrome);
-  const serverNumbers = await server.read();
+  const serverNumbers = server.read();
   const outputToClientMs = { samples: desk.heard.delays.length, ...spread(desk.heard.delays) };
   const writers = data.writers.filter((id) => desk.heard.writers.has(id)).length;
   if (writers < data.writers.length) throw new Error(`only ${writers} of the ${data.writers.length} sessions wrote`);
@@ -169,6 +169,12 @@ async function measure(here: Throwaway, project: string, minutes: number) {
   const vite = here.run(process.execPath, [path.join(project, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'error'], { cwd: project, stdio: ['ignore', 'inherit', 'inherit'] });
   const [code] = await once(vite, 'exit') as [number | null];
   if (code !== 0) throw new Error('the build failed');
+  if (programOf(project)) {
+    console.error('building the server');
+    const cargo = here.run(process.execPath, ['scripts/server.ts', 'app'], { cwd: project, stdio: ['ignore', 'inherit', 'inherit'] });
+    const [built] = await once(cargo, 'exit') as [number | null];
+    if (built !== 0) throw new Error('the server did not build');
+  }
   console.error('starting the server and Chrome');
   const server = await startServer(here, project, data);
   const layout = JSON.stringify({ columns: [[data.open[0]], [data.open[1]], [data.salon]], selectedId: data.open[0] });
@@ -230,7 +236,7 @@ function options() {
   const project = path.resolve(values.project ?? path.join(import.meta.dirname, '..', '..'));
   const minutes = Number(values.minutes);
   if (Number.isNaN(minutes) || minutes <= 0) throw new Error('--minutes takes a number above 0');
-  if (!existsSync(path.join(project, 'server/index.ts')) || !existsSync(path.join(project, 'node_modules'))) throw new Error(`${project} is not a checkout with its dependencies installed (npm ci)`);
+  if (!['server/Cargo.toml', 'server/index.ts'].some((file) => existsSync(path.join(project, file))) || !existsSync(path.join(project, 'node_modules'))) throw new Error(`${project} is not a checkout with its dependencies installed (npm ci)`);
   if (process.platform === 'win32') throw new Error('the bench runs on macOS and Linux');
   return { project, minutes, json: values.json };
 }

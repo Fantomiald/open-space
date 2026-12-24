@@ -5,6 +5,8 @@
 import { ACCESS_OFF, type AccessState } from './access.ts';
 import type { ClientMessage, Preferences } from './protocol.ts';
 
+/** The cookie of a page of this computer, holding the secret of OFFICE_DIR (the server's `SESSION_COOKIE`). */
+export const SESSION_COOKIE = 'poste_session';
 /** At most this many devices linked at once. */
 export const MAX_DEVICES = 5;
 /** How long an offer (the QR code) can be scanned, and its request approved. */

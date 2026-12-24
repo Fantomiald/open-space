@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { sleep, until } from '../chrome.ts';
 import { seed } from '../seed.ts';
-import { connectDesk, startServer } from '../server.ts';
+import { connectDesk, programOf, startServer } from '../server.ts';
 import { assertUnderTemporary, type Throwaway, throwaway } from '../throwaway.ts';
 import { openPage } from './page.ts';
 import { cpuSecondsBetween, megabytes, readProcesses, stopTree } from './processes.ts';
@@ -101,9 +101,10 @@ export async function measureRound(here: Throwaway, project: string, openScreen:
 
 if (import.meta.main) {
   const project = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, '..', '..', '..'));
-  const missing = ['server/index.ts', 'node_modules', 'dist/index.html'].find((file) => !existsSync(path.join(project, file)));
+  const server = programOf(project);
+  const missing = [server ? path.relative(project, server) : 'server/index.ts', 'node_modules', 'dist/index.html'].find((file) => !existsSync(path.join(project, file)));
   if (missing || process.platform === 'win32') {
-    console.error(missing ? `${project} has no ${missing}: it takes a checkout after npm ci and npm run build` : 'the bench runs on macOS and Linux');
+    console.error(missing ? `${project} has no ${missing}: it takes a checkout after npm ci, npm run build and node scripts/server.ts app` : 'the bench runs on macOS and Linux');
     process.exit(1);
   }
   const here = throwaway();

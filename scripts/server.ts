@@ -121,12 +121,23 @@ const builtHere = (profile: 'debug' | 'release', name = PROGRAM) => path.join(pr
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
+/**
+ * Builds the server for this computer: the program's path, else the exit code of a cargo that could not (null: Rust is
+ * not installed).
+ */
+export function buildHere(profile: 'debug' | 'release' = 'debug'): string | number | null {
+  const result = cargo(['build', ...(profile === 'release' ? ['--release'] : []), '--locked', ...MANIFEST]);
+  if (isMissing(result)) return null;
+  if (result.error) console.error(result.error.message);
+  return result.status === 0 ? builtHere(profile) : (result.status ?? 1);
+}
+
 /** `npm start`: builds the server and runs it, ending as it ends. */
 async function start(args: string[]): Promise<number> {
-  const result = cargo(['build', '--release', '--locked', ...MANIFEST]);
-  if (result.error) console.error(isMissing(result) ? `${NO_RUST}: the server cannot be built.` : result.error.message);
-  if (result.status !== 0) return result.status ?? 1;
-  const server = spawn(builtHere('release'), args, { stdio: 'inherit' });
+  const program = buildHere('release');
+  if (program === null) console.error(`${NO_RUST}: the server cannot be built.`);
+  if (typeof program !== 'string') return program ?? 1;
+  const server = spawn(program, args, { stdio: 'inherit' });
   // asked to end, the server is asked too, and waited for while it saves its sessions. Windows has no such signal to
   // pass on: Ctrl+C reaches both
   for (const signal of SIGNALS) process.on(signal, () => { if (process.platform !== 'win32') server.kill(signal); });
@@ -141,16 +152,12 @@ function contract(): number {
     console.error('contract/ is not run on Windows yet.');
     return 0;
   }
-  let command = process.env.ATRIUM_SERVER_CMD;
-  if (!command) {
-    const result = cargo(['build', '--locked', ...MANIFEST]);
-    if (isMissing(result)) {
-      console.error(`${NO_RUST}: contract/ was not run.`);
-      return process.env.CI ? 1 : 0;
-    }
-    if (result.status !== 0) return result.status ?? 1;
-    command = builtHere('debug');
+  const command = process.env.ATRIUM_SERVER_CMD || buildHere();
+  if (command === null) {
+    console.error(`${NO_RUST}: contract/ was not run.`);
+    return process.env.CI ? 1 : 0;
   }
+  if (typeof command !== 'string') return command;
   const tests = spawnSync(process.execPath, ['--test', 'contract/**/*.test.ts'], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ATRIUM_SERVER_CMD: command } });
   return tests.status ?? 1;
 }
