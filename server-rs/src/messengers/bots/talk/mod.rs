@@ -5,7 +5,7 @@ mod send;
 mod words;
 
 #[cfg(test)]
-pub(super) mod fake;
+pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
 

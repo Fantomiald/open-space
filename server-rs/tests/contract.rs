@@ -298,25 +298,11 @@ fn the_machine_command_starts_no_server_and_talks_to_the_one_running() {
 /// The contract tests that need a part of the server not plugged in yet: the start of their title, and the part. A part
 /// takes its lines out.
 const NOT_PLUGGED_IN: &[(&str, &str)] = &[
-    // contract/http.test.ts
-    ("a recording sent where its tools are missing", "messengers"),
     // contract/files.test.ts
     ("a session on a branch of its own", "branches"),
     ("a merge with work not committed", "branches"),
     ("a branch thrown away", "branches"),
     ("a session switched off", "branches"),
-    // contract/refusals.test.ts
-    ("a body too large is refused and nothing is made of it", "messengers"),
-    // contract/mcp.test.ts: they call through a bot's door
-    ("each caller is listed its tools, word for word", "messengers"),
-    ("the tools on sessions", "messengers"),
-    ("the tools on sections, tag rules, settings, mods and dashboards", "messengers"),
-    ("the tools on triggers, accounts and agents", "messengers"),
-    ("the tools on the chat of a bot", "messengers"),
-    ("a session takes no right that only the user gives", "messengers"),
-    ("every tool of the lists had a good call and a refused one", "messengers"),
-    ("a caller and the server agree on a version of the protocol", "messengers"),
-    ("only the key of a door opens it, from this computer and no page", "messengers"),
 ];
 
 /// `cargo test --test contract -- --ignored`, once `npm ci` and `npm run build` are done: kept out of `npm test`, which
