@@ -17,6 +17,7 @@ use super::choice::last_there;
 use super::view::heading;
 use super::{Atrium, NewSession, Place, tune};
 use crate::screens::menus::{TuneChange, Tuned};
+use crate::testing::takes_uploads;
 use crate::theme::sizes;
 
 const M: &str = "ab12cd34";
@@ -655,4 +656,29 @@ fn the_launchers_field_offers_sessions_commands_and_paths() {
     desk.rests();
     let asked = desk.sent.try_iter().map(|text| serde_json::from_str::<Value>(&text).unwrap()).find(|value| value["t"] == "findPaths").expect("paths asked");
     assert_eq!((asked["cwd"].as_str(), asked["query"].as_str()), (Some("/code/app"), Some("ma")), "{asked}");
+}
+
+#[test]
+fn a_file_on_its_way_when_the_computer_changes_goes_to_the_new_one_too() {
+    let notes = shot("moved").with_file_name("notes.txt");
+    std::fs::write(&notes, "made up").unwrap();
+    let (link, uploads, answers) = takes_uploads("200 OK");
+    let mut desk = Desk::new(hello(json!({ "machines": studio("online") })));
+    desk.hears(json!({ "t": "machine", "id": M, "sessions": [], "hello": { "roots": ["/srv/app"], "claude": { "found": true } } }));
+    desk.rt.state.link = Some(link);
+    desk.drop_on_field(&notes);
+    let (here, _) = uploads.recv_timeout(std::time::Duration::from_secs(10)).expect("sent to this computer");
+    desk.act(|app, tx| super::choose_machine(app, M, tx));
+    answers.store(true, Ordering::SeqCst);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let there = loop {
+        desk.frame();
+        if let Ok((there, _)) = uploads.try_recv() {
+            break there;
+        }
+        assert!(std::time::Instant::now() < end, "never sent to the machine");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert!(there.contains(M) && !here.contains(M), "{here} then {there}");
+    std::fs::remove_dir_all(notes.parent().unwrap()).unwrap();
 }

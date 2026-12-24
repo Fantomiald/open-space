@@ -354,6 +354,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
         tx.wake_after(LOOK);
     }
     let changed = !settled.is_empty();
+    let drafts: Vec<String> = settled.iter().map(|(id, ..)| id.clone()).collect();
     for (id, coming, answer) in settled {
         match answer {
             Ok(what) => app.message_box.draft(&id).files.put_back(vec![File { id: coming.id, name: coming.name, what }]),
@@ -369,6 +370,10 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
                 app.act(tx, |desk| desk.toast(ToastKind::Error, &why));
             }
         }
+    }
+    // another computer may have been picked while they were on their way
+    for id in drafts {
+        follow_computer(app, &id, tx);
     }
     changed
 }

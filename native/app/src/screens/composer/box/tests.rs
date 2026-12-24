@@ -1,20 +1,18 @@
 //! The box in the whole window, on news the test gives and an outbox that keeps what it is sent.
 
-use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use atrium_core::net::link::{self, Link, News, Outbox};
+use atrium_core::net::link::{self, News, Outbox};
 use atrium_core::state::thread::composer::MAX_TEXT;
 use atrium_core::words::t;
 use rune::{ClipboardContent, ClipboardImage, Ime, Key, KeyEvent, Mods};
 use serde_json::{Value, json};
 
-use crate::testing::Window;
+use crate::testing::{Window, takes_uploads};
 
 struct Desk {
     window: Window,
@@ -721,38 +719,6 @@ mod files {
         let folder = std::env::temp_dir().join(format!("atrium-box-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder
-    }
-
-    /// A stand-in server that takes uploads: under what name and how many bytes each had. It answers once told to.
-    fn takes_uploads(status: &'static str) -> (Link, Receiver<(String, usize)>, Arc<AtomicBool>) {
-        let answers = Arc::new(AtomicBool::new(false));
-        let told = answers.clone();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let link = Link::parse(Some(&format!("http://127.0.0.1:{}/pair?secret=made-up", listener.local_addr().unwrap().port()))).unwrap();
-        let (heard, uploads) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
-                let (mut head, mut byte) = (vec![], [0]);
-                while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() > 0 {
-                    head.push(byte[0]);
-                }
-                let head = String::from_utf8(head).unwrap();
-                if head.starts_with("GET /pair") {
-                    write!(stream, "HTTP/1.1 303 See Other\r\nSet-Cookie: poste_session=k\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
-                    continue;
-                }
-                let length = head.lines().find_map(|line| line.to_lowercase().strip_prefix("content-length: ").map(|length| length.parse::<u64>().unwrap())).unwrap();
-                let size = std::io::copy(&mut (&mut stream).take(length), &mut std::io::sink()).unwrap();
-                let _ = heard.send((head.lines().next().unwrap().to_owned(), size as usize));
-                while !told.load(Ordering::SeqCst) {
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                let body = format!(r#"{{"id":"up-1","size":{size}}}"#);
-                write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-            }
-        });
-        (link, uploads, answers)
     }
 
     fn waiting(desk: &Desk) -> usize {
