@@ -81,7 +81,7 @@ const OWN: &str = if cfg!(windows) { "http://sent.localhost/file" } else { "sent
 /// The policy of a sent page, `PAGE_CSP` of server/http.ts: an origin of its own, the web and nothing of Atrium.
 const PAGE_POLICY: &str = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms; default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https:; frame-ancestors 'self'; base-uri 'none'";
 
-#[cfg(any(target_os = "macos", target_os = "windows", test))]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 /// A click on a web link asks for a window, which goes to the browser: the file stays where it is.
 const LINKS_OUT: &str = "addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[href]'); if (a && /^https?:/i.test(a.href)) { e.preventDefault(); window.open(a.href) } }, true)";
 
