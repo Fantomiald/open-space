@@ -2,6 +2,7 @@
 // The screen of today's app is its page in a headless Chrome, the engine of its Electron window; the native window runs
 // off screen. Each side has the server of its own checkout, on the same made up data, and they are measured in turns.
 // Then both apps are packaged as `npm run app` does, and weighed.
+import type { SpawnOptions } from 'node:child_process';
 import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,7 +20,7 @@ export function parseBeside(args: string[]) {
   const { values } = parseArgs({ args, options: { native: { type: 'boolean' }, base: string, rounds: string, minutes: string, json: string } });
   const rounds = Number(values.rounds ?? 3), minutes = Number(values.minutes ?? 10);
   if (!Number.isInteger(rounds) || rounds < 1) throw new Error('--rounds takes a whole number above 0');
-  if (!(minutes > 0)) throw new Error('--minutes takes a number above 0');
+  if (Number.isNaN(minutes) || minutes <= 0) throw new Error('--minutes takes a number above 0');
   return { rounds, minutes, base: values.base, json: values.json };
 }
 
@@ -74,7 +75,7 @@ export function figuresFile(base: Base, options: ReturnType<typeof parseBeside>,
   return `${JSON.stringify({ ...options, base: base.sha, machine, measured, sizes }, null, 2)}\n`;
 }
 
-const loud = (folder: string) => ({ cwd: folder, stdio: ['ignore', 'ignore', 'pipe'] }) as const;
+const loud = (folder: string): SpawnOptions => ({ cwd: folder, stdio: ['ignore', 'ignore', 'pipe'] });
 
 /** The release build of the native window that can be driven, under a name of its own: never one that opens a window. */
 async function buildNative(here: Throwaway, project: string) {
@@ -87,8 +88,9 @@ async function buildNative(here: Throwaway, project: string) {
 }
 
 /** It opens no window; the sandbox makes sure it cannot, nor make a sound. */
-const SANDBOX = `(version 1)(allow default)(deny mach-lookup ${['com.apple.windowserver.active', 'com.apple.windowserver', 'com.apple.windowserver.session', 'com.apple.audio.audiohald', 'com.apple.audio.AudioComponentRegistrar']
-  .map((name) => `(global-name "${name}")`).join(' ')})`;
+const UNREACHED = ['com.apple.windowserver.active', 'com.apple.windowserver', 'com.apple.windowserver.session', 'com.apple.audio.audiohald', 'com.apple.audio.AudioComponentRegistrar'];
+const denied = UNREACHED.map((name) => `(global-name "${name}")`).join(' ');
+const SANDBOX = `(version 1)(allow default)(deny mach-lookup ${denied})`;
 
 async function measureBoth(here: Throwaway, project: string, base: Base, rounds: number, minutes: number) {
   const before = path.join(here.root, 'base');

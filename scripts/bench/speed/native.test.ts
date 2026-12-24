@@ -37,7 +37,7 @@ describe('the native window as a screen', () => {
 
   test('says why it could not be: an error it gives, or how it stopped', async () => {
     await assert.rejects(openNative(here, window(`say({ error: 'no GPU' });`), {}), /no GPU/);
-    await assert.rejects(openNative(here, window(`console.error('it broke'); process.exit(3);`), {}), /stopped \(3\)[^]*it broke/);
+    await assert.rejects(openNative(here, window(`console.error('it broke'); process.exit(3);`), {}), /stopped \(3\)[\s\S]*it broke/);
   });
 
   test('that stops in the middle fails the next question instead of answering with less', async () => {
