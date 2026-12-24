@@ -217,7 +217,7 @@ On macOS 14 or later, from the repository root, this runs the real web view agai
 cargo run --manifest-path native/Cargo.toml -p atrium-rune --example claude_pages -- --self-test
 ```
 
-It checks kept and isolated cookies, sign-out with the panel closed, links and redirects that leave for the browser, the Chrome user agent, and that no local file, IPC bridge or Atrium script is reachable. External popups are denied. An approved sign-in popup is left to the visible check below, since WebKit can show that window.
+It checks kept and isolated cookies, sign-out with the panel closed, links and redirects that leave for the browser, frames of other hosts that load inside the page, the Chrome user agent, and that no local file, IPC bridge or Atrium script is reachable. External popups are denied. An approved sign-in popup is left to the visible check below, since WebKit can show that window; `ATRIUM_CLAUDE_POPUP_PROOF=1` adds it to the self-test, closed by its page and by hand.
 
 This command opens a visible window for a person to try a real sign-in:
 
@@ -227,7 +227,7 @@ ATRIUM_CLAUDE_ACCOUNT='a-label' ATRIUM_CLAUDE_URL='https://claude.ai/' cargo run
 
 Try Google and Apple sign-in, then close and reopen the command to check that the sign-in was kept. The account label keeps different sign-ins apart; it does not need to be an email address. `ATRIUM_CLAUDE_URL` can name a published page instead. External links open in the browser, and closing the window quits the proof. If Google or Apple refuses the web view, open the same address in the browser. The loopback test cannot answer that platform question.
 
-macOS keeps one persistent website data store per account, verifies it before loading a page, and clears only that store on sign-out. Sign-in popups use the opener's configuration and store, with their own navigation guards. In the app, a page that cannot be shown, stops, or does not finish loading within 15 seconds falls back to the browser; the visible command above has no such time limit. A sign-out that fails or gets no answer in that time is reported as unfinished. Windows keeps one WebView2 data directory per account and sends sign-in popups to the browser so that they keep their guards. Other systems open Claude pages in the browser, keep no sign-in of their own, and say to sign out there. The Windows path still needs a build and sign-in check on Windows.
+macOS keeps one persistent website data store per account, verifies it before loading a page, and clears only that store on sign-out. Sign-in popups use the opener's configuration and store, with their own navigation guards, and close when their page asks for it. Only the page itself is held to claude.ai and the sign-in pages: the frames inside it (a published page's content, a sign-in challenge) load whatever their host, as in the Electron app. In the app, a page that cannot be shown, stops, or does not finish loading within 15 seconds falls back to the browser; the visible command above has no such time limit. A sign-out that fails or gets no answer in that time is reported as unfinished. Windows keeps one WebView2 data directory per account and sends sign-in popups to the browser so that they keep their guards. Other systems open Claude pages in the browser, keep no sign-in of their own, and say to sign out there. The Windows path still needs a build and sign-in check on Windows.
 
 ### 18. One instance; a second launch shows the window
 

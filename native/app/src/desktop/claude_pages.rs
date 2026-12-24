@@ -122,7 +122,7 @@ fn handle_event(me: &ClaudePages, page: &mut Page, event: Event) -> bool {
     match (event.source, event.heard) {
         (Source::Main, Heard::Loaded(_)) => page.loaded = true,
         (_, Heard::Left(url)) => me.leave(&page.key, &url),
-        (_, Heard::Loaded(_) | Heard::PopupOpened(_)) => {}
+        (_, Heard::Loaded(_) | Heard::PopupOpened(_) | Heard::PopupClosed) => {}
         (_, Heard::PopupFailed(error)) => {
             page.problem = Some(error);
             return true;
@@ -411,6 +411,11 @@ fn popup(rules: &Rules, url: &str, from_popup: bool) -> Decision {
     if !from_popup && rules.allows(url) { Decision::Open } else { leave(url) }
 }
 
+/// A frame inside a page: its content, or a sign-in challenge. The page's own policy says which hosts.
+fn frame_loads(url: &str) -> bool {
+    url.split_once(':').is_some_and(|(scheme, _)| ["https", "http", "about", "blob", "data"].iter().any(|one| scheme.eq_ignore_ascii_case(one)))
+}
+
 fn leave(url: &str) -> Decision {
     if Rules::outside(url) { Decision::Leave(url.to_owned()) } else { Decision::Block }
 }
@@ -421,6 +426,7 @@ enum Heard {
     Left(String),
     PopupOpened(String),
     PopupFailed(String),
+    PopupClosed,
     Stopped,
 }
 
@@ -460,21 +466,23 @@ pub fn proof_main() -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 mod system {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::ptr::NonNull;
     use std::rc::Rc;
     use std::sync::mpsc::{Receiver, channel};
 
+    use block2::Block;
     use objc2::rc::Retained;
-    use objc2::{ClassType, MainThreadMarker};
-    use objc2_app_kit::{NSBackingStoreType, NSView, NSWindow, NSWindowStyleMask};
-    use objc2_foundation::{NSDate, NSPoint, NSProcessInfo, NSRect, NSSize, NSUUID};
-    use objc2_web_kit::{WKWebView, WKWebsiteDataStore};
+    use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
+    use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+    use objc2_app_kit::{NSBackingStoreType, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask};
+    use objc2_foundation::{NSDate, NSNotification, NSPoint, NSProcessInfo, NSRect, NSSize, NSUUID};
+    use objc2_web_kit::{WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKUIDelegate, WKWebView, WKWebsiteDataStore};
     use rune::Waker;
     use wry::raw_window_handle::{AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle};
     use wry::{WebViewBuilder, WebViewBuilderExtDarwin, WebViewBuilderExtMacos, WebViewExtMacOS};
 
-    use super::{Decision, Event, Events, Heard, Rules, Source, chrome_agent, navigation, popup, store_id};
+    use super::{Decision, Event, Events, Heard, Rules, Source, chrome_agent, frame_loads, navigation, popup, store_id};
 
     /// Older than macOS 14, there is no store per account: no page is shown, and there is none to clear.
     pub(super) fn keeps_sign_in() -> bool {
@@ -497,9 +505,103 @@ mod system {
         }
     }
 
+    struct GuardIvars {
+        navigation: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
+        ui: Retained<ProtocolObject<dyn WKUIDelegate>>,
+        /// A popup's own window, and who hears that it closed.
+        window: Option<(Retained<NSWindow>, Events, Option<Waker>)>,
+        closed: Cell<bool>,
+    }
+
+    define_class!(
+        /// Stands before wry's two delegates for what they leave out: a frame is not the page, and a popup can close.
+        /// Everything else goes on to them.
+        // SAFETY: NSObject asks nothing of its subclasses, and Guard has no Drop
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[ivars = GuardIvars]
+        struct Guard;
+
+        unsafe impl NSObjectProtocol for Guard {
+            #[unsafe(method(respondsToSelector:))]
+            fn responds(&self, selector: Sel) -> bool {
+                // SAFETY: NSObject's own method, with its own types
+                let own: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
+                own || self.ivars().navigation.respondsToSelector(selector) || self.ivars().ui.respondsToSelector(selector)
+            }
+        }
+
+        impl Guard {
+            #[unsafe(method(forwardingTargetForSelector:))]
+            fn forward(&self, selector: Sel) -> *mut AnyObject {
+                let GuardIvars { navigation, ui, .. } = self.ivars();
+                if navigation.respondsToSelector(selector) { Retained::as_ptr(navigation).cast_mut().cast() } else { Retained::as_ptr(ui).cast_mut().cast() }
+            }
+        }
+
+        unsafe impl WKNavigationDelegate for Guard {
+            #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+            fn decide(&self, view: &WKWebView, action: &WKNavigationAction, decision: &Block<dyn Fn(WKNavigationActionPolicy)>) {
+                // SAFETY: WebKit calls this on the main thread with live arguments
+                unsafe {
+                    // no target is a new window, which wry judges as it does the page
+                    let in_frame = action.targetFrame().is_some_and(|frame| !frame.isMainFrame());
+                    if !in_frame || action.shouldPerformDownload() {
+                        self.ivars().navigation.webView_decidePolicyForNavigationAction_decisionHandler(view, action, decision);
+                        return;
+                    }
+                    let loads = action.request().URL().and_then(|url| url.absoluteString()).is_some_and(|url| frame_loads(&url.to_string()));
+                    decision.call((if loads { WKNavigationActionPolicy::Allow } else { WKNavigationActionPolicy::Cancel },));
+                }
+            }
+        }
+
+        unsafe impl WKUIDelegate for Guard {
+            #[unsafe(method(webViewDidClose:))]
+            fn page_closed(&self, _: &WKWebView) {
+                if let Some((window, ..)) = &self.ivars().window {
+                    window.close();
+                }
+            }
+        }
+
+        unsafe impl NSWindowDelegate for Guard {
+            #[unsafe(method(windowWillClose:))]
+            fn window_closes(&self, _: &NSNotification) {
+                if let Some((_, events, waker)) = &self.ivars().window
+                    && !self.ivars().closed.replace(true)
+                {
+                    emit(events, waker, Heard::PopupClosed);
+                }
+            }
+        }
+    );
+
+    impl Guard {
+        /// Nothing else keeps it: WebKit and AppKit hold their delegates weakly.
+        fn new(view: &wry::WebView, window: Option<(Retained<NSWindow>, Events, Option<Waker>)>) -> Result<Retained<Self>, String> {
+            let mtm = MainThreadMarker::new().ok_or("the page is not on the main thread")?;
+            let view = view.webview();
+            // SAFETY: called on the main thread, on a live web view; the delegates are of the types WebKit asks for
+            unsafe {
+                let navigation = view.navigationDelegate().ok_or("the web view has no navigation guard")?;
+                let ui = view.UIDelegate().ok_or("the web view has no window guard")?;
+                let guard = mtm.alloc::<Self>().set_ivars(GuardIvars { navigation, ui, window, closed: Cell::new(false) });
+                let guard: Retained<Self> = msg_send![super(guard), init];
+                view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*guard)));
+                view.setUIDelegate(Some(ProtocolObject::from_ref(&*guard)));
+                if let Some((window, ..)) = &guard.ivars().window {
+                    window.setDelegate(Some(ProtocolObject::from_ref(&*guard)));
+                }
+                Ok(guard)
+            }
+        }
+    }
+
     struct Popup {
         view: wry::WebView,
         window: Retained<NSWindow>,
+        guard: Retained<Guard>,
     }
 
     impl Drop for Popup {
@@ -507,6 +609,7 @@ mod system {
             // SAFETY: called on the main thread, on a live web view
             unsafe { self.view.webview().stopLoading() };
             let _ = self.view.set_visible(false);
+            self.window.setDelegate(None);
             self.window.orderOut(None);
             self.window.close();
         }
@@ -514,6 +617,7 @@ mod system {
 
     pub(super) struct Web {
         view: wry::WebView,
+        _guard: Retained<Guard>,
         heard: Receiver<Event>,
         popups: Rc<RefCell<Vec<Popup>>>,
     }
@@ -535,11 +639,14 @@ mod system {
             if !store_matches(&view, expected) {
                 return Err("the system web view did not use the account's persistent store".to_owned());
             }
+            let guard = Guard::new(&view, None)?;
             view.load_url(url).map_err(|error| error.to_string())?;
-            Ok(Self { view, heard, popups })
+            Ok(Self { view, _guard: guard, heard, popups })
         }
 
         pub(super) fn heard(&self) -> Option<Event> {
+            // dropped here, not while WebKit or AppKit is still telling the popup that it closes
+            self.popups.borrow_mut().retain(|popup| !popup.guard.ivars().closed.get());
             self.heard.try_recv().ok()
         }
 
@@ -553,6 +660,12 @@ mod system {
         #[cfg(debug_assertions)]
         pub(super) fn popup_count(&self) -> usize {
             self.popups.borrow().len()
+        }
+
+        /// As its red button does.
+        #[cfg(debug_assertions)]
+        pub(super) fn close_popup(&self) {
+            self.popups.borrow()[0].window.close();
         }
     }
 
@@ -649,7 +762,7 @@ mod system {
         popups: Rc<RefCell<Vec<Popup>>>,
     ) -> wry::NewWindowResponse {
         let show = !rules.local;
-        let built = (|| {
+        let built = (|| -> Result<Popup, String> {
             let mtm = MainThreadMarker::new().ok_or("the popup is not on the main thread")?;
             let size = features.size.unwrap_or(wry::dpi::LogicalSize::new(480.0, 680.0));
             let position = features.position;
@@ -676,12 +789,12 @@ mod system {
             if !store_matches(&view, store_id(account)) {
                 return Err("the popup did not use the account's persistent store".to_owned());
             }
-            Ok((view, window))
+            let guard = Guard::new(&view, Some((window.clone(), events.with_source(Source::Popup), waker.clone())))?;
+            Ok(Popup { view, window, guard })
         })();
         match built {
-            Ok((view, window)) => {
-                let raw: Retained<WKWebView> = view.webview().as_super().into();
-                let popup = Popup { view, window };
+            Ok(popup) => {
+                let raw: Retained<WKWebView> = popup.view.webview().as_super().into();
                 if show {
                     let _ = popup.view.set_visible(true);
                     popup.window.makeKeyAndOrderFront(None);
@@ -930,6 +1043,7 @@ mod proof {
                     Heard::Loaded(_) => {}
                     Heard::Left(url) => open_outside(&url),
                     Heard::PopupOpened(_) => println!("sign-in popup opened"),
+                    Heard::PopupClosed => println!("sign-in popup closed"),
                     Heard::PopupFailed(error) => eprintln!("sign-in popup: {error}"),
                     Heard::Stopped => {
                         eprintln!("the web view stopped; opening the page in your browser");
@@ -1034,12 +1148,20 @@ mod proof {
             let body = evaluate(mtm, &second, "document.body.innerText").unwrap_or_else(|error| format!("evaluation failed: {error}"));
             assert!(!location.starts_with("http://example.com"), "the redirect committed: view {provisional}, location {location}, body {body}");
 
+            frames(mtm, &second, &server)?;
+
             if std::env::var_os("ATRIUM_CLAUDE_POPUP_PROOF").is_some() {
                 second.view().load_url(&server.url("/link")).map_err(|error| error.to_string())?;
                 loaded(mtm, &second, &server.url("/link"))?;
                 evaluate(mtm, &second, "document.getElementById('signin').click(); 'clicked'")?;
                 assert_eq!(next_event(mtm, &second)?, Heard::PopupOpened(server.url("/signin")));
                 assert_eq!(second.popup_count(), 1);
+                second.close_popup();
+                popup_closed(mtm, &second)?;
+
+                evaluate(mtm, &second, "document.getElementById('done').click(); 'clicked'")?;
+                assert_eq!(next_event(mtm, &second)?, Heard::PopupOpened(server.url("/done")));
+                popup_closed(mtm, &second)?;
             } else {
                 println!("approved popup: try it in manual mode, where a person can see and close the window");
             }
@@ -1050,6 +1172,54 @@ mod proof {
         }
         result?;
         println!("loopback pages: cookies, sign-out, navigation, user agent and page isolation passed");
+        Ok(())
+    }
+
+    /// What a page holds loads whatever its host, and still cannot carry the page away.
+    fn frames(mtm: MainThreadMarker, web: &Web, server: &Server) -> Result<(), String> {
+        web.view().load_url(&server.url("/probe")).map_err(|error| error.to_string())?;
+        loaded(mtm, web, &server.url("/probe"))?;
+        // the final dot makes it another host for the rules, and the same server
+        let elsewhere = format!("http://localhost.:{}/frame", server.address.port());
+        assert!(!Rules::local().allows(&elsewhere));
+        let code = r#"window.framed = [];
+            addEventListener('message', (event) => framed.push(event.data));
+            const said = (name) => `<script>parent.postMessage('${name}', '*')<\/script>`;
+            const add = (change) => { const frame = document.createElement('iframe'); change(frame); document.body.append(frame); return frame; };
+            add((frame) => { frame.src = 'ELSEWHERE'; });
+            add((frame) => { frame.src = URL.createObjectURL(new Blob([said('blob')], { type: 'text/html' })); });
+            window.inside = add((frame) => { frame.srcdoc = said('srcdoc') + '<a target="_top" href="http://example.com/top">top</a>'; });
+            'added'"#;
+        evaluate(mtm, web, &code.replace("ELSEWHERE", &elsewhere))?;
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let framed = evaluate(mtm, web, "framed.sort().join()")?;
+            if framed == "blob,elsewhere,srcdoc" {
+                break;
+            }
+            if let Some(event) = web.heard() {
+                return Err(format!("a frame was taken for the page: {event:?}"));
+            }
+            if Instant::now() >= end {
+                return Err(format!("frames loaded: {framed:?}"));
+            }
+            pump(mtm)?;
+        }
+        evaluate(mtm, web, "inside.contentDocument.querySelector('a').click(); 'clicked'")?;
+        assert_eq!(next_event(mtm, web)?, Heard::Left("http://example.com/top".to_owned()));
+        assert_eq!(evaluate(mtm, web, "location.pathname")?, "/probe");
+        Ok(())
+    }
+
+    fn popup_closed(mtm: MainThreadMarker, web: &Web) -> Result<(), String> {
+        loop {
+            match next_event(mtm, web)? {
+                Heard::Loaded(_) => {}
+                Heard::PopupClosed => break,
+                other => return Err(format!("expected the popup to close, heard {other:?}")),
+            }
+        }
+        assert_eq!(web.popup_count(), 0, "the closed popup is still kept");
         Ok(())
     }
 
@@ -1262,14 +1432,17 @@ mod proof {
             "/link" => (
                 r#"<body><a id="self" href="http://example.com/self">self</a>
                     <a id="popup" href="http://example.com/popup" target="_blank">popup</a>
-                    <a id="signin" href="/signin" target="_blank">sign in</a></body>"#,
+                    <a id="signin" href="/signin" target="_blank">sign in</a>
+                    <a id="done" href="/done" target="_blank" rel="opener">signed in</a></body>"#,
                 None,
             ),
             "/probe" => ("<body>probe</body>", None),
             "/signin" => ("sign-in", None),
+            "/done" => ("<script>window.close()</script>", None),
+            "/frame" => ("<script>parent.postMessage('elsewhere', '*')</script>", None),
             _ => ("not found", None),
         };
-        let content_type = if matches!(path, "/link" | "/probe") { "text/html" } else { "text/plain" };
+        let content_type = if matches!(path, "/link" | "/probe" | "/done" | "/frame") { "text/html" } else { "text/plain" };
         let header = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: {content_type}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n{}\r\n",
             body.len(),
@@ -1292,7 +1465,7 @@ mod tests {
     use rune::OpenUrlError;
 
     use super::{
-        Decision, Event, Heard, Key, PATIENCE, Page, Rules, Source, chrome_agent, handle_event, navigation, page, page_for, popup, retry, sign_out, sign_out_where, store_id,
+        Decision, Event, Heard, Key, PATIENCE, Page, Rules, Source, chrome_agent, frame_loads, handle_event, navigation, page, page_for, popup, retry, sign_out, sign_out_where, store_id,
     };
     use crate::{Atrium, Place};
 
@@ -1373,6 +1546,16 @@ mod tests {
         assert!(matches!(navigation(&rules, "https://claude.ai/login"), Decision::Stay));
         assert_eq!(navigation(&rules, "https://evil.example/after-redirect"), Decision::Leave("https://evil.example/after-redirect".to_owned()));
         assert_eq!(navigation(&rules, "file:///etc/passwd"), Decision::Block);
+    }
+
+    #[test]
+    fn a_frame_loads_from_the_web_or_from_its_page_only() {
+        for url in ["https://www.claudeusercontent.com/one", "https://challenges.cloudflare.com/turnstile", "about:srcdoc", "about:blank", "blob:https://claude.ai/1", "data:text/html,x"] {
+            assert!(frame_loads(url), "{url}");
+        }
+        for url in ["file:///etc/passwd", "mailto:one@example.com", "atrium://open", "not a URL", ""] {
+            assert!(!frame_loads(url), "{url}");
+        }
     }
 
     #[test]
