@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { NODE_SUMS, NODE_VERSION, buildEnv, download, infoPlist, layOut, mergeUpdates, missingVariables, devLayout, options, publish } from './package-native.ts';
+import { NODE_SUMS, NODE_VERSION, buildEnv, download, infoPlist, layOut, mergeUpdates, missingVariables, devLayout, identity, options, publish } from './package-native.ts';
 
 const repository = path.join(import.meta.dirname, '..');
 
@@ -296,4 +296,8 @@ test('the program run from the sources is laid out in a folder of its own, as de
   assert.deepEqual(devLayout('target', 'darwin'), { program: path.join(app, 'MacOS', 'atrium-rune'), resources: path.join(app, 'Resources') });
   assert.deepEqual(devLayout('target', 'linux'), { program: path.join(app, 'atrium-rune'), resources: path.join(app, 'resources') });
   assert.deepEqual(devLayout('target', 'win32'), { program: path.join(app, 'atrium-rune.exe'), resources: path.join(app, 'resources') });
+});
+
+test('nothing run from the sources or packed for this computer asks the keychain for a certificate', () => {
+  for (const mode of ['dev', 'app'] as const) assert.equal(identity(mode), '-', mode);
 });
