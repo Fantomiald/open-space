@@ -1107,14 +1107,7 @@ mod tests {
             let now = Rc::new(std::cell::Cell::new(1_800_000_000_000));
             let clock = now.clone();
             let devices = Devices::with_clock(&app.hub, Rc::new(move || clock.get()));
-            app.hub.settings.borrow_mut().preferences.phone_access = true;
-            *devices.inner.seen.borrow_mut() = TailscaleSeen {
-                checked: true,
-                installed: true,
-                name: Some("box.tail0000.ts.net".to_owned()),
-                serve: Some(ServeOutcome { name: "box.tail0000.ts.net".to_owned(), ok: true, error: None }),
-                taken: None,
-            };
+            ready_to_pair(&devices, &app);
             let (master, mut screen) = page(&app, Principal::Master, false).await;
             let from = Asker { page: master, from_device: false };
             let left = devices.handle(ClientMessage::DeviceOffer { via: DeviceVia::Tailscale, kind: DeviceKind::Mobile }, &from).await.unwrap();
@@ -1201,14 +1194,7 @@ mod tests {
     async fn pairing_moves_from_the_offer_to_the_linked_device() {
         on_app(|app| async move {
             let devices = Devices::with_clock(&app.hub, Rc::new(crate::base::now_ms));
-            app.hub.settings.borrow_mut().preferences.phone_access = true;
-            *devices.inner.seen.borrow_mut() = TailscaleSeen {
-                checked: true,
-                installed: true,
-                name: Some("box.tail0000.ts.net".to_owned()),
-                serve: Some(ServeOutcome { name: "box.tail0000.ts.net".to_owned(), ok: true, error: None }),
-                taken: None,
-            };
+            ready_to_pair(&devices, &app);
             let (master, mut screen) = page(&app, Principal::Master, false).await;
             let from = Asker { page: master, from_device: false };
             let web = devices.web().unwrap();
@@ -1332,9 +1318,7 @@ mod tests {
             let (id, _) = link_in(&devices, "Pocket", DeviceKind::Mobile);
             subscribe(&devices, &id);
             devices.push_limit_question(limit_question(), "Limit reached", "Choose an agent");
-            for _ in 0..10 {
-                tokio::task::yield_now().await;
-            }
+            settle().await;
             assert_eq!(web.0.borrow().len(), 1, "one Web Push request");
             assert_eq!(web.0.borrow()[0].url.as_str(), "https://fcm.googleapis.com/fcm/send/abc");
             assert!(apple.0.borrow().is_empty(), "no APNs registration, no Apple request");
@@ -1348,6 +1332,26 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let app = app_with(folder.path(), ("PATH", std::env::var("PATH").unwrap()));
         tokio::task::LocalSet::new().run_until(test(app)).await;
+    }
+
+    /// Lets what was just started run as far as it can without the clock moving.
+    async fn settle() {
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    /// A subscribed phone with its page in front, and a permission its notification is held back for.
+    async fn held_in_front(devices: &Devices, app: &App, web: &FakeWeb, session: &SessionInfo) -> Rc<Page> {
+        let (id, _) = link_in(devices, "Pocket", DeviceKind::Mobile);
+        subscribe(devices, &id);
+        let (phone, _screen) = page(app, Principal::Device { device_id: id }, false).await;
+        phone.presence.set(Some(Presence { active: true, input_at: 0 }));
+        devices.push_attention(AttentionKind::Permission, session);
+        tokio::time::sleep(PUSH_DEBOUNCE + Duration::from_millis(1)).await;
+        settle().await;
+        assert!(web.0.borrow().is_empty(), "the phone in front draws the request itself");
+        phone
     }
 
     async fn permission_session(app: &App) -> SessionInfo {
@@ -1384,23 +1388,11 @@ mod tests {
             let devices = Devices::with_wires(&app.hub, Rc::new(move || clock.get()), web.clone(), apple.clone());
             let deps = Deps { inner: Rc::downgrade(&devices.inner) };
             assert!(PushDeps::session(&deps, &session.id).is_some(), "the sender reads the live session");
-            let (id, _) = link_in(&devices, "Pocket", DeviceKind::Mobile);
-            subscribe(&devices, &id);
-            let (phone, _screen) = page(&app, Principal::Device { device_id: id }, false).await;
-            phone.presence.set(Some(Presence { active: true, input_at: 0 }));
-
-            devices.push_attention(AttentionKind::Permission, &session);
-            tokio::time::sleep(PUSH_DEBOUNCE + Duration::from_millis(1)).await;
-            for _ in 0..10 {
-                tokio::task::yield_now().await;
-            }
-            assert!(web.0.borrow().is_empty(), "the phone in front draws the request itself");
+            let phone = held_in_front(&devices, &app, &web, &session).await;
 
             phone.presence.set(Some(Presence { active: false, input_at: 0 }));
             devices.page_moved(&phone, true, false);
-            for _ in 0..10 {
-                tokio::task::yield_now().await;
-            }
+            settle().await;
             assert_eq!(web.0.borrow().len(), 1, "leaving the page releases the held permission");
             devices.shutdown().await;
             app.sessions.shutdown().await;
@@ -1438,9 +1430,7 @@ mod tests {
             assert_eq!(master_screen.next().await["state"]["devices"][0]["notifications"], true);
 
             devices.push_limit_question(limit_question(), "Limit reached", "Choose an agent");
-            for _ in 0..10 {
-                tokio::task::yield_now().await;
-            }
+            settle().await;
             assert_eq!(apple.0.borrow().len(), 1, "the alert goes to the registered token");
             assert!(apple.0.borrow()[0].path.ends_with(&"a".repeat(64)));
             let alert: Value = serde_json::from_str(&apple.0.borrow()[0].body).unwrap();
@@ -1449,9 +1439,7 @@ mod tests {
             let left = devices.handle(ClientMessage::ApnsActivity { token: Some(Secret::from("b".repeat(64))) }, &from).await.unwrap();
             assert!(left.is_none());
             tokio::time::sleep(Duration::from_millis((GLANCE_GATHER_MS + 1) as u64)).await;
-            for _ in 0..10 {
-                tokio::task::yield_now().await;
-            }
+            settle().await;
             assert_eq!(apple.0.borrow().len(), 3, "the alert, the Live Activity and the widget");
             assert!(apple.0.borrow().iter().any(|request| request.path.ends_with(&"b".repeat(64))));
 
@@ -1693,22 +1681,11 @@ mod tests {
             let session = permission_session(&app).await;
             let web = Rc::new(FakeWeb::default());
             let devices = Devices::with_wires(&app.hub, Rc::new(crate::base::now_ms), web.clone(), Rc::new(FakeApple::default()));
-            let (id, _) = link_in(&devices, "Pocket", DeviceKind::Mobile);
-            subscribe(&devices, &id);
-            let (phone, _screen) = page(&app, Principal::Device { device_id: id }, false).await;
-            phone.presence.set(Some(Presence { active: true, input_at: 0 }));
-            devices.push_attention(AttentionKind::Permission, &session);
-            tokio::time::sleep(PUSH_DEBOUNCE + Duration::from_millis(1)).await;
-            for _ in 0..10 {
-                tokio::task::yield_now().await;
-            }
-            assert!(web.0.borrow().is_empty());
+            let phone = held_in_front(&devices, &app, &web, &session).await;
 
             app.hub.leave(&phone);
             devices.closed(&phone);
-            for _ in 0..10 {
-                tokio::task::yield_now().await;
-            }
+            settle().await;
             assert_eq!(web.0.borrow().len(), 1, "a phone that locks or loses its network gets the notification");
             devices.shutdown().await;
             app.sessions.shutdown().await;
