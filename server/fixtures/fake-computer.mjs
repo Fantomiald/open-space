@@ -10,7 +10,7 @@
 // The driver writes its pid, arguments and environment to $FAKE_COMPUTER/driver.json.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
@@ -173,7 +173,11 @@ const alive = (pid) => { try { return process.kill(pid, 0); } catch { return fal
 const before = kept('driver.json', {}).pid;
 /** the agent's driver starts first: the one of the windows, started while it runs, has a file of its own */
 const ownFile = before && before !== process.pid && alive(before) ? 'driver-of-windows.json' : 'driver.json';
-const started = (helper) => writeFileSync(inFolder(ownFile), JSON.stringify({ pid: process.pid, helper, args: process.argv.slice(2), env: process.env }));
+const started = (helper) => {
+  const whole = inFolder(`${ownFile}.${process.pid}`);
+  writeFileSync(whole, JSON.stringify({ pid: process.pid, helper, args: process.argv.slice(2), env: process.env }));
+  renameSync(whole, inFolder(ownFile));
+};
 
 function drive() {
   started(null);
