@@ -11,7 +11,7 @@ use atrium_core::state::workspace::modpage::{Around, TimeZone};
 use atrium_core::state::{Change, State, store};
 use atrium_core::words;
 use futures::channel::mpsc::unbounded;
-use rune::{Env, Key, KeyEvent, Mods, Runtime, WheelEvent};
+use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx, WheelEvent};
 use serde_json::{Value, json};
 
 use crate::{Atrium, Place, app};
@@ -22,13 +22,14 @@ struct Bench {
     sent: Receiver<String>,
 }
 
+/// A mod named after its id, with `more` of its own.
 fn a_mod(id: &str, more: Value) -> Value {
-    let name = format!("{}{}", id[..1].to_uppercase(), &id[1..]);
-    let mut one = json!({ "id": id, "name": name, "description": "Made up", "icon": "chart", "width": 320, "height": 300,
-        "folder": format!("/mods/{id}"), "url": format!("http://{id}.localhost:9/mods/k3y/{id}/"), "version": 1 });
-    for (key, value) in more.as_object().expect("an object") {
-        one[key] = value.clone();
-    }
+    let (first, rest) = id.split_at(1);
+    let mut one = json!({ "id": id, "name": first.to_uppercase() + rest, "description": "Made up", "icon": "chart" });
+    let fields = one.as_object_mut().expect("an object");
+    fields.extend([("width".into(), json!(320)), ("height".into(), json!(300)), ("version".into(), json!(1))]);
+    fields.extend([("folder".into(), json!(format!("/mods/{id}"))), ("url".into(), json!(format!("http://{id}.localhost:9/{id}/")))]);
+    fields.extend(more.as_object().cloned().unwrap_or_default());
     one
 }
 
@@ -82,20 +83,19 @@ impl Bench {
         self.rt.frame(1.0 / 60.0);
     }
 
-    fn hears(&mut self, value: &Value) {
-        let text = value.to_string();
-        self.rt.update(|app, tx| news(&text).for_each(|one| app.hear(one, tx)));
+    /// Does this to the window, then draws it.
+    fn with(&mut self, act: impl FnOnce(&mut Atrium, &mut Tx)) {
+        let mut act = Some(act);
+        self.rt.update(|app, tx| act.take().into_iter().for_each(|act| act(app, tx)));
         self.draw();
     }
 
+    fn hears(&mut self, value: &Value) {
+        self.with(|app, tx| news(&value.to_string()).for_each(|one| app.hear(one, tx)));
+    }
+
     fn act(&mut self, click: impl FnOnce(&mut Click)) {
-        let mut click = Some(click);
-        self.rt.update(|app, tx| {
-            if let Some(click) = click.take() {
-                app.act(tx, click);
-            }
-        });
-        self.draw();
+        self.with(|app, tx| app.act(tx, click));
     }
 
     fn rect(&self, key: &str) -> [f32; 4] {
@@ -149,8 +149,7 @@ impl Bench {
     }
 
     fn focus(&mut self, key: &str) {
-        self.rt.update(|_, tx| tx.focus(key.to_owned(), true));
-        self.draw();
+        self.with(|_, tx| tx.focus(key.to_owned(), true));
     }
 
     /// What was sent to the server since last asked, but the ordinary life of the window.
@@ -172,8 +171,7 @@ impl Bench {
 
     fn lost(&mut self) {
         self.up.store(false, Ordering::SeqCst);
-        self.rt.update(|app, tx| app.hear(News::Gone, tx));
-        self.draw();
+        self.with(|app, tx| app.hear(News::Gone, tx));
     }
 
     /// The page of the first mod opened says the height its content needs.
