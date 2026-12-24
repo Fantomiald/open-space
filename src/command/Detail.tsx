@@ -33,10 +33,10 @@ import { AgentsPanel, ChipLine, SessionTabs, WorkTabs } from './SessionTabs.tsx'
 import { TeamBar } from './TeamBar.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
-import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PinIcon, PutBackIcon, UnpinIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
+import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PutBackIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
 import { putBack } from '../net/out.ts';
 import { PullRequestPill } from './PullRequestBadge.tsx';
-import { useKeepOnTop } from './OutControls.tsx';
+
 import { PermissionPrompt } from './PermissionPrompt.tsx';
 import { PagesView } from './PagesView.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
@@ -75,7 +75,6 @@ function SessionHeadItems({ close, session, searchOpen, onSearch, onKeys, onLeav
   const searchKeys = useShortcutText('threadSearch');
   const pick = (action: () => void) => () => { action(); close(); };
   const keys = useCan('secrets');
-  const keepOnTop = useKeepOnTop();
   return (
           <SessionMenuItems
             session={session} close={close} onRename={onRename} onLeave={onLeave}
@@ -85,7 +84,6 @@ function SessionHeadItems({ close, session, searchOpen, onSearch, onKeys, onLeav
               <>
                 {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? words.unzoomTitle : undefined} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? words.unzoom : words.zoom}</button>}
                 {popOut && <button type="button" role="menuitem" onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
-                {detached && keepOnTop.onTop !== null && <button type="button" role="menuitem" onClick={pick(keepOnTop.toggle)}>{keepOnTop.onTop ? <UnpinIcon /> : <PinIcon />}{keepOnTop.onTop ? t.common.out.unpin : t.common.out.pin}</button>}
                 {detached && <button type="button" role="menuitem" onClick={pick(() => putBack({ kind: 'session', sessionId: session.id }))}><PutBackIcon />{t.common.out.putBack}</button>}
               </>
             )}
@@ -288,8 +286,8 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       onClickCapture={(event) => {
         const link = (event.target as Element).closest('.cp-prose a[href], a.cp-artifact__title');
         const url = link && claudePageLinks(link.getAttribute('href') ?? '')[0];
-        // only where it can show: live in the Mac app, or Open Space's copy; elsewhere the link opens claude.ai
-        const shows = !!window.openSpaceDesktop || !!pages.find((page) => page.url === url)?.copy;
+        // only where it can show, as Open Space's copy; elsewhere the link opens claude.ai
+        const shows = !!pages.find((page) => page.url === url)?.copy;
         if (url && shows && !event.metaKey && !event.ctrlKey) { event.preventDefault(); event.stopPropagation(); showPage(session.id, url); }
       }}
     >

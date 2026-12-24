@@ -257,7 +257,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       )}
       {/* none to show for a machine not heard from */}
       {(!machine || cwd) && <FolderMenu
-        key={machine ?? ''} directories={directories} recent={recent} value={team ? team.cwd : folder} startFolder={team ? team.cwd : startFolder} quickKeys={machine ? '' : quickKeys} local={!machine}
+        key={machine ?? ''} directories={directories} recent={recent} value={team ? team.cwd : folder} startFolder={team ? team.cwd : startFolder} quickKeys={machine ? '' : quickKeys}
         onChange={setFolder} disabled={!!team || !!away} title={team ? words.pipelineFolder : why || undefined}
       />}
     </>

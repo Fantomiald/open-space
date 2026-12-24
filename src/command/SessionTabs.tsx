@@ -32,7 +32,7 @@ export function SessionTabs({ machine, view, pages, driving, computer, agents, a
         {browsesFiles && <button type="button" role="tab" aria-selected={view === 'files'} aria-label={words.filesTab} title={words.filesTab} onClick={() => show('files')}><FolderIcon /><span>{words.filesTab}</span></button>}
         {browser.shown && <button type="button" role="tab" aria-selected={view === 'browser'} data-live={driving} aria-label={words.browserTab} title={browser.missing ?? (driving ? words.browserLive : words.browserTab)} onClick={() => show('browser')}>{driving ? <span className="cp-tabs__pulse"><GlobeIcon /></span> : <GlobeIcon />}<span>{words.browserTab}</span></button>}
         {computer !== undefined && <button type="button" role="tab" aria-selected={view === 'computer'} data-live={computer} aria-label={t.computer.tab} title={computer ? t.computer.tabLive : t.computer.tab} onClick={() => show('computer')}>{computer ? <span className="cp-tabs__pulse"><MacAppsIcon /></span> : <MacAppsIcon />}<span>{t.computer.tab}</span></button>}
-        {(pages > 0 || !!window.openSpaceDesktop) && <button type="button" role="tab" aria-selected={view === 'pages'} aria-label={words.pagesTab} title={words.pagesTab} onClick={() => show('pages')}><PagesIcon /><span>{words.pagesTab}</span>{pages > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{pages}</span>}</button>}
+        {pages > 0 && <button type="button" role="tab" aria-selected={view === 'pages'} aria-label={words.pagesTab} title={words.pagesTab} onClick={() => show('pages')}><PagesIcon /><span>{words.pagesTab}</span>{pages > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{pages}</span>}</button>}
         {flow && <button type="button" role="tab" aria-selected={view === 'flow'} aria-label={words.flowTab} title={words.flowTab} onClick={() => show('flow')}><PipelineIcon /><span>{words.flowTab}</span></button>}
       </div>
       {agents.length > 0 && <AgentsMenu agents={agents} shown={shownAgent} onOpen={(agentId) => { showPanel('thread'); setAgent(agentId); }} />}
@@ -109,7 +109,7 @@ export function WorkTabs({ machine, view, pages, driving, computer, agents, flow
         {browsesFiles && tab('files', words.files, <FolderIcon />)}
         {browser.shown && tab('browser', words.browser, <GlobeIcon />, 0, driving, browser.missing ?? words.browser)}
         {computer !== undefined && tab('computer', t.computer.tab, <MacAppsIcon />, 0, computer)}
-        {(pages > 0 || !!window.openSpaceDesktop) && tab('pages', words.pages, <PagesIcon />, pages)}
+        {pages > 0 && tab('pages', words.pages, <PagesIcon />, pages)}
         {flow ? tab('flow', words.flow, <PipelineIcon />) : tab('agents', words.agents, <AgentIcon />, working || agents.length)}
       </div>
       <button type="button" className="cp-icon-button cp-work__close" aria-label={t.focus.panelClose} title={t.focus.panelClose} onClick={onClose}><CloseIcon /></button>

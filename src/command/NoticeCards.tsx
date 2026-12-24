@@ -12,7 +12,6 @@ import { RestartButton } from './AppUpdateAction.tsx';
 import { DownloadIcon, PhoneIcon } from './Icons.tsx';
 import { LimitQuestionCard } from './LimitQuestion.tsx';
 import { NoticeCard } from './NoticeCard.tsx';
-import { IN_APP } from './SettingsDialog.tsx';
 import { readStar, saveStar, StarCard } from './StarPrompt.tsx';
 
 const UPDATE_KEY = 'update-card';
@@ -52,7 +51,7 @@ export function NoticeCards() {
   const ready = update?.state === 'ready' ? update.version : null;
   const shown = noticeShown({
     limit: !!limit, blocked,
-    ready, updateDismissed, canRestart: !phone && (IN_APP || (isDevice(scope) && !isLimited(scope))),
+    ready, updateDismissed, canRestart: !phone && isDevice(scope) && !isLimited(scope),
     phoneDone, phonePossible: !phone && !isDevice(scope), devices, looked, starDue: !phone && starDue(star, Date.now()),
   });
 

@@ -282,7 +282,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
                 {sideTab('flow', t.session.feed.flowTab, <PipelineIcon />)}
                 {sideTab('changes', t.focus.tabs.changes, <DiffIcon />, changes?.files.length ?? 0)}
                 {browserAvailable && sideTab('browser', t.focus.tabs.browser, <GlobeIcon />, 0, driving)}
-                {(pages.length > 0 || !!window.openSpaceDesktop) && sideTab('pages', t.focus.tabs.pages, <PagesIcon />, pages.length)}
+                {pages.length > 0 && sideTab('pages', t.focus.tabs.pages, <PagesIcon />, pages.length)}
               </div>
             </div>
             {sideContent}

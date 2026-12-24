@@ -542,22 +542,17 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-browser__tab-close:hover { background: var(--color-surface); color: var(--color-text); }
 .cp-browser__tab-close .cp-icon { width: 0.75rem; height: 0.75rem; }
 .cp-browser__screen { position: relative; flex: 1 1 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: var(--color-surface-sunken); outline: none; overflow: hidden; }
-/* a page published on claude.ai (PagesView): live in a webview of the Mac app, Open Space's copy while it loads */
+/* a page published on claude.ai (PagesView): Open Space's copy of it, and the link to claude.ai */
 .cp-pages-view__picker { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; height: var(--badge-height); padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--color-text); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .cp-pages-view__picker[data-kind='page'] { flex: 1 1 auto; }
-.cp-pages-view__picker[data-kind='account'] { flex: none; max-width: 11rem; color: var(--color-text-muted); font-size: var(--text-xs); }
 .cp-pages-view__picker:has(select):hover { background: var(--color-surface); color: var(--color-text); }
 .cp-pages-view__picker:has(select:focus-visible) { box-shadow: 0 0 0 2px var(--color-accent); }
-.cp-pages-view__picker .cp-account__badge { width: 1.125rem; height: 1.125rem; font-size: var(--text-2xs); }
 .cp-pages-view__picked { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-pages-view__picker > .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; margin-left: calc(-1 * var(--space-1)); color: var(--color-text-muted); }
 .cp-pages-view__picker > select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .cp-pages-view__screen { background: var(--color-surface); }
-.cp-pages-view__live, .cp-pages-view__frame { grid-area: 1 / 1; place-self: stretch; width: 100%; height: 100%; border: 0; }
-.cp-pages-view__live[data-hidden] { visibility: hidden; pointer-events: none; }
+.cp-pages-view__frame { grid-area: 1 / 1; place-self: stretch; width: 100%; height: 100%; border: 0; }
 .cp-pages-view__frame { background: var(--color-surface); }
-.cp-pages-view__account { grid-area: 1 / 1; place-self: start stretch; z-index: 1; margin: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); border: var(--border-width) solid var(--color-border); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); font-size: var(--text-xs); color: var(--color-text); }
-.cp-pages-view__slot { display: contents; }
 .cp-pages-view__notice { flex: none; margin: 0; padding: var(--space-1) var(--space-3); font-size: var(--text-xs); color: var(--tone-error); }
 .cp-browser__screen:focus-visible { box-shadow: inset 0 0 0 2px var(--color-accent); }
 /* the agent at work in the page (DriverOverlay): a glowing outline in its colour, its name on the top edge, its cursor */
@@ -3176,9 +3171,6 @@ a.cp-button { text-decoration: none; }
 }
 .cp-out .cp-pip .cp-browser__screen { flex: 1 1 auto; border-radius: 0; }
 .cp-pip__name { flex: 1 1 auto; min-width: 0; padding-left: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-semibold); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* in the Mac app, its window has no title bar of its own: the head carries it, but for what it holds that is clicked */
-.cp-out :is(.cp-detail__head, .cp-mod__head, .cp-pip__head) { -webkit-app-region: drag; cursor: default; }
-.cp-out :is(.cp-detail__head, .cp-mod__head, .cp-pip__head) :is(button, input, textarea, select, a, form, dialog, ul, [role='menu'], [role='tablist'], [popover]) { -webkit-app-region: no-drag; }
 
 .cp-modal[data-look='showcase'] { width: min(44rem, calc(100vw - 2 * var(--gutter))); max-height: calc(100dvh - 2 * var(--gutter)); overflow: hidden; }
 .cp-modal[data-look='showcase'][open] { display: flex; }

@@ -70,5 +70,9 @@
   "cp-team__face": "Déjà orphelin sur main au 21/12/2026 (Atrium 2.2.5) : à supprimer ou à brancher.",
   "cp-team__label": "Déjà orphelin sur main au 21/12/2026 (Atrium 2.2.5) : à supprimer ou à brancher.",
   "cp-tune__models": "Déjà orphelin sur main au 21/12/2026 (Atrium 2.2.5) : à supprimer ou à brancher.",
-  "cp-viewer__prose": "Déjà orphelin sur main au 21/12/2026 (Atrium 2.2.5) : à supprimer ou à brancher."
+  "cp-viewer__prose": "Déjà orphelin sur main au 21/12/2026 (Atrium 2.2.5) : à supprimer ou à brancher.",
+  "t.session.pages.otherAccount": "La page ne l’affiche plus sans l’app Electron ; la fenêtre native lit les mêmes mots.",
+  "t.session.pages.signOut": "La page ne l’affiche plus sans l’app Electron ; la fenêtre native lit les mêmes mots.",
+  "t.composer.folderMenu.browse": "La page ne l’affiche plus sans l’app Electron ; la fenêtre native lit les mêmes mots.",
+  "t.composer.folderMenu.browseFailed": "La page ne l’affiche plus sans l’app Electron ; la fenêtre native lit les mêmes mots."
 }

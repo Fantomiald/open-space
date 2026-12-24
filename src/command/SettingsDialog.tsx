@@ -47,8 +47,6 @@ import { SavedTags } from './SavedTags.tsx';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
-/** The page runs in the Mac app (its window is Electron's), not in a browser. */
-export const IN_APP = /Electron/.test(navigator.userAgent);
 
 /** The rows of the agents, kept in Settings > Accounts itself: a search finds them and opens that section. */
 const ACCOUNT_ROWS: ReadonlySet<string> = new Set([...BUILT_IN_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)]), 'agents', 'defaultProvider', 'providerFallback', 'providerFallbackOrder', 'imageAgent', 'imageRelay']);
@@ -677,7 +675,7 @@ function SettingsEditor() {
       case 'version': return (
         <Row key={id} id={id} flash={flash} icon={<BrandMark />} title={rows.version.title} badge={__APP_VERSION__} hint={limited ? undefined : rows.version.hint}>
           {/* a phone with full access drives the Mac app's update, when the server runs in it (it says how its update goes) */}
-          {(IN_APP || (onDevice && !limited && appUpdate)) && <AppUpdateAction />}
+          {onDevice && !limited && appUpdate && <AppUpdateAction />}
         </Row>
       );
       case 'claude': return (
@@ -706,7 +704,7 @@ function SettingsEditor() {
           <a className="cp-button" href={REPOSITORY} target="_blank" rel="noreferrer" onClick={markStarred}><StarIcon />{rows.star.action}</a>
         </Row>
       );
-      case 'dockApp': return IN_APP || !IS_MAC || onDevice ? null : (
+      case 'dockApp': return !IS_MAC || onDevice ? null : (
         <Row key={id} id={id} flash={flash} icon={<DeskIcon />} title={rows.dockApp.title} hint={<>{rows.dockApp.hint} <code>{rows.dockApp.command}</code></>}>{null}</Row>
       );
     }

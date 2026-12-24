@@ -394,16 +394,9 @@ function Folders({ roots, locked, added, home, onToggle, onAdd, onHome }: {
   const suggestions = useSessions((s) => s.rootSuggestions);
   const [typing, setTyping] = useState(false);
   const [path, setPath] = useState('');
-  const [failed, setFailed] = useState(false);
   const words = t.onboarding.folders;
   if (locked) return <div className="cp-onb__card cp-onb__folders"><p className="cp-onb__note">{words.locked}</p>{roots.map((root) => <FolderRow key={root} path={root} detail="" on home={root === home} />)}</div>;
   const listed = [...(suggestions ?? []).map((folder) => folder.path), ...added.filter((folder) => !suggestions?.some((suggestion) => suggestion.path === folder))];
-  const picker = window.openSpaceDesktop?.pickFolder;
-  const add = async () => {
-    setFailed(false);
-    if (!picker) { setTyping(true); return; }
-    try { const folder = await picker(); if (folder) onAdd(folder); } catch { setFailed(true); setTyping(true); }
-  };
   const submit = () => {
     const folder = path.trim().replace(/(?<=[^\\/:])[\\/]+$/, '');
     if (!isFullPath(folder)) return;
@@ -433,9 +426,8 @@ function Folders({ roots, locked, added, home, onToggle, onAdd, onHome }: {
             onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submit(); } if (event.key === 'Escape') setTyping(false); }} />
         </div>
       ) : (
-        <button type="button" className="cp-onb__add" onClick={() => { void add(); }}><PlusIcon />{words.add}</button>
+        <button type="button" className="cp-onb__add" onClick={() => setTyping(true)}><PlusIcon />{words.add}</button>
       )}
-      {failed && <p className="cp-onb__note" role="alert">{words.browseFailed}</p>}
     </div>
   );
 }
