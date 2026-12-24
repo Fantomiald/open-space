@@ -907,23 +907,16 @@ impl Accounts {
     pub fn keep_sections(&self) {
         let Some(app) = self.hub.app() else { return };
         spawn_local(async move {
-            // before the pipelines are read, every run would look forgotten: the start cleans up once it is done
-            if !app.ready() {
-                return;
-            }
             let Some(current) = app.hub.settings.borrow().preferences.list_sections.clone() else { return };
             let open: HashSet<String> = app.sessions.manager.list().into_iter().map(|session| session.id).collect();
-            let runs: Record<Vec<String>> = app
-                .automation
-                .teams()
-                .state()
-                .runs
-                .into_iter()
-                .map(|run| {
-                    let members = run.members.into_iter().filter_map(|member| member.session_id);
-                    (run.id, run.lead_session_id.into_iter().chain(members).collect())
-                })
-                .collect();
+            // before the pipelines are read, every run would look forgotten: what is filed under one stays
+            let runs: Record<Vec<String>> = if app.ready() {
+                let runs = app.automation.teams().state().runs.into_iter();
+                runs.map(|run| (run.id, run.lead_session_id.into_iter().chain(run.members.into_iter().filter_map(|member| member.session_id)).collect())).collect()
+            } else {
+                let filed = current.placed.iter().map(|(key, _)| key.to_owned()).chain(current.pinned.iter().flatten().cloned());
+                filed.filter_map(|key| key.strip_prefix("run:").map(|run| (run.to_owned(), Vec::new()))).collect()
+            };
             let kept = keep_open_sessions(&current, &open, &runs);
             if kept != current
                 && let Err(error) = app.accounts.apply_preferences(PartialPreferences { list_sections: Some(kept), ..PartialPreferences::default() }).await
