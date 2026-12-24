@@ -1,0 +1,459 @@
+//! The card and the panel, on news the test gives; what they ask of the server is read as it would leave.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+
+use atrium_core::net::link::{News, Outbox, news};
+use atrium_core::state::list::worktrees::branch_signature;
+use futures::channel::mpsc::unbounded;
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
+use serde_json::{Value, json};
+
+use super::{Branches, name, news_item, written};
+use crate::{Atrium, Panel};
+
+/// What the thread, the list and the launcher will draw, one under the other.
+fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    let told: Vec<u64> = app.state.items("a").iter().map(|item| item.id).collect();
+    let told: Vec<El> = told.into_iter().map(|item| news_item(app, "a", item, cx)).collect();
+    col()
+        .w_full()
+        .h_full()
+        .gap(8.0)
+        .padding(16.0)
+        .children(told)
+        .child(super::news(app, "a", cx))
+        .child(super::mark(app, "a", cx))
+        .child(name(app, "a", cx))
+        .child(Branches::of(app, "a", cx))
+}
+
+fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    crate::frame(body, app, cx)
+}
+
+struct Bench {
+    rt: Runtime<Atrium>,
+    up: Arc<AtomicBool>,
+    sent: Receiver<String>,
+}
+
+fn session(more: Value) -> Value {
+    let mut session = json!({ "id": "a", "name": "Lina", "title": "Apple Pay", "state": "wait", "cwd": "/w/garden/.claude/worktrees/os-pay", "turns": 1,
+        "worktree": { "branch": "os/pay", "base": "main", "root": "/w/garden/.claude/worktrees/os-pay", "mainRoot": "/w/garden", "home": "/w/garden", "canPr": true, "status": status("h1") } });
+    for (key, value) in more.as_object().expect("an object") {
+        session[key] = value.clone();
+    }
+    session
+}
+
+fn status(head: &str) -> Value {
+    json!({ "ahead": 2, "behind": 0, "files": 3, "dirty": 0, "head": head })
+}
+
+fn merge(step: Value) -> Value {
+    let mut told = session(json!({}));
+    told["worktree"]["merge"] = step;
+    told
+}
+
+fn row(branch: &str, more: Value) -> Value {
+    let mut row = json!({ "branch": branch, "folder": format!("/w/garden/.claude/worktrees/{}", branch.replace('/', "-")), "base": "main", "at": 1.0, "head": "h", "ahead": 0, "dirty": 0, "merged": true, "claude": false });
+    for (key, value) in more.as_object().expect("an object") {
+        row[key] = value.clone();
+    }
+    row
+}
+
+impl Bench {
+    fn new(sessions: Vec<Value>) -> Self {
+        let (outbox, up, sent) = Outbox::kept();
+        let (_, waiting) = unbounded();
+        let mut rt = Runtime::new(Atrium::new(outbox, waiting, None, None), view, (1000., 800.), Env::new(true, 1.0));
+        rt.window_focus(true);
+        rt.frame(0.0);
+        let mut bench = Self { rt, up, sent };
+        bench.says(json!({ "t": "hello", "sessions": sessions, "preferences": { "language": "en" } }));
+        bench
+    }
+
+    fn draw(&mut self) {
+        for _ in 0..4 {
+            self.rt.update(|app, tx| {
+                crate::poll(app, 1.0, tx);
+            });
+            self.rt.frame(1.0 / 60.0);
+            self.rt.settle_all();
+        }
+    }
+
+    fn says(&mut self, message: Value) {
+        let text = message.to_string();
+        self.rt.update(|app, tx| news(&text).for_each(|one| app.hear(one, tx)));
+        self.draw();
+    }
+
+    fn told(&mut self, session: Value) {
+        self.says(json!({ "t": "session", "session": session }));
+    }
+
+    fn cut(&mut self) {
+        self.up.store(false, Ordering::SeqCst);
+        self.rt.update(|app, tx| app.hear(News::Gone, tx));
+        self.draw();
+    }
+
+    fn click(&mut self, key: &str) {
+        self.rt.click(key);
+        self.draw();
+    }
+
+    fn key(&mut self, key: Key) {
+        self.rt.key(KeyEvent { key, mods: Mods::default() });
+        self.draw();
+    }
+
+    /// What was asked about branches since the last time.
+    fn asked(&self) -> Vec<Value> {
+        self.sent
+            .try_iter()
+            .map(|text| serde_json::from_str::<Value>(&text).expect("JSON"))
+            .filter(|message| message["t"].as_str().is_some_and(|kind| kind.to_lowercase().contains("branch")))
+            .collect()
+    }
+
+    fn tree(&self) -> Value {
+        serde_json::from_str(&self.rt.accessibility_json().to_string()).expect("a tree")
+    }
+
+    fn reads(&self, words: &str) -> bool {
+        self.tree().to_string().contains(words)
+    }
+
+    /// The one element of this name.
+    fn named(&self, name: &str) -> Option<Value> {
+        fn walk(node: &Value, name: &str) -> Option<Value> {
+            if node["name"] == name && node["role"] != "text" {
+                return Some(node.clone());
+            }
+            node["children"].as_array().into_iter().flatten().find_map(|child| walk(child, name))
+        }
+        walk(&self.tree(), name)
+    }
+
+    fn off(&self, name: &str) -> bool {
+        let found = self.named(name).unwrap_or_else(|| panic!("{name} is not drawn: {}", self.tree()));
+        found["states"].as_array().is_some_and(|states| states.contains(&json!("disabled")))
+    }
+
+    fn open(&mut self, machine: Option<&str>, rows: Vec<Value>) {
+        self.rt.update(|app, tx| app.act(tx, |desk| desk.open_branches(Some("/w/garden"), machine)));
+        self.draw();
+        self.list(machine, rows, vec![]);
+    }
+
+    fn list(&mut self, machine: Option<&str>, rows: Vec<Value>, failed: Vec<&str>) {
+        let mut answer = json!({ "t": "branches", "cwd": "/w/garden", "root": "/w/garden", "branches": rows, "failed": failed });
+        if let Some(machine) = machine {
+            answer["machine"] = json!(machine);
+        }
+        self.says(answer);
+    }
+}
+
+#[test]
+fn a_branch_ready_is_merged_by_its_session() {
+    let mut bench = Bench::new(vec![session(json!({}))]);
+    for words in ["Ready to merge into main", "os/pay", "2 commits", "3 files", "nothing pending"] {
+        assert!(bench.reads(words), "{words}: {}", bench.tree());
+    }
+    bench.click("branch-a-merge");
+    assert_eq!(bench.asked(), [json!({ "t": "branch", "sessionId": "a", "action": "merge" })]);
+    assert!(bench.off("Merge"), "a second press would ask twice");
+    bench.click("branch-a-merge");
+    assert_eq!(bench.asked(), Vec::<Value>::new());
+    bench.told(merge(json!({ "step": "asked" })));
+    assert!(!bench.reads("Ready to merge"), "it is under way");
+}
+
+#[test]
+fn a_pull_request_is_offered_only_where_one_can_be_opened() {
+    let mut bench = Bench::new(vec![session(json!({}))]);
+    bench.click("branch-a-pr");
+    assert_eq!(bench.asked(), [json!({ "t": "branch", "sessionId": "a", "action": "pr" })]);
+    let mut alone = session(json!({}));
+    alone["worktree"]["canPr"] = json!(false);
+    bench.told(alone);
+    assert!(bench.named("Open a PR").is_none());
+}
+
+#[test]
+fn a_conflict_says_why_and_can_be_tried_again_or_left() {
+    let mut bench = Bench::new(vec![merge(json!({ "step": "failed", "problem": { "kind": "overlap", "count": 2 } }))]);
+    assert!(bench.reads("Commit the changes of garden first (2 files in common), then Try again."), "{}", bench.tree());
+    bench.click("branch-a-merge");
+    assert_eq!(bench.asked(), [json!({ "t": "branch", "sessionId": "a", "action": "merge" })]);
+    assert!(bench.off("Try again"));
+    bench.told(merge(json!({ "step": "asked" })));
+    bench.told(merge(json!({ "step": "failed", "problem": { "kind": "behind" } })));
+    assert!(bench.reads("main moved on again during the merge."));
+    assert!(!bench.off("Leave it"), "a new answer gives the buttons back");
+    bench.click("branch-a-dismiss");
+    assert_eq!(bench.asked()[0]["action"], "dismiss");
+}
+
+/// each problem has its words
+#[test]
+fn every_problem_of_a_merge_is_worded() {
+    for (problem, words) in [
+        (json!({ "kind": "dirty", "count": 1 }), "The session left an uncommitted file on its branch."),
+        (json!({ "kind": "elsewhere", "folder": "/w/other" }), "main is checked out in another folder (other)"),
+        (json!({ "kind": "git", "text": "no" }), "Git refused: no"),
+        (json!({ "kind": "stopped" }), "The session stopped before finishing."),
+    ] {
+        let bench = Bench::new(vec![merge(json!({ "step": "failed", "problem": problem }))]);
+        assert!(bench.reads(words), "{words}: {}", bench.tree());
+    }
+}
+
+#[test]
+fn a_card_put_off_comes_back_when_the_branch_changes() {
+    let mut bench = Bench::new(vec![session(json!({}))]);
+    bench.click("branch-a-more-trigger");
+    bench.click("branch-a-later");
+    assert!(!bench.reads("Ready to merge"));
+    assert_eq!(bench.asked(), Vec::<Value>::new(), "nothing is asked of the session");
+    let mut same = session(json!({}));
+    same["turns"] = json!(2);
+    bench.told(same);
+    assert!(!bench.reads("Ready to merge"), "the branch is the same");
+    let mut moved = session(json!({}));
+    moved["worktree"]["status"] = status("h2");
+    bench.told(moved);
+    assert!(bench.reads("Ready to merge"));
+    let kept = bench.rt.state.state.desk.ui().branch_snoozes["a"].clone();
+    assert_eq!(kept, branch_signature(&serde_json::from_value(status("h1")).expect("a status")));
+}
+
+#[test]
+fn a_branch_is_thrown_away_only_once_confirmed_in_the_card() {
+    let mut bench = Bench::new(vec![session(json!({}))]);
+    bench.click("branch-a-more-trigger");
+    bench.click("branch-a-discard");
+    assert!(bench.reads("Delete os/pay? Its commits and changes will be lost. The session goes on in garden."), "{}", bench.tree());
+    assert_eq!(bench.asked(), Vec::<Value>::new(), "nothing goes before it is confirmed");
+    assert_eq!(bench.rt.presented_focus_key(), Some("branch-a-discard-confirm"));
+    bench.click("branch-a-cancel");
+    assert!(bench.named("Merge").is_some());
+    bench.click("branch-a-more-trigger");
+    bench.click("branch-a-discard");
+    bench.key(Key::Enter);
+    assert_eq!(bench.asked(), [json!({ "t": "branch", "sessionId": "a", "action": "discard" })]);
+}
+
+#[test]
+fn a_branch_of_claude_desktop_says_it_goes_there_too() {
+    let mut borrowed = session(json!({}));
+    borrowed["worktree"]["borrowed"] = json!(true);
+    let bench = Bench::new(vec![borrowed]);
+    assert!(bench.reads("Claude Desktop"));
+}
+
+#[test]
+fn a_refusal_gives_the_buttons_back() {
+    let mut bench = Bench::new(vec![session(json!({}))]);
+    bench.click("branch-a-merge");
+    assert!(bench.off("Merge"));
+    bench.says(json!({ "t": "toast", "kind": "error", "text": "Not now" }));
+    assert!(!bench.off("Merge"));
+}
+
+/// The server went before it answered: nothing says whether it heard, so the choice is the user's again, and is never
+/// asked again by itself.
+#[test]
+fn a_cut_gives_the_buttons_back_and_asks_nothing_by_itself() {
+    let mut bench = Bench::new(vec![session(json!({}))]);
+    bench.click("branch-a-merge");
+    assert_eq!(bench.asked().len(), 1);
+    bench.cut();
+    assert!(!bench.off("Merge"));
+    bench.click("branch-a-merge");
+    assert!(!bench.off("Merge"), "it could not leave");
+    assert!(!bench.rt.state.state.desk.ui().toasts.is_empty(), "and that is said");
+    bench.up.store(true, Ordering::SeqCst);
+    bench.says(json!({ "t": "hello", "sessions": [session(json!({}))], "preferences": { "language": "en" } }));
+    assert!(bench.asked().iter().all(|message| message["action"] != "merge"));
+    assert!(!bench.off("Merge"));
+}
+
+/// cleaning and merging from a phone need the desktop's leave; reading the branches does not
+#[test]
+fn a_phone_without_the_leave_reads_the_branches_and_changes_none() {
+    let mut bench = Bench::new(vec![session(json!({}))]);
+    bench.says(json!({ "t": "deviceScope", "scope": { "messages": ["branches"], "preferences": [], "full": false } }));
+    assert!(!bench.reads("Ready to merge"));
+    bench.open(None, garden());
+    assert!(bench.reads("os/done"));
+    assert!(bench.named("Clean 1 branch").is_none());
+}
+
+#[test]
+fn what_became_of_a_branch_is_told_in_the_conversation() {
+    let mut bench = Bench::new(vec![session(json!({ "state": "work", "busySince": 1 }))]);
+    let events: Vec<Value> = ["moved", "merged", "discarded", "kept", "cleaned"]
+        .iter()
+        .enumerate()
+        .map(|(at, what)| json!({ "seq": at + 1, "ev": { "k": "branch", "what": what, "branch": "os/old", "base": "main", "behind": 2 } }))
+        .collect();
+    bench.says(json!({ "t": "log", "sessionId": "a", "events": events }));
+    for words in [
+        "main moved on since",
+        "2 new commits on main since the branch started.",
+        "Merged into main",
+        "The session goes on in garden, on main.",
+        "Branch deleted",
+        "os/old and its folder are removed.",
+        "Branch kept",
+        "The work is committed on os/old, the folder is removed.",
+        "Branch cleaned",
+        "os/old was cleaned from the project’s branches.",
+    ] {
+        assert!(bench.reads(words), "{words}: {}", bench.tree());
+    }
+}
+
+#[test]
+fn the_mark_of_the_list_names_the_branch_only_when_the_line_says_nothing_else() {
+    let mut bench = Bench::new(vec![session(json!({ "state": "work" }))]);
+    assert!(bench.named("On the branch os/pay").is_some());
+    let lone = bench.rt.presented("branch-a-mark").expect("the mark").0[2];
+    bench.told(session(json!({ "state": "work", "tags": ["pay"] })));
+    assert!(bench.rt.presented("branch-a-mark").expect("the mark").0[2] < lone);
+    // a branch no session is on yet
+    let _: El = written("os/pay", 12.0, &bench.rt.state.look.theme);
+}
+
+fn garden() -> Vec<Value> {
+    vec![
+        row("os/pay", json!({ "folder": "/w/garden/.claude/worktrees/os-pay", "merged": false, "ahead": 2, "at": 9.0 })),
+        row("os/done", json!({ "at": 5.0, "name": "Zoe" })),
+        row("os/lost", json!({ "at": 4.0, "merged": false, "ahead": 1, "dirty": 3 })),
+        row("claude/mine", json!({ "at": 3.0, "claude": true, "inUse": true })),
+    ]
+}
+
+#[test]
+fn cleaning_names_what_goes_and_only_a_click_sends_it() {
+    let mut bench = Bench::new(vec![session(json!({ "state": "work", "busySince": 1 }))]);
+    bench.open(None, garden());
+    assert_eq!(bench.asked(), [json!({ "t": "branches", "cwd": "/w/garden" })]);
+    for words in [
+        "Branches of garden",
+        "Zoe · switched off",
+        "Lina · 2 commits ahead",
+        "Claude Code · switched off",
+        "at work",
+        "open elsewhere",
+        "1 commit not merged",
+        "uncommitted changes",
+        "1 folder",
+    ] {
+        assert!(bench.reads(words), "{words}: {}", bench.tree());
+    }
+    // the merged one alone is checked; one more turns the button red with what it would lose
+    assert!(bench.named("Clean 1 branch").is_some());
+    bench.click("branches-row-2");
+    assert!(bench.named("Clean 2 branches").is_some());
+    assert!(bench.reads("1 commit lost, 3 files lost"));
+    assert_eq!(bench.asked(), Vec::<Value>::new(), "checking sends nothing");
+    bench.click("branches-clean");
+    let done = json!({ "branch": "os/done", "folder": "/w/garden/.claude/worktrees/os-done", "head": "h", "dirty": 0 });
+    let lost = json!({ "branch": "os/lost", "folder": "/w/garden/.claude/worktrees/os-lost", "head": "h", "dirty": 3 });
+    assert_eq!(bench.asked(), [json!({ "t": "cleanBranches", "cwd": "/w/garden", "branches": [done, lost] })]);
+    assert!(bench.off("Clean 2 branches"));
+    bench.list(None, vec![garden().remove(2)], vec!["os/lost"]);
+    assert!(bench.reads("git refused): os/lost"), "{}", bench.tree());
+    assert!(bench.off("Clean 0 branches"), "nothing is checked any more");
+}
+
+#[test]
+fn a_branch_at_work_or_open_elsewhere_cannot_be_checked() {
+    let mut bench = Bench::new(vec![session(json!({ "state": "work", "busySince": 1 }))]);
+    bench.open(None, garden());
+    bench.click("branches-row-0");
+    bench.click("branches-row-3");
+    assert!(bench.named("Clean 1 branch").is_some());
+    assert!(bench.reads("A session is working on it"));
+    assert!(bench.reads("Locked (Claude Code in a terminal"));
+}
+
+#[test]
+fn the_panel_works_from_the_keyboard_and_escape_closes_it() {
+    let mut bench = Bench::new(vec![]);
+    bench.open(None, garden());
+    assert_eq!(bench.rt.presented_focus_key(), Some("branches-close"));
+    bench.rt.update(|_, tx| tx.focus("branches-row-1", true));
+    bench.draw();
+    bench.key(Key::Enter);
+    assert!(bench.off("Clean 0 branches"));
+    bench.key(Key::Text(" ".into()));
+    assert!(bench.named("Clean 1 branch").is_some());
+    bench.key(Key::Escape);
+    assert!(bench.rt.state.state.desk.ui().branches_for.is_none());
+    assert!(!bench.reads("Branches of garden"));
+}
+
+#[test]
+fn a_folder_with_nothing_to_clean_or_no_repository_says_so() {
+    let mut bench = Bench::new(vec![]);
+    bench.rt.update(|app, tx| app.act(tx, |desk| desk.open_branches(Some("/w/garden"), None)));
+    bench.draw();
+    assert!(bench.reads("Reading the branches…"));
+    bench.list(None, vec![], vec![]);
+    assert!(bench.reads("Nothing to clean: no session branch in this project."));
+    bench.says(json!({ "t": "branches", "cwd": "/w/garden", "root": "", "branches": [] }));
+    assert!(bench.reads("This folder is not in a git repository."), "{}", bench.tree());
+}
+
+#[test]
+fn a_cut_while_cleaning_gives_the_button_back_and_the_branches_are_read_again() {
+    let mut bench = Bench::new(vec![]);
+    bench.open(None, garden());
+    bench.click("branches-clean");
+    assert!(bench.off("Clean 1 branch"));
+    bench.asked();
+    bench.cut();
+    assert!(!bench.off("Clean 1 branch"));
+    bench.up.store(true, Ordering::SeqCst);
+    bench.says(json!({ "t": "hello", "sessions": [], "preferences": { "language": "en" } }));
+    assert_eq!(bench.asked(), [json!({ "t": "branches", "cwd": "/w/garden" })], "read again, not cleaned again");
+}
+
+fn machines(state: &str) -> Value {
+    json!({ "t": "machines", "machines": [{ "id": "m1", "name": "Studio", "host": "studio.example.ts.net", "state": state }] })
+}
+
+#[test]
+fn the_branches_of_another_computer_wait_for_it_and_leave_with_it() {
+    let mut bench = Bench::new(vec![]);
+    let spoke = || json!({ "t": "machine", "id": "m1", "sessions": [], "hello": { "device": { "scope": { "full": true } } } });
+    bench.says(machines("online"));
+    bench.says(spoke());
+    bench.open(Some("m1"), garden());
+    assert_eq!(bench.asked(), [json!({ "t": "branches", "cwd": "/w/garden", "machine": "m1" })]);
+    assert!(bench.named("On Studio").is_some(), "{}", bench.tree());
+    // the same folder of this computer is another one
+    bench.list(None, vec![], vec![]);
+    assert!(bench.reads("os/done"));
+    bench.click("branches-clean");
+    assert_eq!(bench.asked()[0]["machine"], "m1");
+    bench.says(machines("offline"));
+    assert!(bench.reads("Studio"));
+    assert_eq!(bench.asked(), Vec::<Value>::new());
+    bench.says(machines("online"));
+    bench.says(spoke());
+    assert_eq!(bench.asked(), [json!({ "t": "branches", "cwd": "/w/garden", "machine": "m1" })], "asked again once it is back");
+    bench.says(json!({ "t": "machines", "machines": [] }));
+    assert!(bench.rt.state.state.desk.ui().branches_for.is_none(), "removed, it takes its panel with it");
+}
