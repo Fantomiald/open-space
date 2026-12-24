@@ -19,9 +19,7 @@ pub use pickers::{
     AUTO, FolderCallback, FolderEdit, FolderMenuProps, FolderPickerProps, PersonPickerProps, SessionFolderCallback, SessionWhoCallback, Who, WhoCallback, folder_menu,
     folder_picker, person_picker, who_picker,
 };
-pub use session::{
-    LeaveCallback, Leaving, SessionActions, SessionCallback, SessionRows, menu_items as session_menu_items, send_leaving, session_context_menu, session_menu_under,
-};
+pub use session::{LeaveCallback, Leaving, SessionActions, SessionCallback, SessionRows, menu_items as session_menu_items, send_leaving, session_context_menu, session_menu_under};
 pub use tune::{AccountChoice, ProviderChoice, TuneChange, Tuned, Tuning, session_tune_menu, tune_menu};
 
 #[cfg(test)]

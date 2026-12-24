@@ -9,7 +9,6 @@ use serde_json::Value;
 use super::js;
 use crate::protocol::Secret;
 
-
 /// 8 characters this computer draws for a machine: the prefix of every id of its sessions and terminals.
 pub fn is_machine_id(id: &str) -> bool {
     id.len() == 8 && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())

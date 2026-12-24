@@ -25,9 +25,9 @@ mod library;
 mod tests;
 
 pub use accounts::{image_section, limit_row, rows, signed_in};
-pub use catalog::{catalog, grid, search, start_catalog, step};
 #[cfg(test)]
 use catalog::open_catalog;
+pub use catalog::{catalog, grid, search, start_catalog, step};
 pub use library::library;
 
 #[derive(Default)]

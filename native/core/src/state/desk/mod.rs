@@ -60,7 +60,9 @@ pub enum Change {
     Started,
     /// ring: a session finished or needs the user
     /// `blocked`: a permission or a question waits, which rings twice.
-    Chime { blocked: bool },
+    Chime {
+        blocked: bool,
+    },
     ErrorChime,
     /// to be remembered: `state.remembered(key)`
     Keep(String),

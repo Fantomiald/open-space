@@ -123,7 +123,10 @@ fn the_question_of_a_usage_limit_is_asked_and_goes_once_answered_elsewhere() {
     let mut rt = runtime(view, 1200.0, 900.0);
     let paused = json!({ "id": "a", "name": "Iris", "state": "wait", "turns": 1, "lastSeq": 1, "pausedUntil": 9e15, "subagents": [], "permissions": [] });
     let question = json!({ "id": "q1", "account": "", "direction": "away", "resetsAt": null, "sessions": ["a"] });
-    said(&mut rt, json!({ "t": "hello", "sessions": [paused], "preferences": { "language": "en", "codexWorker": true }, "workerStatus": { "codex": "ready" }, "limitQuestions": [question.clone()] }));
+    said(
+        &mut rt,
+        json!({ "t": "hello", "sessions": [paused], "preferences": { "language": "en", "codexWorker": true }, "workerStatus": { "codex": "ready" }, "limitQuestions": [question.clone()] }),
+    );
     assert!(drawn(&rt, "limit-card"), "asked at the greeting");
     said(&mut rt, json!({ "t": "limitQuestions", "questions": [] }));
     assert!(!drawn(&rt, "limit-card"));

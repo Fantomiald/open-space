@@ -21,9 +21,9 @@ use rune_kit::headless;
 use super::{actions, command_error, hold, make_default, muted, preferences, set, stack, status, tag, tell};
 use crate::desktop::files::open_link;
 use crate::icons::marks::agent_logo;
-use crate::kit::shown::{copy_button, copyable};
 #[cfg(test)]
 use crate::kit::Dialog;
+use crate::kit::shown::{copy_button, copyable};
 use crate::kit::{Button, Field, Tone, ring};
 use crate::screens::menus::Action;
 use crate::theme::{Theme, sizes};

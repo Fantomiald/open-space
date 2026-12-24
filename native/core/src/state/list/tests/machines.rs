@@ -4,7 +4,6 @@
 //! Asking a machine for a session, waiting for it and answering its trust question are what the user opens and asks,
 //! kept in `state/desk/`, not in this folder:
 
-
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
