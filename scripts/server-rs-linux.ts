@@ -70,7 +70,8 @@ class Failure extends Error {}
 
 /** Runs docker and gives what it wrote when asked to keep it. */
 function docker(what: string, args: string[], options: Partial<SpawnSyncOptionsWithStringEncoding> = {}): string {
-  const result = spawnSync('docker', args, { stdio: 'inherit', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...options });
+  // DOCKER names another program that takes the same commands, as CARGO does for server-rs.ts
+  const result = spawnSync(process.env.DOCKER || 'docker', args, { stdio: 'inherit', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...options });
   if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') throw new Failure('Docker is needed to try the server on Linux, and `docker` was not found.');
   if (result.error) throw new Failure(result.error.message);
   if (result.status !== 0) throw new Failure(`${what} failed.`);
@@ -100,7 +101,8 @@ function tryOn(name: string, platform: string): void {
 function main(named: string[]): number {
   const wanted = platforms(named);
   if (!wanted) {
-    console.error(`node scripts/server-rs-linux.ts ${Object.keys(PROCESSORS).map((name) => `[${name}]`).join(' ')}`);
+    const choices = Object.keys(PROCESSORS).map((name) => '[' + name + ']').join(' ');
+    console.error(`node scripts/server-rs-linux.ts ${choices}`);
     return 2;
   }
   try {
