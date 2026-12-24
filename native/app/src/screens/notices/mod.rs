@@ -4,19 +4,21 @@ use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use atrium_core::help::format::{self, home_relative};
-use atrium_core::protocol::{AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, SwitchOff, Trust};
+use atrium_core::protocol::{AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, SwitchOff, Trust, WorkerSignIn};
+use atrium_core::rules::providers::agent_clis;
 use atrium_core::state::Change;
-use atrium_core::state::accounts::agents::agent_name;
+use atrium_core::state::accounts::agents::{agent_default, agent_name};
 use atrium_core::state::accounts::notices::{Notice, NoticeFacts, notice_shown};
-use atrium_core::state::accounts::star::{StarPrompt, ended, parse_prompt, postponed, star_due, with_finished};
+use atrium_core::state::accounts::star::{DAYS_NEEDED, StarPrompt, ended, parse_prompt, postponed, star_due, with_finished};
 use atrium_core::state::desk::{Toast as ToastState, ToastKind};
 use atrium_core::state::list::labels::{Words, background_work};
-use atrium_core::state::list::queue::{AttentionKind, attention_kind, attention_queue, display_name, is_working};
+use atrium_core::state::list::queue::{AttentionKind, agent_on, attention_kind, attention_queue, display_name, is_working};
 use atrium_core::state::list::status::not_hidden;
-use atrium_core::state::store::{self, scope};
+use atrium_core::state::store::{self, Connection, scope};
 use atrium_core::state::thread::cache::{CacheAlert, CacheAlertKind, CachePrefs, due_cache_alerts};
 use atrium_core::words::t;
-use rune::{Cx, El, LiveRegion, Shadow, Transition, Tx, TxHandler, col, el, row, text};
+use rune::time::LocalTime;
+use rune::{Color, Cx, El, LiveRegion, Shadow, Span, Transition, Tx, TxHandler, col, el, rich, row, text};
 use rune_kit::headless::{self, Toast};
 
 use crate::desktop::update as updater;
@@ -27,6 +29,8 @@ use crate::{Atrium, MAIN, Place, icons};
 
 #[cfg(test)]
 mod card_tests;
+#[cfg(test)]
+mod page_tests;
 #[cfg(test)]
 mod test_help;
 #[cfg(test)]
@@ -55,6 +59,8 @@ pub struct Notices {
     cache_next: Option<f64>,
     cache_enabled: bool,
     switch_off: Option<String>,
+    /// today is in the star's record: once for each start, as the page does when it opens
+    day_counted: bool,
     working: HashSet<String>,
     armed: Option<String>,
     attention_known: Option<HashSet<String>>,
@@ -86,12 +92,12 @@ impl Place for Notices {
                 }
             }
             app.notices.working = working;
-            if let Some(first) = finished.first().cloned() {
-                let mut prompt = star_prompt(app);
-                for id in &finished {
-                    prompt = with_finished(prompt, id);
-                }
-                keep_star(app, &prompt, tx);
+            if !finished.is_empty() || !app.notices.day_counted {
+                app.notices.day_counted = true;
+                let prompt = finished.iter().fold(star_prompt(app), |prompt, id| with_finished(prompt, id));
+                keep_star(app, &with_today(prompt), tx);
+            }
+            if let Some(first) = finished.into_iter().next() {
                 app.notices.armed = Some(first);
             }
         }
@@ -258,7 +264,9 @@ fn trust_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let agent = provider.map(|provider| agent_name(provider, &preferences));
     let trusts = app.state.store.device().is_none();
     let machine = request.machine.as_ref().and_then(|id| app.state.store.machine(id)).map(|machine| machine.listed.name.as_str());
-    let mut intro = format!("{} ", home_relative(&request.cwd));
+    let folder = home_relative(&request.cwd);
+    let folder_end = folder.len();
+    let mut intro = format!("{folder} ");
     if let Some(machine) = machine {
         intro.push_str(&(words.on_machine)(machine));
         intro.push(' ');
@@ -266,15 +274,22 @@ fn trust_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     intro.push_str(words.never_trusted);
 
     let section = |title: &str, rows: &[String]| {
-        col().w_full().gap(sizes::SPACE_2).child(text(title).font(sizes::STRONG).color(colors.text).role("heading").label(title)).child(
-            col()
+        let item = |code: &String| {
+            row()
                 .w_full()
-                .gap(sizes::SPACE_1)
-                .role("list")
-                .children(rows.iter().map(|code| text(code.clone()).font(sizes::CODE).color(colors.text).wrap().role("listitem").label(code.clone()))),
-        )
+                .gap(sizes::SPACE_2)
+                .role("listitem")
+                .label(code.clone())
+                .child(text("•").font(sizes::SMALL).color(colors.text).w(sizes::SPACE_2).shrink_by(0.0).a11y_hidden())
+                .child(text(code.clone()).font(sizes::SMALL.mono()).color(colors.text).wrap().grow(1.0).min_w(0.0).a11y_hidden())
+        };
+        col()
+            .w_full()
+            .gap(sizes::SPACE_1)
+            .child(text(title).font(sizes::STRONG).color(colors.text_muted).role("heading").label(title))
+            .child(col().w_full().gap(sizes::SPACE_1).role("list").children(rows.iter().map(item)))
     };
-    let mut body = col().w_full().gap(sizes::SPACE_4).child(text(intro).font(sizes::BODY).color(colors.text).wrap());
+    let mut body = col().w_full().max_w(640.0).gap(sizes::SPACE_3).child(rich(intro, vec![Span::new(0, folder_end).bold()]).font(sizes::READING).color(colors.text));
     if !request.code.hooks.is_empty() {
         body = body.child(section(words.hooks, &request.code.hooks));
     }
@@ -286,10 +301,10 @@ fn trust_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     }
     if let Some(ref agent) = agent {
         let said = if trusts { (words.agent_untrusted)(agent) } else { (words.agent_untrusted_phone)(agent) };
-        body = body.child(text(said).font(sizes::BODY).color(colors.text).wrap());
+        body = body.child(text(said).font(sizes::READING).color(colors.text).wrap());
     }
     let without = format!("{}{}", words.without_settings, if request.code.instructions { words.instructions_read } else { "" });
-    body = body.child(text(without).font(sizes::SMALL).color(colors.text_muted).wrap());
+    body = body.child(text(without).font(sizes::READING).color(colors.text_muted).wrap());
 
     let cancel = Button::new("trust-cancel", words.cancel).on_press(|app: &mut Atrium, tx: &mut Tx| answer(app, None, tx)).build(theme);
     let restricted = Button::new("trust-restricted", if agent.is_some() { words.start_on_claude } else { words.start_restricted })
@@ -305,15 +320,60 @@ fn trust_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     Some(Dialog::new("trust", words.title).wide().child(body).actions(actions).on_close(|app: &mut Atrium, tx: &mut Tx| answer(app, None, tx)).build(theme, cx.window_size()))
 }
 
-/// The messages at the top, each a button that dismisses itself.
+/// What stays at the top while it is true: the server is not there, or this computer has no Claude Code.
+fn connection_words(app: &Atrium) -> Option<(String, Color)> {
+    let words = &t().common.notices;
+    let colors = &app.look.theme.colors;
+    let store = &app.state.store;
+    Some(match store.connection() {
+        Connection::Connecting => (words.connecting.to_owned(), colors.working),
+        Connection::Stopped => (words.stopped.to_owned(), colors.error),
+        Connection::Unpaired => (words.unpaired.to_owned(), colors.error),
+        Connection::Live => {
+            let here = store.home(None);
+            let preferences = here.preferences.as_deref()?;
+            if here.claude.as_ref()?.found || !store.onboarded() || agent_default(preferences, &here.worker_status).is_some() {
+                return None;
+            }
+            let ready: Vec<String> = agent_clis(preferences.agents.as_deref().unwrap_or_default())
+                .iter()
+                .filter(|cli| here.worker_status.get(*cli) == Some(&WorkerSignIn::Ready) && agent_on(cli, preferences))
+                .map(|cli| agent_name(cli, preferences))
+                .collect();
+            if ready.is_empty() { (words.claude_missing.to_owned(), colors.error) } else { ((words.claude_missing_agents)(&ready.join(", ")), colors.working) }
+        }
+    })
+}
+
+/// One message at the top, as wide as its words.
+fn notice(key: &str, said: &str, dot: Color, theme: &Theme) -> El {
+    let colors = &theme.colors;
+    row()
+        .max_w(28.0 * 16.0)
+        .min_h(40.0)
+        .px(14.0)
+        .gap(sizes::SPACE_2)
+        .items_center()
+        .radius(sizes::RADIUS_LG)
+        .fill(colors.field)
+        .border(sizes::BORDER, colors.line)
+        .box_shadow(Shadow { x: 0.0, y: 16.0, blur: 40.0, spread: 0.0, color: colors.shade_3, inset: false })
+        .child(el().key(format!("{key}-dot")).w(6.0).h(6.0).radius(3.0).fill(dot).shrink_by(0.0).a11y_hidden())
+        .child(text(said).font(sizes::SMALL).color(colors.text).wrap().min_w(0.0).shrink())
+}
+
+/// The messages at the top, each a button that dismisses itself but the first, which stays while it is true.
 fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let shown = shown_toasts(app);
-    if shown.is_empty() {
+    // a refused window says it in a toast too: not twice at once
+    let standing = connection_words(app).filter(|(said, _)| !shown.iter().any(|toast| toast.text == *said));
+    if shown.is_empty() && standing.is_none() {
         return None;
     }
     let theme = &app.look.theme;
     let colors = &theme.colors;
     let width = (cx.window_size().0 - 2.0 * sizes::GUTTER).min(28.0 * 16.0);
+    let standing = standing.map(|(said, dot)| notice("connection-notice", &said, dot, theme).key("connection-notice").role("status").label(said).live_region(LiveRegion::Polite));
     let toasts = shown.iter().map(|toast| {
         let id = toast.id;
         let key = format!("toast-{id}");
@@ -323,35 +383,34 @@ fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
             ToastKind::Success => colors.reply,
             ToastKind::Info => colors.text_muted,
         };
-        let content = row()
-            .w(width)
-            .min_h(40.0)
-            .px(14.0)
-            .gap(sizes::SPACE_2)
-            .items_center()
-            .radius(sizes::RADIUS_LG)
-            .fill(colors.field)
-            .border(sizes::BORDER, colors.line)
-            .child(el().key(format!("{key}-dot")).w(6.0).h(6.0).radius(3.0).fill(dot).shrink_by(0.0).a11y_hidden())
-            .child(text(said.clone()).font(sizes::SMALL).color(colors.text).wrap())
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| {
-                app.act(tx, |desk| desk.dismiss_toast(id));
-                if app.notices.held.as_ref().is_some_and(|held| held.id == id) {
-                    app.notices.held = None;
-                }
-                if app.notices.hovered == Some(id) {
-                    app.notices.hovered = None;
-                }
-            });
-        let content = content.box_shadow(Shadow { x: 0.0, y: 16.0, blur: 40.0, spread: 0.0, color: colors.shade_3, inset: false });
+        let content = notice(&key, &said, dot, theme).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            app.act(tx, |desk| desk.dismiss_toast(id));
+            if app.notices.held.as_ref().is_some_and(|held| held.id == id) {
+                app.notices.held = None;
+            }
+            if app.notices.hovered == Some(id) {
+                app.notices.hovered = None;
+            }
+        });
         let builder = if toast.kind == ToastKind::Error { Toast::alert(key) } else { Toast::new(key) };
         builder.label(said).content(content).on_hover_change(move |app: &mut Atrium, over: bool, _: &mut Tx| hover(app, id, over)).build()
     });
-    Some(row().absolute(0.0, sizes::SPACE_2).w_full().justify_center().child(col().w(width).gap(sizes::SPACE_2).children(toasts)))
+    let stack = col().w(width).gap(sizes::SPACE_2).items_center().children(standing).children(toasts);
+    Some(row().absolute(0.0, sizes::SPACE_2).w_full().justify_center().child(stack))
 }
 
 fn star_prompt(app: &Atrium) -> StarPrompt {
     parse_prompt(app.state.desk.kept("star-prompt").unwrap_or(&serde_json::Value::Null))
+}
+
+/// The day on the user's clock, written as the page writes it: "2026-12-1".
+fn with_today(mut prompt: StarPrompt) -> StarPrompt {
+    let LocalTime { year, month, day, .. } = LocalTime::at(wall_now() as i64);
+    let today = format!("{year}-{month}-{day}");
+    if prompt.days.len() < DAYS_NEEDED && !prompt.days.contains(&today) {
+        prompt.days.push(today);
+    }
+    prompt
 }
 
 fn keep_star(app: &mut Atrium, prompt: &StarPrompt, tx: &mut Tx) {
@@ -538,22 +597,31 @@ fn answer_switch_off(app: &mut Atrium, session: &str, choice: SwitchOff, tx: &mu
 #[allow(clippy::too_many_arguments)]
 fn switch_choice(key: &str, icon: El, title: &str, detail: String, tone: Tone, session: String, choice: SwitchOff, theme: &Theme) -> El {
     let colors = &theme.colors;
-    let (fill, edge, ink) = match tone {
-        Tone::Primary => (colors.bubble_mine, colors.bubble_mine_edge, colors.accent),
-        Tone::Danger => (colors.work, colors.line, colors.error),
-        _ => (colors.work, colors.line, colors.text),
-    };
-    let content = col()
+    let ink = if tone == Tone::Danger { colors.error } else { colors.text };
+    let tile = row()
+        .key(format!("{key}-tile"))
+        .size(sizes::HEIGHT_LARGE, sizes::HEIGHT_LARGE)
+        .shrink_by(0.0)
+        .items_center()
+        .justify_center()
+        .radius(sizes::RADIUS_MD)
+        .fill(colors.node)
+        .border(sizes::BORDER, colors.tint_2)
+        .child(icons::sized(icon, sizes::ICON_LG).color(colors.text_secondary));
+    let words = col().grow(1.0).min_w(0.0).gap(2.0).child(text(title).font(sizes::STRONG).color(ink)).child(text(detail).font(sizes::SMALL).color(colors.text_muted).wrap());
+    let content = row()
         .key(key)
         .w_full()
         .padding(sizes::SPACE_3)
-        .gap(sizes::SPACE_1)
+        .gap(14.0)
+        .items_center()
         .radius(sizes::RADIUS_MD)
-        .fill(fill)
-        .border(sizes::BORDER, edge)
+        .hover_fill(colors.tint_2)
+        .focus_fill(colors.tint_2)
         .focus_ring(2.0, 2.0, colors.focus)
-        .child(row().gap(sizes::SPACE_3).items_center().child(icons::sized(icon, sizes::ICON_LG).color(ink)).child(text(title).font(sizes::STRONG).color(ink)))
-        .child(text(detail).font(sizes::SMALL).color(colors.text_muted).wrap());
+        .child(tile)
+        .child(words)
+        .child(icons::sized(icons::chevron_right(), sizes::ICON_XS).color(colors.text_muted));
     headless::Button::new(content).label(title).on_press(move |app: &mut Atrium, tx: &mut Tx| answer_switch_off(app, &session, choice.clone(), tx)).build()
 }
 
@@ -567,15 +635,19 @@ fn switch_off_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let machine = session.machine.as_ref().and_then(|id| app.state.store.machine(id)).and_then(|machine| machine.scope.as_ref());
     let branches = scope::can(app.state.store.scope(), "branch", machine);
     let status = worktree.status.clone().unwrap_or_default();
-    let mut body = col().w_full().gap(sizes::SPACE_3).child(
-        text(format!("{} {}{}", words.branch, worktree.branch, (words.has)(status.ahead as f64, status.dirty as f64))).font(sizes::BODY).color(theme.colors.text_secondary).wrap(),
+    let start = words.branch.len() + 1;
+    let branch = Span::new(start, start + worktree.branch.len()).mono().weight(sizes::MEDIUM).color(theme.colors.accent);
+    let mut body = col().w_full().gap(sizes::SPACE_4).child(
+        rich(format!("{} {}{}", words.branch, worktree.branch, (words.has)(status.ahead as f64, status.dirty as f64)), vec![branch])
+            .font(sizes::READING)
+            .color(theme.colors.text_muted),
     );
     let working = background_work(&session);
     if !working.is_empty() {
-        body = body.child(text((t().session.detail.stops_with)(&working.join(", "))).font(sizes::BODY).color(theme.colors.text_secondary).wrap());
+        body = body.child(text((t().session.detail.stops_with)(&working.join(", "))).font(sizes::READING).color(theme.colors.text_muted).wrap());
     }
     if worktree.borrowed == Some(true) {
-        body = body.child(text(words.desktop).font(sizes::BODY).color(theme.colors.text_secondary).wrap());
+        body = body.child(text(words.desktop).font(sizes::READING).color(theme.colors.text_muted).wrap());
     }
     let mut choices = Vec::new();
     if branches {
@@ -588,7 +660,7 @@ fn switch_off_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     if branches {
         choices.push(switch_choice("switch-off-discard", icons::remove(), words.discard, words.discard_text.to_owned(), Tone::Danger, id, SwitchOff::Discard, theme));
     }
-    body = body.child(col().w_full().gap(sizes::SPACE_2).children(choices));
+    body = body.child(col().mx(-8.0).mt(-8.0).gap(2.0).children(choices));
     let cancel = Button::new("switch-off-cancel", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Atrium, _: &mut Tx| app.notices.switch_off = None).build(theme);
     Some(
         Dialog::new("switch-off", &(words.title)(name))
@@ -661,7 +733,7 @@ fn restart_warning(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let anyway = Button::new("update-warning-anyway", words.restart_anyway).tone(Tone::Primary).on_press(|app: &mut Atrium, tx: &mut Tx| restart(app, tx)).build(theme).autofocus();
     Some(
         Dialog::new("update-warning", words.restart_question)
-            .child(text(said).font(sizes::BODY).color(theme.colors.text_secondary).wrap())
+            .child(text(said).font(sizes::READING).color(theme.colors.text_muted).wrap())
             .actions([cancel, anyway])
             .on_close(|app: &mut Atrium, _: &mut Tx| app.notices.restart_warning = false)
             .build(theme, cx.window_size()),

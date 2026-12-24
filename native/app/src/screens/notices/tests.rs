@@ -101,6 +101,17 @@ fn restricted_answer_closes_the_trust_question() {
     assert!(window.rt.state.state.desk.ui().awaiting_new);
 }
 
+#[test]
+fn an_answer_to_trust_the_server_never_gets_is_said() {
+    let mut window = trust_window(None);
+    window.hears(&json!({ "t": "mods", "mods": [] }));
+    assert!(window.rt.state.state.desk.ui().trust.is_some(), "the question outlives the server");
+    click(&mut window, "trust-restricted");
+    let toasts = &window.rt.state.state.desk.ui().toasts;
+    assert!(toasts.iter().any(|toast| toast.text == atrium_core::words::t().common.notices.not_connected), "{toasts:?}");
+    assert_eq!(window.opened(), None);
+}
+
 fn toast_window(kind: ToastKind, words: &str) -> Window {
     let (outbox, _news) = nowhere();
     let mut window = Window::new(outbox);
