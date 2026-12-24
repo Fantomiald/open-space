@@ -1070,3 +1070,28 @@ mod speed {
         assert!(p95 < Duration::from_millis(25), "{p95:?}");
     }
 }
+
+#[test]
+fn text_selected_in_the_box_with_the_pointer_is_copied_when_the_setting_says_so() {
+    let mut desk = Desk::two();
+    desk.types("copy these words");
+    let clipboard = rune::clipboard::memory();
+    desk.window.rt.use_clipboard(&clipboard);
+    let drag = |desk: &mut Desk| {
+        let [x, y, w, h] = desk.window.rt.presented("s-a/composer/scroll/message").expect("the field").0;
+        let (from, to, at) = (x + 1.0, x + w - 2.0, y + h / 2.0);
+        desk.window.rt.pointer_down(from, at);
+        desk.window.frame();
+        desk.window.rt.pointer_move(to, at);
+        desk.window.frame();
+        desk.window.rt.pointer_up(to, at);
+        desk.window.frame();
+    };
+    drag(&mut desk);
+    assert!(clipboard.text().is_none(), "the setting is off");
+    desk.hears(&json!({ "t": "preferences", "preferences": { "copyOnSelect": true } }));
+    // a press on what is selected would carry it: elsewhere in the field first
+    desk.click("s-a/composer/scroll/message");
+    drag(&mut desk);
+    assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("copy these words"));
+}

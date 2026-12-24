@@ -9,6 +9,7 @@ use rune::{Cursor, Cx, El, Family, Span, TextEdit, TextStyle, Tx, auto_grow, col
 
 use super::{above, files, is_run, keep, offers, send, session};
 use crate::Atrium;
+use crate::screens::conversation::thread::copy_selected;
 use crate::theme::sizes;
 
 /// The key of the field in its box.
@@ -73,7 +74,7 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
     let spans = if shell { vec![Span::new(0, 1).weight(sizes::SEMIBOLD)] } else { offers::marks(app, id, words) };
     let name = here.map_or_else(|| "Message".to_owned(), |session| (t().composer.composer.field_label)(display_name(&session.name, session.title.as_deref())));
     let list = offers::chosen(app, id);
-    let [edited, changed, sent, pasted, keyed, pressed] = [(); 6].map(|()| id.to_owned());
+    let [edited, changed, sent, pasted, keyed, pressed, chosen] = [(); 7].map(|()| id.to_owned());
     let mut input = text_input(edit, font)
         .key(KEY)
         .label(name)
@@ -94,7 +95,14 @@ pub fn field(app: &Atrium, id: &str, submit: fn(&mut Atrium, &str, &mut Tx), cx:
             keep(app, &changed, tx);
         })
         .on_input_paste(move |app: &mut Atrium, content, tx| (session(app, &pasted).is_some() || is_run(app, &pasted)) && files::paste(app, &pasted, content, tx))
-        .on_submit(move |app: &mut Atrium, tx: &mut Tx| submit(app, &sent, tx));
+        .on_submit(move |app: &mut Atrium, tx: &mut Tx| submit(app, &sent, tx))
+        // the pointer let go: what was selected with it is copied, when the settings say so (`CopyOnSelect.tsx`)
+        .on_pressing_change(move |app: &mut Atrium, pressing, tx| {
+            if !pressing && let Some(draft) = app.message_box.drafts.get(&chosen) {
+                let words = draft.edit.selected().to_owned();
+                copy_selected(app, &words, tx);
+            }
+        });
     if let Some(line) = list {
         input = input.controls(offers::list_key(id)).active_descendant(line);
     }
