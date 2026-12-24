@@ -688,6 +688,7 @@ mod system {
             let _ = self.view.load_url(url);
         }
 
+        #[cfg(debug_assertions)]
         pub(super) fn view(&self) -> &wry::WebView {
             &self.view
         }
