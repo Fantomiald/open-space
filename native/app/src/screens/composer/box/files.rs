@@ -377,7 +377,7 @@ pub(super) fn strip(app: &Atrium, id: &str) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.attachments;
-    let tile = || el().h(SIDE).radius(sizes::RADIUS_MD).clip_rounded(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2);
+    let tile = || el().w_fit().h(SIDE).radius(sizes::RADIUS_MD).clip_rounded(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2);
     let items = files.items.iter().map(|item| {
         let key = format!("file-{}", item.id);
         let shown = match &item.what {
@@ -402,7 +402,7 @@ pub(super) fn strip(app: &Atrium, id: &str) -> Option<El> {
         let tile = tile().key("file-coming").w(SIDE).role("listitem").label(words.preparing);
         if app.look.choice().reduce_motion { tile } else { tile.looping(LoopSpec::opacity(2.0, 0.0, 0.4, 1.0)) }
     });
-    Some(row().w_full().pt(12.0).px(12.0).gap(8.0).scroll_x().role("list").label(words.label).children(items).children(coming))
+    Some(row().key("box-files").w_full().pt(12.0).px(12.0).gap(8.0).scroll_x().role("list").label(words.label).children(items).children(coming))
 }
 
 fn named(item: &File, theme: &Theme) -> El {

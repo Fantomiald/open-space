@@ -87,6 +87,12 @@ impl MessageBox {
         self.draft(id).edit.replace_text(words);
     }
 
+    /// As if what was sent had been so for longer.
+    #[cfg(test)]
+    fn age(&mut self, by: Duration) {
+        self.sent.iter_mut().for_each(|sent| sent.age(by));
+    }
+
     /// The files that wait in the box of `id`, by number.
     #[cfg(test)]
     fn files(&self, id: &str) -> Vec<u64> {
@@ -143,7 +149,7 @@ impl Place for MessageBox {
             Change::Store(store::Change::Sessions | store::Change::Session(_) | store::Change::Machines) | Change::Teams(teams::Change::Pipelines) => {
                 app.message_box.people.get_mut().clear();
             }
-            Change::Store(store::Change::Server) if app.state.gone() => send::give_back(app, tx),
+            Change::Store(store::Change::Server) if app.state.gone() => send::give_back(app, None, tx),
             Change::Store(store::Change::Server) => send::again(app),
             Change::Desk(desk::Change::Shown) => follow(app, tx),
             _ => {}

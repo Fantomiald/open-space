@@ -42,16 +42,17 @@ pub(super) fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     let c = &app.look.theme.colors;
     let draft = app.message_box.drafts.get(id);
     let focused = draft.is_some_and(|draft| draft.edit.focused);
-    let mut inside = col().w_full();
+    // always there: what comes and goes in it does not move the field, which is known by its place
+    let mut top = col().w_full();
     if let Some(note) = draft.and_then(|draft| draft.note) {
         let words = text(note).font(sizes::SMALL).color(c.text_secondary).wrap().a11y_hidden();
-        inside = inside.child(el().w_full().px(14.0).pt(8.0).role("status").label(note).child(words));
+        top = top.child(el().key("box-note").w_full().px(14.0).pt(8.0).role("status").label(note).child(words));
     }
     let session = session(app, id);
     if let Some(session) = session {
-        inside = inside.children(above(app, session, cx));
+        top = top.children(above(app, session, cx));
     }
-    inside = inside.child(field(app, id, send::submit, cx));
+    let mut inside = col().w_full().child(top).child(field(app, id, send::submit, cx));
     if let Some(session) = session {
         inside = inside.child(under(app, session, cx));
     }
@@ -66,7 +67,7 @@ fn above(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> Vec<El> {
     let paused = is_paused(session);
     let mut lines = vec![];
     lines.extend(queue(app, session));
-    lines.push(blocks::pending(app, id, cx));
+    lines.push(col().key("box-pending").w_full().child(blocks::pending(app, id, cx)));
     if paused {
         lines.extend(session.paused_until.map(|until| pause(app, session, until)));
     }
@@ -79,7 +80,7 @@ fn above(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> Vec<El> {
         let band = cache_band(&format!("cache-{id}"), session, app.message_box.now, app.state.store.preferences(), open, &app.look.theme, clock(app), toggle);
         lines.extend(band);
     }
-    lines.push(dictation::note(app, id, cx));
+    lines.push(col().key("box-dictation").w_full().child(dictation::note(app, id, cx)));
     lines.extend(files::strip(app, id));
     lines
 }
@@ -153,16 +154,17 @@ fn queue(app: &Atrium, session: &Session) -> Option<El> {
             .child(tools)
     });
     let list = col().key(format!("queue-list-{id}")).w_full().max_h(144.0).gap(4.0).role("list").scroll(ScrollSpec::default()).children(items);
-    Some(lined(app, col().w_full().pl(14.0).pr(8.0).py(8.0).gap(4.0)).role("region").label(words.queue_label).child(head).child(list))
+    Some(lined(app, "box-queue", col().w_full().pl(14.0).pr(8.0).py(8.0).gap(4.0)).role("region").label(words.queue_label).child(head).child(list))
 }
 
 /// `el` with the hairline that parts it from what is under it.
-fn lined(app: &Atrium, el: El) -> El {
-    col().w_full().child(el).child(rune::el().w_full().h(sizes::BORDER).fill(app.look.theme.colors.tint_2))
+fn lined(app: &Atrium, key: &str, el: El) -> El {
+    col().key(key.to_owned()).w_full().child(el).child(rune::el().w_full().h(sizes::BORDER).fill(app.look.theme.colors.tint_2))
 }
 
 /// A line that says something of the session, with what can be done about it.
 struct Banner {
+    key: &'static str,
     icon: El,
     words: String,
     /// what tints it; none for a neutral one
@@ -182,7 +184,7 @@ impl Banner {
         let says = says.child(icons::sized(self.icon, sizes::ICON_SM)).child(words.shrink().min_w(0.0));
         let line = row().w_full().min_h(34.0).pl(12.0).pr(4.0).items_center().gap(8.0).fill(ground);
         let line = if self.long { line.flex_wrap().py(6.0) } else { line };
-        col().w_full().child(line.child(says).children(actions)).child(el().w_full().h(sizes::BORDER).fill(edge))
+        col().key(self.key).w_full().child(line.child(says).children(actions)).child(el().w_full().h(sizes::BORDER).fill(edge))
     }
 }
 
@@ -220,7 +222,7 @@ fn pause(app: &Atrium, session: &Session, until: f64) -> El {
     let words = &t().composer.composer;
     let preferences = home_preferences(app, session);
     let said = (words.at_limit)(&agent_name(here(session), preferences), &pause_time(until, app.message_box.now));
-    let banner = Banner { icon: icons::pause().color(c.permission), words: said, tone: Some(c.permission), long: true, role: "status" };
+    let banner = Banner { key: "box-pause", icon: icons::pause().color(c.permission), words: said, tone: Some(c.permission), long: true, role: "status" };
     let relay = relay(app, session).map(|relay| {
         let name = agent_name(&relay, preferences);
         action(app, format!("limit-relay-{}", session.id), &(words.go_on_with)(&name), Some(&(words.go_on_with_title)(&name)), c.permission, switch(session, &relay))
@@ -275,7 +277,7 @@ fn switching(app: &Atrium, session: &Session) -> Option<El> {
     let to = &session.pending_switch.as_ref()?.to;
     let words = &t().composer.composer;
     let name = agent_name(to, app.state.store.home(session.machine.as_deref()).preferences.as_deref());
-    let banner = Banner { icon: logo(app, to), words: (words.pending_switch)(&name), tone: None, long: true, role: "status" };
+    let banner = Banner { key: "box-switch", icon: logo(app, to), words: (words.pending_switch)(&name), tone: None, long: true, role: "status" };
     let stay = action(
         app,
         format!("switch-cancel-{}", session.id),
@@ -296,7 +298,7 @@ fn origin(app: &Atrium, session: &Session) -> Option<El> {
     let (home, running) = (agent_name(&origin.agent, preferences), agent_name(here(session), preferences));
     let waits = origin.back_at.filter(|at| *at > app.message_box.now);
     let said = waits.map_or_else(|| (words.is_back)(&home), |at| (words.meanwhile)(&running, &home, &pause_time(at, app.message_box.now)));
-    let banner = Banner { icon: logo(app, here(session)), words: said, tone: None, long: true, role: "status" };
+    let banner = Banner { key: "box-origin", icon: logo(app, here(session)), words: said, tone: None, long: true, role: "status" };
     let actions = waits.is_none().then(|| {
         let id = &session.id;
         let back = action(app, format!("origin-back-{id}"), &(words.back_to)(&home), Some(&(words.back_to_title)(&home)), ink, switch(session, &origin.agent));
@@ -320,7 +322,7 @@ fn compact_hint(app: &Atrium, session: &Session) -> Option<El> {
     let words = &t().session.context;
     let context = session.context.as_ref()?;
     let percent = js::round(context.used as f64 / context.max as f64 * 100.0).min(100.0);
-    let banner = Banner { icon: icons::alert().color(tone), words: (words.level)(&(t().common.percent)(percent)), tone: Some(tone), long: false, role: "note" };
+    let banner = Banner { key: "box-compact", icon: icons::alert().color(tone), words: (words.level)(&(t().common.percent)(percent)), tone: Some(tone), long: false, role: "note" };
     let asked = ClientMessage::Send { session_id: session.id.clone(), text: words.compact_command.to_owned(), images: None, files: None };
     let compact = action(app, format!("compact-{}", session.id), words.compact, None, tone, asked);
     let hide = icon_button(format!("compact-hide-{}", session.id), words.hide, icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {

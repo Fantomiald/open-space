@@ -20,8 +20,10 @@ use super::{commands, keep, say, session, write};
 use crate::Atrium;
 use crate::screens::shared::marks::can;
 
-/// How long a message is held with the server there: refused, it would be said by then.
-const HELD: Duration = Duration::from_secs(10);
+/// How long a message is held with the server there: more than the 45 s after which the link leaves one that is silent.
+const HELD: Duration = Duration::from_secs(60);
+/// An error said this long after a message may be about it.
+const REFUSED: Duration = Duration::from_secs(10);
 /// How often what is held is looked at.
 const LOOK: Duration = Duration::from_millis(250);
 
@@ -34,6 +36,13 @@ pub(super) struct Sent {
     at: Instant,
     /// it is in the box again, with these files
     back: Option<Vec<u64>>,
+}
+
+#[cfg(test)]
+impl Sent {
+    pub fn age(&mut self, by: Duration) {
+        self.at = self.at.checked_sub(by).expect("a time after the start of the computer");
+    }
 }
 
 /// What the text of a box asks for.
@@ -161,11 +170,11 @@ pub(super) fn put_before(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
     keep(app, id, tx);
 }
 
-/// Puts what may be lost back in its box, before what was typed since.
-pub(super) fn give_back(app: &mut Atrium, tx: &mut Tx) {
+/// Puts what may be lost back in its box, before what was typed since: all that is held when the server is gone.
+pub(super) fn give_back(app: &mut Atrium, since: Option<Duration>, tx: &mut Tx) {
     settle(app, tx);
     let mut sent = std::mem::take(&mut app.message_box.sent);
-    for one in sent.iter_mut().rev().filter(|one| one.back.is_none()) {
+    for one in sent.iter_mut().rev().filter(|one| one.back.is_none() && since.is_none_or(|since| one.at.elapsed() < since)) {
         one.at = Instant::now();
         put_before(app, &one.session, &one.text, tx);
         let files = std::mem::take(&mut one.files);
@@ -189,7 +198,7 @@ pub(super) fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
     }
     let refused = serde_json::from_str::<serde_json::Value>(message).is_ok_and(|said| said["t"] == "toast" && said["kind"] == "error");
     if refused {
-        give_back(app, tx);
+        give_back(app, Some(REFUSED), tx);
     }
 }
 

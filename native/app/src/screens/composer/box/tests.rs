@@ -372,6 +372,20 @@ mod sending {
         assert_eq!(desk.text("a"), "precious");
     }
 
+    /// The link leaves a server that says nothing after 45 s: what was sent to it meanwhile never arrived.
+    #[test]
+    fn a_message_sent_to_a_frozen_server_comes_back_when_it_is_left() {
+        let mut desk = Desk::two();
+        desk.types("precious");
+        desk.key(Key::Enter);
+        desk.window.rt.state.message_box.age(Duration::from_secs(45));
+        desk.window.frame();
+        desk.hears(&json!({ "t": "toast", "kind": "error", "text": "Something else failed" }));
+        assert_eq!(desk.text("a"), "", "an error long after is not about it");
+        desk.gone();
+        assert_eq!(desk.text("a"), "precious");
+    }
+
     #[test]
     fn one_given_back_that_had_arrived_leaves_the_box_again() {
         let mut desk = Desk::two();
