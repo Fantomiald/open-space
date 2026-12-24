@@ -18,10 +18,7 @@ const ALLOWED_NAMES = [
   'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE',
 ] as const;
 
-/** Extra variable names the user explicitly lets through (OFFICE_ENV_PASSTHROUGH="GH_TOKEN,AWS_PROFILE"). */
-export function parsePassthrough(raw: string | undefined): string[] {
-  return (raw ?? '').split(',').map((name) => name.trim()).filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !name.startsWith('ANTHROPIC_'));
-}
+export { parsePassthrough } from '../shared/config.ts';
 
 /**
  * `npm start` puts the bridge's own tools first in PATH: <dir>/node_modules/.bin for the project and every parent folder,

@@ -3,25 +3,11 @@
 // session) and restarts on a new version when asked; it tells the bridge about that new version. It also seals and
 // opens the values of the keys vault (server/vault.ts) with safeStorage, which only the app's main process has. Absent
 // when the bridge runs on its own (npm start).
-import type { AppUpdate } from '../shared/protocol.ts';
+import type { AppMessage, AppNews } from '../shared/app-port.ts';
 import type { KeysStorage } from '../shared/secrets.ts';
 import type { Cipher } from './vault.ts';
 
-/** From the bridge to the app. */
-export type AppMessage =
-  | { t: 'ready'; link: string }
-  | { t: 'notify'; title: string; body: string; sessionId: string }
-  | { t: 'restart' }
-  | { t: 'check' }
-  | { t: 'seal'; id: number; text: string }
-  | { t: 'open'; id: number; sealed: string[] };
-
-/** From the app to the bridge: `sealed` in base64, null when sealing failed; `texts` null where a value could not be opened. */
-export type AppNews =
-  | { t: 'update'; update: AppUpdate }
-  | { t: 'shutdown' }
-  | { t: 'sealed'; id: number; sealed: string | null }
-  | { t: 'opened'; id: number; texts: (string | null)[] };
+export type { AppMessage, AppNews };
 
 interface ParentPort {
   postMessage(message: AppMessage): void;
