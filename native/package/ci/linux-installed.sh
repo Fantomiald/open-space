@@ -12,7 +12,9 @@ install() {
 }
 
 libraries() {
-  ! ldd /opt/Atrium/atrium /opt/Atrium/atrium-webview /opt/Atrium/resources/node | grep "not found"
+  # ldd fails on a program that is not there, not on a library that is not
+  ldd /opt/Atrium/atrium /opt/Atrium/atrium-webview /opt/Atrium/resources/node >/tmp/libraries || return 1
+  ! grep "not found" /tmp/libraries
 }
 
 remove() {
