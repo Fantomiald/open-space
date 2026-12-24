@@ -396,6 +396,7 @@ fn picture_end(bytes: &[u8]) -> Option<&'static str> {
 /// A copy of a picture, in a new folder nobody else on the computer can read or guess.
 fn copy(bytes: &[u8], end: &str) -> std::io::Result<std::path::PathBuf> {
     let folder = std::env::temp_dir().join(format!("atrium-{}", super::shelf::token()));
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);

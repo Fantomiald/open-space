@@ -3,7 +3,9 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use atrium_core::words;
-use rune::{App, AppHandle, Label, MenuItem, Tray, TrayItem, Tx};
+#[cfg(any(target_os = "macos", test))]
+use rune::MenuItem;
+use rune::{App, AppHandle, Label, Tray, TrayItem, Tx};
 #[cfg(not(target_os = "macos"))]
 use rune::{TrayEvent, TrayIcon, TraySpec};
 
@@ -208,6 +210,8 @@ fn text(language: &str, label: Label<'_>) -> String {
     }
 }
 
+// only macOS has the menu: the installed app has none on Windows either
+#[cfg(any(target_os = "macos", test))]
 fn view_items(language: &str) -> Vec<MenuItem<Atrium>> {
     let (reset, zoom_in_text, zoom_out_text, full_screen) =
         if language == "fr" { ("Taille réelle", "Zoomer", "Dézoomer", "Basculer en mode plein écran") } else { ("Actual Size", "Zoom In", "Zoom Out", "Toggle Full Screen") };
@@ -220,22 +224,27 @@ fn view_items(language: &str) -> Vec<MenuItem<Atrium>> {
     ]
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn accelerated(title: &str, id: &str, action: fn(&mut Atrium, &mut Tx), keys: &str) -> MenuItem<Atrium> {
     MenuItem::new(title, action).id(id).menu("View").key_equivalent(keys.parse().expect("a valid menu shortcut"))
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn zoom_reset(app: &mut Atrium, _: &mut Tx) {
     app.look.zoom_reset();
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn zoom_in(app: &mut Atrium, _: &mut Tx) {
     app.look.zoom_by(1);
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn zoom_out(app: &mut Atrium, _: &mut Tx) {
     app.look.zoom_by(-1);
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn toggle_full_screen(_: &mut Atrium, tx: &mut Tx) {
     tx.toggle_full_screen();
 }

@@ -76,6 +76,7 @@ impl Releases {
     }
 
     /// Publishes `version` for macOS, the zip of both chips being `body`.
+    #[cfg(target_os = "macos")]
     fn mac(&self, version: &str, body: &[u8]) {
         let (intel, arm) = (format!("Atrium-{version}-mac.zip"), format!("Atrium-{version}-arm64-mac.zip"));
         self.put("/latest/download/latest-mac.yml", Reply::Body(yml(version, &[(&intel, body), (&arm, body)]).into_bytes()));
