@@ -5,6 +5,7 @@ use atrium_core::Part;
 use atrium_core::net::link::{self, Link, News};
 use atrium_core::protocol;
 use atrium_core::state::store::Connection;
+use atrium_core::words::t;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
@@ -23,52 +24,59 @@ fn message(value: serde_json::Value) -> News {
     News::Message(Box::new(protocol::parse(&value.to_string()).expect("a message")))
 }
 
-/// Frames until the accessibility tree says `words`: news comes from a thread of its own.
-fn says(rt: &mut Runtime<Atrium>, words: &str) {
-    let until = Instant::now() + Duration::from_secs(10);
+/// Frames until `done`: news comes from a thread of its own.
+fn until(rt: &mut Runtime<Atrium>, what: &str, done: impl Fn(&Runtime<Atrium>) -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
     loop {
         rt.frame(1.0 / 60.0);
-        let tree = rt.accessibility_json().to_string();
-        if tree.contains(words) {
+        if done(rt) {
             return;
         }
-        assert!(Instant::now() < until, "{words:?} is not said: {tree}");
+        assert!(Instant::now() < end, "never {what}: {}", rt.accessibility_json());
         std::thread::sleep(Duration::from_millis(5));
     }
 }
 
+/// Frames until the accessibility tree says `words`.
+fn says(rt: &mut Runtime<Atrium>, words: &str) {
+    until(rt, words, |rt| rt.accessibility_json().to_string().contains(words));
+}
+
 #[test]
 fn the_window_has_four_places() {
-    let (rt, _send) = window(None);
+    let (mut rt, _send) = window(None);
+    hears(&mut rt, json!({ "t": "hello", "sessions": [session("a")] }));
     // left, top, right, bottom
-    let [list, feed, composer, panel] = ["list", "conversation", "composer", "mod"].map(|place| {
+    let [rail, list, feed, composer] = ["rail-void", "list", "conversation", "composer"].map(|place| {
         let [x, y, w, h] = rt.presented(place).expect(place).0;
         [x, y, x + w, y + h]
     });
-    assert!(list[2] <= feed[0] && feed[2] <= panel[0], "side by side: {list:?} {feed:?} {panel:?}");
+    assert!(rail[2] <= list[0] && list[2] <= feed[0] && feed[2] <= 1200.0, "side by side: {rail:?} {list:?} {feed:?}");
     assert!(composer[1] < 800.0 && feed[3] <= composer[1], "the box under the conversation: {feed:?} {composer:?}");
     assert!(feed[3] - feed[1] > 500.0, "the conversation has the room: {feed:?}");
 }
 
 #[test]
-fn a_line_says_whether_the_server_is_there() {
+fn a_mark_says_that_the_server_is_not_there() {
     let (mut rt, send) = window(None);
-    says(&mut rt, "Connecting to the server");
+    let away = t().common.header.disconnected;
+    let is_back = |rt: &mut Runtime<Atrium>| until(rt, "no mark", |rt| !rt.accessibility_json().to_string().contains(away));
+    says(&mut rt, away);
     send.unbounded_send(message(json!({ "t": "hello", "sessions": [{ "id": "a", "name": "A", "title": null, "state": "wait" }] }))).unwrap();
-    says(&mut rt, "connected");
+    is_back(&mut rt);
     assert_eq!(rt.state.state.opened(), Some("a"), "the first session is opened");
     send.unbounded_send(News::Gone).unwrap();
-    says(&mut rt, "The Atrium server is gone. Trying again.");
+    says(&mut rt, away);
     send.unbounded_send(message(json!({ "t": "hello", "sessions": [] }))).unwrap();
-    says(&mut rt, "connected");
+    is_back(&mut rt);
 }
 
 #[test]
 fn a_server_that_says_no_is_not_taken_for_one_that_is_gone() {
     let (mut rt, send) = window(None);
     send.unbounded_send(News::Refused).unwrap();
-    says(&mut rt, "The Atrium server is gone. Trying again.");
-    assert_eq!(rt.state.state.store.connection(), Connection::Unpaired);
+    until(&mut rt, "refused", |rt| rt.state.state.store.connection() == Connection::Unpaired);
+    assert!(rt.accessibility_json().to_string().contains(t().common.notices.unpaired));
 }
 
 #[test]
@@ -154,11 +162,14 @@ fn the_search_opens_on_the_conversation_that_has_the_keyboard() {
 }
 
 #[test]
-fn what_was_typed_before_there_was_a_session_is_for_the_first_one() {
+fn what_was_typed_before_there_was_a_session_stays_in_the_launcher() {
     let (mut rt, _send) = window(None);
-    types(&mut rt, "message", "early");
+    types(&mut rt, "launcher-field", "early");
     hears(&mut rt, json!({ "t": "hello", "sessions": [session("a")] }));
-    assert_eq!(rt.state.message_box.text("a"), "early");
+    assert_eq!(rt.state.message_box.text("a"), "");
+    rt.update(|app, tx| app.close("a", tx));
+    draw(&mut rt);
+    assert!(rt.find("launcher-field").is_some() && rt.accessibility_json().to_string().contains("early"));
 }
 
 #[test]

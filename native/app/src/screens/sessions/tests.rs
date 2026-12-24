@@ -485,6 +485,8 @@ fn its_edge_makes_the_list_wider_and_a_double_press_gives_the_width_back() {
     served.window.rt.pointer_up(x + 900.0, y);
     served.settle();
     assert_eq!(super::width(&served.window.rt.state), Some(480.0));
+    // it went with the edge
+    let (x, y) = served.middle("list-resize");
     served.window.rt.pointer_down(x, y);
     served.window.rt.pointer_up(x, y);
     served.window.rt.pointer_down(x, y);

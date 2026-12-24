@@ -448,16 +448,28 @@ mod tests {
     use futures::channel::mpsc::{UnboundedSender, unbounded};
     use rune::native_view::cutout::ClipMask;
     use rune::native_view::draw::AppliedState;
-    use rune::{Env, Runtime};
+    use rune::{Cx, El, Env, Runtime, col, el, row};
     use serde_json::{Value, json};
 
     use super::{ModWindows, PATIENCE, Page};
-    use crate::{Atrium, app};
+    use crate::{Atrium, Place, app};
+
+    /// The panel at the right of an empty window.
+    fn panel(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+        let beside = |app: &Atrium, cx: &mut Cx<Atrium>| row().w_full().h_full().child(el().grow(1.0)).child(col().w(320.0).h_full().child(ModWindows::view(app, cx)));
+        crate::frame(beside, app, cx)
+    }
 
     fn window() -> (Runtime<Atrium>, UnboundedSender<News>) {
+        window_at(1.0)
+    }
+
+    fn window_at(scale: f32) -> (Runtime<Atrium>, UnboundedSender<News>) {
         let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
         let (send, news) = unbounded();
-        let mut rt = app(Atrium::new(outbox, news, None, None::<Part>)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+        let mut app = app(Atrium::new(outbox, news, None, None::<Part>));
+        app.spec.view = panel;
+        let mut rt = app.headless_runtime((1200., 800.), Env { system_dark: true, scale });
         rt.frame(0.0);
         (rt, send)
     }
@@ -512,7 +524,7 @@ mod tests {
     fn without_a_mod_a_line_says_so_and_nothing_is_held_for_a_page() {
         let (mut rt, send) = window();
         tell(&send, json!({ "t": "hello", "sessions": [], "mods": [] }));
-        says(&mut rt, "connected");
+        until(&mut rt, "connected", |rt| rt.state.connected);
         says(&mut rt, "No mod");
         assert!(rt.native_views().is_empty());
     }
@@ -670,7 +682,7 @@ mod tests {
         let (mut rt, send) = window();
         tell(&send, json!({ "t": "hello", "sessions": [{ "id": "a", "name": "Count the lines", "state": "wait" }], "mods": mods(1) }));
         says(&mut rt, why);
-        says(&mut rt, "Count the lines");
+        until(&mut rt, "the session", |rt| rt.state.state.sessions().len() == 1);
         settle(&mut rt);
         // the words are longer than the panel is wide: all of them must be there to read
         let [_, _, _, height] = rt.presented("mod-line").expect("the line").0;
@@ -688,10 +700,7 @@ mod tests {
 
     #[test]
     fn the_page_is_given_the_size_of_its_place_in_pixels() {
-        let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
-        let (send, news) = unbounded();
-        let mut rt = app(Atrium::new(outbox, news, None, None::<Part>)).headless_runtime((1200., 800.), Env { system_dark: true, scale: 2.0 });
-        rt.frame(0.0);
+        let (mut rt, send) = window_at(2.0);
         tell(&send, json!({ "t": "hello", "sessions": [], "mods": mods(1) }));
         until(&mut rt, "a place for the page", |rt| !rt.native_views().is_empty());
         settle(&mut rt);

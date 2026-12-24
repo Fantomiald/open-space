@@ -30,7 +30,7 @@ use atrium_core::words::t;
 use futures::channel::mpsc::UnboundedReceiver;
 use rune::{App, AppSpec, Cx, El, Ime, KeyEvent, SharedWindowSpec, Tx, Waker, col, el};
 
-use crate::screens::window::{out::Out, root::Root};
+use crate::screens::window::{out::Out, root::Root, root::open_link};
 
 /// The key of the main window.
 pub const MAIN: &str = "main";
@@ -303,7 +303,7 @@ pub fn app(atrium: Atrium) -> App<Atrium> {
     spec.on_key = Some(key);
     spec.fonts = theme::sizes::FONTS;
     spec.families = theme::sizes::FAMILIES;
-    theme::dressed(atrium, |atrium| spec.with_state(atrium).on_ime(composed))
+    theme::dressed(atrium, |atrium| spec.with_state(atrium).on_ime(composed).on_open_url(open_link))
 }
 
 /// Another window on the same state: `window::out` draws it from its key.

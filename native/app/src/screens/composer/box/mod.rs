@@ -99,7 +99,7 @@ fn send(app: &mut Atrium, session: &str, _: &mut Tx) {
 }
 
 impl Place for MessageBox {
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
         if *change != Change::Desk(desk::Change::Shown) {
             return;
         }
@@ -127,7 +127,11 @@ impl Place for MessageBox {
             }
         }
         if lost {
-            boxes.draft(app.state.opened().unwrap_or_default()).note = Some(REMOVED);
+            match app.state.opened() {
+                Some(open) => boxes.draft(open).note = Some(REMOVED),
+                // no box shows to say it above
+                None => app.act(tx, |desk| desk.toast(desk::ToastKind::Error, REMOVED)),
+            }
         }
     }
 }
@@ -488,6 +492,6 @@ mod tests {
         let mut window = window(&outbox);
         type_(&mut window, "half a message");
         window.hears(&json!({ "t": "forgotten", "sessionId": "a" }));
-        assert!(window.names("status").iter().any(|said| said == "That session was removed, with the text not sent."));
+        assert!(window.rt.accessibility_json().to_string().contains("That session was removed, with the text not sent."));
     }
 }

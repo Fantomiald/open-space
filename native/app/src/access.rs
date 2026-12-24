@@ -83,8 +83,8 @@ mod tests {
             Some("conversation")
         } else if element.path.contains("/composer") {
             Some("composer")
-        } else if element.path.contains("/mod") {
-            Some("mod")
+        } else if element.path.contains("/rail-") {
+            Some("rail")
         } else {
             None
         }
@@ -100,7 +100,7 @@ mod tests {
             order.extend(region(&window));
         }
         order.dedup();
-        assert_eq!(order[..5], ["list", "conversation", "composer", "mod", "list"]);
+        assert_eq!(order[..5], ["list", "conversation", "composer", "rail", "list"]);
     }
 
     #[test]
