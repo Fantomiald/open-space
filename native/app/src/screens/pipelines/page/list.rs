@@ -5,16 +5,16 @@ use atrium_core::protocol::{LibraryAgent, Team, TeamRun};
 use atrium_core::state::list::labels::Words;
 use atrium_core::state::teams::runs::live_counts;
 use atrium_core::words::t;
-use rune::{Color, Current, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Current, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 
 use super::{Asked, NEW, add_agent, allowed, ask, current, detail, duplicate, pick, pipelines, switch_to};
 use crate::icons::marks::MarkSize;
-use crate::kit::{Button, Choice, Tone, frames, segmented, shown};
+use crate::kit::{Button, Tone, frames, shown};
 use crate::screens::accounts::agents;
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::shared::marks::{session_face, team_face};
-use crate::theme::{Colors, sizes};
+use crate::theme::{Colors, Theme, sizes};
 use crate::{Atrium, icons};
 
 /// Of the list, and of the panel beside the canvas.
@@ -23,7 +23,7 @@ pub(super) const SIDE: f32 = 268.0;
 pub(super) fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let page = &app.pipelines;
     let words = &t().teams;
-    let small = media::is_small(cx.window_width());
+    let small = !media::is_wide(cx.window_width());
     let opened = if page.agents { page.agent.is_some() } else { page.shown.is_some() };
     let body = row().key("pipelines").w_full().h_full().min_h(0.0).gap(sizes::GAP).role("region").label(if page.agents { words.agents.title } else { words.title });
     let body = body.children((!small || !opened).then(|| side(app, small, cx)));
@@ -74,15 +74,15 @@ fn side(app: &Atrium, small: bool, cx: &mut Cx<Atrium>) -> El {
     let c = &theme.colors;
     let words = &t().teams;
     let page = &app.pipelines;
-    let views = vec![Choice::new("missions", words.views.missions).icon(icons::pipeline()), Choice::new("agents", words.views.agents).icon(icons::agent())];
-    let views = segmented("pipes-view", words.title, views, Some(usize::from(page.agents))).on_choose(|app: &mut Atrium, at, _| switch_to(app, at == 1)).build(theme);
+    let views = [("missions", words.views.missions, Some(icons::pipeline())), ("agents", words.views.agents, Some(icons::agent()))];
+    let views = tabs("pipes-view", words.title, views, Some(usize::from(page.agents)), true, theme, |app: &mut Atrium, at, _| switch_to(app, at == 1));
     let new = allowed(app, "saveTeam").then(|| {
         let (key, name) = if page.agents { ("pipe-new-agent", words.agents.add) } else { ("pipe-new", words.add) };
         let agents = page.agents;
         let press = move |app: &mut Atrium, tx: &mut Tx| if agents { add_agent(app, tx) } else { pick(app, Some(NEW), tx) };
         new_button(key, name, !page.agents && page.shown.as_deref() == Some(NEW), c).on_press(press).build()
     });
-    let rows = if page.agents { agent_rows(app) } else { rows(app, small, cx) };
+    let rows = if page.agents { agent_rows(app) } else { rows(app, cx) };
     let name = if page.agents { words.agents.title } else { words.title };
     let list = col().key("pipe-list").w_full().grow(1.0).min_h(0.0).px(8.0).pb(8.0).gap(2.0).scroll(ScrollSpec::default()).role("navigation").label(name).children(rows);
     let frame = col().key("pipe-side-list").h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).linear_gradient(std::f32::consts::PI, theme.nav_fill());
@@ -91,11 +91,47 @@ fn side(app: &Atrium, small: bool, cx: &mut Cx<Atrium>) -> El {
     frame.border(1.0, c.border).child(views).children(new.map(|new| row().w_full().px(8.0).pb(6.0).child(new))).child(list)
 }
 
+/// A segmented choice as wide as its column, which the shared one never is; `even`: each as wide as the others.
+pub(super) fn tabs<const N: usize>(
+    key: &str,
+    name: &str,
+    choices: [(&str, &str, Option<El>); N],
+    chosen: Option<usize>,
+    even: bool,
+    theme: &Theme,
+    choose: impl Fn(&mut Atrium, usize, &mut Tx) + 'static,
+) -> El {
+    let c = &theme.colors;
+    let mut control = headless::Segmented::new(key).label(name).selected_opt(chosen).wrap(true).on_select_tx(move |app: &mut Atrium, at, _: &str, tx| choose(app, at, tx));
+    for (at, (id, words, icon)) in choices.into_iter().enumerate() {
+        let on = chosen == Some(at);
+        let ink = if on { c.text } else { c.text_muted };
+        let body = row().h(sizes::HEIGHT_SMALL).px(6.0).gap(6.0).center().radius(sizes::RADIUS_SM).grow(1.0).hover_group().cursor(Cursor::Pointer);
+        let body = if even { body.w(0.0).min_w(0.0) } else { body };
+        let body = if on { body.fill(c.tint_2) } else { body };
+        let body = body.children(icon.map(|icon| icons::sized(icon, sizes::ICON_SM).color(ink).group_color(c.text)));
+        let said = text(words.to_owned()).font(sizes::LABEL).color(ink).group_color(c.text).a11y_hidden();
+        let body = body.child(if even { said.truncate().shrink() } else { said });
+        control = control.item(headless::SegmentedItem::new(id, words).visual(body.key(format!("{key}-{id}")).focus_ring(2.0, -2.0, c.focus)));
+    }
+    control.container(row().key(key.to_owned()).w_full().padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2)).build()
+}
+
 /// The button that makes one, at the head of a list: its cross is on the accent.
 fn new_button(key: &str, name: &str, on: bool, c: &Colors) -> headless::Button {
-    let cross = row().size(16.0, 16.0).center().radius(8.0).fill(c.accent).child(icons::sized(icons::plus(), 10.0).color(c.accent_text));
+    let cross = row().size(16.0, 16.0).center().radius(sizes::RADIUS_XS).fill(c.accent).child(icons::sized(icons::plus(), 10.0).color(c.accent_text));
     let ink = if on { c.text } else { c.text_secondary };
-    let body = row().key(key.to_owned()).w_full().h(32.0).px(8.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).hover_fill(c.panel_raised).focus_ring(2.0, -2.0, c.focus);
+    let body = row()
+        .key(key.to_owned())
+        .w_full()
+        .h(sizes::HEIGHT_LARGE)
+        .px(8.0)
+        .gap(8.0)
+        .items_center()
+        .radius(sizes::RADIUS_MD)
+        .border(1.0, c.border)
+        .hover_fill(c.panel_raised)
+        .focus_ring(2.0, -2.0, c.focus);
     let body = if on { body.fill(c.panel_raised) } else { body };
     let body = body.child(cross).child(text(name.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(ink).a11y_hidden());
     headless::Button::new(body).label(name.to_owned()).pressed(on)
@@ -107,9 +143,9 @@ fn line(key: String, on: bool, c: &Colors) -> El {
     if on { line.fill(c.tint_2).current(Current::Page) } else { line.hover_fill(c.tint_1) }
 }
 
-fn rows(app: &Atrium, small: bool, cx: &mut Cx<Atrium>) -> Vec<El> {
+fn rows(app: &Atrium, cx: &mut Cx<Atrium>) -> Vec<El> {
     let runs = &app.state.teams.pipelines().runs;
-    let shown = if small { app.pipelines.shown.clone() } else { current(app) };
+    let shown = current(app);
     pipelines(app)
         .iter()
         .map(|team| {
@@ -125,7 +161,7 @@ fn pipeline_row(app: &Atrium, team: &Team, last: Option<&TeamRun>, on: bool, cx:
     let words = &t().teams;
     let key = format!("pipe-{}", team.id);
     let counts = live_counts(&team.id, &app.state.teams.pipelines().runs, app.state.sessions(), app.state.store.seen());
-    let live = (counts.live > 0).then(|| match (counts.failed, counts.asking) {
+    let live = (counts.live > 0).then_some(match (counts.failed, counts.asking) {
         (0, 0) => (words.pipes.live, c.working),
         (0, _) => (words.pipes.live, c.permission),
         _ => (words.pipes.failed, c.error),
@@ -221,4 +257,3 @@ fn agent_row(app: &Atrium, agent: &LibraryAgent) -> El {
 pub(super) fn dot(tone: Color) -> El {
     el().size(7.0, 7.0).radius(3.5).fill(tone)
 }
-

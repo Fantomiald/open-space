@@ -9,11 +9,11 @@ use atrium_core::state::teams::writer::Step;
 use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, LiveRegion, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
 
-use super::list::SIDE;
+use super::list::{SIDE, tabs};
 use super::{Detail, MAX_NAME, MAX_NOTE, NEW, View, allowed, cancel, change, create, describe, duplicate, follow, launch, open_launch, pick, runs};
 use crate::icons::fibre::fibre;
 use crate::kit::autosave::Status;
-use crate::kit::{Button, Choice, Dialog, Field, Opt, Popover, Tone, frames, icon_button, over, segmented, select, shown};
+use crate::kit::{Button, Dialog, Field, Opt, Popover, Tone, frames, icon_button, over, select, shown};
 use crate::screens::menus::{FolderPickerProps, Item, MenuItems, folder_picker, menu_under};
 use crate::screens::pipelines::graph;
 use crate::theme::{Theme, sizes};
@@ -55,7 +55,7 @@ pub(super) fn draw(app: &Atrium, detail: &Detail, small: bool, cx: &mut Cx<Atriu
     let foot = (detail.id == NEW && manages).then(|| {
         let quit = Button::new("pipe-cancel", t().teams.cancel).tone(Tone::Quiet).on_press(cancel).build(theme);
         let make = Button::new("pipe-create", t().teams.create).tone(Tone::Primary).on_press(create).build(theme);
-        col().w_full().child(frames::line(theme)).child(row().w_full().px(16.0).py(12.0).gap(8.0).justify_end().child(quit).child(make))
+        col().key("pipe-foot").w_full().child(frames::line(theme)).child(row().w_full().px(16.0).py(12.0).gap(8.0).justify_end().child(quit).child(make))
     });
     let work = if small && detail.view != View::Flow {
         let shown = match detail.view {
@@ -67,7 +67,16 @@ pub(super) fn draw(app: &Atrium, detail: &Detail, small: bool, cx: &mut Cx<Atriu
         let field = manages.then(|| row().pin(Some(0.0), None, Some(0.0), Some(12.0)).px(24.0).justify_center().child(row().w_full().max_w(576.0).child(describer(app, detail))));
         el().key("pipe-canvas").w_full().grow(1.0).min_h(0.0).fill(c.canvas).child(col().w_full().h_full().child(graph::editor(app, &detail.id, cx))).children(field)
     };
-    let sheet = frames::card(theme).grow(1.0).min_w(0.0).h_full().child(head).child(frames::line(theme)).children(alert).child(work).children(foot);
+    let sheet = frames::card(theme)
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .child(head)
+        .children(small.then(|| row().key("pipe-views").w_full().px(8.0).pb(8.0).fill(c.head).child(views(detail, theme))))
+        .child(frames::line(theme))
+        .children(alert)
+        .child(work)
+        .children(foot);
     let panel = (!small).then(|| match app.pipelines.step_panel {
         Some(step) => step(app, cx),
         None => panel(app, detail, manages, cx, &mut layer),
@@ -80,14 +89,14 @@ pub(super) fn draw(app: &Atrium, detail: &Detail, small: bool, cx: &mut Cx<Atriu
 fn panel(app: &Atrium, detail: &Detail, manages: bool, cx: &mut Cx<Atrium>, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let words = &t().teams;
-    let views = vec![Choice::new("settings", words.pipes.views.settings), Choice::new("runs", words.pipes.views.runs)];
+    let views = [("settings", words.pipes.views.settings, None), ("runs", words.pipes.views.runs, None)];
     let views = (detail.id != NEW).then(|| {
-        let views = segmented("pipe-side", words.title, views, Some(usize::from(detail.runs))).on_choose(|app: &mut Atrium, at, _| {
+        let views = tabs("pipe-side", words.title, views, Some(usize::from(detail.runs)), true, theme, |app: &mut Atrium, at, _| {
             if let Some(detail) = super::detail(app) {
                 detail.runs = at == 1;
             }
         });
-        row().w_full().pt(8.0).px(8.0).pb(6.0).child(views.build(theme))
+        row().w_full().pt(8.0).px(8.0).pb(6.0).child(views)
     });
     let inside = if detail.runs && detail.id != NEW { Some(runs::draw(app, &detail.id, cx)) } else { manages.then(|| settings(app, detail, cx, layer)) };
     let body = col().key("pipe-panel-body").w_full().grow(1.0).min_h(0.0).px(14.0).pt(12.0).pb(24.0).scroll(ScrollSpec::default()).children(inside);
@@ -120,9 +129,6 @@ fn head(app: &Atrium, detail: &Detail, small: bool, layer: &mut Vec<El>) -> El {
     if manages && (*saving.status() != Status::Saved || saving.just_saved()) {
         head = head.child(shown::save_note("pipe-saved", saving.status(), saving.just_saved(), theme));
     }
-    if small {
-        head = head.child(views(detail, theme));
-    }
     if manages {
         let more = icon_button("pipe-more", t().session.detail.more, icons::more()).build(theme);
         head = head.child(menu_under("pipe-more", more, more_menu));
@@ -136,19 +142,22 @@ fn head(app: &Atrium, detail: &Detail, small: bool, layer: &mut Vec<El>) -> El {
 /// With no room for a panel: the canvas, the runs or the settings.
 fn views(detail: &Detail, theme: &Theme) -> El {
     let words = &t().teams;
-    let mut list = vec![(View::Flow, Choice::new("flow", words.pipes.views.flow))];
-    if detail.id != NEW {
-        list.push((View::Runs, Choice::new("runs", words.pipes.views.runs)));
+    let (flow, runs, settings) = (("flow", words.pipes.views.flow, None), ("runs", words.pipes.views.runs, None), ("settings", words.pipes.views.settings, None));
+    // one being made has no run
+    if detail.id == NEW {
+        let kinds = [View::Flow, View::Settings];
+        return tabs("pipe-view", words.title, [flow, settings], kinds.iter().position(|kind| *kind == detail.view), true, theme, show(kinds));
     }
-    list.push((View::Settings, Choice::new("settings", words.pipes.views.settings)));
-    let (kinds, choices): (Vec<_>, Vec<_>) = list.into_iter().unzip();
-    let chosen = kinds.iter().position(|kind| *kind == detail.view);
-    let choose = move |app: &mut Atrium, at: usize, _: &mut Tx| {
-        if let (Some(detail), Some(kind)) = (super::detail(app), kinds.get(at)) {
-            detail.view = *kind;
+    let kinds = [View::Flow, View::Runs, View::Settings];
+    tabs("pipe-view", words.title, [flow, runs, settings], kinds.iter().position(|kind| *kind == detail.view), true, theme, show(kinds))
+}
+
+fn show<const N: usize>(kinds: [View; N]) -> impl Fn(&mut Atrium, usize, &mut Tx) {
+    move |app, at, _| {
+        if let Some(detail) = super::detail(app) {
+            detail.view = kinds[at];
         }
-    };
-    segmented("pipe-view", words.title, choices, chosen).on_choose(choose).build(theme)
+    }
 }
 
 fn more_menu(app: &Atrium) -> MenuItems {
@@ -161,7 +170,7 @@ fn more_menu(app: &Atrium) -> MenuItems {
         }
     };
     menu.item(Item::new(words.pipes.duplicate).key("duplicate").icon(icons::duplicate()).on_select(move |app: &mut Atrium, tx| duplicate(app, &input, tx)))
-        .item(Item::new(words.remove).key("remove").icon(icons::remove()).danger(true).on_select(remove))
+        .item(Item::new(words.remove).key("remove").icon(icons::remove()).danger(true).apart(false).on_select(remove))
 }
 
 /// The button that launches, and what is asked first: a task, and the account of this launch.
@@ -252,7 +261,7 @@ fn describer(app: &Atrium, detail: &Detail) -> El {
     };
     let icon = icons::sized(icons::sparkles(), sizes::ICON_SM).color(c.text_secondary);
     let shadow = |y, blur, color| Shadow { x: 0.0, y, blur, spread: 0.0, color, inset: false };
-    let field = row().key("pipe-describe-box").w_full().min_h(46.0).pl(14.0).pr(7.0).gap(8.0).items_center().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.tint_2);
+    let field = row().key("pipe-describe-box").w_full().min_h(46.0).pl(14.0).pr(7.0).gap(18.0).items_center().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.tint_2);
     let field = field.box_shadow(shadow(8.0, 24.0, c.shade_3)).box_shadow(shadow(1.0, 3.0, c.shade_2)).focus_within_ring(1.0, -1.0, c.tint_4).child(icon);
     if writing {
         let request = writer.map(|writer| writer.request.clone()).unwrap_or_default();
@@ -295,19 +304,18 @@ fn settings(app: &Atrium, detail: &Detail, cx: &mut Cx<Atrium>, layer: &mut Vec<
     let id = &detail.id;
     let line = |key: &'static str, name: &str, hint: &str, edit: &rune::TextEdit, max: usize, part: fn(&mut Detail) -> &mut rune::TextEdit, put: fn(&mut TeamInput, String)| {
         let id = id.clone();
-        let field = Field::new(key, name, edit)
-            .placeholder(hint)
-            .tall()
-            .on_edit(move |app: &mut Atrium| super::detail(app).map(part).expect("the field of the pipeline shown"))
-            .on_change(move |app: &mut Atrium, tx: &mut Tx| {
-                let Some(edit) = super::detail(app).map(part) else { return };
-                if js::len(&edit.text) > max {
-                    let cut = js::slice(&edit.text, 0, max);
-                    edit.replace_text(cut);
-                }
-                let typed = edit.text.clone();
-                set(app, &id, Some(key), tx, |draft| put(draft, typed));
-            });
+        let field =
+            Field::new(key, name, edit).placeholder(hint).tall().on_edit(move |app: &mut Atrium| super::detail(app).map(part).expect("the field of the pipeline shown")).on_change(
+                move |app: &mut Atrium, tx: &mut Tx| {
+                    let Some(edit) = super::detail(app).map(part) else { return };
+                    if js::len(&edit.text) > max {
+                        let cut = js::slice(&edit.text, 0, max);
+                        edit.replace_text(cut);
+                    }
+                    let typed = edit.text.clone();
+                    set(app, &id, Some(key), tx, |draft| put(draft, typed));
+                },
+            );
         field.build(theme)
     };
     let name = line("pipe-name", words.name, words.name_placeholder, &detail.name, MAX_NAME, |detail| &mut detail.name, |draft, typed| draft.name = typed);
@@ -330,11 +338,10 @@ fn settings(app: &Atrium, detail: &Detail, cx: &mut Cx<Atrium>, layer: &mut Vec<
 
     let spawned = detail.draft.spawned.clone().unwrap_or(SpawnedPolicy::Keep);
     let policies = &t().automata.spawned;
-    let choices = SPAWNED.iter().map(|policy| Choice::new(policy.as_str(), policies.options.get(policy.as_str()).unwrap_or_default())).collect();
     let of = id.clone();
-    let spawns = segmented("pipe-spawned", policies.title, choices, SPAWNED.iter().position(|policy| *policy == spawned))
-        .on_choose(move |app: &mut Atrium, at, tx| set(app, &of, None, tx, |draft| draft.spawned = SPAWNED.get(at).cloned()))
-        .build(theme);
+    let put = move |app: &mut Atrium, at: usize, tx: &mut Tx| set(app, &of, None, tx, |draft| draft.spawned = SPAWNED.get(at).cloned());
+    let choices = SPAWNED.each_ref().map(|policy| (policy.as_str(), policies.options.get(policy.as_str()).unwrap_or_default(), None));
+    let spawns = tabs("pipe-spawned", policies.title, choices, SPAWNED.iter().position(|policy| *policy == spawned), false, theme, put);
     let hint = if spawned == SpawnedPolicy::Hide { format!("{} {}", policies.hint, policies.hide_hint) } else { policies.hint.to_owned() };
 
     let rows = [
@@ -365,7 +372,10 @@ fn folder(app: &Atrium, detail: &Detail, cx: &mut Cx<Atrium>) -> El {
         FolderPickerProps { directories, value, placeholder: home_relative(home.roots.first().map_or("", String::as_str)), field: true }
     };
     let chosen = move |app: &mut Atrium, cwd: &str, tx: &mut Tx| set(app, &id, Some("pipe-folder"), tx, |draft| draft.cwd = cwd.to_owned());
-    folder_picker(app, "pipe-folder", &detail.folder, props, folder_edit, chosen, cx)
+    // the shared field has no edge
+    let c = &app.look.theme.colors;
+    let field = folder_picker(app, "pipe-folder", &detail.folder, props, folder_edit, chosen, cx);
+    row().w_full().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line).padding(1.0).child(field)
 }
 
 /// How a pipeline names an account: the one of this computer has no id of its own.

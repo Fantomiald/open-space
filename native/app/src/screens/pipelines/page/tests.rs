@@ -287,6 +287,7 @@ fn a_pipeline_is_made_once_it_has_what_it_needs() {
     page.click("pipe-new");
     page.click("pipe-create");
     assert!(page.tree().contains(t().teams.errors.name));
+    assert_eq!(page.rt.presented_focus_key(), Some("pipe-create"), "the keyboard stays where it was");
     page.click("pipe-name");
     page.types("Mine");
     let input = TeamInput { lead: protocol::TeamLead { name: "Lena".into(), ..Default::default() }, ..page.draft("") };
@@ -336,6 +337,24 @@ fn of_two_hundred_runs_the_last_five_are_shown_with_where_they_stand() {
     assert!(!desk.ui().teams_open && desk.shown().iter().any(|id| id == "lead"));
 }
 
+/// As on the page, whose tabs share the width of their column.
+#[test]
+fn the_tabs_fill_their_column() {
+    let page = Page::open();
+    let width = |key: &str| page.rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0[2];
+    for (one, other) in [("pipes-view-missions", "pipes-view-agents"), ("pipe-side-settings", "pipe-side-runs")] {
+        assert!((width(one) - width(other)).abs() < 1.0 && width(one) > 115.0, "{one}: {} and {}", width(one), width(other));
+    }
+}
+
+/// The three are not as long: each takes what its words need.
+#[test]
+fn what_becomes_of_the_sessions_is_written_whole() {
+    let page = Page::open();
+    let width = |key: &str| page.rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0[2];
+    assert!(width("pipe-spawned-close") > width("pipe-spawned-hide") + 10.0, "{} and {}", width("pipe-spawned-close"), width("pipe-spawned-hide"));
+}
+
 /// A step's script says which keys it needs: only their names are known here, and only their names can be read.
 #[test]
 fn no_key_is_ever_written_on_the_page() {
@@ -351,7 +370,7 @@ fn no_key_is_ever_written_on_the_page() {
 
 #[test]
 fn a_narrow_window_shows_the_list_or_the_pipeline() {
-    let mut page = Page::new((600.0, 800.0));
+    let mut page = Page::new((900.0, 800.0));
     page.teams(&[team(ONE, "Release")], &[]);
     page.rt.update(|app, tx| app.act(tx, |desk| desk.open_teams(true, None)));
     page.draw();
