@@ -7,14 +7,14 @@ use atrium_core::protocol::{Inspection, LimitKind, UsageLimit, UsageReport, Usag
 use atrium_core::rules::js;
 use atrium_core::state::list::labels::{Words, locale};
 use atrium_core::words::t;
-use rune::{Cx, El, TextStyle, col, el, row, text};
+use rune::{El, TextStyle, col, el, row, text};
 
 use super::{heading, note};
 use crate::Atrium;
 use crate::kit::digits;
 use crate::kit::shown::meter;
 use crate::screens::accounts::claude::reset_label;
-use crate::screens::changes::line_counts;
+use crate::screens::changes::counts;
 use crate::theme::{Theme, sizes};
 
 pub(super) fn report(answer: &Inspection) -> Option<&UsageReport> {
@@ -51,7 +51,7 @@ fn limit(key: String, of: &UsageLimit, now: f64, theme: &Theme) -> El {
 }
 
 /// The plan, and the rest.
-pub(super) fn draw(app: &Atrium, id: &str, report: &UsageReport, cx: &mut Cx<Atrium>) -> (String, El) {
+pub(super) fn draw(app: &Atrium, id: &str, report: &UsageReport) -> (String, El) {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.usage;
@@ -69,7 +69,7 @@ pub(super) fn draw(app: &Atrium, id: &str, report: &UsageReport, cx: &mut Cx<Atr
     let time = |span: f64| written(duration(&Words, span as i64));
     let facts = [
         [fact(words.cost, written(money(locale(), spent.cost_usd))), fact(words.duration, time(spent.duration_ms))],
-        [fact(words.api_time, time(spent.api_ms)), fact(words.lines, line_counts(spent.lines_added, spent.lines_removed, cx))],
+        [fact(words.api_time, time(spent.api_ms)), fact(words.lines, counts(spent.lines_added, spent.lines_removed, false, theme))],
     ];
     let facts = col().w_full().gap(12.0).children(facts.map(|pair| row().w_full().gap(12.0).children(pair)));
     let session = col().w_full().pt(12.0).child(heading(words.session, theme)).child(el().h(4.0)).child(facts);

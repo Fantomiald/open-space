@@ -297,7 +297,7 @@ impl Panel for ClaudeViews {
         let (name, asking, answered) = match view {
             InspectView::Mcp => (words.mcp.label, words.mcp.asking, answer(app, id, mcp::servers).map(|servers| mcp::draw(app, session, servers, cx))),
             InspectView::Context => (words.context.label, words.context.asking, answer(app, id, context::usage).map(|usage| context::draw(app, id, usage))),
-            InspectView::Usage => (words.usage.label, words.usage.asking, answer(app, id, usage::report).map(|report| usage::draw(app, id, report, cx))),
+            InspectView::Usage => (words.usage.label, words.usage.asking, answer(app, id, usage::report).map(|report| usage::draw(app, id, report))),
             InspectView::Other(_) => return el(),
         };
         let (summary, body) = answered.unwrap_or_else(|| (asking.to_owned(), el()));

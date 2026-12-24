@@ -452,7 +452,7 @@ fn the_usage_has_the_limits_the_session_and_the_week() {
     let mut bench = Bench::new();
     bench.open(InspectView::Usage);
     bench.answers(usage("max"));
-    bench.must_read(&["Max", "33%", "48%", "Fable", "$0.42", "2h34", "1m", "11,609", "review", "general-purpose", "playwright"]);
+    bench.must_read(&["Max", "33%", "48%", "Fable", "$0.42", "2h34", "1m", "11,609", "120 lines added, 31 removed", "review", "general-purpose", "playwright"]);
     assert!(!bench.reads("Explore"));
     bench.press("Conversation");
     assert!(bench.back_to_the_conversation());
