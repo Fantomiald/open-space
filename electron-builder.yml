@@ -60,6 +60,22 @@ win:
     - target: nsis
       arch: [x64]
   artifactName: Atrium-Setup-${version}-${arch}.${ext}
+# Only the native app is made for Linux (scripts/package-native.ts): electron-builder packs the folder it laid out.
+linux:
+  category: Development
+  executableName: atrium
+  icon: desktop/build/icon.png
+  maintainer: Fantomiald
+  target:
+    - AppImage
+    - deb
+  artifactName: Atrium-${version}-${arch}.${ext}
+# WebKitGTK draws the mods' pages
+deb:
+  depends:
+    - libgtk-3-0
+    - libwebkit2gtk-4.1-0
+    - libxkbcommon-x11-0
 # one click, per user (no UAC): electron-updater runs it again silently for each update
 nsis:
   oneClick: true

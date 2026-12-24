@@ -40,7 +40,11 @@
     "app:release": "npm run app:build && electron-builder --mac",
     "app:publish": "npm run app:build && electron-builder --mac --win --publish always",
     "app:win": "npm run app:build && electron-builder --win --x64",
-    "app:win:arm64": "npm run app:build && electron-builder --win --arm64"
+    "app:win:arm64": "npm run app:build && electron-builder --win --arm64",
+    "native:app": "node scripts/package-native.ts app",
+    "native:win": "node scripts/package-native.ts app --win --x64",
+    "native:release": "node scripts/package-native.ts release",
+    "native:publish": "node scripts/package-native.ts publish"
   },
   "dependencies": {
     "@agentclientprotocol/codex-acp": "2.16.1",
@@ -81,6 +85,7 @@
     "electron": "44.5.1",
     "electron-builder": "26.15.3",
     "electron-updater": "6.8.9",
+    "resedit": "^1.7.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.4"
   }
