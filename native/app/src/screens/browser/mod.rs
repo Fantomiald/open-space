@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use atrium_core::state::Change;
-use rune::{Cx, El, Ime, Tx, el};
+use rune::{Cx, El, Ime, Tx, col};
 
 use crate::{Atrium, Panel, Place};
 
@@ -63,9 +63,7 @@ impl Place for Browser {
 
 impl Panel for Browser {
     fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
-        match screen::session_of(app, id) {
-            Some(session) => pane::view(app, session, cx),
-            None => el(),
-        }
+        let view = screen::session_of(app, id).map(|session| pane::view(app, session, cx));
+        col().key("picture").w_full().h_full().grow(1.0).min_h(0.0).children(view)
     }
 }
