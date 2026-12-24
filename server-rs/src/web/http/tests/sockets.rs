@@ -328,6 +328,25 @@ async fn closes_a_page_that_does_not_read_past_8_mb() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn answers_past_8_mb_without_counting_it_against_the_news() {
+    local(async {
+        let (server, page) = pair(1024).await;
+        let (client, _incoming) = socket::open(server);
+        for _ in 0..20 {
+            client.answer("x".repeat(1_000_000));
+        }
+        client.send("news".to_owned());
+        assert!(client.is_open(), "what it asked for is all queued, and news goes on behind it");
+        for _ in 0..10 {
+            client.send("x".repeat(1_000_000));
+        }
+        assert!(!client.is_open(), "news nobody reads still closes it");
+        drop(page);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn keeps_a_page_that_reads_however_much_it_is_sent() {
     local(async {
         let (server, mut page) = pair(1 << 16).await;

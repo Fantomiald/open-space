@@ -42,6 +42,8 @@ The Rust server is more careful than today's with some files, and `disk.test.ts`
 - A `triggers.json`, `trigger-keys.json` or `teams.json` it cannot read is moved aside, whole. Today's leaves it where it
   is, to be written over by the next save.
 - It writes no `bin/playwright-filter.mjs`: the program is its own filter (`atrium-server playwright-filter`).
+- A page is cut off past 8 MB still to read of what it did not ask for only. Today's counts the answers too when news
+  arrives, and cuts a page still receiving long threads.
 
 ### The tests of the old server
 

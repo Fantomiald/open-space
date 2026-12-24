@@ -153,3 +153,20 @@ test('a server killed during a turn comes back with the session marked interrupt
   assert.equal(after.sessions[0].state, 'closed');
   assert.deepEqual(after.log.at(-1)?.ev, { k: 'state', state: 'closed', reason: 'The server stopped while they were working.' });
 });
+
+// a page asks for the thread of every session it shows, at once when it comes back
+test('a page that asks at once for more than 8 MB of threads gets each one, and stays', { timeout: 120_000 }, async (t) => {
+  const server = await start(t);
+  const page = await server.connect();
+  const from = page.send({ t: 'create', options: { cwd: server.work } });
+  const { session } = await page.wait('session', {}, from);
+  for (let turn = 0; turn < 10; turn++) {
+    const sent = page.send({ t: 'send', sessionId: session.id, text: 'long '.repeat(99_000) });
+    await page.wait('ev', { sessionId: session.id, ev: { k: 'end' } }, sent);
+  }
+  const other = await server.connect();
+  await other.wait('hello');
+  for (let asked = 0; asked < 8; asked++) other.send({ t: 'log', sessionId: session.id, after: 0 });
+  await until('the eight threads', 30, () => other.messages.filter((message) => message.t === 'log').length === 8);
+  assert.ok(JSON.stringify(other.messages).length > 64_000_000, 'far past the mark');
+});

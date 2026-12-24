@@ -289,13 +289,24 @@ impl Hub {
         ServerMessage { message, machine: None }
     }
 
-    /// Tells one page, what it may see of it.
+    /// Answers one page, what it may see of it.
     pub fn send(&self, page: &Page, message: OwnMessage) {
+        if let Some(text) = self.shown(page, message) {
+            page.client.answer(text);
+        }
+    }
+
+    /// The same for what keeps coming, a terminal's output: a page that does not read it is cut off.
+    pub fn stream(&self, page: &Page, message: OwnMessage) {
+        if let Some(text) = self.shown(page, message) {
+            page.client.send(text);
+        }
+    }
+
+    fn shown(&self, page: &Page, message: OwnMessage) -> Option<String> {
         let message = self.outgoing(message);
         let permissions = self.settings.borrow().preferences.device_permissions.clone();
-        if let Some(shown) = shown_to(&page.caller, &message, &permissions) {
-            page.client.send(crate::base::json::stringify(shown.as_ref()));
-        }
+        shown_to(&page.caller, &message, &permissions).map(|shown| crate::base::json::stringify(shown.as_ref()))
     }
 
     /// Tells these pages, each what it may see of it; what a phone and a linked computer get is worked out once.

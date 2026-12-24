@@ -56,7 +56,7 @@ impl Terminal {
     fn listener(&self, page: &Rc<Page>) -> TerminalListener {
         let make = || {
             let (hub, page) = (self.hub.clone(), page.clone());
-            Rc::new(move |message: ServerMessage| hub.send(&page, message.message)) as TerminalListener
+            Rc::new(move |message: ServerMessage| hub.stream(&page, message.message)) as TerminalListener
         };
         self.listeners.borrow_mut().entry(page.id).or_insert_with(make).clone()
     }
