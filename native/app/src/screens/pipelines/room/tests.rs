@@ -703,3 +703,68 @@ fn what_is_quick_to_know_is_said_beside_the_crew() {
     desk.press("room-pr-dev-trigger");
     desk.shows("The total");
 }
+
+#[test]
+fn a_pull_request_behind_more_opens_and_goes_back_to_the_list() {
+    let pull = |number: u64, title: &str| json!([{ "url": format!("https://github.com/made/up/pull/{number}"), "number": number, "repo": "made/up", "title": title, "state": "open", "watched": true }]);
+    let lead = session("lead", "lead", json!({ "worktree": { "branch": "feat/total", "base": "main", "path": "/work", "home": "/work" } }));
+    let others = [lead, session("dev", "dev", json!({ "pullRequests": pull(12, "The total") })), session("scout", "scout", json!({ "pullRequests": pull(13, "The plan") }))];
+    let solo = json!({ "id": "solo", "name": "solo", "cwd": "/work", "state": "wait", "createdAt": 1, "turns": 1 });
+    let mut desk = Desk::of(WIDE, run(&at_work(), &[], json!({})), &[others.to_vec(), vec![solo]].concat());
+    // another window beside: the chips after the first are folded
+    desk.rt.update(|app, tx| app.show_beside("solo", tx));
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.focus("lead")));
+    desk.draw();
+    assert!(!desk.there("room-pr-dev-trigger"));
+    desk.press(&own("room-more-chips"));
+    desk.press("room-pr-dev-trigger");
+    desk.shows("The total");
+    desk.press("room-pr-dev-unwatch-12");
+    assert_eq!(desk.said(), [json!({ "t": "pullRequest", "sessionId": "dev", "url": "https://github.com/made/up/pull/12", "watched": false })]);
+    desk.key(Key::Escape);
+    desk.hides("The total");
+    assert!(desk.there("room-pr-scout-trigger"), "back to the list");
+    desk.key(Key::Escape);
+    assert!(!desk.there("room-pr-scout-trigger"));
+}
+
+#[test]
+fn a_dialog_in_another_window_leaves_the_keys_here_and_goes_with_its_window() {
+    let mut desk = Desk::new(WIDE, run(&at_work(), &[post(1, "say", json!({ "from": "scout", "text": "Hello" }))], json!({})));
+    let window = "session:scout";
+    desk.rt.update(move |app, tx| {
+        app.act(tx, |desk| desk.note_out(window, true));
+        app.room.asked = Some(super::Over { run: RUN.to_owned(), window: Some(window.to_owned()), what: super::Asked::Keys(Box::default()) });
+    });
+    desk.draw();
+    desk.key(Key::Command('f'));
+    assert!(desk.there(&own("search")));
+    desk.key(Key::Escape);
+    assert!(!desk.there(&own("search")));
+    assert!(desk.rt.state.room.asked.is_some(), "it is still open over there");
+    desk.rt.update(move |app, tx| app.act(tx, |desk| desk.note_out(window, false)));
+    assert!(desk.rt.state.room.asked.is_none(), "with what was typed in it");
+}
+
+#[test]
+fn the_search_marks_what_a_script_wrote() {
+    let lines = |word: &str| (0..60).map(|at| if at == 40 { format!("{word} here") } else { format!("line {at}") }).collect::<Vec<_>>().join("\n");
+    let mut members = waiting_for_a_go();
+    // its last run is told with how it ended, from its output as it came
+    let last = format!("\n{}\n", lines("needle"));
+    members[3]["script"]["output"] = json!(last);
+    let feed = [post(1, "say", json!({ "from": "checks", "text": lines("thimble") })), post(2, "say", json!({ "from": "checks", "text": last.trim() }))];
+    let mut desk = Desk::new(WIDE, run(&members, &feed, json!({})));
+    for word in ["needle", "thimble"] {
+        desk.key(Key::Command('f'));
+        for letter in word.chars() {
+            desk.rt.key(KeyEvent { key: Key::Text(letter.to_string()), mods: Mods::default() });
+            desk.wait();
+        }
+        desk.shows("1 of 1");
+        let feed = desk.rect(&own("feed"));
+        let (_, y) = desk.rt.find("found").unwrap_or_else(|| panic!("{word} is not marked"));
+        assert!((feed[1]..feed[1] + feed[3]).contains(&y), "{word} is out of sight at {y}");
+        desk.key(Key::Escape);
+    }
+}

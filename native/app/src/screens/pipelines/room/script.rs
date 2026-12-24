@@ -6,7 +6,7 @@ use atrium_core::rules::teams::can_relaunch;
 use atrium_core::state::list::labels::Words;
 use atrium_core::state::teams::runs::{script_end, script_runs};
 use atrium_core::words::t;
-use rune::{Cx, El, ScrollSpec, Tx, col, row, text};
+use rune::{Cx, El, ScrollSpec, TextHighlight, Tx, col, row, text};
 
 use super::people::step_words;
 use super::{Asked, allowed, find_run};
@@ -14,11 +14,13 @@ use crate::kit::{Button, Dialog, Tone};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
-/// Plain text in the font of code: what a script writes is never read as Markdown.
-pub(super) fn written(key: &str, words: &str, theme: &Theme) -> El {
+/// Plain text in the font of code: what a script writes is never read as Markdown. `whole`: as tall as it is.
+pub(super) fn written(key: &str, words: &str, found: Vec<TextHighlight>, whole: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let words = text(words.to_owned()).font(sizes::SMALL.mono()).color(c.text).wrap_anywhere().w_full().selectable(true);
-    let page = col().key(key.to_owned()).w_full().max_h(254.0).px(12.0).py(8.0).scroll(ScrollSpec::default()).child(words);
+    let words = if found.is_empty() { words } else { words.text_highlights(found) };
+    let page = col().key(key.to_owned()).w_full().px(12.0).py(8.0).child(words);
+    let page = if whole { page } else { page.max_h(254.0).scroll(ScrollSpec::default()) };
     col().w_full().radius(sizes::RADIUS_MD).clip_rounded(sizes::RADIUS_MD).fill(c.shade_2).border(1.0, c.border).child(page)
 }
 
@@ -33,7 +35,7 @@ fn end_of(outcome: &ScriptOutcome) -> String {
     }
 }
 
-pub(super) fn result(key: &str, outcome: &ScriptOutcome, theme: &Theme) -> El {
+pub(super) fn result(key: &str, outcome: &ScriptOutcome, found: Vec<TextHighlight>, whole: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let words = &t().common.script;
     let said = |words: &str| text(words.to_owned()).font(sizes::SMALL).color(c.text_muted);
@@ -47,7 +49,7 @@ pub(super) fn result(key: &str, outcome: &ScriptOutcome, theme: &Theme) -> El {
         duration(&Words, outcome.ms as i64),
     ));
     let output = if outcome.output.is_empty() { words.no_output } else { &outcome.output };
-    col().w_full().gap(12.0).child(facts).child(col().w_full().gap(4.0).child(said(words.output)).child(written(&format!("{key}-output"), output, theme)))
+    col().w_full().gap(12.0).child(facts).child(col().w_full().gap(4.0).child(said(words.output)).child(written(&format!("{key}-output"), output, found, whole, theme)))
 }
 
 pub(super) fn dialog(app: &Atrium, run: &TeamRun, id: &str, cx: &Cx<Atrium>) -> Option<El> {
@@ -58,7 +60,7 @@ pub(super) fn dialog(app: &Atrium, run: &TeamRun, id: &str, cx: &Cx<Atrium>) -> 
     let outcome = script_end(Some(member));
     let mut dialog = Dialog::new(&format!("script-{}", run.id), &person.name).on_close(|app: &mut Atrium, _| app.room.asked = None);
     if let Some(command) = person.script.as_ref().filter(|command| !command.is_empty()) {
-        dialog = dialog.child(written("script-command", command, theme));
+        dialog = dialog.child(written("script-command", command, vec![], false, theme));
     }
     if outcome.is_none() {
         let words = if script_runs(member) { t().teams.flow.running } else { step_words(&member.step) };
@@ -68,7 +70,7 @@ pub(super) fn dialog(app: &Atrium, run: &TeamRun, id: &str, cx: &Cx<Atrium>) -> 
         dialog = dialog.child(row().w_full().role("alert").label(why.clone()).child(text(why.clone()).font(sizes::BODY).color(c.error).wrap().w_full().a11y_hidden()));
     }
     if let Some(outcome) = outcome {
-        dialog = dialog.child(result("script", outcome, theme));
+        dialog = dialog.child(result("script", outcome, vec![], false, theme));
     }
     if allowed(app, "relaunchTeamMember") && run.ended != Some(true) && run.halted != Some(true) && can_relaunch(member) {
         dialog = dialog.actions([relaunch(&format!("script-relaunch-{}", run.id), &run.id, id, &person.name).build(theme)]);

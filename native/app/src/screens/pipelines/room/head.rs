@@ -362,17 +362,25 @@ fn quick(app: &Atrium, shown: &Shown, few: bool, cx: &mut Cx<Atrium>, layer: &mu
     let theme = &app.look.theme;
     let c = &theme.colors;
     let id = &shown.run.id;
+    let (files, added, removed) = shown.view.changes;
+    let branch = shown.lead.worktree.as_ref().filter(|_| !few);
+    let changed = files > 0 && !few;
+    let pulls: Vec<_> =
+        run_sessions(shown.run, app.state.sessions()).into_iter().filter_map(|own| Some((own.id.as_str(), own.pull_requests.as_deref().filter(|all| !all.is_empty())?))).collect();
+    let folds = shown.several && usize::from(branch.is_some()) + pulls.len() + usize::from(changed) > 2;
     let mut chips: Vec<El> = vec![];
-    if let Some(worktree) = shown.lead.worktree.as_ref().filter(|_| !few) {
+    // the cards of the pull requests, over the list they may be opened from
+    let mut cards = vec![];
+    if let Some(worktree) = branch {
         let name = text(worktree.branch.clone()).font(CODE).color(c.text_secondary).truncate().max_w(126.0);
         let chip = row().key(format!("room-branch-{id}")).role("img").label(worktree.branch.clone()).help(worktree.branch.clone()).h(20.0).px(6.0).gap(6.0).items_center();
         chips.push(chip.child(icons::sized(icons::branch(), sizes::ICON_SM).color(c.text_muted)).child(name));
     }
-    for own in run_sessions(shown.run, app.state.sessions()) {
-        chips.extend(own.pull_requests.as_deref().filter(|all| !all.is_empty()).and_then(|all| pill(app, id, &own.id, all, cx, layer)));
+    for (session, all) in pulls {
+        let folded = folds && !chips.is_empty();
+        chips.extend(pill(app, id, session, folded, all, cx, &mut cards));
     }
-    let (files, added, removed) = shown.view.changes;
-    if files > 0 && !few {
+    if changed {
         let count = |sign: &str, count: u64, ink: Color| text(format!("{sign}{}", short_count(locale(), count))).font(CODE).color(ink);
         let label = (t().session.changes.line_counts)(added as f64, removed as f64);
         let session = shown.from.to_owned();
@@ -390,10 +398,11 @@ fn quick(app: &Atrium, shown: &Shown, few: bool, cx: &mut Cx<Atrium>, layer: &mu
                 .build(),
         );
     }
-    if shown.several && chips.len() > 2 {
+    if folds {
         let rest = chips.split_off(1);
         let words = (t().focus.more)(rest.len() as f64);
-        let open = opened(app, id, &Opened::Chips);
+        let over = |open: &super::Over| open.run == *id && matches!(open.what, Opened::Chips | Opened::PullRequests { folded: true, .. });
+        let open = app.room.open.as_ref().is_some_and(over);
         let toggled = id.clone();
         let body = row()
             .key(format!("room-more-chips-{id}"))
@@ -409,6 +418,7 @@ fn quick(app: &Atrium, shown: &Shown, few: bool, cx: &mut Cx<Atrium>, layer: &mu
         let more = Popover::new(&format!("room-chips-{id}"), t().focus.more_title, button, open).on_close(|app: &mut Atrium, _| app.room.open = None);
         chips.push(more.content(move || col().gap(4.0).padding(4.0).children(rest)).build(theme, layer));
     }
+    layer.append(&mut cards);
     if chips.is_empty() {
         return None;
     }
@@ -416,14 +426,14 @@ fn quick(app: &Atrium, shown: &Shown, few: bool, cx: &mut Cx<Atrium>, layer: &mu
     Some(row().key(format!("room-chips-line-{id}")).h(sizes::HEIGHT_SMALL).px(2.0).items_center().radius(sizes::RADIUS_SM).fill(c.tint_1).box_shadow(edge).children(chips))
 }
 
-fn pill(app: &Atrium, run: &str, session: &str, all: &[PullRequestLink], cx: &Cx<Atrium>, layer: &mut Vec<El>) -> Option<El> {
-    let what = Opened::PullRequests(session.to_owned());
+fn pill(app: &Atrium, run: &str, session: &str, folded: bool, all: &[PullRequestLink], cx: &Cx<Atrium>, layer: &mut Vec<El>) -> Option<El> {
+    let what = Opened::PullRequests { session: session.to_owned(), folded };
     let open = opened(app, run, &what);
     let (toggled, stopped) = (run.to_owned(), session.to_owned());
     let press = move |app: &mut Atrium, on: bool, tx: &mut Tx| {
-        if on != opened(app, &toggled, &what) {
-            toggle(app, &toggled, what.clone(), tx);
-        }
+        // closed, it goes back to the list it was opened from
+        let next = if on { Some(what.clone()) } else { folded.then_some(Opened::Chips) };
+        app.room.open = next.map(|what| super::Over { run: toggled.clone(), window: tx.window_key().map(str::to_owned), what });
     };
     let stop = move |app: &mut Atrium, url: &str, unlink: bool, tx: &mut Tx| {
         let message = ClientMessage::PullRequest { session_id: stopped.clone(), url: url.to_owned(), watched: false, unlink };

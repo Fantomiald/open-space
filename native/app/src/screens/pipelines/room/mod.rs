@@ -101,8 +101,11 @@ struct Over<T = Opened> {
 #[derive(Clone, PartialEq)]
 enum Opened {
     Crew,
-    /// of this session
-    PullRequests(String),
+    /// of this session; `folded`: over the list of the chips there is no room for, which stays open under them
+    PullRequests {
+        session: String,
+        folded: bool,
+    },
     /// the chips there is no room for
     Chips,
 }
@@ -256,8 +259,11 @@ fn hold(app: &mut Atrium) {
     let room = &mut app.room;
     // what was written beside a go is kept while its window is only closed: it is lost with its run
     room.views.retain(|id, view| read.iter().any(|(run, ..)| run == id) || (there.contains(id) && view.words.values().any(|word| !word.text.is_empty())));
-    room.asked = room.asked.take().filter(|asked| there.contains(&asked.run));
-    room.open = room.open.take().filter(|open| there.contains(&open.run));
+    // what was over a window goes with its window, as with its run
+    let windows = &app.state.desk.ui().out;
+    let stays = |run: &str, window: Option<&str>| there.contains(run) && (out::session_of(window).is_none() || windows.iter().any(|out| Some(out.as_str()) == window));
+    room.asked = room.asked.take().filter(|asked| stays(&asked.run, asked.window.as_deref()));
+    room.open = room.open.take().filter(|open| stays(&open.run, open.window.as_deref()));
     for (id, people, lines) in read {
         let view = room.views.entry(id).or_insert_with(|| View { share, ..View::default() });
         // a step that no longer waits took its word with it
@@ -411,7 +417,8 @@ impl Place for Room {
 
     /// The search shortcut, and Escape to close its bar, for the room that has the keyboard.
     fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if app.part.is_some() || app.room.asked.is_some() {
+        // a dialog has the keys of its own window alone
+        if app.part.is_some() || app.room.asked.as_ref().is_some_and(|asked| asked.window.as_deref() == tx.window_key()) {
             return false;
         }
         let Some((run, from)) = with_keyboard(app, tx.window_key()) else { return false };

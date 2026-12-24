@@ -191,7 +191,7 @@ fn go_card(app: &Atrium, run: &TeamRun, view: &View, person: &Person) -> El {
             return (!said.is_empty()).then(|| scrolled("handed", said));
         }
         previous.script.as_ref()?;
-        Some(script::result(&format!("handed-{id}"), script_end(back)?, theme))
+        Some(script::result(&format!("handed-{id}"), script_end(back)?, vec![], false, theme))
     });
 
     let title = row().w_full().gap(8.0).items_center().child(face(&format!("go-mark-{id}"), person, MarkSize::Sm, theme));
@@ -203,7 +203,7 @@ fn go_card(app: &Atrium, run: &TeamRun, view: &View, person: &Person) -> El {
         _ => card,
     };
     if let Some(command) = person.script.as_ref().filter(|command| !command.is_empty()) {
-        card = card.child(part((words.go_task)(name), script::written("go-command", command, theme)));
+        card = card.child(part((words.go_task)(name), script::written("go-command", command, vec![], false, theme)));
     }
 
     let mut actions = row().w_full().flex_wrap().justify_end().gap(8.0);

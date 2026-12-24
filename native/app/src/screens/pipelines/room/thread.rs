@@ -66,6 +66,11 @@ fn is_script(post: &TeamPost, people: &[Person]) -> bool {
     post.kind == PostKind::Say && people.iter().any(|person| Some(&person.id) == post.from.as_ref() && person.script.is_some())
 }
 
+/// What a script wrote, as it is drawn: whole when its run is still known.
+fn script_words(run: &TeamRun, post: &TeamPost) -> String {
+    post_outcome(run, post).map(|outcome| outcome.output.clone()).or_else(|| post.text.clone()).unwrap_or_default()
+}
+
 fn prose_key(run: &str, post: &TeamPost) -> String {
     format!("room-{run}-{}", post.id)
 }
@@ -84,7 +89,7 @@ fn shown(app: &Atrium, run: &TeamRun, people: &[Person], line: &Line) -> Vec<Str
         }
         Line::Message { follows, .. } => {
             let name = if *follows { String::new() } else { author(app, post, people) };
-            let said = if is_script(post, people) { vec![post.text.clone().unwrap_or_default()] } else { texts(app, &prose_key(&run.id, post), &words_of(post, people)) };
+            let said = if is_script(post, people) { vec![script_words(run, post)] } else { texts(app, &prose_key(&run.id, post), &words_of(post, people)) };
             std::iter::once(name).chain(said).collect()
         }
     }
@@ -142,7 +147,9 @@ fn reveal(app: &mut Atrium, id: &str, tx: &mut Tx) {
     if let Some(view) = app.room.views.get_mut(id) {
         view.unfolded.insert(post);
     }
-    tx.scroll_center_in(list(id), format!("post-{post}"));
+    // a list at its end would follow it again
+    tx.release_stick_bottom(list(id));
+    tx.scroll_center_highlight_in(list(id), format!("post-{post}"), "found");
 }
 
 /// Enter and Shift+Enter in the field go to the next match and the previous one, Escape closes the bar.
@@ -261,14 +268,20 @@ struct Marks<'a> {
 impl Marks<'_> {
     /// Marks a text shown as it is, the `block`th of its line.
     fn on(&self, block: usize, words: El, theme: &Theme) -> El {
+        let found = self.of(block, theme);
+        if found.is_empty() { words } else { words.text_highlights(found) }
+    }
+
+    /// The marks of the `block`th text of the line; the match in view is keyed "found", for the list to come to it.
+    fn of(&self, block: usize, theme: &Theme) -> Vec<TextHighlight> {
         if self.found.is_empty() {
-            return words;
+            return vec![];
         }
         let colors = MarkdownStyle::neutral(!theme.light).find_highlight_colors();
-        words.text_highlights(self.found.iter().filter(|found| found.block == block).map(|found| {
-            let current = Some(found) == self.current;
-            TextHighlight::new(found.range.clone(), if current { colors.current_bg } else { colors.bg })
-        }))
+        let mark = |found: &Found| {
+            if Some(found) == self.current { TextHighlight::new(found.range.clone(), colors.current_bg).key("found") } else { TextHighlight::new(found.range.clone(), colors.bg) }
+        };
+        self.found.iter().filter(|found| found.block == block).map(mark).collect()
     }
 }
 
@@ -447,9 +460,11 @@ fn message(app: &Atrium, run: &TeamRun, view: &View, post: &TeamPost, follows: b
     let words = words_of(post, &view.people);
     if is_script(post, &view.people) {
         let key = prose_key(id, post);
+        // unfolded by the search, so that what it found is in sight
+        let whole = view.unfolded.contains(&post.id);
         body = body.child(col().w_full().pt(4.0).child(match post_outcome(run, post) {
-            Some(outcome) => script::result(&key, outcome, theme),
-            None => script::written(&key, &words, theme),
+            Some(outcome) => script::result(&key, outcome, marks.of(1, theme), whole, theme),
+            None => script::written(&key, &words, marks.of(1, theme), whole, theme),
         }));
     } else if post.text.as_ref().is_some_and(|text| !text.is_empty()) {
         body = body.children(prose(app, id, view, post, &words, marks));
