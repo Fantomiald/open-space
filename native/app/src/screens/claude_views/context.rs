@@ -113,10 +113,14 @@ fn body(key: &str, usage: &ContextUsage, small: bool, theme: &Theme) -> El {
         let name = text(label(category)).font(font).color(ink).truncate().shrink();
         let name = row().grow(1.0).min_w(0.0).gap(8.0).items_center().role("rowheader").child(swatch).child(name);
         let figure = |words: String, ink: Color| row().min_w(if small { 56.0 } else { 0.0 }).pl(12.0).justify_end().role("cell").child(digits(text(words).font(font)).color(ink));
-        line().role("row").child(name).child(figure(tokens(category.tokens), second)).child(figure(percent_of(locale(), category.tokens, usage.max), c.text_muted).min_w(56.0))
+        line()
+            .role("row")
+            .child(name)
+            .child(figure(tokens(category.tokens), second))
+            .child(figure(percent_of(locale(), category.tokens, usage.max), c.text_muted).w_frac(if small { 0.0 } else { 0.14 }).min_w(56.0))
     };
     let mut rows: Vec<El> = counted.iter().enumerate().map(|(at, category)| entry(category, chart(at, theme), false)).collect();
-    rows.extend(buffer.map(|category| entry(category, c.line, true)));
+    rows.extend(buffer.map(|category| entry(category, c.line, !small)));
     let table = col().w_full().role("table").label(words.label).children(lines(rows));
 
     let title = |words: &str| {

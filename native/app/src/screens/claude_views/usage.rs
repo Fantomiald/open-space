@@ -91,11 +91,11 @@ pub(super) fn draw(app: &Atrium, id: &str, report: &UsageReport, cx: &mut Cx<Atr
 fn weights(title: &str, items: &[UsageShare], theme: &Theme) -> El {
     let c = &theme.colors;
     let rows = items.iter().map(|item| {
-        let name = text(item.name.clone()).font(sizes::SMALL).color(c.text).truncate().grow(1.0).min_w(0.0).help(item.name.clone());
+        let name = text(item.name.clone()).font(sizes::SMALL).color(c.text).truncate().w_full().help(item.name.clone());
         let percent = digits(text((t().common.percent)(item.percent)).font(sizes::SMALL)).color(c.text_muted);
         let part = el().h_full().w_frac((item.percent / 100.0).clamp(0.02, 1.0) as f32).radius(2.0).fill(c.accent);
         let bar = el().w_full().h(4.0).radius(2.0).clip_rounded(2.0).fill(c.canvas).child(part).a11y_hidden();
-        col().w_full().gap(2.0).role("listitem").child(row().w_full().gap(8.0).child(name).child(percent)).child(bar)
+        col().w_full().gap(2.0).role("listitem").child(name).child(bar).child(percent)
     });
     let list = col().w_full().gap(8.0).role("list").label(title).children(rows);
     let title = text(title.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(19.5)).color(c.text).role("heading");
