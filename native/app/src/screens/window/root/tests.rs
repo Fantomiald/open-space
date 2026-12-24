@@ -140,8 +140,8 @@ fn hello(more: Value) -> Value {
 fn a_wide_window_has_the_rail_the_list_and_the_sessions_side_by_side() {
     let bench = Bench::started(1440.0);
     let [rail, tools, list, conversation] = ["rail-top", "rail-tools", "list-nav", "conversation"].map(|key| bench.rect(key));
-    // under the buttons of the system where they are over the window
-    let top = if cfg!(target_os = "macos") { 28.0 } else { 8.0 };
+    // under the buttons of the system: a window without a screen has those of macOS on every system
+    let top = 28.0;
     assert_eq!((rail[0], rail[1], rail[2]), (8.0, top, 48.0), "the rail at the edge, as in the page");
     assert_eq!(tools[1] + tools[3], 692.0, "its tools at the foot");
     assert_eq!((list[0], list[1], list[2], list[3]), (64.0, top, 268.0, 692.0 - top));
