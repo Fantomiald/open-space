@@ -11,7 +11,6 @@ use atrium_core::state::layout::out::OutTarget;
 use atrium_core::state::layout::pip::{PIP_HEAD, Surface, fit_pip, place_pip, resize_pip, shows_page};
 use atrium_core::state::layout::windows::Edge;
 use atrium_core::state::layout::{DRAG_THRESHOLD, Rect};
-use atrium_core::state::store::Connection;
 use atrium_core::words::t;
 use rune::{Cursor, Cx, Drag, El, Phase, Tx, col, el, row, text};
 use serde_json::json;
@@ -93,7 +92,7 @@ fn rect(app: &Atrium, placement: &Placement, format: &BrowserFormat) -> Rect {
     }
 }
 
-/// After a change: a session gone takes its floating browser with it, a page of another format changes its box, and the
+/// After a change: a page of another format changes its box, and the
 /// browser of a view just left floats on.
 pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
     let focused = app.state.desk.focused().map(str::to_owned);
@@ -101,10 +100,6 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
     let left = std::mem::replace(&mut app.browser.pip.left, shown);
     if let Some(left) = left {
         float_on(app, &left, tx);
-    }
-    let gone = app.state.desk.ui().pip.as_ref().is_some_and(|pip| session_of(app, &pip.session_id).is_none());
-    if gone && app.state.store.connection() == Connection::Live {
-        app.act(tx, |desk| desk.close_pip());
     }
     let format = floating(app).map(|pip| format_of(app, pip));
     let fitted = std::mem::replace(&mut app.browser.pip.fitted, format.clone());

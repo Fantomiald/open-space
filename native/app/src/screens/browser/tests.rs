@@ -741,6 +741,23 @@ fn it_is_dismissed_or_put_back_in_its_window() {
 }
 
 #[test]
+fn what_floated_at_the_last_start_floats_again_where_it_was() {
+    let folder = std::env::temp_dir().join(format!("atrium-pip-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let kept = json!({ "poste:pip": { "sessionId": "a", "lane": 0 }, "poste:pip-placement": { "box": { "left": 300, "top": 200, "width": 480, "height": 306 }, "folded": false } });
+    std::fs::write(folder.join("preferences.json"), kept.to_string()).unwrap();
+    let (link, _fake) = fake();
+    let (outbox, news) = link::start(link.clone());
+    let mut atrium = Atrium::new(outbox, news, Some(link), None);
+    atrium.remember(&folder);
+    let mut rt = app_of(atrium).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+    until(&mut rt, "connected", |rt, _| rt.state.state.opened().is_some());
+    settled(&mut rt);
+    assert_eq!(pip_box(&rt), [300.0, 200.0, 480.0, 306.0]);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn leaving_a_browser_view_its_page_floats_on_unless_it_is_blank_or_not_wanted() {
     let leave = |url: &str, auto: bool| {
         let (mut rt, _fake) = window_of(None);

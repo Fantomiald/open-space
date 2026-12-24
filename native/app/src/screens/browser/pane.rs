@@ -224,7 +224,7 @@ fn head(app: &Atrium, inside: Vec<El>) -> El {
 fn address_shown(app: &Atrium, words: &str, whole: Option<&str>) -> El {
     let c = &app.look.theme.colors;
     let words = text(words.to_owned()).key("address-words").font(sizes::BODY).color(c.text_muted).truncate().min_w(0.0).shrink();
-    let body = row().key("address-shown").grow(1.0).min_w(0.0).h(sizes::BADGE).px(12.0).items_center().radius(sizes::RADIUS_MD).fill(c.canvas).child(words);
+    let body = row().key("address-shown").grow(1.0).min_w(0.0).h(sizes::BADGE).px(12.0).items_center().radius(sizes::RADIUS_MD).fill(c.shade_2).child(words);
     match whole {
         Some(whole) => body.help(whole.to_owned()),
         None => body,
@@ -282,7 +282,7 @@ fn chrome(app: &Atrium, session: &Session, picker: El) -> El {
         })
         .child(head(app, [Some(address), time].into_iter().flatten().collect()))
         .child(picker)
-        .child(el().w_full().grow(1.0).min_h(0.0).fill(c.canvas).clip_corners([0.0; 4]).child(shown))
+        .child(el().w_full().grow(1.0).min_h(0.0).fill(c.shade_2).clip_corners([0.0; 4]).child(shown))
         .child(line(theme))
         .child(text(caption).font(sizes::SMALL).color(c.text_muted).wrap().w_full().px(12.0).py(4.0))
 }

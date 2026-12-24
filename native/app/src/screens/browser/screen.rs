@@ -543,7 +543,8 @@ pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], _: &mut Cx<At
         .min_h(0.0)
         .corners(corners)
         .clip_corners(corners)
-        .fill(c.canvas)
+        // in a session's window it only darkens the card it is in
+        .fill(if spot.seat == Seat::Panel { c.shade_2 } else { c.canvas })
         .role("application")
         .label(words.view)
         .focusable(true)
