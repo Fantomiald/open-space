@@ -209,3 +209,71 @@ fn cache_rebuilds_before_enable_are_not_announced() {
     assert_eq!(toasts.len(), 1, "a costly rebuild since enable is announced");
     assert!(toasts[0].text.contains("Ada"), "{}", toasts[0].text);
 }
+
+fn worktree_session() -> Value {
+    json!({
+        "id": "a",
+        "name": "Ada",
+        "state": "wait",
+        "worktree": {
+            "branch": "feature",
+            "base": "main",
+            "status": { "ahead": 2, "dirty": 1 },
+            "borrowed": false
+        }
+    })
+}
+
+fn switch_off_window(device: Option<Value>) -> Window {
+    let (outbox, _news) = nowhere();
+    let mut window = Window::new(outbox);
+    live(&mut window, json!({ "t": "hello", "sessions": [worktree_session()], "device": device }));
+    window.rt.update(|app, _| super::ask_switch_off(app, "a"));
+    window.frame();
+    window
+}
+
+#[test]
+fn switch_off_shows_the_work_and_three_ways_out() {
+    let window = switch_off_window(None);
+    let words = &atrium_core::words::t().branches.switch_off;
+    let buttons = window.names("button");
+    for name in [words.merge, words.keep, words.discard, words.cancel] {
+        assert!(buttons.iter().any(|button| button == name), "{buttons:?}");
+    }
+    assert_eq!(focused(&window).as_deref(), Some("switch-off-merge"));
+    let tree = window.rt.accessibility_json().to_string();
+    assert!(tree.contains("feature"), "{tree}");
+    assert!(tree.contains(&(words.has)(2.0, 1.0)), "{tree}");
+}
+
+#[test]
+fn a_limited_device_gets_only_the_safe_choice() {
+    let device = json!({ "id": "phone", "name": "Phone", "scope": { "messages": [], "preferences": [], "full": false } });
+    let window = switch_off_window(Some(device));
+    assert!(window.rt.elements().iter().all(|one| one.key.as_deref() != Some("switch-off-merge")));
+    assert!(window.rt.elements().iter().all(|one| one.key.as_deref() != Some("switch-off-discard")));
+    assert_eq!(focused(&window).as_deref(), Some("switch-off-keep"));
+}
+
+#[test]
+fn keep_closes_the_session_but_merge_leaves_it_to_follow() {
+    let mut kept = switch_off_window(None);
+    click(&mut kept, "switch-off-keep");
+    assert_eq!(kept.opened(), None);
+    assert!(kept.rt.elements().iter().all(|one| one.key.as_deref() != Some("switch-off-dialog")));
+
+    let mut merged = switch_off_window(None);
+    click(&mut merged, "switch-off-merge");
+    assert_eq!(merged.opened(), Some("a"));
+    assert!(merged.rt.elements().iter().all(|one| one.key.as_deref() != Some("switch-off-dialog")));
+}
+
+#[test]
+fn a_send_failure_keeps_the_question_and_the_session() {
+    let mut window = switch_off_window(None);
+    window.hears(&json!({ "t": "mods", "mods": [] }));
+    click(&mut window, "switch-off-keep");
+    assert_eq!(window.opened(), Some("a"));
+    assert!(window.rt.elements().iter().any(|one| one.key.as_deref() == Some("switch-off-dialog")));
+}

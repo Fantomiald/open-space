@@ -4,14 +4,16 @@ use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use atrium_core::help::format::home_relative;
-use atrium_core::protocol::{AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, Trust};
+use atrium_core::protocol::{AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, SwitchOff, Trust};
 use atrium_core::state::accounts::agents::agent_name;
 use atrium_core::state::desk::ToastKind;
+use atrium_core::state::list::labels::background_work;
 use atrium_core::state::list::queue::display_name;
+use atrium_core::state::store::scope;
 use atrium_core::state::thread::cache::{CacheAlert, CacheAlertKind, CachePrefs, due_cache_alerts};
 use atrium_core::words::t;
 use rune::{Cx, El, Tx, col, el, row, text};
-use rune_kit::headless::Toast;
+use rune_kit::headless::{self, Toast};
 
 use crate::desktop::update as updater;
 use crate::kit::shown::progress;
@@ -34,11 +36,12 @@ pub struct Notices {
     cache_since: Option<f64>,
     cache_next: Option<f64>,
     cache_enabled: bool,
+    switch_off: Option<String>,
 }
 
 impl Place for Notices {
     fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
-        let layers: Vec<El> = [trust_dialog(app, cx), restart_warning(app, cx), toasts(app, cx)].into_iter().flatten().collect();
+        let layers: Vec<El> = [trust_dialog(app, cx), switch_off_dialog(app, cx), restart_warning(app, cx), toasts(app, cx)].into_iter().flatten().collect();
         (!layers.is_empty()).then(|| el().absolute(0.0, 0.0).w_full().h_full().children(layers))
     }
 
@@ -241,6 +244,103 @@ fn toasts(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
 /// A notice with what it asks in it, for the screen that owns the answer.
 pub fn card(_: &Atrium, _: El, _: &mut Cx<Atrium>) -> El {
     el()
+}
+
+/// Asks what to do with a session's branch before switching it off.
+pub fn ask_switch_off(app: &mut Atrium, session: &str) {
+    app.notices.switch_off = Some(session.to_owned());
+}
+
+fn answer_switch_off(app: &mut Atrium, session: &str, choice: SwitchOff, tx: &mut Tx) {
+    let merge = choice == SwitchOff::Merge;
+    let message = ClientMessage::Forget { session_id: session.to_owned(), branch: Some(choice) };
+    let sent = app.act(tx, |desk| desk.send(&message));
+    if !sent {
+        return;
+    }
+    app.notices.switch_off = None;
+    if !merge {
+        app.close(session, tx);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn switch_choice(
+    key: &str,
+    icon: El,
+    title: &str,
+    detail: String,
+    tone: Tone,
+    session: String,
+    choice: SwitchOff,
+    theme: &Theme,
+) -> El {
+    let colors = &theme.colors;
+    let (fill, edge, ink) = match tone {
+        Tone::Primary => (colors.bubble_mine, colors.bubble_mine_edge, colors.accent),
+        Tone::Danger => (colors.work, colors.line, colors.error),
+        _ => (colors.work, colors.line, colors.text),
+    };
+    let content = col()
+        .key(key)
+        .w_full()
+        .padding(sizes::SPACE_3)
+        .gap(sizes::SPACE_1)
+        .radius(sizes::RADIUS_MD)
+        .fill(fill)
+        .border(sizes::BORDER, edge)
+        .focus_ring(2.0, 2.0, colors.focus)
+        .child(row().gap(sizes::SPACE_3).items_center().child(icons::sized(icon, sizes::ICON_LG).color(ink)).child(text(title).font(sizes::STRONG).color(ink)))
+        .child(text(detail).font(sizes::SMALL).color(colors.text_muted).wrap());
+    headless::Button::new(content).label(title).on_press(move |app: &mut Atrium, tx: &mut Tx| answer_switch_off(app, &session, choice.clone(), tx)).build()
+}
+
+fn switch_off_dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    let id = app.notices.switch_off.as_ref()?.clone();
+    let session = app.state.sessions().iter().find(|session| session.id == id)?.clone();
+    let worktree = session.worktree.clone()?;
+    let theme = &app.look.theme;
+    let words = &t().branches.switch_off;
+    let name = display_name(&session.name, session.title.as_deref());
+    let machine = session.machine.as_ref().and_then(|id| app.state.store.machine(id)).and_then(|machine| machine.scope.as_ref());
+    let branches = scope::can(app.state.store.scope(), "branch", machine);
+    let status = worktree.status.clone().unwrap_or_default();
+    let mut body = col().w_full().gap(sizes::SPACE_3).child(
+        text(format!("{} {}{}", words.branch, worktree.branch, (words.has)(status.ahead as f64, status.dirty as f64)))
+            .font(sizes::BODY)
+            .color(theme.colors.text_secondary)
+            .wrap(),
+    );
+    let working = background_work(&session);
+    if !working.is_empty() {
+        body = body.child(text((t().session.detail.stops_with)(&working.join(", "))).font(sizes::BODY).color(theme.colors.text_secondary).wrap());
+    }
+    if worktree.borrowed == Some(true) {
+        body = body.child(text(words.desktop).font(sizes::BODY).color(theme.colors.text_secondary).wrap());
+    }
+    let mut choices = Vec::new();
+    if branches {
+        choices.push(
+            switch_choice("switch-off-merge", icons::merge(), words.merge, (words.merge_text)(&worktree.base), Tone::Primary, id.clone(), SwitchOff::Merge, theme).autofocus(),
+        );
+    }
+    let keep = switch_choice("switch-off-keep", icons::keep(), words.keep, words.keep_text.to_owned(), Tone::Secondary, id.clone(), SwitchOff::Keep, theme);
+    choices.push(if branches { keep } else { keep.autofocus() });
+    if branches {
+        choices.push(switch_choice("switch-off-discard", icons::remove(), words.discard, words.discard_text.to_owned(), Tone::Danger, id, SwitchOff::Discard, theme));
+    }
+    body = body.child(col().w_full().gap(sizes::SPACE_2).children(choices));
+    let cancel = Button::new("switch-off-cancel", words.cancel)
+        .tone(Tone::Quiet)
+        .on_press(|app: &mut Atrium, _: &mut Tx| app.notices.switch_off = None)
+        .build(theme);
+    Some(
+        Dialog::new("switch-off", &(words.title)(name))
+            .child(body)
+            .actions([cancel])
+            .on_close(|app: &mut Atrium, _: &mut Tx| app.notices.switch_off = None)
+            .build(theme, cx.window_size()),
+    )
 }
 
 fn told_update(app: &Atrium) -> Option<AppUpdate> {
