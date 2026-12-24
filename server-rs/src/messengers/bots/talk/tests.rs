@@ -1259,7 +1259,7 @@ mod claude {
         local(async {
             let folder = tempfile::tempdir().unwrap();
             let started = folder.path().join("started");
-            let agent = agent_on(folder.path(), &format!("touch {}; sleep 5; echo '{{\"result\":\"late\"}}'", started.display()));
+            let agent = agent_on(folder.path(), &format!("touch {}; sleep 60; echo '{{\"result\":\"late\"}}'", started.display()));
             let answer = tokio::task::spawn_local({
                 let agent = agent.clone();
                 async move { agent.ask("b1", "", "hello", None).await }
@@ -1268,7 +1268,8 @@ mod claude {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
             agent.stop();
-            let answer = tokio::time::timeout(Duration::from_secs(3), answer).await.expect("still running").unwrap();
+            // far short of the answer it would give, with room for a loaded computer
+            let answer = tokio::time::timeout(Duration::from_secs(20), answer).await.expect("still running").unwrap();
             assert_eq!(answer, ("failed".to_owned(), None));
         })
         .await;
