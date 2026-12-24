@@ -693,12 +693,13 @@ mod tests {
     fn the_scrollbar_counts_the_rows_never_drawn() {
         let mut rt = window(long(500));
         let [_, top, right, bottom] = bounds(&rt, "conversation");
-        rt.pointer_move(right - 4.0, bottom - 6.0);
+        // beside the edge of the panel, which is pulled from 4 px inside
+        rt.pointer_move(right - 7.0, bottom - 6.0);
         draw(&mut rt);
-        rt.pointer_down(right - 4.0, bottom - 6.0);
-        rt.pointer_move(right - 4.0, (top + bottom) / 2.0);
+        rt.pointer_down(right - 7.0, bottom - 6.0);
+        rt.pointer_move(right - 7.0, (top + bottom) / 2.0);
         draw(&mut rt);
-        rt.pointer_up(right - 4.0, (top + bottom) / 2.0);
+        rt.pointer_up(right - 7.0, (top + bottom) / 2.0);
         draw(&mut rt);
         assert!((100..400).any(|i| drawn(&rt, &format!("row-{i}"))));
     }

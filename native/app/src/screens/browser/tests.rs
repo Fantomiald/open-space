@@ -761,6 +761,8 @@ fn what_floated_at_the_last_start_floats_again_where_it_was() {
 fn leaving_a_browser_view_its_page_floats_on_unless_it_is_blank_or_not_wanted() {
     let leave = |url: &str, auto: bool| {
         let (mut rt, _fake) = window_of(None);
+        // too narrow for the view to stay beside the conversation
+        rt.set_viewport((980.0, 800.0), 1.0);
         until(&mut rt, "connected", |rt, _| rt.state.state.opened().is_some());
         says(&mut rt, json!({ "t": "preferences", "preferences": { "autoPip": auto } }));
         says(&mut rt, runs("a", 0, url, json!({})));

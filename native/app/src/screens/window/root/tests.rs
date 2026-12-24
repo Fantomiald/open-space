@@ -166,6 +166,9 @@ fn a_narrow_window_shows_the_session_then_the_list_once_it_is_closed() {
         bench.rt.update(|app, tx| app.show("b", tx));
         bench.draw();
         assert!(bench.there("conversation") && !bench.there("list"), "{width}");
+        bench.click("close-b");
+        assert_eq!(bench.opened(), None);
+        assert!(bench.there("list") && !bench.there("conversation"), "its cross too, at {width}");
     }
 }
 
@@ -239,12 +242,15 @@ fn every_page_takes_the_place_of_the_sessions_and_gives_it_back() {
     ];
     for width in WIDTHS {
         let mut bench = Bench::started(width);
+        let new_session = format!("{:?}", t().focus.new_session);
+        assert_eq!(bench.says(&new_session), width == 1440.0, "beside a session, the list only shows in a wide window");
         for (page, open, close) in pages {
             bench.act(open);
             assert!(!bench.there("conversation") && !bench.there("list"), "{page} at {width}");
             assert!(bench.there(&format!("page-{page}")), "{page} at {width}");
             assert!(bench.there("rail-sessions"), "the rail stays beside {page}");
-            assert!(!bench.says(t().focus.new_session) && !bench.focusable("message"), "what {page} covers is neither read out nor reached");
+            let (said, reached) = (bench.says(&new_session), bench.focusable("message"));
+            assert!(!said && !reached, "what {page} covers: read out {said}, reached {reached}");
             bench.act(close);
             assert!(bench.there("conversation") && !bench.there(&format!("page-{page}")), "{page} at {width}");
         }

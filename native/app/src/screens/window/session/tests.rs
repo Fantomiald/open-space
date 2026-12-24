@@ -22,7 +22,7 @@ struct Desk {
 /// Wide enough for a panel beside the conversation.
 const WIDE: f32 = 1720.0;
 /// The conversation alone, or the panel alone.
-const NARROW: f32 = 1200.0;
+const NARROW: f32 = 980.0;
 
 impl Desk {
     fn new(width: f32) -> Self {

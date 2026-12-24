@@ -509,7 +509,12 @@ fn a_window_made_small_then_large_closes_what_does_not_fit_and_no_more() {
 fn a_mod_docked_is_carried_and_its_page_stays_loaded() {
     let mut rt = window(&["a", "b"]);
     let slot = mod_slot("demo");
-    rt.update(|app, tx| app.act(tx, |desk| desk.arrange(vec![vec!["b".into()], vec!["a".into()], vec![slot.clone()]], None)));
+    rt.update(|app, tx| {
+        app.act(tx, |desk| {
+            desk.open_mod("demo");
+            desk.arrange(vec![vec!["b".into()], vec!["a".into()], vec![slot.clone()]], None);
+        });
+    });
     draw(&mut rt);
     let page = rt.native_views()[0].view_id;
     let stack = rect(&rt, "stack");
