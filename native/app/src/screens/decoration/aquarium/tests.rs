@@ -208,8 +208,8 @@ fn click(rt: &mut Runtime<Atrium>) {
 fn bubbles(rt: &mut Runtime<Atrium>, seconds: f64) -> usize {
     run(rt, seconds);
     let tank = rt.state.aquarium.tank.borrow().upgrade().expect("a tank");
-    let around = tank.borrow().scene.bubbles.iter().filter(|bubble| (bubble.x - 295.5).abs() < 10.0).count();
-    around
+    let tank = tank.borrow();
+    tank.scene.bubbles.iter().filter(|bubble| (bubble.x - 295.5).abs() < 10.0).count()
 }
 
 #[test]

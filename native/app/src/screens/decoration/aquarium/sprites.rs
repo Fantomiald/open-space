@@ -1,7 +1,7 @@
 //! What is drawn once and laid in the water after: the creatures from their letters, the rocks and the corals.
 
 use super::palette::{GREEN, Species, Sprite, ink};
-use super::scene::{Random, round};
+use super::scene::{Random, TURN, round};
 
 /// The order in which the shades of a dithered area turn into the next ones.
 const BAYER: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -110,7 +110,7 @@ pub fn fish(species: &Species) -> [Grid; 2] {
 pub fn rock(random: &mut Random, w: i32, h: i32, ramp: &[u32; 6], moss: bool) -> Grid {
     let mut grid = Grid::new(w + 2, h + 3);
     let (half, height) = (f64::from(w) / 2.0, f64::from(h));
-    let (first, second) = (random.next() * 6.28, random.next() * 6.28);
+    let (first, second) = (random.next() * TURN, random.next() * TURN);
     let (power, tilt) = (2.0 + random.next() * 0.9, (random.next() - 0.5) * 0.5);
     let mut mask = Grid::new(grid.w, grid.h);
     for y in 0..h {

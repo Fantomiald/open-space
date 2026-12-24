@@ -21,6 +21,9 @@ const WATER: f64 = SAND_AT as f64;
 /// The sizes of the page's code are those of an aquarium of 40 rows.
 const K: f64 = H / 40.0;
 const SEED: u32 = 7;
+/// A whole turn as the page writes it, two decimals and no more: another one moves every plant.
+#[allow(clippy::approx_constant)]
+pub const TURN: f64 = 6.28;
 
 /// Half up, as JavaScript rounds.
 pub fn round(value: f64) -> i32 {
@@ -429,8 +432,8 @@ impl Scene {
                 strength: 1.8 + r.next() * 2.0,
                 slant: 0.42 + r.next() * 0.1,
                 pace: 0.12 + r.next() * 0.22,
-                phase: r.next() * 6.28,
-                drift: r.next() * 6.28,
+                phase: r.next() * TURN,
+                drift: r.next() * TURN,
             });
         }
     }
@@ -488,7 +491,7 @@ impl Scene {
     fn blade(&mut self, x: f64, h: i32, ramp: [u32; 4], wide: bool) -> Blade {
         let y = self.column(x) + 1;
         let r = &mut self.random;
-        Blade { x, y, h, ramp, wide, lean: (r.next() - 0.5) * 0.25, sway: 0.8 + r.next() * 1.6, pace: 0.7 + r.next() * 0.5, phase: r.next() * 6.28 }
+        Blade { x, y, h, ramp, wide, lean: (r.next() - 0.5) * 0.25, sway: 0.8 + r.next() * 1.6, pace: 0.7 + r.next() * 0.5, phase: r.next() * TURN }
     }
 
     fn stem(&mut self, x: f64, h: i32, red: bool) {
@@ -504,7 +507,7 @@ impl Scene {
             leaf,
             sway: 0.6 + r.next() * 1.2,
             pace: 0.6 + r.next() * 0.4,
-            phase: r.next() * 6.28,
+            phase: r.next() * TURN,
             every: if r.flip() { 2 } else { 3 },
             later: i32::from(!r.flip()),
         }));
@@ -522,7 +525,7 @@ impl Scene {
             })
             .collect();
         leaves.sort_by(|one, other| other.angle.abs().total_cmp(&one.angle.abs()));
-        self.plants.push(Plant::Rosette(Rosette { x, y, leaves, pace: 0.6 + r.next() * 0.3, phase: r.next() * 6.28, red: r.next() < 0.15 }));
+        self.plants.push(Plant::Rosette(Rosette { x, y, leaves, pace: 0.6 + r.next() * 0.3, phase: r.next() * TURN, red: r.next() < 0.15 }));
     }
 
     fn tuft(&mut self, x: f64) {
@@ -541,7 +544,7 @@ impl Scene {
                 lean: off * 0.18,
                 sway: 0.4 + r.next() * 0.4,
                 pace: 0.9 + r.next() * 0.4,
-                phase: r.next() * 6.28,
+                phase: r.next() * TURN,
             });
         }
     }
@@ -695,7 +698,7 @@ impl Scene {
             self.dust.push(Dust { x: r.next() * width, y: r.next() * WATER, speed: [(r.next() - 0.5) * 0.6, 0.2 + r.next() * 0.4], phase: r.next() * 6.0 });
         }
         for _ in 0..round(width / 12.0) {
-            self.sparks.push(Spark { x: r.next() * width, y: 1.0 + r.next() * (WATER - 1.0), phase: r.next() * 6.28, pace: 0.4 + r.next() * 0.8 });
+            self.sparks.push(Spark { x: r.next() * width, y: 1.0 + r.next() * (WATER - 1.0), phase: r.next() * TURN, pace: 0.4 + r.next() * 0.8 });
         }
     }
 
@@ -715,7 +718,7 @@ impl Scene {
             from: 1.0,
             near: r.next() >= 0.45,
             tail: r.next() * 4.0,
-            phase: r.next() * 6.28,
+            phase: r.next() * TURN,
             goal: 0.0,
             goal_for: 0.0,
             top,
