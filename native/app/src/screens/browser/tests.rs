@@ -519,6 +519,7 @@ fn the_tabs_show_with_two_and_are_picked_and_closed() {
     says(&mut it.rt, runs("a", 0, "", two));
     assert!(tree(&it.rt).contains(t().session.browser.untitled));
     tap(&mut it.rt, "tabs-two");
+    assert!(tree(&it.rt).contains(&(t().session.browser.close_tab)("Made up")), "{}", tree(&it.rt));
     tap(&mut it.rt, "tabs-two-close");
     let kinds: Vec<_> = asked(&it.fake, &mut it.rt).iter().map(|one| one["action"].clone()).collect();
     assert_eq!(kinds, [json!({ "kind": "tab", "id": "two" }), json!({ "kind": "closeTab", "id": "two" })]);

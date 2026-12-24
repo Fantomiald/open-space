@@ -273,7 +273,7 @@ impl Tabs {
             };
             if let Some(close) = &self.close {
                 let (press, delete) = (close(at), close(at));
-                let name = (t().session.terminal.close)(&tab.title);
+                let name = (t().session.browser.close_tab)(&tab.title);
                 let cross = icons::sized(icons::close(), sizes::ICON_XS).color(c.text_muted);
                 let cross = row().size(20.0, 20.0).items_center().justify_center().radius(sizes::RADIUS_XS).hover_fill(c.tint_3).child(cross);
                 let cross = headless::Button::new(cross.key(format!("{key}-close")).help(name.clone())).label(name).on_press(press).build().focusable(false);
