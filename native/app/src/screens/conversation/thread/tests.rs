@@ -928,6 +928,7 @@ fn a_thread_of_an_agent_opens_from_its_line_and_the_conversation_comes_back() {
         assert!(agent.contains(said), "{said} is not in {agent}");
     }
     assert!(!agent.contains("I wait for her."));
+    assert_eq!(rt.elements().iter().filter(|element| element.text.as_deref() == Some("Read every test")).count(), 1);
     // it goes on living while it is read
     server(&mut rt, json!({ "t": "partial", "sessionId": "a", "who": "s1", "text": "One more" }));
     assert!(tree(&mut rt).contains("One more"));

@@ -376,7 +376,11 @@ impl<'a> Pen<'a> {
         let Some(&block) = self.starts.get(at) else { return Some(words) };
         let c = self.colors();
         Some(words.text_highlights(self.found.iter().filter(|found| found.block == block).map(|found| {
-            if Some(found) == self.current { TextHighlight::new(found.range.clone(), c.accent).key("found") } else { TextHighlight::new(found.range.clone(), c.mark) }
+            if Some(found) == self.current {
+                TextHighlight::new(found.range.clone(), c.accent).color(c.accent_text).key("found")
+            } else {
+                TextHighlight::new(found.range.clone(), c.mark).color(c.mark_text)
+            }
         })))
     }
 
@@ -599,7 +603,7 @@ pub(super) fn draw(app: &Atrium, spot: &Spot, plan: &Plan, index: usize, cx: &mu
     match &what {
         What::Brief(_) => {
             let task = pen.words(1).map(|task| task.font(sizes::BODY).color(c.text_muted).selectable(true).wrap().wrap_anywhere());
-            article(pen.said(0).to_owned()).gap(2.0).children(pen.who()).children(task)
+            article(pen.said(0).to_owned()).gap(2.0).children(pen.who_alone()).children(task)
         }
         What::Report(_) => article(pen.said(0).to_owned()).gap(sizes::SPACE_1).children(pen.who()).child(pen.prose(2, false)),
         What::Draft(_) => {
@@ -655,7 +659,12 @@ fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Atrium>) -> El {
             let answer = pen.words(2).map(|said| said.font(sizes::CAPTION).color(tone).pl(sizes::SPACE_2));
             let inside = [pen.words(0).map(|title| title.font(sizes::BODY).color(c.text_muted)), pen.words(1).map(|detail| target(detail, c)), answer];
             let line = act(icon, inside.into_iter().flatten(), []);
-            let line = if is_terminal(app) { line.pl(28.0) } else { line };
+            let line = if is_terminal(app) {
+                let mark = row().w(18.0).child(text("⎿").font(sizes::SMALL).color(c.text_muted)).a11y_hidden();
+                row().w_full().pl(28.0).items_center().child(mark).child(line.grow(1.0))
+            } else {
+                line
+            };
             article((0..3).map(|at| pen.said(at)).filter(|said| !said.is_empty()).collect::<Vec<_>>().join(" ")).child(line)
         }
         Kind::Peer { subagent, .. } => {
