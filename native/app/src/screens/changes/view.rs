@@ -256,6 +256,11 @@ fn file_line(app: &Atrium, session: &Session, file: &FileChange) -> El {
     headless::Button::new(line).label(said).expanded(open).on_press(press).build()
 }
 
+/// The bar at the left of a line that says something of it.
+pub(super) fn edge(ink: Color) -> El {
+    el().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(2.0).fill(ink)
+}
+
 /// A line of a diff: its button to comment it, its numbers, what it says. Pressed, it takes a comment too, unless the
 /// press was to select its words.
 fn code_line(app: &Atrium, id: &str, file: &FileChange, lines: &Lines, at: usize, width: f32) -> El {
@@ -270,7 +275,7 @@ fn code_line(app: &Atrium, id: &str, file: &FileChange, lines: &Lines, at: usize
     let tone = ink(line.kind, theme);
     let mut all = row().w_full().h(if takes { LINE_BUTTON } else { LINE }).items_center().hover_group();
     if let Some(tone) = tone {
-        all = all.fill(tone.alpha(0.09)).child(el().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(2.0).fill(tone.alpha(0.65)));
+        all = all.fill(tone.alpha(0.09)).child(edge(tone.alpha(0.65)));
     }
     let numbers = (number_width(lines.digits.0), number_width(lines.digits.1));
     let mut room = width - numbers.0 - numbers.1;
@@ -283,7 +288,10 @@ fn code_line(app: &Atrium, id: &str, file: &FileChange, lines: &Lines, at: usize
             LineSide::New => (words.comment_line)(target.line.into()),
         };
         let commented = editing(app, id).is_some_and(|editing| editing.key() == *key) || app.changes.comments.of(id).iter().any(|comment| comment.key() == *key);
-        let icon = icons::sized(icons::message(), sizes::ICON_XS).color(c.text_muted);
+        let icon = icons::sized(icons::message(), sizes::ICON_XS).color(if commented { c.permission } else { c.text_muted });
+        if commented && tone.is_none() {
+            all = all.child(edge(c.permission));
+        }
         let button = row().key(format!("comment-{key}")).size(20.0, 20.0).items_center().justify_center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer);
         let button = button.focus_ring(2.0, -2.0, c.focus).help(label.clone()).child(icon);
         let button = if commented { button } else { button.group_opacity(0.0, 1.0) };
@@ -426,7 +434,7 @@ fn review_bar(app: &Atrium, id: &str, count: usize, theme: &Theme) -> El {
     let files = app.changes.comments.of(id).iter().map(|comment| &comment.path).collect::<std::collections::HashSet<_>>().len();
     let said = if files > 1 { (words.count_in_files)(count as f64, files as f64) } else { (words.count)(count as f64) };
     let said = digits(text(said).font(sizes::LABEL).color(c.text).truncate().shrink().min_w(0.0)).live_region(LiveRegion::Polite);
-    let said = row().gap(8.0).pr(8.0).items_center().shrink().min_w(0.0).child(icons::sized(icons::message(), sizes::ICON_SM).color(c.text)).child(said);
+    let said = row().gap(8.0).pr(8.0).items_center().shrink().min_w(0.0).child(icons::sized(icons::message(), sizes::ICON_SM).color(c.permission)).child(said);
     let (cleared, sent) = (id.to_owned(), id.to_owned());
     let clears = Button::new("changes-clear", words.clear_all).tone(Tone::Quiet).on_press(move |app: &mut Atrium, tx: &mut Tx| clear(app, &cleared, tx));
     let keys = if cfg!(target_os = "macos") { "⌘↵" } else { "Ctrl↵" };

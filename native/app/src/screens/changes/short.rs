@@ -7,12 +7,12 @@ use atrium_core::help::format::{Locale, short_count};
 use atrium_core::protocol::{DiffHunk, FileDiff};
 use atrium_core::state::thread::diff::{DiffHunk as Hunk, EditRow, Kind, edit_rows};
 use atrium_core::words::{locale, t};
-use rune::{Color, ColorSpan, Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
+use rune::{Color, ColorSpan, Cursor, Cx, El, TextStyle, Tx, col, row, text};
 use rune_kit::diff::{FileDiff as Compared, LineKind};
 use rune_kit::headless;
 use rune_kit::syntax::{Highlight, Highlighter, Paint, Syntax, lang_for_path};
 
-use super::view::{CELL, CODE, LINE, SIGN, ink, number_width, sign};
+use super::view::{CELL, CODE, LINE, SIGN, edge, ink, number_width, sign};
 use crate::Atrium;
 use crate::kit::digits;
 use crate::theme::{Theme, sizes};
@@ -147,7 +147,7 @@ fn edit_line(line: &EditRow, spans: Vec<ColorSpan>, width: f32, theme: &Theme) -
     let words = text(line.text.clone()).font(CODE).color(tone.map_or(c.text, |tone| tone.mix(c.text, 0.55))).color_spans_shared(spans.into()).selectable(true);
     let mut all = row().w_full().min_h(LINE).items_center();
     if let Some(tone) = tone {
-        all = all.fill(tone.alpha(0.09)).child(el().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(2.0).fill(tone.alpha(0.65)));
+        all = all.fill(tone.alpha(0.09)).child(edge(tone.alpha(0.65)));
     } else if hunk {
         all = all.min_h(26.0).fill(c.tint_1);
     }
