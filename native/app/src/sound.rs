@@ -408,8 +408,8 @@ mod tests {
         error_chime(false);
         intro(false);
         skip_intro();
-        // the speaker is one for the process, and other tests ring: this thread asked for nothing
-        assert!(ASKED.with_borrow(Vec::is_empty));
+        // the speaker is one for the process, and other tests ring: skipping follows it, nothing else is asked
+        assert!(ASKED.with_borrow(|asked| asked.iter().all(|sound| *sound == Sound::Skip)));
     }
 
     #[cfg(target_os = "macos")]
