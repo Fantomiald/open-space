@@ -173,7 +173,7 @@ fn register(handle: &WindowHandle) {
     handles().lock().unwrap_or_else(|error| error.into_inner()).insert(handle.key().to_owned(), handle.clone());
 }
 
-fn handle(key: &str) -> Option<WindowHandle> {
+pub(crate) fn handle(key: &str) -> Option<WindowHandle> {
     handles().lock().unwrap_or_else(|error| error.into_inner()).get(key).cloned()
 }
 

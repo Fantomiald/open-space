@@ -9,7 +9,7 @@ use rune::{TrayEvent, TrayIcon, TraySpec};
 
 use crate::{Atrium, MAIN, Place};
 
-const APP_ID: &str = "io.github.fantomiald.open-space";
+pub(crate) const APP_ID: &str = "io.github.fantomiald.open-space";
 
 #[derive(Default)]
 pub struct Background {
@@ -18,6 +18,18 @@ pub struct Background {
     language: &'static str,
     /// this process claimed the instance lock, rather than a headless run
     claimed: bool,
+}
+
+impl Background {
+    /// The app itself, which can bring its main window back.
+    pub(crate) fn app_handle(&self) -> Option<&AppHandle<Atrium>> {
+        self.handle.as_ref()
+    }
+
+    /// None where the system has no tray, or before the app runs.
+    pub(crate) fn tray(&self) -> Option<Arc<Tray>> {
+        lock(&self.tray).clone()
+    }
 }
 
 impl Drop for Background {
@@ -92,7 +104,7 @@ pub fn already_running() -> bool {
     another_instance(headless(), || rune::single_instance(APP_ID))
 }
 
-fn headless() -> bool {
+pub(crate) fn headless() -> bool {
     headless_args(rune::is_headless(), std::env::args())
 }
 

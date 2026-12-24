@@ -145,6 +145,7 @@ dependencies = [
  "rune",
  "rune-dbus",
  "rune-kit",
+ "rune-notify",
  "rusty-leveldb",
  "serde_json",
  "sha1 0.10.7",
@@ -2590,6 +2591,19 @@ version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=42a2073936bd98a4bc24c3029bb7245ebdb3808e#42a2073936bd98a4bc24c3029bb7245ebdb3808e"
 dependencies = [
  "rune-alloc",
+]
+
+[[package]]
+name = "rune-notify"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=42a2073936bd98a4bc24c3029bb7245ebdb3808e#42a2073936bd98a4bc24c3029bb7245ebdb3808e"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-dbus",
+ "rune-objc",
+ "rune-win32",
+ "wasm-bindgen",
 ]
 
 [[package]]
