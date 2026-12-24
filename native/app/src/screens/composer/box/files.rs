@@ -1,0 +1,437 @@
+//! The pictures and files that go with the next message (`src/command/useAttachments.ts`, `Attachments.tsx`): pasted,
+//! dropped or chosen. A picture goes in the message, shrunk; any other file goes to the server at once, and the message
+//! names it.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
+
+use atrium_core::help::images::{MAX_IMAGES, PNG_LIMIT_BYTES, fit};
+use atrium_core::net::files::{Answer, Failure, Uploaded};
+use atrium_core::protocol::ImageUpload;
+use atrium_core::rules::machines::machine_of;
+use atrium_core::state::desk::ToastKind;
+use atrium_core::state::store::drafts::LAUNCHER_DRAFT;
+use atrium_core::state::workspace::files::{Preview, preview_of};
+use atrium_core::words::t;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use rune::{ClipboardContent, Cursor, Cx, El, FileDialogOptions, Image, ImageCache, LoopSpec, SurfaceFit, Tx, Waker, el, row, text};
+use rune_kit::headless;
+
+use crate::kit::ring;
+use crate::screens::shared::media::{Kind, Original, Source, Viewed, open};
+use crate::theme::{Theme, sizes};
+use crate::{Atrium, icons};
+
+/// Files a message takes besides its pictures, as on the server (server/uploads.ts).
+const MAX_FILES: usize = 10;
+/// The largest picture the server takes (MAX_IMAGE_BASE64, server/messages.ts).
+const MAX_PICTURE: usize = 5 << 20;
+/// How often an answer is looked for.
+const LOOK: Duration = Duration::from_millis(30);
+
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Default)]
+pub(super) struct Files {
+    items: Vec<File>,
+    coming: Vec<Coming>,
+    /// files are dragged over the box, or over the window it is in
+    over: Option<Over>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Over {
+    Box,
+    Window,
+}
+
+pub(super) struct File {
+    id: u64,
+    name: String,
+    what: What,
+}
+
+enum What {
+    Picture { upload: ImageUpload, bytes: Arc<[u8]>, image: Image },
+    Sent { upload: String, path: PathBuf },
+}
+
+/// A picture being shrunk or a file being sent: the message waits for it.
+struct Coming {
+    id: u64,
+    name: String,
+    path: Option<PathBuf>,
+    step: Step,
+}
+
+enum Step {
+    Picture(Receiver<Option<What>>),
+    Upload(Answer<Uploaded>),
+}
+
+impl Files {
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn preparing(&self) -> bool {
+        !self.coming.is_empty()
+    }
+
+    /// What the message says of them: the pictures themselves, the numbers of the files.
+    pub fn sent(&self) -> (Vec<ImageUpload>, Vec<String>) {
+        let mut sent = (vec![], vec![]);
+        for item in &self.items {
+            match &item.what {
+                What::Picture { upload, .. } => sent.0.push(upload.clone()),
+                What::Sent { upload, .. } => sent.1.push(upload.clone()),
+            }
+        }
+        sent
+    }
+
+    pub fn take(&mut self) -> Vec<File> {
+        std::mem::take(&mut self.items)
+    }
+
+    pub fn put_back(&mut self, files: Vec<File>) {
+        self.items.extend(files);
+        self.items.sort_by_key(|item| item.id);
+    }
+
+    #[cfg(test)]
+    pub fn numbers(&self) -> Vec<u64> {
+        self.items.iter().map(|item| item.id).collect()
+    }
+}
+
+/// Where a file to add comes from.
+enum From {
+    Path(PathBuf),
+    /// a picture that is no file
+    Png(Arc<[u8]>),
+}
+
+/// Whether a browser takes a file of this name for a picture it can redraw. The others (a camera's RAW, an SVG) go as files.
+fn media_type(path: &Path) -> Option<&'static str> {
+    Some(match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" | "jfif" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        _ => return None,
+    })
+}
+
+fn add(app: &mut Atrium, id: &str, files: Vec<From>, tx: &mut Tx) {
+    let words = &t().composer.attachments;
+    let mut said = vec![];
+    let waiting = &app.message_box.draft(id).files;
+    let (coming_pictures, coming_files) = waiting.coming.iter().fold((0, 0), |(pictures, files), one| match one.step {
+        Step::Picture(_) => (pictures + 1, files),
+        Step::Upload(_) => (pictures, files + 1),
+    });
+    let here = waiting.items.iter().filter(|item| matches!(item.what, What::Picture { .. })).count();
+    let mut picture_room = MAX_IMAGES.saturating_sub(here + coming_pictures);
+    let mut file_room = MAX_FILES.saturating_sub(waiting.items.len() - here + coming_files);
+    let (mut many, mut many_files) = (false, false);
+    for from in files {
+        // numbered now: they stay in the order they were added, whichever is ready first
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let (name, path) = match &from {
+            From::Path(path) => (path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), Some(path.clone())),
+            From::Png(_) => (words.screenshot_name.to_owned(), None),
+        };
+        let media = match &from {
+            From::Path(path) => media_type(path),
+            From::Png(_) => Some("image/png"),
+        };
+        let step = if let Some(media) = media {
+            if picture_room == 0 {
+                many = true;
+                continue;
+            }
+            picture_room -= 1;
+            Step::Picture(prepare(from, media, app.waker.clone()))
+        } else {
+            if file_room == 0 {
+                many_files = true;
+                continue;
+            }
+            file_room -= 1;
+            let Some(upload) = path.clone().and_then(|path| upload(app, id, path)) else {
+                said.push((words.unreadable)(&name));
+                continue;
+            };
+            Step::Upload(upload)
+        };
+        app.message_box.draft(id).files.coming.push(Coming { id: number, name, path, step });
+    }
+    if many {
+        said.push((words.too_many)(MAX_IMAGES as f64));
+    }
+    if many_files {
+        said.push((words.too_many_files)(MAX_FILES as f64));
+    }
+    for words in said {
+        app.act(tx, |desk| desk.toast(ToastKind::Error, &words));
+    }
+    tx.wake_after(LOOK);
+}
+
+/// To the computer of the session.
+fn upload(app: &Atrium, id: &str, path: PathBuf) -> Option<Answer<Uploaded>> {
+    Some(app.link.as_ref()?.upload(path, machine_of(id)))
+}
+
+/// Reads, shrinks and encodes a picture on a thread of its own; nothing when it is no picture after all.
+fn prepare(from: From, media: &'static str, waker: Option<Waker>) -> Receiver<Option<What>> {
+    let (done, waiting) = channel();
+    std::thread::spawn(move || {
+        let bytes = match from {
+            From::Path(path) => std::fs::read(path).ok().map(Into::into),
+            From::Png(bytes) => Some(bytes),
+        };
+        // the window may be closed since: nobody waits any more
+        let _ = done.send(bytes.and_then(|bytes| picture(bytes, media)));
+        if let Some(wake) = waker {
+            wake();
+        }
+    });
+    waiting
+}
+
+fn picture(bytes: Arc<[u8]>, media: &str) -> Option<What> {
+    // each picture has its own: they are few, and gone with their message
+    let images = ImageCache::new(Arc::new(|| {}));
+    let image = images.load(bytes.clone());
+    let [width, height] = *image.wait().ok().as_ref()?;
+    let mut size = fit(width, height, media, bytes.len());
+    let Some(first) = size else {
+        let upload = ImageUpload { media_type: media.into(), data: STANDARD.encode(&bytes) };
+        return Some(What::Picture { upload, bytes, image });
+    };
+    // ponytail: no JPEG encoder at hand, where the page makes one of a photo over 2.5 MB: it stays a PNG, drawn smaller
+    // only when the server would refuse it. One encoder, and photos would weigh less on the wire.
+    debug_assert!(PNG_LIMIT_BYTES < MAX_PICTURE);
+    size = Some(first);
+    while let Some((width, height)) = size {
+        let smaller = images.load_resized(bytes.clone(), [width as f32, height as f32], 1.0, SurfaceFit::Stretch);
+        smaller.wait().ok()?;
+        let png: Arc<[u8]> = smaller.pixels().to_png().ok()?.into();
+        if png.len() <= MAX_PICTURE {
+            let upload = ImageUpload { media_type: "image/png".into(), data: STANDARD.encode(&png) };
+            return Some(What::Picture { upload, bytes: png, image: smaller });
+        }
+        let less = |side: u32| (side * 4 / 5).max(1);
+        size = (width.max(height) > 1).then(|| (less(width), less(height)));
+    }
+    None
+}
+
+/// Takes what is ready; true when something is.
+pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+    let mut settled = vec![];
+    let mut waits = false;
+    for (id, draft) in &mut app.message_box.drafts {
+        for mut coming in std::mem::take(&mut draft.files.coming) {
+            let answer = match &mut coming.step {
+                Step::Picture(done) => match done.try_recv() {
+                    Err(TryRecvError::Empty) => None,
+                    done => Some(done.ok().flatten().ok_or(None)),
+                },
+                Step::Upload(answer) => match answer.try_recv() {
+                    Ok(None) => None,
+                    Ok(Some(Ok(uploaded))) => Some(Ok(What::Sent { upload: uploaded.id, path: coming.path.clone().unwrap_or_default() })),
+                    Ok(Some(Err(failure))) => Some(Err(Some(failure))),
+                    Err(_) => Some(Err(Some(Failure::Unreachable))),
+                },
+            };
+            match answer {
+                None => {
+                    waits = true;
+                    draft.files.coming.push(coming);
+                }
+                Some(answer) => settled.push((id.clone(), coming, answer)),
+            }
+        }
+    }
+    if waits {
+        tx.wake_after(LOOK);
+    }
+    let changed = !settled.is_empty();
+    for (id, coming, answer) in settled {
+        match answer {
+            Ok(what) => app.message_box.draft(&id).files.put_back(vec![File { id: coming.id, name: coming.name, what }]),
+            Err(failure) => {
+                // no picture this can draw: it still goes, as a file
+                let again = coming.path.clone().filter(|_| failure.is_none()).and_then(|path| upload(app, &id, path));
+                if let Some(answer) = again {
+                    app.message_box.draft(&id).files.coming.push(Coming { step: Step::Upload(answer), ..coming });
+                    tx.wake_after(LOOK);
+                    continue;
+                }
+                let why = not_taken(app, &id, &coming.name, failure.as_ref());
+                app.act(tx, |desk| desk.toast(ToastKind::Error, &why));
+            }
+        }
+    }
+    changed
+}
+
+fn not_taken(app: &Atrium, id: &str, name: &str, failure: Option<&Failure>) -> String {
+    let words = &t().composer.attachments;
+    if failure == Some(&Failure::TooBig) {
+        return (words.too_big)(name);
+    }
+    match machine_of(id) {
+        Some(machine) => (words.not_sent)(name, app.state.store.machine(machine).map_or(machine, |machine| &machine.listed.name)),
+        None => (words.unreadable)(name),
+    }
+}
+
+/// Files copied, or a picture, are taken; anything else is for the field.
+pub(super) fn paste(app: &mut Atrium, id: &str, content: &ClipboardContent, tx: &mut Tx) -> bool {
+    let files: Vec<From> = match (content.files(), content.image()) {
+        ([], None) => return false,
+        ([], Some(image)) => vec![From::Png(image.png().into())],
+        (files, _) => files.iter().cloned().map(From::Path).collect(),
+    };
+    add(app, id, files, tx);
+    true
+}
+
+/// Asks which files to attach.
+pub(super) fn choose(id: &str, tx: &mut Tx) {
+    let id = id.to_owned();
+    tx.open_files(FileDialogOptions::default(), move |app: &mut Atrium, result, tx| match result {
+        Ok(Some(paths)) => {
+            add(app, &id, paths.into_iter().map(From::Path).collect(), tx);
+            super::focus(app, &id, tx);
+        }
+        Ok(None) => {}
+        Err(error) => app.warn(&error.to_string(), tx),
+    });
+}
+
+/// `el` takes the files dropped on it for the box of `id`.
+fn drops(el: El, id: &str, part: Over) -> El {
+    let (dropped, over) = (id.to_owned(), id.to_owned());
+    el.on_drop_files(move |app: &mut Atrium, paths, tx| {
+        app.message_box.draft(&dropped).files.over = None;
+        add(app, &dropped, paths.iter().cloned().map(From::Path).collect(), tx);
+        super::focus(app, &dropped, tx);
+    })
+    .on_drop_hover(move |app: &mut Atrium, on, _| app.message_box.draft(&over).files.over = on.then_some(part))
+}
+
+/// Where what is dragged over a box can be dropped: over the whole of what it is laid in.
+pub fn drop_overlay(app: &Atrium, id: &str, _: &mut Cx<Atrium>) -> El {
+    // the launcher neither shows nor sends files yet: what is dropped on it would be lost without a word
+    if id == LAUNCHER_DRAFT {
+        return el();
+    }
+    taking(app, el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), id, Over::Window)
+}
+
+/// `el` takes the files dropped on it, and says so while some are dragged over it.
+pub(super) fn taking(app: &Atrium, el: El, id: &str, part: Over) -> El {
+    let over = app.message_box.drafts.get(id).and_then(|draft| draft.files.over) == Some(part);
+    drops(el, id, part).children(over.then(|| drop_here(&app.look.theme)))
+}
+
+fn drop_here(theme: &Theme) -> El {
+    let (c, words) = (&theme.colors, t().composer.attachments.drop);
+    let edge = 8.0;
+    el().pin(Some(edge), Some(edge), Some(edge), Some(edge))
+        .center()
+        .radius(sizes::RADIUS_MD)
+        .border(2.0, c.accent)
+        .border_dash(6.0, 4.0)
+        .fill(c.floor.alpha(0.82))
+        .role("status")
+        .label(words)
+        .child(text(words).font(sizes::STRONG).color(c.text).a11y_hidden())
+}
+
+const SIDE: f32 = 56.0;
+
+/// The files waiting to go: the pictures as thumbnails, opened large, the others by name, each with its cross.
+pub(super) fn strip(app: &Atrium, id: &str) -> Option<El> {
+    let files = &app.message_box.drafts.get(id)?.files;
+    if files.items.is_empty() && files.coming.is_empty() {
+        return None;
+    }
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let words = &t().composer.attachments;
+    let tile = || el().h(SIDE).radius(sizes::RADIUS_MD).clip_rounded(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2);
+    let items = files.items.iter().map(|item| {
+        let key = format!("file-{}", item.id);
+        let shown = match &item.what {
+            What::Picture { image, .. } => el().size(SIDE, SIDE).pixels_fit(image.pixels(), SurfaceFit::Fill),
+            What::Sent { .. } => named(item, theme),
+        };
+        let cross = {
+            let (id, number) = (id.to_owned(), item.id);
+            let body = el().size(18.0, 18.0).center().radius(sizes::RADIUS_SM).fill(c.shade_3).cursor(Cursor::Pointer);
+            let body = ring(body.child(icons::sized(icons::close(), sizes::ICON_XS).color(c.text)), theme).help(words.remove).key(format!("file-off-{number}"));
+            let button = headless::Button::new(body).label((words.remove_label)(&item.name));
+            button.on_press(move |app: &mut Atrium, _: &mut Tx| app.message_box.draft(&id).files.items.retain(|item| item.id != number)).build().pin(
+                None,
+                Some(4.0),
+                Some(4.0),
+                None,
+            )
+        };
+        tile().key(format!("{key}-tile")).role("listitem").child(opened(shown, key, item, theme)).child(cross)
+    });
+    let coming = files.preparing().then(|| {
+        let tile = tile().key("file-coming").w(SIDE).role("listitem").label(words.preparing);
+        if app.look.choice().reduce_motion { tile } else { tile.looping(LoopSpec::opacity(2.0, 0.0, 0.4, 1.0)) }
+    });
+    Some(row().w_full().pt(12.0).px(12.0).gap(8.0).scroll_x().role("list").label(words.label).children(items).children(coming))
+}
+
+fn named(item: &File, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let icon = match preview_of(&item.name) {
+        Some(Preview::Video | Preview::Audio) => icons::play(),
+        Some(Preview::Pdf) => icons::file_text(),
+        _ => icons::file(),
+    };
+    let name = text(item.name.clone()).font(sizes::SMALL).color(c.text_secondary).truncate().shrink().min_w(0.0);
+    row().h_full().max_w(224.0).items_center().gap(8.0).pl(12.0).pr(32.0).child(icons::sized(icon, sizes::ICON_SM).color(c.text_muted)).child(name)
+}
+
+/// A press on what the viewer can show opens it large.
+fn opened(shown: El, key: String, item: &File, theme: &Theme) -> El {
+    let kind = match (&item.what, preview_of(&item.name)) {
+        (What::Picture { .. }, _) => Kind::Picture,
+        (_, Some(Preview::Pdf)) => Kind::Pdf,
+        (_, Some(Preview::Video | Preview::Audio)) => Kind::Video,
+        _ => return shown.key(key).help(item.name.clone()),
+    };
+    let (name, back) = (item.name.clone(), key.clone());
+    let from = match &item.what {
+        What::Picture { bytes, .. } => Ok(bytes.clone()),
+        What::Sent { path, .. } => Err(path.clone()),
+    };
+    let label = if kind == Kind::Picture { t().session.feed.image_title.to_owned() } else { item.name.clone() };
+    let press = move |app: &mut Atrium, tx: &mut Tx| {
+        // ponytail: read whole on the drawing thread, 200 MB at most from this computer's disk; a thread if that shows
+        let Ok(bytes) = from.clone().or_else(|path| std::fs::read(path).map(Arc::<[u8]>::from)) else {
+            app.act(tx, |desk| desk.toast(ToastKind::Error, &(t().composer.attachments.unreadable)(&name)));
+            return;
+        };
+        let viewed = Viewed { source: Source::Here(bytes), name: name.clone(), kind, caption: name.clone(), original: Original::Itself, back: back.clone() };
+        open(app, viewed, tx);
+    };
+    headless::Button::new(ring(shown.cursor(Cursor::ZoomIn), theme).help(label.clone()).key(key)).label(label).on_press(press).build()
+}
