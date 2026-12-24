@@ -1,6 +1,6 @@
 # The native window
 
-Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyco/rune): why, and the plan of the move, in [docs/RUST-UI-CHOICE.md](../docs/RUST-UI-CHOICE.md). The app does not ship it yet.
+Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyco/rune): why, and the plan of the move, in [docs/RUST-UI-CHOICE.md](../docs/RUST-UI-CHOICE.md). It is the app: `npm run app:dev` runs it from the sources, `npm run app` packs it.
 
 | | |
 | --- | --- |
@@ -53,7 +53,7 @@ ATRIUM_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree.j
 | `--script <file.json>` | clicks and keys played before the picture, in Rune's script format |
 | `--part <name>` | one piece alone: `graph` (the pipelines, [what was tried](../docs/native/graph.md)), `terminal` (a shell of the first session, [notes](../docs/native/terminal.md)), `picture` (a session's browser, [how it works](../docs/native/picture.md)) or `diff` ([written](../docs/native/diff.md)) |
 
-Without `ATRIUM_PAIR`, the packaged app joins the Atrium already on the port (if that one stops within 15 s, as one still closing does, the app starts its own), or starts today's server with the Node it ships and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs) says which files it expects beside the program). `package/port.mjs` gives that server the channel Electron gave it. To try this from the repository on a throwaway folder, name the server instead (it gets no key vault, so nothing is asked of the system):
+Without `ATRIUM_PAIR`, the packaged app joins the Atrium already on the port (if that one stops within 15 s, as one still closing does, the app starts its own), or starts today's server with the Node it ships and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs) says which files it expects beside the program). `package/port.mjs` gives that server its channel to the app. To try this from the repository on a throwaway folder, name the server instead (it gets no key vault, so nothing is asked of the system):
 
 ```sh
 ATRIUM_SERVER=server/index.ts OFFICE_DIR=/tmp/atrium-try PORT=5050 native/headless.sh --shot window.png
@@ -73,7 +73,7 @@ The places are in `PLACES` of [tools/pictures.ts](tools/pictures.ts): a screen w
 
 At its first start the app, once packaged, copies `window.json`, `out-windows.json` and the page's `poste:` values from the installed app's folder (`open-space` in the system's folder for app data) into its own (`Atrium`, beside it), then never reads them again. The old folder is only read, so the old app opens it as before. What could not be read is said in one line of `server.log` and tried again at the next start. A build run from its sources does none of this: to try it, give both folders, `ATRIUM_OLD_DATA` and `ATRIUM_DATA` ([old_data.rs](app/src/desktop/old_data.rs)).
 
-The tests read a folder written by the project's Electron with made up data: `node native/app/src/desktop/old_data/fixtures/write.cjs` writes it again.
+The tests read a folder written by Electron, as the app was until the native one, with made up data: `npm install --no-save electron@44.5.1 && node native/app/src/desktop/old_data/fixtures/write.cjs` writes it again.
 
 ## How a screen is written
 
@@ -145,7 +145,7 @@ What is open (windows, project, view, mods, floating browser), what was seen and
 
 ## Updates
 
-`app/src/desktop/update.rs` reads the releases the Electron app reads (`latest-mac.yml`, `latest.yml`): it looks at launch and every hour, downloads, and replaces the app only when the user restarts from it or quits. It uses the system's own `curl`, `ditto` and `codesign`: the new app must meet the running one's designated requirement (identifier and signing team), so an ad hoc build is never updated. On Windows the installer is started with `--updated /S`, and `--force-run` to restart.
+`app/src/desktop/update.rs` reads the releases the Electron app read (`latest-mac.yml`, `latest.yml`): it looks at launch and every hour, downloads, and replaces the app only when the user restarts from it or quits. It uses the system's own `curl`, `ditto` and `codesign`: the new app must meet the running one's designated requirement (identifier and signing team), so an ad hoc build is never updated. On Windows the installer is started with `--updated /S`, and `--force-run` to restart.
 
 Only an installed app looks: a `.app` bundle on macOS; on Windows the folder of the NSIS install, in a build made with `ATRIUM_VERSION=<the version>` set. There is no update on Linux. To try one, serve `latest/download/latest-mac.yml` and `download/v<version>/<zip>` from this computer and start the installed app with `ATRIUM_UPDATE_FEED=http://127.0.0.1:<port>` (only a server of this computer is accepted).
 

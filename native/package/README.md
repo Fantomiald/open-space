@@ -1,15 +1,16 @@
 # The packages of the native app
 
-`scripts/package-native.ts` makes the same files the Electron app publishes (zip, dmg, NSIS installer, block maps, `latest-mac.yml`, `latest.yml`), and an AppImage and a deb for Linux. The Electron app and its `app` scripts stay until the switch.
+`scripts/package-native.ts` makes the same files the Electron releases had (zip, dmg, NSIS installer, block maps, `latest-mac.yml`, `latest.yml`), so that an installed app updates itself to this one, and an AppImage and a deb for Linux.
 
 | Command | What it makes, in `release/native/` |
 | --- | --- |
-| `npm run native:app` | the app of this computer and its chip, signed ad hoc on macOS |
-| `npm run native:win` | the Windows installer (x64) |
-| `npm run native:release` | signed and notarised: both chips on macOS, else this system |
-| `npm run native:publish` | macOS (both chips) and Windows, then uploaded to a draft of the GitHub release |
+| `npm run app:dev` | nothing packed: the app run from the sources, a debug build |
+| `npm run app` | the app of this computer and its chip, signed ad hoc on macOS |
+| `npm run app:win` | the Windows installer (x64; `app:win:arm64` for ARM64) |
+| `npm run app:release` | signed and notarised: both chips on macOS, else this system |
+| `npm run app:publish` | macOS (both chips) and Windows, then uploaded to a draft of the GitHub release |
 
-After `--`: `--mac`, `--win`, `--linux`, `--x64`, `--arm64` (not for `native:publish`: its update files name every chip), and for `native:app` `--headless-tools`, which keeps Rune's `--shot` and `--tree` in the program to look at the packaged app without a window.
+After `--`: `--mac`, `--win`, `--linux`, `--x64`, `--arm64` (not for `app:publish`: its update files name every chip, nor for `app:dev`), and for `app` and `app:dev` `--headless-tools`, which keeps Rune's `--shot` and `--tree` in the program to look at the packaged app without a window.
 
 `npm ci` first, and Rust with the target built for (`rustup target add x86_64-apple-darwin`). macOS is built on macOS, Linux on Linux (with the headers of [the window](../README.md#build-and-test)). Windows is built on Windows, or elsewhere with [cargo-xwin](https://github.com/rust-cross/cargo-xwin), which downloads Microsoft's libraries under Microsoft's licence.
 
@@ -41,4 +42,8 @@ Version 2.7.1, 24 December 2026. Most of it is Node (about 115 MB unpacked).
 | Windows x64: installer | 50 MB |
 | Linux arm64: AppImage, deb | 78 MB, 61 MB (about 210 MB once installed) |
 
-The Electron app's are about 134 to 142 MB on macOS and 129 MB on Windows. Linux x64 is built by CI.
+The Electron releases were about 134 to 142 MB on macOS and 129 MB on Windows. Linux x64 is built by CI.
+
+## The packager
+
+electron-builder is kept for one thing: `--prepackaged` packs the folder the script laid out. It makes the files, names and block maps the installed apps already update from. It packs and downloads no Electron, but reads a version of it before it starts, so `electron-builder.yml` states one. The icons, the entitlements and `installer.nsh` are in this folder.
