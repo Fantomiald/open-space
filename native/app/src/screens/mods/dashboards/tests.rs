@@ -610,13 +610,15 @@ fn the_menu_of_a_tab_is_for_that_dashboard() {
 // ---- a mod of a tile
 
 #[test]
-fn its_settings_open_in_a_drawer_and_its_tile_is_lit() {
+fn its_settings_open_in_a_drawer_as_tall_as_the_page() {
     let mut bench = Bench::new();
     bench.press("tile-clock-more-trigger");
     bench.press("mod-settings");
     let drawer = bench.rect("dash-drawer");
     let [x, _, w, _] = bench.rect("dash-scroll");
     assert_eq!((drawer[2], drawer[0] + drawer[2]), (496.0, x + w));
+    let save = bench.rect("mod-set-save");
+    assert!(drawer[1] + drawer[3] - save[1] - save[3] < 20.0, "its buttons are at the foot");
     bench.press("mod-set-close");
     assert!(!bench.drawn("dash-drawer"));
 }

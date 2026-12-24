@@ -244,6 +244,11 @@ pub(super) fn form(app: &Atrium, id: &str, drawer: bool, cx: &mut Cx<Atrium>) ->
     }
     content = content.child(variables);
 
+    // as tall as the page, the drawer has its buttons at the foot
+    if drawer {
+        content = content.grow(1.0);
+    }
+
     // its foot
     let edited = id.to_owned();
     let agent =

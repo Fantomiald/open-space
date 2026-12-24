@@ -52,19 +52,20 @@ pub(super) fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let mut layer = vec![];
     let ui = app.state.desk.ui();
     let set = ui.mod_settings.as_deref().filter(|_| ui.mods_open).and_then(|id| find(app, id));
-    let main = col().w_full().h_full().gap(sizes::GAP).child(head(app, cx, &mut layer)).child(grid(app, set.map(|of| of.id.as_str()), cx));
+    let main = col().w_full().h_full().gap(sizes::GAP).child(head(app, cx, &mut layer)).child(grid(app, cx));
     let mut page = el().w_full().h_full().role("region").label(t().mods.dashboards.label).child(main);
     if let Some(of) = set {
         let c = &theme.colors;
         let (width, _) = cx.window_size();
-        let mut drawer = el().key("dash-drawer").pin(None, Some(0.0), Some(0.0), Some(0.0)).fill(c.work).border(1.0, c.line);
+        let mut drawer = el().key("dash-drawer").pin(None, Some(0.0), Some(0.0), Some(0.0)).fill(c.field);
         drawer = if width < SMALL { drawer.w_full() } else { drawer.w(DRAWER).max_w_full() };
         drawer = theme.overlay.iter().fold(drawer, |drawer, shadow| drawer.box_shadow(*shadow));
         // what is only painted lets the pointer through
         let back = el().a11y_hidden().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).hit().cursor(Cursor::Default);
         let back = back.on_press(|_: &mut Atrium, _: &mut Tx| {}).focusable(false);
         let slide = Transition::offset(24.0, 0.0).combined(Transition::opacity());
-        page = page.child(drawer.transition(slide).child(back).child(windows::settings(app, &of.id, cx)));
+        let side = el().a11y_hidden().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(1.0).fill(c.border);
+        page = page.child(drawer.transition(slide).child(back).child(windows::settings(app, &of.id, cx)).child(side));
     }
     over(page, layer)
 }
@@ -278,7 +279,7 @@ fn add_mod(app: &Atrium, key: &str, makes: bool, small: bool) -> El {
 
 // ---- the grid
 
-fn grid(app: &Atrium, lit: Option<&str>, cx: &mut Cx<Atrium>) -> El {
+fn grid(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     let theme = &app.look.theme;
     let scene = scene(app);
     let mut grid = el().key("dash-grid").w_full().on_layout_tx(|app: &mut Atrium, [_, _, width, _], tx| {
@@ -293,7 +294,7 @@ fn grid(app: &Atrium, lit: Option<&str>, cx: &mut Cx<Atrium>) -> El {
             let spot = placed(at).key("dash-spot").a11y_hidden().radius(sizes::RADIUS_LG).fill(theme.colors.accent_soft);
             grid = grid.child(spot.border(1.0, theme.colors.accent).border_dash(3.0, 3.0).frame_motion(sizes::ease(0.12)).inert());
         }
-        let tiles: Vec<El> = scene.tiles.iter().filter_map(|(id, at)| Some(tile(app, &scene, find(app, id)?, at, lit == Some(id), cx))).collect();
+        let tiles: Vec<El> = scene.tiles.iter().filter_map(|(id, at)| Some(tile(app, &scene, find(app, id)?, at, cx))).collect();
         grid = grid.children(tiles);
     }
     let edges = DragAutoScroll::new(SCROLL_EDGE, SCROLL_SPEED).on_pointer_drag(app.dashboards.held.as_ref().is_some_and(|held| held.started));
@@ -321,7 +322,7 @@ fn empty(app: &Atrium) -> El {
     let icon = icons::sized(icons::dashboard(), sizes::ICON_LG).color(c.text_secondary);
     let icon = row().size(40.0, 40.0).center().radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge(c.line)).child(icon);
     let said = text(said).font(sizes::SMALL).color(c.text_muted).wrap().max_w(384.0).align(Align::Center);
-    let card = col().w_full().px(24.0).py(56.0).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_LG).border(1.0, c.border).box_shadow(shine(theme));
+    let card = col().w_full().px(25.0).py(57.0).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_LG).border(1.0, c.border).box_shadow(shine(theme));
     let card = card.linear_gradient(std::f32::consts::PI, theme.work_fill());
     let card = card.child(el().pb(sizes::SPACE_1).child(icon)).child(text(words.dashboards.empty).font(sizes::STRONG).color(c.text).role("heading")).child(said);
     if edits(app) { card.child(el().pt(sizes::SPACE_2).child(add_mod(app, "dash-add-empty", true, false))) } else { card }
@@ -359,7 +360,7 @@ fn items(app: &Atrium, id: &str) -> MenuItems {
     menu
 }
 
-fn tile(app: &Atrium, scene: &Scene, of: &Mod, at: &TileBox, lit: bool, cx: &mut Cx<Atrium>) -> El {
+fn tile(app: &Atrium, scene: &Scene, of: &Mod, at: &TileBox, cx: &mut Cx<Atrium>) -> El {
     let (theme, words) = (&app.look.theme, &t().mods);
     let c = &theme.colors;
     let id = of.id.as_str();
@@ -367,7 +368,7 @@ fn tile(app: &Atrium, scene: &Scene, of: &Mod, at: &TileBox, lit: bool, cx: &mut
     let moves = !scene.narrow && edits(app);
     let inside = if of.draft { building(app, of) } else { windows::page(app, TILE, id, scene.shows(app, id), cx) };
     let mut panel = col().w_full().h_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).box_shadow(shine(theme));
-    panel = panel.border(1.0, if lit { c.accent.alpha(0.6) } else { c.border }).child(title(app, of, moves, carried)).child(inside);
+    panel = panel.border(1.0, c.border).child(title(app, of, moves, carried)).child(inside);
 
     let mut tile = placed(at).key(format!("tile-{id}")).role("region").label((words.dashboards.tile_label)(&of.name)).hover_group();
     tile = tile.frame_motion(if carried || scene.narrow { Anim::INSTANT } else { sizes::ease(0.2) }).paint_order(i16::from(carried));
