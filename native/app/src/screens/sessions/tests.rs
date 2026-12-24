@@ -3,7 +3,13 @@ use atrium_core::net::link::{News, Outbox};
 use atrium_core::words::t;
 use rune::{Key, KeyEvent, Mods};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::sync::mpsc::Receiver;
+
+thread_local! {
+    /// The time a test stands still at: two clicks are then right after another however slow the machine is.
+    pub(super) static HELD: Cell<Option<f64>> = const { Cell::new(None) };
+}
 
 /// A session that waits, all of it read, with what `more` says instead.
 fn session(id: &str, since: u64, more: Value) -> Value {
@@ -384,6 +390,7 @@ fn a_question_is_answered_from_its_line_with_the_keys_or_a_click() {
             json!({ "state": "perm", "permissions": [{ "requestId": format!("r-{id}"), "tool": "AskUserQuestion", "questions": [{ "question": "Go?", "header": "", "options": options, "multiSelect": false }] }] }),
         )
     };
+    HELD.set(Some(super::now()));
     let mut served = Served::new(vec![ask("a"), ask("b")], json!({}));
     served.press(Key::Right);
     served.press(Key::Right);

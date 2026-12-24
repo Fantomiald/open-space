@@ -409,6 +409,10 @@ fn rest_all(app: &mut Atrium, group: &str, tx: &mut Tx) {
 }
 
 fn now() -> f64 {
+    #[cfg(test)]
+    if let Some(held) = tests::HELD.get() {
+        return held;
+    }
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_millis() as f64)
 }
 
