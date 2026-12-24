@@ -1,0 +1,314 @@
+//! The head of a session: its state and its name, its tags, what is quick to know of it, its menu and its cross; then its
+//! tabs, unless they are over the panel beside the conversation.
+
+use std::rc::Rc;
+
+use atrium_core::help::format::Locale;
+use atrium_core::help::platform;
+use atrium_core::protocol::{Machine, MachineState, PlanStatus, TimeFormat};
+use atrium_core::rules::js;
+use atrium_core::rules::session_names::display_name;
+use atrium_core::rules::shortcuts::{KeyNames, combo_keys, resolve_shortcuts};
+use atrium_core::state::desk::PanelView;
+use atrium_core::state::layout::out::OutTarget;
+use atrium_core::state::list::labels::{locale, state_label};
+use atrium_core::state::list::queue::{attention_kind, is_paused, is_working};
+use atrium_core::words::t;
+use rune::time::LocalTime;
+use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, el, row, text};
+
+use super::{NAME_MAX, Shown, chips, leave, name_of, tabs};
+use crate::icons::fibre::fibre_line;
+use crate::kit::buttons::icon_button;
+use crate::kit::fields::Field;
+use crate::screens::conversation::thread::Thread;
+use crate::screens::menus::{Item, SessionActions, session_context_menu, session_menu_under};
+use crate::screens::rail;
+use crate::screens::shared::marks::{can, machine_badge, session_pin, session_title};
+use crate::theme::{Theme, sizes};
+use crate::{Atrium, Place, icons};
+
+/// The name of a session in its head, smaller than a page's title.
+const NAME: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0);
+/// What is not the session with the keyboard is dimmed.
+const BEHIND: f32 = 0.6;
+
+pub(super) fn head(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+    let (id, theme) = (shown.id, &app.look.theme);
+    let c = &theme.colors;
+    let behind = shown.several && !shown.active;
+    // drawn without its menus: those are over the whole window
+    let mut layer = vec![];
+    let line = chips::line(app, shown, cx, &mut layer);
+
+    let mut first = row().w_full().h(sizes::HEIGHT).gap(sizes::SPACE_2).items_center().child(title(app, shown, cx));
+    first = first.children(machine_badge(&format!("machine-{id}"), shown.session, &app.state.store, true, theme, |machine| {
+        last_there(machine, cx.unix_ms(), app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()))
+    }));
+    first = first.child(row().shrink().min_w(0.0).child(rail::tag_editor(app, id, cx))).child(row().grow(1.0));
+    let mut rows = col().w_full().px(sizes::SPACE_3 + 2.0);
+    if shown.split() {
+        rows = rows.child(first.children(line).child(controls(app, shown)));
+    } else {
+        let tabs = row().w_full().h(sizes::HEIGHT).mt(6.0).gap(sizes::SPACE_2).items_center().child(tabs::strip(app, shown)).child(row().grow(1.0)).children(line);
+        rows = rows.child(first.child(controls(app, shown))).child(tabs);
+    }
+    if behind {
+        rows = rows.opacity(BEHIND);
+    }
+
+    let mut head = col().w_full().py(10.0).fill(if shown.several && shown.active { c.head_active } else { c.head }).child(rows);
+    if let Some(why) = &shown.session.error {
+        let ink = c.error;
+        let words = text(why.clone()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(ink).wrap().shrink().min_w(0.0);
+        let icon = icons::sized(icons::failed(), sizes::ICON_SM).color(ink);
+        head = head.child(
+            row()
+                .key(format!("error-{id}"))
+                .role("alert")
+                .label(why.clone())
+                .mx(sizes::SPACE_3)
+                .mt(6.0)
+                .mb(2.0)
+                .px(10.0)
+                .py(6.0)
+                .gap(sizes::SPACE_2)
+                .items_center()
+                .radius(sizes::RADIUS_SM)
+                .fill(ink.alpha(0.08))
+                .child(icon)
+                .child(words),
+        );
+    }
+    if is_working(shown.session) && !is_paused(shown.session) {
+        head = head.children(fibre_line(c.working.mix(c.text, 0.3), cx.is_reduced_motion()));
+    }
+    if shown.detached {
+        // alone in its window, its head is the title bar
+        head = head.window_drag();
+    } else if shown.several {
+        let zoomed = id.to_owned();
+        head = head.on_double_press(move |app: &mut Atrium, tx: &mut Tx| zoom(app, &zoomed, tx));
+    }
+    let head = session_context_menu(format!("head-{id}"), head, id, actions(shown));
+    col().w_full().child(head).child(el().w_full().h(1.0).fill(c.tint_2))
+}
+
+/// Since when a machine out of reach was last there: `state::list::machines::away_since` on the system's clock, whose time
+/// zone only the core's own library reads.
+fn last_there(machine: &Machine, now: i64, format: Option<&TimeFormat>) -> Option<String> {
+    if machine.state != MachineState::Offline {
+        return None;
+    }
+    let Some(seen_at) = machine.seen_at else { return Some(String::new()) };
+    let (at, now) = (LocalTime::at(seen_at as i64), LocalTime::at(now));
+    let twelve = format == Some(&TimeFormat::H12) || format != Some(&TimeFormat::H24) && locale() == Locale::En;
+    let (hour, half) = if twelve { ((at.hour + 11) % 12 + 1, if at.hour < 12 { " AM" } else { " PM" }) } else { (at.hour, "") };
+    let time = format!("{hour:02}:{:02}{half}", at.minute);
+    if (at.year, at.month, at.day) == (now.year, now.month, now.day) {
+        return Some(time);
+    }
+    let (first, second) = if locale() == Locale::Fr { (at.day, at.month) } else { (at.month, at.day) };
+    Some(format!("{first:02}/{second:02} {time}"))
+}
+
+/// Its state, then its name, which a double click writes over.
+fn title(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+    let (id, session, theme) = (shown.id, shown.session, &app.look.theme);
+    let words = &t().session.detail;
+    if let Some(edit) = &shown.window.rename {
+        return row().w(196.0).child(name_field(id, edit).build(theme));
+    }
+    let c = &theme.colors;
+    let seen = app.state.store.seen();
+    let label = state_label(session, attention_kind(session, seen));
+    let (renamed, pointed) = (id.to_owned(), id.to_owned());
+    let mut name = row()
+        .key(format!("name-{id}"))
+        .shrink()
+        .min_w(0.0)
+        .on_hover_change(move |app: &mut Atrium, on, _| {
+            if let Some(window) = app.session_window.window(&pointed) {
+                window.pointed = on;
+            }
+        })
+        .on_double_press(move |app: &mut Atrium, tx: &mut Tx| write_name(app, &renamed, tx))
+        .child(session_title(&format!("title-{id}"), session, NAME, c.text, shown.window.pointed, cx).help(words.rename_hint));
+    if shown.several && !shown.active {
+        name = name.opacity(BEHIND);
+    }
+    let mut title = row()
+        .role("heading")
+        .label(display_name(&session.name, session.title.as_deref()))
+        .items_center()
+        .gap(sizes::SPACE_2)
+        .shrink()
+        .min_w(68.0)
+        .child(session_pin(&format!("pin-{id}"), session, seen, false, Some(label), false, theme))
+        .child(name);
+    if !shown.split() {
+        title = title.max_w_frac(0.45);
+    }
+    if session.untrusted {
+        let shield = icons::sized(icons::shield_off(), sizes::ICON_SM).color(c.permission).opacity(0.85);
+        title = title.child(row().key(format!("untrusted-{id}")).ml(2.0).role("img").label(words.untrusted).help(words.untrusted_title).child(shield));
+    }
+    title
+}
+
+fn name_field(id: &str, edit: &TextEdit) -> Field {
+    let [edited, sent, left, keys] = [(); 4].map(|()| id.to_owned());
+    Field::new(format!("rename-{id}"), t().session.detail.new_name, edit)
+        .on_edit(move |app: &mut Atrium| {
+            let me = &mut app.session_window;
+            me.windows.get_mut(&edited).and_then(|window| window.rename.as_mut()).unwrap_or(&mut me.blank)
+        })
+        .on_submit(move |app: &mut Atrium, tx: &mut Tx| send_name(app, &sent, tx))
+        .on_blur(move |app: &mut Atrium, _: &mut Tx| stop_writing(app, &left))
+        .on_key(move |app: &mut Atrium, event: &KeyEvent, _: &mut Tx| {
+            // during a composition, Escape is its own
+            let composing = app.session_window.window(&keys).and_then(|window| window.rename.as_ref()).is_some_and(|edit| edit.preedit().is_some());
+            let leaves = event.key == Key::Escape && !composing;
+            if leaves {
+                stop_writing(app, &keys);
+            }
+            leaves
+        })
+}
+
+/// Its name in a field, to be written over.
+fn write_name(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let Some(name) = super::find(app, id).map(name_of) else { return };
+    if let Some(window) = app.session_window.window(id) {
+        window.rename = Some(TextEdit::new(name));
+        tx.focus_when_shown(format!("rename-{id}"), false);
+    }
+}
+
+fn stop_writing(app: &mut Atrium, id: &str) {
+    if let Some(window) = app.session_window.window(id) {
+        window.rename = None;
+    }
+}
+
+fn send_name(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let Some(typed) = app.session_window.window(id).and_then(|window| window.rename.as_ref()).map(|edit| edit.text.clone()) else { return };
+    let name = js::head(js::trim(&typed), NAME_MAX);
+    let same = name.is_empty() || super::find(app, id).is_none_or(|session| name_of(session) == name);
+    // not sent, and said: what was typed stays
+    if same || super::rename(app, id, name, tx) {
+        stop_writing(app, id);
+    }
+}
+
+fn zoom(app: &mut Atrium, id: &str, tx: &mut Tx) {
+    let zoomed = app.state.desk.ui().zoomed.as_deref() == Some(id);
+    app.act(tx, |desk| desk.zoom((!zoomed).then_some(id)));
+}
+
+fn controls(app: &Atrium, shown: &Shown) -> El {
+    let (id, theme) = (shown.id, &app.look.theme);
+    let words = &t().session.detail;
+    let mut controls = row().gap(sizes::SPACE_1);
+    if shown.roomy && !shown.side {
+        let opened = id.to_owned();
+        let open = icon_button(format!("panel-open-{id}"), t().focus.panel_open, large(icons::panel_right(), theme));
+        let open = open.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            let side = app.session_window.window(&opened).map(|window| window.side.clone()).unwrap_or_default();
+            super::close_panel(app, &opened, false, tx);
+            super::show(app, &opened, side, tx);
+        });
+        controls = controls.child(open.build(theme));
+    }
+    let more = icon_button(format!("more-{id}"), words.more, large(icons::more(), theme)).build(theme);
+    let closed = id.to_owned();
+    let close = icon_button(format!("close-{id}"), if shown.detached { t().common.out.close } else { words.hide }, large(icons::close(), theme));
+    let close = close.on_press(move |app: &mut Atrium, tx: &mut Tx| super::hide(app, &closed, tx));
+    controls.child(session_menu_under(format!("more-{id}"), more, id, actions(shown))).child(close.build(theme))
+}
+
+/// The icon of a control alone, a size above the ones beside words.
+pub(super) fn large(icon: El, theme: &Theme) -> El {
+    row().center().child(icons::sized(icon, sizes::ICON_MD).color(theme.colors.text_muted).group_color(theme.colors.text))
+}
+
+/// What the head keeps out of sight, so it has room for its name: every action of the session, then the search, showing it
+/// alone, taking it out and its keys.
+fn actions(shown: &Shown) -> SessionActions {
+    let (several, detached) = (shown.several, shown.detached);
+    SessionActions {
+        on_rename: Some(Rc::new(write_name)),
+        on_leave: Some(Rc::new(leave::leave)),
+        find: Some(Rc::new(|app, id| vec![search(app, id)])),
+        keys: Some(Rc::new(|app, id| keys(app, id).into_iter().collect())),
+        view: Some(Rc::new(move |app, id| view_rows(app, id, several, detached))),
+        phone: false,
+    }
+}
+
+fn search(app: &Atrium, id: &str) -> Item {
+    let words = &t().session.detail;
+    let ui = app.state.desk.ui();
+    let open = ui.search_open && app.state.desk.focused() == Some(id);
+    let searched = id.to_owned();
+    Item::new(if open { words.search_close } else { words.search }).key("search").icon(icons::search()).shortcut(search_keys(app)).on_select(move |app: &mut Atrium, tx| {
+        super::take_keyboard(app, &searched, tx);
+        if open {
+            app.act(tx, |desk| desk.open_search(false, ""));
+        } else {
+            // the bar is the conversation's, which it opens with its own shortcut
+            super::show(app, &searched, PanelView::Thread, tx);
+            <Thread as Place>::key(app, &KeyEvent { key: Key::Command('f'), mods: Mods::CMD }, tx);
+        }
+    })
+}
+
+/// The keys of the search, as the user set them.
+fn search_keys(app: &Atrium) -> String {
+    let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
+    let mac = cfg!(target_os = "macos");
+    let names = KeyNames { r#mod: platform::modifier(mac).into(), alt: platform::option(mac).into(), shift: platform::shift(mac).into(), mac };
+    let keys = resolve_shortcuts(&own).get("threadSearch").map(|combo| combo_keys(combo, &names)).unwrap_or_default();
+    keys.join(if mac { "" } else { "+" })
+}
+
+fn keys(app: &Atrium, id: &str) -> Option<Item> {
+    if !can(&app.state.store, "secrets", None) {
+        return None;
+    }
+    let words = &t().session.detail;
+    let held = super::find(app, id)?.secrets.as_ref().map_or(0, Vec::len);
+    let session = id.to_owned();
+    let mut item = Item::new(words.keys).key("keys").icon(icons::key()).help(words.keys_title);
+    if held > 0 {
+        item = item.badge(held.to_string());
+    }
+    Some(item.on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.open_secrets(Some(&session), ""))))
+}
+
+fn view_rows(app: &Atrium, id: &str, several: bool, detached: bool) -> Vec<Item> {
+    let words = &t().session.detail;
+    let mut rows = vec![];
+    if several {
+        let zoomed = app.state.desk.ui().zoomed.as_deref() == Some(id);
+        let session = id.to_owned();
+        let item = if zoomed { Item::new(words.unzoom).icon(icons::minimize()).help(words.unzoom_title) } else { Item::new(words.zoom).icon(icons::maximize()) };
+        rows.push(item.key("zoom").on_select(move |app: &mut Atrium, tx| zoom(app, &session, tx)));
+    }
+    let target = OutTarget::Session { session_id: id.to_owned() };
+    rows.push(if detached {
+        Item::new(t().common.out.put_back).key("put-back").icon(icons::put_back()).on_select(move |app: &mut Atrium, tx| {
+            app.act(tx, |desk| desk.put_back(&target));
+            tx.close_window();
+        })
+    } else {
+        Item::new(t().common.out.pop_out).key("pop-out").icon(icons::pop_out()).on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.pop_out(&target)))
+    });
+    rows
+}
+
+/// How many steps of the plan are done, and how many there are.
+pub(super) fn plan(app: &Atrium, id: &str) -> (usize, usize) {
+    let plan = app.state.thread.plan(id);
+    (plan.iter().filter(|item| item.status == PlanStatus::Completed).count(), plan.len())
+}
