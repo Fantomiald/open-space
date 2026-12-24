@@ -48,6 +48,47 @@ jobs:
             release/*.blockmap
             release/latest*.yml
 
+  # the native app's packages, made as a release makes them but not signed (ad hoc on macOS): native/package/README.md
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        # an older Ubuntu: the program asks for the C library it was built with, or a newer one
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock') }}
+          restore-keys: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-
+      - run: npm run native:app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ runner.os }}
+          path: |
+            release/native/*/*.zip
+            release/native/*/*.dmg
+            release/native/*/*.exe
+            release/native/*/*.AppImage
+            release/native/*/*.deb
+            release/native/*/*.blockmap
+            release/native/*/latest*.yml
+
   # the window in native/: one version of Rust on the three systems, so that a new lint does not turn a run red by itself
   native:
     strategy:
