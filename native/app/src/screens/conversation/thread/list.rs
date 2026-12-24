@@ -9,8 +9,8 @@ use rune::{Cx, El, GrowthSpec, Key, KeyEvent, PointerEvent, ScrollSpec, Selectio
 use rune_kit::{Kit, scroll_bar};
 
 use super::{Copied, Spot, card, find, rows, session, working};
-use crate::kit::ring;
 use crate::kit::shown::skeleton;
+use crate::kit::{Button, Tone, ring};
 use crate::screens::shared::media;
 use crate::screens::window::out;
 use crate::theme::sizes;
@@ -190,6 +190,14 @@ pub(super) fn copied(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
     Some(pill)
 }
 
+/// The way back from the thread of an agent to the conversation.
+pub(super) fn back(app: &Atrium, session: &str) -> El {
+    let of = session.to_owned();
+    let back = Button::new("thread-back", t().focus.tabs.thread).tone(Tone::Quiet).icon(icons::back());
+    let back = back.on_press(move |app: &mut Atrium, _: &mut Tx| super::show_agent(app, &of, None));
+    row().px(sizes::SPACE_3).pt(sizes::SPACE_2).child(back.build(&app.look.theme))
+}
+
 /// The keys that scroll the conversation when it has the keyboard, as a page does.
 fn scroll_key(list: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
@@ -206,7 +214,7 @@ fn scroll_key(list: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
 /// To the end, which it then follows.
 fn to_bottom(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
     if let Some(view) = app.thread.views.get_mut(spot) {
-        (view.unread, view.outgrown) = (0, false);
+        view.unread = 0;
     }
     if app.look.choice().reduce_motion {
         tx.scroll_to_bottom_instant(spot.list());
@@ -291,6 +299,7 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
             waker();
         }
     }
+    app.thread.drawn.borrow_mut().insert(spot.session.clone(), spot.clone());
     let list = spot.list();
     let plan = Rc::new(plan(app, spot));
     let known = session(app, &spot.session).is_some();
@@ -342,7 +351,7 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
             let changed = view.away == at;
             view.away = !at;
             if at {
-                (view.unread, view.outgrown) = (0, false);
+                view.unread = 0;
             }
             noted(app, &here, changed)
         })
@@ -385,10 +394,15 @@ pub(super) fn feed(app: &Atrium, spot: &Spot, cx: &mut Cx<Atrium>) -> El {
 /// following, so that a long answer reads at the user's pace as it grows. A short one keeps the end in view.
 pub(super) fn grew(app: &mut Atrium, spot: &Spot, height: f32, tx: &mut Tx) {
     let Some(view) = app.thread.views.get_mut(spot) else { return tx.live_only() };
-    let (Some(name), false, false) = (view.draft, view.away, view.outgrown) else { return tx.live_only() };
-    if view.height <= 0.0 || height + EDGE.0 <= view.height {
+    let Some(name) = view.draft.filter(|name| view.height > 0.0 && view.held != Some(*name) && height + EDGE.0 > view.height) else { return tx.live_only() };
+    if view.away {
+        // the user went away by themselves, or it is held now
+        if view.holding {
+            view.held = Some(name);
+        }
         return tx.live_only();
     }
-    view.outgrown = true;
+    // asked again as it grows until the list has left its end: a first line too many is still the end
+    view.holding = true;
     tx.scroll_key_to(format!("{}/row-{name}", spot.list()), 0.0);
 }

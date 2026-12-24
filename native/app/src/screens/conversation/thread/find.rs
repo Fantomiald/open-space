@@ -37,7 +37,7 @@ pub(super) fn reread(app: &mut Atrium, spot: &Spot, from: usize) {
 /// The bar was asked for, or closed, from elsewhere: the menu of the session, the search of everything.
 pub(super) fn asked(app: &mut Atrium, tx: &mut Tx) {
     let Some(id) = app.state.opened().map(str::to_owned) else { return };
-    let spot = super::spot_of(app, &id);
+    let spot = super::drawn(app, &id);
     let ui = app.state.desk.ui();
     if ui.search_open {
         let seed = ui.search_seed.clone();

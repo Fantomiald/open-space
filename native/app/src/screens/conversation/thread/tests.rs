@@ -936,9 +936,28 @@ fn a_thread_of_an_agent_opens_from_its_line_and_the_conversation_comes_back() {
     assert!(tree(&mut rt).contains("One more thing."));
     find_in(&mut rt, "one more");
     assert_eq!(count(&rt), "1 of 1");
-    rt.update(|app, _| super::show_agent(app, "a", None));
-    draw(&mut rt);
+    tap(&mut rt, "thread-back");
     assert!(tree(&mut rt).contains("I wait for her.") && !drawn(&rt, "find"), "each thread has its own search");
+}
+
+#[test]
+fn an_agent_chosen_in_the_tabs_is_searched_in_its_own_thread_and_the_one_chosen_here_gives_way() {
+    let hire = |id: &str, name: &str| json!({ "k": "hire", "id": id, "type": "x", "name": name, "task": "Reads", "prompt": "" });
+    let told = |id: &str, text: &str| json!({ "k": "say", "who": id, "text": text });
+    let mut rt = window(vec![hire("s1", "Mila"), hire("s2", "Theo"), told("s1", "from Mila"), told("s2", "needle of Theo"), say("needle here"), say("needle there")]);
+    tap(&mut rt, "row-0-agent");
+    assert!(tree(&mut rt).contains("from Mila"));
+    for key in ["agents-a-trigger", "agents-a-row-s2"] {
+        if !drawn(&rt, "agents-a-row-s2") || key.ends_with("s2") {
+            tap(&mut rt, key);
+        }
+    }
+    assert!(tree(&mut rt).contains("needle of Theo") && !tree(&mut rt).contains("from Mila"));
+    find_in(&mut rt, "needle");
+    assert_eq!(count(&rt), "1 of 1");
+    press(&mut rt, Key::Escape, Mods::default());
+    assert!(!drawn(&rt, "query"));
+    assert!(super::shown_agent(&rt.state, "a").is_none(), "the conversation is what comes back");
 }
 
 #[test]
@@ -996,6 +1015,14 @@ fn an_answer_too_long_to_fit_is_read_from_its_start_and_what_comes_is_counted() 
     assert!(at_end(&rt) && !drawn(&rt, "latest"));
     // followed again
     live(&mut rt, 14, say("the last"));
+    assert!(at_end(&rt));
+    // and one gone back down to, while it is written, too
+    for lines in 30..45 {
+        partial(&mut rt, &"a line\n\n".repeat(lines));
+    }
+    assert!(!at_end(&rt));
+    tap(&mut rt, "latest");
+    partial(&mut rt, &"a line\n\n".repeat(60));
     assert!(at_end(&rt));
 }
 

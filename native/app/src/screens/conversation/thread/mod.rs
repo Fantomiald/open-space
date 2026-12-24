@@ -20,7 +20,7 @@ use atrium_core::rules::session_names::display_name;
 use atrium_core::state::list::labels::is_running;
 use atrium_core::state::thread::feed::{Subagent, SubagentStatus, thread_of};
 use atrium_core::state::{Change, Kind, Row, desk, store, thread};
-use rune::{Cx, El, Key, KeyEvent, Tx};
+use rune::{Cx, El, Key, KeyEvent, Tx, col};
 
 use crate::screens::window::out;
 use crate::{Atrium, Panel, Place};
@@ -81,8 +81,11 @@ struct View {
     draft: Option<u32>,
     /// scrolled away from the end, by the user or because the message being written no longer fits
     away: bool,
-    /// the message being written was put at the top, to be read as it grows
-    outgrown: bool,
+    /// the message being written that was put at the top, to be read as it grows: once for each, so that going back down
+    /// follows it again
+    held: Option<u32>,
+    /// it was asked to stay there
+    holding: bool,
     /// there is more than a glimpse hidden under what is shown
     below: bool,
     /// what came since the user went away
@@ -104,6 +107,10 @@ pub struct Thread {
     views: HashMap<Spot, View>,
     /// the agent whose thread is shown in place of the conversation, by session
     agents: HashMap<String, String>,
+    /// what is drawn of each session: the search is of that
+    drawn: RefCell<HashMap<String, Spot>>,
+    /// the sessions whose agents another screen shows by itself
+    elsewhere: RefCell<HashSet<String>>,
     /// what the user unfolded: the session and the item
     open: HashSet<(String, u64)>,
     /// drawn before their view was made: made at the next frame
@@ -160,7 +167,7 @@ pub fn show_agent(app: &mut Atrium, session: &str, agent: Option<&str>) {
     // another thread is read from its end
     for spot in [Spot::new(session, before.as_deref()), Spot::new(session, agent)] {
         if let Some(view) = app.thread.views.get_mut(&spot) {
-            (view.away, view.outgrown, view.below, view.unread) = (false, false, false, 0);
+            (view.away, view.held, view.below, view.unread) = (false, None, false, 0);
         }
     }
     let spot = Spot::new(session, agent);
@@ -171,6 +178,11 @@ pub fn show_agent(app: &mut Atrium, session: &str, agent: Option<&str>) {
 /// What is shown of a session: its conversation, or the thread of the agent chosen.
 fn spot_of(app: &Atrium, session: &str) -> Spot {
     Spot::new(session, shown_agent(app, session).map(|card| card.agent_id.as_str()))
+}
+
+/// What is drawn of a session, by this screen or the one that shows an agent.
+fn drawn(app: &Atrium, session: &str) -> Spot {
+    app.thread.drawn.borrow().get(session).cloned().unwrap_or_else(|| spot_of(app, session))
 }
 
 impl Thread {
@@ -192,6 +204,7 @@ impl Thread {
         self.views.retain(|spot, _| kept(&spot.session));
         self.agents.retain(|session, _| kept(session));
         self.open.retain(|(session, _)| kept(session));
+        self.drawn.get_mut().retain(|session, _| kept(session));
     }
 }
 
@@ -248,7 +261,7 @@ fn follow(app: &mut Atrium, spot: &Spot, from: usize) -> bool {
             let replaced = view.draft.take_if(|_| said);
             sent |= matches!(item.kind, Kind::User { .. });
             // one that was being read as it grew is no news
-            if view.away && counts_as_news(app, &spot.session, row) && !(replaced.is_some() && std::mem::take(&mut view.outgrown)) {
+            if view.away && counts_as_news(app, &spot.session, row) && (replaced.is_none() || replaced != view.held) {
                 view.unread += 1;
             }
             replaced.unwrap_or_else(|| {
@@ -327,6 +340,7 @@ impl Place for Thread {
                     let writing = app.state.store.writing_by(&spot.session, spot.who()).is_some();
                     if let Some(view) = app.thread.views.get_mut(&spot).filter(|view| writing && view.draft.is_none()) {
                         view.draft = Some(view.next);
+                        view.holding = false;
                         view.next += 1;
                     }
                     let lines = app.thread.view(&spot).map_or(0, |view| view.lines.len());
@@ -341,6 +355,10 @@ impl Place for Thread {
     fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
         let window = tx.window_key().map(str::to_owned);
         let mut changed = app.thread.moved.remove(&window);
+        // the thread of an agent was chosen in the tabs: the one chosen here gives way to it
+        for session in app.thread.elsewhere.take() {
+            app.thread.agents.remove(&session);
+        }
         for spot in app.thread.wanted.take() {
             if app.thread.view(&spot).is_none() {
                 follow(app, &spot, 0);
@@ -368,7 +386,7 @@ impl Place for Thread {
             return false;
         }
         let Some(id) = out::session_of(tx.window_key()).or(app.state.opened()).map(str::to_owned) else { return false };
-        let spot = spot_of(app, &id);
+        let spot = drawn(app, &id);
         match event.key {
             Key::Command('f') => find::open(app, &spot, None, tx),
             Key::Escape if app.thread.find(&spot).is_some() => find::close(app, &spot, tx),
@@ -380,7 +398,10 @@ impl Place for Thread {
 
 impl Panel for Thread {
     fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
-        list::feed(app, &spot_of(app, id), cx)
+        let spot = spot_of(app, id);
+        let back = spot.agent.is_some().then(|| list::back(app, id));
+        // the same elements around the list whether there is a way back or not
+        col().w_full().grow(1.0).min_h(0.0).child(col().w_full().children(back)).child(list::feed(app, &spot, cx))
     }
 }
 
@@ -401,5 +422,8 @@ pub fn sent(app: &Atrium, key: &str, session: &str, file: &SentFile, caption: &s
 
 /// The thread of one of a session's own agents.
 pub fn agent(app: &Atrium, session: &str, agent: &str, cx: &mut Cx<Atrium>) -> El {
+    if app.thread.agents.contains_key(session) {
+        app.thread.elsewhere.borrow_mut().insert(session.to_owned());
+    }
     list::feed(app, &Spot::new(session, Some(agent)), cx)
 }
