@@ -181,7 +181,7 @@ impl App {
         spawn_local(async move {
             while let Some(data) = incoming.recv().await {
                 // cut off (unlinked, revoked): what was already on its way is not run
-                if !app.hub.connected(&page) {
+                if !app.hub.connected(&page) || page.client.was_cut() {
                     break;
                 }
                 app.hear(&page, data);

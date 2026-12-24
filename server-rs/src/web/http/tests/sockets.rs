@@ -347,6 +347,25 @@ async fn answers_past_8_mb_without_counting_it_against_the_news() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn closes_a_page_that_asks_and_does_not_read_past_128_mb_of_answers() {
+    local(async {
+        let (server, page) = pair(1024).await;
+        let (client, mut incoming) = socket::open(server);
+        let megabyte = "x".repeat(1_000_000);
+        // as for the news: the first over the mark still goes in, the next one closes
+        for _ in 0..129 {
+            client.answer(megabyte.clone());
+        }
+        assert!(client.is_open());
+        client.answer(megabyte);
+        assert!(!client.is_open(), "what it asks for is not queued without end");
+        assert_eq!(incoming.recv().await, None);
+        drop(page);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn keeps_a_page_that_reads_however_much_it_is_sent() {
     local(async {
         let (server, mut page) = pair(1 << 16).await;

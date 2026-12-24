@@ -154,3 +154,21 @@ async fn once_the_stop_began_a_message_is_refused_and_not_run() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn what_a_cut_page_had_already_sent_is_not_run() {
+    on_an_app(|app| async move {
+        let (near, _far) = duplex(1 << 20);
+        let (client, _) = socket::open(WebSocketStream::from_raw_socket(near, Role::Server, None).await);
+        let (received, incoming) = tokio::sync::mpsc::unbounded_channel();
+        let agent = json!({ "id": "own", "name": "Own", "role": "Reviewer", "prompt": "Review.", "model": "", "effort": "", "skills": [] });
+        received.send(json!({ "t": "saveAgent", "agent": agent }).to_string()).unwrap();
+        app.connect(socket::Connection { client: client.clone(), incoming, caller: Principal::Master, address: "127.0.0.1".to_owned() });
+        client.terminate();
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        assert!(app.hub.agents.borrow().get("own").is_none(), "asked by a page that was cut off");
+    })
+    .await;
+}
