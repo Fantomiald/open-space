@@ -13,6 +13,7 @@ use super::{hold, stack, tell};
 use crate::icons::marks::MarkSize;
 use crate::kit::autosave::{Autosave, Saving};
 use crate::kit::{Button, Field, Opt, Tone, frames, icon_button, over, ring, select, shown};
+use crate::screens::pipelines::page::show_agent;
 use crate::screens::shared::marks::session_face;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
@@ -132,7 +133,7 @@ fn remove(app: &mut Atrium, id: &str, tx: &mut Tx) {
     if app.act(tx, |desk| desk.send(&ClientMessage::RemoveAgent { id: id.to_owned() })) {
         app.agents.roles.remove(id);
         let next = app.state.teams.agents().iter().map(|each| &each.agent.id).find(|each| *each != id).cloned();
-        show(app, next, tx);
+        show_agent(app, next);
     }
 }
 
@@ -142,7 +143,7 @@ fn duplicate(app: &mut Atrium, id: &str, tx: &mut Tx) {
     let agent = Agent { id: js::random_id(16), name, ..draft };
     let made = agent.id.clone();
     if app.act(tx, |desk| desk.send(&ClientMessage::SaveAgent { agent })) {
-        show(app, Some(made), tx);
+        show_agent(app, Some(made));
     }
 }
 
@@ -155,9 +156,6 @@ fn add_skill(app: &mut Atrium, id: &str, tx: &mut Tx) {
         edit(app, id, tx, |agent| agent.skills.push(skill));
     }
 }
-
-/// Shows another agent of the library, or their list where there is room for one thing at a time.
-fn show(_app: &mut Atrium, _id: Option<String>, _tx: &mut Tx) {}
 
 /// Shows the pipeline. The page takes the one it is given as it opens.
 fn mission(app: &mut Atrium, team: &str, tx: &mut Tx) {
@@ -222,7 +220,7 @@ fn head(id: &str, stored: &LibraryAgent, role: &Role, small: bool, theme: &Theme
             }
         }));
     }
-    let back = small.then(|| icon_button("role-back", t().settings.close, icons::chevron_left()).on_press(|app: &mut Atrium, tx: &mut Tx| show(app, None, tx)).build(theme));
+    let back = small.then(|| icon_button("role-back", t().settings.close, icons::chevron_left()).on_press(|app: &mut Atrium, _: &mut Tx| show_agent(app, None)).build(theme));
     let head = row().key("role-head").w_full().min_h(48.0).pl(16.0).pr(12.0).py(6.0).gap(12.0).items_center().radius(sizes::RADIUS_LG).fill(c.head).border(1.0, c.border);
     let head = head.children(back).children((!small).then_some(face)).child(col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).children(about));
     head.child(row().gap(8.0).items_center().children(buttons))

@@ -11,7 +11,8 @@ use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, col};
 use serde_json::{Value, json};
 
 use super::{catalog, library, open_catalog, signed_in};
-use crate::Atrium;
+use crate::screens::pipelines::page::PipelinesPage;
+use crate::{Atrium, Place};
 
 fn settings(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     crate::frame(|app, cx| col().w_full().h_full().px(40.0).scroll(ScrollSpec::default()).child(signed_in(app, cx)), app, cx)
@@ -129,6 +130,13 @@ impl Bench {
     /// The changes of settings asked since the last time.
     fn asked(&self) -> Vec<Value> {
         self.said().into_iter().filter(|one| one["t"] == "preferences").map(|one| one["preferences"].clone()).collect()
+    }
+
+    /// Whether the role shown is the one of this name.
+    fn shows(&self, name: &str) -> bool {
+        let [x, y, w, h] = self.rect("role-head");
+        let inside = |[a, b, ..]: [f32; 4]| a >= x && a < x + w && b >= y && b < y + h;
+        self.rt.elements().iter().any(|one| !one.exiting && inside(one.rect) && one.text.as_deref() == Some(name))
     }
 
     fn reads(&self, words: &str) -> bool {
@@ -440,6 +448,76 @@ fn a_role_of_ones_own_is_removed_after_a_second_press_that_names_its_pipelines()
     assert!(bench.reads(&(t().teams.agents.used_in)("Release")));
     bench.click("role-remove");
     assert_eq!(bench.said(), [json!({ "t": "removeAgent", "id": "designer" })]);
+}
+
+/// The agents of the pipelines page: Developer, provided, and those of one's own.
+fn page_of(size: (f32, f32), own: &[&str]) -> Bench {
+    let mut bench = Bench::of(|app, cx| crate::frame(PipelinesPage::view, app, cx), size);
+    bench.hello(&json!({}));
+    bench.hears(&library_with(own));
+    bench.rt.update(|app, tx| app.act(tx, |desk| desk.open_teams(true, None)));
+    bench.draw();
+    bench.click("pipes-view-agents");
+    bench.said();
+    bench
+}
+
+fn library_with(own: &[&str]) -> Value {
+    let agent = |id: &str, preset: bool| json!({ "id": id, "name": id, "role": id, "prompt": "", "model": "", "effort": "", "skills": [], "preset": preset, "modified": false });
+    json!({ "t": "agents", "agents": own.iter().map(|id| agent(id, *id == "Developer")).collect::<Vec<_>>() })
+}
+
+#[test]
+fn a_copy_of_a_role_is_shown_once_made() {
+    let mut bench = page_of((1440.0, 900.0), &["Developer", "Designer"]);
+    bench.click("agent-Designer");
+    assert!(bench.shows("Designer"), "the one picked");
+    bench.click("role-duplicate");
+    let made = bench.said().remove(0);
+    assert_eq!(made["t"], "saveAgent");
+    let mut now = library_with(&["Developer", "Designer"]);
+    let mut copy = made["agent"].clone();
+    (copy["preset"], copy["modified"]) = (false.into(), false.into());
+    now["agents"].as_array_mut().expect("the agents").push(copy.clone());
+    bench.hears(&now);
+    assert_ne!(copy["name"], "Designer");
+    assert!(bench.shows(copy["name"].as_str().expect("a name")));
+}
+
+#[test]
+fn a_role_that_could_not_be_copied_or_removed_stays_shown() {
+    let mut bench = page_of((1440.0, 900.0), &["Developer", "Designer"]);
+    bench.click("agent-Designer");
+    bench.cut();
+    bench.click("role-duplicate");
+    bench.click("role-remove");
+    bench.click("role-remove");
+    assert_eq!(bench.said(), Vec::<Value>::new());
+    assert!(bench.shows("Designer"));
+}
+
+#[test]
+fn the_next_role_is_shown_after_one_is_removed_and_none_after_the_last() {
+    let mut bench = page_of((1440.0, 900.0), &["Designer", "Writer"]);
+    bench.click("agent-Designer");
+    bench.click("role-remove");
+    bench.click("role-remove");
+    bench.hears(&library_with(&["Writer"]));
+    assert!(bench.shows("Writer"));
+    bench.click("role-remove");
+    bench.click("role-remove");
+    bench.hears(&library_with(&[]));
+    assert!(!bench.there("role") && bench.reads(t().teams.agents.none));
+}
+
+#[test]
+fn back_shows_the_list_of_the_roles_where_there_is_room_for_one_thing() {
+    let mut bench = page_of((900.0, 800.0), &["Developer", "Designer"]);
+    assert!(bench.there("role") && !bench.there("agent-Designer"));
+    bench.click("role-back");
+    assert!(!bench.there("role"), "the list alone");
+    bench.click("agent-Designer");
+    assert!(bench.shows("Designer"));
 }
 
 #[test]

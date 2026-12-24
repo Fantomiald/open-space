@@ -265,8 +265,13 @@ fn add_agent(app: &mut Atrium, tx: &mut Tx) {
     let agent = Agent { id: js::random_id(16), name, ..Agent::default() };
     let id = agent.id.clone();
     if app.act(tx, |desk| desk.send(&ClientMessage::SaveAgent { agent })) {
-        (app.pipelines.agents, app.pipelines.agent) = (true, Some(id));
+        show_agent(app, Some(id));
     }
+}
+
+/// Shows an agent of the library, or their list alone where there is room for one thing at a time.
+pub fn show_agent(app: &mut Atrium, id: Option<String>) {
+    (app.pipelines.agents, app.pipelines.agent) = (true, id);
 }
 
 fn ask(app: &mut Atrium, id: &str, what: Asked, tx: &mut Tx) {
