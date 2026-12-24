@@ -1263,3 +1263,25 @@ fn reads_each_field_of_a_stored_run_and_drops_what_does_not_fit() {
         }, { "id": "abcdefgh56", "teamId": "abcdefgh34", "teamName": "", "at": 0, "task": "", "ended": true, "members": [] }])
     );
 }
+
+/// load and save back equal (pipelines)
+#[test]
+fn a_file_of_pipelines_saved_without_scripts_is_written_back_the_same() {
+    local(async {
+        let folder = tempfile::tempdir().expect("a folder");
+        let file = folder.path().join("teams.json");
+        let agent = |id: &str, name: &str, more: Value| member(id, name, more);
+        let team = json!({
+            "name": "Ship", "note": "", "cwd": "/work/app", "permissionMode": "auto", "lead": { "name": "Nora", "prompt": "", "model": "", "effort": "" },
+            "members": [agent("m1", "Dev", json!({})), agent("m2", "QA", json!({ "after": ["m1"], "wait": { "kind": "you" } }))],
+            "id": "abcdefgh12", "createdAt": 1,
+        });
+        let stored = json!({ "teams": [team], "runs": [] });
+        std::fs::write(&file, stored.to_string()).expect("written");
+        let made = setup_on(&file);
+        made.teams.load();
+        made.teams.save(Some("abcdefgh12"), &stored["teams"][0]).await.expect("saved");
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("the file")).expect("JSON");
+        assert_eq!(saved, stored);
+    });
+}

@@ -1,5 +1,5 @@
 //! The program from outside, as whoever starts it sees it: what it prints, what a page hears, how it stops. The contract
-//! tests of `contract/` are run on it too, with what still needs a part of the server that is not plugged in.
+//! tests of `contract/` are run on it too.
 //!
 //! Never with `--open`: it opens a browser of this computer.
 
@@ -295,41 +295,11 @@ fn the_machine_command_starts_no_server_and_talks_to_the_one_running() {
     assert!(String::from_utf8_lossy(&said.stdout).starts_with("Remote access is off."));
 }
 
-/// The contract tests that need a part of the server not plugged in yet: the start of their title, and the part. A part
-/// takes its lines out.
-const NOT_PLUGGED_IN: &[(&str, &str)] = &[
-    // contract/files.test.ts
-    ("a session on a branch of its own", "branches"),
-    ("a merge with work not committed", "branches"),
-    ("a branch thrown away", "branches"),
-    ("a session switched off", "branches"),
-];
-
-/// `cargo test --test contract -- --ignored`, once `npm ci` and `npm run build` are done: kept out of `npm test`, which
-/// runs before the build.
+/// Every test of `contract/`, on this program. `cargo test --test contract -- --ignored`, once `npm ci` and
+/// `npm run build` are done: kept out of `npm test`, which runs before the build.
 #[test]
 #[ignore = "needs npm ci and npm run build"]
-fn passes_the_contract_tests_of_the_plugged_in_areas() {
-    let mut node = Command::new("node");
-    node.arg("--test").current_dir(repository()).env("ATRIUM_SERVER_CMD", PROGRAM);
-    for (title, _) in NOT_PLUGGED_IN {
-        let pattern: String = title.chars().map(|c| if c.is_alphanumeric() || c == ' ' { c.to_string() } else { format!("\\{c}") }).collect();
-        node.arg(format!("--test-skip-pattern=/^{pattern}/"));
-    }
-    let status = node
-        .args([
-            "contract/session.test.ts",
-            "contract/settings.test.ts",
-            "contract/files.test.ts",
-            "contract/mods.test.ts",
-            "contract/agents.test.ts",
-            "contract/http.test.ts",
-            "contract/refusals.test.ts",
-            "contract/automation.test.ts",
-            "contract/mcp.test.ts",
-            "contract/computer.test.ts",
-        ])
-        .status()
-        .unwrap();
+fn passes_the_contract_tests() {
+    let status = Command::new("node").args(["--test", "contract/**/*.test.ts"]).current_dir(repository()).env("ATRIUM_SERVER_CMD", PROGRAM).status().unwrap();
     assert!(status.success());
 }

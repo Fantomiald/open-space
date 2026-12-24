@@ -10,24 +10,6 @@ use tokio::task::{LocalSet, yield_now};
 use super::*;
 use crate::automation::triggers::seats::SeatRoom;
 
-// Those below drive the pipeline engine (server/teams.ts) over these messages: they go with it.
-// not carried: gets two messages once each, in order, after a place frees, the room saying it waits
-// because: drives the pipeline engine, which is not in this module
-// not carried: keeps the pipeline open and the agent working meanwhile
-// because: drives the pipeline engine, which is not in this module
-// not carried: sends nothing when the run is closed while it waits
-// because: drives the pipeline engine, which is not in this module
-// not carried: gets the news of its pull request after the run ended, once a place frees
-// because: drives the pipeline engine, which is not in this module
-// not carried: gets the news waiting when the user stops the run and then ends it
-// because: drives the pipeline engine, which is not in this module
-// not carried: shows the agent interrupted when Atrium stops before a place freed, without writing to the lead
-// because: drives the pipeline engine, which is not in this module
-// not carried: stopped by the user, keeps an agent already done from waking until the pipeline goes on
-// because: drives the pipeline engine, which is not in this module
-// not carried: stopped by the user while it waits, wakes only once the pipeline goes on, with its messages
-// because: drives the pipeline engine, which is not in this module
-
 /// Sessions as the server wires them: sending to a sleeping one starts it, and a process takes one of the places.
 #[derive(Default)]
 struct Office {

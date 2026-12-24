@@ -11,11 +11,14 @@ use ring::rand::{SecureRandom as _, SystemRandom};
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
 use serde_json::{Value, json};
 use shared::accounts::devices::{DEVICE_IDLE_MS, MAX_DEVICES, OFFER_TTL_MS, verification_code};
-use shared::types::{DeviceKind, DeviceVia, Secret};
+use shared::types::{ClientMessage, DeviceKind, DeviceVia, Secret};
 
+use super::NONE;
+use crate::devices::linked::device_scope::device_may;
 use crate::devices::linked::devices::{
     CHALLENGE_TTL_MS, Claim, Devices, Link, MAX_LINK_MISSES, NewOffer, RateLimit, TOUCH_WRITE_MS, offer_url, parse_claim_input, parse_link_input, parse_trusted_input,
 };
+use crate::devices::push::apns::ApnsRegistration;
 
 const VIA: DeviceVia = DeviceVia::Tailscale;
 const PHONE: DeviceKind = DeviceKind::Mobile;
@@ -735,4 +738,40 @@ fn lets_five_a_minute_in() {
     assert!(!limit.take());
     now.set(60_000);
     assert!(limit.take());
+}
+
+/// is kept with the device, dropped when Apple no longer knows it, unless it changed meanwhile
+#[test]
+fn keeps_an_apns_registration_until_apple_no_longer_knows_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("devices.json");
+    let open = || Devices::new(Some(file.clone()), || 1_000_000, |_| {});
+    let devices = open();
+    assert!(matches!(devices.link_trusted("iPhone".to_owned(), parsed_key(), DeviceVia::Tailscale).unwrap(), Claim::Linked { .. }));
+    let id = devices.list()[0].id.clone();
+    let token = "a".repeat(64);
+    let registration = ApnsRegistration { token: Secret::from(token.clone()), sandbox: false };
+    assert!(devices.set_apns(&id, Some(registration)).unwrap());
+    assert!(devices.push_on(&id));
+    let kept: Vec<(String, String)> = open().apns_targets().into_iter().map(|target| (target.device_id, target.registration.token.expose().to_owned())).collect();
+    assert_eq!(kept, [(id.clone(), token.clone())]);
+    devices.drop_apns(&id, &"b".repeat(64));
+    assert_eq!(devices.apns_targets().len(), 1);
+    devices.drop_apns(&id, &token);
+    assert!(devices.apns_targets().is_empty());
+    assert!(!devices.push_on(&id));
+}
+
+/// may be sent by a linked phone
+#[test]
+fn a_linked_phone_may_send_the_token_of_a_live_activity() {
+    let message = ClientMessage::ApnsActivity { token: Some(Secret::from("ab".repeat(40))) };
+    assert!(device_may(&message, &NONE, None));
+}
+
+/// is refused for a device unknown here
+#[test]
+fn refuses_the_activity_of_an_unknown_device() {
+    let devices = Devices::new(None, || 1_000_000, |_| {});
+    assert!(!devices.set_activity("nobody", Some(Secret::from("ab".repeat(40)))).unwrap());
 }

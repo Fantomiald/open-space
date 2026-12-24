@@ -910,12 +910,3 @@ async fn a_real_agent_says_whether_it_takes_pictures_and_writes_nothing_in_plan_
 
 // not carried: a task writes inside its folder only, and runs nothing that asks
 // because: what a run allows is the run driver's
-
-// not carried: gives a run's effort and fast mode to the options of those categories
-// because: which option an effort goes to is the session bridge's
-
-// not carried: an agent whose modes are unknown keeps its own default but never runs a plan, and gets the variables of its mode
-// because: which mode a session takes is the session bridge's and the agent's spec
-
-// not carried: refuses pictures to an agent that takes none, saying so, and plan mode never writes
-// because: the refusal and its words are the session bridge's; the connection's part is tested above

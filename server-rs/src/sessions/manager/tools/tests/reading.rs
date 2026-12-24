@@ -176,20 +176,25 @@ async fn brings_a_switched_off_session_back() {
     .await;
 }
 
-/// Marks what Claude Desktop archived, and lists a called off search as one.
+/// lists a conversation whose Desktop session is archived as archived, and only that one
+/// Its source branch is read too, and a called off search is listed as one.
 #[tokio::test(start_paused = true)]
 async fn marks_what_claude_desktop_archived() {
     local(async {
         let world = World::new();
         let id = "0552561c-ed98-44d9-97f9-e8b3abc2bf15";
         conversation(&world, id, &[json!({ "type": "user", "message": { "content": "zebra" } })]);
+        let other = "0552561c-ed98-44d9-97f9-e8b3abc2bf16";
+        conversation(&world, other, &[json!({ "type": "user", "message": { "content": "gnu" } })]);
         let records = crate::sessions::manager::tools::desktop::desktop_data_folder(&world.path("home")).join("claude-code-sessions/acc/org");
         std::fs::create_dir_all(&records).unwrap();
         std::fs::write(records.join("local_1.json"), json!({ "cliSessionId": id, "isArchived": true, "sourceBranch": "develop" }).to_string()).unwrap();
         std::fs::write(records.join("local_2.json"), "not json").unwrap();
         let server = world.server();
         server.init().await;
-        assert_eq!(listed(&server, &world.a(), None).await[0].archived, Some(true));
+        let found = listed(&server, &world.a(), None).await;
+        let archived = |id: &str| found.iter().find(|each| each.id == id).expect("listed").archived;
+        assert_eq!((archived(id), archived(other)), (Some(true), None));
         assert_eq!(server.manager.desktop_source_branch(id).await, "develop");
         assert_eq!(server.manager.desktop_source_branch("another").await, "");
         assert!(server.manager.conversations(&world.a(), Some("zebra"), Arc::new(AtomicBool::new(true))).await.is_err());

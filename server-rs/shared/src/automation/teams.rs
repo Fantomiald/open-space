@@ -802,19 +802,6 @@ mod tests {
         assert!(keeps_scripts(None, &read(json!([agent("m1", "Dev", json!({}))]))));
     }
 
-    // not carried: runs in a folder of the allowed roots, its own or the trigger's
-    // because: drives the server's Triggers, not a rule of shared/: for server-rs/src/automation/triggers
-    // not carried: goes when a save has none, comes back with the version restored, and survives a reload
-    // because: drives the server's Triggers, not a rule of shared/: for server-rs/src/automation/triggers
-    // not carried: stops a run that waited for a place when the script changed meanwhile
-    // because: drives the server's runRefusal, not a rule of shared/: for server-rs/src/automation/triggers
-    // not carried: reads a script that was running when Atrium stopped as failed
-    // because: drives the server's Triggers, not a rule of shared/: for server-rs/src/automation/triggers
-    // not carried: load and save back equal (triggers)
-    // because: reads and writes the server's triggers.json: for server-rs/src/automation/triggers
-    // not carried: load and save back equal (pipelines)
-    // because: reads and writes the server's teams.json: for server-rs/src/automation/teams
-
     #[test]
     fn reads_a_pipeline_as_the_page_sends_it() {
         let read = parse_team_input(&json!({

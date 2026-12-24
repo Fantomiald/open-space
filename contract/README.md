@@ -23,6 +23,46 @@ and no other. On a Mac that test runs the server in a `sandbox-exec` that cannot
 `npm run contract` is not part of `npm test`. It has not been tried on Windows, where the stand-in, a script that names
 `node` on its first line, does not run as it is.
 
+## The server in Rust
+
+Every test here runs on `server-rs/` too, none left out:
+
+```bash
+npm run build
+cargo test --manifest-path server-rs/Cargo.toml --test contract -- --ignored
+```
+
+### Where it differs
+
+The Rust server is more careful than today's with some files, and `disk.test.ts` takes either:
+
+- `trusted-folders.json` and a machine of `machines.json` keep a field the server does not know; today's drops it.
+- A file it writes again is readable by the user's account only (0600): `accounts.json`, a mod's `mod.json`,
+  `mods-seen.json`, `mods-trashed.json` and `secret`, which today's server leaves readable by the computer's other users.
+- A `triggers.json`, `trigger-keys.json` or `teams.json` it cannot read is moved aside, whole. Today's leaves it where it
+  is, to be written over by the next save.
+- It writes no `bin/playwright-filter.mjs`: the program is its own filter (`atrium-server playwright-filter`).
+
+### The tests of the old server
+
+Each test of `server/` and `shared/` is carried over to `server-rs/`, under its title:
+
+```bash
+node scripts/tests-carried.ts $(git ls-files 'server/*.test.ts' 'shared/*.test.ts')
+```
+
+These cannot apply there:
+
+| Title | Why |
+| --- | --- |
+| asks npm for the pinned version, with no script and none of the user’s keys, and checks the program | npm is not called any more: the server downloads that version itself and runs nothing of it to install it |
+| says plainly that npm is missing | npm is not needed any more |
+| gives npm’s own words for another failure | npm is not called any more; a registry that refuses is said with its status |
+| media requests reuse a process and preserve rapid command order and Unicode | nothing starts a media worker since its only caller, the Windows music player, was removed in 1.43.0 |
+| crashes reject queued commands without replay, and the next request restarts | the same |
+| a hung request times out; queued work is bounded and never replayed | the same |
+| idle workers stop and restart lazily | the same |
+
 ## A data folder of today
 
 `office/` is a made-up `OFFICE_DIR` with every kind of file the server keeps, older and broken shapes among them.

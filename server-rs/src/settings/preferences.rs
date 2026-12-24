@@ -800,4 +800,12 @@ mod tests {
     fn ignores_styles_that_are_not_a_list() {
         assert_eq!(parsed(json!({ "customStyles": { "id": "style-a" } })), json!({}));
     }
+
+    /// saves native Windows notes settings and expands legacy native home paths
+    #[cfg(windows)]
+    #[test]
+    fn expands_a_windows_home_path_of_the_notes() {
+        let found = parse_preferences(&json!({ "journalFolder": "~\\Journal" }), "C:\\Users\\Test");
+        assert_eq!(found.journal_folder.as_deref(), Some("C:\\Users\\Test\\Journal"));
+    }
 }

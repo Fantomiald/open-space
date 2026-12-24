@@ -4,6 +4,7 @@ mod room;
 mod scripts;
 mod sweep;
 mod turns;
+mod woken;
 
 pub(crate) use std::cell::RefCell;
 pub(crate) use std::rc::Rc;

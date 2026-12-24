@@ -9,7 +9,7 @@ use std::time::Duration;
 use futures_util::future::{FutureExt, LocalBoxFuture};
 use serde_json::{Value, json};
 use shared::accounts::providers::BUILT_IN_CLIS;
-use shared::types::{ImageType, ImageUpload, PermissionMode, Secret, WorkerKind, WorkerLimit, WorkerModel};
+use shared::types::{Effort, ImageType, ImageUpload, PermissionMode, Secret, WorkerKind, WorkerLimit, WorkerModel};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::{LocalSet, spawn_local};
@@ -43,6 +43,8 @@ struct Deps {
     key_files: Option<Vec<String>>,
     models: RefCell<Vec<(String, Vec<WorkerModel>)>>,
     limits: RefCell<Vec<(String, Vec<WorkerLimit>)>>,
+    /// the variables each process was started with
+    started_with: RefCell<Vec<Environment>>,
 }
 
 impl AcpDeps for Deps {
@@ -55,7 +57,8 @@ impl AcpDeps for Deps {
     fn key_files(&self) -> Option<Vec<String>> {
         self.key_files.clone()
     }
-    fn transport(&self, _cwd: &Path, _launch: &AgentLaunch, _env: &Environment) -> Transport {
+    fn transport(&self, _cwd: &Path, _launch: &AgentLaunch, env: &Environment) -> Transport {
+        self.started_with.borrow_mut().push(env.clone());
         self.transport.borrow_mut().take().expect("one process for each session")
     }
     fn models(&self, provider: &str, models: Vec<WorkerModel>) {
@@ -1702,6 +1705,76 @@ async fn stopping_a_turn_the_agent_never_ends_says_it_was_stopped() {
         let said: Vec<Value> = run.results().iter().map(|result| result["result"].clone()).collect();
         assert_eq!(said, [st().process.stopped], "said once, as the old server: what waited behind the turn goes with it");
         assert_eq!(sent.methods().iter().filter(|method| *method == "session/prompt").count(), 1, "nothing goes on by itself");
+    })
+    .await;
+}
+
+/// gives a run's effort and fast mode to the options of those categories
+#[tokio::test]
+async fn a_runs_effort_and_fast_mode_are_the_agents_options() {
+    run(async {
+        let folder = tempfile::tempdir().unwrap();
+        let mut launch = launch_of("gemini", PermissionMode::Manual);
+        launch.session.cwd = folder.path().to_string_lossy().into_owned();
+        (launch.session.effort, launch.session.fast_mode) = (Some(Effort::Low), true);
+        let run = started(fake_process(folder.path(), &[]), launch, Deps::default());
+        run.turn("Hello.").await;
+        assert_eq!(run.results()[0]["result"], "fake-small low fast did nothing.");
+        run.handle.stop(Duration::ZERO).await;
+    })
+    .await;
+}
+
+/// an agent whose modes are unknown keeps its own default but never runs a plan, and gets the variables of its mode
+#[tokio::test]
+async fn an_agent_of_unknown_modes_never_runs_a_plan_and_takes_its_modes_variables() {
+    run(async {
+        // added by the user: none of the modes Atrium asks for is offered
+        let strange = || scripted(mode_option("careful", &["careful"]), |_, _, _| async { None }.boxed_local());
+        let (transport, sent) = strange();
+        let kept = started(transport, launch_of("acp-strange", PermissionMode::Manual), Deps::default());
+        kept.turn("Hello.").await;
+        assert_eq!(kept.results()[0]["is_error"], false);
+        assert_eq!(sent.set_modes(), Vec::<String>::new(), "left in its own default");
+        kept.handle.stop(Duration::ZERO).await;
+
+        let (transport, sent) = strange();
+        let planning = started(transport, launch_of("acp-strange", PermissionMode::Plan), Deps::default());
+        planning.turn("Please edit.").await;
+        assert_eq!(planning.results()[0]["is_error"], true);
+        assert!(!sent.methods().contains(&"session/prompt".to_owned()), "no plan mode: nothing runs");
+        planning.handle.stop(Duration::ZERO).await;
+
+        let (transport, _) = scripted(build_plan(), |_, _, _| async { None }.boxed_local());
+        let open_code = started(transport, launch_of("opencode", PermissionMode::Manual), Deps::default());
+        open_code.turn("Hello.").await;
+        let variables = open_code.deps.started_with.borrow()[0].clone();
+        let asked = spec_of("opencode").mode_env(&PermissionMode::Manual);
+        assert!(!asked.is_empty() && asked.iter().all(|(name, value)| variables.get(name) == Some(value)));
+        let auto = json!({ "subtype": "set_permission_mode", "mode": "auto" });
+        assert!(open_code.handle.control(auto.as_object().unwrap().clone()).await.is_err(), "other variables: only at its next start");
+        open_code.handle.stop(Duration::ZERO).await;
+    })
+    .await;
+}
+
+/// refuses pictures to an agent that takes none, saying so, and plan mode never writes
+#[tokio::test]
+async fn refuses_a_picture_by_the_agents_name_and_writes_nothing_in_plan_mode() {
+    run(async {
+        let (blind, _folder) = on_fake(PermissionMode::Manual, &[("FAKE_ACP_IMAGES", "0")]);
+        let picture = ImageUpload { media_type: ImageType::Png, data: "iVBORw0KGgo=".to_owned() };
+        assert!(blind.handle.send("Look at this.", &[picture]));
+        blind.results_are(1).await;
+        assert_eq!(blind.results()[0]["is_error"], true);
+        assert!(blind.results()[0]["result"].as_str().unwrap().contains(&agent_label("acp-fake")), "{}", blind.results()[0]);
+        blind.handle.stop(Duration::ZERO).await;
+
+        let (planning, folder) = on_fake(PermissionMode::Plan, &[]);
+        planning.turn("Please edit.").await;
+        assert!(planning.results()[0]["result"].as_str().unwrap().contains("wrote nothing (plan mode)"), "{}", planning.results()[0]);
+        assert_eq!(std::fs::read_to_string(folder.path().join("notes.txt")).unwrap(), "one\n");
+        planning.handle.stop(Duration::ZERO).await;
     })
     .await;
 }

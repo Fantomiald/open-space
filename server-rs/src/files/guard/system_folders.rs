@@ -52,9 +52,6 @@ mod tests {
         assert!(!suggest_roots(&home, Some(&[text(&home.join("missing"))])).iter().any(|root| root.path.ends_with("missing")));
     }
 
-    // not carried: saves native Windows notes settings and expands legacy native home paths
-    // because: it reads settings.ts's parsePreferences, which the port of the settings holds; the paths themselves are tested in shared/lists/paths.rs
-
     #[test]
     fn offers_desktop_and_documents_unread_and_the_fullest_folders_first() {
         let (_folder, home) = temporary();

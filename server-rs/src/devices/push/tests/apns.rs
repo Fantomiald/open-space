@@ -113,9 +113,6 @@ fn takes_a_hex_token_and_the_sandbox_flag() {
     assert!(!format!("{:?}", registration(true)).contains(&token()));
 }
 
-// not carried: is kept with the device, dropped when Apple no longer knows it, unless it changed meanwhile
-// because: it tests server/devices.ts, which the linked devices (devices::linked) carry over, not this folder
-
 /// are read from the file, and none when it is missing or wrong
 #[test]
 fn are_read_from_the_file() {

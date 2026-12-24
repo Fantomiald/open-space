@@ -118,9 +118,6 @@ async fn merges_back_into_the_branch_its_desktop_session_started_from() {
     .await;
 }
 
-// not carried: lists a conversation whose Desktop session is archived as archived, and only that one
-// because: the list of conversations and the reading of Claude Desktop's records are carried with them (manager/tools)
-
 /// its worktree gone, it goes on on its branch in a folder made again
 #[tokio::test]
 async fn its_worktree_gone_a_folder_is_made_again() {

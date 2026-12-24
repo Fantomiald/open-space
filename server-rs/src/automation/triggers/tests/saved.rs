@@ -404,3 +404,83 @@ fn keeps_the_history_across_a_restart() {
     assert!(before.triggers.versions().is_empty() && before.triggers.removed().is_empty());
     assert!(!before.triggers.list()[0].input.once);
 }
+
+/// A script with this command and folder, as a save gives it.
+fn scripted(command: &str, cwd: &str, team: &str) -> TriggerInput {
+    let fields = json!({ "team": team, "script": { "command": command, "cwd": cwd } });
+    parse_trigger_input(&raw(fields), &default_trigger()).expect("a trigger")
+}
+
+/// runs in a folder of the allowed roots, its own or the trigger's
+#[test]
+fn runs_its_script_in_an_allowed_folder() {
+    let test = setup();
+    let cwd = |input: TriggerInput| test.add(input).input.script.map(|script| script.cwd);
+    assert_eq!(cwd(scripted("x", "", "")), Some(String::new()), "the trigger's, followed when it moves");
+    assert_eq!(cwd(scripted("x", "/work/tools", "")), Some("/work/tools".to_owned()));
+    // a trigger that starts a pipeline has no folder of its own
+    for refused in [scripted("x", "/etc", ""), scripted("x", "", "pipeline1")] {
+        assert_eq!(test.triggers.save(None, refused, None).expect("written").err(), Some(TriggerError::Folder));
+    }
+    assert_eq!(cwd(scripted("x", "/work/app", "pipeline1")), Some("/work/app".to_owned()));
+}
+
+/// goes when a save has none, comes back with the version restored, and survives a reload
+#[test]
+fn a_script_taken_out_comes_back_with_its_version() {
+    let test = setup();
+    let id = test.add(scripted("check-news", "", "")).id;
+    let kept = test.triggers.get(&id).expect("the trigger").input;
+    test.triggers.save(Some(&id), TriggerInput { script: None, ..kept }, Some(TriggerAuthor::Page)).expect("saved").expect("accepted");
+    assert_eq!(test.triggers.get(&id).and_then(|trigger| trigger.input.script), None);
+    let version = test.triggers.versions().get(&id).expect("its versions")[0].at;
+    test.triggers.restore(&id, version.0).expect("saved").expect("accepted");
+    let command = |setup: &Setup| setup.triggers.get(&id).and_then(|trigger| trigger.input.script).map(|script| script.script.command);
+    assert_eq!(command(&test), Some("check-news".to_owned()));
+    let again = on(test.file.clone(), at(11, 9, 9, 0, 0));
+    again.triggers.load();
+    assert_eq!(again.triggers.get(&id), test.triggers.get(&id));
+}
+
+/// stops a run that waited for a place when the script changed meanwhile
+#[test]
+fn a_script_changed_stops_the_run_that_waited() {
+    let test = setup();
+    let fired = test.add(scripted("x", "", ""));
+    assert_eq!(run_refusal(Some(&fired), &fired, &no_tune(), false), None);
+    let mut changed = fired.clone();
+    changed.input.script.as_mut().expect("a script").script.command = "y".to_owned();
+    assert_eq!(run_refusal(Some(&changed), &fired, &no_tune(), false), Some(st().triggers.changed_while_waiting.to_owned()));
+}
+
+/// reads a script that was running when Atrium stopped as failed
+#[test]
+fn a_script_cut_by_a_stop_is_read_as_failed() {
+    let test = setup();
+    let stored = json!({ "triggers": [], "runs": [{ "id": "abcdef0123", "triggerId": "abcdef4567", "at": 1, "source": "cron", "outcome": "script" }] });
+    fs::write(&test.file, stored.to_string()).expect("written");
+    test.triggers.load();
+    let runs: Vec<(TriggerRunOutcome, Option<String>)> = test.triggers.recent_runs().into_iter().map(|run| (run.outcome, run.error)).collect();
+    assert_eq!(runs, [(TriggerRunOutcome::Failed, Some(st().triggers.script_stopped.to_owned()))]);
+}
+
+/// load and save back equal (triggers)
+#[test]
+fn a_file_of_triggers_saved_without_scripts_is_written_back_the_same() {
+    let test = setup_at(3.0);
+    let stored = json!({
+        "triggers": [{
+            "name": "Recap", "cwd": "/work/app", "prompt": "Sum up.", "kind": "cron", "cron": "0 8 * * 1-5", "enabled": true, "role": "", "model": "", "effort": "",
+            "permissionMode": "auto", "remote": true, "browser": "", "account": "", "allowedTools": [], "mayStart": [], "launchChoices": false, "team": "",
+            "messengers": [], "notifyDone": true, "maxCost": 0, "maxMinutes": 0, "catchUp": false, "once": false, "spawned": "keep",
+            "restrict": { "plugins": [], "mcpServers": [], "claudeMd": [], "skills": [], "autoMemoryOff": false }, "id": "abcdef0123", "token": "t".repeat(43), "createdAt": 1,
+        }],
+        "runs": [{ "id": "abcdef4567", "triggerId": "abcdef0123", "at": 2, "source": "cron", "outcome": "started", "sessionId": "s1", "end": "succeeded" }],
+        "checkedAt": 3, "history": {}, "deleted": [],
+    });
+    fs::write(&test.file, stored.to_string()).expect("written");
+    test.triggers.load();
+    test.change("abcdef0123", test.triggers.get("abcdef0123").expect("the trigger").input);
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&test.file).expect("the file")).expect("JSON");
+    assert_eq!(saved, stored);
+}

@@ -1,10 +1,9 @@
 # The server in Rust
 
 The server of `server/`, being rewritten so that an install carries no Node. It is not wired to anything yet: `npm start`
-and the app still run `server/`. The program serves the built page, and the areas of `src/app/areas/` are plugged in one
-by one: what a page asks of one not plugged in yet goes unanswered (`tests/contract.rs` names what is still missing).
-What it says to its clients does not change (the messages of `shared/`, the HTTP addresses, the MCP tools, the command
-line, the port, the data folder, the signs of a paired device).
+and the app still run `server/`. The program answers all a page asks and passes every test of `contract/`, which also
+says where it differs from `server/`. What it says to its clients does not change (the messages of `shared/`, the HTTP
+addresses, the MCP tools, the command line, the port, the data folder, the signs of a paired device).
 
 ```bash
 cargo run --manifest-path server-rs/Cargo.toml -- --version
@@ -27,8 +26,8 @@ goes there. The folders and the libraries are all declared already: a new module
 and changes neither `Cargo.toml`, `lib.rs` nor a `mod.rs` above it.
 
 `src/app/` puts the server together: `hub.rs` holds what every area shares and who is told what, and each file of
-`areas/` is one part of the app. To plug one in, fill its file: the methods of the `Area` trait it needs, and the hooks
-declared there, which the rest already calls. Then take its lines out of `NOT_PLUGGED_IN` in `tests/contract.rs`.
+`areas/` is one part of the app: the methods of the `Area` trait it needs, and the hooks declared there, which the rest
+calls.
 
 ## Rules
 

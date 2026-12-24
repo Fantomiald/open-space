@@ -125,12 +125,6 @@ fn changes_for_the_widget_only_when_who_waits_or_works_does() {
     assert_ne!(activity_key(&before), activity_key(&later));
 }
 
-// not carried: may be sent by a linked phone
-// because: it tests server/device-scope.ts, which the linked devices (devices::linked) carry over, not this folder
-
-// not carried: is refused for a device unknown here
-// because: it tests server/devices.ts, which the linked devices (devices::linked) carry over, not this folder
-
 #[derive(Default)]
 struct Phone {
     sessions: RefCell<Vec<SessionInfo>>,
