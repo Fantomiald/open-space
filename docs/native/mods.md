@@ -1,18 +1,23 @@
-# A mod in the Rune window, with a menu above it
+# The mods in the native window
 
-Tried on macOS (Apple silicon), Rust 1.100.1, Rune at `42a2073936bd98a4bc24c3029bb7245ebdb3808e`, wry 0.57.4. "Tried" means run here; "read" means taken from the documentation or the source.
+Several mods at once, each in its window (left free, docked in the grid of the sessions, on the whole page, or taken out), and the dialog that makes, opens, sets and deletes them: `native/app/src/screens/mods/windows`. Each page is a web view of the system made by wry inside a `native_view` of Rune (`page.rs`), and reaches only what `native/core/src/state/workspace/modpage.rs` answers: the whole of the kit.
 
-The demo mod of the throwaway server is shown in the right panel: a `WKWebView` made by wry inside a `native_view` of Rune, fed by the kit stand-in of `native/core`, under a header with a menu (reload the mod, hide or show it). No menu or dialog of Rune was ever seen above a page on a screen: see the checks at the end.
+- A page is loaded once and kept while its window moves, is docked, or waits behind another page. Folding its window lets it go, as in the page.
+- A page whose process dies is loaded again by itself; one that dies twice in a row says so, and its refresh button tries again.
+- What a page keeps in its own `localStorage` is there at the next start, where the window remembers what is open; on macOS apart from everything else, each mod under its own address. Not on Linux yet: what is saved through the kit is.
+- Behind a dialog a page is out of sight, its window stays (a view of the system is drawn over what Rune draws).
 
 ## Run
 
 ```sh
 cd native && cargo test --workspace
-# against node native/tools/serve.ts, which prints the pair link
-ATRIUM_PAIR='<the pair link>' ATRIUM_MOD_PROOF=/tmp/mod cargo run -p atrium-rune --example mod_hidden
+# against node native/tools/serve.ts, which prints the pair link and where its data is
+ATRIUM_PAIR='<the pair link>' ATRIUM_MOD_OFFICE='<its data>/office' ATRIUM_MOD_PROOF=/tmp/mod ATRIUM_DATA=/tmp/mod-data cargo run -p atrium-rune --example mod_hidden
 ```
 
-The second command makes a window that is never shown (and quits if one is), drives the real page and writes what it saw, with its picture in `mod.png`. Its last line asks for the mod to be removed: move `mods/demo` out of the server's `office` folder within 20 seconds, or it ends with an error there.
+The second command makes a window that is never shown (and quits if one is) and drives two real pages of its own at once. Tried on macOS (Apple silicon), wry 0.57.4: the look and the four kinds of data, variables given to one and not told to the other, the store, the refresh, a pipeline asked for; Atrium's own address and the other mod's cannot be read, nor gone to; the process of one page ended, which is loaded again while the other stays; one mod removed while shown. Run again with `ATRIUM_MOD_AGAIN=1`, it finds what the first run saved.
+
+What follows was written when the first page was put in the window, for the choice of the toolkit.
 
 ## The two toolkits, for this piece
 
@@ -62,10 +67,8 @@ The hidden window is not quite a shown one: Rune draws no frame there (tried: th
 ## What is missing
 
 - The menu's shadow falls under the page where it overlaps it: only its rectangle, with its corners, is given up (read).
-- Only the first mod, and of the kit only theme, sessions and size, as in the GPUI window.
 - A frame from another site inside a mod stays empty (the limit written in `native/core`).
-- The mod in a browser build is not written: the panel says it cannot be shown. Rune gives a `<div>` there where a frame could go (read, `rune-shell/src/native_view/mod.rs`, `attach_element`).
-- The `wasm32` build still passes (tried).
+- The mod in a browser build is not written. Rune gives a `<div>` there where a frame could go (read, `rune-shell/src/native_view/mod.rs`, `attach_element`).
 
 ## Linux
 
@@ -101,13 +104,13 @@ Built and linted for `x86_64-pc-windows-msvc` from a container; never run.
 
 Start a shown window against the throwaway server: `ATRIUM_PAIR='<the pair link>' cargo run --manifest-path native/Cargo.toml -p atrium-rune`.
 
-1. The mod is in the right panel, under its name, and follows the window when it is resized.
-2. With the window left alone on a quiet server, add or change a mod, then reload it from the menu: each time the page appears without moving the mouse or typing.
-3. "Menu" opens over the page: the menu is whole, the page still shows around it, no flash.
+1. Two mods are open at once, one docked and one left free, each under its name, and follow the window when it is resized.
+2. With the window left alone on a quiet server, change a mod's page: it is loaded again without moving the mouse or typing.
+3. "⋯" opens over the page: the menu is whole, the page still shows around it, no flash.
 4. A click on a menu item that lies over the page reaches the menu, not the page.
 5. With the menu open, a click in the page closes it. Escape closes it too.
-6. A click in the field of the page, then typing, accents and dead keys included. Tab goes from the window into the page and back out.
-7. "Hide the mod" takes the page away, "Show the mod" brings it back as it was.
-8. The system switched between light and dark: the page follows.
+6. A click in a field of the page, then typing, accents and dead keys included. Tab goes from the window into the page and back out.
+7. A free mod carried over the grid docks there, and carried out of it floats, its page still loaded.
+8. The system switched between light and dark: the page follows. Cmd+ and Cmd- make it larger and smaller with the rest.
 9. VoiceOver reaches the content of the page.
 10. A link in a mod opens in the browser.

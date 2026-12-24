@@ -2,8 +2,8 @@
 //! or the page that takes their place, at every width. A dialog is drawn over it by the `overlay` of its own place.
 //!
 //! What each place gives it: `Settings`, `Board` (the recap), `PipelinesPage`, `Automations`, `Dashboards` and
-//! `ModWindows` (the room of the mod shown as a page) are the `view` of theirs, in the whole room at the right of the rail. The first
-//! start covers the window by its `overlay`; the aquarium's `view` is the strip at the bottom, with its own margins.
+//! `ModWindows` (the room of the mod shown as a page) are the `view` of theirs, in the whole room at the right of the
+//! rail. The first start covers the window by its `overlay`; the aquarium's `view` is the strip at the bottom, with its own margins.
 
 use std::cell::Cell;
 
