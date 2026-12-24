@@ -1,5 +1,13 @@
 # Versions
 
+## 2.14.1
+
+- Automates: dans les Clés d'un automate, « Choisir une clé enregistrée » lui donne une clé de Réglages > Clés, celles de partout ou de son projet. C'est un lien, pas une copie: remplace la clé une fois, elle change pour tous ses automates.
+- Une clé liée qui n'est plus disponible s'affiche sur l'automate, et le run dit laquelle manque. Toi seul peux lier une clé, jamais une session.
+- Mac: un bouton dans la barre de titre masque et affiche la liste des sessions.
+- Mods: ceux du catalogue se mettent à jour seuls quand tu ne les as pas modifiés, et leur liste est plus légère.
+- Correction: une session en pause repart dès que le premier de tes comptes retrouve de l'usage.
+
 ## 2.14.0
 
 - Tes sessions ouvertes en onglets: dans Réglages > Apparence, choisis « Onglets » à la place de « Fenêtres ». Une seule barre, rangée par section, et ce qui ne tient pas passe derrière « +N ». Fenêtres reste le choix par défaut. Merci à gcazin.
