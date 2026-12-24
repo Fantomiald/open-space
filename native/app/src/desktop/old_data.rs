@@ -58,8 +58,11 @@ fn own(exe: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 fn installed(exe: &Path) -> bool {
     if cfg!(target_os = "macos") {
         exe.ancestors().nth(3).is_some_and(|app| app.extension().is_some_and(|end| end == "app"))
+    } else if cfg!(windows) {
+        exe.with_file_name("Uninstall Atrium.exe").exists()
     } else {
-        cfg!(windows) && exe.with_file_name("Uninstall Atrium.exe").exists()
+        // a deb or an AppImage has no uninstaller beside it: the server it was packaged with (desktop/server.rs)
+        exe.with_file_name("resources").join("app/server/index.js").is_file()
     }
 }
 

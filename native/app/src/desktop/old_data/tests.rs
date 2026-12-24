@@ -282,6 +282,21 @@ fn only_an_installed_app_reads_the_folders_of_this_computer() {
     assert_eq!(places(built, &both), Some(("/tmp/old".into(), "/tmp/new".into())));
 }
 
+/// A deb or an AppImage has no uninstaller to tell it by: it is the program with the server beside it, as packaged.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_packaged_linux_app_is_an_installed_one() {
+    let folder = Folder::new();
+    let home = |name: &str| (name == "HOME").then(|| OsString::from("/home/someone"));
+    let exe = folder.0.join("atrium");
+    assert_eq!(places(&exe, &home), None, "a program alone is a build");
+    let server = folder.0.join("resources/app/server/index.js");
+    fs::create_dir_all(server.parent().unwrap()).unwrap();
+    fs::write(server, "").unwrap();
+    let config = Path::new("/home/someone/.config");
+    assert_eq!(places(&exe, &home), Some((config.join("open-space"), config.join("Atrium"))));
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn the_installed_app_reads_open_space_and_writes_atrium() {
