@@ -88,13 +88,6 @@ impl Bench {
         self.draw();
     }
 
-    pub fn click_at(&mut self, x: f32, y: f32) {
-        self.rt.pointer_move(x, y);
-        self.rt.pointer_down(x, y);
-        self.rt.pointer_up(x, y);
-        self.draw();
-    }
-
     pub fn key(&mut self, key: Key) {
         self.rt.key(rune::KeyEvent { key, mods: rune::Mods::default() });
         self.draw();
@@ -261,9 +254,72 @@ fn short_and_fitted_tags_keep_their_names_and_cut_at_220_points() {
 #[test]
 fn a_snippet_marks_the_utf16_range() {
     let bench = Bench::of(Desk { session: session(), ..Desk::default() }, faces);
-    assert!(bench.find("snippet-mark").is_some());
-    assert!(bench.named("found"));
     assert!(bench.named("A😀foundZ"));
+}
+
+fn found(_: &Desk, _: &mut Cx<Desk>) -> El {
+    let words = "before ".repeat(12) + "found" + &" after".repeat(12);
+    col().items_start().child(row().w(220.0).child(snippet("snippet", &words, 84, 5, sizes::BODY, Theme::default().colors.text, &Theme::default())))
+}
+
+#[test]
+fn a_long_snippet_runs_on_as_one_paragraph() {
+    let bench = Bench::of(Desk::default(), found);
+    let [_, _, width, height] = bench.element("snippet").rect;
+    // twelve times "before" beside twelve times "after" would be two narrow columns, twice as tall
+    assert!(width <= 220.0 && height <= 8.0 * 20.0, "{width} x {height}");
+}
+
+fn tags_in(room: f32) -> Bench {
+    fn page(desk: &Desk, cx: &mut Cx<Desk>) -> El {
+        let tags = ["a-very-long-tag-that-must-be-cut".to_owned(), "PDF".into(), "Urgent".into()];
+        let fitted = fit_tags("fit", &tags, desk.hidden, &desk.cut_short, &desk.theme, cx, |desk: &mut Desk, hidden, cut, tx| {
+            (desk.hidden, desk.cut_short) = (hidden, cut);
+            tx.instant();
+        });
+        col().items_start().child(row().w(desk.now as f32).child(fitted))
+    }
+    Bench::of(Desk { now: f64::from(room), ..Desk::default() }, page)
+}
+
+#[test]
+fn a_provider_gives_way_before_the_title_and_neither_when_there_is_room() {
+    fn page(desk: &Desk, cx: &mut Cx<Desk>) -> El {
+        let session = Session { title: Some("Router work, part 1".into()), provider: Some("codex".into()), ..session() };
+        let title = session_title("title", &session, sizes::STRONG, desk.theme.colors.text, false, cx);
+        let line = row().w(desk.now as f32).gap(6.0).child(title).children(provider_chip("provider", &session, None, &desk.theme));
+        col().items_start().child(line)
+    }
+    let widths = |room: f64| {
+        let bench = Bench::of(Desk { now: room, ..Desk::default() }, page);
+        (bench.element("title").rect[2], bench.element("provider").rect[2])
+    };
+    let (title, provider) = widths(400.0);
+    assert!(title < 140.0 && provider > 60.0, "each as wide as its words: {title} {provider}");
+    let (cut_title, cut_provider) = widths(f64::from(title) + 6.0 + 45.0);
+    assert!((cut_title - title).abs() < 1.5 && (cut_provider - 45.0).abs() < 1.5, "the chip gives way first: {cut_title} {cut_provider}");
+    let (cut_title, cut_provider) = widths(120.0);
+    assert!((cut_provider - 36.0).abs() < 1.0 && cut_title < title, "then the title: {cut_title} {cut_provider}");
+}
+
+/// The sizes are those measured in the page.
+#[test]
+fn tags_are_as_wide_as_in_the_page_and_the_first_one_gives_way_only_when_alone() {
+    let bench = tags_in(400.0);
+    let width = |bench: &Bench, key: &str| bench.element(key).rect[2];
+    assert!((width(&bench, "fit-0") - 128.0).abs() < 1.0, "{}", width(&bench, "fit-0"));
+    assert!((width(&bench, "fit-1") - 46.4).abs() < 1.5, "{}", width(&bench, "fit-1"));
+    assert_eq!(bench.rt.state.hidden, 0);
+    assert_eq!(bench.rt.state.cut_short, ["a-very-long-tag-that-must-be-cut"], "cut at 128 points even with room left");
+
+    let bench = tags_in(189.0);
+    assert_eq!(bench.rt.state.hidden, 2, "the first is not cut further to keep the second");
+    assert!((width(&bench, "fit-0") - 128.0).abs() < 1.0);
+    assert!((width(&bench, "fit-more") - 26.0).abs() < 2.0, "{}", width(&bench, "fit-more"));
+
+    let bench = tags_in(94.0);
+    assert_eq!(bench.rt.state.hidden, 2);
+    assert!(width(&bench, "fit-0") < 70.0, "{}", width(&bench, "fit-0"));
 }
 
 fn cache_desk(expired: bool, cheap: bool) -> Desk {
@@ -363,6 +419,18 @@ fn a_live_cache_dot_says_the_time_left_and_the_band_opens_its_details() {
 }
 
 #[test]
+fn the_details_of_the_cache_are_a_tight_table_with_its_numbers_on_the_right() {
+    let mut desk = cache_desk(false, false);
+    desk.cache_open = true;
+    let bench = Bench::of(desk, cache_and_machines);
+    let [_, _, _, height] = bench.element("cache-table").rect;
+    assert!(height <= 48.0, "a line of titles and one request, 22 points each: {height}");
+    let (title, number) = (bench.element("cache-title-1").rect, bench.element("cache-cell-0-1").rect);
+    assert!((title[0] + title[2] - number[0] - number[2]).abs() < 0.5, "{title:?} {number:?}");
+    assert!(bench.element("cache-line").rect[3] <= 22.5, "one line of 22 points");
+}
+
+#[test]
 fn an_expired_costly_cache_is_amber_and_an_expired_cheap_dot_is_absent() {
     let bench = Bench::of(cache_desk(true, false), cache_and_machines);
     let desk = &bench.rt.state;
@@ -407,6 +475,28 @@ fn a_machine_badge_distinguishes_online_offline_and_offline_since() {
     assert!(bench.find("machine-offline").is_some());
 }
 
+#[test]
+fn the_machine_of_a_list_row_keeps_room_for_its_name() {
+    fn page(desk: &Desk, _: &mut Cx<Desk>) -> El {
+        let badge = machine_badge("machine", &desk.session, &desk.state.store, false, &desk.theme, offline_text);
+        col().items_start().child(row().w(120.0).child(row().w(110.0).shrink()).children(badge))
+    }
+    let bench = Bench::of(machine_desk("offline", None), page);
+    assert!((bench.element("machine").rect[2] - 56.0).abs() < 0.5, "{:?}", bench.element("machine").rect);
+    assert!(bench.keyed("machine")["name"].as_str().is_some_and(|said| said.contains(t().session.machine.offline)), "the state is still said");
+}
+
+#[test]
+fn a_view_of_a_session_says_when_its_machine_is_away() {
+    fn page(desk: &Desk, _: &mut Cx<Desk>) -> El {
+        row().children(away_note("away", desk.session.machine.as_deref(), None, &desk.state.store, &desk.theme))
+    }
+    let bench = Bench::of(machine_desk("offline", None), page);
+    assert!(bench.named(&(t().focus.machine_away)("Studio")));
+    let here = Bench::of(Desk { session: session(), ..Desk::default() }, page);
+    assert!(here.find("away").is_none(), "this computer is never away");
+}
+
 fn pull_requests() -> Vec<PullRequestLink> {
     vec![
         PullRequestLink {
@@ -432,7 +522,7 @@ fn pull_requests() -> Vec<PullRequestLink> {
     ]
 }
 
-fn pr_page(desk: &Desk, _: &mut Cx<Desk>) -> El {
+fn pr_page(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let theme = &desk.theme;
     let mut layer = vec![];
     let pill = pull_request_pill(
@@ -440,11 +530,12 @@ fn pr_page(desk: &Desk, _: &mut Cx<Desk>) -> El {
         &desk.pull_requests,
         desk.pr_open,
         theme,
+        cx,
         &mut layer,
         |desk: &mut Desk, open, _| desk.pr_open = open,
         |desk: &mut Desk, url, unlink, _| desk.presses.push(format!("{url}:{unlink}")),
     );
-    over(col().w_full().h_full().gap(8.0).items_start().children(pull_request_mark("pr-mark", &desk.pull_requests, theme)).children(pill), layer)
+    over(col().w_full().h_full().gap(8.0).items_start().children(pull_request_mark("pr-mark", &desk.pull_requests, false, theme)).children(pill), layer)
 }
 
 #[test]
@@ -455,8 +546,11 @@ fn a_pull_request_mark_names_the_latest_state_checks_and_other_count() {
     let expected = (words.mark)(13.0, words.states.draft, words.checks.pending, 1.0);
     bench.heard("image", &expected);
     assert!(bench.find("pr-mark-number").is_none(), "the list keeps only the icons");
-    assert!(bench.find("pr-pill-face-number").is_some(), "the pill keeps the number");
-    assert!(pull_request_mark("empty", &[], &Theme::default()).is_none());
+    assert!(bench.find("pr-pill-number").is_some(), "the pill keeps the number");
+    let numbered =
+        Bench::of(Desk { pull_requests: pull_requests(), ..Desk::default() }, |desk, _| row().children(pull_request_mark("pr-mark", &desk.pull_requests, true, &desk.theme)));
+    assert!(numbered.find("pr-mark-number").is_some() && numbered.find("pr-mark-more").is_some(), "alone on its line, it has them");
+    assert!(pull_request_mark("empty", &[], false, &Theme::default()).is_none());
 }
 
 #[test]
@@ -474,6 +568,18 @@ fn the_pull_request_pill_opens_in_reverse_order_and_closes_with_escape() {
 }
 
 #[test]
+fn the_pull_request_menu_grows_with_its_titles_up_to_a_limit() {
+    let width = |title: &str| {
+        let mut list = pull_requests();
+        list[1].title = title.into();
+        let bench = Bench::of(Desk { pull_requests: list, pr_open: true, ..Desk::default() }, pr_page);
+        bench.element("pr-pill-content").rect[2]
+    };
+    assert!((width("Short") - 384.0).abs() < 12.0, "{}", width("Short"));
+    assert!((width(&"A very long title ".repeat(9)) - 512.0).abs() < 12.0, "{}", width(&"A very long title ".repeat(9)));
+}
+
+#[test]
 fn the_pull_request_menu_opens_links_and_stops_watching_or_unlinks() {
     let mut bench = Bench::of(Desk { pull_requests: pull_requests(), ..Desk::default() }, pr_page);
     bench.click("pr-pill-trigger");
@@ -483,6 +589,14 @@ fn the_pull_request_menu_opens_links_and_stops_watching_or_unlinks() {
     bench.click("pr-pill-unwatch-12");
     bench.click("pr-pill-unlink-12");
     assert_eq!(bench.rt.state.presses, ["https://example.com/acme/app/pull/12:false", "https://example.com/acme/app/pull/12:true"]);
+}
+
+#[test]
+fn the_pill_is_as_low_as_the_chips_beside_it() {
+    let bench = Bench::of(Desk { pull_requests: pull_requests(), ..Desk::default() }, pr_page);
+    let [_, _, width, height] = bench.element("pr-pill-trigger").rect;
+    assert_eq!(height, 20.0);
+    assert!((width - 93.0).abs() < 3.0, "{width}");
 }
 
 fn quota() -> Quota {
@@ -532,9 +646,9 @@ fn meters(desk: &Desk, cx: &mut Cx<Desk>) -> El {
             .h_full()
             .gap(8.0)
             .items_start()
-            .child(account_meter("account-none", "Five hours", None, None, theme))
-            .child(account_meter("account-mid", "Five hours", Some(70.0), None, theme))
-            .child(account_meter("account-high", "Week", Some(90.0), Some("limit reached"), theme))
+            .child(account_meter("account-none", "Five hours", None, None, false, theme))
+            .child(account_meter("account-mid", "Five hours", Some(70.0), None, true, theme))
+            .child(account_meter("account-high", "Week", Some(90.0), Some("limit reached"), true, theme))
             .child(quota_ring("ring", "five_hour", 0.937, None, theme))
             .children(quota),
         layer,
@@ -573,34 +687,62 @@ fn a_quota_reset_empties_the_window_that_has_restarted() {
     assert_eq!(live_quota(&reported, 2_000_000_000_000.0).windows[1].utilization, 0.85);
 }
 
-#[test]
-fn the_quota_meter_shows_labels_and_agent_rings_only_when_the_header_has_room() {
-    let mut wide = Bench::sized(quota_desk(), (1440.0, 900.0), meters);
-    let short = &t().focus.quota_short;
-    assert!(wide.named(&(t().focus.quota_label)(short.five_hour, 50.0)));
-    assert!(wide.find("quota-agent-codex").is_some());
-    assert!(wide.find("quota-longer").is_some(), "the fuller long window is shown from 80%");
-    wide.click("quota-trigger");
-    assert!(wide.rt.state.quota_open);
-    assert!(wide.named(&(t().common.quota.resets_at)("at 4000000")));
+fn point(bench: &mut Bench, key: &str) {
+    let [x, y, width, height] = bench.element(key).rect;
+    bench.rt.pointer_move(x + width / 2.0, y + height / 2.0);
+    bench.draw();
+}
 
-    let narrow = Bench::sized(quota_desk(), (900.0, 900.0), meters);
-    assert!(!narrow.named(&(t().focus.quota_label)(short.five_hour, 50.0)));
-    assert!(narrow.find("quota-agent-codex").is_none(), "Claude's rings keep the narrow header");
-    assert!(narrow.find("quota-longer").is_some());
+/// Longer than the pointer may take from the rings to what they open.
+fn leave(bench: &mut Bench) {
+    bench.rt.pointer_move(590.0, 790.0);
+    for _ in 0..30 {
+        bench.draw();
+    }
 }
 
 #[test]
-fn quota_details_open_from_the_trigger_and_close_with_escape_or_outside_press() {
+fn the_rings_stand_in_the_rail_and_the_agents_leave_a_narrow_window() {
+    let wide = Bench::sized(quota_desk(), (1440.0, 900.0), meters);
+    let ring = |key: &str| wide.element(key).rect;
+    assert_eq!(ring("quota-five")[2], 32.0);
+    assert_eq!(ring("quota-longer")[1] - ring("quota-five")[1], 34.0, "one under the other");
+    assert_eq!(ring("quota-agent-codex")[1] - ring("quota-longer")[1], 34.0);
+    assert_eq!(wide.element("quota-button").rect[2], 36.0);
+
+    let narrow = Bench::sized(quota_desk(), (900.0, 900.0), meters);
+    assert!(narrow.find("quota-agent-codex").is_none());
+    assert!(narrow.find("quota-longer").is_some());
+
+    let low = Bench::sized(quota_desk(), (1440.0, 540.0), meters);
+    assert_eq!(low.element("quota-five").rect[2], 26.0);
+}
+
+#[test]
+fn the_details_of_the_usage_open_under_the_pointer_and_stay_while_it_reads_them() {
     let mut bench = Bench::sized(quota_desk(), (1440.0, 900.0), meters);
-    bench.click("quota-trigger");
+    assert!(bench.find("quota-details").is_none());
+    point(&mut bench, "quota-button");
     assert!(bench.rt.state.quota_open);
-    bench.click_at(20.0, 700.0);
-    assert!(!bench.rt.state.quota_open, "an outside press closes the details");
-    bench.click("quota-trigger");
+    assert!(bench.named(&(t().common.quota.resets_at)("at 4000000")));
+    let (rings, details) = (bench.element("quota-button").rect, bench.element("quota-details").rect);
+    assert!(details[0] >= rings[0] + rings[2], "beside the rail: {rings:?} {details:?}");
+    point(&mut bench, "quota-details");
+    for _ in 0..30 {
+        bench.draw();
+    }
+    assert!(bench.rt.state.quota_open, "read under the pointer");
+    leave(&mut bench);
+    assert!(!bench.rt.state.quota_open);
+}
+
+#[test]
+fn the_details_of_the_usage_open_from_the_keyboard_and_escape_closes_them() {
+    let mut bench = Bench::sized(quota_desk(), (1440.0, 900.0), meters);
+    bench.key(Key::Tab);
     assert!(bench.rt.state.quota_open);
     bench.key(Key::Escape);
-    assert!(!bench.rt.state.quota_open, "Escape closes the details");
+    assert!(!bench.rt.state.quota_open);
 }
 
 #[test]

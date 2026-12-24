@@ -2,11 +2,15 @@
 
 use atrium_core::protocol::{Machine, MachineState, Session};
 use atrium_core::state::store::Store;
+use atrium_core::state::workspace::reach_of;
 use atrium_core::words::t;
-use rune::{El, col, row, text};
+use rune::{El, TextStyle, row, text};
 
 use crate::icons;
 use crate::theme::{Theme, sizes};
+
+/// The words of a list's second line.
+const SMALL: TextStyle = TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM);
 
 fn offline(machine: &Machine, away: &dyn Fn(&Machine) -> Option<String>) -> Option<String> {
     let since = away(machine)?;
@@ -21,11 +25,11 @@ pub fn machine_badge(key: &str, session: &Session, store: &Store, since: bool, t
     let on = (t().session.machine.on)(&machine.name);
     let said = offline.as_ref().map_or(on.clone(), |offline| format!("{on}, {offline}"));
     let c = &theme.colors;
-    let name =
-        text(machine.name.clone()).key(format!("{key}-name")).font(sizes::CAPTION).color(c.text_muted).truncate().shrink().min_w(24.0).max_w(144.0).help(machine.name.clone());
+    let name = text(machine.name.clone()).key(format!("{key}-name")).font(SMALL).color(c.text_muted).truncate().shrink().min_w(24.0).max_w(144.0).help(machine.name.clone());
     let mut badge = row()
         .key(key.to_owned())
-        .min_w(0.0)
+        // in a list, room for its icon and the start of its name
+        .min_w(if since { 0.0 } else { 56.0 })
         .max_w_full()
         .gap(4.0)
         .items_center()
@@ -36,7 +40,7 @@ pub fn machine_badge(key: &str, session: &Session, store: &Store, since: bool, t
         .child(icons::sized(icons::machine(), sizes::ICON_XS).color(c.text_muted))
         .child(name);
     if since && let Some(offline) = offline {
-        badge = badge.child(text(format!("· {offline}")).font(sizes::CAPTION).color(c.text_secondary));
+        badge = badge.child(text(format!("· {offline}")).font(SMALL).color(c.text_secondary));
     }
     Some(badge)
 }
@@ -45,7 +49,15 @@ pub fn machine_badge(key: &str, session: &Session, store: &Store, since: bool, t
 pub fn machine_offline(key: &str, session: &Session, store: &Store, theme: &Theme, away: impl Fn(&Machine) -> Option<String>) -> Option<El> {
     let machine = &store.machine(session.machine.as_deref()?)?.listed;
     let offline = offline(machine, &away)?;
-    Some(col().key(key.to_owned()).w_full().role("status").label(offline.clone()).child(text(offline).font(sizes::CAPTION).color(theme.colors.text_muted).wrap()))
+    Some(
+        row()
+            .key(key.to_owned())
+            .w_full()
+            .min_w(0.0)
+            .role("status")
+            .label(offline.clone())
+            .child(text(offline).font(sizes::CAPTION).color(theme.colors.text_secondary).truncate().shrink()),
+    )
 }
 
 /// The flat line above the message field while the session's machine is offline.
@@ -69,6 +81,18 @@ pub fn machine_away_line(key: &str, session: &Session, store: &Store, theme: &Th
             .role("status")
             .label(said.clone())
             .child(icons::sized(icons::machine(), sizes::ICON_SM).color(c.text_secondary))
-            .child(text(said).font(sizes::SMALL).color(c.text_secondary).wrap()),
+            .child(text(said).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_secondary).wrap().shrink()),
     )
+}
+
+/// In a view of a session (files, changes, browser, terminal, branches): why it does not answer, while its machine is
+/// away. `words`: what the view says in place of "what shows here is from before".
+pub fn away_note(key: &str, machine: Option<&str>, words: Option<fn(&str) -> String>, store: &Store, theme: &Theme) -> Option<El> {
+    if reach_of(store, machine).is_some() {
+        return None;
+    }
+    let machine = machine.unwrap_or_default();
+    let name = store.machine(machine).map_or(machine, |machine| machine.listed.name.as_str());
+    let said = words.unwrap_or(t().focus.machine_away)(name);
+    Some(text(said).key(key.to_owned()).font(sizes::SMALL).color(theme.colors.text_muted).wrap().w_full().role("status"))
 }

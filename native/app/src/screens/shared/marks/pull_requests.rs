@@ -4,15 +4,16 @@ use std::rc::Rc;
 
 use atrium_core::protocol::{ChecksState, PullRequestLink, PullRequestState};
 use atrium_core::words::t;
-use rune::{Cursor, El, Tx, col, row, text};
+use rune::{Color, Cursor, Cx, El, Tx, col, row, text};
 use rune_kit::headless;
 
 use crate::icons;
 use crate::kit::icon_button;
 use crate::kit::over::Popover;
+use crate::kit::shown::scrolling_name;
 use crate::theme::{Theme, sizes};
 
-fn state_icon(key: &str, pull_request: &PullRequestLink, theme: &Theme) -> El {
+fn state_icon(key: &str, pull_request: &PullRequestLink, size: f32, theme: &Theme) -> El {
     let c = &theme.colors;
     let (icon, color) = match pull_request.state {
         PullRequestState::Open => (icons::pull_request(), c.reply),
@@ -21,7 +22,7 @@ fn state_icon(key: &str, pull_request: &PullRequestLink, theme: &Theme) -> El {
         PullRequestState::Closed => (icons::pull_request_closed(), c.error),
         PullRequestState::Other(_) => (icons::pull_request(), c.text_muted),
     };
-    icons::sized(icon, sizes::ICON_XS).key(key.to_owned()).color(color)
+    icons::sized(icon, size).key(key.to_owned()).color(color)
 }
 
 fn checks_icon(key: &str, pull_request: &PullRequestLink, theme: &Theme) -> Option<El> {
@@ -36,18 +37,13 @@ fn checks_icon(key: &str, pull_request: &PullRequestLink, theme: &Theme) -> Opti
     Some(icons::sized(icon, sizes::ICON_XS).key(key.to_owned()).color(color))
 }
 
-fn face(key: &str, pull_requests: &[PullRequestLink], compact: bool, theme: &Theme) -> El {
-    let latest = pull_requests.last().expect("a pull request");
-    let c = &theme.colors;
-    let mut line = row().key(key.to_owned()).gap(4.0).items_center().child(state_icon(&format!("{key}-state"), latest, theme));
-    if !compact {
-        line = line.child(text(format!("#{}", latest.number)).key(format!("{key}-number")).font(sizes::CAPTION.mono()).color(c.text));
-    }
-    line = line.children(checks_icon(&format!("{key}-checks"), latest, theme));
-    if !compact && pull_requests.len() > 1 {
-        line = line.child(text(format!("+{}", pull_requests.len() - 1)).key(format!("{key}-more")).font(sizes::CAPTION.mono()).color(c.text_muted));
-    }
-    line
+fn number(pull_request: &PullRequestLink) -> El {
+    crate::kit::digits(text(format!("#{}", pull_request.number)).font(sizes::LABEL))
+}
+
+/// How many others there are, after the latest one.
+fn others(pull_requests: &[PullRequestLink]) -> Option<El> {
+    (pull_requests.len() > 1).then(|| crate::kit::digits(text(format!("+{}", pull_requests.len() - 1)).font(sizes::LABEL)))
 }
 
 fn label(pull_requests: &[PullRequestLink]) -> String {
@@ -61,44 +57,60 @@ fn label(pull_requests: &[PullRequestLink]) -> String {
     )
 }
 
-/// The latest pull request in a list row: its state and checks as icons, with the full words on hover and for assistive technology.
-pub fn pull_request_mark(key: &str, pull_requests: &[PullRequestLink], theme: &Theme) -> Option<El> {
-    if pull_requests.is_empty() {
-        return None;
-    }
+/// The latest pull request in a list row: its state and checks as icons, with the full words on hover and for assistive
+/// technology. `numbered`: with its number and how many others there are, where no tag shares the line.
+pub fn pull_request_mark(key: &str, pull_requests: &[PullRequestLink], numbered: bool, theme: &Theme) -> Option<El> {
+    let latest = pull_requests.last()?;
     let said = label(pull_requests);
-    Some(face(key, pull_requests, true, theme).role("img").label(said.clone()).help(said))
+    let ink = theme.colors.text_secondary;
+    let part = |name: &str| format!("{key}-{name}");
+    Some(
+        row()
+            .key(key.to_owned())
+            .gap(if numbered { 4.0 } else { 2.0 })
+            .items_center()
+            .role("img")
+            .label(said.clone())
+            .help(said)
+            .child(state_icon(&part("state"), latest, sizes::ICON_XS, theme))
+            .children(numbered.then(|| number(latest).key(part("number")).color(ink)))
+            .children(checks_icon(&part("checks"), latest, theme))
+            .children(others(pull_requests).filter(|_| numbered).map(|more| more.key(part("more")).color(ink))),
+    )
 }
 
 /// The pill in a session's head. Its menu opens links and stops watching or unlinks each pull request.
+#[allow(clippy::too_many_arguments)]
 pub fn pull_request_pill<S: 'static>(
     key: &str,
     pull_requests: &[PullRequestLink],
     open: bool,
     theme: &Theme,
+    cx: &Cx<S>,
     layer: &mut Vec<El>,
     toggle: impl Fn(&mut S, bool, &mut Tx) + 'static,
     stop: impl Fn(&mut S, &str, bool, &mut Tx) + 'static,
 ) -> Option<El> {
-    if pull_requests.is_empty() {
-        return None;
-    }
+    let latest = pull_requests.last()?;
     let words = &t().session.pull_requests;
     let toggle = Rc::new(toggle);
     let stop = Rc::new(stop);
     let c = &theme.colors;
     let visual = row()
         .key(format!("{key}-trigger"))
-        .h(sizes::HEIGHT_TAG)
-        .px(8.0)
+        .h(20.0)
+        .px(7.0)
+        .gap(6.0)
         .items_center()
-        .radius(999.0)
-        .border(1.0, c.line)
-        .fill(c.work)
+        .radius(4.0)
+        .fill(if open { c.tint_2 } else { Color::TRANSPARENT })
         .cursor(Cursor::Pointer)
-        .hover_border(c.accent)
+        .hover_fill(c.tint_2)
         .focus_ring(2.0, 2.0, c.focus)
-        .child(face(&format!("{key}-face"), pull_requests, false, theme));
+        .child(state_icon(&format!("{key}-state"), latest, sizes::ICON_SM, theme))
+        .child(number(latest).key(format!("{key}-number")).color(c.text))
+        .children(checks_icon(&format!("{key}-checks"), latest, theme))
+        .children(others(pull_requests).map(|more| more.key(format!("{key}-more")).color(c.text_faint)));
     let said = (words.pill)(pull_requests.len() as f64);
     let press = toggle.clone();
     let button = headless::Button::new(visual.help(said.clone()))
@@ -111,14 +123,16 @@ pub fn pull_request_pill<S: 'static>(
     let content_key = key.to_owned();
     let pull_requests = pull_requests.to_vec();
     let content = move || {
-        let mut menu = col().key(format!("{content_key}-menu")).w(384.0).max_w_full().gap(2.0).role("dialog").label(words.menu);
+        // `w_full` and not `grow`, which would count for nothing in the width the menu takes from its titles
+        let mut menu = col().key(format!("{content_key}-menu")).min_w(374.0).max_w(502.0).role("dialog").label(words.menu);
         for pull_request in pull_requests.iter().rev() {
             let number = pull_request.number;
             let row_key = format!("{content_key}-row-{number}");
             let open_words = (words.open)(number as f64, &pull_request.repo);
             let mut link = row()
                 .key(format!("{content_key}-open-{number}"))
-                .grow(1.0)
+                .w_full()
+                .shrink()
                 .min_w(0.0)
                 .gap(8.0)
                 .items_center()
@@ -128,11 +142,13 @@ pub fn pull_request_pill<S: 'static>(
                 .cursor(Cursor::Pointer)
                 .hover_fill(c.tint_2)
                 .focus_ring(2.0, -2.0, c.focus)
-                .child(state_icon(&format!("{row_key}-state"), pull_request, theme))
-                .child(text(format!("#{number}")).font(sizes::CAPTION.mono()).color(c.text))
+                .child(state_icon(&format!("{row_key}-state"), pull_request, sizes::ICON_XS, theme))
+                .child(text(format!("#{number}")).font(sizes::LABEL.mono()).color(c.text))
                 .children(checks_icon(&format!("{row_key}-checks"), pull_request, theme))
-                .child(text(pull_request.title.clone()).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).help(pull_request.title.clone()))
-                .child(text(pull_request.repo.clone()).font(sizes::CAPTION).color(c.text_muted));
+                .child(
+                    row().w_full().shrink().min_w(0.0).child(scrolling_name(&format!("{row_key}-title"), &pull_request.title, sizes::BODY, c.text, false, cx).w_fit().min_w(0.0)),
+                )
+                .child(text(pull_request.repo.clone()).font(sizes::SMALL).color(c.text_muted));
             link = link.help(open_words.clone());
             let url = pull_request.url.clone();
             let close = toggle.clone();
@@ -151,6 +167,7 @@ pub fn pull_request_pill<S: 'static>(
                 let stop = stop.clone();
                 line = line.child(
                     icon_button(format!("{content_key}-unwatch-{number}"), (words.unwatch_label)(number as f64), icons::unwatch())
+                        .help(words.unwatch)
                         .on_press(move |state: &mut S, tx: &mut Tx| stop(state, &url, false, tx))
                         .build(theme),
                 );
@@ -159,6 +176,7 @@ pub fn pull_request_pill<S: 'static>(
             let stop = stop.clone();
             line = line.child(
                 icon_button(format!("{content_key}-unlink-{number}"), (words.unlink_label)(number as f64), icons::close())
+                    .help(words.unlink)
                     .on_press(move |state: &mut S, tx: &mut Tx| stop(state, &url, true, tx))
                     .build(theme),
             );
