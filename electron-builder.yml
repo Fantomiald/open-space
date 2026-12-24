@@ -1,9 +1,8 @@
 # The macOS app (npm run app): release/Open Space-<version>-<arch>.dmg, plus the .zip and latest-mac.yml that
 # electron-updater reads from the GitHub release. The Windows app (npm run app:win): the NSIS installer, its .blockmap
-# and latest.yml. Everything the app runs is bundled in out/ (vite.desktop.config.ts), so no node_modules ships, but
-# node-pty (the integrated terminal, server/terminal.ts): native, so left out of the bundle and shipped whole, for the
-# platform being built, its binaries unpacked from the asar (a .node and the helpers run from real files, and on
-# Windows the conout worker script); its JavaScript stays in the asar, under its integrity check.
+# and latest.yml. The app's main process is bundled in out/ (vite.desktop.config.ts), so no node_modules ships. Its
+# server is a program (server-rs/), built for each system as it is packaged and shipped beside the archive with the page
+# it serves and the adapter of Codex, a script the computer's own Node runs.
 appId: io.github.fantomiald.open-space
 productName: Atrium
 copyright: Fantomiald
@@ -14,20 +13,27 @@ files:
   - out/**/*
   - package.json
   - "!node_modules/**/*"
-  - node_modules/node-pty/package.json
-  - node_modules/node-pty/lib/**/*
-  - "!node_modules/node-pty/lib/**/*.{map,test.js}"
-  - "node_modules/node-pty/prebuilds/${platform}-${arch}/**/*"
-  - "!node_modules/node-pty/prebuilds/**/*.pdb"
-# N-API prebuilds (the same binary for every Electron): nothing to compile, and nothing from the machine that builds
+  # beside the archive, not in it (extraResources)
+  - "!out/{dist,native}/**/*"
+  - "!out/codex-acp.*"
+# nothing of node_modules ships, so nothing is rebuilt for Electron
 npmRebuild: false
-asarUnpack:
-  - node_modules/node-pty/prebuilds/**/*
-  - out/codex-acp.mjs
-# The keys vault (server/vault.ts) trusts that only this app's own code asks the main process to decrypt: no running it
-# as plain node, no NODE_OPTIONS or inspector to inject code, and only the signed app.asar is loaded. That matters on
-# macOS, where the Keychain gives the key to this signed app alone; on Windows (DPAPI) and Linux (the session keyring)
+beforePack: ./scripts/server-rs.ts
+extraResources:
+  - from: out/native/${platform}-${arch}
+    to: .
+  - from: out/dist
+    to: dist
+  - from: out/codex-acp.mjs
+    to: codex-acp.mjs
+  - from: out/codex-acp.LICENSE
+    to: codex-acp.LICENSE
+# The keys vault (server-rs/src/keys/vault.rs) trusts that only this app's own code asks the main process to decrypt: no
+# running it as plain node, no NODE_OPTIONS or inspector to inject code, and only the signed app.asar is loaded. That
+# matters on macOS, where the Keychain gives the key to this signed app alone; on Windows (DPAPI) and Linux (the session keyring)
 # any program of the user's account can decrypt the file anyway, so there the vault only keeps keys off the disk in clear.
+# On macOS the server's program is signed with the app, hardened and not open to a debugger, and the app checks that
+# signature before it opens a key for it (desktop/signature.ts).
 electronFuses:
   runAsNode: false
   enableNodeOptionsEnvironmentVariable: false
@@ -51,10 +57,6 @@ mac:
 dmg:
   artifactName: Atrium-${version}-${arch}.${ext}
 win:
-  asarUnpack:
-    - node_modules/node-pty/prebuilds/**/*
-    - node_modules/node-pty/lib/worker/**/*
-    - out/codex-acp.mjs
   icon: desktop/build/icon.ico
   target:
     - target: nsis
