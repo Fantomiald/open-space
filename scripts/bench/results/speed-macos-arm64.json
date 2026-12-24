@@ -1,0 +1,258 @@
+{
+  "base": "66f7d6e5c7fdcb12979a8c82f2f2d10057050c7f",
+  "rounds": [
+    {
+      "base": {
+        "typing-p50": 15.2,
+        "typing-p95": 25.9,
+        "longest-pause": 140.9,
+        "pauses-over-50": 5,
+        "processor": 47.7,
+        "memory": 1422,
+        "start": 443,
+        "server-start": 2074,
+        "server-processor": 3.4,
+        "server-memory": 361,
+        "delay-p50": 2,
+        "delay-p95": 6,
+        "size": 13.51
+      },
+      "branch": {
+        "typing-p50": 14.5,
+        "typing-p95": 22.4,
+        "longest-pause": 135.2,
+        "pauses-over-50": 5,
+        "processor": 45.5,
+        "memory": 1423,
+        "start": 413,
+        "server-start": 769,
+        "server-processor": 2.3,
+        "server-memory": 109,
+        "delay-p50": 2,
+        "delay-p95": 5,
+        "size": 32.71
+      }
+    },
+    {
+      "base": {
+        "typing-p50": 15,
+        "typing-p95": 28.2,
+        "longest-pause": 131.9,
+        "pauses-over-50": 5,
+        "processor": 46.6,
+        "memory": 1377,
+        "start": 429,
+        "server-start": 1888,
+        "server-processor": 3.4,
+        "server-memory": 365,
+        "delay-p50": 2,
+        "delay-p95": 4,
+        "size": 13.51
+      },
+      "branch": {
+        "typing-p50": 14.5,
+        "typing-p95": 30.5,
+        "longest-pause": 139.7,
+        "pauses-over-50": 5,
+        "processor": 45.2,
+        "memory": 1422,
+        "start": 407,
+        "server-start": 388,
+        "server-processor": 2.3,
+        "server-memory": 110,
+        "delay-p50": 2,
+        "delay-p95": 6,
+        "size": 32.71
+      }
+    },
+    {
+      "base": {
+        "typing-p50": 15.4,
+        "typing-p95": 25.4,
+        "longest-pause": 152.9,
+        "pauses-over-50": 5,
+        "processor": 47.2,
+        "memory": 1430,
+        "start": 446,
+        "server-start": 2069,
+        "server-processor": 3.5,
+        "server-memory": 358,
+        "delay-p50": 2,
+        "delay-p95": 7,
+        "size": 13.51
+      },
+      "branch": {
+        "typing-p50": 15.1,
+        "typing-p95": 22.7,
+        "longest-pause": 141.9,
+        "pauses-over-50": 5,
+        "processor": 45.6,
+        "memory": 1422,
+        "start": 447,
+        "server-start": 424,
+        "server-processor": 2.4,
+        "server-memory": 110,
+        "delay-p50": 2,
+        "delay-p95": 5,
+        "size": 32.71
+      }
+    }
+  ],
+  "medians": {
+    "base": {
+      "typing-p50": 15.2,
+      "typing-p95": 25.9,
+      "longest-pause": 140.9,
+      "pauses-over-50": 5,
+      "processor": 47.2,
+      "memory": 1422,
+      "start": 443,
+      "server-start": 2069,
+      "server-processor": 3.4,
+      "server-memory": 361,
+      "delay-p50": 2,
+      "delay-p95": 6,
+      "size": 13.51
+    },
+    "branch": {
+      "typing-p50": 14.5,
+      "typing-p95": 22.7,
+      "longest-pause": 139.7,
+      "pauses-over-50": 5,
+      "processor": 45.5,
+      "memory": 1422,
+      "start": 413,
+      "server-start": 424,
+      "server-processor": 2.3,
+      "server-memory": 110,
+      "delay-p50": 2,
+      "delay-p95": 5,
+      "size": 32.71
+    }
+  },
+  "verdicts": [
+    {
+      "name": "typing-p50",
+      "before": 15.2,
+      "after": 14.5,
+      "difference": -0.6999999999999993,
+      "limit": 5,
+      "slowerRounds": 0,
+      "verdict": "ok"
+    },
+    {
+      "name": "typing-p95",
+      "before": 25.9,
+      "after": 22.7,
+      "difference": -3.1999999999999993,
+      "limit": 60,
+      "slowerRounds": 0,
+      "verdict": "ok"
+    },
+    {
+      "name": "longest-pause",
+      "before": 140.9,
+      "after": 139.7,
+      "difference": -1.200000000000017,
+      "limit": null,
+      "slowerRounds": 1,
+      "verdict": "shown"
+    },
+    {
+      "name": "pauses-over-50",
+      "before": 5,
+      "after": 5,
+      "difference": 0,
+      "limit": 8,
+      "slowerRounds": 0,
+      "verdict": "ok"
+    },
+    {
+      "name": "processor",
+      "before": 47.2,
+      "after": 45.5,
+      "difference": -1.7000000000000028,
+      "limit": 15,
+      "slowerRounds": 0,
+      "verdict": "ok"
+    },
+    {
+      "name": "memory",
+      "before": 1422,
+      "after": 1422,
+      "difference": 0,
+      "limit": 100,
+      "slowerRounds": 0,
+      "verdict": "ok"
+    },
+    {
+      "name": "start",
+      "before": 443,
+      "after": 413,
+      "difference": -30,
+      "limit": 400,
+      "slowerRounds": 0,
+      "verdict": "ok"
+    },
+    {
+      "name": "server-start",
+      "before": 2069,
+      "after": 424,
+      "difference": -1645,
+      "limit": 300,
+      "slowerRounds": 0,
+      "verdict": "ok"
+    },
+    {
+      "name": "server-processor",
+      "before": 3.4,
+      "after": 2.3,
+      "difference": -1.1,
+      "limit": 3,
+      "slowerRounds": 0,
+      "verdict": "ok"
+    },
+    {
+      "name": "server-memory",
+      "before": 361,
+      "after": 110,
+      "difference": -251,
+      "limit": 180.5,
+      "slowerRounds": 0,
+      "verdict": "ok"
+    },
+    {
+      "name": "delay-p50",
+      "before": 2,
+      "after": 2,
+      "difference": 0,
+      "limit": null,
+      "slowerRounds": 0,
+      "verdict": "shown"
+    },
+    {
+      "name": "delay-p95",
+      "before": 6,
+      "after": 5,
+      "difference": -1,
+      "limit": null,
+      "slowerRounds": 1,
+      "verdict": "shown"
+    },
+    {
+      "name": "size",
+      "before": 13.51,
+      "after": 32.71,
+      "difference": 19.200000000000003,
+      "limit": 0.6755,
+      "slowerRounds": 3,
+      "verdict": "slower"
+    }
+  ],
+  "machine": {
+    "cpu": "Apple M4 Pro",
+    "cores": 14,
+    "system": "darwin 27.2.0"
+  },
+  "seconds": 130
+}

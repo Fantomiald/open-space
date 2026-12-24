@@ -43,19 +43,21 @@ function system(folder: string, key: string) {
   if (!server) throw new Error(`no server-${key}.json beside the other results of ${key}`);
   const loads = [...server.base.rounds, ...server.branch.rounds].map((round) => round.load);
   const { cpu, cores, system: os, node } = server.machine;
+  const before = server.base.commit ? server.base.commit + ', Node' : 'Node';
   const parts = [
     `### ${SYSTEMS[key] ?? key}`,
     `${cpu}, ${cores} cores, ${os}, Node ${node}, ${server.measured}, load of the computer ${Math.min(...loads)} to ${Math.max(...loads)}.`,
-    table(['', `Before (${server.base.commit}, Node)`, `After (${server.branch.commit}, Rust)`], [
+    table(['', `Before (${before})`, `After (${server.branch.commit}, Rust)`], [
       ...Object.keys(size?.base ?? {}).map((what) => [what, megabytes(size!.base[what]!), megabytes(size!.branch[what]!)]),
       ...ROWS.map(([name, label, unit]) => [label, `${server.base.median[name]}${unit}`, `${server.branch.median[name]}${unit}`]),
     ]),
   ];
   if (speed) {
     parts.push(
-      `With the page in front of it (\`npm run speed\`, ${speed.rounds.length} rounds a side, against ${speed.base.slice(0, 8)}):`,
+      `With the page in front of it (\`npm run speed\`, ${speed.rounds.length} rounds a side, against ${speed.base.slice(0, 8)}). The figures without "server" in their name are the page's, in Chrome:`,
       table(['', 'Before', 'After', 'Result'], FIGURES.map(({ name, label, unit }) => {
-        const amount = (side: 'base' | 'branch') => `${speed.medians[side][name]}${unit === 'count' ? '' : ` ${unit}`}`;
+        const suffix = unit === 'count' ? '' : ' ' + unit;
+        const amount = (side: 'base' | 'branch') => `${speed.medians[side][name]}${suffix}`;
         const verdict = speed.verdicts.find((row) => row.name === name)?.verdict;
         return [label, amount('base'), amount('branch'), verdict === 'shown' ? 'shown only' : verdict ?? ''];
       })),

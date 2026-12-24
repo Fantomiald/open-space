@@ -57,7 +57,7 @@ function main() {
   try {
     const src = path.join(folder, 'src'), out = path.join(folder, 'out');
     for (const each of [src, out]) mkdirSync(each);
-    for (const [side, ref] of Object.entries(commits)) run('/usr/bin/git', ['archive', '--format=tar.gz', `--output=${path.join(src, `${side}.tar.gz`)}`, ref]);
+    for (const [side, ref] of Object.entries(commits)) run('/usr/bin/git', ['archive', '--format=tar.gz', '--output', path.join(src, `${side}.tar.gz`), ref]);
     run(docker, ['build', '--tag', 'atrium-server-measures', '-'], IMAGE);
     run(docker, ['run', '--rm', '--init', '--volume', `${src}:/src:ro`, '--volume', `${out}:/out`,
       '--volume', 'atrium-server-measures-cargo:/usr/local/cargo/registry', '--volume', 'atrium-server-measures-target:/target',

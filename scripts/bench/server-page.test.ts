@@ -21,6 +21,10 @@ test('the tables of the page are written from the result files alone', (t) => {
   assert.match(text, /\| start \| 12000 ms \| 500 ms \|/);
   assert.match(text, /\| lines received \| 229 \| 229 \|/);
 
+  // a folder that git archive made has no commit to say
+  writeFileSync(path.join(folder, 'server-linux-arm64.json'), JSON.stringify({ measured: '2026-01-02', machine: { cpu: 'A chip', cores: 8, system: 'linux 6', node: '24.0.0' }, sessions: 2300, steps: 10, base: { ...side('', 1), commit: undefined }, branch: side('bbbb2222', 500) }));
+  assert.match(tables(folder), /\| \| Before \(Node\) \|/);
+
   const page = 'Before.\n\n<!-- figures -->\nold\n<!-- /figures -->\n\nAfter.\n';
   assert.equal(withTables(page, 'new\n'), 'Before.\n\n<!-- figures -->\n\nnew\n\n<!-- /figures -->\n\nAfter.\n');
   assert.throws(() => withTables('no marks', 'new'), /figures/);
