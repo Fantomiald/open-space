@@ -42,7 +42,8 @@ impl Server {
         if file.extension().is_some_and(|extension| extension == "html") {
             let framers = self.policy(|policy| {
                 let mut origins: Vec<&str> = policy.allowed_origins.iter().map(String::as_str).collect();
-                origins.sort_unstable();
+                // as today's server names them: localhost first
+                origins.sort_by_key(|origin| (!origin.starts_with("http://localhost:"), *origin));
                 origins.join(" ")
             });
             let page = reply::text(StatusCode::OK, tokio::fs::read(file).await?);

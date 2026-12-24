@@ -294,34 +294,44 @@ fn says_the_machine_command_is_not_there_yet_and_starts_no_server() {
 /// takes its lines out.
 const NOT_PLUGGED_IN: &[(&str, &str)] = &[
     // contract/http.test.ts
-    ("the page is served under every address that is no file", "mods: the frames its policy lets in"),
-    ("a file of a session's folder is previewed as it is now", "files"),
     ("a webhook starts its trigger's run", "automation"),
-    ("a mod's page is served on its own port", "mods"),
     ("a session asks for its keys at the address it was given", "mcp"),
     ("a recording sent where its tools are missing", "messengers"),
+    // contract/files.test.ts
+    ("a session on a branch of its own", "branches"),
+    ("a merge with work not committed", "branches"),
+    ("a branch thrown away", "branches"),
+    ("a session switched off", "branches"),
     // contract/refusals.test.ts
-    ("a request under another name than this computer is refused", "files"),
     ("an address a key opens is not open to a page", "mcp, automation"),
     ("without the cookie, or with another, nothing kept is given", "browser, computer"),
-    ("a wrong secret or key opens nothing", "mcp, automation, mods"),
-    ("a path never leaves its folder", "files, mods"),
+    ("a wrong secret or key opens nothing", "mcp, automation"),
     ("a body too large is refused and nothing is made of it", "mcp, automation"),
-    ("an address that is none is refused", "mods"),
-    ("a method an address does not take is refused", "mcp, automation, mods"),
+    ("a method an address does not take is refused", "mcp, automation"),
 ];
 
 /// `cargo test --test contract -- --ignored`, once `npm ci` and `npm run build` are done: kept out of `npm test`, which
 /// runs before the build.
 #[test]
 #[ignore = "needs npm ci and npm run build"]
-fn passes_the_contract_tests_of_sessions_http_and_refusals() {
+fn passes_the_contract_tests_of_the_plugged_in_areas() {
     let mut node = Command::new("node");
     node.arg("--test").current_dir(repository()).env("ATRIUM_SERVER_CMD", PROGRAM);
     for (title, _) in NOT_PLUGGED_IN {
         let pattern: String = title.chars().map(|c| if c.is_alphanumeric() || c == ' ' { c.to_string() } else { format!("\\{c}") }).collect();
         node.arg(format!("--test-skip-pattern=/^{pattern}/"));
     }
-    let status = node.args(["contract/session.test.ts", "contract/http.test.ts", "contract/refusals.test.ts"]).status().unwrap();
+    let status = node
+        .args([
+            "contract/session.test.ts",
+            "contract/settings.test.ts",
+            "contract/files.test.ts",
+            "contract/mods.test.ts",
+            "contract/agents.test.ts",
+            "contract/http.test.ts",
+            "contract/refusals.test.ts",
+        ])
+        .status()
+        .unwrap();
     assert!(status.success());
 }

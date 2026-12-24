@@ -1,66 +1,1278 @@
 //! Accounts and agents.
 
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
 
-use shared::types::WorkerCli;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use shared::accounts::api::{counts_at_end, is_free_api, runs_claude};
+use shared::accounts::claude_settings::changed_settings;
+use shared::accounts::providers::{added_agent, is_built_in};
+use shared::types::{
+    AccountInfo, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, Num, OfficeEvent, OwnMessage, Record, Secret, SecretEntry, WorkerCli, WorkerDetails, WorkerLimit,
+    WorkerModel, WorkerOption, WorkerSignIn,
+};
 
-use super::Area;
-use crate::app::hub::Hub;
-use crate::sessions::manager::{AcpFactory, ClaudeAccounts};
+use super::{Area, Asker};
+use crate::agents::acp::agent::{ClientInfo, SignIn};
+use crate::agents::acp::types::WorkerDriver;
+use crate::agents::session::added::{find_added_agent, find_catalog};
+use crate::agents::session::{AcpDeps, start as start_acp};
+use crate::agents::specs::agents::{AgentLaunch, LaunchTools, spec_of};
+use crate::agents::specs::codex_info::{codex_home, read_codex_details};
+use crate::agents::specs::labels::set_added_agents;
+use crate::agents::specs::worker_models::{ModelMemory, OptionMemory};
+use crate::agents::tasks::registry::{HostInfo, SavedImage, WorkerHost, Workers, WorkersDeps};
+use crate::agents::tasks::run::{AcpDriverOptions, codex_acp_script, create_acp_driver, find_agents, find_node, sign_in_state};
+use crate::agents::tasks::worker_details::compose_worker_details;
+use crate::app::hub::{Hub, Page};
+use crate::base::environment::{Environment, build_claude_environment, without_claude_only};
+use crate::base::now_ms;
+use crate::claude::process::{ClaudeBinary, find_claude, read_account, read_version, run_auth, run_update};
+use crate::files::guard::attachments::{attachments_folder, save_attachment};
+use crate::files::guard::hidden::key_paths;
+use crate::files::guard::paths::resolve_allowed_directory;
+use crate::git::changes::forges::{Forges, ForgesDeps, run_cli};
+use crate::i18n::set_server_language;
+use crate::keys::key_file::KeyFile;
+use crate::keys::vault::{ACCOUNT_KEY, KeyShelf, ShelfKind, Vault, VaultShelf, migrate_shelf};
+use crate::sessions::manager::{AcpFactory, ClaudeAccounts, SessionManager, SessionWorkers};
+use crate::settings::accounts::Accounts as AccountStore;
+use crate::settings::agent_roles::roles_for;
+use tokio::task::spawn_local;
+
+fn signed_out() -> ClaudeAccount {
+    ClaudeAccount { logged_in: false, email: None, org: None, org_id: None, plan: None, via: None, busy: None, failed: None }
+}
+
+#[derive(Clone)]
+struct Launch {
+    file: String,
+    args: Vec<String>,
+    env: Environment,
+    masked: Vec<Secret>,
+}
+
+impl Launch {
+    fn agent_launch(&self) -> AgentLaunch {
+        AgentLaunch { file: self.file.clone(), args: self.args.clone(), env: self.env.clone(), masked: self.masked.clone() }
+    }
+}
+
+impl From<AgentLaunch> for Launch {
+    fn from(launch: AgentLaunch) -> Self {
+        Self { file: launch.file, args: launch.args, env: launch.env, masked: launch.masked }
+    }
+}
+
+#[derive(Default)]
+struct WorkerState {
+    launches: HashMap<String, Launch>,
+    drivers: HashMap<String, Rc<dyn WorkerDriver>>,
+    status: Record<WorkerSignIn>,
+    details: Record<WorkerDetails>,
+    catalog_found: Vec<String>,
+    codex: Record<WorkerDetails>,
+    models: Record<Vec<WorkerModel>>,
+    limits: Record<Vec<WorkerLimit>>,
+    options: Record<Vec<WorkerOption>>,
+    added_commands: HashMap<String, String>,
+}
+
+fn log(hub: &Rc<Hub>) -> Box<dyn Fn(&str)> {
+    let hub = hub.clone();
+    Box::new(move |message| hub.log(message, None))
+}
+
+fn shelf_values(shelf: &Rc<dyn KeyShelf>) -> Vec<String> {
+    let owners: Vec<String> = shelf.all().iter().map(|(owner, _)| owner.to_owned()).collect();
+    owners.iter().flat_map(|owner| shelf.entries(owner)).map(|entry| entry.value.expose().to_owned()).collect()
+}
+
+struct Center {
+    hub: Rc<Hub>,
+    store: RefCell<AccountStore>,
+    states: RefCell<HashMap<String, ClaudeAccount>>,
+    main: RefCell<ClaudeAccount>,
+    signing: Cell<bool>,
+    account_keys: Rc<RefCell<Rc<dyn KeyShelf>>>,
+    mod_keys: RefCell<Rc<dyn KeyShelf>>,
+    trigger_keys: RefCell<Rc<dyn KeyShelf>>,
+    vault: RefCell<Option<Rc<Vault>>>,
+    vault_at: Option<(PathBuf, shared::types::KeysStorage)>,
+    worker: RefCell<WorkerState>,
+    model_memory: RefCell<ModelMemory>,
+    option_memory: RefCell<OptionMemory>,
+    workers: RefCell<Option<Weak<Workers>>>,
+}
+
+impl Center {
+    fn account_key(&self, id: &str) -> Secret {
+        self.account_keys.borrow().entries(id).into_iter().find(|entry| entry.name == ACCOUNT_KEY).map(|entry| entry.value).unwrap_or_else(|| Secret::from(String::new()))
+    }
+
+    fn env(&self, id: &str) -> Result<Environment, String> {
+        let mut env = build_claude_environment(&self.hub.env, &self.hub.config().passthrough);
+        let own = self.store.borrow().env(id).map_err(|error| error.to_string())?;
+        env.extend(own.iter().map(|(name, value)| (name.to_owned(), value.expose().to_owned())));
+        Ok(env)
+    }
+
+    fn found_email(&self, id: &str) -> Option<String> {
+        let state = if id.is_empty() { self.main.borrow().clone() } else { self.states.borrow().get(id).cloned().unwrap_or_else(signed_out) };
+        state.logged_in.then_some(state.email).flatten().filter(|email| !email.is_empty())
+    }
+
+    fn moved(&self, id: &str) -> Option<(String, String)> {
+        let now = self.found_email(id)?;
+        let was = self.store.borrow().pinned_email(id)?.to_owned();
+        (now.to_lowercase() != was.to_lowercase()).then_some((was, now))
+    }
+
+    fn pin_first_email(&self, id: &str) {
+        let Some(email) = self.found_email(id) else { return };
+        let unpinned = self.store.borrow().pinned_email(id).is_none();
+        if unpinned && let Err(error) = self.store.borrow_mut().pin(id, &email) {
+            self.hub.log("cannot pin the account email", Some(&error.to_string()));
+        }
+    }
+
+    fn list(&self) -> Vec<AccountInfo> {
+        let manager = self.hub.app().map(|app| app.sessions.manager.clone());
+        let quota = |id: &str| manager.as_ref().and_then(|manager| manager.quota_of(id));
+        let store = self.store.borrow();
+        let main = self.main.borrow().clone();
+        let mut list = vec![AccountInfo {
+            account: main,
+            id: String::new(),
+            name: store.main_name().to_owned(),
+            quota: quota(""),
+            api: None,
+            spent: None,
+            uncounted: None,
+            pinned_email: store.pinned_email("").map(str::to_owned),
+            color: store.color_of(""),
+        }];
+        for each in store.list() {
+            if let Some(api) = &each.api {
+                list.push(AccountInfo {
+                    account: ClaudeAccount { logged_in: !self.account_key(&each.id).expose().is_empty(), ..signed_out() },
+                    id: each.id.clone(),
+                    name: each.name.clone(),
+                    quota: None,
+                    api: Some(api.clone()),
+                    spent: Some(Num(store.spent_of(&each.id, now_ms() as f64))),
+                    uncounted: Some(store.uncounted_of(&each.id, now_ms() as f64)),
+                    pinned_email: None,
+                    color: None,
+                });
+            } else {
+                list.push(AccountInfo {
+                    account: self.states.borrow().get(&each.id).cloned().unwrap_or_else(signed_out),
+                    id: each.id.clone(),
+                    name: each.name.clone(),
+                    quota: quota(&each.id),
+                    api: None,
+                    spent: None,
+                    uncounted: None,
+                    pinned_email: store.pinned_email(&each.id).map(str::to_owned),
+                    color: store.color_of(&each.id),
+                });
+            }
+        }
+        list
+    }
+
+    fn broadcast(&self) {
+        self.hub.broadcast(OwnMessage::Accounts { accounts: self.list() });
+    }
+
+    fn key_shelf(&self, kind: ShelfKind) -> Rc<dyn KeyShelf> {
+        match kind {
+            ShelfKind::Account => self.account_keys.borrow().clone(),
+            ShelfKind::Mod => self.mod_keys.borrow().clone(),
+            ShelfKind::Trigger => self.trigger_keys.borrow().clone(),
+        }
+    }
+
+    fn set_key_shelf(&self, kind: ShelfKind, shelf: Rc<dyn KeyShelf>) {
+        match kind {
+            ShelfKind::Account => *self.account_keys.borrow_mut() = shelf,
+            ShelfKind::Mod => *self.mod_keys.borrow_mut() = shelf,
+            ShelfKind::Trigger => *self.trigger_keys.borrow_mut() = shelf,
+        }
+    }
+
+    fn client(&self) -> ClientInfo {
+        ClientInfo { name: "Atrium".to_owned(), version: self.hub.version.clone() }
+    }
+
+    fn key_files(&self) -> Vec<String> {
+        let mut files = key_paths(&self.hub.config().data_dir);
+        if let Some(app) = self.hub.app() {
+            files.extend(app.mcp.hidden_files());
+        }
+        files.extend(self.vault_at.as_ref().map(|(file, _)| file.to_string_lossy().into_owned()));
+        files
+    }
+
+    fn worker_env(&self) -> Environment {
+        without_claude_only(&build_claude_environment(&self.hub.env, &self.hub.config().passthrough))
+    }
+
+    fn agent_on(&self, cli: &str) -> bool {
+        let settings = self.hub.settings.borrow();
+        let preferences = &settings.preferences;
+        if is_built_in(cli) {
+            return match cli {
+                "codex" => preferences.codex_worker,
+                "gemini" => preferences.gemini_worker,
+                "kimi" => preferences.kimi_worker,
+                "opencode" => preferences.opencode_worker,
+                _ => false,
+            };
+        }
+        added_agent(preferences.agents.as_deref().unwrap_or_default(), cli).is_some_and(|agent| agent.on)
+    }
+
+    fn agent_model(&self, cli: &str) -> String {
+        let settings = self.hub.settings.borrow();
+        let preferences = &settings.preferences;
+        if is_built_in(cli) {
+            return match cli {
+                "codex" => preferences.codex_model.clone(),
+                "gemini" => preferences.gemini_model.clone(),
+                "kimi" => preferences.kimi_model.clone(),
+                "opencode" => preferences.opencode_model.clone(),
+                _ => String::new(),
+            };
+        }
+        added_agent(preferences.agents.as_deref().unwrap_or_default(), cli).map(|agent| agent.model.clone()).unwrap_or_default()
+    }
+
+    fn composed_details(&self) -> Record<WorkerDetails> {
+        let worker = self.worker.borrow();
+        compose_worker_details(&worker.codex, &worker.models, &worker.limits, &worker.options)
+    }
+
+    fn tell_workers(&self) {
+        let worker = self.worker.borrow();
+        self.hub.broadcast(OwnMessage::WorkerStatus { workers: worker.status.clone(), details: Some(worker.details.clone()), catalog_found: Some(worker.catalog_found.clone()) });
+    }
+
+    fn set_worker_status(&self, cli: &str, status: WorkerSignIn) {
+        if self.worker.borrow().status.get(cli) == Some(&status) {
+            return;
+        }
+        self.worker.borrow_mut().status.insert(cli.to_owned(), status);
+        self.tell_workers();
+    }
+
+    fn tell_worker_details(&self) {
+        let details = self.composed_details();
+        if self.worker.borrow().details == details {
+            return;
+        }
+        self.worker.borrow_mut().details = details;
+        self.tell_workers();
+    }
+
+    fn make_driver(self: &Rc<Self>, cli: &str, launch: &Launch) -> Rc<dyn WorkerDriver> {
+        let weak = Rc::downgrade(self);
+        let provider = cli.to_owned();
+        let on_sign_in = Rc::new(move |state: SignIn| {
+            if let Some(center) = weak.upgrade() {
+                let status = match state {
+                    SignIn::Ready => WorkerSignIn::Ready,
+                    SignIn::SignedOut => WorkerSignIn::SignedOut,
+                };
+                center.set_worker_status(&provider, status);
+            }
+        });
+        Rc::new(create_acp_driver(AcpDriverOptions {
+            spec: spec_of(cli),
+            launch: launch.agent_launch(),
+            client: self.client(),
+            on_sign_in: Some(on_sign_in),
+            transport: None,
+            timeout: None,
+            hidden: self.key_files(),
+        }))
+    }
+
+    fn put_launch(self: &Rc<Self>, cli: &str, launch: AgentLaunch) {
+        let launch = Launch::from(launch);
+        let driver = self.make_driver(cli, &launch);
+        let mut worker = self.worker.borrow_mut();
+        worker.launches.insert(cli.to_owned(), launch);
+        worker.drivers.insert(cli.to_owned(), driver);
+        worker.status.insert(cli.to_owned(), WorkerSignIn::Ready);
+    }
+
+    fn forget_agent(&self, cli: &str) {
+        {
+            let mut worker = self.worker.borrow_mut();
+            worker.launches.remove(cli);
+            worker.drivers.remove(cli);
+            worker.status.remove(cli);
+            worker.models.remove(cli);
+            worker.options.remove(cli);
+        }
+        self.model_memory.borrow_mut().forget(cli);
+        self.option_memory.borrow_mut().forget(cli);
+    }
+
+    async fn node(&self) -> Option<String> {
+        find_node(&self.worker_env(), Path::new(&self.hub.home), &[]).await.map(|node| node.to_string_lossy().into_owned())
+    }
+
+    fn codex_script(&self) -> Option<String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        codex_acp_script(&root).or_else(|| std::env::current_exe().ok().and_then(|program| codex_acp_script(program.parent()?))).map(|script| script.to_string_lossy().into_owned())
+    }
+
+    async fn check_workers_sign_in(&self, only: Option<&[String]>) {
+        let launches: Vec<(String, Launch)> =
+            self.worker.borrow().launches.iter().filter(|(cli, _)| only.is_none_or(|only| only.contains(cli))).map(|(cli, launch)| (cli.clone(), launch.clone())).collect();
+        for (cli, launch) in launches {
+            let state = sign_in_state(&launch.agent_launch(), &self.client(), None).await;
+            if let Some(state) = state {
+                let status = match state {
+                    SignIn::Ready => WorkerSignIn::Ready,
+                    SignIn::SignedOut => WorkerSignIn::SignedOut,
+                };
+                self.set_worker_status(&cli, status);
+            }
+        }
+    }
+
+    async fn refresh_added_agents(self: &Rc<Self>, again: bool) {
+        let added = self.hub.settings.borrow().preferences.agents.clone().unwrap_or_default();
+        set_added_agents(added.clone());
+        let (gone, changed) = {
+            let worker = self.worker.borrow();
+            let command = |agent: &shared::types::AddedAgent| agent.command.as_ref().map(|command| command.expose().to_owned()).unwrap_or_default();
+            let gone = worker.added_commands.keys().filter(|cli| !added.iter().any(|agent| agent.id == **cli)).cloned().collect::<Vec<_>>();
+            let changed = added
+                .iter()
+                .filter(|agent| worker.added_commands.get(&agent.id) != Some(&command(agent)) || (again && !worker.launches.contains_key(&agent.id)))
+                .cloned()
+                .collect::<Vec<_>>();
+            (gone, changed)
+        };
+        for cli in gone {
+            self.forget_agent(&cli);
+            self.worker.borrow_mut().added_commands.remove(&cli);
+        }
+        for agent in &changed {
+            let command = agent.command.as_ref().map(|command| command.expose().to_owned()).unwrap_or_default();
+            self.worker.borrow_mut().added_commands.insert(agent.id.clone(), command);
+        }
+        let node = self.node().await;
+        let env = self.worker_env();
+        let mut found = Vec::new();
+        for agent in changed {
+            let command = agent.command.as_ref().map(|command| command.expose().to_owned()).unwrap_or_default();
+            if self.worker.borrow().added_commands.get(&agent.id) != Some(&command) {
+                continue;
+            }
+            if let Some(launch) = find_added_agent(&command, &env, node.as_deref()) {
+                self.put_launch(&agent.id, launch);
+                found.push(agent.id);
+            } else {
+                self.forget_agent(&agent.id);
+            }
+        }
+        self.tell_worker_details();
+        self.tell_workers();
+        self.check_workers_sign_in(Some(&found)).await;
+    }
+
+    async fn refresh_agents(self: &Rc<Self>) {
+        let node = self.node().await;
+        let script = self.codex_script();
+        let env = self.worker_env();
+        let found = find_agents(LaunchTools { node: node.as_deref(), codex_script: script.as_deref() }, &env).await;
+        for (cli, launch) in found {
+            if !self.worker.borrow().launches.contains_key(&cli) {
+                self.put_launch(&cli, launch);
+            }
+        }
+        self.worker.borrow_mut().catalog_found = find_catalog(&env);
+        self.tell_workers();
+        self.refresh_added_agents(true).await;
+        self.check_workers_sign_in(None).await;
+        self.read_worker_details().await;
+        self.tell_workers();
+    }
+
+    fn load_memories(&self) {
+        let found = self.found_clis();
+        let models = self.model_memory.borrow_mut().load(&found);
+        let options = self.option_memory.borrow_mut().load(&found);
+        {
+            let mut worker = self.worker.borrow_mut();
+            worker.models = models;
+            worker.options = options;
+        }
+        self.tell_worker_details();
+    }
+
+    async fn read_worker_details(&self) {
+        if !self.worker.borrow().launches.contains_key("codex") {
+            return;
+        }
+        let details = read_codex_details(codex_home(&self.worker_env())).await;
+        self.worker.borrow_mut().codex = [("codex".to_owned(), details)].into_iter().collect();
+        self.tell_worker_details();
+    }
+
+    fn found_clis(&self) -> Vec<WorkerCli> {
+        self.worker.borrow().launches.keys().cloned().collect()
+    }
+
+    fn ready_clis(&self) -> Vec<WorkerCli> {
+        let worker = self.worker.borrow();
+        worker.launches.iter().filter(|(cli, _)| worker.status.get(cli.as_str()) == Some(&WorkerSignIn::Ready) && self.agent_on(cli)).map(|(cli, _)| cli.clone()).collect()
+    }
+
+    fn drivers(&self) -> Vec<Rc<dyn WorkerDriver>> {
+        self.worker.borrow().drivers.iter().filter(|(cli, _)| self.agent_on(cli)).map(|(_, driver)| driver.clone()).collect()
+    }
+
+    fn attach_workers(self: &Rc<Self>) {
+        if self.workers.borrow().is_some() {
+            return;
+        }
+        let workers = Rc::new(Workers::new(self.clone()));
+        if let Some(app) = self.hub.app() {
+            app.sessions.manager.attach_workers(workers.clone());
+        }
+        *self.workers.borrow_mut() = Some(Rc::downgrade(&workers));
+    }
+
+    fn workers(&self) -> Option<Rc<Workers>> {
+        self.workers.borrow().as_ref().and_then(Weak::upgrade)
+    }
+
+    fn self_rc(&self) -> Option<Rc<Self>> {
+        self.hub.app().map(|app| app.accounts.center.clone())
+    }
+}
+
+impl ClaudeAccounts for Center {
+    fn env(&self, id: &str) -> Result<Environment, String> {
+        self.env(id)
+    }
+
+    fn has(&self, id: &str) -> bool {
+        self.store.borrow().has(id)
+    }
+
+    fn name_of(&self, id: &str) -> String {
+        let name = if id.is_empty() {
+            self.store.borrow().main_name().to_owned()
+        } else {
+            self.store.borrow().list().iter().find(|account| account.id == id).map(|account| account.name.clone()).unwrap_or_default()
+        };
+        if !name.is_empty() { name } else { self.found_email(id).unwrap_or_else(|| "main".to_owned()) }
+    }
+
+    fn ids(&self) -> Vec<String> {
+        self.store.borrow().list().iter().map(|account| account.id.clone()).collect()
+    }
+
+    fn signed_in(&self, id: &str) -> bool {
+        let state = if id.is_empty() { self.main.borrow().clone() } else { self.states.borrow().get(id).cloned().unwrap_or_else(signed_out) };
+        state.logged_in && self.moved(id).is_none()
+    }
+
+    fn on_key(&self, id: &str) -> bool {
+        !self.account_key(id).expose().is_empty()
+    }
+
+    fn runs_claude(&self, id: &str) -> bool {
+        runs_claude(self.store.borrow().api_of(id))
+    }
+
+    fn over_budget(&self, id: &str) -> bool {
+        self.store.borrow().over_budget(id, now_ms() as f64)
+    }
+
+    fn free(&self, id: &str) -> bool {
+        self.store.borrow().api_of(id).is_some_and(|api| is_free_api(Some(&api.provider)))
+    }
+
+    fn moved(&self, id: &str) -> Option<(String, String)> {
+        self.moved(id)
+    }
+
+    fn spend(&self, id: &str, dollars: f64, uncounted: Option<&str>) {
+        let result = self.store.borrow_mut().spend(id, dollars, now_ms() as f64, uncounted);
+        match result {
+            Ok(()) => self.broadcast(),
+            Err(error) => self.hub.log("cannot save the account spending", Some(&error.to_string())),
+        }
+    }
+
+    fn settles(&self, id: &str) -> bool {
+        self.store.borrow().api_of(id).is_some_and(|api| counts_at_end(Some(&api.provider)))
+    }
+}
+
+impl AcpDeps for Center {
+    fn launch(&self, provider: &str) -> Option<AgentLaunch> {
+        self.worker.borrow().launches.get(provider).map(Launch::agent_launch)
+    }
+
+    fn client(&self) -> ClientInfo {
+        Center::client(self)
+    }
+
+    fn key_files(&self) -> Option<Vec<String>> {
+        Some(Center::key_files(self))
+    }
+
+    fn models(&self, provider: &str, models: Vec<WorkerModel>) {
+        self.worker.borrow_mut().models.insert(provider.to_owned(), models.clone());
+        self.model_memory.borrow_mut().set(provider, &models);
+        self.tell_worker_details();
+    }
+
+    fn options(&self, provider: &str, options: Vec<WorkerOption>) {
+        self.worker.borrow_mut().options.insert(provider.to_owned(), options.clone());
+        self.option_memory.borrow_mut().set(provider, &options);
+        self.tell_worker_details();
+    }
+
+    fn limits(&self, provider: &str, limits: Vec<WorkerLimit>) {
+        self.worker.borrow_mut().limits.insert(provider.to_owned(), limits);
+        self.tell_worker_details();
+    }
+}
+
+struct SessionHost {
+    manager: Rc<SessionManager>,
+    hub: Rc<Hub>,
+    id: String,
+}
+
+impl WorkerHost for SessionHost {
+    fn info(&self) -> Option<HostInfo> {
+        let seat = self.manager.worker_info(&self.id)?;
+        Some(HostInfo { cwd: PathBuf::from(seat.cwd), untrusted: seat.untrusted, workers: seat.workers, names: seat.names })
+    }
+
+    fn record(&self, event: OfficeEvent) {
+        self.manager.record_worker(&self.id, event);
+    }
+
+    fn set_workers(&self, workers: Vec<shared::types::WorkerInfo>) {
+        self.manager.set_workers(&self.id, workers);
+    }
+
+    fn send(&self, text: &str, quiet: bool) {
+        if let Err(error) = self.manager.send(&self.id, text, Vec::new(), Vec::new(), quiet) {
+            self.hub.log("cannot send a worker report", Some(&error));
+        }
+    }
+}
+
+impl WorkersDeps for Center {
+    fn host(&self, session_id: &str) -> Option<Rc<dyn WorkerHost>> {
+        let app = self.hub.app()?;
+        Some(Rc::new(SessionHost { manager: app.sessions.manager.clone(), hub: self.hub.clone(), id: session_id.to_owned() }))
+    }
+
+    fn drivers(&self) -> Vec<Rc<dyn WorkerDriver>> {
+        Center::drivers(self)
+    }
+
+    fn model(&self, cli: &str) -> String {
+        self.agent_model(cli)
+    }
+
+    fn on_finished(&self, cli: &str) {
+        if cli == "codex"
+            && let Some(center) = self.self_rc()
+        {
+            spawn_local(async move { center.read_worker_details().await });
+        }
+    }
+
+    fn save_image(&self, image: &shared::types::ImageUpload) -> Option<SavedImage> {
+        let folder = attachments_folder(&self.hub.config().data_dir);
+        let name = save_attachment(&folder, image).ok()?;
+        let size = STANDARD.decode(&image.data).ok()?.len() as u64;
+        let path = folder.join(&name);
+        Some(SavedImage { name, path: path.to_string_lossy().into_owned(), size })
+    }
+
+    fn image_order(&self, available: Vec<WorkerCli>) -> Vec<WorkerCli> {
+        let settings = self.hub.settings.borrow();
+        let preferences = &settings.preferences;
+        shared::accounts::providers::image_order(Some(&preferences.image_agent), Some(preferences.image_relay), &preferences.provider_fallback_order, &available)
+    }
+}
+
+impl SessionWorkers for Workers {
+    fn stop_session(&self, session_id: &str) {
+        Workers::stop_session(self, session_id);
+    }
+
+    fn stop_all(&self) {
+        Workers::stop_all(self);
+    }
+
+    fn available(&self) -> Vec<WorkerCli> {
+        Workers::available(self)
+    }
+
+    fn image_workers(&self) -> Vec<WorkerCli> {
+        Workers::image_workers(self)
+    }
+}
+
+struct ForgeDeps(Weak<Center>);
+
+impl ForgesDeps for ForgeDeps {
+    fn enabled(&self, forge: &shared::types::Forge) -> bool {
+        self.0.upgrade().is_some_and(|center| {
+            let settings = center.hub.settings.borrow();
+            settings.preferences.forges.as_ref().and_then(|forges| forges.get(forge.as_str())).copied().unwrap_or(false)
+        })
+    }
+}
 
 pub struct Accounts {
-    #[allow(dead_code)] // its part is not plugged in yet
     hub: Rc<Hub>,
+    center: Rc<Center>,
+    forges: Rc<Forges>,
+    updating: Cell<bool>,
 }
 
 impl Accounts {
     pub fn new(hub: &Rc<Hub>) -> Self {
-        Self { hub: hub.clone() }
+        let config = hub.config();
+        let account_keys: Rc<RefCell<Rc<dyn KeyShelf>>> = Rc::new(RefCell::new(Rc::new(KeyFile::new(&config.data_dir.join("account-keys.json"), log(hub)))));
+        let key_of = {
+            let keys = account_keys.clone();
+            Box::new(move |id: &str| {
+                keys.borrow().entries(id).into_iter().find(|entry| entry.name == ACCOUNT_KEY).map(|entry| entry.value).unwrap_or_else(|| Secret::from(String::new()))
+            }) as Box<dyn Fn(&str) -> Secret>
+        };
+        let store = AccountStore::new(config.data_dir.clone(), hub.env.clone(), hub.home.clone(), key_of);
+        let vault_at = crate::keys::app_port::vault_place(hub.app_port.is_some(), &hub.env);
+        let center = Rc::new(Center {
+            hub: hub.clone(),
+            store: RefCell::new(store),
+            states: RefCell::default(),
+            main: RefCell::new(signed_out()),
+            signing: Cell::new(false),
+            account_keys,
+            mod_keys: RefCell::new(Rc::new(KeyFile::new(&config.data_dir.join("mods-env.json"), log(hub)))),
+            trigger_keys: RefCell::new(Rc::new(KeyFile::new(&config.data_dir.join("trigger-keys.json"), log(hub)))),
+            vault: RefCell::default(),
+            vault_at,
+            worker: RefCell::default(),
+            model_memory: RefCell::new(ModelMemory::new(config.data_dir.join("worker-models.json"))),
+            option_memory: RefCell::new(OptionMemory::new(config.data_dir.join("worker-options.json"))),
+            workers: RefCell::default(),
+        });
+        let forges = Rc::new(Forges::new(Rc::new(ForgeDeps(Rc::downgrade(&center)))));
+        Self { hub: hub.clone(), center, forges, updating: Cell::new(false) }
+    }
+
+    fn agents_changed(&self) {
+        let agents = self.hub.agents.borrow().list();
+        self.hub.broadcast(OwnMessage::Agents { agents });
+    }
+
+    async fn detect_forges(&self) {
+        let forges = self.forges.detect().await;
+        self.hub.broadcast(OwnMessage::Forges { forges });
+    }
+
+    async fn check_claude_version(&self) -> Option<String> {
+        let claude = self.hub.claude()?;
+        let version = read_version(&claude.binary.path).await?;
+        if version == claude.binary.version {
+            return Some(version);
+        }
+        self.hub.set_claude(ClaudeBinary { path: claude.binary.path.clone(), version: version.clone() });
+        self.hub.broadcast(OwnMessage::Claude { claude: self.hub.claude_info() });
+        Some(version)
+    }
+
+    async fn refresh_claude(&self) {
+        if self.hub.claude().is_some() {
+            self.check_claude_version().await;
+        } else if let Some(found) = find_claude(&self.hub.env).await {
+            self.hub.set_claude(found);
+            self.hub.broadcast(OwnMessage::Claude { claude: self.hub.claude_info() });
+        }
+    }
+
+    async fn update_claude(&self) {
+        if self.updating.get() {
+            return;
+        }
+        let Some(claude) = self.hub.claude() else { return };
+        self.updating.set(true);
+        self.hub.broadcast(OwnMessage::ClaudeUpdate { update: ClaudeUpdate::Checking });
+        let from = claude.binary.version.clone();
+        let env = build_claude_environment(&self.hub.env, &self.hub.config().passthrough);
+        let update = match run_update(&claude.binary.path, &env).await {
+            Ok(_) => {
+                let version = self.check_claude_version().await.unwrap_or_else(|| from.clone());
+                if version == from { ClaudeUpdate::UpToDate { version } } else { ClaudeUpdate::Updated { from, version } }
+            }
+            Err(error) => ClaudeUpdate::Failed { text: error },
+        };
+        self.hub.broadcast(OwnMessage::ClaudeUpdate { update });
+        self.updating.set(false);
+    }
+
+    pub fn preferences_changed(&self) {
+        self.hub.apply_settings();
+        let settings = self.hub.settings.borrow();
+        let message = OwnMessage::Preferences {
+            preferences: Box::new(settings.preferences.clone()),
+            roots: self.hub.config().roots.iter().map(|root| root.to_string_lossy().into_owned()).collect(),
+            onboarded: settings.onboarded,
+            claude_defaults: self.hub.claude_defaults.borrow().clone(),
+        };
+        let language = settings.preferences.language.as_ref().map_or("fr", |language| language.as_str()).to_owned();
+        drop(settings);
+        set_server_language(&language);
+        self.hub.broadcast(message);
+        self.agents_changed();
+    }
+
+    fn broadcast(&self) {
+        self.center.broadcast();
+    }
+
+    async fn check_accounts(&self) {
+        let Some(claude) = self.hub.claude() else { return };
+        let main = read_account(&claude.binary.path, &build_claude_environment(&self.hub.env, &self.hub.config().passthrough)).await.unwrap_or_else(signed_out);
+        *self.center.main.borrow_mut() = main;
+        self.center.pin_first_email("");
+        let ids: Vec<String> = self.center.store.borrow().list().iter().map(|account| account.id.clone()).collect();
+        for id in ids {
+            if self.center.store.borrow().api_of(&id).is_some() || self.center.states.borrow().get(&id).is_some_and(|state| state.busy.is_some()) {
+                continue;
+            }
+            let env = match self.center.env(&id) {
+                Ok(env) => env,
+                Err(error) => {
+                    self.hub.log("cannot read an account", Some(&error));
+                    continue;
+                }
+            };
+            let state = read_account(&claude.binary.path, &env).await.unwrap_or_else(signed_out);
+            self.center.states.borrow_mut().insert(id.clone(), state);
+            self.center.pin_first_email(&id);
+        }
+        self.broadcast();
+    }
+
+    async fn sign_account(&self, id: &str, action: LoginStep) {
+        if self.center.store.borrow().api_of(id).is_some() || self.center.states.borrow().get(id).is_some_and(|state| state.busy.is_some()) {
+            return;
+        }
+        let Some(claude) = self.hub.claude() else { return };
+        let mut busy = self.center.states.borrow().get(id).cloned().unwrap_or_else(signed_out);
+        busy.busy = Some(action.clone());
+        busy.failed = None;
+        self.center.states.borrow_mut().insert(id.to_owned(), busy);
+        self.broadcast();
+        let env = match self.center.env(id) {
+            Ok(env) => env,
+            Err(error) => {
+                self.hub.log("cannot prepare an account", Some(&error));
+                return;
+            }
+        };
+        let failed = run_auth(&claude.binary.path, &env, action).await.err();
+        let env = match self.center.env(id) {
+            Ok(env) => env,
+            Err(error) => {
+                self.hub.log("cannot read an account", Some(&error));
+                return;
+            }
+        };
+        let mut state = read_account(&claude.binary.path, &env).await.unwrap_or_else(signed_out);
+        state.failed = failed;
+        self.center.states.borrow_mut().insert(id.to_owned(), state);
+        self.center.pin_first_email(id);
+        self.broadcast();
+    }
+
+    async fn sign_main(&self, action: LoginStep) {
+        if self.center.signing.get() {
+            return;
+        }
+        let Some(claude) = self.hub.claude() else { return };
+        self.center.signing.set(true);
+        let mut busy = self.center.main.borrow().clone();
+        busy.busy = Some(action.clone());
+        *self.center.main.borrow_mut() = busy.clone();
+        self.hub.broadcast(OwnMessage::ClaudeAccount { account: busy });
+        let env = build_claude_environment(&self.hub.env, &self.hub.config().passthrough);
+        let failed = run_auth(&claude.binary.path, &env, action).await.err();
+        self.center.signing.set(false);
+        let mut state = read_account(&claude.binary.path, &env).await.unwrap_or_else(signed_out);
+        state.failed = failed;
+        *self.center.main.borrow_mut() = state.clone();
+        self.center.pin_first_email("");
+        self.hub.broadcast(OwnMessage::ClaudeAccount { account: state });
+        self.broadcast();
+    }
+
+    async fn migrate(&self, kind: ShelfKind, file: &str) {
+        let Some(vault) = self.center.vault.borrow().clone() else { return };
+        let current = self.center.key_shelf(kind);
+        let shelf: Rc<dyn KeyShelf> = Rc::new(VaultShelf::new(vault.clone(), kind));
+        let path = self.hub.config().data_dir.join(file);
+        match migrate_shelf(&path, current.as_ref(), shelf.as_ref(), &vault).await {
+            Ok(()) => self.center.set_key_shelf(kind, shelf),
+            Err(error) => self.hub.log(&format!("cannot move {file} into the keys vault"), Some(&error)),
+        }
+    }
+
+    /// The shared vault, once the accounts area has started.
+    pub fn vault(&self) -> Option<Rc<Vault>> {
+        self.center.vault.borrow().clone()
+    }
+
+    /// The keys of one kind of owner, in the vault or their file.
+    pub fn key_shelf(&self, kind: ShelfKind) -> Rc<dyn KeyShelf> {
+        self.center.key_shelf(kind)
+    }
+
+    /// The external vault file, also hidden from file explorer paths.
+    pub fn vault_file(&self) -> Option<PathBuf> {
+        self.center.vault_at.as_ref().map(|(file, _)| file.clone())
     }
 
     /// The other Claude accounts; None: only the main one.
     pub fn claude_accounts(&self) -> Option<Rc<dyn ClaudeAccounts>> {
-        None
+        Some(self.center.clone())
     }
 
     /// The account new sessions run on ("": the main one).
     pub fn default_account(&self) -> String {
-        String::new()
+        let settings = self.hub.settings.borrow();
+        let chosen = &settings.preferences.default_account;
+        if self.center.store.borrow().has(chosen) { chosen.clone() } else { String::new() }
     }
 
     /// The last usage of an account changed.
-    pub fn quota_changed(&self) {}
+    pub fn quota_changed(&self) {
+        self.broadcast();
+    }
 
     /// Starts a session on another agent than Claude Code; None: no session may.
     pub fn spawn_agent(&self) -> Option<AcpFactory> {
-        None
+        let center = self.center.clone();
+        Some(Rc::new(move |launch, handlers| start_acp(center.clone(), launch, handlers)))
     }
 
     /// The other agents found and signed in.
     pub fn agents_ready(&self) -> Vec<WorkerCli> {
-        Vec::new()
+        self.center.ready_clis()
     }
 
     /// The other agents found, signed in or not.
     pub fn agents_found(&self) -> Vec<WorkerCli> {
-        Vec::new()
+        self.center.found_clis()
     }
 
     /// The model of an agent when a session chose none ("": the agent's own).
-    pub fn agent_model(&self, _provider: &str) -> String {
-        String::new()
+    pub fn agent_model(&self, provider: &str) -> String {
+        self.center.agent_model(provider)
     }
 
     /// Turned off by the user: never started nor switched to.
-    pub fn agent_off(&self, _provider: &str) -> bool {
-        false
+    pub fn agent_off(&self, provider: &str) -> bool {
+        !self.center.agent_on(provider)
+    }
+
+    /// The delegated workers, once the sessions are loaded.
+    pub fn workers(&self) -> Option<Rc<Workers>> {
+        self.center.workers()
     }
 
     /// A turn of this session ended: the usage of its agent moved.
-    pub fn turn_ended(&self, _session_id: &str) {}
+    pub fn turn_ended(&self, session_id: &str) {
+        let codex =
+            self.hub.app().is_some_and(|app| app.sessions.manager.list().into_iter().any(|session| session.id == session_id && session.provider.as_deref() == Some("codex")));
+        if codex {
+            let center = self.center.clone();
+            spawn_local(async move { center.read_worker_details().await });
+        }
+    }
 
     /// A session is gone: it leaves the sections of the list.
     pub fn session_forgotten(&self, _session_id: &str) {}
 }
 
-impl Area for Accounts {}
+impl Area for Accounts {
+    async fn start(&self) -> io::Result<()> {
+        self.center.store.borrow_mut().load();
+        if let (Some((file, storage)), Some(app_port)) = (&self.center.vault_at, &self.hub.app_port) {
+            let vault = Vault::open(file, app_port.clone(), storage.clone(), Box::new(now_ms), log(&self.hub)).await;
+            *self.center.vault.borrow_mut() = Some(vault);
+        }
+        self.migrate(ShelfKind::Account, "account-keys.json").await;
+        self.migrate(ShelfKind::Mod, "mods-env.json").await;
+        self.migrate(ShelfKind::Trigger, "trigger-keys.json").await;
+        self.check_accounts().await;
+        self.detect_forges().await;
+        Ok(())
+    }
+
+    async fn loaded(&self) {
+        self.center.refresh_agents().await;
+        self.center.load_memories();
+        self.center.attach_workers();
+    }
+
+    async fn handle(&self, message: ClientMessage, from: &Asker) -> Result<Option<ClientMessage>, String> {
+        use ClientMessage as M;
+        match message {
+            M::Preferences { preferences } => {
+                let mut changes = *preferences;
+                let default_before = self.default_account();
+                let (claude_before, browser_before, forges_before) = {
+                    let settings = self.hub.settings.borrow();
+                    (settings.preferences.claude.clone(), settings.preferences.accounts_browser.clone(), settings.preferences.forges.clone())
+                };
+                if self.hub.config().max_live_locked {
+                    changes.max_live = None;
+                }
+                if self.hub.config().roots_locked {
+                    changes.roots = None;
+                }
+                if changes.default_account.as_ref().is_some_and(|id| !self.center.store.borrow().has(id)) {
+                    changes.default_account = None;
+                }
+                if let Some(change) = changes.forges.clone() {
+                    let mut merged = self.hub.settings.borrow().preferences.forges.clone().unwrap_or_default();
+                    for (forge, enabled) in change.iter() {
+                        merged.insert(forge.to_owned(), *enabled);
+                    }
+                    changes.forges = Some(merged);
+                }
+                let refresh = changes.agents.is_some();
+                self.hub.settings.borrow_mut().update(changes, None).map_err(|error| error.to_string())?;
+                if refresh {
+                    let center = self.center.clone();
+                    spawn_local(async move { center.refresh_added_agents(false).await });
+                }
+                self.preferences_changed();
+                if let Some(app) = self.hub.app() {
+                    if self.default_account() != default_before
+                        && let Some(quota) = app.sessions.manager.quota()
+                    {
+                        self.hub.broadcast(OwnMessage::Quota { quota });
+                    }
+                    let (claude_after, browser_after, forges_after) = {
+                        let settings = self.hub.settings.borrow();
+                        (settings.preferences.claude.clone(), settings.preferences.accounts_browser.clone(), settings.preferences.forges.clone())
+                    };
+                    app.sessions.manager.apply_settings(&changed_settings(&claude_before, &claude_after)).await;
+                    if browser_after != browser_before {
+                        app.sessions.manager.accounts_browser_changed();
+                    }
+                    if forges_after != forges_before {
+                        self.detect_forges().await;
+                    }
+                }
+            }
+            M::Onboard { preferences } => {
+                let changes = serde_json::to_value(*preferences).ok().and_then(|raw| serde_json::from_value(raw).ok()).ok_or_else(|| "invalid onboarding settings".to_owned())?;
+                self.hub.settings.borrow_mut().update(changes, Some(true)).map_err(|error| error.to_string())?;
+                self.preferences_changed();
+            }
+            M::AddAccount { name } => {
+                if self.hub.claude().is_some() {
+                    let added = self.center.store.borrow_mut().add(&name, None).map_err(|error| error.to_string())?;
+                    self.sign_account(&added.id, LoginStep::Login).await;
+                }
+            }
+            M::RenameAccount { id, name } => {
+                if self.center.store.borrow().has(&id) {
+                    self.center.store.borrow_mut().rename(&id, &name).map_err(|error| error.to_string())?;
+                    self.broadcast();
+                }
+            }
+            M::AccountColor { id, color } => {
+                self.center.store.borrow_mut().set_color(&id, color).map_err(|error| error.to_string())?;
+                self.broadcast();
+            }
+            M::AddApiAccount { name, api, key } => {
+                let added = self.center.store.borrow_mut().add(&name, Some(api)).map_err(|error| error.to_string())?;
+                let entry = SecretEntry { name: ACCOUNT_KEY.to_owned(), value: key, scope: None };
+                self.center.account_keys.borrow().set(&added.id, &[entry]).map_err(|error| error.to_string())?;
+                self.broadcast();
+            }
+            M::UpdateApiAccount { id, api, key } => {
+                if self.center.store.borrow().api_of(&id).is_some() {
+                    self.center.store.borrow_mut().set_api(&id, api).map_err(|error| error.to_string())?;
+                    if let Some(key) = key {
+                        let entry = SecretEntry { name: ACCOUNT_KEY.to_owned(), value: key, scope: None };
+                        self.center.account_keys.borrow().set(&id, &[entry]).map_err(|error| error.to_string())?;
+                    }
+                    self.broadcast();
+                }
+            }
+            M::AccountLogin { id } => {
+                if self.center.store.borrow().has(&id) {
+                    self.sign_account(&id, LoginStep::Login).await;
+                }
+            }
+            M::ConfirmAccount { id } => {
+                if let Some(email) = self.center.found_email(&id).filter(|_| self.center.store.borrow().has(&id)) {
+                    self.center.store.borrow_mut().pin(&id, &email).map_err(|error| error.to_string())?;
+                    self.broadcast();
+                }
+            }
+            M::RemoveAccount { id } => {
+                if !id.is_empty() && self.center.store.borrow().has(&id) {
+                    self.sign_account(&id, LoginStep::Logout).await;
+                    self.center.account_keys.borrow().drop_keys(&id, None).map_err(|error| error.to_string())?;
+                    self.center.store.borrow_mut().remove(&id).map_err(|error| error.to_string())?;
+                    self.center.states.borrow_mut().remove(&id);
+                    if let Some(app) = self.hub.app() {
+                        app.sessions.manager.account_removed(&id);
+                    }
+                    let default = self.hub.settings.borrow().preferences.default_account.clone();
+                    if default == id {
+                        let changes = shared::types::PartialPreferences { default_account: Some(String::new()), ..Default::default() };
+                        self.hub.settings.borrow_mut().update(changes, None).map_err(|error| error.to_string())?;
+                        self.preferences_changed();
+                    }
+                    self.broadcast();
+                }
+            }
+            M::Forges => self.detect_forges().await,
+            M::CheckSetup => {
+                self.refresh_claude().await;
+                self.check_accounts().await;
+                self.center.refresh_agents().await;
+                self.detect_forges().await;
+                let git = run_cli("git", &["--version".to_owned()], None).await;
+                let version =
+                    if git.code == 0 { git.stdout.trim().strip_prefix("git version ").unwrap_or(git.stdout.trim()).split_whitespace().next().map(str::to_owned) } else { None };
+                self.hub.send(&from.page, OwnMessage::Setup { git: version });
+            }
+            M::TestNotification => {
+                let words = &crate::i18n::st().notifier;
+                self.hub.tell_screen(words.test_title, words.test_body, "");
+            }
+            M::UpdateClaude => self.update_claude().await,
+            M::SaveAgent { agent } => {
+                if self.hub.agents.borrow_mut().save(agent).map_err(|error| error.to_string())? {
+                    self.agents_changed();
+                }
+            }
+            M::RemoveAgent { id } => {
+                self.hub.agents.borrow_mut().remove(&id).map_err(|error| error.to_string())?;
+                self.agents_changed();
+            }
+            M::ResetAgent { id } => {
+                self.hub.agents.borrow_mut().reset(&id).map_err(|error| error.to_string())?;
+                self.agents_changed();
+            }
+            M::AgentRoles { cwd } => {
+                let config = self.hub.config();
+                let roots: Vec<PathBuf> = config.roots.iter().chain(&config.own_roots).cloned().collect();
+                let folder = resolve_allowed_directory(&cwd, &roots, &self.hub.home).ok_or_else(|| crate::i18n::st().files.outside.to_owned())?;
+                let roles = roles_for(&folder, Path::new(&self.hub.home));
+                self.hub.send(&from.page, OwnMessage::AgentRoles { cwd, roles });
+            }
+            M::StopWorker { session_id, worker_id } => {
+                if let Some(workers) = self.center.workers() {
+                    workers.stop(&session_id, &worker_id);
+                }
+            }
+            M::ClaudeLogin => self.sign_main(LoginStep::Login).await,
+            M::ClaudeLogout => self.sign_main(LoginStep::Logout).await,
+            M::RestartApp => {
+                if matches!(&*self.hub.app_update.borrow(), Some(shared::types::AppUpdate::Ready { .. }))
+                    && let Some(app_port) = &self.hub.app_port
+                {
+                    app_port.post(crate::keys::app_port::AppMessage::Restart);
+                }
+            }
+            M::CheckApp => {
+                if !matches!(&*self.hub.app_update.borrow(), Some(shared::types::AppUpdate::Downloading { .. } | shared::types::AppUpdate::Ready { .. }))
+                    && let Some(app_port) = &self.hub.app_port
+                {
+                    app_port.post(crate::keys::app_port::AppMessage::Check);
+                }
+            }
+            other => return Ok(Some(other)),
+        }
+        Ok(None)
+    }
+
+    fn hello(&self, hello: &mut shared::types::Hello, _page: &Page) -> Vec<OwnMessage> {
+        {
+            let worker = self.center.worker.borrow();
+            hello.worker_status = Some(worker.status.clone());
+            hello.worker_details = Some(worker.details.clone());
+            hello.catalog_found = Some(worker.catalog_found.clone());
+        }
+        let mut messages = Vec::new();
+        let main = self.center.main.borrow().clone();
+        if main.logged_in || main.busy.is_some() || main.failed.is_some() {
+            messages.push(OwnMessage::ClaudeAccount { account: main });
+        }
+        messages.push(OwnMessage::Accounts { accounts: self.center.list() });
+        messages.push(OwnMessage::Forges { forges: self.forges.status() });
+        messages
+    }
+
+    fn secrets(&self) -> Vec<String> {
+        let mut secrets = shelf_values(&self.center.key_shelf(ShelfKind::Account));
+        secrets.extend(shelf_values(&self.center.key_shelf(ShelfKind::Mod)));
+        secrets.extend(shelf_values(&self.center.key_shelf(ShelfKind::Trigger)));
+        if let Some(vault) = self.vault() {
+            secrets.extend(vault.values().iter().map(|value| value.expose().to_owned()));
+        }
+        secrets
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use futures_util::StreamExt;
+    use serde_json::Value;
+    use shared::types::{Agent, OrEmpty};
+    use tokio::io::{DuplexStream, duplex};
+    use tokio::task::LocalSet;
+    use tokio_tungstenite::WebSocketStream;
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::protocol::Role;
+
+    use super::*;
+    use crate::app::App;
+    use crate::web::http::socket;
+    use crate::web::security::Principal;
+
+    async fn asker(app: &Rc<App>) -> (Asker, WebSocketStream<DuplexStream>) {
+        let (near, far) = duplex(1 << 20);
+        let (client, _) = socket::open(WebSocketStream::from_raw_socket(near, Role::Server, None).await);
+        let page = app.hub.join(client, &Principal::Master, false, "127.0.0.1".to_owned());
+        (Asker { page, from_device: false }, WebSocketStream::from_raw_socket(far, Role::Client, None).await)
+    }
+
+    async fn next(screen: &mut WebSocketStream<DuplexStream>) -> Value {
+        let answer = tokio::time::timeout(Duration::from_secs(5), screen.next()).await.expect("an answer").expect("connected").unwrap();
+        let Message::Text(text) = answer else { panic!("not a text answer") };
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// library agent messages change the saved library
+    #[tokio::test]
+    async fn library_agent_messages_change_the_library() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let (from, _screen) = asker(&app).await;
+                let agent = Agent {
+                    id: "own".to_owned(),
+                    name: "Own".to_owned(),
+                    role: "Reviewer".to_owned(),
+                    prompt: "Review the change.".to_owned(),
+                    model: String::new(),
+                    effort: OrEmpty(None),
+                    skills: Vec::new(),
+                };
+                let left = app.accounts.handle(ClientMessage::SaveAgent { agent }, &from).await.unwrap();
+                assert!(left.is_none(), "saveAgent was not taken");
+                assert!(app.hub.agents.borrow().get("own").is_some(), "the agent was not saved");
+                let left = app.accounts.handle(ClientMessage::RemoveAgent { id: "own".to_owned() }, &from).await.unwrap();
+                assert!(left.is_none(), "removeAgent was not taken");
+                assert!(app.hub.agents.borrow().get("own").is_none(), "the agent is still there");
+            })
+            .await;
+    }
+
+    /// agent roles come from the allowed folder and are sent to the page
+    #[tokio::test]
+    async fn agent_roles_are_sent_to_the_page() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let work = folder.path().join("work");
+                std::fs::create_dir_all(work.join(".claude/agents")).unwrap();
+                std::fs::write(work.join(".claude/agents/reviewer.md"), "---\ndescription: Reviews code\n---\nReview.\n").unwrap();
+                app.hub.settings.borrow_mut().preferences.roots = vec![work.to_string_lossy().into_owned()];
+                app.hub.apply_settings();
+                let (from, mut screen) = asker(&app).await;
+                let left = app.accounts.handle(ClientMessage::AgentRoles { cwd: work.to_string_lossy().into_owned() }, &from).await.unwrap();
+                assert!(left.is_none(), "agentRoles was not taken");
+                let answer = next(&mut screen).await;
+                assert_eq!(answer["t"], "agentRoles");
+                assert_eq!(answer["roles"][0]["name"], "reviewer", "{answer}");
+            })
+            .await;
+    }
+
+    /// forge status is read again and told to every page
+    #[tokio::test]
+    async fn forge_status_is_refreshed() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let (from, mut screen) = asker(&app).await;
+                let left = app.accounts.handle(ClientMessage::Forges, &from).await.unwrap();
+                assert!(left.is_none(), "forges was not taken");
+                assert_eq!(next(&mut screen).await["t"], "forges");
+            })
+            .await;
+    }
+
+    /// an update reads the new installed version and tells the page
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn claude_update_reads_the_new_version() {
+        use std::os::unix::fs::PermissionsExt;
+
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let script = folder.path().join("claude");
+                std::fs::write(
+                    &script,
+                    "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '2.0.0 (Claude Code)'; exit 0; fi\nif [ \"$1\" = \"update\" ]; then exit 0; fi\nexit 1\n",
+                )
+                .unwrap();
+                std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+                app.hub.set_claude(crate::claude::process::ClaudeBinary { path: script.to_string_lossy().into_owned(), version: "1.0.0".to_owned() });
+                let (from, mut screen) = asker(&app).await;
+                let left = app.accounts.handle(ClientMessage::UpdateClaude, &from).await.unwrap();
+                assert!(left.is_none(), "updateClaude was not taken");
+                assert_eq!(next(&mut screen).await["update"]["state"], "checking");
+                assert_eq!(next(&mut screen).await["claude"]["version"], "2.0.0");
+                let answer = next(&mut screen).await;
+                assert_eq!(answer["update"]["state"], "updated", "{answer}");
+                assert_eq!(answer["update"]["from"], "1.0.0", "{answer}");
+                assert_eq!(answer["update"]["version"], "2.0.0", "{answer}");
+            })
+            .await;
+    }
+}
