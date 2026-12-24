@@ -73,6 +73,13 @@ pub struct Links {
     now: f64,
 }
 
+impl Links {
+    /// How many phones and computers are linked.
+    pub fn linked(&self) -> usize {
+        self.devices.devices.len()
+    }
+}
+
 fn clock() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_millis() as f64)
 }

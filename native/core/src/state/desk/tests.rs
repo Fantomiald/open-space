@@ -684,7 +684,7 @@ fn a_session_rings_when_it_starts_waiting_and_counts_as_seen_when_looked_at() {
     let work = |id: &str| json!({ "t": "session", "session": with(session(id), "state", json!("work")) });
     hear(&mut state, work("b"));
     let effects = hear(&mut state, done("b", 9));
-    assert!(effects.changes.contains(&Change::Desk(Desk::Chime)), "{effects:?}");
+    assert!(effects.changes.contains(&Change::Desk(Desk::Chime { blocked: false })), "{effects:?}");
     // the one with the keyboard is seen as it speaks
     let effects = hear(&mut state, done("a", 9));
     assert_eq!(state.store.seen().get("a"), Some(&9));
@@ -700,7 +700,12 @@ fn a_session_rings_when_it_starts_waiting_and_counts_as_seen_when_looked_at() {
     state.act(|desk| desk.toggle_sound());
     hear(&mut state, work("b"));
     let effects = hear(&mut state, done("b", 30));
-    assert!(!effects.changes.contains(&Change::Desk(Desk::Chime)));
+    assert!(!effects.changes.iter().any(|change| matches!(change, Change::Desk(Desk::Chime { .. }))));
+    // turned on again: a sample; then a session that asks rings twice
+    let (_, effects) = state.act(|desk| desk.toggle_sound());
+    assert!(effects.changes.contains(&Change::Desk(Desk::Chime { blocked: false })), "{effects:?}");
+    let effects = hear(&mut state, json!({ "t": "session", "session": with(session("b"), "state", json!("perm")) }));
+    assert!(effects.changes.contains(&Change::Desk(Desk::Chime { blocked: true })), "{effects:?}");
 }
 
 #[test]

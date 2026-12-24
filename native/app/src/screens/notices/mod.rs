@@ -10,7 +10,7 @@ use atrium_core::state::Change;
 use atrium_core::state::accounts::agents::{agent_default, agent_name};
 use atrium_core::state::accounts::notices::{Notice, NoticeFacts, notice_shown};
 use atrium_core::state::accounts::star::{DAYS_NEEDED, StarPrompt, ended, parse_prompt, postponed, star_due, with_finished};
-use atrium_core::state::desk::{self, Toast as ToastState, ToastKind};
+use atrium_core::state::desk::{self, SettingsSection, Toast as ToastState, ToastKind};
 use atrium_core::state::list::labels::{Words, background_work};
 use atrium_core::state::list::queue::{AttentionKind, agent_on, attention_kind, attention_queue, display_name, is_working};
 use atrium_core::state::list::status::not_hidden;
@@ -24,6 +24,7 @@ use rune_kit::headless::{self, Toast};
 use crate::desktop::update as updater;
 use crate::kit::shown::progress;
 use crate::kit::{Button, Dialog, Tone, icon_button};
+use crate::screens::questions::{first_limit, limit_card};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, MAIN, Place, icons};
 
@@ -468,25 +469,51 @@ fn cards_with_ready(app: &Atrium, ready: Option<String>, cx: &mut Cx<Atrium>) ->
     let update_dismissed = app.state.desk.kept("update-card").and_then(serde_json::Value::as_str).unwrap_or_default();
     let phone_done = app.state.desk.kept("phone-card").and_then(serde_json::Value::as_bool).unwrap_or(false);
     let prompt = star_prompt(app);
+    let limit = first_limit(app);
     let facts = NoticeFacts {
-        // not carried: the shared store drops limit questions and the linked-device list.
-        // Those cards stay hidden rather than showing state the window does not have.
-        limit: false,
+        limit: limit.is_some(),
         blocked,
         ready: ready.as_deref(),
         update_dismissed,
         can_restart: ready.is_some() && !scope::is_limited(app.state.store.scope()),
         phone_done,
         phone_possible: !scope::is_device(app.state.store.scope()),
-        devices: usize::MAX,
+        devices: app.links.linked(),
         looked: looked(app),
         star_due: app.state.store.device().is_none() && star_due(&prompt, wall_now()),
     };
     match notice_shown(&facts)? {
         Notice::Update => ready.as_ref().map(|version| update_card(app, version, cx)),
         Notice::Star => Some(star_card(app, cx)),
-        Notice::Limit | Notice::Phone => None,
+        Notice::Limit => limit.map(|id| limit_card(app, &id, cx)),
+        Notice::Phone => Some(phone_card(app, cx)),
     }
+}
+
+fn end_phone(app: &mut Atrium, tx: &mut Tx) {
+    app.act(tx, |desk| desk.keep("phone-card", serde_json::Value::Bool(true)));
+    app.notices.armed = None;
+}
+
+/// Offers to drive the sessions from a phone, while none is linked.
+fn phone_card(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    let theme = &app.look.theme;
+    let words = &t().common.phone_card;
+    let open = Button::new("phone-card-open", words.link).tone(Tone::Primary).icon(icons::phone()).on_press(|app: &mut Atrium, tx: &mut Tx| {
+        end_phone(app, tx);
+        app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Devices), None));
+    });
+    notice_card(
+        app,
+        "phone-card",
+        icons::sized(icons::phone(), sizes::ICON_SM).color(theme.colors.working),
+        words.title,
+        words.text.to_owned(),
+        Some((words.close, TxHandler::new(end_phone))),
+        vec![open.build(theme)],
+        None,
+        cx,
+    )
 }
 
 fn dismiss_update(app: &mut Atrium, version: &str, tx: &mut Tx) {

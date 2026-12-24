@@ -227,10 +227,15 @@ impl Atrium {
     /// Tells the places what changed and the server what is asked of it.
     fn apply(&mut self, effects: Effects, tx: &mut Tx) {
         for change in &effects.changes {
-            if let Change::Desk(desk::Change::Keep(key)) = change
-                && let Some(memory) = &self.memory
-            {
-                memory.keep(key, self.state.remembered(key));
+            match change {
+                Change::Desk(desk::Change::Keep(key)) => {
+                    if let Some(memory) = &self.memory {
+                        memory.keep(key, self.state.remembered(key));
+                    }
+                }
+                Change::Desk(desk::Change::Chime { blocked }) => sound::chime(true, *blocked),
+                Change::Desk(desk::Change::ErrorChime) => sound::error_chime(true),
+                _ => {}
             }
             for place in PLACES {
                 (place.changed)(self, change, tx);
@@ -269,6 +274,10 @@ impl Atrium {
             return;
         }
         self.connected = true;
+        for message in &said {
+            // the shared state reads them and keeps none
+            screens::questions::hear_limits(self, message);
+        }
         let effects = self.state.hear_all(&said);
         self.apply(effects, tx);
     }

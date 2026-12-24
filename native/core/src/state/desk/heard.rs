@@ -354,7 +354,8 @@ impl Click<'_> {
         let waits = now.waits(seen);
         let rings = waits.is_some_and(|waits| waits != Waits::Error && !(waits == Waits::Finished && team) && !hidden);
         if rings && before.as_ref().is_none_or(|before| before.waits(seen) != waits) {
-            self.changed(Change::Chime);
+            let blocked = matches!(waits, Some(Waits::Permission | Waits::Question));
+            self.changed(Change::Chime { blocked });
         }
         if now.state == SessionState::Error && before.is_some_and(|before| before.state != SessionState::Error) {
             self.changed(Change::ErrorChime);

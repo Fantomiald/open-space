@@ -51,6 +51,8 @@ pub fn card_session(id: &str, state: &str, turns: u64) -> Value {
 pub fn arm_star(rt: &mut Runtime<Atrium>, id: &str) {
     rt.update(|app, tx| {
         app.act(tx, |desk| {
+            // the offer of a phone comes before the star: already answered
+            desk.keep("phone-card", json!(true));
             desk.keep(
                 "star-prompt",
                 json!({

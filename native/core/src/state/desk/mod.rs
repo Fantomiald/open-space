@@ -59,7 +59,8 @@ pub enum Change {
     /// the session asked of a machine is there: the launcher may let go of what was typed
     Started,
     /// ring: a session finished or needs the user
-    Chime,
+    /// `blocked`: a permission or a question waits, which rings twice.
+    Chime { blocked: bool },
     ErrorChime,
     /// to be remembered: `state.remembered(key)`
     Keep(String),

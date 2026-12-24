@@ -156,7 +156,7 @@ impl Click<'_> {
         self.desk.ui.muted = !self.desk.ui.muted;
         // a sample of what was turned on
         if !self.desk.ui.muted {
-            self.changed(Change::Chime);
+            self.changed(Change::Chime { blocked: false });
         }
     }
 

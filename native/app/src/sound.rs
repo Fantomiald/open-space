@@ -15,8 +15,14 @@ const RATE: u32 = 44_100;
 
 static SPEAKER: OnceLock<Sender<(Sound, Instant)>> = OnceLock::new();
 
+#[cfg(test)]
+thread_local! {
+    /// What this test's thread asked to hear: the speaker is one for the whole process.
+    pub static ASKED: std::cell::RefCell<Vec<Sound>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Sound {
+pub enum Sound {
     Chime { blocked: bool },
     Error,
     Intro,
@@ -54,6 +60,8 @@ fn ask(on: bool, sound: Sound) {
     if !on {
         return;
     }
+    #[cfg(test)]
+    ASKED.with_borrow_mut(|asked| asked.push(sound));
     let speaker = SPEAKER.get_or_init(|| {
         let (asked, heard) = channel::<(Sound, Instant)>();
         let thread = std::thread::Builder::new().name("sound".into()).spawn(move || {
@@ -408,5 +416,20 @@ mod tests {
     fn the_systems_error_sound_is_read() {
         let clip = system_error().expect("Basso is part of macOS");
         assert!(clip.total_frames() > 10_000);
+    }
+
+    #[test]
+    fn what_the_server_says_rings_in_the_window() {
+        let (outbox, _news) = crate::testing::nowhere();
+        let mut window = crate::testing::Window::new(outbox);
+        let session = |id: &str, state: &str| serde_json::json!({ "id": id, "name": id, "state": state, "turns": 1, "lastSeq": 1 });
+        let mut hears = |message: serde_json::Value| {
+            let message = atrium_core::protocol::parse(&message.to_string()).expect("a message");
+            window.rt.update(|app, tx| app.hear(atrium_core::net::link::News::Message(Box::new(message)), tx));
+            ASKED.with_borrow_mut(std::mem::take)
+        };
+        assert!(hears(serde_json::json!({ "t": "hello", "sessions": [session("a", "work"), session("b", "work")] })).is_empty());
+        assert_eq!(hears(serde_json::json!({ "t": "session", "session": session("b", "perm") })), [Sound::Chime { blocked: true }]);
+        assert_eq!(hears(serde_json::json!({ "t": "session", "session": session("b", "error") })), [Sound::Error]);
     }
 }
